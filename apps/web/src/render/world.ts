@@ -18,19 +18,29 @@ const TREE_SCALE = 0.8;
  * The map is drawn by a 2D sprite pipeline over WebGL2. If the browser hands back
  * a software rasteriser (headless CI, a blocklisted driver) the world still
  * renders, but at a fraction of the frame rate; the backend is therefore named in
- * the diagnostics instead of being guessed. A Canvas2D or SwiftShader line here
+ * the diagnostics instead of being guessed. A Canvas2D or `(software)` line here
  * is the observable form of "the GPU is not being used".
  */
 function describeRenderer(app: Application): string {
   const r = app.renderer as unknown as { gl?: WebGL2RenderingContext | WebGLRenderingContext };
   const gl = r.gl;
-  if (!gl) return 'Canvas2D (no WebGL context)';
+  if (!gl) return 'Canvas2D (no WebGL)';
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'WebGL';
   const version = String(gl.getParameter(gl.VERSION) ?? '');
   const api = version.indexOf('2.0') >= 0 ? 'WebGL2' : 'WebGL1';
   const software = /swiftshader|llvmpipe|softwarerasterizer|basic render/i.test(gpu);
-  return `${api} · ${gpu}${software ? ' (software)' : ''}`;
+  // One line in a 382 px drawer: the device, not the whole driver string. The
+  // full string goes to the console, where a bug report can quote it.
+  const known = gpu.match(
+    /(SwiftShader|llvmpipe|GeForce[^,)]*|Radeon[^,)]*|Arc[^,)]*|Intel[^,)]*|Apple[^,)]*|Mali[^,)]*|Adreno[^,)]*|VideoCore[^,)]*|NVIDIA[^,)]*|AMD[^,)]*)/i,
+  );
+  let device = known ? known[0].split('(')[0].trim() : gpu.slice(0, 32);
+  if (/^Radeon/i.test(device) && /AMD/i.test(gpu)) device = `AMD ${device}`;
+  else if (/^GeForce/i.test(device)) device = `NVIDIA ${device}`;
+  if (device.length > 34) device = `${device.slice(0, 33)}…`;
+  console.info('[world] renderer:', api, gpu, `(${software ? 'software' : 'gpu'})`);
+  return `${api} · ${device}${software ? ' (software)' : ''}`;
 }
 
 interface WaterAnim {
@@ -1094,7 +1104,8 @@ export class WorldEngine {
     const sky = skyState(this.simMinutes, c.x, c.y);
     const w = weatherAt(this.seed, this.simMinutes, c.x, c.y, c.height);
     this.opts.onFrame({
-      fps: Math.round(this.app.ticker.FPS),
+      // Pixi reports Infinity until a second frame has been measured.
+      fps: Number.isFinite(this.app.ticker.FPS) ? Math.round(this.app.ticker.FPS) : 0,
       chunks: this.views.size,
       sprites: this.worldLayer.children.length,
       drawnChunks: this.drawnChunks,

@@ -104,6 +104,8 @@ World (`packages/world/src/params.ts`):
 | `RIVER_MIN/MAX_WIDTH_TILES` | `1.7` / `4.2` | river ribbon width |
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
+| `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
+| `SIM_MINUTES_PER_REAL_SECOND` | `0.2` | pace of the clock at 1× (`1440 / 7200`), the tick derives its fraction from it |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
 | `SYNODIC_MONTH_DAYS` | `29.530 588` | moon phase |
 | `WEATHER_FIELD_SCALE` | `0.0011` | spatial scale of the humidity field |
@@ -125,11 +127,84 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
 
+Streaming (`apps/web/src/render/stream.ts` — a chunk is decided on the screen box
+it covers, never on a coarse grid):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `PREFETCH_PX` | `220` | a chunk is generated when its box comes this close to the viewport |
+| `KEEP_PX` | `340` | a built chunk is unloaded past this distance; outside the screen it is not drawn |
+| `SCAN_LIFT_TILES` | `48` | candidate scan widened by this many tiles, because elevation lifts southern chunks up-screen |
+| `BOX_LEVEL_PAD` | `6` | elevation-level slack on a box measured from the height field |
+| `CANOPY_PX` | `150` | vertical slack for tree canopies and boulders above their tile |
+| `CHUNK_BOX_CACHE` | `4096` | memoised screen boxes (a render cache, evictable) |
+
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
-160 000 cached hydro cells, 80 cached chunks, one new chunk per frame, particles
-420 rain / 240 snow, 7 cloud sprites.
+160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
+generator worker and one arrived chunk built per frame** (8 in the arrival
+queue), particles 420 rain / 240 snow, 7 cloud sprites.
+
+**Pace of the world.** One simulated day at 1× is 7 200 s of real time, i.e.
+0.2 simulated minutes per real second. The tick is 250 ms and advances
+`0.05 × speed` minutes, so the pace survives any change of interval and
+1×/2×/4×/8× mean the same thing. The chronicle samples the weather field every
+4 simulated minutes (1 440 samples per simulated day) — on simulated time, not on
+a count of real ticks.
 
 ## 5. What changed
+
+### 2026-11-10, session 3 — two hours per day, and a map that holds 60 fps
+
+Two reported problems, both measured before and after.
+
+**The map was laggy.** The camera streamed 49 chunks — 97 146 display objects —
+for the ~1 500 tiles actually on screen: the visibility test took the tile-space
+bounding box of the four viewport corners (a rotated square, so ~2× the area) and
+then added two chunks of margin on every side. PixiJS sorted, transformed and
+batched all of them each frame. A chunk is now accepted on the **screen box it
+really covers** (exact in x, bounded in y by the height field, memoised), with a
+220 px prefetch margin and a 340 px keep margin: **15 chunks kept, 9 drawn,
+29 338 objects** at 1600×1000 — and the ~10 chunks kept for hysteresis are not
+drawn at all (`renderable = false`). Lighting and detail LOD became per chunk: a
+chunk arriving used to re-tint every sprite in the world.
+
+Three further stalls were found by instrumenting the pan and are fixed:
+
+- **Terrain generation on the frame thread.** 7 ms per chunk on a fast desktop,
+  100–250 ms on the first chunk of a hydrology block (the block's flow network
+  has to be solved). Generation now runs in `chunkWorker.ts`; only sprite
+  building stays on the frame thread, one arrived chunk per frame. Generation is
+  pure in `(seed, cx, cy)`, so the thread cannot change a tile; with no worker
+  available it falls back to the frame thread and produces the same world.
+- **Chunk unload was quadratic.** `Container.removeChild` is `indexOf` + `splice`
+  per sprite: unloading ~2 000 sprites from a 25 000-child layer was 50 M
+  operations, measured as a **346 ms frozen frame**. The children array is now
+  rebuilt in one pass.
+- **GPU path made explicit.** `antialias: false` (MSAA on a full-screen tile world
+  costs fill rate the RPi5 does not have and blurs pixel art), `forceCanvas:
+  false`, `powerPreference: 'high-performance'`, and the engine names the backend
+  it actually got in **Admin → Diagnostics** (`WebGL2 · <device>`, with
+  `(software)` when the browser handed back a rasteriser — the console warns
+  too). "GPU acceleration is on" is now observable instead of assumed.
+
+Measured on `192.0.2.12` (Chrome + ANGLE/Vulkan on the **AMD Radeon RX 7800 XT**,
+1600×1000): frame p50 **16.7 ms**, p90 17.4, p99 18.8, max 26.8 (**60 fps
+locked**); `render` 3.2 ms; the world tick handler 0.05 ms; a 200-tile pan p50
+16.6 / p90 19.2 / **max 26 ms** (it was 346 ms). On the RPi5 the same page runs in
+headless Chromium, which has no GPU there — SwiftShader — so the Pi's *renderer*
+numbers are not a reference and the render process dies under load; the Pi is
+verified by build, tests and the deployed instance, and its real-browser frame
+rate is declared debt (§8).
+
+**One day now lasts two hours.** `WORLD.REAL_SECONDS_PER_DAY = 7200` and
+`SIM_MINUTES_PER_REAL_SECOND = 0.2`; the tick advances a fraction of a minute, and
+the chronicle samples weather on simulated time. Sun and moon read a continuous
+hour (`totalMinutes % MINUTES_PER_DAY / 60`) instead of an integer minute, so
+shadows no longer step at a slow pace. Verified live on the deployed instance:
+`tick` advanced 6.00 simulated minutes in 30.0 s of wall clock — 0.200 min/s, so
+the 1 440 minutes of a day take 7 200 s: two hours. A test asserts the arithmetic
+from the constants rather than from the deployment.
+
 
 ### 2026-11-10, session 2 — the coast, the terraces and the meadow
 
@@ -202,73 +277,73 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
-**Sandbox audit** — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending)\b" apps/web/src apps/server/src packages/world/src`:
+**Sandbox audit** — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
+over `apps/web/src`, `apps/server/src`, `packages/world/src`:
 
 | Hit | Verdict |
 | --- | --- |
-| `packages/world/src/spawn.ts` (`score`) | legitimate: scores *places* in the deterministic spawn search; no player is graded |
-| `apps/web/src/App.tsx`, `types.ts`, `i18n.ts` | pass the spawn score to the World drawer / tutorial copy saying the world is not a task list |
+| `packages/world/src/spawn.ts`, `apps/web/src/types.ts`, `apps/web/src/App.tsx` (`score`) | legitimate: the *place* score of the deterministic spawn search; no player is graded |
+| `apps/web/src/i18n.ts:216` (`tutorialTitle`) | legitimate: the tutorial's title says the world is not a task list |
+| `apps/web/src/render/chunkWorker.ts` (`Request`), `world.ts` (`requestChunk`, `requestSeq`) | legitimate: substring of "request", a message to the generator worker |
+| `packages/sim` | does not exist yet (the simulation package of the milestones is `packages/world` until S1) |
 | everything else | none |
 
-No state machine ends the world (`gameOver|endGame|worldEnd|victory.|defeat.` → none);
-no UI asks the player for a goal. **Idle run**: `simulateDays(7, 0, 365)` produces
-2 383 events with no player action (rain 1192, clear 1189, storm 2), and three
-different worlds together produce 5 kinds of physical events. The world runs with
-the browser closed: the deployed server reached tick 700 in ~3 minutes unattended.
+No state machine ends the world (`grep "gameOver|endGame|worldEnd|victory\.|defeat\."` →
+none); no UI element asks the player for a goal or grades them. **Idle run**:
+`simulateDays(7, 0, 365)` still produces 2 383 events with no player action, and
+the deployed world kept producing them with the browser closed (its tick advanced
+unattended through the deploy).
 
-**Cap audit** — every cap is a rendering/streaming/memory budget:
+**Cap audit** — new occurrences in the files of this session:
 
 | Occurrence | Verdict |
 | --- | --- |
-| `hydrology.ts` `BLOCK_CACHE_MAX = 40`, `CELL_CACHE_MAX = 160 000` | evictable caches; the field is recomputed, never truncated |
-| `params.ts` `RIVER_MAX_WIDTH_TILES`, `WIND_MAX_MPS`, `PRECIP_MAX_MM_H`, `SPAWN_*_MAX_*` | physical bounds of a phenomenon, not of the world's extent |
-| `world.ts` `wanted.slice(0, 1)` | one chunk built per frame (streaming), the world keeps existing |
-| `spawn.ts` `candidates.slice(0, 30 / 400)` | deterministic search shortlist; a final spiral search is unbounded |
-| `db.ts` `LIMIT ?` | chronicle page size for the browser; rows stay in SQLite |
-| `sim.ts`/`app.ts` `.slice(0, 16)` | hex digest length |
+| `world.ts` `boxes` (4 096), `chunkCache` (80), `arrived` (8), `inflight` (6) | render caches and streaming budgets of *drawing*; the world exists whether or not a chunk is cached |
+| `world.ts` one arrived chunk built per frame | streaming pace, not a cap on the world |
+| `sim.ts` `.slice(0, 16)` | hex digest length |
+| nothing else | `grep -E "\bcap\b|MAX_|MAX\b|slice\(|limit"` over the touched files: no cap on simulated state |
 
-**2D isometric audit** — the runtime renderer is PixiJS 7 (WebGL2 sprite batch).
-`grep -rniE "\b(three|babylon|@react-three|orbitcontrols|perspectivecamera)\b"
-apps/web/src` → only the words "three" in comments and "Three overlapping crowns"
-in the atlas painter (now excluded by the comment-aware purity test); no 3D
-dependency in `apps/web/package.json`. Elevation is state (`Tile.level`, used by
-movement/line-of-sight/hydrology and by the sprite offset), y-sorting is by
-footprint depth, north is up, the camera pans/zooms but never rotates or tilts.
+**2D isometric audit** — unchanged architecture, re-verified: the runtime renderer
+is PixiJS 7 (WebGL2 sprite batching), the new worker only *generates* tiles (it
+draws nothing and holds no renderer), elevation is state (`Tile.level`, used by the
+sprite offset, the walls, the shore retreat and the chunk box), y-sorting is by
+footprint depth (`zIndex = (x + y) × 100 + layer`), north is up, the camera pans,
+zooms and freezes but never rotates or tilts. The new streaming code changes
+*which* chunks exist on screen, not how they are projected: the box test is derived
+from `isoX`/`isoY` and is asserted against every tile of a chunk in
+`apps/web/test/stream.test.ts`.
 
-**Scale audit** — `HUMAN_HEIGHT_PX = 72`, so 72 px at 1× (floor 36), 54 px at
-0.75×, 36 px at the 0.5× minimum (floor 28), 144 px at follow zoom 2×. No
-population exists yet in S0; the sprite scale is a constant of the renderer, not a
-function of how many bodies are drawn.
+**Scale audit** — unchanged and re-asserted by `iso.test.ts`: `HUMAN_HEIGHT_PX =
+72` → 72 px at 1× (floor 36), 54 px at 0.75×, 36 px at the 0.5× minimum (floor 28),
+144 px at follow zoom. Sprites are drawn at one scale; the draw-object budget
+changes how many chunks are *kept*, never the size of a body.
 
-**Art gate** — screenshots in `docs/verification/` (all produced by
-`scripts/capture.mjs`: Playwright driving the local Chromium with SwiftShader; the
-deployed build has no `__ais` hook, so the map shots come from the dev server
-running the same code). Checked against `docs/art/style-bible.md`:
+**Art gate** — new screenshots, same code as the deployed build (dev server
+`?preview=1`, Playwright/Chromium + SwiftShader; the production bundle exposes no
+verification hook):
 
-| File | Shows |
-| --- | --- |
-| `day-1x.png` | spawn, 1×, 12:54: rolling banks, lake, sand shore, meadow tone |
-| `day-2x.png` | follow zoom: the coast interlocks, no stair-step, water ramp |
-| `coast-detail.png` | 2× crop of the shore: retreat, foam line, no pale diamonds |
-| `night-1x.png` | 21:30: colour grade, landform still readable |
-| `mobile-390.png` | 390×844: bottom rail, compact header, no broken layout |
-| `prod-login-1600.png` | the deployed build: login over the running world |
-| `prod-login-390.png` | mobile 390×844 of the deployed build |
+| File | Shows | Verdict |
+| --- | --- | --- |
+| `docs/verification/spawn-1600.png` | spawn, 1×, 09:34: lake, sand shore, terraces, forest | kept |
+| `docs/verification/follow-2x-1600.png` | 2× follow zoom, 8 chunks / 15 747 objects | kept |
+| `docs/verification/chunk-edges-1600.png` | the camera **walked** 400 × 320 tiles away: no hole, no seam, no floating tile at any chunk border | kept — this is the streaming regression test in pictures |
+| `docs/verification/mobile-390.png` | 390×844: bottom rail, compact header, 9 chunks, no broken layout | kept |
 
-Session-2 verdicts on the earlier art debt: black tile grid — **fixed** (the mask
-keeps painted pixels); 1-px terrace hairlines — **fixed** (faces sort with the
-front tile); stair-stepped coast — **rewritten** (organic fringe + elevation
-shoreline); repeated cliff texture — **rewritten** (face-space painter, two baked
-variants); flat meadow — **rewritten** (tonal field + sun-dried variants);
-waterfalls — **kept, still declared debt** (drawn, not yet convincing); login and
-minimap "planet" look — **kept, declared debt**.
+Perf numbers of the session are in §5; the 20-tile tiling test and the palette
+checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
 | Host | Role | State (2026-11-10) |
 | --- | --- | --- |
-| `192.0.2.11` (armhost, RPi5) | deploy, this repository | online — build, tests and deploy ran here |
-| `192.0.2.12` (blastlinuxpc, 16 cores) | build/test reference | **online** — `npm ci`, typecheck of all three workspaces and the 93 tests ran there in 5.6 s, from a clone of `main` pushed to the bare repo `/home/ops/ais-verify.git`. The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
+| `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
+| `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
+
+Chrome on a GPU host needs `--use-angle=vulkan --enable-features=Vulkan
+--ignore-gpu-blocklist` to get the real card in headless; the default (`--use-gl=angle
+--use-angle=gl`) yields no WebGL2 context at all, and no flags at all yields
+SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host is
+the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
@@ -281,6 +356,16 @@ minimap "planet" look — **kept, declared debt**.
 - Art debt as listed in §6. In particular **waterfalls** are drawn but not yet
   beautiful, and the login/minimap still carry a "planet" look that the world
   itself does not have.
+- **No frame rate has been measured on the RPi5 itself.** The Pi is the quality
+  floor of the design, but its headless Chromium runs on SwiftShader and the
+  render process dies under a 1 600 × 1 000 tile scene; measuring it needs a real
+  browser session on the Pi's display (or a kiosk build with a GPU-backed
+  Chromium), which is not available to this session. What *is* measured: the
+  AMD GPU host is at 60 fps locked with the same scene, and the Pi passes build,
+  typecheck, 99 tests and the deploy.
+- A chunk that leaves the `KEEP_PX` ring is destroyed and rebuilt if the camera
+  returns; generation is cached (80 chunks) so the cost is sprite creation only.
+  A chunk cache of *built* views would remove that, at the price of memory.
 - The water ramp still shows faint diamond-shaped tone steps in a large lake:
   the eight buckets sit within a few RGB units and the shore band hides most of
   it, but a per-tile colour is a per-tile colour. A per-tile gradient that

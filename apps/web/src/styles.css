@@ -182,6 +182,8 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .drawer {
   position: absolute; left: 86px; top: 78px; bottom: 78px;
+  /* Above the map hint and the map controls: a drawer is never covered. */
+  z-index: 6;
   width: 382px;
   display: flex; flex-direction: column;
   border-radius: 18px;

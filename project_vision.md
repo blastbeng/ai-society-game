@@ -186,13 +186,49 @@ number is not a GPU measurement — the claim here is only "same sprite count").
 not convincing; tree crowns are five variants and repeat in a forest at 2×; the
 water ramp still shows faint diamond tone steps in a large lake.
 
+### 2026-11-10 — Session 3: what the frame is allowed to cost, and the pace of the world
+
+Two decisions with numbers attached, because both were reported as defects and a
+defect is closed by a measurement.
+
+**Streaming is decided on the screen area a chunk covers, and terrain generation
+never runs on the frame thread.** The old rule (tile-space box of the viewport
+corners + two chunks of margin on every side) streamed 49 chunks / 97 146 display
+objects for ~1 500 visible tiles. The new rule (`apps/web/src/render/stream.ts`)
+tests each chunk's own screen box, memoises it, prefetches at 220 px and keeps to
+340 px, and *does not draw* a kept chunk that is outside the screen. Generation
+moved to `chunkWorker.ts`; sprite building stays on the frame thread, one arrived
+chunk per frame. Rationale: a chunk is pure in `(seed, cx, cy)`, so the thread is
+an implementation detail of *when* a chunk appears, never of *what* the world is —
+determinism and replay are untouched (the arrival frame is not part of the state).
+Measured on the GPU host: 60 fps locked (p50 16.7 ms), worst frame during a 200-tile
+pan 26 ms, was 346 ms.
+
+**A frame budget is not a licence to change the world.** The caches added by this
+session (`boxes` 4 096, `chunkCache` 80, `arrived` 8, `inflight` 6) are budgets of
+*drawing*: evicting one costs a regeneration, never a tile of the simulated state.
+The distinction is the standing `No limit` decision applied to the renderer.
+
+**One simulated day is two real hours at 1×.** `REAL_SECONDS_PER_DAY = 7200`,
+`SIM_MINUTES_PER_REAL_SECOND = 0.2`, and the tick advances a *fraction* of a minute
+(`0.05 × speed` at a 250 ms tick). Two consequences worth recording: the chronicle
+samples weather on simulated time (every 4 simulated minutes) rather than on a
+count of real ticks, so the event rate is a property of the world and not of the
+event loop; and the ephemeris reads a continuous hour, so sun, moon, compass and
+shadows move smoothly at a slow pace instead of stepping once per simulated minute.
+
+**Backlog, deliberately not done.** A cache of *built* chunk views (sprites kept
+alive off-screen instead of destroyed and rebuilt) would remove the rebuild cost
+when the camera returns; it trades memory for a cost that is already cached at the
+generation level. Recorded in README §8, not scheduled.
+
 ### 2026-11-10 — Next admissible unit
 
-**Waterfalls**, the last named art defect of S0: a river crossing a terrace must
-show a real falling sheet with foam at the base, a plunge pool and a visible
-drop, and the sheet must be anchored to the elevation step it fills. Then S0's
-gate is closed and the next milestone is **S1 — the naked human** (bodies, needs,
-perception, reflexes, a 72 px person at 1× that can be followed).
+**Waterfalls**, still the last named art defect of S0: a river crossing a terrace
+must show a real falling sheet with foam at the base, a plunge pool and a visible
+drop, anchored to the elevation step it fills. Then S0's gate is closed and the
+next milestone is **S1 — the naked human** (bodies, needs, perception, reflexes, a
+72 px person at 1× that can be followed).
 
 ---
 
