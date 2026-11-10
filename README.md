@@ -381,6 +381,7 @@ the world scale of a terrace (20 px per level at 1×).
 | `docs/verification/waterfall-1x-1600.png` | the torrent at 1×: four 1-terrace cascades across a 20 m river, each with a crest and a whitewash | kept — the step is legible and no longer a picket fence |
 | `docs/verification/waterfall-2x-1200.png` | a 4-terrace fall where a river plunges into the sea, 96 px of sheet, follow zoom | kept — see §8 for the one artefact left (the pale crest against dark water) |
 | `docs/verification/waterfall-mobile-390.png` | 390×844 at 0.75× with the same torrent | kept — the cascade is still recognisable at the mobile default zoom |
+| `docs/verification/prod-18090-session4.png` | the deployed build on 18090, after the restart | kept — this is the same code that is serving now |
 
 **Cap audit** — new occurrences in the files of session 3:
 
