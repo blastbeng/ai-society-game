@@ -272,7 +272,7 @@ function AdminDrawer({
         <div className="stat-grid two mono">
           <Stat label={t.seed} value={world ? String(world.seed) : '—'} />
           <Stat label={t.tick} value={world ? String(Math.round(world.tick)) : '—'} />
-          <Stat label={t.chunks} value={frame ? String(frame.chunks) : '—'} />
+          <Stat label={t.chunks} value={frame ? `${frame.drawnChunks} / ${frame.chunks}` : '—'} />
           <Stat label={t.sprites} value={frame ? String(frame.sprites) : '—'} />
           <Stat label={t.fps} value={frame ? String(frame.fps) : '—'} />
           <Stat label={t.renderer} value={frame ? frame.renderer : '—'} />

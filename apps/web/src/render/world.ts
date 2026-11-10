@@ -72,6 +72,8 @@ interface ChunkView {
   key: string;
   cx: number;
   cy: number;
+  /** Whether the chunk is inside the screen and therefore drawn. */
+  onScreen: boolean;
   chunk: Chunk;
   sprites: DisplayObject[];
   water: WaterAnim[];
@@ -85,8 +87,10 @@ interface ChunkView {
 export interface FrameInfo {
   fps: number;
   chunks: number;
-  /** World display objects Pixi sorts, transforms and batches every frame. */
+  /** World display objects that exist in memory (kept chunks included). */
   sprites: number;
+  /** Chunks inside the screen: what is actually drawn. */
+  drawnChunks: number;
   /** Which 2D backend is drawing: the GPU one, or the software fallback. */
   renderer: string;
   tiles: number;
@@ -125,6 +129,16 @@ export class WorldEngine {
   private views = new Map<string, ChunkView>();
   /** Memoised screen boxes of chunks: the streaming decision, not a cache of state. */
   private boxes = new Map<string, Box>();
+  /** Terrain generation happens off the frame thread; see chunkWorker.ts. */
+  private worker: Worker | null = null;
+  private workerBroken = false;
+  private requestSeq = 0;
+  /** key -> request id, for the chunks the worker is generating right now. */
+  private inflight = new Map<string, number>();
+  /** Chunks inside the screen: the ones actually drawn this frame. */
+  private drawnChunks = 0;
+  /** Generated chunks waiting to be built into sprites, nearest first. */
+  private arrived: { cx: number; cy: number; chunk: Chunk }[] = [];
   private chunkCache = new Map<string, Chunk>();
   private pending = new Set<string>();
   private zoom: ZoomLevel = DEFAULT_ZOOM;
@@ -226,6 +240,7 @@ export class WorldEngine {
     this.buildPrecipitation();
     this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
 
+    this.worker = this.startWorker();
     this.attachInput();
     app.ticker.add(this.tick);
     this.started = true;
@@ -372,6 +387,12 @@ export class WorldEngine {
       this.loading = false;
       this.opts.onLoading?.(false, 1);
       this.worldLayer.sortableChildren = true;
+    } else if (this.worker && !this.workerBroken) {
+      // Ask the worker for the nearest missing chunks; they are built as they
+      // arrive, one per frame, so generation never runs on the frame thread.
+      const budget = 6 - this.inflight.size;
+      for (let i = 0; i < wanted.length && i < budget; i++) this.requestChunk(wanted[i].cx, wanted[i].cy);
+      this.drainArrived(keep);
     } else if (wanted.length) {
       const next = wanted[0];
       this.pending.add(next.key);
@@ -381,6 +402,73 @@ export class WorldEngine {
 
     for (const [key, view] of this.views) {
       if (!overlaps(this.chunkBox(view.cx, view.cy), keep)) this.unloadChunk(key, view);
+    }
+
+    // A chunk kept for hysteresis but outside the screen is not drawn: Pixi would
+    // otherwise transform and batch every sprite of it on every frame.
+    const screen = this.viewBox(0);
+    let drawn = 0;
+    for (const view of this.views.values()) {
+      const on = overlaps(this.chunkBox(view.cx, view.cy), screen);
+      if (on !== view.onScreen) {
+        view.onScreen = on;
+        for (const sprite of view.sprites) sprite.renderable = on;
+      }
+      if (on) drawn++;
+    }
+    this.drawnChunks = drawn;
+  }
+
+  private startWorker(): Worker | null {
+    if (typeof Worker === 'undefined') return null;
+    try {
+      const worker = new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<{ cx: number; cy: number; chunk: Chunk }>) => {
+        const { cx, cy, chunk } = event.data;
+        this.inflight.delete(`${cx},${cy}`);
+        this.arrived.push({ cx, cy, chunk });
+        // A burst of arrivals for a place the camera has already left is not
+        // worth building: the ones still wanted will be requested again.
+        if (this.arrived.length > 8) this.arrived.shift();
+      };
+      worker.onerror = () => {
+        // No worker (a CSP, an old browser): generation falls back to the frame
+        // thread, which is slower but produces exactly the same world.
+        this.workerBroken = true;
+        this.inflight.clear();
+        console.warn('[world] chunk worker unavailable, generating on the frame thread');
+      };
+      return worker;
+    } catch {
+      this.workerBroken = true;
+      return null;
+    }
+  }
+
+  private requestChunk(cx: number, cy: number): void {
+    const worker = this.worker;
+    if (!worker || this.workerBroken) return;
+    const key = `${cx},${cy}`;
+    if (this.inflight.has(key)) return;
+    const id = ++this.requestSeq;
+    this.inflight.set(key, id);
+    worker.postMessage({ id, seed: this.seed, cx, cy });
+  }
+
+  /** Build at most one arrived chunk per frame: sprite creation is frame work. */
+  private drainArrived(keep: Box): void {
+    for (let i = 0; i < this.arrived.length; i++) {
+      const item = this.arrived[i];
+      const key = `${item.cx},${item.cy}`;
+      if (this.views.has(key) || !overlaps(this.chunkBox(item.cx, item.cy), keep)) {
+        this.arrived.splice(i, 1);
+        i--;
+        continue;
+      }
+      this.arrived.splice(i, 1);
+      this.chunkCache.set(chunkKey(item.cx, item.cy), item.chunk);
+      this.buildChunk(item.cx, item.cy, item.chunk);
+      return;
     }
   }
 
@@ -401,13 +489,13 @@ export class WorldEngine {
     return chunk;
   }
 
-  private buildChunk(cx: number, cy: number): void {
+  private buildChunk(cx: number, cy: number, generated?: Chunk): void {
     if (this.destroyed) return;
     const key = `${cx},${cy}`;
     if (this.views.has(key)) return;
-    const chunk = this.getChunkData(cx, cy);
+    const chunk = generated ?? this.getChunkData(cx, cy);
     const view: ChunkView = {
-      key, cx, cy, chunk, sprites: [], water: [], falls: [], sway: [], shadows: [], detail: [], ground: [],
+      key, cx, cy, chunk, onScreen: true, sprites: [], water: [], falls: [], sway: [], shadows: [], detail: [], ground: [],
     };
     const add = (obj: DisplayObject): void => {
       this.worldLayer.addChild(obj);
@@ -988,6 +1076,7 @@ export class WorldEngine {
       fps: Math.round(this.app.ticker.FPS),
       chunks: this.views.size,
       sprites: this.worldLayer.children.length,
+      drawnChunks: this.drawnChunks,
       renderer: this.rendererName,
       tiles: this.views.size * CHUNK * CHUNK,
       camera: c,
@@ -1230,6 +1319,8 @@ export class WorldEngine {
 
   destroy(): void {
     this.destroyed = true;
+    this.worker?.terminate();
+    this.worker = null;
     this.detachInput();
     this.app.ticker.remove(this.tick);
     for (const [key, view] of this.views) this.unloadChunk(key, view);

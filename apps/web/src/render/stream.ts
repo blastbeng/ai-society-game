@@ -14,10 +14,18 @@ import { LEVEL_PX, TILE_H, TILE_PAD, TILE_W, isoX } from './iso';
  */
 const CHUNK = WORLD.CHUNK_TILES;
 
-/** Build a chunk whose box comes this close to the viewport, in world px at 1x. */
+/**
+ * Build a chunk whose box comes this close to the viewport, in world px at 1x.
+ * At one tile of panning per frame (32 px) this is several frames of lead, which
+ * is more than the worker needs to generate and deliver a chunk.
+ */
 export const PREFETCH_PX = 220;
-/** Keep a built chunk until its box is this far outside the viewport. */
-export const KEEP_PX = 520;
+/**
+ * Keep a built chunk until its box is this far outside the viewport. Chunks kept
+ * past this ring are not drawn either (their sprites are `renderable = false`),
+ * so the ring costs memory and nothing else.
+ */
+export const KEEP_PX = 340;
 /**
  * Elevation lifts a chunk up-screen, so a chunk whose tiles lie south of the
  * viewport can still be drawn inside it. The candidate scan widens by this many
