@@ -754,11 +754,32 @@ export class WorldEngine {
   }
 
   private unloadChunk(key: string, view: ChunkView): void {
-    for (const s of view.sprites) {
-      this.worldLayer.removeChild(s);
-      s.destroy();
-    }
+    this.removeSprites(view.sprites);
+    for (const s of view.sprites) s.destroy();
     this.views.delete(key);
+  }
+
+  /**
+   * Take a chunk's sprites out of the depth-sorted layer in one pass.
+   * `Container.removeChild` is `indexOf` + `splice` per sprite, i.e. O(children)
+   * each: unloading 2 000 sprites that way is ~50 M operations and was measured
+   * at 350 ms of frozen frame every time a chunk left the keep ring. The order of
+   * what stays is preserved, so the painter's order is untouched.
+   */
+  private removeSprites(sprites: DisplayObject[]): void {
+    if (!sprites.length) return;
+    const layer = this.worldLayer as unknown as { children: DisplayObject[]; _boundsID: number };
+    const doomed = new Set(sprites);
+    const kept: DisplayObject[] = [];
+    for (const child of layer.children) {
+      if (doomed.has(child)) {
+        (child as unknown as { parent: Container | null }).parent = null;
+      } else {
+        kept.push(child);
+      }
+    }
+    layer.children = kept;
+    layer._boundsID++;
   }
 
   // -------------------------------------------------------------------------
