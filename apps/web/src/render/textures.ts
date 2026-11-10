@@ -352,8 +352,12 @@ function drawWall(
   // forty-tile terrace. The mirror only moves the *detail* along the face — the
   // silhouette stays put, or the face would be torn out of its tile.
   const flipX = (x: number): number => (mirror ? W - 1 - Math.floor(x) : Math.floor(x));
+  // A one-terrace step is a bank, not a wall. The gradient used to fall to
+  // -0.44 of the ground tone, which painted every meadow terrace as a dark green
+  // ribbon and turned rolling grassland into a hedge maze at 1x and 0.75x. A bank
+  // is read by a lit lip and a contact shadow, not by a dark body.
   const stops: [number, number][] = levels <= 1
-    ? [[0, 0.14], [0.18, 0.02], [0.55, -0.14], [0.85, -0.3], [1, -0.44]]
+    ? [[0, 0.16], [0.18, 0.05], [0.6, -0.06], [0.86, -0.15], [1, -0.24]]
     : [[0, 0.1], [0.5, 0], [1, -0.34]];
 
   // The face is painted two pixels past the mask on both sides: the mask keeps a
@@ -943,49 +947,204 @@ function drawFog(ctx: CanvasRenderingContext2D): void {
   ctx.putImageData(img, 0, 0);
 }
 
-function drawWaterfall(ctx: CanvasRenderingContext2D, levels: number, frame: number, seed: number): void {
-  const rnd = mulberry32(seed + frame * 13);
+/**
+ * The water that spills over ONE terrace face.
+ *
+ * Two rules decide the shape of this painter, and both come from bugs that are
+ * visible on screen:
+ *
+ * 1. **Face coordinates.** Every measurement is `d` = depth below the isometric
+ *    top edge, exactly as `drawWall` does it. A gradient in texture space is
+ *    sampled at a different phase by each tile of a cascade, so the lip and the
+ *    base of two neighbouring faces would sit at different heights and the fall
+ *    line would come out as a row of ragged flags.
+ * 2. **Full bleed across the face.** A torrent is several tiles wide, so the
+ *    crest and the aerated base must reach both edges of the face: two faces of
+ *    the same fall line then join into one continuous curtain. The previous
+ *    painter drew five thin white filaments over a nearly transparent sheet, so
+ *    the vertical gaps between them read as a picket fence and each tile of the
+ *    line started its own foam.
+ *
+ * The streak pattern is periodic in `d / H` and scrolls downward by one period
+ * per five frames, so consecutive frames read as falling water instead of water
+ * shivering in place.
+ */
+function drawWaterfall(
+  ctx: CanvasRenderingContext2D,
+  levels: number,
+  frame: number,
+  seed: number,
+  mirror = 0,
+): void {
+  const W = 32;
   const H = levels * LEVEL_PX;
-  const totalH = H + 16;
+  const rnd = mulberry32(seed);
+  const frameCount = 5;
+  // One period of the pattern height, in face depth.
+  const period = H + 16;
+  const scroll = (frame % frameCount) / frameCount;
+  const topAt = (x: number): number => x / 2;
+
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(32, 16);
-  ctx.lineTo(32, 16 + H);
-  ctx.lineTo(0, H);
-  ctx.closePath();
-  ctx.clip();
-  // A glassy sheet rather than a row of white bars: the cascade is mostly
-  // translucent blue, with a few bright filaments and foam at both ends.
-  const sheet = ctx.createLinearGradient(0, 0, 0, totalH);
-  sheet.addColorStop(0, 'rgba(168,235,239,0.72)');
-  sheet.addColorStop(0.35, 'rgba(104,198,212,0.55)');
-  sheet.addColorStop(1, 'rgba(48,130,160,0.45)');
-  ctx.fillStyle = sheet;
-  ctx.fillRect(0, 0, 32, totalH);
-  for (let i = 0; i < 5; i++) {
-    const x = 2 + rnd() * 26;
-    const w = 2 + Math.floor(rnd() * 4);
-    const a = 0.16 + rnd() * 0.3;
-    ctx.fillStyle = `rgba(236,252,252,${a})`;
-    for (let y = 0; y < totalH; y += 2) {
-      const wob = Math.sin((y + frame * 2.2) * 0.28 + i * 1.7) * 0.8;
-      ctx.fillRect(Math.round(x + wob), y, w, 2);
+  // The two faces of a terrace are mirror images of each other. Mirroring the
+  // *canvas* bakes shape and detail together; mirroring only the detail (which
+  // is what a `scale.x = -1` sprite transform does at draw time) leaves the
+  // silhouette pointing the other way, and the sheet lands half a tile off its
+  // face — water hanging in the air beside the cliff, which is what this
+  // painter did before.
+  if (mirror) {
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
+  }
+  // No polygon clip: every column is painted on integer rows, computed from the
+  // face edge, which is what gives the face its crisp 1 px stepped silhouette.
+  // Clipping a 0.5-slope polygon antialiases the top row of every odd column, so
+  // the crest came out as alternating white and dark teeth against the water.
+  // Body: one flat sheet per face, painted column by column along the face so
+  // the lip follows the isometric diagonal. It is a *waterfall*, so it is
+  // lighter than the water it lands in (the sheet is aerated) but never white —
+  // white is reserved for the crest and the foam.
+  for (let x = 0; x < W; x++) {
+    const yTop = Math.round(topAt(x));
+    const g = ctx.createLinearGradient(0, yTop, 0, yTop + H);
+    // The column tone is a slow horizontal field: a cascade painted with one
+    // gradient per column, identical in every column, reads as a hanging veil.
+    const tone = 0.5 + 0.5 * Math.sin(x * 0.42 + seed * 0.7) * Math.cos(x * 0.17);
+    g.addColorStop(0, `rgba(${Math.round(96 + tone * 20)},${Math.round(186 + tone * 16)},${Math.round(204 + tone * 12)},0.92)`);
+    g.addColorStop(0.16, `rgba(${Math.round(84 + tone * 26)},${Math.round(180 + tone * 18)},${Math.round(200 + tone * 12)},0.9)`);
+    g.addColorStop(0.52, `rgba(${Math.round(62 + tone * 26)},${Math.round(152 + tone * 22)},${Math.round(176 + tone * 16)},0.9)`);
+    g.addColorStop(0.86, `rgba(${Math.round(108 + tone * 26)},${Math.round(192 + tone * 18)},${Math.round(206 + tone * 14)},0.9)`);
+    g.addColorStop(1, `rgba(${Math.round(166 + tone * 24)},${Math.round(222 + tone * 14)},${Math.round(230 + tone * 10)},0.94)`);
+    ctx.fillStyle = g;
+    // Three rows above the face edge: the lip has to overhang the terrace riser,
+    // or the riser peeks above the crest as a dark hairline.
+    ctx.fillRect(x, yTop - 3, 1, H + 5);
+  }
+
+  // Falling streams: they widen as they accelerate and their brightness pulses
+  // downward, which is what makes a still sheet read as moving water.
+  const streams = 13;
+  for (let i = 0; i < streams; i++) {
+    const base = rnd() * W;
+    const w0 = 0.9 + rnd() * 2;
+    const speed = 0.7 + rnd() * 0.8;
+    const bright = rnd() < 0.68;
+    const strength = 0.14 + rnd() * 0.3;
+    // A stream is one column of rows, not a pixel loop over the whole face: the
+    // face is only 32 px wide, so the shear of a 3 px run is under 2 px and the
+    // eye cannot tell. Baking stays inside the startup paint budget.
+    for (let d = 0; d < H; d++) {
+      const grow = 0.5 + 0.95 * (d / Math.max(1, H));
+      const w = Math.max(1, Math.round(w0 * grow));
+      if (w > 6) continue;
+      const pulse = 0.5 + 0.5 * Math.sin((d / period + scroll * speed) * Math.PI * 4 + i);
+      const px = base - w / 2;
+      ctx.fillStyle = bright
+        ? `rgba(248,255,255,${(strength * (0.35 + 0.65 * pulse)).toFixed(3)})`
+        : `rgba(38,124,146,${(strength * 0.7 * (0.3 + 0.7 * pulse)).toFixed(3)})`;
+      ctx.fillRect(Math.round(px), Math.round(topAt(px + w / 2)) + d, w, 1);
     }
   }
-  // Lip foam.
-  ctx.fillStyle = 'rgba(250,255,255,0.9)';
-  for (let i = 0; i < 12; i++) {
-    const x = rnd() * 32;
-    ctx.fillRect(x, x * 0.5 + 1 + rnd() * 2, 1 + rnd() * 3, 1);
+
+  // Crest: the lip curls over and breaks. It runs the whole width of the face,
+  // so it continues into the face beside it: a fall line is one line.
+  for (let x = 0; x < W; x++) {
+    const yTop = Math.round(topAt(x));
+    const curl = 1.6 + Math.sin(x * 0.55 + seed) * 0.9;
+    // The lip catches the light: a thin white crest, then the shadow the water
+    // throws on itself as it goes over.
+    // One row below the face edge: the white crest sits *in* the sheet, so the
+    // stepped silhouette of the face stays a mid tone and cannot read as teeth.
+    ctx.fillStyle = 'rgba(246,254,255,0.9)';
+    ctx.fillRect(x, yTop - 1, 1, Math.max(1, Math.round(curl)));
+    // A soft shadow under the lip instead of a hard line: a 1 px dark row on
+    // every column read as a dashed seam across the whole cascade.
+    if (x % 2 === 0) {
+      ctx.fillStyle = 'rgba(34,104,124,0.14)';
+      ctx.fillRect(x, yTop + Math.round(curl), 1, 1);
+    }
   }
-  // Base foam and spray.
-  for (let i = 0; i < 18; i++) {
-    const x = rnd() * 32;
-    const y = totalH - 8 + rnd() * 8;
-    ctx.globalAlpha = 0.35 + rnd() * 0.5;
+
+  // Aerated base: the sheet breaks up where it hits the pool. The plunge pool
+  // itself is a separate sprite on the receiving tile (see drawPlungeFoam),
+  // because this face is covered by the lower water sheet from here down.
+  const baseFrom = H - Math.min(H * 0.4, 12);
+  for (let i = 0; i < 46; i++) {
+    const x = rnd() * W;
+    const d = baseFrom + rnd() * Math.max(1, H - baseFrom);
+    ctx.globalAlpha = 0.3 + rnd() * 0.6;
+    ctx.fillStyle = rnd() < 0.7 ? '#ffffff' : '#cdf3f6';
+    ctx.fillRect(Math.round(x), Math.round(topAt(x)) + Math.round(d), 1 + Math.floor(rnd() * 3), 1);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+/**
+ * The whitewash where a fall lands: a band that hugs the receiving tile's
+ * upstream edge, painted in effect coordinates like the sheet itself.
+ *
+ * A round foam blob per receiving tile (the first attempt) drew a string of
+ * pale ponds along the torrent, one per tile, because a fall line is as wide as
+ * the river. The impact zone of a fall is not a circle either: it is the strip
+ * of water the sheet plunges into, so the band follows the edge and fades
+ * inward over a few pixels.
+ */
+function drawPlungeFoam(
+  ctx: CanvasRenderingContext2D,
+  frame: number,
+  seed: number,
+  mirror = 0,
+): void {
+  // Wider than a tile on purpose: the bands of two neighbouring receiving tiles
+  // overlap, so the whitewash is one line along the fall instead of a row of
+  // pale rectangles. The ends fade out for the same reason.
+  const W = 40;
+  const DEPTH = 12;
+  const rnd = mulberry32(seed);
+  const topAt = (x: number): number => x / 2;
+  const endFade = (x: number): number => Math.min(1, Math.min(x, W - 1 - x) / 7);
+  ctx.save();
+  if (mirror) {
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(W, W / 2);
+  ctx.lineTo(W, W / 2 + DEPTH);
+  ctx.lineTo(0, DEPTH);
+  ctx.closePath();
+  ctx.clip();
+
+  // The wash: brightest on the impact line, fading into the pool.
+  for (let x = 0; x < W; x++) {
+    const yTop = topAt(x);
+    const g = ctx.createLinearGradient(0, yTop, 0, yTop + DEPTH);
+    g.addColorStop(0, `rgba(255,255,255,${(0.72 * endFade(x)).toFixed(3)})`);
+    g.addColorStop(0.35, `rgba(232,250,252,${(0.42 * endFade(x)).toFixed(3)})`);
+    g.addColorStop(0.75, `rgba(200,238,242,${(0.14 * endFade(x)).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(190,232,238,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, yTop - 1, 1, DEPTH + 3);
+  }
+  // Churn: short streaks running away from the edge, and the spray that the
+  // sheet throws up along it. Four frames keep it turning.
+  const spin = (frame % 4) / 4;
+  for (let i = 0; i < 26; i++) {
+    const x = rnd() * W;
+    const d = rnd() * DEPTH;
+    const len = 1 + Math.round(rnd() * 3);
+    ctx.globalAlpha = (0.22 + rnd() * 0.5) * (1 - d / (DEPTH + 2));
+    ctx.fillStyle = rnd() < 0.65 ? '#ffffff' : '#ddf6f8';
+    const wob = Math.round(Math.sin((x * 0.4 + spin * Math.PI * 2) + i) * 1.2);
+    ctx.fillRect(Math.round(x + wob * 0.3), Math.round(topAt(x) + d), len, 1);
+  }
+  for (let i = 0; i < 9; i++) {
+    const x = rnd() * W;
+    ctx.globalAlpha = 0.25 + rnd() * 0.45;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x, y, 1 + rnd() * 3, 1 + rnd() * 2);
+    ctx.fillRect(Math.round(x), Math.round(topAt(x) - 2 - rnd() * 3), 1, 1);
   }
   ctx.globalAlpha = 1;
   ctx.restore();
@@ -1039,12 +1198,25 @@ export function buildTextures(): TextureAsset {
     }
   }
 
+  // Both faces of a fall are baked, never mirrored at draw time: a mirrored
+  // sprite transform moves the sheet half a tile — the exact bug the cliff faces
+  // had before they were split into two baked variants.
   const fallHeights = [1, 2, 3, 4, 6, 8, 12, 16, 24];
   const fallFrames = 5;
   for (const levels of fallHeights) {
-    for (let frame = 0; frame < fallFrames; frame++) {
-      atlas.add(`fall:${levels}:${frame}`, 32, levels * LEVEL_PX + 16, (ctx) =>
-        drawWaterfall(ctx, levels, frame, 0x9e3d + levels * 7));
+    for (const dir of ['se', 'sw'] as const) {
+      for (let frame = 0; frame < fallFrames; frame++) {
+        atlas.add(`fall:${dir}:${levels}:${frame}`, 32, levels * LEVEL_PX + 16, (ctx) =>
+          drawWaterfall(ctx, levels, frame, 0x9e3d + levels * 7, dir === 'se' ? 1 : 0));
+      }
+    }
+  }
+  // Two baked edges: `ne` is the face shared with (x, y-1) and `nw` with
+  // (x-1, y), which are mirror images — baked, never a flipped transform.
+  for (const edge of ['ne', 'nw'] as const) {
+    for (let frame = 0; frame < 4; frame++) {
+      atlas.add(`foam:${edge}:${frame}`, 40, 32, (ctx) =>
+        drawPlungeFoam(ctx, frame, 0x4c17 + frame * 131, edge === 'nw' ? 1 : 0));
     }
   }
 
@@ -1147,7 +1319,7 @@ export class Art {
     };
   }
 
-  waterfall(levels: number, frame: number): Texture {
+  waterfall(levels: number, frame: number, dir: 'se' | 'sw'): Texture {
     let chosen = 24;
     for (const h of [1, 2, 3, 4, 6, 8, 12, 16, 24]) {
       if (h >= levels) {
@@ -1156,7 +1328,11 @@ export class Art {
       }
       chosen = h;
     }
-    return this.tex(`fall:${chosen}:${frame % 5}`);
+    return this.tex(`fall:${dir}:${chosen}:${frame % 5}`);
+  }
+
+  foam(edge: 'ne' | 'nw', frame: number): Texture {
+    return this.tex(`foam:${edge}:${frame % 4}`);
   }
 
   tree(species: TreeSpecies, variant: number, snowy: boolean): Texture {

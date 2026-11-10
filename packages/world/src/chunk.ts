@@ -67,6 +67,8 @@ export interface Chunk {
   tiles: Tile[];
   /** Waterfalls inside the chunk. */
   waterfalls: Waterfall[];
+  /** Tiles that a fall lands on: the plunge pool under a cascade. */
+  cascades: Cascade[];
 }
 
 export interface Waterfall {
@@ -74,8 +76,28 @@ export interface Waterfall {
   y: number;
   /** Whole terraces the river drops over this edge. */
   dropLevels: number;
+  /** Width of the falling water on the face, in tiles. */
   width: number;
+  /** Which face of the tile the water spills over: `se` = the face shared
+   * with (x+1, y), `sw` = the face shared with (x, y+1). Absolute in the
+   * projection: the camera never rotates, so a face is a fixed edge. */
   dir: 'se' | 'sw';
+  /** The tile the water lands on. */
+  to: { x: number; y: number };
+}
+
+/** The whitewash of a fall: the water sheet lands on this tile, so the foam
+ * lives here and not on the lip (a foam body per falling tile drew a string of
+ * separate specks along one edge). */
+export interface Cascade {
+  x: number;
+  y: number;
+  /** Terraces dropped by the highest incoming face. */
+  dropLevels: number;
+  /** Water pours over this tile's north-west edge (the se face of (x-1, y)). */
+  nw: boolean;
+  /** Water pours over this tile's north-east edge (the sw face of (x, y-1)). */
+  ne: boolean;
 }
 
 export function chunkKey(cx: number, cy: number): string {
@@ -229,33 +251,63 @@ export function generateChunk(seed: number, cx: number, cy: number): Chunk {
     }
   }
 
+  // A waterfall is a *face* the drawn water surface steps down over, and the
+  // drop is exactly the difference of the two surfaces: `waterLevel` is the
+  // elevation field quantised to terraces, so water can only spill over the edge
+  // its surface is higher than. Nothing here decides that a river "has" a fall;
+  // the field decides, and a flat river has none.
   const waterfalls: Waterfall[] = [];
+  const cascadeBy = new Map<string, Cascade>();
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
       const tile = tiles[j * size + i];
-      if (tile.water?.kind !== 'river') continue;
-      const seIdx = j * size + i + 1;
-      const swIdx = (j + 1) * size + i;
-      if (i + 1 < size) {
-        const other = tiles[seIdx];
-        if (!other.water) continue;
-        const drop = tile.waterLevel - other.waterLevel;
-        if (drop > 0 && drop < 25) {
-          waterfalls.push({ x: tile.x, y: tile.y, dropLevels: drop, width: other.water.kind === 'river' ? 2.6 : 1.9, dir: 'se' });
+      if (!tile.water) continue;
+
+      // The tiles that can pour *onto* this one: (x-1, y) over the se face and
+      // (x, y-1) over the sw face. Both come from the halo, so a fall that
+      // starts in the neighbouring chunk still gets its plunge pool drawn here.
+      for (const [dx, dy, edge] of [[-1, 0, 'nw'], [0, -1, 'ne']] as const) {
+        if (dx < 0 && i === 0) continue;
+        if (dy < 0 && j === 0) continue;
+        const up = ext[(j + 1 + dy) * extSize + (i + 1 + dx)];
+        if (!up.water || up.water.kind === 'sea') continue;
+        const drop = up.waterLevel - tile.waterLevel;
+        if (drop <= 0 || drop >= 25) continue;
+        const key = `${tile.x},${tile.y}`;
+        const prev = cascadeBy.get(key);
+        if (prev) {
+          prev[edge] = true;
+          prev.dropLevels = Math.max(prev.dropLevels, drop);
+        } else {
+          cascadeBy.set(key, { x: tile.x, y: tile.y, dropLevels: drop, nw: edge === 'nw', ne: edge === 'ne' });
         }
       }
-      if (j + 1 < size) {
-        const other = tiles[swIdx];
-        if (!other.water) continue;
-        const drop = tile.waterLevel - other.waterLevel;
-        if (drop > 0 && drop < 25) {
-          waterfalls.push({ x: tile.x, y: tile.y, dropLevels: drop, width: other.water.kind === 'river' ? 2.6 : 1.9, dir: 'sw' });
-        }
+
+      if (tile.water.kind === 'sea') continue;
+      // The sea is one flat surface: a sea tile can never be the top of a fall.
+      const faces: { other: Tile; dir: 'se' | 'sw' }[] = [];
+      if (i + 1 < size) faces.push({ other: tiles[j * size + i + 1], dir: 'se' });
+      if (j + 1 < size) faces.push({ other: tiles[(j + 1) * size + i], dir: 'sw' });
+      for (const face of faces) {
+        // Each face is tested on its own: a dry se neighbour used to hide the
+        // sw face behind a `continue` and silently delete half the cascades.
+        if (!face.other.water) continue;
+        const drop = tile.waterLevel - face.other.waterLevel;
+        if (drop <= 0 || drop >= 25) continue;
+        waterfalls.push({
+          x: tile.x,
+          y: tile.y,
+          dropLevels: drop,
+          width: face.other.water.kind === 'river' ? 2.6 : 1.9,
+          dir: face.dir,
+          to: face.dir === 'se' ? { x: tile.x + 1, y: tile.y } : { x: tile.x, y: tile.y + 1 },
+        });
       }
     }
   }
+  const cascades = [...cascadeBy.values()];
 
-  return { cx, cy, size, tiles, waterfalls };
+  return { cx, cy, size, tiles, waterfalls, cascades };
 }
 
 /** A single tile without building a whole chunk (used by spawn search and tests). */

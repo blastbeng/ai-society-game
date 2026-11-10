@@ -53,7 +53,15 @@ interface WaterAnim {
 interface FallAnim {
   sprite: Sprite;
   levels: number;
-  width: number;
+  dir: 'se' | 'sw';
+}
+
+/** The whitewash a fall lands in: one band on the water sheet per poured edge. */
+interface PlungeAnim {
+  sprite: Sprite;
+  edge: 'ne' | 'nw';
+  x: number;
+  y: number;
 }
 
 interface SwayItem {
@@ -88,6 +96,7 @@ interface ChunkView {
   sprites: DisplayObject[];
   water: WaterAnim[];
   falls: FallAnim[];
+  plunges: PlungeAnim[];
   sway: SwayItem[];
   shadows: ShadowItem[];
   detail: Sprite[];
@@ -158,6 +167,7 @@ export class WorldEngine {
   private simMinutes: number;
   private waterFrame = 0;
   private fallFrame = 0;
+  private foamFrame = 0;
   private waterTimer = 0;
   private fallTimer = 0;
   private swayTimer = 0;
@@ -505,7 +515,7 @@ export class WorldEngine {
     if (this.views.has(key)) return;
     const chunk = generated ?? this.getChunkData(cx, cy);
     const view: ChunkView = {
-      key, cx, cy, chunk, onScreen: true, sprites: [], water: [], falls: [], sway: [], shadows: [], detail: [], ground: [],
+      key, cx, cy, chunk, onScreen: true, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
     };
     const add = (obj: DisplayObject): void => {
       this.worldLayer.addChild(obj);
@@ -653,29 +663,56 @@ export class WorldEngine {
       }
     }
 
-    // Waterfalls, placed on the cliff edge the river pours over.
+    // Waterfalls: one sheet per face the water surface steps down over. The
+    // face is the edge shared by the two tiles, so its position follows from the
+    // projection and never from a mirrored sprite transform:
+    //   sw face = our W–S edge, top edge (0,0)→(32,16)  → x = sx − 32
+    //   se face = our E–S edge, top edge (32,0)→(0,16)  → x = sx, baked mirrored
+    // Both faces are baked; the sheet is stretched to the exact terrace drop.
     for (const fall of chunk.waterfalls) {
       const tile = chunk.tiles[(fall.y - cy * CHUNK) * CHUNK + (fall.x - cx * CHUNK)];
       if (!tile) continue;
       const levels = Math.max(1, Math.min(24, fall.dropLevels));
-      const tex = this.art.waterfall(levels, 0);
-      const sprite = new Sprite(tex);
+      const sprite = new Sprite(this.art.waterfall(levels, 0, fall.dir));
       const sx = isoX(tile.x, tile.y);
       const sySurf = isoY(tile.x, tile.y, tile.waterLevel);
-      if (fall.dir === 'se') {
-        sprite.anchor.set(0, 0);
-        sprite.position.set(sx + 32, sySurf + 16);
-        sprite.scale.set(-1, 1);
-      } else {
-        sprite.anchor.set(0, 0);
-        sprite.position.set(sx - 32, sySurf + 16);
-      }
+      sprite.anchor.set(0, 0);
+      sprite.position.set(fall.dir === 'se' ? sx : sx - 32, sySurf + 16);
       sprite.height = levels * LEVEL_PX + 16;
       // Above the water sheet: this face fills the step between two water
       // levels, so it must never be hidden by the lower water tile.
       sprite.zIndex = (tile.x + tile.y + 1) * DEPTH_PER_TILE + 4;
       add(sprite);
-      view.falls.push({ sprite, levels, width: fall.width });
+      view.falls.push({ sprite, levels, dir: fall.dir });
+    }
+
+    // Plunge pools. The foam belongs to the tile the water lands on, not to the
+    // falling tile: a torrent is several tiles wide and a foam ring per face
+    // drew a row of specks along one edge instead of a base. It is drawn above
+    // the receiving water sheet, and it is wider than a tile so two faces
+    // feeding the same tile share one body of foam.
+    for (const pour of chunk.cascades) {
+      const tile = chunk.tiles[(pour.y - cy * CHUNK) * CHUNK + (pour.x - cx * CHUNK)];
+      if (!tile || !tile.water) continue;
+      const nx = isoX(tile.x, tile.y);
+      const ny = isoY(tile.x, tile.y, tile.waterLevel);
+      // One band per edge a fall pours over: our north-west edge is the se face
+      // of (x-1, y), our north-east edge is the sw face of (x, y-1). Both bands
+      // sit on the water sheet, on the line the sheet actually lands on.
+      const edges: { edge: 'ne' | 'nw'; x: number; y: number }[] = [];
+      // The 40 px band is centred on the face: 4 px past each end, and 2 px up
+      // the slope so its top edge stays on the impact line.
+      if (pour.nw) edges.push({ edge: 'nw', x: nx - 36, y: ny - 2 });
+      if (pour.ne) edges.push({ edge: 'ne', x: nx - 4, y: ny - 2 });
+      for (const e of edges) {
+        const foam = new Sprite(this.art.foam(e.edge, 0));
+        foam.anchor.set(0, 0);
+        foam.position.set(e.x, e.y);
+        foam.alpha = 0.7 + Math.min(0.3, pour.dropLevels * 0.06);
+        foam.zIndex = (tile.x + tile.y) * DEPTH_PER_TILE + 28;
+        add(foam);
+        view.plunges.push({ sprite: foam, edge: e.edge, x: tile.x, y: tile.y });
+      }
     }
 
     this.views.set(key, view);
@@ -1056,11 +1093,10 @@ export class WorldEngine {
     if (this.fallTimer > 130) {
       this.fallTimer = 0;
       this.fallFrame = (this.fallFrame + 1) % 5;
+      this.foamFrame = (this.foamFrame + 1) % 4;
       for (const view of this.views.values()) {
-        for (const f of view.falls) {
-          const tex = this.art.waterfall(f.levels, this.fallFrame);
-          f.sprite.texture = tex;
-        }
+        for (const f of view.falls) f.sprite.texture = this.art.waterfall(f.levels, this.fallFrame, f.dir);
+        for (const p of view.plunges) p.sprite.texture = this.art.foam(p.edge, this.foamFrame);
       }
     }
 

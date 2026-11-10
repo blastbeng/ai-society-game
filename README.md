@@ -20,8 +20,8 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 
 | Milestone | State | Notes |
 | --- | --- | --- |
-| **S0 — naked planet** | **in progress** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. No humans, no cultural records. |
-| S1 — naked human | not started | bodies, needs, perception, reflexes |
+| **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
+| **S1 — naked human** | **next** | bodies, needs, perception, reflexes, a 72 px person at 1× that can be followed |
 | S2 — will and open ontology | not started | LLM deliberation outside the tick |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
@@ -127,6 +127,13 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
 
+Waterfall (`apps/web/src/render/textures.ts`): baked faces `1,2,3,4,6,8,12,16,24`
+terraces × 5 frames × 2 orientations; the sheet is stretched to the exact drop
+(`dropLevels × LEVEL_PX + 16`), so a 5-terrace fall is not drawn with a 6-terrace
+texture; the crest overhangs the riser by 3 px; the whitewash band is 40 px wide
+(one tile + 4 px per end) and 12 px deep, with faded ends so neighbouring bands
+overlap; 4 foam frames, cycled with the 5 fall frames every 130 ms.
+
 Streaming (`apps/web/src/render/stream.ts` — a chunk is decided on the screen box
 it covers, never on a coarse grid):
 
@@ -152,6 +159,51 @@ queue), particles 420 rain / 240 snow, 7 cloud sprites.
 a count of real ticks.
 
 ## 5. What changed
+
+### 2026-11-10, session 4 — the water that falls over a terrace
+
+Unit of work: **the waterfall**, the last named art defect of S0. The world had
+waterfalls before; they were wrong in three measurable ways, and fixing them
+closed S0's art gate.
+
+- **They hung beside the cliff, not on it.** The sheet was baked unmirrored and
+  placed with `scale.x = -1`, which mirrors *shape and detail together* at draw
+  time but leaves the painter's own silhouette pointing the other way — so the
+  se face of the step was painted as its mirror image and landed half a tile off,
+  in the air next to the riser. Both faces are now **baked** (a canvas
+  `translate`/`scale` inside the painter mirrors shape and detail at once) and
+  drawn without a transform. The geometry is asserted in `iso.test.ts`: the sheet
+  height `dropLevels × LEVEL_PX + 16` is exactly `isoY(to) − isoY(from)`, so it
+  cannot float above the pool or sink into it.
+- **They read as a picket fence.** Five thin white filaments were painted over a
+  nearly transparent sheet: the vertical gaps showed the terrace riser and every
+  tile of a fall line started its own foam. The painter now works in **face
+  coordinates** (like `drawWall`), paints a full-bleed body in a mid teal with
+  falling streams that widen and pulse downward, a white crest one row inside the
+  face, and, at the base, the sheet's own aeration. The streak pattern is periodic
+  in the face height and scrolls one period per five frames, so the 5-frame cycle
+  reads as flow instead of shivering.
+- **No base, and a foam blob that was not there.** The fall now carries `to` (the
+  tile it lands on) and the chunk carries a **cascade** record per receiving tile
+  with the two edges (`nw`, `ne`) a sheet can pour over. The whitewash is a band
+  painted along that edge on the water sheet, 40 px wide with faded ends so two
+  neighbouring bands overlap instead of drawing a row of pale ponds — which is
+  what a round foam sprite per tile did in the first attempt, at 64 px a tile.
+
+Two smaller things measured on the way, both kept:
+
+- the `sw` face of a river tile used to be skipped whenever its `se` neighbour
+  was dry (a `continue` inside the first branch hid the second face), so half the
+  cascades did not exist;
+- a one-terrace step was shaded down to `-0.44` of the ground tone, which painted
+  every meadow terrace as a dark ribbon. The bank gradient now falls to `-0.24`
+  with a lit lip and a contact shadow. **This did not remove the hedge-maze
+  reading** — see §8, it is the terracing itself, not the palette.
+
+Atlas: 773 frames after the change (console-measured: 90 fall frames, 8 foam
+frames, and the walls/water unchanged). Tests: **105 green** (was 99; +5 sim
+assertions on the falls and +1 projection assertion), typecheck clean on three
+workspaces, 35.9 s on the RPi5.
 
 ### 2026-11-10, session 3 — two hours per day, and a map that holds 60 fps
 
@@ -277,8 +329,14 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
-**Sandbox audit** — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
-over `apps/web/src`, `apps/server/src`, `packages/world/src`:
+Session 4 re-ran all five audits on the changed tree; the results are the tables
+below, with the session-4 additions marked.
+
+**Sandbox audit** (session 4 re-run) — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
+over `apps/web/src`, `apps/server/src`, `packages/world/src`: **three files, the
+same hits as session 3** (`spawn.ts` ×10, `types.ts`, `App.tsx` — the *place*
+score of the spawn search), nothing new. The waterfall code adds no content: it
+adds `to`, `cascades`, `nw`, `ne` — geometry, not narration.
 
 | Hit | Verdict |
 | --- | --- |
@@ -294,7 +352,37 @@ none); no UI element asks the player for a goal or grades them. **Idle run**:
 the deployed world kept producing them with the browser closed (its tick advanced
 unattended through the deploy).
 
-**Cap audit** — new occurrences in the files of this session:
+**Cap audit** (session 4 re-run) — `grep -rnE "\bcap\b|MAX_|MAX\b|slice\(|\.limit\("`
+over `world.ts`, `textures.ts`, `stream.ts`, `packages/world/src/chunk.ts`: the
+only hits are `device.slice(0, 32)` / `device.slice(0, 33)` — the GPU name shown in
+Admin → Diagnostics. No cap was added by this session; the new `cascades` array is
+**one entry per receiving tile**, i.e. it grows with the world, not with a budget.
+
+**2D isometric audit** (session 4) — the falls are painted into the same single
+atlas and drawn by the same PixiJS sprite batch; the two faces of a terrace are
+**baked**, so a fall is never a flipped sprite transform. The sheet's height is
+derived from the elevation field (`isoY(to) − isoY(from) = dropLevels × LEVEL_PX +
+16`, asserted), the depth sort puts it above the riser (`+4` vs `+3`) and below the
+receiving water (`+26`), and the whitewash sits above the water (`+28`). No 3D
+anything: `grep -riE "three\.js|babylon|orbit|PerspectiveCamera"` over
+`apps/web/src` → none.
+
+**Scale audit** (session 4) — untouched and re-asserted by `iso.test.ts`:
+`HUMAN_HEIGHT_PX = 72` at 1×, 54 at 0.75×, 36 at the 0.5× floor, 144 at follow
+zoom. Nothing in this session changes a sprite's scale; the waterfall is drawn at
+the world scale of a terrace (20 px per level at 1×).
+
+**Art gate** (session 4) — three new screenshots from the dev server
+(`?preview=1`, Playwright + Chromium/SwiftShader on the Pi), reviewed against
+`docs/art/style-bible.md`:
+
+| File | Shows | Verdict |
+| --- | --- | --- |
+| `docs/verification/waterfall-1x-1600.png` | the torrent at 1×: four 1-terrace cascades across a 20 m river, each with a crest and a whitewash | kept — the step is legible and no longer a picket fence |
+| `docs/verification/waterfall-2x-1200.png` | a 4-terrace fall where a river plunges into the sea, 96 px of sheet, follow zoom | kept — see §8 for the one artefact left (the pale crest against dark water) |
+| `docs/verification/waterfall-mobile-390.png` | 390×844 at 0.75× with the same torrent | kept — the cascade is still recognisable at the mobile default zoom |
+
+**Cap audit** — new occurrences in the files of session 3:
 
 | Occurrence | Verdict |
 | --- | --- |
@@ -372,6 +460,22 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   matches its neighbours at the shared edge is the next step.
 - Tree crowns are still five hand-painted variants: fine at 1×, repetitive in a
   forest at 2×.
+- **The meadow still reads as a hedge maze at 1× and 0.75×.** Measured in session
+  4: a one-terrace riser is a 20 px vertical face, and in the spawn's meadow the
+  terraces come every 4–8 tiles, so the bank ribbons cross the whole view. The
+  palette was already the smaller half of the problem — the gradient of a 1-level
+  bank was moved from `-0.44` to `-0.24` of the ground tone (sampled: the body
+  went from ≈`#4e6f33` to ≈`#577e3b`) and the reading did not change. The defect
+  is the terracing of an apparently flat meadow, i.e. a terrain decision
+  (`LEVEL_STEPS`, and whether a 1-level step should become a 2×1 dither), not a
+  painter. Recorded as the next art unit.
+- **A tall fall's crest is a bright staircase against dark water.** At 2× (see
+  `waterfall-2x-1200.png`) the 1:2 stepped silhouette of the face is visible as
+  notches where the near-white crest meets the deep sea. The crest was moved one
+  row inside the face to reduce the contrast; the rest is the projection.
+- The open-sea depth ramp still shows large flat facets at 2× (§8 above, known
+  since session 2; the 8 buckets are within a few RGB units in shallow water but
+  not in the abyss).
 - No LLM, MCP or Redis code is used yet; the compose file already attaches the
   networks for S2/S9.
 - The `chunkCache`/`BLOCK_CACHE` are per process; a restart rebuilds them from the

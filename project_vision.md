@@ -222,13 +222,78 @@ alive off-screen instead of destroyed and rebuilt) would remove the rebuild cost
 when the camera returns; it trades memory for a cost that is already cached at the
 generation level. Recorded in README §8, not scheduled.
 
+### 2026-11-10 — Session 4: a fall is a face, and the terrace it falls over
+
+**Unit of work: the waterfall, the last named art defect of S0.** Verdicts, with
+the reason, on everything touched:
+
+- **`Waterfall.dir` rendering — rewritten.** The `se` face was baked unmirrored
+  and drawn with `scale.x = −1`. That mirrors *shape and detail together* at draw
+  time but leaves the painter's silhouette pointing the other way, so the sheet
+  landed half a tile off its face: water hanging in the air beside the riser. Both
+  orientations are now baked with a canvas `translate`/`scale` at paint time and
+  drawn with no transform. This is the same rule the cliff faces already follow
+  after their own rewrite ("flipping a sprite transform moved the face half a
+  tile and tore the terrace"); the falls had never been brought under it.
+- **`drawWaterfall` — rewritten.** Three defects with one cause: the sheet was a
+  nearly transparent fill plus five thin white filaments, painted in texture space.
+  Gaps between filaments showed the riser (a picket fence), each tile of a fall
+  line started its own foam, and a vertical gradient sampled at a different phase
+  by every tile made neighbouring faces disagree at the joints. The painter now
+  works in **face coordinates** (`d` = depth below the isometric top edge, as
+  `drawWall` does), fills the face full-bleed, and reads as water: a teal body
+  whose column tone is a slow horizontal field, streams that widen and pulse
+  downward with a pattern periodic in the face height (one period per 5-frame
+  cycle = flow, not shivering), a white crest one row *inside* the face, and an
+  aerated base. Adding a polygon clip back would antialias the top row of every odd
+  column (a 1:2 stepped diagonal) — the first attempt did exactly that and the
+  crest came out as dark teeth; painted on integer rows, the face keeps a crisp
+  pixel-art silhouette.
+- **Cascade data — added (not decoration).** `Waterfall` gained `to` (the tile the
+  water lands on) and `Chunk` gained `cascades`, derived from the *same* rule as
+  the falls but read from the halo, so a fall that starts in the neighbouring
+  chunk still gets its whitewash drawn by the chunk that owns the receiving tile.
+  The whitewash is a band along the receiving edge (`nw` = the se face of
+  (x−1, y), `ne` = the sw face of (x, y−1)), not a blob: the first attempt drew a
+  64 px foam ellipse per receiving tile and produced a row of pale ponds along the
+  torrent, because a fall line is as wide as the river and a tile is 32 px of it.
+- **Two bugs fixed on the way.** The `sw` face of a river tile was skipped
+  whenever its `se` neighbour was dry (`continue` inside the first branch), so
+  half the cascades did not exist; and the sea is now excluded as the *top* of a
+  fall (one flat surface cannot pour).
+- **One-terrace bank gradient — adjusted, and it did not fix what I hoped.**
+  `drawWall`'s 1-level stops fell to `-0.44` of the ground tone; they now fall to
+  `-0.24` with the lit lip and the contact shadow doing the work. Measured: the
+  body of a bank moved from ≈`#4e6f33` to ≈`#577e3b`, and the meadow still reads
+  as a hedge maze. **The defect is the terracing, not the palette** — a 20 px
+  vertical face every 4–8 tiles in terrain that reads as flat. Recorded as the
+  next art unit; not hacked further in this session, because the honest fix is a
+  terrain decision (`LEVEL_STEPS`, or the 2×1 dither of the open question above).
+- **Kept after audit.** The water painter, the organic mask, the chunk halo, the
+  depth layers (the fall sorts above the riser `+4 > +3` and below the receiving
+  water `+26`, the whitewash above the water `+28`), the atlas/sprite-batch
+  pipeline, and the `WATER_*` palette. Nothing was rewritten for taste.
+
+**Measured.** Atlas 773 frames (90 fall + 8 foam + walls/water unchanged).
+Tests 99 → **105** green, typecheck clean on three workspaces, 35.9 s on the RPi5.
+The projection identity `isoY(to) − isoY(from) = dropLevels × LEVEL_PX + 16` is
+asserted, so the drawn sheet can never float above or sink into the pool.
+**S0's gate is closed** with the art debts of README §8 still open and declared.
+
 ### 2026-11-10 — Next admissible unit
 
-**Waterfalls**, still the last named art defect of S0: a river crossing a terrace
-must show a real falling sheet with foam at the base, a plunge pool and a visible
-drop, anchored to the elevation step it fills. Then S0's gate is closed and the
-next milestone is **S1 — the naked human** (bodies, needs, perception, reflexes, a
-72 px person at 1× that can be followed).
+**S1 — the naked human** is the next milestone: bodies (needs, temperature,
+fatigue, fertility, pregnancy, aging, wounds, death), perception, reflexes, the
+primitive action vocabulary and 2D isometric bodies with real proportions that
+stand on the ground, show their elevation level and can be followed. It is a
+milestone, not a session: the first admissible unit inside it is the **body
+record and its needs in `packages/world`**, with a deterministic test that a band
+survives N simulated days with no culture, no tools and no LLM, and that the
+weather acts on the bodies with measurable effects.
+
+Two art items stay open and are *not* prerequisites for S1, but they are the next
+art units: the terrace reading of the meadow (above) and the flat facets of the
+open-sea depth ramp.
 
 ---
 
@@ -239,10 +304,20 @@ next milestone is **S1 — the naked human** (bodies, needs, perception, reflexe
   reference sites (coast, mountain, wetland) so a cold spell is recorded somewhere
   it actually happened? Decided tentatively: **no** — a site list is authored
   content about *where* things matter. Inhabitants will answer it.
-- **Terracing vs. continuous slopes.** Terraces make cliffs and waterfalls
-  possible and are needed for the isometric elevation faces, but a 1-terrace step
-  is visually subtle at 1×. Consider a 2×1 dither between terraces instead of a
-  hard riser; measure legibility at 0.5× first.
+- **Terracing vs. continuous slopes (re-opened by measurement, 2026-11-10).**
+  Terraces make cliffs and waterfalls possible and are needed for the isometric
+  elevation faces, but the earlier note ("a 1-terrace step is visually subtle at
+  1×") was wrong. Measured in session 4: in the spawn meadow the terraces come
+  every 4–8 tiles, so their risers cross the whole view and the terrain reads as
+  a hedge maze at 1× and at the 0.75× mobile default. Lightening the bank gradient
+  changed the sampled colour but not the reading, so the options are now explicit
+  and none is free: (a) raise `LEVEL_STEPS` in the low bands so terraces are rarer
+  (changes the drawn world and the elevation levels everywhere); (b) a 2×1 dither
+  between terraces, which needs the front tile's ground to reach the riser or it
+  leaves a hole (the `__noWalls` experiment of session 4 shows the hole);
+  (c) keep the terraces and give the meadow a *slope shading* strong enough to
+  read the staircase as a slope. To be decided with screenshots at 0.5×, 0.75×
+  and 1× before any of them is implemented.
 - **Night grade.** The CSS multiply layer reaches 0.62 opacity; moonlight should
   stay readable enough to follow a body. Revisit together with the 2D light pass
   (S8) rather than by eye now.

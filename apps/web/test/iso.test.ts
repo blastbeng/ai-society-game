@@ -73,3 +73,24 @@ describe('depth is computed, never accidental', () => {
     expect(depthOf(10, 20, DEPTH_LAYERS.tree)).toBeGreaterThan(depthOf(10, 20, DEPTH_LAYERS.water));
   });
 });
+
+describe('a waterfall sheet fills exactly the step it falls over', () => {
+  it('spans the same pixels the elevation field drops between the two tiles', () => {
+    // The renderer stretches the sheet to `dropLevels * LEVEL_PX + 16`. If the
+    // projection disagreed with that arithmetic the sheet would float above the
+    // pool or sink into it — the same class of bug as a sprite off its tile.
+    for (const dir of ['se', 'sw'] as const) {
+      for (const [x, y, level] of [[10, 20, 5], [-146, 44, 30], [0, 0, 1], [900, -300, 12]]) {
+        for (const drop of [1, 2, 3]) {
+          const to = dir === 'se' ? [x + 1, y] : [x, y + 1];
+          const top = isoY(x, y, level);
+          const bottom = isoY(to[0], to[1], level - drop);
+          expect(bottom - top).toBe(drop * LEVEL_PX + 16);
+          expect(bottom - top).toBeGreaterThan(0);
+        }
+      }
+    }
+    // The face's own vertical extent is the drop plus the shear of one tile.
+    expect(LEVEL_PX).toBe(20);
+  });
+});
