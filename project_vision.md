@@ -280,6 +280,45 @@ The projection identity `isoY(to) − isoY(from) = dropLevels × LEVEL_PX + 16` 
 asserted, so the drawn sheet can never float above or sink into the pool.
 **S0's gate is closed** with the art debts of README §8 still open and declared.
 
+### 2026-11-10 — Session 5: the camera out to 10 %, and the two render bands
+
+Three decisions, all dated and binding until reverted.
+
+**1. The zoom ladder is 0.1 … 2, and 10 % is a product requirement, not a
+compromise.** `ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, stepped one level
+per input (wheel, `+`/`-`, buttons). The floors of §"Scale" still hold because
+`bodyScreenPx()` clamps the drawn height of a body in the overview band: zooming
+out widens the view, it never turns the inhabitants into dots.
+
+**2. Two render bands, split at `PLAY_ZOOM_MIN = 0.5`.** The play band draws tiles
+and sprites; the overview band draws **one painted image per chunk**, painted in
+the chunk worker from that chunk's own tiles. Why: a 1× screen is ~5 chunks
+(~10 000 display objects); at 10 % the same screen is ~250 chunks, i.e. ~300 000
+display objects, which no renderer ships at a usable rate — and the honest
+alternative (a world border at 50 %) is forbidden by the constitution. The map is
+not a different world and not a second source of truth: same tiles, same biome
+palette, same ephemeris for the hillshade, same seed, same projection, drawn in
+`worldLayer` and depth-sorted with the sprites. What it drops is *granularity*:
+ground detail, per-object shadows and water animation, all of which project below
+a pixel at 10 %, and all of which return at 50 %. `farmap.test.ts` pins that the
+image tiles the plane exactly (border and four-chunk corner included), that it is
+deterministic, and that its colours are the world's (water blue, land green, no
+opaque black texel).
+
+**3. Keys move the camera, not the map.** `panBy` moves the *layer*; a key named
+"north" must therefore pan the layer *down* the screen. The four movement keys
+are defined by the direction the player looks and are verified in a live probe
+(W → camY decreases, S → increases, A → west, D → east), because the inverted
+reading is exactly what a previous session shipped.
+
+**Measured** (RPi5, Chromium/SwiftShader, 1200×800, spawn, 12:51 winter): render
+time 10 % → 0.5–0.8 ms (252 map sprites), 25 % → 1.4–1.9 ms (55), 50 % → 51 ms
+(11 chunks, 20 700 tile sprites). The overview band is now the cheapest view.
+
+**Consequence for S1**: bodies are drawn **over** the overview map, at the clamped
+height, as sprites in the same layer — the band changes the terrain's
+representation, never the existence of an entity.
+
 ### 2026-11-10 — Next admissible unit
 
 **S1 — the naked human** is the next milestone: bodies (needs, temperature,

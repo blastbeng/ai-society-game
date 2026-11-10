@@ -1,4 +1,5 @@
 import { generateChunk } from '@ais/world';
+import { paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 
 /**
  * Chunk generation on a worker.
@@ -18,6 +19,16 @@ interface Request {
   seed: number;
   cx: number;
   cy: number;
+  /**
+   * Set in the overview band: paint the chunk's map here as well, so the frame
+   * thread only has to upload an image. Painting is ~30 000 texels per chunk,
+   * which is frame work nobody wants during a zoom-out.
+   */
+  map?: MapLight;
+  /** World px per map texel (see `mapTexelFor`). */
+  texel?: number;
+  /** How far the tile colours are interpolated (see `mapSmoothFor`). */
+  smooth?: number;
 }
 
 const post = (message: unknown): void => {
@@ -25,7 +36,13 @@ const post = (message: unknown): void => {
 };
 
 self.onmessage = (event: MessageEvent<Request>): void => {
-  const { id, seed, cx, cy } = event.data;
+  const { id, seed, cx, cy, map, texel, smooth } = event.data;
   const chunk = generateChunk(seed, cx, cy);
-  post({ id, cx, cy, chunk });
+  if (!map) {
+    post({ id, cx, cy, chunk });
+    return;
+  }
+  const painted: ChunkMap = paintChunkMap(chunk, map, texel, smooth);
+  const transfer = [(painted.data as Uint8ClampedArray<ArrayBuffer>).buffer];
+  (self as unknown as { postMessage(m: unknown, t?: Transferable[]): void }).postMessage({ id, cx, cy, chunk, map: painted }, transfer);
 };

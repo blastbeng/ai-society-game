@@ -121,8 +121,17 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `TILE_W` × `TILE_H` | `64 × 32` | 2:1 isometric tile |
 | `LEVEL_PX` | `20` | one terrace in pixels at 1× |
 | `HUMAN_HEIGHT_PX` | `72` | adult at 1× (floor: ≥ 36 px at default zoom, ≥ 28 px at minimum) |
-| `ZOOM_LEVELS` | `0.5, 0.75, 1, 1.5, 2` | discrete, integer-friendly |
+| `ZOOM_LEVELS` | `0.1, 0.25, 0.5, 0.75, 1, 1.5, 2` | discrete steps; **10 % is the widest the camera goes** |
+| `PLAY_ZOOM_MIN` | `0.5` | below it the view is the *overview band* (painted map, see below) |
+| `MAX_ZOOM_OUT` | `0.1` | `ZOOM_LEVELS[0]`, bound by the product requirement (10 %) |
 | `DEFAULT_ZOOM` | `1` | `0.75` on mobile 390×844 |
+| `MAP_TEXEL_PX` | `8` / `4` | world px per overview texel: `8` at 10 %, `4` at 25 % (`mapTexelFor`) |
+| `MAP_SMOOTH` | `1` / `0.35` | blend of the tile colours in the overview: full at 10 % (no 45° coastline), light at 25 % (edges stay sharp) |
+| `BUILD_BUDGET_MS` | `6` | frame time allowed for turning generated chunks into sprites |
+| `MAX_INFLIGHT` | `6` | chunk generation requests in flight across the worker pool |
+| `MIN_CHUNK_CACHE` | `120` | generated chunks kept; grows to twice the current view (the 10 % view needs ~250) |
+| `MAX_ARRIVED` | `64` | generated chunks queued for the frame thread (dropped ones are re-requested) |
+| `CHUNK_WORKERS` | `min(4, cores − 1)` | generation is pure, so the pool cannot change the world |
 | `DEPTH_PER_TILE` | `100` | painter's-algorithm stride |
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
@@ -157,6 +166,53 @@ queue), particles 420 rain / 240 snow, 7 cloud sprites.
 1×/2×/4×/8× mean the same thing. The chronicle samples the weather field every
 4 simulated minutes (1 440 samples per simulated day) — on simulated time, not on
 a count of real ticks.
+
+### 2026-11-10, session 5 — the camera goes out to 10 %, and W means north
+
+Two product fixes asked for in the session brief, plus the renderer work they
+needed.
+
+**1. The zoom ladder runs from 10 % to 200 %.** `ZOOM_LEVELS` is now
+`0.1, 0.25, 0.5, 0.75, 1, 1.5, 2`; the wheel and `+`/`-` step one level at a time
+(the old `clampZoom(zoom ± 0.25)` tied with itself once 0.1/0.25 existed, so
+zoom-in from 1× did nothing — fixed with an index step). A body is never drawn
+below `MIN_HUMAN_PX`: `bodyScreenPx()` clamps the overview band and the
+diagnostics panel now reports that clamped height, not the raw projection.
+
+**2. WASD/arrows move the camera, not the map.** `panBy` moves the *layer*, so
+pressing W used to scroll the view south. The four keys now map to "look north /
+south / west / east" and the probe confirms the direction of every one of them.
+
+**3. Two render bands, because a tile is not 6 px wide.** A 1× screen shows ~5
+chunks (~10 000 display objects). At 10 % the same screen covers ~250 chunks:
+~300 000 sprites, which nothing renders at a usable rate, and the screen spent
+tens of seconds half empty while chunks trickled in. Below `PLAY_ZOOM_MIN = 0.5`
+each chunk is therefore painted **once, in the chunk worker**, into a small image
+of its own tiles — biome, canopy, rock, water, the sun's hillshade, the tonal
+field — and drawn as **one sprite**. ~250 sprites instead of 300 000, `0.5–0.8 ms`
+of render time on the reference host, and it is the same world: same tiles, same
+palette, same ephemeris, same seed. Nothing of the simulated state is dropped and
+no entity is removed; entering the play band rebuilds the per-tile renderer from
+the cached chunks (no regeneration).
+
+Measured on the RPi5 dev box (Chromium + SwiftShader, 1200×800, spawn at
+12:51 winter): 10 % → 252 map sprites, **0.5–0.8 ms** render; 25 % → 55 sprites,
+1.4–1.9 ms; 50 % (tiles) → 11 chunks / 20 700 sprites, **~51 ms** — i.e. the
+overview band is now *the cheapest* view, not the dearest.
+
+**4. Streaming that survives a 250-chunk view.** Build work is capped by *time*
+(`BUILD_BUDGET_MS`) instead of one chunk per frame; the prefetch/keep rings are
+given in screen px and converted at the current zoom (220 world px was 22 screen
+px at 10 % — no lead at all); the cache grows to twice the view; the arrival queue
+is 64 deep instead of 8; generation runs on a pool of `min(4, cores−1)` workers.
+A map chunk is one sprite, so it is put on screen the moment the worker returns it
+instead of waiting for a frame.
+
+Bug found and fixed on the way: the four transparent corners of four map sprites
+met in a **black speck at every chunk junction** — the image covered the tiles'
+centres, not their footprints. The rectangle now spans the full 64-tile diamond
+and membership is decided on the exact tile coordinate, never on a rounded index.
+`farmap.test.ts` pins the border and the four-chunk corner.
 
 ## 5. What changed
 
@@ -330,7 +386,16 @@ event, spawn search validates solid ground around the feet, and the deployment
 ## 6. Audits of this session
 
 Session 4 re-ran all five audits on the changed tree; the results are the tables
-below, with the session-4 additions marked.
+below, with the session-4 additions marked. **Session 5** re-ran all five on the
+zoom/overview change — the deltas are listed here, the tables below still hold.
+
+| Audit (session 5) | Result |
+| --- | --- |
+| Sandbox | re-run over `apps/web/src`, `apps/server/src`, `packages/world/src`: the same hits as session 4 (`spawn.ts`/`types.ts`/`App.tsx` *place* score, `tutorialTitle`, the substring `request`), nothing new. The overview band adds `map`, `texel`, `smooth`, `colours` — geometry and colour, no narration, no goal, no end state |
+| Cap | new bounds are `BUILD_BUDGET_MS`, `MAX_INFLIGHT`, `MIN_CHUNK_CACHE`, `MAX_ARRIVED`, `CHUNK_WORKERS`: all *draw/generation budgets* (frame time, threads, cache), none of them touches the simulated state, which is still generated chunk by chunk for as far as the camera goes |
+| 2D isometric | the overview is still the same 2D projection: the painted image sits in `worldLayer`, uses the same `isoX`/`isoY` origin, is depth-sorted with the tiles and is scaled by `texel`; `grep -riE "three\.js|babylon|orbit|PerspectiveCamera"` → none |
+| Scale | `iso.test.ts` asserts the ladder 0.1…2, that a body is ≥ 28 px at every level (`bodyScreenPx`), that the play band satisfies the floor by projection alone, and that the overview band is excluded from the pixel-art crispness claim (it is filtered on purpose) |
+| Art | four new screenshots (below); the seams, the black specks at the junction of four chunks, the coastline staircase and the two map resolutions were all fixed in this session and are pinned by `farmap.test.ts` |
 
 **Sandbox audit** (session 4 re-run) — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
 over `apps/web/src`, `apps/server/src`, `packages/world/src`: **three files, the
@@ -417,6 +482,10 @@ verification hook):
 | `docs/verification/follow-2x-1600.png` | 2× follow zoom, 8 chunks / 15 747 objects | kept |
 | `docs/verification/chunk-edges-1600.png` | the camera **walked** 400 × 320 tiles away: no hole, no seam, no floating tile at any chunk border | kept — this is the streaming regression test in pictures |
 | `docs/verification/mobile-390.png` | 390×844: bottom rail, compact header, 9 chunks, no broken layout | kept |
+| `docs/verification/overview-10pct-1600.png` | **10 %**, the widest view: 252 map sprites, continuous terrain, rivers, lakes, forest canopy, hillshade — no hole, no seam, no black speck | added |
+| `docs/verification/overview-25pct-1200.png` | **25 %**: the second map resolution (texel 4, light smoothing) | added |
+| `docs/verification/overview-play-50pct-1200.png` | **50 %**, the first play-band level: tiles, terraces, falling water — the boundary where the map hands back to the isometric renderer | added |
+| `docs/verification/overview-10pct-mobile-390.png` | 390×844 at 10 %: the map fills the frame, controls and rail intact, no horizontal scroll (`scrollWidth = innerWidth = 390`) | added |
 
 Perf numbers of the session are in §5; the 20-tile tiling test and the palette
 checks are unchanged (no art asset was modified in this session).
@@ -437,6 +506,18 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 ## 8. Known limits and declared debt
 
 - **S0 only.** There are no bodies, minds, settlements, concepts or institutions.
+- **The overview band is a painted map, not the tile renderer.** At 10 % and 25 %
+  a chunk is one image of its own tiles: terrain, water, canopy, rock, hillshade
+  (see §5, session 5). Ground detail, per-object shadows and water animation are
+  omitted there — they project below a pixel — and come back at 50 %. A body,
+  when S1 adds one, is drawn on top of the map at its clamped height, never
+  dropped. The frontier of the loaded region is a staircase until the pool
+  finishes the view (~250 chunks at 10 % on the Pi, tens of seconds; on the GPU
+  host it is one burst).
+- At 25 % the map is painted at one texel per screen pixel with light smoothing:
+  a tile is 16 px, so the coast is crisp but the ground is flat colour. The
+  alternative (per-tile sprites at 25 %) is ~55 chunks / ~80 000 display objects,
+  which is what this band exists to avoid.
 - The terrain is generated on the client for the visible area and on the server
   for the watched place; the simulated region outside the camera is not yet
   stepped (no entities exist to step).

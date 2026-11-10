@@ -145,7 +145,36 @@ Rules:
 - A 3D renderer, an orbit camera or a mesh terrain standing in for the 2D
   isometric world.
 
-## 8. Verification of an art change
+## 8. The overview band (10 % and 25 %)
+
+Below `PLAY_ZOOM_MIN = 0.5` the world is drawn as one painted image per chunk
+(`apps/web/src/render/farmap.ts`) instead of one sprite per tile. It is the same
+palette as the tiles and the minimap — `BIOMES[*].ground[1]` for open ground,
+`ground[2]` for canopy, `wall[2]` for rock, the three water blues for sea, lake
+and river, the biome's `minimap` colour for snow — shaded by the *same* sun the
+tiles use (`mapLight` ← `skyState`). No new palette is introduced, and no colour
+is invented for the overview: a forest is the forest's canopy colour here too.
+
+Rules:
+
+- **No new hue.** If the map needs a colour the tile art does not have, the tile
+  art is wrong, not the map.
+- **One texel per screen pixel.** `mapTexelFor(zoom)` = 8 world px at 10 % and 4
+  at 25 %; a bigger texel is soft, a smaller one is wasted memory.
+- **Smoothing is a function of the band.** `mapSmoothFor` = 1 at 10 % (a tile is
+  6 px: the coast is interpolated so it is not a 45° staircase) and 0.35 at 25 %
+  (a tile is 16 px: edges stay readable).
+- **Seamless by construction.** Chunk images tile the plane exactly, one texel of
+  bleed on the border, and the rectangle covers the tiles' *footprints* — the
+  half-tile that was missing put a black speck at every four-chunk junction.
+- **What the band may drop**: ground detail, per-object shadows, water animation,
+  foam. **What it may never drop**: a body (drawn on top at the clamped height),
+  water, canopy, relief. LOD is granularity, not existence.
+- The map is a *legible physical map*, not a decoration: a river must read as a
+  river, a lake as a lake, a wood as a wood at a glance (§"Readability beats
+  decoration").
+
+## 9. Verification of an art change
 
 1. `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1'
    --out docs/verification/<name>.png --w 1600 --h 1000 --time 600`
@@ -154,4 +183,6 @@ Rules:
    not stair-step, no black hairlines, no dark wedges on a terrace, no checker
    quilt on a meadow, no visible chunk seam after panning.
 3. Mobile: 390 × 844, no broken layout, header not glued together.
-4. Update this file and `docs/art/scale-chart.png` if a constant changed.
+4. The three bands: the same place at 50 %, 25 % and 10 % — same colours, same
+   hills, no black speck at a chunk junction, no coastline staircase.
+5. Update this file and `docs/art/scale-chart.png` if a constant changed.

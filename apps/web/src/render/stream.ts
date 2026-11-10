@@ -1,5 +1,5 @@
 import { WORLD, heightAt, levelOfHeight } from '@ais/world';
-import { LEVEL_PX, TILE_H, TILE_PAD, TILE_W, isoX } from './iso';
+import { LEVEL_PX, TILE_H, TILE_PAD, TILE_W, isoX, screenToTile } from './iso';
 
 /**
  * Chunk streaming is decided on the *screen* area a chunk actually covers.
@@ -79,4 +79,70 @@ export function chunkScreenBox(seed: number, cx: number, cy: number): Box {
     y0: sum0 * (TILE_H / 2) - (maxLevel + BOX_LEVEL_PAD) * LEVEL_PX - CANOPY_PX,
     y1: sum1 * (TILE_H / 2) + TILE_H + TILE_PAD,
   };
+}
+
+/**
+ * Frame budget for turning generated chunks into sprites. Building a chunk is
+ * ~2 000 display objects, i.e. real frame work: it used to be capped at one chunk
+ * per frame, which was fine at 1× where 5-10 chunks fill the screen and hopeless
+ * at 10 % where the viewport needs ~60 — the screen was still half empty tens of
+ * seconds after a zoom-out. The cap is a *time* budget now: as many chunks as fit
+ * in this many milliseconds, always at least one.
+ */
+export const BUILD_BUDGET_MS = 6;
+/** Chunk generation requests the worker may hold at once. */
+export const MAX_INFLIGHT = 6;
+/**
+ * Minimum number of generated chunks kept for reuse, in chunk units (not a cap
+ * on the world — a re-generation budget). The overview zoom needs ~60 chunks at
+ * once, so the cache is grown to fit the current view: at 80 the working set was
+ * evicted while it was still on screen and every pan re-generated the world.
+ */
+export const MIN_CHUNK_CACHE = 120;
+/** Generated chunks queued for the frame thread. A chunk dropped here is simply
+ * requested again, so the bound is memory, not correctness. */
+export const MAX_ARRIVED = 64;
+
+export interface ChunkRef {
+  key: string;
+  cx: number;
+  cy: number;
+}
+
+/**
+ * The chunks that can put a pixel inside `view`: the tile extent of the viewport
+ * corners, widened southwards because elevation lifts a chunk up-screen, then
+ * filtered by the chunk's own screen box.
+ *
+ * Extracted from the engine so the "no hole at any zoom" invariant can be tested
+ * without a renderer: whatever the zoom, the chunk that owns a tile visible on
+ * screen must be in this list.
+ */
+export function candidateChunks(view: Box, box: (cx: number, cy: number) => Box): ChunkRef[] {
+  let minTX = Infinity;
+  let minTY = Infinity;
+  let maxTX = -Infinity;
+  let maxTY = -Infinity;
+  const pts = [
+    [view.x0, view.y0], [view.x1, view.y0], [view.x0, view.y1], [view.x1, view.y1],
+  ] as const;
+  for (const [wx, wy] of pts) {
+    const t = screenToTile(wx, wy);
+    minTX = Math.min(minTX, t.x);
+    maxTX = Math.max(maxTX, t.x);
+    minTY = Math.min(minTY, t.y);
+    maxTY = Math.max(maxTY, t.y);
+  }
+  const minCX = Math.floor(minTX / CHUNK);
+  const maxCX = Math.floor((maxTX + SCAN_LIFT_TILES) / CHUNK);
+  const minCY = Math.floor(minTY / CHUNK);
+  const maxCY = Math.floor((maxTY + SCAN_LIFT_TILES) / CHUNK);
+  const out: ChunkRef[] = [];
+  for (let cy = minCY; cy <= maxCY; cy++) {
+    for (let cx = minCX; cx <= maxCX; cx++) {
+      if (!overlaps(box(cx, cy), view)) continue;
+      out.push({ key: `${cx},${cy}`, cx, cy });
+    }
+  }
+  return out;
 }

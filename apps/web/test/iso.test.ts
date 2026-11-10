@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, HUMAN_HEIGHT_PX, LEVEL_PX, MIN_HUMAN_PX,
-  TILE_H, TILE_W, ZOOM_LEVELS, clampZoom, depthOf, isoX, isoY, screenToTile,
+  DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, HUMAN_HEIGHT_PX, LEVEL_PX, MAX_ZOOM_OUT,
+  MIN_HUMAN_PX, PLAY_ZOOM_MIN, TILE_H, TILE_W, ZOOM_LEVELS, bodyScreenPx, clampZoom,
+  depthOf, isOverviewZoom, isoX, isoY, screenToTile,
 } from '../src/render/iso';
 
 describe('a person is a person at every zoom level', () => {
@@ -9,17 +10,41 @@ describe('a person is a person at every zoom level', () => {
     expect(TILE_W).toBe(64);
     expect(TILE_H).toBe(32);
     expect(TILE_W / TILE_H).toBe(2);
+    // The play band satisfies the floor by projection alone; the overview band
+    // satisfies it because the body is drawn clamped, never shrunk.
     for (const zoom of ZOOM_LEVELS) {
-      const px = HUMAN_HEIGHT_PX * zoom;
-      expect(px, `human at ${zoom}x`).toBeGreaterThanOrEqual(MIN_HUMAN_PX);
+      if (!isOverviewZoom(zoom)) {
+        expect(HUMAN_HEIGHT_PX * zoom, `human at ${zoom}x`).toBeGreaterThanOrEqual(MIN_HUMAN_PX);
+      }
+      expect(bodyScreenPx(zoom), `body at ${zoom}x`).toBeGreaterThanOrEqual(MIN_HUMAN_PX);
     }
+    // Zooming out to 10 % must not make the people 7 px dots.
+    expect(bodyScreenPx(MAX_ZOOM_OUT)).toBe(MIN_HUMAN_PX);
+    expect(HUMAN_HEIGHT_PX * MAX_ZOOM_OUT).toBeLessThan(MIN_HUMAN_PX);
     expect(HUMAN_HEIGHT_PX * DEFAULT_ZOOM).toBeGreaterThanOrEqual(36);
     expect(HUMAN_HEIGHT_PX * 2).toBeGreaterThanOrEqual(120);
     expect(HUMAN_HEIGHT_PX * 2).toBeLessThanOrEqual(144);
   });
 
-  it('keeps half-integer, crisp pixel scaling only', () => {
+  it('goes out to 10 % and back in to 200 %, in one ordered table', () => {
+    expect(MAX_ZOOM_OUT).toBe(0.1);
+    expect(ZOOM_LEVELS[0]).toBe(0.1);
+    expect(ZOOM_LEVELS[ZOOM_LEVELS.length - 1]).toBe(2);
+    for (let i = 1; i < ZOOM_LEVELS.length; i++) expect(ZOOM_LEVELS[i]).toBeGreaterThan(ZOOM_LEVELS[i - 1]);
+    expect(ZOOM_LEVELS).toContain(DEFAULT_ZOOM);
+    expect(ZOOM_LEVELS).toContain(PLAY_ZOOM_MIN);
+    expect(isOverviewZoom(0.1)).toBe(true);
+    expect(isOverviewZoom(0.25)).toBe(true);
+    expect(isOverviewZoom(PLAY_ZOOM_MIN)).toBe(false);
+    expect(clampZoom(0.02)).toBe(0.1);
+    expect(clampZoom(9)).toBe(2);
+  });
+
+  it('keeps integer and half-integer pixel scaling in the play band', () => {
+    // The overview band is deliberately excluded: 10 % is a filtered strategic
+    // view, and 0.1 × a 64 px tile is not an integer multiple of a texel.
     for (const zoom of ZOOM_LEVELS) {
+      if (isOverviewZoom(zoom)) continue;
       expect(Number.isInteger(zoom * 4)).toBe(true);
       expect(Number.isInteger(zoom * TILE_W / 4)).toBe(true);
     }

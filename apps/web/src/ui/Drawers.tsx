@@ -4,6 +4,7 @@ import {
 } from '@ais/world';
 import type { ChronicleEvent, FrameInfo, PublicWorld, SessionUser } from '../types';
 import { biomeLabel, dict, type Lang } from '../i18n';
+import { ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon } from './Icons';
 
@@ -287,7 +288,7 @@ function AdminDrawer({
           <div><span>TILE_PX</span><code>64 × 32</code></div>
           <div><span>LEVEL_PX</span><code>{WORLD.LEVEL_PX} px</code></div>
           <div><span>HUMAN_HEIGHT_PX</span><code>72 px</code></div>
-          <div><span>ZOOM_LEVELS</span><code>0.5 / 0.75 / 1 / 1.5 / 2</code></div>
+          <div><span>ZOOM_LEVELS</span><code>{ZOOM_LEVELS.join(' / ')}</code></div>
           <div><span>CHUNK_TILES</span><code>{WORLD.CHUNK_TILES}</code></div>
         </div>
       </div>

@@ -16,11 +16,43 @@ export const SPRITE_H = TILE_H + TILE_PAD * 2;
 export const GROUND_ANCHOR_Y = TILE_PAD / SPRITE_H;
 import { LEVEL_PX } from '@ais/world';
 export { LEVEL_PX };
-export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2] as const;
+/**
+ * Discrete, integer-friendly zoom levels. Two bands:
+ *
+ * - **overview** (`OVERVIEW_ZOOM_MAX` and below, 0.1 … 0.5): the strategic
+ *   view. It exists so a player can see a river system or a mountain range
+ *   instead of one meadow. The map is drawn with LINEAR sampling there, because
+ *   a 10× nearest-neighbour downscale of pixel art aliases and shimmers while
+ *   panning; the pixel art itself is untouched and comes back at 0.75×.
+ * - **play** (0.5 … 2): crisp NEAREST sampling, and the band in which every
+ *   floor of §"Scale, legibility" applies unclamped.
+ *
+ * A body is never drawn below `MIN_HUMAN_PX` at any level: `bodyScreenPx()`
+ * clamps the overview band, so zooming out widens the view without ever turning
+ * the inhabitants into dots.
+ */
+export const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2] as const;
 export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 export const DEFAULT_ZOOM: ZoomLevel = 1;
+/** Lowest zoom of the play band; below it the view is an overview. */
+export const PLAY_ZOOM_MIN: ZoomLevel = 0.5;
+/** 10 % of 1×: the widest the camera goes. */
+export const MAX_ZOOM_OUT: ZoomLevel = ZOOM_LEVELS[0];
 export const HUMAN_HEIGHT_PX = 72;
 export const MIN_HUMAN_PX = 28;
+
+/** On-screen height of an adult body at a zoom level. In the play band this is
+ * the plain projection (`HUMAN_HEIGHT_PX × zoom`); in the overview band it is
+ * clamped to the floor, never smaller. */
+export function bodyScreenPx(zoom: number): number {
+  return Math.max(HUMAN_HEIGHT_PX * zoom, MIN_HUMAN_PX);
+}
+
+/** Whether a zoom level is the overview band (linear sampling, no pixel-art
+ * crispness claim). */
+export function isOverviewZoom(zoom: number): boolean {
+  return zoom < PLAY_ZOOM_MIN;
+}
 
 export function isoX(x: number, y: number): number {
   return (x - y) * (TILE_W / 2);

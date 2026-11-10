@@ -1,5 +1,5 @@
 import {
-  Application, BLEND_MODES, Container, Graphics, Sprite, TilingSprite, type DisplayObject, type Texture,
+  Application, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
   BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, heightAt, latitudeAt,
@@ -7,12 +7,40 @@ import {
   type Chunk, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
-import { DEFAULT_ZOOM, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, clampZoom, depthOf, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
+import { DEFAULT_ZOOM, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { skyState, type SkyState } from './sky';
-import { KEEP_PX, PREFETCH_PX, SCAN_LIFT_TILES, chunkScreenBox, overlaps, type Box } from './stream';
+import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
+import {
+  BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
+  candidateChunks, chunkScreenBox, overlaps, type Box,
+} from './stream';
 
 const CHUNK = WORLD.CHUNK_TILES;
 const TREE_SCALE = 0.8;
+/** Degrees of sun azimuth change that justify repainting the overview maps. */
+const MAP_REPAINT_DEGREES = 12;
+
+/**
+ * Turn a painted chunk map into the single sprite that stands for that chunk in
+ * the overview band. LINEAR: the map is a downscaled image, not pixel art.
+ */
+function mapSprite(map: ChunkMap): Sprite | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = map.width;
+  canvas.height = map.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.putImageData(new ImageData(map.data, map.width, map.height), 0, 0);
+  const tex = Texture.from(canvas);
+  tex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
+  const sprite = new Sprite(tex);
+  sprite.anchor.set(0, 0);
+  sprite.position.set(map.x, map.y);
+  // A hair of overlap between neighbouring diamonds: a filtered edge texel
+  // otherwise shows as a hairline seam along the chunk border.
+  sprite.scale.set(map.texel * 1.006);
+  return sprite;
+}
 
 /**
  * The map is drawn by a 2D sprite pipeline over WebGL2. If the browser hands back
@@ -92,6 +120,8 @@ interface ChunkView {
   cy: number;
   /** Whether the chunk is inside the screen and therefore drawn. */
   onScreen: boolean;
+  /** Drawn as one painted map sprite (overview band) instead of its tiles. */
+  map: boolean;
   chunk: Chunk;
   sprites: DisplayObject[];
   water: WaterAnim[];
@@ -148,8 +178,17 @@ export class WorldEngine {
   private views = new Map<string, ChunkView>();
   /** Memoised screen boxes of chunks: the streaming decision, not a cache of state. */
   private boxes = new Map<string, Box>();
-  /** Terrain generation happens off the frame thread; see chunkWorker.ts. */
-  private worker: Worker | null = null;
+  /**
+   * Terrain generation happens off the frame thread; see chunkWorker.ts.
+   *
+   * A pool, not one worker: generation is a pure function of (seed, cx, cy), so
+   * which worker runs a chunk cannot change the world — and the overview band
+   * needs ~300 chunks at once, which one thread fills in ~15 s on the RPi5.
+   * Sized from `hardwareConcurrency` (capped), so the weakest host simply uses
+   * fewer threads and fills more slowly.
+   */
+  private workers: Worker[] = [];
+  private nextWorker = 0;
   private workerBroken = false;
   private requestSeq = 0;
   /** key -> request id, for the chunks the worker is generating right now. */
@@ -159,6 +198,8 @@ export class WorldEngine {
   /** Generated chunks waiting to be built into sprites, nearest first. */
   private arrived: { cx: number; cy: number; chunk: Chunk }[] = [];
   private chunkCache = new Map<string, Chunk>();
+  /** Generated chunks kept for reuse; grows with the view (see `MIN_CHUNK_CACHE`). */
+  private cacheLimit = MIN_CHUNK_CACHE;
   private pending = new Set<string>();
   private zoom: ZoomLevel = DEFAULT_ZOOM;
   private camX: number;
@@ -172,6 +213,8 @@ export class WorldEngine {
   private fallTimer = 0;
   private swayTimer = 0;
   private shadowTimer = 0;
+  /** Sun azimuth the overview maps were last painted at. */
+  private mapAngle = Number.NaN;
   private statusTimer = 0;
   private weatherTimer = 0;
   private targetWeather: Weather;
@@ -260,7 +303,7 @@ export class WorldEngine {
     this.buildPrecipitation();
     this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
 
-    this.worker = this.startWorker();
+    this.startWorkers();
     this.attachInput();
     app.ticker.add(this.tick);
     this.started = true;
@@ -348,13 +391,19 @@ export class WorldEngine {
     return box;
   }
 
-  /** The viewport (plus a margin) in world pixels, readable by a chunk box. */
+  /**
+   * The viewport (plus a margin) in world pixels, readable by a chunk box. The
+   * margin is given in *screen* px and converted here, so the lead a chunk gets
+   * is the same at every zoom. Taken as world px, the 220 px ring was 22 screen
+   * px at 10 % — no lead at all — and the view rebuilt itself while panning.
+   */
   private viewBox(marginPx: number): Box {
     const x0 = -this.worldLayer.x / this.zoom;
     const y0 = -this.worldLayer.y / this.zoom;
     const x1 = x0 + this.app.screen.width / this.zoom;
     const y1 = y0 + this.app.screen.height / this.zoom;
-    return { x0: x0 - marginPx, x1: x1 + marginPx, y0: y0 - marginPx, y1: y1 + marginPx };
+    const m = marginPx / this.zoom;
+    return { x0: x0 - m, x1: x1 + m, y0: y0 - m, y1: y1 + m };
   }
 
   private updateVisible(instant = false): void {
@@ -362,38 +411,20 @@ export class WorldEngine {
     const keep = this.viewBox(KEEP_PX);
 
     // Candidate chunks: the tile-space extent of the wanted rectangle, widened
-    // because elevation lifts southern chunks up into the viewport.
-    let minTX = Infinity;
-    let minTY = Infinity;
-    let maxTX = -Infinity;
-    let maxTY = -Infinity;
-    const pts = [
-      [want.x0, want.y0], [want.x1, want.y0], [want.x0, want.y1], [want.x1, want.y1],
-    ] as const;
-    for (const [wx, wy] of pts) {
-      const t = screenToTile(wx, wy);
-      minTX = Math.min(minTX, t.x);
-      maxTX = Math.max(maxTX, t.x);
-      minTY = Math.min(minTY, t.y);
-      maxTY = Math.max(maxTY, t.y);
-    }
-    const minCX = Math.floor(minTX / CHUNK);
-    const maxCX = Math.floor((maxTX + SCAN_LIFT_TILES) / CHUNK);
-    const minCY = Math.floor(minTY / CHUNK);
-    const maxCY = Math.floor((maxTY + SCAN_LIFT_TILES) / CHUNK);
+    // because elevation lifts southern chunks up into the viewport (see
+    // `candidateChunks`). Nearest first, so the middle of the screen is solid
+    // before its edges.
     const camCX = this.camX / CHUNK;
     const camCY = this.camY / CHUNK;
-
     const wanted: { key: string; cx: number; cy: number; d: number }[] = [];
-    for (let cy = minCY; cy <= maxCY; cy++) {
-      for (let cx = minCX; cx <= maxCX; cx++) {
-        const key = `${cx},${cy}`;
-        if (this.views.has(key) || this.pending.has(key)) continue;
-        if (!overlaps(this.chunkBox(cx, cy), want)) continue;
-        wanted.push({ key, cx, cy, d: Math.hypot(cx - camCX, cy - camCY) });
-      }
+    for (const ref of candidateChunks(want, (cx, cy) => this.chunkBox(cx, cy))) {
+      if (this.views.has(ref.key) || this.pending.has(ref.key)) continue;
+      wanted.push({ ...ref, d: Math.hypot(ref.cx - camCX, ref.cy - camCY) });
     }
     wanted.sort((a, b) => a.d - b.d);
+    // The cache must hold what this view needs: the overview zoom covers ~60
+    // chunks at once, and a fixed 80 evicted chunks that were still on screen.
+    this.cacheLimit = Math.max(MIN_CHUNK_CACHE, (this.views.size + wanted.length) * 2);
     if (instant) {
       const total = wanted.length;
       let done = 0;
@@ -407,10 +438,11 @@ export class WorldEngine {
       this.loading = false;
       this.opts.onLoading?.(false, 1);
       this.worldLayer.sortableChildren = true;
-    } else if (this.worker && !this.workerBroken) {
+    } else if (this.workers.length && !this.workerBroken) {
       // Ask the worker for the nearest missing chunks; they are built as they
-      // arrive, one per frame, so generation never runs on the frame thread.
-      const budget = 6 - this.inflight.size;
+      // arrive, within a frame budget, so generation never runs on the frame
+      // thread but the screen still fills in a few frames.
+      const budget = MAX_INFLIGHT - this.inflight.size;
       for (let i = 0; i < wanted.length && i < budget; i++) this.requestChunk(wanted[i].cx, wanted[i].cy);
       this.drainArrived(keep);
     } else if (wanted.length) {
@@ -439,56 +471,76 @@ export class WorldEngine {
     this.drawnChunks = drawn;
   }
 
-  private startWorker(): Worker | null {
-    if (typeof Worker === 'undefined') return null;
+  private startWorkers(): void {
+    if (typeof Worker === 'undefined') return;
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
+    // One thread left for the frame loop and one for the rest of the page.
+    const count = Math.max(1, Math.min(4, cores - 1));
     try {
-      const worker = new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (event: MessageEvent<{ cx: number; cy: number; chunk: Chunk }>) => {
-        const { cx, cy, chunk } = event.data;
-        this.inflight.delete(`${cx},${cy}`);
-        this.arrived.push({ cx, cy, chunk });
-        // A burst of arrivals for a place the camera has already left is not
-        // worth building: the ones still wanted will be requested again.
-        if (this.arrived.length > 8) this.arrived.shift();
-      };
-      worker.onerror = () => {
-        // No worker (a CSP, an old browser): generation falls back to the frame
-        // thread, which is slower but produces exactly the same world.
-        this.workerBroken = true;
-        this.inflight.clear();
-        console.warn('[world] chunk worker unavailable, generating on the frame thread');
-      };
-      return worker;
+      for (let i = 0; i < count; i++) {
+        const worker = new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (event: MessageEvent<{ cx: number; cy: number; chunk: Chunk; map?: ChunkMap }>) => {
+          const { cx, cy, chunk, map } = event.data;
+          this.inflight.delete(`${cx},${cy}`);
+          // A painted map is one sprite: there is no frame budget to respect, so
+          // it is put on screen as it arrives. Making it wait for a frame is
+          // what left the overview half empty for tens of seconds.
+          if (map && isOverviewZoom(this.zoom) && overlaps(this.chunkBox(cx, cy), this.viewBox(KEEP_PX))) {
+            // A chunk requested in the other overview zoom arrives painted at
+            // the other texel size; drawn as-is it would cover half its cell and
+            // leave a checkerboard of holes. Repaint it instead.
+            this.buildChunk(cx, cy, chunk, map.texel === mapTexelFor(this.zoom) ? map : undefined);
+            return;
+          }
+          this.arrived.push({ cx, cy, chunk });
+          // Bounded, not dropped-one-at-a-time: at 10 % a zoom-out asks for
+          // hundreds of chunks at once, and an 8-deep queue threw away the
+          // chunks already paid for on the workers and re-requested them.
+          if (this.arrived.length > MAX_ARRIVED) this.arrived.shift();
+        };
+        worker.onerror = () => {
+          // No worker (a CSP, an old browser): generation falls back to the
+          // frame thread, which is slower but produces the same world.
+          this.workerBroken = true;
+          this.inflight.clear();
+          console.warn('[world] chunk worker unavailable, generating on the frame thread');
+        };
+        this.workers.push(worker);
+      }
     } catch {
       this.workerBroken = true;
-      return null;
+      for (const w of this.workers) w.terminate();
+      this.workers = [];
     }
   }
 
   private requestChunk(cx: number, cy: number): void {
-    const worker = this.worker;
-    if (!worker || this.workerBroken) return;
+    if (!this.workers.length || this.workerBroken) return;
     const key = `${cx},${cy}`;
     if (this.inflight.has(key)) return;
     const id = ++this.requestSeq;
     this.inflight.set(key, id);
-    worker.postMessage({ id, seed: this.seed, cx, cy });
+    const worker = this.workers[this.nextWorker++ % this.workers.length];
+    const map = isOverviewZoom(this.zoom) ? this.overviewLight() : undefined;
+    const texel = map ? mapTexelFor(this.zoom) : undefined;
+    const smooth = map ? mapSmoothFor(this.zoom) : undefined;
+    worker.postMessage({ id, seed: this.seed, cx, cy, map, texel, smooth });
   }
 
-  /** Build at most one arrived chunk per frame: sprite creation is frame work. */
+  /**
+   * Build arrived chunks for as long as the frame budget allows (at least one):
+   * sprite creation is frame work, so it is bounded by measured time rather than
+   * by a count. A chunk no longer wanted is dropped without being built.
+   */
   private drainArrived(keep: Box): void {
-    for (let i = 0; i < this.arrived.length; i++) {
-      const item = this.arrived[i];
+    const start = performance.now();
+    while (this.arrived.length) {
+      const item = this.arrived.shift() as { cx: number; cy: number; chunk: Chunk };
       const key = `${item.cx},${item.cy}`;
-      if (this.views.has(key) || !overlaps(this.chunkBox(item.cx, item.cy), keep)) {
-        this.arrived.splice(i, 1);
-        i--;
-        continue;
-      }
-      this.arrived.splice(i, 1);
+      if (this.views.has(key) || !overlaps(this.chunkBox(item.cx, item.cy), keep)) continue;
       this.chunkCache.set(chunkKey(item.cx, item.cy), item.chunk);
       this.buildChunk(item.cx, item.cy, item.chunk);
-      return;
+      if (performance.now() - start > BUILD_BUDGET_MS) return;
     }
   }
 
@@ -502,20 +554,33 @@ export class WorldEngine {
     }
     const chunk = generateChunk(this.seed, cx, cy);
     this.chunkCache.set(key, chunk);
-    if (this.chunkCache.size > 80) {
+    if (this.chunkCache.size > this.cacheLimit) {
       const oldest = this.chunkCache.keys().next().value as string;
       this.chunkCache.delete(oldest);
     }
     return chunk;
   }
 
-  private buildChunk(cx: number, cy: number, generated?: Chunk): void {
+  private buildChunk(cx: number, cy: number, generated?: Chunk, painted?: ChunkMap): void {
     if (this.destroyed) return;
     const key = `${cx},${cy}`;
     if (this.views.has(key)) return;
     const chunk = generated ?? this.getChunkData(cx, cy);
+    if (isOverviewZoom(this.zoom)) {
+      // Overview band: one painted map sprite per chunk instead of ~2 000 tile
+      // sprites (see farmap.ts). Same tiles, same colours, same ephemeris.
+      const sprite = mapSprite(painted ?? paintChunkMap(chunk, this.overviewLight(), mapTexelFor(this.zoom), mapSmoothFor(this.zoom)));
+      if (!sprite) return;
+      sprite.zIndex = (cx + cy) * 8;
+      this.worldLayer.addChild(sprite);
+      this.views.set(key, {
+        key, cx, cy, chunk, onScreen: true, map: true, sprites: [sprite],
+        water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
+      });
+      return;
+    }
     const view: ChunkView = {
-      key, cx, cy, chunk, onScreen: true, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
+      key, cx, cy, chunk, onScreen: true, map: false, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
     };
     const add = (obj: DisplayObject): void => {
       this.worldLayer.addChild(obj);
@@ -802,7 +867,12 @@ export class WorldEngine {
 
   private unloadChunk(key: string, view: ChunkView): void {
     this.removeSprites(view.sprites);
-    for (const s of view.sprites) s.destroy();
+    for (const s of view.sprites) {
+      // A map sprite owns a texture built from its own canvas: dropping the
+      // sprite without the texture leaks a GPU texture per unloaded chunk.
+      if (view.map) (s as Sprite).destroy({ texture: true, baseTexture: true });
+      else s.destroy();
+    }
     this.views.delete(key);
   }
 
@@ -839,8 +909,59 @@ export class WorldEngine {
     for (const view of this.views.values()) this.applyViewLighting(view, sky);
   }
 
+  /** The map's hillshade reads the same ephemeris as the ground and the shadows:
+   * one sun, one azimuth, one strength — never a second lighting rig. */
+  private overviewLight(): MapLight {
+    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
+    const strength = (sky.sun.altitude > 0 ? 0.055 : 0.02) * Math.min(1, sky.ambient + 0.25);
+    return mapLight(src.azimuth, src.altitude, strength);
+  }
+
+  /**
+   * The hillshade is painted into the texture, so a sun that has moved a long way
+   * leaves the map lit from the wrong side. Repaint when the azimuth has moved
+   * more than `MAP_REPAINT_DEGREES`; the tint in `applyViewLighting` handles the
+   * hour-to-hour change in between, which costs nothing.
+   */
+  private repaintMaps(): void {
+    if (!isOverviewZoom(this.zoom)) return;
+    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
+    if (Number.isFinite(this.mapAngle) && Math.abs(src.azimuth - this.mapAngle) < MAP_REPAINT_DEGREES) return;
+    this.mapAngle = src.azimuth;
+    const light = this.overviewLight();
+    for (const view of this.views.values()) {
+      if (!view.map || !view.sprites.length) continue;
+      const sprite = view.sprites[0] as Sprite;
+      const painted = paintChunkMap(view.chunk, light, mapTexelFor(this.zoom), mapSmoothFor(this.zoom));
+      const canvas = document.createElement('canvas');
+      canvas.width = painted.width;
+      canvas.height = painted.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.putImageData(new ImageData(painted.data, painted.width, painted.height), 0, 0);
+      const tex = Texture.from(canvas);
+      tex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
+      const old = sprite.texture;
+      sprite.texture = tex;
+      old.destroy(true);
+    }
+  }
+
   /** Lighting is per chunk: a chunk arriving must not re-tint the whole world. */
   private applyViewLighting(view: ChunkView, sky: SkyState | null): void {
+    if (view.map) {
+      // A painted map is a texture, not a lit tile: the hour is applied as one
+      // tint from the same `ambient` the sky and the header read. A new moon
+      // night dims the strategic view to 55 %, never to black.
+      const sprite = view.sprites[0] as Sprite | undefined;
+      if (!sprite) return;
+      const a = sky ? 0.55 + 0.45 * Math.min(1, sky.ambient) : 1;
+      const v = Math.round(Math.max(0, Math.min(1, a)) * 255);
+      sprite.tint = (v << 16) | (v << 8) | v;
+      return;
+    }
     if (!sky) {
       for (const sh of view.shadows) sh.sprite.alpha = 0;
       return;
@@ -890,12 +1011,29 @@ export class WorldEngine {
     for (const view of this.views.values()) this.applyViewDetail(view);
   }
 
+  /**
+   * What the overview band drops, and what it never drops.
+   *
+   * Dropped: ground detail (tufts, flowers, reeds, pebbles, shrubs) and the
+   * per-object shadow sprites. At 10 % a tuft is under 2 px and a tree shadow is
+   * a sub-pixel smudge, while they are ~40 and ~2 sprites per tile — together
+   * more than half of the 20 000 display objects of a chunk. Without this the
+   * overview drew ~110 000 sprites and the frame never finished.
+   *
+   * Never dropped: the terrain tiles and their vertical faces (the landform),
+   * water, trees and rocks (the vegetation a strategic view is for), rivers,
+   * falls, and every body — LOD is granularity, never existence (§No limit), and
+   * the per-object shadows come back the moment the camera is inside the play
+   * band, still derived from the same ephemeris.
+   */
   private applyViewDetail(view: ChunkView): void {
     const low = this.zoom <= 0.75;
+    const overview = isOverviewZoom(this.zoom);
     for (let i = 0; i < view.detail.length; i++) {
       const s = view.detail[i];
-      s.visible = !low || ((s.x * 13.37 + s.y * 7.77) % 1) > 0.45;
+      s.visible = !overview && (!low || ((s.x * 13.37 + s.y * 7.77) % 1) > 0.45);
     }
+    for (const sh of view.shadows) sh.sprite.visible = !overview;
   }
 
   // -------------------------------------------------------------------------
@@ -1079,8 +1217,12 @@ export class WorldEngine {
       if (local > this.simMinutes) this.simMinutes = local;
     }
 
+    // In the overview band the animated frames are below a pixel: swapping the
+    // texture of every water sprite there re-batches the whole sheet ~7 times a
+    // second to move nothing. The water is still drawn, it simply holds a frame.
+    const overview = isOverviewZoom(this.zoom);
     this.waterTimer += dt;
-    if (this.waterTimer > 150) {
+    if (this.waterTimer > 150 && !overview) {
       this.waterTimer = 0;
       this.waterFrame = (this.waterFrame + 1) % 3;
       for (const view of this.views.values()) {
@@ -1102,7 +1244,7 @@ export class WorldEngine {
 
     // Tree sway, driven by the same wind as the weather field.
     this.swayTimer += dt;
-    if (!this.reducedMotion && this.swayTimer > 40 && this.targetWeather.windSpeed > 0.7) {
+    if (!overview && !this.reducedMotion && this.swayTimer > 40 && this.targetWeather.windSpeed > 0.7) {
       this.swayTimer = 0;
       const amp = Math.min(0.03, this.targetWeather.windSpeed * 0.0009);
       for (const view of this.views.values()) {
@@ -1116,6 +1258,7 @@ export class WorldEngine {
     if (this.shadowTimer > 12000) {
       this.shadowTimer = 0;
       this.applyShadowLighting();
+      this.repaintMaps();
     }
 
     this.updateWeather(dt);
@@ -1154,7 +1297,10 @@ export class WorldEngine {
       moon: sky.moon,
       moonIllumination: sky.moonIllumination,
       zoom: this.zoom,
-      humanPx: HUMAN_HEIGHT_PX * this.zoom,
+      // The floor, not the raw projection: in the overview band a body is drawn
+      // clamped to `MIN_HUMAN_PX`, and the diagnostics panel must report what is
+      // actually on screen.
+      humanPx: bodyScreenPx(this.zoom),
     });
   }
 
@@ -1250,11 +1396,16 @@ export class WorldEngine {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    const dir = e.deltaY > 0 ? -1 : 1;
+    this.stepZoom(e.deltaY > 0 ? -1 : 1, e.clientX, e.clientY);
+  };
+
+  /** One discrete zoom level in `dir`, anchored at (px, py) — the cursor for
+   * the wheel, the viewport centre for the keyboard. */
+  private stepZoom(dir: 1 | -1, px = this.app.screen.width / 2, py = this.app.screen.height / 2): void {
     const i = ZOOM_LEVELS.indexOf(this.zoom);
     const next = ZOOM_LEVELS[Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + dir))];
-    if (next !== this.zoom) this.zoomTo(next, e.clientX, e.clientY);
-  };
+    if (next !== this.zoom) this.zoomTo(next, px, py);
+  }
 
   private onDoubleClick = (e: MouseEvent): void => {
     const rect = this.canvas().getBoundingClientRect();
@@ -1271,18 +1422,25 @@ export class WorldEngine {
     const step = 3;
     let handled = true;
     switch (e.key) {
+      // The keys move the *camera*, not the map layer: W looks north, which
+      // pushes the world down the screen. `panBy` moves the layer, so the sign
+      // is the opposite of the direction asked for — pressing W used to scroll
+      // the view south.
       case 'ArrowUp': case 'w': case 'W':
-        this.panBy(0, -step * 32); break;
-      case 'ArrowDown': case 's': case 'S':
         this.panBy(0, step * 32); break;
+      case 'ArrowDown': case 's': case 'S':
+        this.panBy(0, -step * 32); break;
       case 'ArrowLeft': case 'a': case 'A':
-        this.panBy(-step * 32, 0); break;
-      case 'ArrowRight': case 'd': case 'D':
         this.panBy(step * 32, 0); break;
+      case 'ArrowRight': case 'd': case 'D':
+        this.panBy(-step * 32, 0); break;
+      // One discrete level per press, like the wheel: `clampZoom(zoom ± 0.25)`
+      // is not the same thing once the table has 0.1/0.25 in it (from 1× it
+      // landed back on 1×, so zoom-in did nothing).
       case '+': case '=':
-        this.zoomTo(clampZoom(this.zoom + 0.25), this.app.screen.width / 2, this.app.screen.height / 2); break;
+        this.stepZoom(1); break;
       case '-': case '_':
-        this.zoomTo(clampZoom(this.zoom - 0.25), this.app.screen.width / 2, this.app.screen.height / 2); break;
+        this.stepZoom(-1); break;
       case 'Home': case 'f': case 'F':
         this.focus(this.spawn.x, this.spawn.y, this.camLevel, true); break;
       default:
@@ -1310,11 +1468,25 @@ export class WorldEngine {
     return screenToTile(wx, wy);
   }
 
+  /** NEAREST inside the play band, LINEAR in the overview band (see iso.ts).
+   * Called on every zoom change; the Art class no-ops when the band is the
+   * same, so a wheel step inside a band costs nothing. */
+  private applySampling(): void {
+    this.art.setSampling(isOverviewZoom(this.zoom) ? 'linear' : 'nearest');
+  }
+
   private zoomTo(target: ZoomLevel, px: number, py: number): void {
     if (target === this.zoom) return;
     const wx = (px - this.worldLayer.x) / this.zoom;
     const wy = (py - this.worldLayer.y) / this.zoom;
+    // A change of band or of map resolution invalidates the sprites of the view:
+    // the two bands draw a chunk differently, and 10 % and 25 % paint it at two
+    // different texel sizes (a texel-4 sprite drawn in the 10 % band covers half
+    // its cell and leaves a checkerboard of holes).
+    const bandChanged = isOverviewZoom(this.zoom) !== isOverviewZoom(target)
+      || mapTexelFor(this.zoom) !== mapTexelFor(target);
     this.zoom = target;
+    this.applySampling();
     this.worldLayer.scale.set(target);
     this.worldLayer.x = px - wx * target;
     this.worldLayer.y = py - wy * target;
@@ -1323,7 +1495,18 @@ export class WorldEngine {
     this.cloudShadowLayer.y = this.worldLayer.y;
     this.syncCameraFromLayer();
     this.applyDetailLod();
+    if (bandChanged) this.rebuildForBand();
     this.updateVisible(false);
+  }
+
+  /**
+   * The two bands draw a chunk differently (tiles vs one painted map), so the
+   * sprites of one band cannot be reused by the other. The generated chunks stay
+   * in the cache: switching band never regenerates the world, only redraws it.
+   */
+  private rebuildForBand(): void {
+    for (const [key, view] of this.views) this.unloadChunk(key, view);
+    this.arrived.length = 0;
   }
 
   // -------------------------------------------------------------------------
@@ -1341,6 +1524,7 @@ export class WorldEngine {
   }
 
   reset(): void {
+    if (isOverviewZoom(this.zoom)) this.rebuildForBand();
     this.zoom = DEFAULT_ZOOM;
     this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
     this.syncCameraFromLayer();
@@ -1387,8 +1571,8 @@ export class WorldEngine {
 
   destroy(): void {
     this.destroyed = true;
-    this.worker?.terminate();
-    this.worker = null;
+    for (const w of this.workers) w.terminate();
+    this.workers = [];
     this.detachInput();
     this.app.ticker.remove(this.tick);
     for (const [key, view] of this.views) this.unloadChunk(key, view);

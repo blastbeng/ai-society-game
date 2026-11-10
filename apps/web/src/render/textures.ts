@@ -1283,9 +1283,28 @@ export function buildTextures(): TextureAsset {
 
 export class Art {
   readonly textures: Map<string, Texture>;
+  private sampling: 'nearest' | 'linear' | null = null;
 
   constructor(asset: TextureAsset) {
     this.textures = asset.textures;
+  }
+
+  /**
+   * Sampling for the whole atlas. NEAREST keeps pixel art crisp at the play
+   * zooms; LINEAR is used only by the overview band, where the atlas is
+   * downscaled up to 10× and nearest-neighbour aliases into shimmer while the
+   * camera pans. It is one property write per base texture, and only when the
+   * band changes.
+   */
+  setSampling(mode: 'nearest' | 'linear'): void {
+    if (this.sampling === mode) return;
+    this.sampling = mode;
+    const bases = new Set<BaseTexture>();
+    this.textures.forEach((t) => bases.add(t.baseTexture));
+    const scale = mode === 'linear' ? SCALE_MODES.LINEAR : SCALE_MODES.NEAREST;
+    bases.forEach((b) => {
+      b.scaleMode = scale;
+    });
   }
 
   tex(key: string): Texture {
