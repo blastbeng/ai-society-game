@@ -1,0 +1,74 @@
+import { WORLD, heightAt, levelOfHeight } from '@ais/world';
+import { LEVEL_PX, TILE_H, TILE_PAD, TILE_W, isoX } from './iso';
+
+/**
+ * Chunk streaming is decided on the *screen* area a chunk actually covers.
+ *
+ * A chunk is a 32-tile diamond: its screen box is 1984 × 992 world pixels at 1x,
+ * while the viewport is 1600 × 1000. An axis-aligned scan of the viewport corners
+ * with a chunk of margin on each side therefore streams ~49 chunks for the ~1 500
+ * tiles that are really on screen, and every chunk is ~2 000 display objects that
+ * the renderer sorts, transforms and batches on every frame. Deciding on the real
+ * per-chunk box is what keeps the world at a handful of chunks without losing a
+ * tile at the edge of the screen.
+ */
+const CHUNK = WORLD.CHUNK_TILES;
+
+/** Build a chunk whose box comes this close to the viewport, in world px at 1x. */
+export const PREFETCH_PX = 220;
+/** Keep a built chunk until its box is this far outside the viewport. */
+export const KEEP_PX = 520;
+/**
+ * Elevation lifts a chunk up-screen, so a chunk whose tiles lie south of the
+ * viewport can still be drawn inside it. The candidate scan widens by this many
+ * tiles, which is more than the tallest terrace the terrace table can produce
+ * (~1 360 px of lift). The per-chunk box test, not this number, decides.
+ */
+export const SCAN_LIFT_TILES = 48;
+/** Slack, in elevation levels, on a box measured from the height field. */
+const BOX_LEVEL_PAD = 6;
+/** Vertical slack for canopies and boulders: they are drawn above their tile. */
+const CANOPY_PX = 150;
+
+export interface Box {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+export function overlaps(a: Box, b: Box): boolean {
+  return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+}
+
+/**
+ * The screen box of a chunk in world pixels. x is exact — the isometric x of a
+ * tile does not depend on elevation — and y is bounded by the highest terrace the
+ * chunk can reach, sampled from the same height field the generator uses, so a
+ * peak is never scrolled out of existence. Costs 25 field samples; the engine
+ * memoises the result per seed.
+ */
+export function chunkScreenBox(seed: number, cx: number, cy: number): Box {
+  const ox = cx * CHUNK;
+  const oy = cy * CHUNK;
+  let maxLevel = 0;
+  const step = CHUNK / 4;
+  for (let i = 0; i <= CHUNK; i += step) {
+    for (let j = 0; j <= CHUNK; j += step) {
+      const level = levelOfHeight(heightAt(seed, ox + i, oy + j));
+      if (level > maxLevel) maxLevel = level;
+    }
+  }
+  const sum0 = (cx + cy) * CHUNK;
+  const sum1 = sum0 + 2 * (CHUNK - 1);
+  // Half a tile plus the ragged lip on each side: the ground sprite is wider than
+  // the diamond it covers, and a box that stopped at the tile centres would clip
+  // the edge of the screen.
+  const half = TILE_W / 2 + TILE_PAD;
+  return {
+    x0: isoX(ox, oy + CHUNK - 1) - half,
+    x1: isoX(ox + CHUNK - 1, oy) + half,
+    y0: sum0 * (TILE_H / 2) - (maxLevel + BOX_LEVEL_PAD) * LEVEL_PX - CANOPY_PX,
+    y1: sum1 * (TILE_H / 2) + TILE_H + TILE_PAD,
+  };
+}

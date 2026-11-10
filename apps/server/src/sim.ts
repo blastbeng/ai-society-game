@@ -12,6 +12,9 @@ export interface SimState {
   wetRun: number;
   /** Soil moisture at the watched place, 0 = dust, 1 = saturated. */
   soil: number;
+  /** Simulated minute of the last weather sample: the chronicle samples the
+   *  field on simulated time, never on a count of real ticks. */
+  lastSampleTick: number;
   lastEventAt: Record<string, number>;
 }
 
@@ -25,7 +28,6 @@ export interface WorldRuntime {
   row: WorldRow;
   spawn: SpawnPoint;
   sim: SimState;
-  sampleCount: number;
 }
 
 const SPAWN_CACHE = new Map<number, SpawnPoint>();
@@ -47,6 +49,7 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     prevWind: w.windSpeed,
     wetRun: 0,
     soil: 0.5,
+    lastSampleTick: tick,
     lastEventAt: {},
   };
 }
@@ -63,6 +66,9 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         prevWind: parsed.prevWind ?? 0,
         wetRun: parsed.wetRun ?? 0,
         soil: parsed.soil ?? 0.5,
+        // A snapshot written before sampling was time-based has no marker: it
+        // samples on the next tick instead of inventing a backlog of fronts.
+        lastSampleTick: parsed.lastSampleTick ?? row.tick,
         lastEventAt: parsed.lastEventAt ?? {},
       };
     } else {
@@ -71,7 +77,7 @@ export function createRuntime(row: WorldRow): WorldRuntime {
   } catch {
     sim = freshSimState(row.seed, spawn, row.tick);
   }
-  return { row, spawn, sim, sampleCount: 0 };
+  return { row, spawn, sim };
 }
 
 const RATE: Record<string, number> = {
@@ -201,15 +207,22 @@ export interface StepResult {
   events: SimEvent[];
 }
 
-/** One server tick (4 per second at 1×; each tick is one simulated minute). */
+/**
+ * One server tick. It advances the simulated clock by a *fraction* of a minute:
+ * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
+ * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
+ * and 1x / 2x / 4x / 8x all mean the same thing whatever the interval is.
+ */
 export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (rt.row.paused) return [];
-  rt.row.tick += rt.row.speed;
-  rt.sampleCount++;
+  rt.row.tick += simMinutesPerTick() * rt.row.speed;
   const out: SimEvent[] = [];
-  // Sample the weather every four simulated minutes: enough to catch fronts,
-  // cheap enough to stay far from the 50 ms tick budget.
-  if (rt.sampleCount % 4 === 0 || rt.row.tick < 5) {
+  // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
+  // fronts, cheap enough to stay far from the 50 ms tick budget. A faster world
+  // speed samples more often in real time because it *is* moving faster.
+  const due = rt.row.tick - rt.sim.lastSampleTick >= SAMPLE_MINUTES;
+  if (due) {
+    rt.sim.lastSampleTick = rt.row.tick;
     const event = detectEvent(rt.row.seed, rt.spawn, rt.sim, rt.row.tick);
     if (event) out.push(event);
   }
@@ -218,6 +231,16 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
 
 export function tickIntervalMs(): number {
   return 250;
+}
+
+/** Simulated minutes advanced by one tick at 1x. */
+export function simMinutesPerTick(): number {
+  return (tickIntervalMs() / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND;
+}
+
+/** Real seconds one simulated day takes at 1x — the documented pace of the world. */
+export function realSecondsPerDay(): number {
+  return (WORLD.MINUTES_PER_DAY / simMinutesPerTick()) * (tickIntervalMs() / 1000);
 }
 
 export function publicWorld(row: WorldRow, spawn: SpawnPoint): Record<string, unknown> {

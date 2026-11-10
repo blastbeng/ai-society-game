@@ -62,7 +62,18 @@ export const WORLD = {
   SPAWN_FOREST_COVER_MIN: 0.16,
   SPAWN_FOREST_COVER_MAX: 0.72,
 
-  /** Time. One tick is one simulated minute. */
+  /**
+   * Wall-clock pace of the simulation. One simulated day at 1x lasts exactly
+   * REAL_SECONDS_PER_DAY of real time, whatever the tick interval is: the tick
+   * advances by a fraction of a minute, derived from these two numbers and from
+   * the interval (see `SIM_MINUTES_PER_TICK` in apps/server/src/sim.ts). Changing
+   * the pace is a parameter change, never a rewrite of the clock.
+   */
+  REAL_SECONDS_PER_DAY: 7200,
+  /** Simulated minutes that pass per real second at 1x (1440 / 7200 = 0.2). */
+  SIM_MINUTES_PER_REAL_SECOND: 1440 / 7200,
+
+  /** Time. One tick is one simulated minute of engine time. */
   MINUTES_PER_HOUR: 60,
   HOURS_PER_DAY: 24,
   DAYS_PER_YEAR: 365,

@@ -273,7 +273,9 @@ function AdminDrawer({
           <Stat label={t.seed} value={world ? String(world.seed) : '—'} />
           <Stat label={t.tick} value={world ? String(Math.round(world.tick)) : '—'} />
           <Stat label={t.chunks} value={frame ? String(frame.chunks) : '—'} />
+          <Stat label={t.sprites} value={frame ? String(frame.sprites) : '—'} />
           <Stat label={t.fps} value={frame ? String(frame.fps) : '—'} />
+          <Stat label={t.renderer} value={frame ? frame.renderer : '—'} />
           <Stat label={t.zoom} value={frame ? `${frame.zoom}×` : '—'} />
           <Stat label={t.humanScale} value={frame ? `${Math.round(frame.humanPx)} px` : '—'} />
         </div>

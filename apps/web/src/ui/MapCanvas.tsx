@@ -29,11 +29,17 @@ export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onF
     if (!host) return;
     let disposed = false;
     let engine: WorldEngine | null = null;
+    // The map is drawn by 2D sprite batching over WebGL2 and *must* stay on the
+    // GPU: `forceCanvas` off (never the Canvas2D fallback when a context exists),
+    // `high-performance` so a dual-GPU machine picks the dedicated card, MSAA off
+    // because multi-sampling a full-screen tile world costs fill rate the RPi5
+    // does not have and blurs pixel art. The engine reports the backend it got.
     const app = new Application({
       resizeTo: host,
       background: 0x070d19,
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
+      forceCanvas: false,
       resolution: Math.min(2, window.devicePixelRatio || 1),
       autoDensity: true,
       clearBeforeRender: true,

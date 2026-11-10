@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD, weatherAt, weatherCategory } from '@ais/world';
+import { WORLD, weatherAt, weatherCategory, worldTime } from '@ais/world';
 import {
-  createRuntime, detectEvent, prepareSave, simulateDays, spawnFor, stateDigest, stepRuntime,
+  createRuntime, detectEvent, prepareSave, realSecondsPerDay, simMinutesPerTick, simulateDays,
+  spawnFor, stateDigest, stepRuntime, tickIntervalMs,
   type SimState, type WorldRow,
 } from '../src/sim';
 
@@ -90,10 +91,31 @@ describe('the physical chronicle', () => {
     const start = rt.row.tick;
     rt.row.speed = 4;
     stepRuntime(rt);
-    expect(rt.row.tick).toBe(start + 4);
+    expect(rt.row.tick).toBeCloseTo(start + 4 * simMinutesPerTick(), 9);
     rt.row.paused = 1;
     stepRuntime(rt);
-    expect(rt.row.tick).toBe(start + 4);
+    expect(rt.row.tick).toBeCloseTo(start + 4 * simMinutesPerTick(), 9);
+  });
+
+  it('takes exactly two real hours per simulated day at 1x', () => {
+    // The pace of the world is a parameter, and this is the parameter: one day
+    // of the world costs REAL_SECONDS_PER_DAY of real time, whatever the tick
+    // interval is, and the multiplier only changes how fast it is lived.
+    expect(WORLD.REAL_SECONDS_PER_DAY).toBe(7200);
+    expect(WORLD.SIM_MINUTES_PER_REAL_SECOND).toBeCloseTo(1440 / 7200, 12);
+    expect(simMinutesPerTick()).toBeCloseTo(0.05, 12);
+    expect(realSecondsPerDay()).toBeCloseTo(7200, 6);
+
+    const ticksPerDay = Math.round(WORLD.MINUTES_PER_DAY / simMinutesPerTick());
+    const realSeconds = (ticksPerDay * tickIntervalMs()) / 1000;
+    expect(realSeconds).toBeCloseTo(7200, 6);
+
+    const rt = createRuntime(worldRow(3));
+    const before = worldTime(rt.row.tick);
+    for (let i = 0; i < ticksPerDay; i++) stepRuntime(rt);
+    const after = worldTime(rt.row.tick);
+    expect(after.dayOfYear).toBe(before.dayOfYear + 1);
+    expect(rt.row.tick).toBeCloseTo(WORLD.MINUTES_PER_DAY, 6);
   });
 
   it('survives a save and reload with the same history and digest', () => {
@@ -121,7 +143,7 @@ describe('the physical chronicle', () => {
     const keys = Object.keys(rt.sim).sort();
     // Only physical state: weather memory and the water in the soil. No concept,
     // no culture, no tool — the ontology has not been born yet.
-    expect(keys).toEqual(['lastEventAt', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun']);
+    expect(keys).toEqual(['lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun']);
     expect(JSON.stringify(rt.sim)).not.toMatch(/concept|rule|lexicon|myth|norm|institution|tool|fire/i);
   });
 });

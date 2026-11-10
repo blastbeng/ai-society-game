@@ -54,7 +54,9 @@ function horizontal(latitudeDeg: number, declinationDeg: number, hourAngleDeg: n
 export function sunEphemeris(totalMinutes: number, latitudeDeg: number): Ephemeris {
   const c = worldTime(totalMinutes);
   const decl = -23.44 * Math.cos((2 * Math.PI * (c.dayOfYear + 10)) / WORLD.DAYS_PER_YEAR);
-  const hm = c.hour + c.minute / 60;
+  // The hour is continuous, not the integer minute: the sun and the shadows must
+  // move smoothly at every tick rate, including a 0.2-minute-per-second day.
+  const hm = (c.totalMinutes % WORLD.MINUTES_PER_DAY) / 60;
   const hourAngle = (hm - 12) * 15;
   return horizontal(latitudeDeg, decl, hourAngle);
 }
@@ -75,7 +77,7 @@ export function moonEphemeris(totalMinutes: number, latitudeDeg: number): Epheme
   const phase = moonPhase(totalMinutes);
   const decl = -23.44 * Math.cos((2 * Math.PI * (c.dayOfYear + 10)) / WORLD.DAYS_PER_YEAR + 0.35) * 0.85
     + 5.1 * Math.sin((2 * Math.PI * (totalMinutes + WORLD.EPOCH_MINUTES)) / (27.32 * WORLD.MINUTES_PER_DAY));
-  const hm = c.hour + c.minute / 60;
+  const hm = (c.totalMinutes % WORLD.MINUTES_PER_DAY) / 60;
   const hourAngle = (hm - 12) * 15 - 360 * phase;
   return horizontal(latitudeDeg, decl, hourAngle);
 }

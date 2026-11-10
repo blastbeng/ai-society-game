@@ -9,9 +9,29 @@ import {
 import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
 import { DEFAULT_ZOOM, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, clampZoom, depthOf, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { skyState, type SkyState } from './sky';
+import { KEEP_PX, PREFETCH_PX, SCAN_LIFT_TILES, chunkScreenBox, overlaps, type Box } from './stream';
 
 const CHUNK = WORLD.CHUNK_TILES;
 const TREE_SCALE = 0.8;
+
+/**
+ * The map is drawn by a 2D sprite pipeline over WebGL2. If the browser hands back
+ * a software rasteriser (headless CI, a blocklisted driver) the world still
+ * renders, but at a fraction of the frame rate; the backend is therefore named in
+ * the diagnostics instead of being guessed. A Canvas2D or SwiftShader line here
+ * is the observable form of "the GPU is not being used".
+ */
+function describeRenderer(app: Application): string {
+  const r = app.renderer as unknown as { gl?: WebGL2RenderingContext | WebGLRenderingContext };
+  const gl = r.gl;
+  if (!gl) return 'Canvas2D (no WebGL context)';
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'WebGL';
+  const version = String(gl.getParameter(gl.VERSION) ?? '');
+  const api = version.indexOf('2.0') >= 0 ? 'WebGL2' : 'WebGL1';
+  const software = /swiftshader|llvmpipe|softwarerasterizer|basic render/i.test(gpu);
+  return `${api} · ${gpu}${software ? ' (software)' : ''}`;
+}
 
 interface WaterAnim {
   sprite: Sprite;
@@ -65,6 +85,10 @@ interface ChunkView {
 export interface FrameInfo {
   fps: number;
   chunks: number;
+  /** World display objects Pixi sorts, transforms and batches every frame. */
+  sprites: number;
+  /** Which 2D backend is drawing: the GPU one, or the software fallback. */
+  renderer: string;
   tiles: number;
   camera: { x: number; y: number; level: number; height: number; biome: BiomeId };
   weather: Weather;
@@ -99,6 +123,8 @@ export class WorldEngine {
   private fogSprite: TilingSprite;
   private flash: Graphics;
   private views = new Map<string, ChunkView>();
+  /** Memoised screen boxes of chunks: the streaming decision, not a cache of state. */
+  private boxes = new Map<string, Box>();
   private chunkCache = new Map<string, Chunk>();
   private pending = new Set<string>();
   private zoom: ZoomLevel = DEFAULT_ZOOM;
@@ -138,6 +164,8 @@ export class WorldEngine {
   private showClouds = true;
   private showShadows = true;
   private reducedMotion = false;
+  /** Which backend is drawing, named for the diagnostics panel. */
+  private rendererName: string;
 
   constructor(app: Application, opts: EngineOptions) {
     this.app = app;
@@ -147,6 +175,10 @@ export class WorldEngine {
     this.simMinutes = opts.simMinutes;
     this.asset = buildTextures();
     this.art = new Art(this.asset);
+    this.rendererName = describeRenderer(app);
+    if (!this.rendererName.startsWith('WebGL2') || this.rendererName.includes('software')) {
+      console.warn('[world] the map is not on the GPU:', this.rendererName);
+    }
 
     app.stage.addChild(this.worldLayer);
     app.stage.addChild(this.cloudShadowLayer);
@@ -267,40 +299,63 @@ export class WorldEngine {
     if (c.level) this.camLevel = c.level;
   }
 
-  private updateVisible(instant = false): void {
-    const w = this.app.screen.width;
-    const h = this.app.screen.height;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    const pts = [
-      [0, 0], [w, 0], [0, h], [w, h], [w / 2, h / 2],
-    ] as const;
-    for (const [sx, sy] of pts) {
-      const wx = (sx - this.worldLayer.x) / this.zoom;
-      const wy = (sy - this.worldLayer.y) / this.zoom;
-      const t = screenToTile(wx, wy);
-      minX = Math.min(minX, t.x);
-      maxX = Math.max(maxX, t.x);
-      minY = Math.min(minY, t.y);
-      maxY = Math.max(maxY, t.y);
+  /** Memoised `chunkScreenBox`: the seed cannot change under a running engine. */
+  private chunkBox(cx: number, cy: number): Box {
+    const key = `${cx},${cy}`;
+    const hit = this.boxes.get(key);
+    if (hit) return hit;
+    const box = chunkScreenBox(this.seed, cx, cy);
+    this.boxes.set(key, box);
+    if (this.boxes.size > 4096) {
+      const oldest = this.boxes.keys().next().value as string;
+      this.boxes.delete(oldest);
     }
-    // Elevation lifts high ground up-screen; the vertical margin keeps peaks loaded.
-    const margin = 6;
-    const minCX = Math.floor((minX - margin) / CHUNK);
-    const maxCX = Math.floor((maxX + margin) / CHUNK);
-    const minCY = Math.floor((minY - margin) / CHUNK);
-    const maxCY = Math.floor((maxY + margin) / CHUNK);
-    const nearMargin = 2;
+    return box;
+  }
+
+  /** The viewport (plus a margin) in world pixels, readable by a chunk box. */
+  private viewBox(marginPx: number): Box {
+    const x0 = -this.worldLayer.x / this.zoom;
+    const y0 = -this.worldLayer.y / this.zoom;
+    const x1 = x0 + this.app.screen.width / this.zoom;
+    const y1 = y0 + this.app.screen.height / this.zoom;
+    return { x0: x0 - marginPx, x1: x1 + marginPx, y0: y0 - marginPx, y1: y1 + marginPx };
+  }
+
+  private updateVisible(instant = false): void {
+    const want = this.viewBox(PREFETCH_PX);
+    const keep = this.viewBox(KEEP_PX);
+
+    // Candidate chunks: the tile-space extent of the wanted rectangle, widened
+    // because elevation lifts southern chunks up into the viewport.
+    let minTX = Infinity;
+    let minTY = Infinity;
+    let maxTX = -Infinity;
+    let maxTY = -Infinity;
+    const pts = [
+      [want.x0, want.y0], [want.x1, want.y0], [want.x0, want.y1], [want.x1, want.y1],
+    ] as const;
+    for (const [wx, wy] of pts) {
+      const t = screenToTile(wx, wy);
+      minTX = Math.min(minTX, t.x);
+      maxTX = Math.max(maxTX, t.x);
+      minTY = Math.min(minTY, t.y);
+      maxTY = Math.max(maxTY, t.y);
+    }
+    const minCX = Math.floor(minTX / CHUNK);
+    const maxCX = Math.floor((maxTX + SCAN_LIFT_TILES) / CHUNK);
+    const minCY = Math.floor(minTY / CHUNK);
+    const maxCY = Math.floor((maxTY + SCAN_LIFT_TILES) / CHUNK);
+    const camCX = this.camX / CHUNK;
+    const camCY = this.camY / CHUNK;
 
     const wanted: { key: string; cx: number; cy: number; d: number }[] = [];
-    for (let cy = minCY - nearMargin; cy <= maxCY + nearMargin; cy++) {
-      for (let cx = minCX - nearMargin; cx <= maxCX + nearMargin; cx++) {
+    for (let cy = minCY; cy <= maxCY; cy++) {
+      for (let cx = minCX; cx <= maxCX; cx++) {
         const key = `${cx},${cy}`;
         if (this.views.has(key) || this.pending.has(key)) continue;
-        const d = Math.abs(cx - (minCX + maxCX) / 2) + Math.abs(cy - (minCY + maxCY) / 2);
-        wanted.push({ key, cx, cy, d });
+        if (!overlaps(this.chunkBox(cx, cy), want)) continue;
+        wanted.push({ key, cx, cy, d: Math.hypot(cx - camCX, cy - camCY) });
       }
     }
     wanted.sort((a, b) => a.d - b.d);
@@ -317,20 +372,15 @@ export class WorldEngine {
       this.loading = false;
       this.opts.onLoading?.(false, 1);
       this.worldLayer.sortableChildren = true;
-    } else {
-      for (const wchunk of wanted.slice(0, 1)) {
-        this.pending.add(wchunk.key);
-        this.buildChunk(wchunk.cx, wchunk.cy);
-        this.pending.delete(wchunk.key);
-      }
+    } else if (wanted.length) {
+      const next = wanted[0];
+      this.pending.add(next.key);
+      this.buildChunk(next.cx, next.cy);
+      this.pending.delete(next.key);
     }
 
-    // Unload views well outside the desired rectangle.
-    const keep = nearMargin + 2;
     for (const [key, view] of this.views) {
-      if (view.cx < minCX - keep || view.cx > maxCX + keep || view.cy < minCY - keep || view.cy > maxCY + keep) {
-        this.unloadChunk(key, view);
-      }
+      if (!overlaps(this.chunkBox(view.cx, view.cy), keep)) this.unloadChunk(key, view);
     }
   }
 
@@ -531,8 +581,8 @@ export class WorldEngine {
     }
 
     this.views.set(key, view);
-    this.applyShadowLighting();
-    this.applyDetailLod();
+    this.applyViewLighting(view, this.showShadows ? skyState(this.simMinutes, this.camX, this.camY) : null);
+    this.applyViewDetail(view);
   }
 
   /**
@@ -628,27 +678,28 @@ export class WorldEngine {
   // -------------------------------------------------------------------------
 
   private applyShadowLighting(): void {
-    if (!this.showShadows) {
-      for (const view of this.views.values()) {
-        for (const sh of view.shadows) sh.sprite.alpha = 0;
-      }
+    // One ephemeris for sky, compass, header and ground: no second formula.
+    const sky = this.showShadows ? skyState(this.simMinutes, this.camX, this.camY) : null;
+    for (const view of this.views.values()) this.applyViewLighting(view, sky);
+  }
+
+  /** Lighting is per chunk: a chunk arriving must not re-tint the whole world. */
+  private applyViewLighting(view: ChunkView, sky: SkyState | null): void {
+    if (!sky) {
+      for (const sh of view.shadows) sh.sprite.alpha = 0;
       return;
     }
-    // One ephemeris for sky, compass, header and ground: no second formula.
-    const sky = skyState(this.simMinutes, this.camX, this.camY);
-    this.applyTerrainLighting(sky);
+    this.applyTerrainLighting(view, sky);
     const { shadow: g } = sky;
-    for (const view of this.views.values()) {
-      for (const sh of view.shadows) {
-        const base = sh.kind === 'rock' ? 10 : 12;
-        sh.sprite.position.set(
-          sh.baseX + g.dirX * base * g.length * 0.8,
-          sh.baseY + g.dirY * base * g.length * 0.34,
-        );
-        sh.sprite.rotation = g.angle;
-        sh.sprite.scale.set(sh.scale * (0.8 + g.length * 0.42), sh.scale * 0.5);
-        sh.sprite.alpha = g.active ? 0.08 + g.strength * 0.42 : 0;
-      }
+    for (const sh of view.shadows) {
+      const base = sh.kind === 'rock' ? 10 : 12;
+      sh.sprite.position.set(
+        sh.baseX + g.dirX * base * g.length * 0.8,
+        sh.baseY + g.dirY * base * g.length * 0.34,
+      );
+      sh.sprite.rotation = g.angle;
+      sh.sprite.scale.set(sh.scale * (0.8 + g.length * 0.42), sh.scale * 0.5);
+      sh.sprite.alpha = g.active ? 0.08 + g.strength * 0.42 : 0;
     }
   }
 
@@ -658,7 +709,7 @@ export class WorldEngine {
    * is what gives the landform volume instead of a flat green carpet, and it
    * moves with the hour because it reads the sun, not a fixed lighting rig.
    */
-  private applyTerrainLighting(sky: SkyState): void {
+  private applyTerrainLighting(view: ChunkView, sky: SkyState): void {
     const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
     const altDeg = Math.max(4, src.altitude);
     const alt = (altDeg * Math.PI) / 180;
@@ -668,26 +719,26 @@ export class WorldEngine {
     const lx = Math.sin(az) * run;
     const ly = -Math.cos(az) * run;
     const strength = (sky.sun.altitude > 0 ? 0.055 : 0.02) * Math.min(1, sky.ambient + 0.25);
-    for (const view of this.views.values()) {
-      for (const item of view.ground) {
-        const tilt = -(item.gradX * lx + item.gradY * ly);
-        const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
-        const v = Math.round(item.base * k);
-        // A touch of warmth in the light, cool in the shade.
-        const r = Math.min(255, Math.round(v * 1.02));
-        const b = Math.max(0, Math.round(v * 0.97));
-        item.sprite.tint = (r << 16) | (v << 8) | b;
-      }
+    for (const item of view.ground) {
+      const tilt = -(item.gradX * lx + item.gradY * ly);
+      const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
+      const v = Math.round(item.base * k);
+      // A touch of warmth in the light, cool in the shade.
+      const r = Math.min(255, Math.round(v * 1.02));
+      const b = Math.max(0, Math.round(v * 0.97));
+      item.sprite.tint = (r << 16) | (v << 8) | b;
     }
   }
 
   private applyDetailLod(): void {
+    for (const view of this.views.values()) this.applyViewDetail(view);
+  }
+
+  private applyViewDetail(view: ChunkView): void {
     const low = this.zoom <= 0.75;
-    for (const view of this.views.values()) {
-      for (let i = 0; i < view.detail.length; i++) {
-        const s = view.detail[i];
-        s.visible = !low || ((s.x * 13.37 + s.y * 7.77) % 1) > 0.45;
-      }
+    for (let i = 0; i < view.detail.length; i++) {
+      const s = view.detail[i];
+      s.visible = !low || ((s.x * 13.37 + s.y * 7.77) % 1) > 0.45;
     }
   }
 
@@ -867,7 +918,8 @@ export class WorldEngine {
 
     if (!this.paused) {
       // The server is authoritative; between snapshots the clock interpolates.
-      const local = this.clockAnchor.minutes + ((performance.now() - this.clockAnchor.real) / 1000) * this.speed * 4;
+      const local = this.clockAnchor.minutes
+        + ((performance.now() - this.clockAnchor.real) / 1000) * this.speed * WORLD.SIM_MINUTES_PER_REAL_SECOND;
       if (local > this.simMinutes) this.simMinutes = local;
     }
 
@@ -935,6 +987,8 @@ export class WorldEngine {
     this.opts.onFrame({
       fps: Math.round(this.app.ticker.FPS),
       chunks: this.views.size,
+      sprites: this.worldLayer.children.length,
+      renderer: this.rendererName,
       tiles: this.views.size * CHUNK * CHUNK,
       camera: c,
       weather: w,
