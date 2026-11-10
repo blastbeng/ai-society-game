@@ -268,7 +268,7 @@ minimap "planet" look — **kept, declared debt**.
 | Host | Role | State (2026-11-10) |
 | --- | --- | --- |
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository | online — build, tests and deploy ran here |
-| `192.0.2.12` (blastlinuxpc, 16 cores) | build/test reference | online, but the verification above was run locally on the RPi5 to keep the session self-contained; no remote result is claimed |
+| `192.0.2.12` (blastlinuxpc, 16 cores) | build/test reference | **online** — `npm ci`, typecheck of all three workspaces and the 93 tests ran there in 5.6 s, from a clone of `main` pushed to the bare repo `/home/ops/ais-verify.git`. The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
 ## 8. Known limits and declared debt
 
