@@ -1,0 +1,73 @@
+# ai-society-game — the world server and the browser client.
+#
+# Started only through the systemd unit (the ExecStartPre of
+# docker-compose@.service brings the stack down first, so there is never a
+# second copy of the world running):
+#
+#   sudo systemctl restart docker-compose@ai-society-game
+#
+# `docker compose up -d` is deliberately not the supported path.
+
+name: ai-society-game
+
+services:
+  game-server:
+    image: blastbeng/ai-society-game-server:latest
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: '8080'
+      HOST: '0.0.0.0'
+      DATA_DIR: /data
+      USERS_SEED_FILE: /secrets/users.seed.json
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORLD_SEED: ${WORLD_SEED:-society}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      APP_SECRET: ${APP_SECRET:-}
+    volumes:
+      # The world lives here: SQLite WAL database and the app secret.
+      - ./data:/data
+      # Seed password hashes live outside the repository, never in it.
+      - /opt/docker/compose/.secrets:/secrets:ro
+    mem_limit: 768m
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - default
+      - litellm_default
+      - ai-mcp
+      - redis_default
+
+  game-web:
+    image: blastbeng/ai-society-game-web:latest
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      game-server:
+        condition: service_healthy
+    ports:
+      - '${WEB_PORT:-18090}:80'
+    networks:
+      - default
+
+networks:
+  default:
+    name: ai-society-game_default
+  litellm_default:
+    external: true
+  ai-mcp:
+    external: true
+  redis_default:
+    external: true

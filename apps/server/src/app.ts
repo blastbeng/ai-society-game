@@ -1,0 +1,487 @@
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import websocket from '@fastify/websocket';
+import QRCode from 'qrcode';
+import { z } from 'zod';
+import {
+  WORLD, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
+} from '@ais/world';
+import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
+import {
+  checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
+  hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
+} from './auth';
+import {
+  applySavedWorld, createRuntime, detectEvent, freshSimState, prepareSave, publicWorld, spawnFor,
+  stateDigest, stepRuntime, type SimState, type WorldRuntime,
+} from './sim';
+
+const COOKIE = 'ais_session';
+const SESSION_DAYS = 7;
+const ONBOARDING_ALLOWED = new Set([
+  '/api/auth/me',
+  '/api/auth/logout',
+  '/api/auth/password',
+  '/api/auth/totp/setup',
+  '/api/auth/totp/activate',
+  '/api/auth/totp/skip',
+]);
+// Registration is switched off by decision, so the endpoint answers its
+// explicit 403 before authentication: an anonymous browser that finds the old
+// form gets the reason, not an unrelated 401.
+const PUBLIC_PATHS = new Set([
+  '/api/health', '/api/status', '/api/public/world', '/api/auth/login', '/api/auth/register',
+]);
+
+type SocketLike = {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  on(event: 'close' | 'error', cb: (err?: unknown) => void): void;
+  readyState: number;
+};
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    user?: UserRow;
+    cookies: Record<string, string | undefined>;
+  }
+}
+
+export interface ServerOptions {
+  dbFile?: string;
+  appSecret?: string;
+  logger?: boolean;
+  seedFile?: string;
+}
+
+export interface ServerContext {
+  app: FastifyInstance;
+  store: Store;
+  runtimes: Map<string, WorldRuntime>;
+  startTicker: () => () => void;
+  close: () => Promise<void>;
+}
+
+const loginSchema = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(400), code: z.string().max(12).optional() });
+const passwordSchema = z.object({ currentPassword: z.string().min(1).max(400), newPassword: z.string().min(1).max(400) });
+const totpCodeSchema = z.object({ code: z.string().min(4).max(12) });
+const speedSchema = z.object({ speed: z.number().min(0.25).max(16), paused: z.boolean() });
+
+function round(v: number, digits = 2): number {
+  const m = 10 ** digits;
+  return Math.round(v * m) / m;
+}
+
+export async function createServer(opts: ServerOptions = {}): Promise<ServerContext> {
+  const dataDir = process.env.DATA_DIR || './data';
+  const dbFile = opts.dbFile || process.env.DB_FILE || `${dataDir}/world.db`;
+  if (opts.seedFile) process.env.USERS_SEED_FILE = opts.seedFile;
+  const store = new Store(dbFile);
+  const appSecret = opts.appSecret || process.env.APP_SECRET || loadAppSecret(dataDir);
+  const encKey = deriveKey(`${appSecret}:totp`);
+
+  const app = Fastify({
+    logger: opts.logger === false ? false : { level: process.env.LOG_LEVEL || 'info' },
+    trustProxy: true,
+    bodyLimit: 1_048_576,
+  });
+  await app.register(cookie);
+  await app.register(websocket);
+
+  const sockets = new Set<SocketLike>();
+  const runtimes = new Map<string, WorldRuntime>();
+  const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
+  for (const row of allWorlds) {
+    runtimes.set(row.id, createRuntime(row));
+  }
+
+  const initialWorld = (): WorldRow => {
+    const row = store.getInitialWorld();
+    if (!row) throw new Error('initial world is missing');
+    return row;
+  };
+
+  const sessionPayload = (user: UserRow): Record<string, unknown> => {
+    const row = initialWorld();
+    const rt = runtimes.get(row.id)!;
+    return {
+      user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role },
+      world: publicWorld(rt.row, rt.spawn),
+      mustChangePassword: !!user.must_change_password,
+      totpEnabled: !!user.totp_enabled,
+    };
+  };
+
+  const authenticate = (req: FastifyRequest): UserRow | null => {
+    const token = req.cookies?.[COOKIE];
+    if (!token) return null;
+    const payload = verifyJwt(token, appSecret);
+    if (!payload || typeof payload.sub !== 'string') return null;
+    const user = store.getUserById(payload.sub);
+    if (!user || user.status !== 'active') return null;
+    return user;
+  };
+
+  const issueSession = (reply: FastifyReply, user: UserRow): void => {
+    const token = signJwt(
+      { sub: user.id, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 },
+      appSecret,
+    );
+    reply.setCookie(COOKIE, token, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.COOKIE_SECURE === '1',
+      maxAge: SESSION_DAYS * 86400,
+    });
+  };
+
+  app.addHook('preHandler', async (req, reply) => {
+    const path = (req.raw.url || '').split('?')[0];
+    if (!path.startsWith('/api/')) return;
+    const user = authenticate(req);
+    if (user) req.user = user;
+    if (PUBLIC_PATHS.has(path)) return;
+    if (!user) {
+      await reply.code(401).send({ error: 'UNAUTHENTICATED' });
+      return;
+    }
+    if (user.must_change_password && !ONBOARDING_ALLOWED.has(path)) {
+      await reply.code(428).send({ error: 'ONBOARDING_REQUIRED', code: 'ONBOARDING_REQUIRED' });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Public
+  // -------------------------------------------------------------------------
+
+  app.get('/api/health', async () => {
+    let dbOk = false;
+    try {
+      store.db.prepare('SELECT 1 AS ok').get();
+      dbOk = true;
+    } catch {
+      dbOk = false;
+    }
+    return { ok: dbOk, version: '0.1.0', db: dbOk ? 'ok' : 'error', worlds: runtimes.size };
+  });
+
+  app.get('/api/status', async () => {
+    const row = initialWorld();
+    const rt = runtimes.get(row.id)!;
+    const weather = weatherAt(row.seed, row.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height);
+    return {
+      ok: true,
+      version: '0.1.0',
+      uptimeSeconds: Math.round(process.uptime()),
+      world: { id: row.id, name: row.name, tick: row.tick, speed: row.speed, paused: !!row.paused },
+      events: store.countEvents(row.id),
+      weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
+      digest: stateDigest(row, rt.sim, store.countEvents(row.id)),
+    };
+  });
+
+  app.get('/api/public/world', async () => {
+    const row = initialWorld();
+    const rt = runtimes.get(row.id)!;
+    return publicWorld(rt.row, rt.spawn);
+  });
+
+  // -------------------------------------------------------------------------
+  // Auth
+  // -------------------------------------------------------------------------
+
+  const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.post('/api/auth/login', async (req, reply) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const email = parsed.data.email.trim().toLowerCase();
+    const now = Date.now();
+    const attempt = loginAttempts.get(email);
+    if (attempt && attempt.resetAt > now && attempt.count >= 12) {
+      return reply.code(429).send({ error: 'TOO_MANY_ATTEMPTS' });
+    }
+    const user = store.getUserByEmail(email);
+    if (!user || user.status !== 'active' || !verifyPassword(parsed.data.password, user.password_hash)) {
+      const next = attempt && attempt.resetAt > now ? { count: attempt.count + 1, resetAt: attempt.resetAt } : { count: 1, resetAt: now + 5 * 60_000 };
+      loginAttempts.set(email, next);
+      return reply.code(401).send({ error: 'INVALID_CREDENTIALS' });
+    }
+    if (user.totp_enabled) {
+      const secret = user.totp_secret ? decryptSecret(user.totp_secret, encKey) : null;
+      if (!parsed.data.code) return reply.code(401).send({ error: 'TOTP_REQUIRED', code: 'TOTP_REQUIRED' });
+      if (!secret || !verifyTotp(secret, parsed.data.code)) return reply.code(401).send({ error: 'TOTP_INVALID', code: 'TOTP_INVALID' });
+    }
+    loginAttempts.delete(email);
+    issueSession(reply, user);
+    store.audit(initialWorld().id, user.id, 'auth.login', {});
+    return sessionPayload(user);
+  });
+
+  app.get('/api/auth/me', async (req, reply) => {
+    if (!req.user) return reply.code(401).send({ error: 'UNAUTHENTICATED' });
+    return sessionPayload(req.user);
+  });
+
+  app.post('/api/auth/logout', async (req, reply) => {
+    reply.clearCookie(COOKIE, { path: '/' });
+    if (req.user) store.audit(initialWorld().id, req.user.id, 'auth.logout', {});
+    return { ok: true };
+  });
+
+  app.post('/api/auth/password', async (req, reply) => {
+    const user = req.user!;
+    const parsed = passwordSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    if (!verifyPassword(parsed.data.currentPassword, user.password_hash)) {
+      return reply.code(401).send({ error: 'CURRENT_PASSWORD_INVALID' });
+    }
+    const policy = checkPasswordPolicy(parsed.data.newPassword, user.email);
+    if (!policy.ok) return reply.code(400).send({ error: policy.reason ?? 'PASSWORD_POLICY', code: policy.reason });
+    const fresh = hashPassword(parsed.data.newPassword);
+    store.setPassword(user.id, fresh, false);
+    const updated = store.getUserById(user.id)!;
+    store.audit(initialWorld().id, user.id, 'auth.password.change', {});
+    issueSession(reply, updated);
+    return sessionPayload(updated);
+  });
+
+  app.post('/api/auth/totp/setup', async (req, reply) => {
+    const user = req.user!;
+    const secret = generateTotpSecret();
+    store.setTotpPending(user.id, encryptSecret(secret, encKey));
+    const uri = totpUri(user.email, secret);
+    const qr = await QRCode.toDataURL(uri, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 220,
+      color: { dark: '#0b1220', light: '#eaf3f3' },
+    });
+    store.audit(initialWorld().id, user.id, 'auth.totp.setup', {});
+    return { secret, uri, qr };
+  });
+
+  app.post('/api/auth/totp/activate', async (req, reply) => {
+    const user = req.user!;
+    const parsed = totpCodeSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    if (!user.totp_pending) return reply.code(400).send({ error: 'NO_TOTP_SETUP' });
+    const secret = decryptSecret(user.totp_pending, encKey);
+    if (!secret) return reply.code(400).send({ error: 'NO_TOTP_SETUP' });
+    if (!verifyTotp(secret, parsed.data.code)) return reply.code(400).send({ error: 'TOTP_INVALID', code: 'TOTP_INVALID' });
+    const recovery = generateRecoveryCodes();
+    store.enableTotp(user.id, encryptSecret(secret, encKey), JSON.stringify(recovery.hashes));
+    store.audit(initialWorld().id, user.id, 'auth.totp.enable', {});
+    return { ok: true, recoveryCodes: recovery.plain };
+  });
+
+  app.post('/api/auth/totp/skip', async (req, reply) => {
+    const user = req.user!;
+    store.setTotpPending(user.id, null);
+    store.audit(initialWorld().id, user.id, 'auth.totp.skip', {});
+    return { ok: true };
+  });
+
+  app.post('/api/auth/register', async (_req, reply) => {
+    return reply.code(403).send({ error: 'REGISTRATION_DISABLED' });
+  });
+
+  // -------------------------------------------------------------------------
+  // World
+  // -------------------------------------------------------------------------
+
+  const requireWorldAccess = (req: FastifyRequest, reply: FastifyReply): WorldRuntime | null => {
+    const row = initialWorld();
+    if (!req.user || !store.canAccess(req.user, row.id)) {
+      reply.code(403).send({ error: 'WORLD_FORBIDDEN' });
+      return null;
+    }
+    return runtimes.get(row.id)!;
+  };
+
+  app.get('/api/world/state', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const weather = weatherAt(rt.row.seed, rt.row.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height);
+    const clock = worldTime(rt.row.tick);
+    const sun = sunEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
+    const moon = moonEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
+    const count = store.countEvents(rt.row.id);
+    return {
+      world: publicWorld(rt.row, rt.spawn),
+      weather,
+      clock,
+      sun,
+      moon,
+      moonIllumination: moonIllumination(rt.row.tick),
+      events: count,
+      digest: stateDigest(rt.row, rt.sim, count),
+    };
+  });
+
+  app.post('/api/world/speed', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = speedSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    rt.row.speed = parsed.data.speed;
+    rt.row.paused = parsed.data.paused ? 1 : 0;
+    applySavedWorld(store, rt);
+    store.audit(rt.row.id, req.user!.id, 'world.speed', parsed.data);
+    broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused });
+    return publicWorld(rt.row, rt.spawn);
+  });
+
+  app.post('/api/world/reset', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
+    store.resetWorld(rt.row.id);
+    rt.row = store.getWorld(rt.row.id)!;
+    rt.sim = freshSimState(rt.row.seed, rt.spawn, 0);
+    const first = detectEvent(rt.row.seed, rt.spawn, rt.sim, 0);
+    if (first) store.insertEvent(rt.row.id, 0, first.kind, first.severity, first.data);
+    store.audit(rt.row.id, req.user!.id, 'world.reset', {});
+    broadcast({ type: 'reset' });
+    return publicWorld(rt.row, rt.spawn);
+  });
+
+  app.get('/api/worlds', async (req) => {
+    const worlds = store.listWorldsFor(req.user!.id).map((w) => {
+      const rt = runtimes.get(w.id);
+      return rt ? publicWorld(rt.row, rt.spawn) : { id: w.id, name: w.name, seed: w.seed, tick: w.tick, speed: w.speed, paused: !!w.paused };
+    });
+    return { worlds, canCreate: false };
+  });
+
+  app.post('/api/worlds', async (_req, reply) => {
+    return reply.code(403).send({ error: 'WORLD_CREATION_DISABLED' });
+  });
+
+  app.get('/api/chronicle', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const q = req.query as { limit?: string };
+    const limit = q.limit ? Number(q.limit) : 100;
+    const events = store.listEvents(rt.row.id, Number.isFinite(limit) ? limit : 100).map((e) => ({
+      id: e.id,
+      tick: e.tick,
+      kind: e.kind,
+      severity: e.severity,
+      data: safeJson(e.data),
+    }));
+    return { events };
+  });
+
+  app.get('/api/world/snapshot', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
+    const count = store.countEvents(rt.row.id);
+    const events = store.listEvents(rt.row.id, 500).map((e) => ({
+      id: e.id, tick: e.tick, kind: e.kind, severity: e.severity, data: safeJson(e.data),
+    }));
+    const snapshot = {
+      format: 'ais-world-snapshot/1',
+      world: { ...publicWorld(rt.row, rt.spawn), simState: rt.sim },
+      digest: stateDigest(rt.row, rt.sim, count),
+      events,
+      params: {
+        tileMetres: WORLD.TILE_METRES,
+        chunkTiles: WORLD.CHUNK_TILES,
+        hydroCellTiles: WORLD.HYDRO_CELL_TILES,
+        hydroBlockTiles: WORLD.HYDRO_BLOCK_TILES,
+        minutesPerYear: WORLD.MINUTES_PER_YEAR,
+      },
+    };
+    reply.header('Content-Disposition', `attachment; filename="ais-snapshot-${rt.row.tick}.json"`);
+    return snapshot;
+  });
+
+  // -------------------------------------------------------------------------
+  // WebSocket
+  // -------------------------------------------------------------------------
+
+  app.get('/ws', { websocket: true }, (socket: SocketLike, req: FastifyRequest) => {
+    const user = authenticate(req);
+    if (!user) {
+      socket.close(1008, 'unauthorized');
+      return;
+    }
+    sockets.add(socket);
+    const rt = runtimes.get(initialWorld().id);
+    if (rt) socket.send(JSON.stringify({ type: 'hello', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused }));
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('error', () => sockets.delete(socket));
+  });
+
+  const broadcast = (message: Record<string, unknown>): void => {
+    const data = JSON.stringify(message);
+    for (const socket of sockets) {
+      try {
+        if (socket.readyState === 1) socket.send(data);
+      } catch {
+        sockets.delete(socket);
+      }
+    }
+  };
+
+  let ticker: NodeJS.Timeout | null = null;
+  const startTicker = (): (() => void) => {
+    if (ticker) return () => undefined;
+    let counter = 0;
+    ticker = setInterval(() => {
+      counter++;
+      for (const rt of runtimes.values()) {
+        const events = stepRuntime(rt);
+        for (const event of events) {
+          const stored = store.insertEvent(rt.row.id, rt.row.tick, event.kind, event.severity, event.data);
+          store.saveWorld(prepareSave(rt));
+          broadcast({
+            type: 'event',
+            event: { id: stored.id, tick: stored.tick, kind: stored.kind, severity: stored.severity, data: event.data },
+          });
+        }
+      }
+      if (counter % 4 === 0) {
+        for (const rt of runtimes.values()) {
+          broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused });
+          store.saveWorld(prepareSave(rt));
+        }
+      }
+    }, 250);
+    return () => {
+      if (ticker) clearInterval(ticker);
+      ticker = null;
+    };
+  };
+
+  app.setErrorHandler((err: Error, _req, reply) => {
+    app.log.error({ err: { message: err.message } }, 'request failed');
+    reply.code(500).send({ error: 'INTERNAL_ERROR' });
+  });
+
+  const close = async (): Promise<void> => {
+    if (ticker) clearInterval(ticker);
+    for (const rt of runtimes.values()) {
+      try { store.saveWorld(prepareSave(rt)); } catch { /* best effort */ }
+    }
+    for (const socket of sockets) {
+      try { socket.close(1001, 'server closing'); } catch { /* ignore */ }
+    }
+    sockets.clear();
+    await app.close();
+    store.close();
+  };
+
+  return { app, store, runtimes, startTicker, close };
+}
+
+function safeJson(value: string): unknown {
+  try { return JSON.parse(value); } catch { return {}; }
+}
+
+export function worldDigestFor(seed: number, tick: number, sim: SimState): string {
+  return sha256(`${seed}|${tick}|${JSON.stringify(sim)}`).slice(0, 16);
+}

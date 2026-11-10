@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+coverage/
+data/
+*.log
+.env
+.env.local
+.DS_Store
+.pnpm-store/
+.vite/
+apps/web/dist/
+.aider*
+data/
+.probe/

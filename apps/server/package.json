@@ -1,0 +1,23 @@
+{
+  "name": "@ais/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/server.cjs"
+  },
+  "dependencies": {
+    "@ais/world": "*",
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/websocket": "^11.1.0",
+    "fastify": "^5.2.1",
+    "qrcode": "^1.5.4",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.5"
+  }
+}

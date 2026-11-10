@@ -1,0 +1,30 @@
+{
+  "name": "ai-society-game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A persistent world simulator: the world is built, civilisation is not.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @ais/web",
+    "dev:server": "tsx watch apps/server/src/index.ts",
+    "build": "npm run build --workspace @ais/web && npm run build:server",
+    "build:server": "esbuild apps/server/src/index.ts --bundle --platform=node --format=cjs --outfile=apps/server/dist/server.cjs --external:node:* --log-level=warning",
+    "typecheck": "tsc -p packages/world --noEmit && tsc -p apps/web --noEmit && tsc -p apps/server --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.24.2",
+    "playwright-core": "^1.49.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

@@ -1,0 +1,135 @@
+import { WORLD } from './params';
+import { clamp, fbm, smoothstep } from './noise';
+import { heightAt, latitudeAt, sampleTerrain } from './terrain';
+import { localMinutesAt, worldTime } from './clock';
+
+export type PrecipKind = 'none' | 'rain' | 'snow' | 'storm' | 'hail';
+
+export interface Weather {
+  temperature: number;
+  humidity: number;
+  pressure: number;
+  cloud: number;
+  precipitation: number;
+  precipKind: PrecipKind;
+  windSpeed: number;
+  /** Direction the wind comes FROM, radians clockwise from north. */
+  windDir: number;
+  fog: number;
+  visibility: number;
+  wetness: number;
+  instability: number;
+  dewPoint: number;
+}
+
+/**
+ * Weather is a physical field, not a decoration and not a script. It is a pure
+ * function of seed, simulated time and place: temperature from latitude,
+ * season, hour and elevation; humidity and cloud advected by the wind; rain
+ * shadowed by the upwind relief; precipitation falling when the air is
+ * saturated. The same function feeds the sky, the header, the shadows, the map
+ * layers, the audio and the chronicle.
+ */
+export function weatherAt(seed: number, totalMinutes: number, x: number, y: number, height?: number): Weather {
+  const h = height ?? heightAt(seed, x, y);
+  const local = localMinutesAt(totalMinutes, x);
+  const c = worldTime(local);
+  const lat = latitudeAt(y);
+  const polar = Math.pow(Math.abs(lat) / 90, 1.15);
+  const annual = sampleTerrain(seed, x, y).temperature;
+
+  const seasonalAmp = 3 + 15 * polar;
+  const seasonal = seasonalAmp * Math.cos((2 * Math.PI * (c.dayOfYear - 200)) / WORLD.DAYS_PER_YEAR) * (lat < 0 ? -1 : 1);
+  const hours = (totalMinutes + WORLD.EPOCH_MINUTES) / 60;
+
+  // Wind: a slowly turning direction and a speed field. Direction is where the
+  // air comes from; advection moves the fields the other way.
+  const windDir = 2 * Math.PI * fbm(seed ^ 0x1a2b, hours * 0.018, y * 0.00003, 3);
+  const baseWind = 1.2 + 9.5 * Math.pow(fbm(seed ^ 0x3c4d, x * 0.0007 + hours * 0.006, y * 0.0007, 3), 1.6);
+  // Gusts are rare and strong: a cubic field means most hours are calm while a
+  // gale is still possible, so the wind really reaches the top of its range.
+  const gust = 14 * Math.pow(fbm(seed ^ 0x5e6f, x * 0.002 + hours * 0.09, y * 0.002, 2), 3);
+  const windSpeed = Math.min(WORLD.WIND_MAX_MPS, baseWind + gust);
+  const towardX = Math.cos(windDir + Math.PI);
+  const towardY = Math.sin(windDir + Math.PI);
+  const adv = windSpeed * hours * 1.8;
+
+  const hx = x - towardX * adv;
+  const hy = y - towardY * adv;
+  const humField = fbm(seed ^ 0x7a8b, hx * WORLD.WEATHER_FIELD_SCALE, hy * WORLD.WEATHER_FIELD_SCALE, 4);
+  const micro = fbm(seed ^ 0x9c0d, (x - towardX * adv * 0.3) * 0.0065, (y - towardY * adv * 0.3) * 0.0065, 3);
+  const frontal = fbm(seed ^ 0xbe1f, hours * 0.05, 4.7, 3);
+
+  const hUp18 = heightAt(seed, x - towardX * 18, y - towardY * 18);
+  const hUp60 = heightAt(seed, x - towardX * 60, y - towardY * 60);
+  const windward = clamp((h - hUp18) * 0.0045 + (h - hUp60) * 0.0012, -0.24, 0.28);
+  const coast = 1 - smoothstep(0, 190, h);
+  const humidity = clamp(
+    0.14 + humField * 0.58 + micro * 0.08 + coast * 0.16 + windward - Math.max(0, h) * 0.00004 + (frontal - 0.5) * 0.12,
+    0,
+    1,
+  );
+
+  const cloudy = smoothstep(0.5, 0.8, humidity + (frontal - 0.5) * 0.16);
+  const instability = clamp((humidity - 0.58) * 1.35 + Math.max(0, annual - 14) * 0.012 + (micro - 0.5) * 0.55, 0, 1);
+  const cloud = clamp(cloudy * (0.72 + instability * 0.35), 0, 1);
+
+  let precipitation = 0;
+  if (cloud > 0.62) {
+    const drizzle = 0.45 + 0.9 * fbm(seed ^ 0xd0e1, (x - towardX * adv * 0.6) * 0.004, (y - towardY * adv * 0.6) * 0.004, 3);
+    precipitation = (cloud - 0.62) * 26 * drizzle * clamp(1 + windward * 2.2 - Math.max(0, 400 - h) * 0.000002, 0.18, 1.5);
+    precipitation = Math.min(WORLD.PRECIP_MAX_MM_H, precipitation);
+  }
+
+  const diurnal = (4 + instability * 3 + (1 - cloud) * 2) * Math.cos((2 * Math.PI * (c.hour + c.minute / 60 - 15)) / 24);
+  const temperature = annual + seasonal + diurnal - cloud * 2.6 + (micro - 0.5) * 2.2;
+
+  let precipKind: PrecipKind = 'none';
+  if (precipitation > 0.12) {
+    if (temperature < 1.0) precipKind = 'snow';
+    else if (precipitation > 7.5 && instability > 0.55) precipKind = 'storm';
+    else if (temperature < 7.5 && precipitation > 9) precipKind = 'hail';
+    else precipKind = 'rain';
+  }
+
+  // Fog is air close to saturation, not merely damp air: warm air holds more
+  // water before it condenses, so the threshold moves with temperature. It
+  // forms when the wind is light, pools in low ground and burns off by day.
+  const saturation = clamp((humidity - (WORLD.FOG_HUMIDITY + Math.max(0, temperature) * 0.004)) / 0.22, 0, 1);
+  const calm = 1 - smoothstep(2.5, 9.5, windSpeed);
+  const nightCooling = 0.55 + 0.45 * (1 - smoothstep(4, 11, Math.abs(c.hour - 7)));
+  const lowland = h < 160 ? 1 : 0.45;
+  const fog = clamp(saturation * calm * (0.65 + 0.35 * nightCooling) * lowland * 1.4, 0, 1);
+
+  const pressure = 1013 + (0.5 - cloud) * 24 + (frontal - 0.5) * 8 - h * 0.0008;
+  const wetness = clamp(precipitation / 6 * 0.75 + humidity * 0.3 - 0.12, 0, 1);
+  const visibility = clamp(1 - fog * 0.75 - precipitation * 0.018, 0.08, 1);
+  const dewPoint = temperature - (1 - humidity) * 18;
+
+  return {
+    temperature, humidity, pressure, cloud, precipitation, precipKind,
+    windSpeed, windDir, fog, visibility, wetness, instability, dewPoint,
+  };
+}
+
+export type WeatherCategory = 'clear' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm' | 'hail';
+
+export function weatherCategory(w: Weather): WeatherCategory {
+  if (w.precipKind === 'storm') return 'storm';
+  if (w.precipKind === 'snow') return 'snow';
+  if (w.precipKind === 'hail') return 'hail';
+  if (w.precipKind === 'rain') return 'rain';
+  if (w.fog > 0.32) return 'fog';
+  if (w.cloud > 0.58) return 'cloudy';
+  return 'clear';
+}
+
+export function conditionSeverity(w: Weather): number {
+  return clamp(w.precipitation / 12 + w.windSpeed / 30 + w.fog * 0.4, 0, 1);
+}
+
+export function windCompass(rad: number): string {
+  const names = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const idx = Math.round((((rad / (2 * Math.PI)) % 1) + 1) % 1 * 8) % 8;
+  return names[idx];
+}

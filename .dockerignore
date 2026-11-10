@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+**/dist/assets/*.map
+.git
+.aider*
+.aider-desk
+.probe
+data
+docs/verification
+*.log

@@ -1,0 +1,1185 @@
+import {
+  Application, BLEND_MODES, Container, Graphics, Sprite, TilingSprite, type DisplayObject, type Texture,
+} from 'pixi.js';
+import {
+  BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, heightAt, latitudeAt,
+  tileAt, waterAt, weatherAt, worldTime,
+  type Chunk, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
+} from '@ais/world';
+import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
+import { DEFAULT_ZOOM, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, clampZoom, depthOf, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
+import { skyState, type SkyState } from './sky';
+
+const CHUNK = WORLD.CHUNK_TILES;
+const TREE_SCALE = 0.8;
+
+interface WaterAnim {
+  sprite: Sprite;
+  depth: number;
+  mask: number;
+  retreat: number;
+}
+
+interface FallAnim {
+  sprite: Sprite;
+  levels: number;
+  width: number;
+}
+
+interface SwayItem {
+  sprite: Sprite;
+  phase: number;
+  sway: number;
+}
+
+interface ShadowItem {
+  sprite: Sprite;
+  baseX: number;
+  baseY: number;
+  scale: number;
+  kind: 'tree' | 'rock';
+}
+
+interface GroundItem {
+  sprite: Sprite;
+  gradX: number;
+  gradY: number;
+  /** Base tint from the tile's own tone, before the sun is applied. */
+  base: number;
+}
+
+interface ChunkView {
+  key: string;
+  cx: number;
+  cy: number;
+  chunk: Chunk;
+  sprites: DisplayObject[];
+  water: WaterAnim[];
+  falls: FallAnim[];
+  sway: SwayItem[];
+  shadows: ShadowItem[];
+  detail: Sprite[];
+  ground: GroundItem[];
+}
+
+export interface FrameInfo {
+  fps: number;
+  chunks: number;
+  tiles: number;
+  camera: { x: number; y: number; level: number; height: number; biome: BiomeId };
+  weather: Weather;
+  clock: WorldClock;
+  sun: Ephemeris;
+  moon: Ephemeris;
+  moonIllumination: number;
+  zoom: number;
+  humanPx: number;
+}
+
+export interface EngineOptions {
+  seed: number;
+  spawn: SpawnPoint;
+  simMinutes: number;
+  onFrame?: (info: FrameInfo) => void;
+  onLoading?: (loading: boolean, progress: number) => void;
+}
+
+export class WorldEngine {
+  readonly app: Application;
+  readonly seed: number;
+  readonly spawn: SpawnPoint;
+  private opts: EngineOptions;
+  private asset: TextureAsset;
+  private art: Art;
+  private worldLayer = new Container();
+  private cloudShadowLayer = new Container();
+  private cloudLayer = new Container();
+  private rainLayer = new Container();
+  private snowLayer = new Container();
+  private fogSprite: TilingSprite;
+  private flash: Graphics;
+  private views = new Map<string, ChunkView>();
+  private chunkCache = new Map<string, Chunk>();
+  private pending = new Set<string>();
+  private zoom: ZoomLevel = DEFAULT_ZOOM;
+  private camX: number;
+  private camY: number;
+  private camLevel: number;
+  private simMinutes: number;
+  private waterFrame = 0;
+  private fallFrame = 0;
+  private waterTimer = 0;
+  private fallTimer = 0;
+  private swayTimer = 0;
+  private shadowTimer = 0;
+  private statusTimer = 0;
+  private weatherTimer = 0;
+  private targetWeather: Weather;
+  private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0 };
+  private lastWeather: Weather;
+  private windX = 0;
+  private windY = 0;
+  private drag: { id: number; x: number; y: number } | null = null;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { dist: number; zoom: ZoomLevel; x: number; y: number } | null = null;
+  private rainDrops: { s: Sprite; vx: number; vy: number }[] = [];
+  private snowFlakes: { s: Sprite; vx: number; vy: number; phase: number }[] = [];
+  private clouds: { s: Sprite; speed: number; phase: number }[] = [];
+  private cloudShadows: { s: Sprite; speed: number; phase: number }[] = [];
+  private started = false;
+  private destroyed = false;
+  private loading = true;
+  private clockTimer = 0;
+  private clockAnchor = { real: 0, minutes: 0 };
+  private timeFrozen = false;
+  private speed = 1;
+  private paused = false;
+  private showWeather = true;
+  private showClouds = true;
+  private showShadows = true;
+  private reducedMotion = false;
+
+  constructor(app: Application, opts: EngineOptions) {
+    this.app = app;
+    this.opts = opts;
+    this.seed = opts.seed;
+    this.spawn = opts.spawn;
+    this.simMinutes = opts.simMinutes;
+    this.asset = buildTextures();
+    this.art = new Art(this.asset);
+
+    app.stage.addChild(this.worldLayer);
+    app.stage.addChild(this.cloudShadowLayer);
+    app.stage.addChild(this.cloudLayer);
+    this.app.stage.addChild(this.rainLayer);
+    this.app.stage.addChild(this.snowLayer);
+
+    this.fogSprite = new TilingSprite(this.art.tex('fog'), app.screen.width, app.screen.height);
+    this.fogSprite.alpha = 0;
+    this.fogSprite.blendMode = BLEND_MODES.SCREEN;
+    app.stage.addChild(this.fogSprite);
+
+    this.flash = new Graphics();
+    this.flash.beginFill(0xdfefff);
+    this.flash.drawRect(0, 0, app.screen.width, app.screen.height);
+    this.flash.endFill();
+    this.flash.alpha = 0;
+    this.flash.blendMode = BLEND_MODES.ADD;
+    app.stage.addChild(this.flash);
+
+    this.worldLayer.sortableChildren = true;
+    this.worldLayer.position.set(0, 0);
+    this.worldLayer.scale.set(1);
+    this.cloudShadowLayer.eventMode = 'none';
+    this.cloudLayer.eventMode = 'none';
+    this.rainLayer.eventMode = 'none';
+    this.snowLayer.eventMode = 'none';
+    this.fogSprite.eventMode = 'none';
+    this.flash.eventMode = 'none';
+    this.worldLayer.eventMode = 'none';
+
+    const spawnTile = tileAt(this.seed, this.spawn.x, this.spawn.y);
+    this.camX = this.spawn.x;
+    this.camY = this.spawn.y;
+    this.camLevel = spawnTile.level;
+    this.simMinutes = opts.simMinutes;
+
+    const w = this.weatherAtCamera(this.simMinutes);
+    this.targetWeather = w;
+    this.lastWeather = w;
+    this.smooth.cloud = w.cloud;
+    this.smooth.fog = w.fog;
+
+    this.buildClouds();
+    this.buildPrecipitation();
+    this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
+
+    this.attachInput();
+    app.ticker.add(this.tick);
+    this.started = true;
+  }
+
+  get stage(): Container {
+    return this.app.stage;
+  }
+
+  private weatherAtCamera(minutes: number): Weather {
+    return weatherAt(this.seed, minutes, this.camX, this.camY);
+  }
+
+  // -------------------------------------------------------------------------
+  // Camera
+  // -------------------------------------------------------------------------
+
+  private applyCamera(): void {
+    const w = this.app.screen.width;
+    const h = this.app.screen.height;
+    this.worldLayer.scale.set(this.zoom);
+    this.worldLayer.x = Math.round(w / 2 - isoX(this.camX, this.camY) * this.zoom);
+    this.worldLayer.y = Math.round(h / 2 - (isoY(this.camX, this.camY, this.camLevel) + TILE_H / 2) * this.zoom);
+    this.cloudShadowLayer.scale.set(this.zoom);
+    this.cloudShadowLayer.x = this.worldLayer.x;
+    this.cloudShadowLayer.y = this.worldLayer.y;
+  }
+
+  focus(x: number, y: number, level?: number, instant = false): void {
+    this.camX = x;
+    this.camY = y;
+    if (level !== undefined) this.camLevel = level;
+    const tile = this.loadedTile(Math.round(x), Math.round(y));
+    if (!level && tile) this.camLevel = tile.level;
+    this.applyCamera();
+    this.updateVisible(instant);
+  }
+
+  private loadedTile(x: number, y: number): Tile | null {
+    const cx = Math.floor(x / CHUNK);
+    const cy = Math.floor(y / CHUNK);
+    const view = this.views.get(`${cx},${cy}`);
+    if (!view) return null;
+    const i = x - cx * CHUNK;
+    const j = y - cy * CHUNK;
+    return view.chunk.tiles[j * CHUNK + i] ?? null;
+  }
+
+  private screenCenterTile(): { x: number; y: number; level: number; height: number; biome: BiomeId } {
+    const sx = this.app.screen.width / 2;
+    const sy = this.app.screen.height / 2;
+    const wx = (sx - this.worldLayer.x) / this.zoom;
+    const wy = (sy - this.worldLayer.y) / this.zoom;
+    const t = screenToTile(wx, wy);
+    const x = Math.round(t.x);
+    const y = Math.round(t.y);
+    const tile = this.loadedTile(x, y);
+    const height = tile ? tile.terrainHeight : heightAt(this.seed, x, y);
+    const level = tile ? tile.level : 0;
+    const biome = tile ? tile.biome : classifyBiome(
+      { height, temperature: 15, moisture: 0.5, continent: 0.7, mountain: 0, ridge: 0, plateau: 0, latitude: latitudeAt(y), slope: 0, gradX: 0, gradY: 0 },
+      { kind: null, surface: height, depth: 0 },
+    );
+    return { x, y, level, height, biome };
+  }
+
+  private syncCameraFromLayer(): void {
+    const c = this.screenCenterTile();
+    this.camX = c.x;
+    this.camY = c.y;
+    if (c.level) this.camLevel = c.level;
+  }
+
+  private updateVisible(instant = false): void {
+    const w = this.app.screen.width;
+    const h = this.app.screen.height;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const pts = [
+      [0, 0], [w, 0], [0, h], [w, h], [w / 2, h / 2],
+    ] as const;
+    for (const [sx, sy] of pts) {
+      const wx = (sx - this.worldLayer.x) / this.zoom;
+      const wy = (sy - this.worldLayer.y) / this.zoom;
+      const t = screenToTile(wx, wy);
+      minX = Math.min(minX, t.x);
+      maxX = Math.max(maxX, t.x);
+      minY = Math.min(minY, t.y);
+      maxY = Math.max(maxY, t.y);
+    }
+    // Elevation lifts high ground up-screen; the vertical margin keeps peaks loaded.
+    const margin = 6;
+    const minCX = Math.floor((minX - margin) / CHUNK);
+    const maxCX = Math.floor((maxX + margin) / CHUNK);
+    const minCY = Math.floor((minY - margin) / CHUNK);
+    const maxCY = Math.floor((maxY + margin) / CHUNK);
+    const nearMargin = 2;
+
+    const wanted: { key: string; cx: number; cy: number; d: number }[] = [];
+    for (let cy = minCY - nearMargin; cy <= maxCY + nearMargin; cy++) {
+      for (let cx = minCX - nearMargin; cx <= maxCX + nearMargin; cx++) {
+        const key = `${cx},${cy}`;
+        if (this.views.has(key) || this.pending.has(key)) continue;
+        const d = Math.abs(cx - (minCX + maxCX) / 2) + Math.abs(cy - (minCY + maxCY) / 2);
+        wanted.push({ key, cx, cy, d });
+      }
+    }
+    wanted.sort((a, b) => a.d - b.d);
+    if (instant) {
+      const total = wanted.length;
+      let done = 0;
+      for (const wchunk of wanted) {
+        this.pending.add(wchunk.key);
+        this.buildChunk(wchunk.cx, wchunk.cy);
+        this.pending.delete(wchunk.key);
+        done++;
+        this.opts.onLoading?.(done < total, done / Math.max(1, total));
+      }
+      this.loading = false;
+      this.opts.onLoading?.(false, 1);
+      this.worldLayer.sortableChildren = true;
+    } else {
+      for (const wchunk of wanted.slice(0, 1)) {
+        this.pending.add(wchunk.key);
+        this.buildChunk(wchunk.cx, wchunk.cy);
+        this.pending.delete(wchunk.key);
+      }
+    }
+
+    // Unload views well outside the desired rectangle.
+    const keep = nearMargin + 2;
+    for (const [key, view] of this.views) {
+      if (view.cx < minCX - keep || view.cx > maxCX + keep || view.cy < minCY - keep || view.cy > maxCY + keep) {
+        this.unloadChunk(key, view);
+      }
+    }
+  }
+
+  private getChunkData(cx: number, cy: number): Chunk {
+    const key = chunkKey(cx, cy);
+    const cached = this.chunkCache.get(key);
+    if (cached) {
+      this.chunkCache.delete(key);
+      this.chunkCache.set(key, cached);
+      return cached;
+    }
+    const chunk = generateChunk(this.seed, cx, cy);
+    this.chunkCache.set(key, chunk);
+    if (this.chunkCache.size > 80) {
+      const oldest = this.chunkCache.keys().next().value as string;
+      this.chunkCache.delete(oldest);
+    }
+    return chunk;
+  }
+
+  private buildChunk(cx: number, cy: number): void {
+    if (this.destroyed) return;
+    const key = `${cx},${cy}`;
+    if (this.views.has(key)) return;
+    const chunk = this.getChunkData(cx, cy);
+    const view: ChunkView = {
+      key, cx, cy, chunk, sprites: [], water: [], falls: [], sway: [], shadows: [], detail: [], ground: [],
+    };
+    const add = (obj: DisplayObject): void => {
+      this.worldLayer.addChild(obj);
+      view.sprites.push(obj);
+    };
+
+    for (const tile of chunk.tiles) {
+      const sx = isoX(tile.x, tile.y);
+      const sy = isoY(tile.x, tile.y, tile.level);
+      const surface = tile.water ? tile.waterLevel : tile.level;
+      const sySurface = isoY(tile.x, tile.y, surface);
+      const depth = (tile.x + tile.y) * DEPTH_PER_TILE;
+
+      // Ground
+      const ground = new Sprite(this.art.ground(tile.biome, tile.paint));
+      // The frame is larger than the diamond: the anchor keeps the diamond's
+      // north vertex on the tile position while the ragged lip spills outside.
+      ground.anchor.set(0.5, GROUND_ANCHOR_Y);
+      ground.position.set(sx, sy);
+      ground.zIndex = depth + 0;
+      // Shading is a continuous function of the terrain, never a per-tile
+      // random tint: a per-tile tint would read as a checkerboard.
+      let shade = 1 - Math.min(0.1, tile.slope * 0.012);
+      if (tile.waterNb && !tile.water) shade *= 0.97;
+      if (tile.biome === 'snow' || tile.biome === 'glacier') shade = Math.min(1, shade + 0.02);
+      // A slow tonal field over the land: meadows and plains are never one flat
+      // colour, and because the field is low frequency it never reads as a
+      // per-tile checkerboard.
+      shade += tile.tone * 0.05;
+      const g = Math.round(Math.max(0.84, Math.min(1, shade)) * 255);
+      ground.tint = (g << 16) | (g << 8) | g;
+      add(ground);
+      view.ground.push({ sprite: ground, gradX: tile.gradX, gradY: tile.gradY, base: g });
+
+      // Cliff faces toward the camera (south-east and south-west edges).
+      this.addWall(tile, sx, sySurface, 'se', add, depth);
+      this.addWall(tile, sx, sySurface, 'sw', add, depth);
+
+      // Water
+      if (tile.water) {
+        const seaMask = 15 - (tile.waterNb & 15);
+        const depthBucket = waterBucket(tile.water.depth);
+        const retreat = this.shoreRetreat(tile);
+        const water = new Sprite(this.art.water(depthBucket, seaMask, retreat, 0));
+        water.anchor.set(0.5, GROUND_ANCHOR_Y);
+        water.position.set(sx, sySurface);
+        water.zIndex = depth + 26;
+        add(water);
+        view.water.push({ sprite: water, depth: depthBucket, mask: seaMask, retreat });
+      }
+
+      // Details: grass tufts, flowers, reeds, pebbles.
+      if (!tile.tree && !tile.rock) {
+        const detailX = sx + (tile.seed - 0.5) * 22;
+        const detailY = sy + 16 + ((tile.seed * 7) % 1 - 0.5) * 8;
+        if (tile.shrub) {
+          const shrub = new Sprite(this.art.tree('shrub', tile.shrub, false));
+          shrub.anchor.set(0.5, 1);
+          shrub.position.set(detailX, detailY + 4);
+          shrub.scale.set(0.8 + (tile.seed % 1) * 0.25);
+          shrub.zIndex = depth + 48;
+          add(shrub);
+          view.detail.push(shrub);
+        }
+        if (tile.tuft) {
+          const tuft = new Sprite(this.art.tuft(tile.tuft));
+          tuft.anchor.set(0.5, 1);
+          tuft.position.set(detailX + (tile.seed - 0.5) * 12, detailY);
+          tuft.scale.set(0.8 + (tile.seed * 3) % 1 * 0.3);
+          tuft.zIndex = depth + 40;
+          add(tuft);
+          view.detail.push(tuft);
+        }
+        if (tile.flower) {
+          const flower = new Sprite(this.art.flower(tile.flower));
+          flower.anchor.set(0.5, 1);
+          flower.position.set(detailX + (tile.seed * 11) % 10 - 5, detailY - 1);
+          flower.zIndex = depth + 41;
+          add(flower);
+          view.detail.push(flower);
+        }
+        if (tile.reed) {
+          const reed = new Sprite(this.art.reed(tile.reed));
+          reed.anchor.set(0.5, 1);
+          reed.position.set(detailX, detailY);
+          reed.scale.set(0.9);
+          reed.zIndex = depth + 44;
+          add(reed);
+          view.detail.push(reed);
+        }
+        if (tile.pebble) {
+          const pebble = new Sprite(this.art.pebble(tile.pebble));
+          pebble.anchor.set(0.5, 1);
+          pebble.position.set(detailX, detailY + 2);
+          pebble.zIndex = depth + 39;
+          add(pebble);
+          view.detail.push(pebble);
+        }
+      }
+
+      // Trees and boulders
+      if (tile.tree) {
+        const species = tile.tree.species;
+        const snowy = isSnowyBiome(tile.biome);
+        const tree = new Sprite(this.art.tree(species, tile.tree.variant, snowy));
+        tree.anchor.set(0.5, 1);
+        const tx = sx + (tile.seed - 0.5) * 16;
+        const ty = sy + 16 + ((tile.seed * 5) % 1 - 0.5) * 5;
+        tree.position.set(tx, ty);
+        const sc = TREE_SCALE * tile.tree.scale;
+        tree.scale.set(sc, sc);
+        tree.zIndex = depth + 50 + (surface - tile.level) * 0.1;
+        tree.eventMode = 'none';
+        add(tree);
+        const sway = { sprite: tree, phase: tile.tree.phase, sway: tile.tree.sway };
+        view.sway.push(sway);
+
+        const shadow = new Sprite(this.art.shadow(species));
+        shadow.anchor.set(0.5, 0.5);
+        shadow.position.set(tx, ty - 8);
+        shadow.scale.set(sc * 0.9, sc * 0.55);
+        shadow.alpha = 0.4;
+        shadow.tint = 0x0a1824;
+        shadow.zIndex = depth + 10;
+        add(shadow);
+        view.shadows.push({ sprite: shadow, baseX: tx, baseY: ty - 8, scale: sc, kind: 'tree' });
+      }
+      if (tile.rock) {
+        const rock = new Sprite(this.art.rock(tile.rock.variant));
+        rock.anchor.set(0.5, 1);
+        const rx = sx + (tile.seed - 0.5) * 20;
+        rock.position.set(rx, sy + 16);
+        rock.scale.set(tile.rock.scale);
+        rock.zIndex = depth + 47;
+        add(rock);
+        const shadow = new Sprite(this.art.tex('shadow:rock'));
+        shadow.anchor.set(0.5, 0.5);
+        shadow.position.set(rx, sy + 14);
+        shadow.alpha = 0.36;
+        shadow.tint = 0x0a1824;
+        shadow.scale.set(0.8 * tile.rock.scale, 0.55 * tile.rock.scale);
+        shadow.zIndex = depth + 9;
+        add(shadow);
+        view.shadows.push({ sprite: shadow, baseX: rx, baseY: sy + 14, scale: tile.rock.scale, kind: 'rock' });
+      }
+    }
+
+    // Waterfalls, placed on the cliff edge the river pours over.
+    for (const fall of chunk.waterfalls) {
+      const tile = chunk.tiles[(fall.y - cy * CHUNK) * CHUNK + (fall.x - cx * CHUNK)];
+      if (!tile) continue;
+      const levels = Math.max(1, Math.min(24, fall.dropLevels));
+      const tex = this.art.waterfall(levels, 0);
+      const sprite = new Sprite(tex);
+      const sx = isoX(tile.x, tile.y);
+      const sySurf = isoY(tile.x, tile.y, tile.waterLevel);
+      if (fall.dir === 'se') {
+        sprite.anchor.set(0, 0);
+        sprite.position.set(sx + 32, sySurf + 16);
+        sprite.scale.set(-1, 1);
+      } else {
+        sprite.anchor.set(0, 0);
+        sprite.position.set(sx - 32, sySurf + 16);
+      }
+      sprite.height = levels * LEVEL_PX + 16;
+      // Above the water sheet: this face fills the step between two water
+      // levels, so it must never be hidden by the lower water tile.
+      sprite.zIndex = (tile.x + tile.y + 1) * DEPTH_PER_TILE + 4;
+      add(sprite);
+      view.falls.push({ sprite, levels, width: fall.width });
+    }
+
+    this.views.set(key, view);
+    this.applyShadowLighting();
+    this.applyDetailLod();
+  }
+
+  /**
+   * The drawn shoreline is not the tile border: it is where the elevation field
+   * crosses the water surface. The bed height at the tile centre and the local
+   * gradient give the distance to that contour, and the water sprite retires
+   * inside the tile by that much on the edges that face land.
+   *
+   * Without it the coast is the tile grid — a 45° staircase. With it the
+   * waterline wanders across tiles because the terrain under it does.
+   */
+  private shoreRetreat(tile: Tile): number {
+    if (!tile.water) return 0;
+    const level = tile.water.surface;
+    const bed = tile.height;
+    let sum = 0;
+    let n = 0;
+    const edge = (bit: number, ex: number, ey: number): void => {
+      if (tile.waterNb & bit) return;
+      const rise = tile.gradX * ex + tile.gradY * ey;
+      n++;
+      if (rise <= 0.02) return;
+      const reach = (level - bed) / rise;
+      sum += Math.max(0, Math.min(9, (1 - reach) * 16));
+    };
+    edge(1, 1, 0);
+    edge(2, 0, 1);
+    edge(4, -1, 0);
+    edge(8, 0, -1);
+    if (!n) return 0;
+    return Math.max(0, Math.min(3, Math.round(sum / n / 3)));
+  }
+
+  private addWall(
+    tile: Tile,
+    sx: number,
+    sySurface: number,
+    dir: 'se' | 'sw',
+    add: (obj: DisplayObject) => void,
+    depth: number,
+  ): void {
+    const surface = tile.water ? tile.waterLevel : tile.level;
+    const neighbor = dir === 'se' ? tile.edgeRightLevel : tile.edgeLeftLevel;
+    const nbBit = dir === 'se' ? 1 : 2;
+    const nbIsWater = (tile.waterNb & nbBit) !== 0;
+
+    let diff = surface - neighbor;
+    let underwater = false;
+    if (diff <= 0) return;
+    // Water is drawn as a flat sheet: a submerged wall against the bank would
+    // fence every stream with grey stripes. Depth is expressed by water colour.
+    if (diff <= 0) return;
+    const levels = Math.max(1, Math.round(diff));
+    // Two baked variants of every face, picked per tile: a forty-tile terrace
+    // made of one texture repeats the same six stones forty times.
+    const wall = this.art.wall(tile.biome, levels, tile.paint);
+    const sprite = new Sprite(wall.texture);
+    if (dir === 'se') {
+      sprite.anchor.set(0, 0);
+      sprite.position.set(sx + 32, sySurface + 16);
+      sprite.scale.x = -1;
+    } else {
+      sprite.anchor.set(0, 0);
+      sprite.position.set(sx - 32, sySurface + 16);
+    }
+    sprite.height = levels * LEVEL_PX + 16;
+    // One face texture per (biome, height) is reused along a whole terrace. A
+    // mirror and a small tonal step per tile break the ribbon: without them a
+    // 40-tile cliff repeats the same six stones forty times.
+    const v = 232 + (tile.paint % 5) * 5;
+    sprite.tint = (v << 16) | (v << 8) | v;
+    // The face stands on the south edge of its tile and is covered by the
+    // ground of the tile in front of it unless it is drawn *after* that tile.
+    // Sorting it with its own tile is what turned every terrace into a hairline.
+    sprite.zIndex = (tile.x + tile.y + 1) * DEPTH_PER_TILE + 3;
+    if (underwater) {
+      sprite.tint = 0x4c9aab;
+      sprite.alpha = 0.9;
+    }
+    add(sprite);
+  }
+
+  private unloadChunk(key: string, view: ChunkView): void {
+    for (const s of view.sprites) {
+      this.worldLayer.removeChild(s);
+      s.destroy();
+    }
+    this.views.delete(key);
+  }
+
+  // -------------------------------------------------------------------------
+  // Shadows, light, detail
+  // -------------------------------------------------------------------------
+
+  private applyShadowLighting(): void {
+    if (!this.showShadows) {
+      for (const view of this.views.values()) {
+        for (const sh of view.shadows) sh.sprite.alpha = 0;
+      }
+      return;
+    }
+    // One ephemeris for sky, compass, header and ground: no second formula.
+    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    this.applyTerrainLighting(sky);
+    const { shadow: g } = sky;
+    for (const view of this.views.values()) {
+      for (const sh of view.shadows) {
+        const base = sh.kind === 'rock' ? 10 : 12;
+        sh.sprite.position.set(
+          sh.baseX + g.dirX * base * g.length * 0.8,
+          sh.baseY + g.dirY * base * g.length * 0.34,
+        );
+        sh.sprite.rotation = g.angle;
+        sh.sprite.scale.set(sh.scale * (0.8 + g.length * 0.42), sh.scale * 0.5);
+        sh.sprite.alpha = g.active ? 0.08 + g.strength * 0.42 : 0;
+      }
+    }
+  }
+
+  /**
+   * The ground is lit by the same ephemeris that casts the shadows: a slope
+   * facing the sun is bright, the far side of a hill is in its own shade. This
+   * is what gives the landform volume instead of a flat green carpet, and it
+   * moves with the hour because it reads the sun, not a fixed lighting rig.
+   */
+  private applyTerrainLighting(sky: SkyState): void {
+    const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
+    const altDeg = Math.max(4, src.altitude);
+    const alt = (altDeg * Math.PI) / 180;
+    const az = ((src.azimuth + 180) * Math.PI) / 180;
+    // Horizontal run per unit of vertical rise: low sun rakes the ground.
+    const run = Math.cos(alt) / Math.max(0.18, Math.sin(alt));
+    const lx = Math.sin(az) * run;
+    const ly = -Math.cos(az) * run;
+    const strength = (sky.sun.altitude > 0 ? 0.055 : 0.02) * Math.min(1, sky.ambient + 0.25);
+    for (const view of this.views.values()) {
+      for (const item of view.ground) {
+        const tilt = -(item.gradX * lx + item.gradY * ly);
+        const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
+        const v = Math.round(item.base * k);
+        // A touch of warmth in the light, cool in the shade.
+        const r = Math.min(255, Math.round(v * 1.02));
+        const b = Math.max(0, Math.round(v * 0.97));
+        item.sprite.tint = (r << 16) | (v << 8) | b;
+      }
+    }
+  }
+
+  private applyDetailLod(): void {
+    const low = this.zoom <= 0.75;
+    for (const view of this.views.values()) {
+      for (let i = 0; i < view.detail.length; i++) {
+        const s = view.detail[i];
+        s.visible = !low || ((s.x * 13.37 + s.y * 7.77) % 1) > 0.45;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Weather and atmosphere
+  // -------------------------------------------------------------------------
+
+  private buildClouds(): void {
+    for (let i = 0; i < 7; i++) {
+      const s = new Sprite(this.art.cloud(i));
+      s.anchor.set(0.5);
+      s.alpha = 0;
+      s.scale.set(2.2 + (i % 3) * 0.9, 1.4 + (i % 2) * 0.5);
+      s.position.set((i / 7) * this.app.screen.width, 40 + (i % 4) * 70);
+      this.cloudLayer.addChild(s);
+      this.clouds.push({ s, speed: 8 + (i % 4) * 3, phase: i * 1.7 });
+
+      const sh = new Sprite(this.art.cloud(i));
+      sh.anchor.set(0.5);
+      sh.alpha = 0;
+      sh.tint = 0x0a1420;
+      sh.blendMode = BLEND_MODES.MULTIPLY;
+      sh.scale.set(3.4 + (i % 3) * 1.1, 2.2 + (i % 2) * 0.6);
+      sh.position.set((i / 7) * this.app.screen.width, 80 + (i % 3) * 100);
+      this.cloudShadowLayer.addChild(sh);
+      this.cloudShadows.push({ s: sh, speed: 9 + (i % 3) * 4, phase: i * 2.3 });
+    }
+  }
+
+  private buildPrecipitation(): void {
+    const rainTex = this.art.tex('rain');
+    for (let i = 0; i < 420; i++) {
+      const s = new Sprite(rainTex);
+      s.anchor.set(0.5);
+      s.alpha = 0;
+      s.position.set(Math.random() * this.app.screen.width, Math.random() * this.app.screen.height);
+      s.rotation = 0.12;
+      s.scale.set(1, 0.8 + Math.random() * 1.6);
+      this.rainLayer.addChild(s);
+      this.rainDrops.push({ s, vx: 40 + Math.random() * 30, vy: 620 + Math.random() * 420 });
+    }
+    const snowTex = this.art.tex('snow');
+    for (let i = 0; i < 240; i++) {
+      const s = new Sprite(snowTex);
+      s.anchor.set(0.5);
+      s.alpha = 0;
+      s.position.set(Math.random() * this.app.screen.width, Math.random() * this.app.screen.height);
+      s.scale.set(0.8 + Math.random() * 1.4);
+      this.snowLayer.addChild(s);
+      this.snowFlakes.push({ s, vx: 12 + Math.random() * 18, vy: 24 + Math.random() * 40, phase: Math.random() * 6.28 });
+    }
+  }
+
+  private updateWeather(dt: number): void {
+    this.weatherTimer -= dt;
+    if (this.weatherTimer <= 0) {
+      this.weatherTimer = 900;
+      const w = this.weatherAtCamera(this.simMinutes);
+      this.targetWeather = w;
+      this.lastWeather = w;
+    }
+    const tw = this.targetWeather;
+    const rate = 1 - Math.exp(-dt / 1400);
+    this.smooth.cloud += (tw.cloud - this.smooth.cloud) * rate;
+    this.smooth.fog += (tw.fog - this.smooth.fog) * rate;
+    const rainTarget = tw.precipKind === 'rain' || tw.precipKind === 'storm' ? Math.min(1, tw.precipitation / 2.6) : 0;
+    const snowTarget = tw.precipKind === 'snow' ? Math.min(1, tw.precipitation / 4) : 0;
+    this.smooth.rain += (rainTarget - this.smooth.rain) * rate;
+    this.smooth.snow += (snowTarget - this.smooth.snow) * rate;
+
+    const w = this.app.screen.width;
+    const h = this.app.screen.height;
+    const wind = tw.windSpeed;
+    const toX = Math.cos(tw.windDir + Math.PI);
+    const toY = Math.sin(tw.windDir + Math.PI);
+    this.windX = toX * wind;
+    this.windY = toY * wind;
+
+    for (const c of this.clouds) {
+      c.s.position.x += (c.speed + wind * 2.6) * dt * 0.012;
+      c.s.position.y += Math.sin((this.simMinutes / 60 + c.phase) * 0.2) * dt * 0.0015;
+      if (c.s.position.x > w + 260) c.s.position.x = -260;
+      if (c.s.position.x < -260) c.s.position.x = w + 260;
+      c.s.alpha = this.smooth.cloud * 0.22;
+    }
+    for (const c of this.cloudShadows) {
+      c.s.position.x += (c.speed + wind * 3.4) * dt * 0.012;
+      c.s.position.y += Math.sin((this.simMinutes / 60 + c.phase) * 0.16) * dt * 0.0012;
+      if (c.s.position.x > w + 360) c.s.position.x = -360;
+      if (c.s.position.x < -360) c.s.position.x = w + 360;
+      c.s.alpha = this.smooth.cloud * 0.1;
+    }
+
+    for (const d of this.rainDrops) {
+      d.s.alpha = this.smooth.rain * 0.7;
+      if (this.smooth.rain <= 0.01) continue;
+      d.s.x += d.vx * dt * 0.001;
+      d.s.y += d.vy * dt * 0.001;
+      if (d.s.y > h + 20) {
+        d.s.y = -20;
+        d.s.x = Math.random() * w;
+      }
+      if (d.s.x > w + 20) d.s.x = -20;
+    }
+    for (const f of this.snowFlakes) {
+      f.s.alpha = this.smooth.snow * 0.85;
+      if (this.smooth.snow <= 0.01) continue;
+      f.s.x += (f.vx + Math.sin((this.simMinutes / 60 + f.phase) * 0.5) * 10) * dt * 0.001;
+      f.s.y += f.vy * dt * 0.001;
+      if (f.s.y > h + 10) {
+        f.s.y = -10;
+        f.s.x = Math.random() * w;
+      }
+      if (f.s.x > w + 10) f.s.x = -10;
+    }
+
+    this.fogSprite.width = w;
+    this.fogSprite.height = h;
+    this.fogSprite.tilePosition.x += this.windX * dt * 0.012;
+    this.fogSprite.tilePosition.y += this.windY * dt * 0.012;
+    this.fogSprite.alpha = this.smooth.fog * 0.35;
+
+    if (this.smooth.rain > 0.4) {
+      const phase = Math.sin((this.simMinutes / 60) * 12.9898 + Math.sin(this.simMinutes / 60) * 3.1);
+      this.flash.alpha = phase > 0.98 ? (phase - 0.98) * 12 : 0;
+    } else {
+      this.flash.alpha = 0;
+    }
+
+    this.rainLayer.visible = this.showWeather;
+    this.snowLayer.visible = this.showWeather;
+    this.fogSprite.visible = this.showWeather;
+    this.flash.visible = this.showWeather;
+    this.cloudLayer.visible = this.showClouds;
+    this.cloudShadowLayer.visible = this.showClouds;
+  }
+
+  // -------------------------------------------------------------------------
+  // Time and frame
+  // -------------------------------------------------------------------------
+
+  setZoomLevel(z: ZoomLevel): void {
+    this.zoomTo(clampZoom(z), this.app.screen.width / 2, this.app.screen.height / 2);
+  }
+
+  /**
+   * Verification hook: hold the world clock at a given minute so a screenshot
+   * can be taken of a specific hour. The server keeps polling its own time, so
+   * without the latch the next status frame would overwrite the choice.
+   */
+  freezeTime(minutes: number): void {
+    this.setTime(minutes, 0, true);
+    this.timeFrozen = true;
+    this.emitStatus();
+  }
+
+  setTime(minutes: number, speed = 1, paused = false): void {
+    if (this.timeFrozen) return;
+    this.simMinutes = minutes;
+    this.speed = speed;
+    this.paused = paused;
+    this.clockAnchor.real = performance.now();
+    this.clockAnchor.minutes = minutes;
+  }
+
+  setSpeed(speed: number, paused: boolean): void {
+    this.speed = speed;
+    this.paused = paused;
+    this.clockAnchor.real = performance.now();
+    this.clockAnchor.minutes = this.simMinutes;
+  }
+
+  private tick = (): void => {
+    if (this.destroyed) return;
+    const dt = Math.min(100, this.app.ticker.deltaMS);
+    const t = performance.now() / 1000;
+
+    if (!this.paused) {
+      // The server is authoritative; between snapshots the clock interpolates.
+      const local = this.clockAnchor.minutes + ((performance.now() - this.clockAnchor.real) / 1000) * this.speed * 4;
+      if (local > this.simMinutes) this.simMinutes = local;
+    }
+
+    this.waterTimer += dt;
+    if (this.waterTimer > 150) {
+      this.waterTimer = 0;
+      this.waterFrame = (this.waterFrame + 1) % 3;
+      for (const view of this.views.values()) {
+        for (const w of view.water) {
+          w.sprite.texture = this.art.water(w.depth, w.mask, w.retreat, this.waterFrame);
+        }
+      }
+    }
+    this.fallTimer += dt;
+    if (this.fallTimer > 130) {
+      this.fallTimer = 0;
+      this.fallFrame = (this.fallFrame + 1) % 5;
+      for (const view of this.views.values()) {
+        for (const f of view.falls) {
+          const tex = this.art.waterfall(f.levels, this.fallFrame);
+          f.sprite.texture = tex;
+        }
+      }
+    }
+
+    // Tree sway, driven by the same wind as the weather field.
+    this.swayTimer += dt;
+    if (!this.reducedMotion && this.swayTimer > 40 && this.targetWeather.windSpeed > 0.7) {
+      this.swayTimer = 0;
+      const amp = Math.min(0.03, this.targetWeather.windSpeed * 0.0009);
+      for (const view of this.views.values()) {
+        for (const s of view.sway) {
+          s.sprite.rotation = Math.sin(t * 1.6 + s.phase) * amp * s.sway;
+        }
+      }
+    }
+
+    this.shadowTimer += dt;
+    if (this.shadowTimer > 12000) {
+      this.shadowTimer = 0;
+      this.applyShadowLighting();
+    }
+
+    this.updateWeather(dt);
+
+    this.statusTimer += dt;
+    if (this.statusTimer > 450) {
+      this.statusTimer = 0;
+      this.emitStatus();
+    }
+
+    // Stream one chunk per frame if the camera moved.
+    this.updateVisible(false);
+
+    // The visible centre can change while panning; keep the reported camera
+    // and lighting coherent without fighting the user's drag.
+    if (this.drag) this.syncCameraFromLayer();
+  };
+
+  private emitStatus(): void {
+    if (!this.opts.onFrame) return;
+    const c = this.screenCenterTile();
+    const sky = skyState(this.simMinutes, c.x, c.y);
+    const w = weatherAt(this.seed, this.simMinutes, c.x, c.y, c.height);
+    this.opts.onFrame({
+      fps: Math.round(this.app.ticker.FPS),
+      chunks: this.views.size,
+      tiles: this.views.size * CHUNK * CHUNK,
+      camera: c,
+      weather: w,
+      clock: worldTime(sky.local),
+      sun: sky.sun,
+      moon: sky.moon,
+      moonIllumination: sky.moonIllumination,
+      zoom: this.zoom,
+      humanPx: HUMAN_HEIGHT_PX * this.zoom,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Input
+  // -------------------------------------------------------------------------
+
+  private canvas(): HTMLCanvasElement {
+    return this.app.view as HTMLCanvasElement;
+  }
+
+  private attachInput(): void {
+    const el = this.canvas();
+    el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', this.onPointerDown);
+    el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerup', this.onPointerUp);
+    el.addEventListener('pointercancel', this.onPointerUp);
+    el.addEventListener('wheel', this.onWheel, { passive: false });
+    el.addEventListener('dblclick', this.onDoubleClick);
+    el.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('keydown', this.onKeyDown);
+  }
+
+  private detachInput(): void {
+    const el = this.canvas();
+    el.removeEventListener('pointerdown', this.onPointerDown);
+    el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerup', this.onPointerUp);
+    el.removeEventListener('pointercancel', this.onPointerUp);
+    el.removeEventListener('wheel', this.onWheel);
+    el.removeEventListener('dblclick', this.onDoubleClick);
+    el.removeEventListener('contextmenu', this.onContextMenu);
+    window.removeEventListener('keydown', this.onKeyDown);
+  }
+
+  private onContextMenu = (e: Event): void => {
+    e.preventDefault();
+  };
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.canvas().setPointerCapture(e.pointerId);
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pointers.size === 1) {
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else if (this.pointers.size === 2) {
+      this.drag = null;
+      const [a, b] = [...this.pointers.values()];
+      this.pinch = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        zoom: this.zoom,
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+      };
+    }
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (!this.pointers.has(e.pointerId)) return;
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.pointers.size === 2 && this.pinch) {
+      const [a, b] = [...this.pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const ratio = dist / Math.max(1, this.pinch.dist);
+      const target = clampZoom(this.pinch.zoom * ratio);
+      if (target !== this.zoom) {
+        this.zoomTo(target, this.pinch.x, this.pinch.y);
+      }
+      return;
+    }
+
+    if (!this.drag || this.drag.id !== e.pointerId) return;
+    const dx = e.clientX - this.drag.x;
+    const dy = e.clientY - this.drag.y;
+    this.drag.x = e.clientX;
+    this.drag.y = e.clientY;
+    this.worldLayer.x += dx;
+    this.worldLayer.y += dy;
+    this.cloudShadowLayer.x = this.worldLayer.x;
+    this.cloudShadowLayer.y = this.worldLayer.y;
+    this.syncCameraFromLayer();
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    this.pointers.delete(e.pointerId);
+    if (this.drag && this.drag.id === e.pointerId) this.drag = null;
+    if (this.pointers.size < 2) this.pinch = null;
+    this.syncCameraFromLayer();
+    this.weatherTimer = 0;
+    this.emitStatus();
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const dir = e.deltaY > 0 ? -1 : 1;
+    const i = ZOOM_LEVELS.indexOf(this.zoom);
+    const next = ZOOM_LEVELS[Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + dir))];
+    if (next !== this.zoom) this.zoomTo(next, e.clientX, e.clientY);
+  };
+
+  private onDoubleClick = (e: MouseEvent): void => {
+    const rect = this.canvas().getBoundingClientRect();
+    const t = this.screenToTileAt(e.clientX - rect.left, e.clientY - rect.top);
+    this.focus(Math.round(t.x), Math.round(t.y));
+    this.applyCamera();
+    this.syncCameraFromLayer();
+    this.updateVisible(false);
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    const step = 3;
+    let handled = true;
+    switch (e.key) {
+      case 'ArrowUp': case 'w': case 'W':
+        this.panBy(0, -step * 32); break;
+      case 'ArrowDown': case 's': case 'S':
+        this.panBy(0, step * 32); break;
+      case 'ArrowLeft': case 'a': case 'A':
+        this.panBy(-step * 32, 0); break;
+      case 'ArrowRight': case 'd': case 'D':
+        this.panBy(step * 32, 0); break;
+      case '+': case '=':
+        this.zoomTo(clampZoom(this.zoom + 0.25), this.app.screen.width / 2, this.app.screen.height / 2); break;
+      case '-': case '_':
+        this.zoomTo(clampZoom(this.zoom - 0.25), this.app.screen.width / 2, this.app.screen.height / 2); break;
+      case 'Home': case 'f': case 'F':
+        this.focus(this.spawn.x, this.spawn.y, this.camLevel, true); break;
+      default:
+        handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      this.syncCameraFromLayer();
+      this.emitStatus();
+    }
+  };
+
+  private panBy(dx: number, dy: number): void {
+    this.worldLayer.x += dx;
+    this.worldLayer.y += dy;
+    this.cloudShadowLayer.x = this.worldLayer.x;
+    this.cloudShadowLayer.y = this.worldLayer.y;
+    this.syncCameraFromLayer();
+    this.updateVisible(false);
+  }
+
+  private screenToTileAt(px: number, py: number): { x: number; y: number } {
+    const wx = (px - this.worldLayer.x) / this.zoom;
+    const wy = (py - this.worldLayer.y) / this.zoom;
+    return screenToTile(wx, wy);
+  }
+
+  private zoomTo(target: ZoomLevel, px: number, py: number): void {
+    if (target === this.zoom) return;
+    const wx = (px - this.worldLayer.x) / this.zoom;
+    const wy = (py - this.worldLayer.y) / this.zoom;
+    this.zoom = target;
+    this.worldLayer.scale.set(target);
+    this.worldLayer.x = px - wx * target;
+    this.worldLayer.y = py - wy * target;
+    this.cloudShadowLayer.scale.set(target);
+    this.cloudShadowLayer.x = this.worldLayer.x;
+    this.cloudShadowLayer.y = this.worldLayer.y;
+    this.syncCameraFromLayer();
+    this.applyDetailLod();
+    this.updateVisible(false);
+  }
+
+  // -------------------------------------------------------------------------
+  // Public controls (buttons in the HUD)
+  // -------------------------------------------------------------------------
+
+  zoomIn(): void {
+    const i = ZOOM_LEVELS.indexOf(this.zoom);
+    this.zoomTo(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, i + 1)], this.app.screen.width / 2, this.app.screen.height / 2);
+  }
+
+  zoomOut(): void {
+    const i = ZOOM_LEVELS.indexOf(this.zoom);
+    this.zoomTo(ZOOM_LEVELS[Math.max(0, i - 1)], this.app.screen.width / 2, this.app.screen.height / 2);
+  }
+
+  reset(): void {
+    this.zoom = DEFAULT_ZOOM;
+    this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
+    this.syncCameraFromLayer();
+    this.emitStatus();
+  }
+
+  pan(dx: number, dy: number): void {
+    this.panBy(dx, dy);
+  }
+
+  getZoom(): ZoomLevel {
+    return this.zoom;
+  }
+
+  setLayers(opts: { weather?: boolean; clouds?: boolean; shadows?: boolean }): void {
+    if (opts.weather !== undefined) this.showWeather = opts.weather;
+    if (opts.clouds !== undefined) this.showClouds = opts.clouds;
+    if (opts.shadows !== undefined) this.showShadows = opts.shadows;
+    this.applyShadowLighting();
+  }
+
+  setReducedMotion(value: boolean): void {
+    this.reducedMotion = value;
+  }
+
+  getLoading(): boolean {
+    return this.loading;
+  }
+
+  resize(): void {
+    const w = this.app.screen.width;
+    const h = this.app.screen.height;
+    this.fogSprite.width = w;
+    this.fogSprite.height = h;
+    this.flash.clear();
+    this.flash.beginFill(0xdfefff);
+    this.flash.drawRect(0, 0, w, h);
+    this.flash.endFill();
+    this.flash.alpha = 0;
+    this.applyCamera();
+    this.updateVisible(false);
+    this.emitStatus();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.detachInput();
+    this.app.ticker.remove(this.tick);
+    for (const [key, view] of this.views) this.unloadChunk(key, view);
+    this.chunkCache.clear();
+    this.asset.dispose();
+  }
+}

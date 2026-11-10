@@ -1,0 +1,453 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
+import { api, hashSeed } from './api';
+import type { ChronicleEvent, PublicWorld, Session } from './types';
+import type { FrameInfo } from './render/world';
+import type { WorldEngine } from './render/world';
+import { MapCanvas } from './ui/MapCanvas';
+import { TopBar } from './ui/TopBar';
+import { Drawer, type DrawerKind } from './ui/Drawers';
+import { Compass } from './ui/Compass';
+import { Minimap } from './ui/Minimap';
+import { Settings, type LayerSettings } from './ui/Settings';
+import { Tutorial } from './ui/Tutorial';
+import { Login } from './ui/Login';
+import {
+  AdminIcon, ChronicleIcon, CodexIcon, InhabitantsIcon, LogoMark, MinusIcon, PlusIcon,
+  TargetIcon, WorldIcon,
+} from './ui/Icons';
+import { dict, type Lang } from './i18n';
+import './styles.css';
+
+const FALLBACK_SEED = hashSeed('society');
+
+const stored = (key: string): string | null => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+const persist = (key: string, value: string): void => {
+  try { localStorage.setItem(key, value); } catch { /* private mode */ }
+};
+
+export default function App() {
+  const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1';
+  console.info('[app] preview', preview, 'dev', import.meta.env.DEV, 'search', window.location.search);
+  const [lang, setLang] = useState<Lang>(() => (stored('ais.lang') === 'it' ? 'it' : 'en'));
+  const [world, setWorld] = useState<PublicWorld | null>(null);
+  const [serverOk, setServerOk] = useState(true);
+  const [authState, setAuthState] = useState<'checking' | 'anonymous' | 'authenticated'>(preview ? 'authenticated' : 'checking');
+  const [session, setSession] = useState<Session | null>(null);
+  const [frame, setFrame] = useState<FrameInfo | null>(null);
+  const engineRef = useRef<WorldEngine | null>(null);
+  const [engineLoading, setEngineLoading] = useState(true);
+  const [loadingProgress, setLoadingProgress] = useState(0);
+  const [drawer, setDrawer] = useState<DrawerKind>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [userMenu, setUserMenu] = useState(false);
+  const [tutorial, setTutorial] = useState(() => stored('ais.tutorial') !== 'done');
+  const [reducedMotion, setReducedMotion] = useState(() => stored('ais.reducedMotion') === '1');
+  const [layers, setLayers] = useState<LayerSettings>({
+    weather: true,
+    clouds: true,
+    shadows: true,
+    minimap: true,
+  });
+  const [chronicle, setChronicle] = useState<ChronicleEvent[]>([]);
+  const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(false);
+  const [simMinutes, setSimMinutes] = useState(0);
+  const [mapVersion, setMapVersion] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const t = dict(lang);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    persist('ais.lang', lang);
+  }, [lang]);
+
+  // Load the world hint (seed + deterministic spawn) before authentication:
+  // the login screen is itself a view of the same living landscape.
+  useEffect(() => {
+    let alive = true;
+    api.publicWorld()
+      .then((w) => {
+        if (!alive) return;
+        setWorld(w);
+        setServerOk(true);
+        setSimMinutes(w.tick);
+        setSpeed(w.speed);
+        setPaused(w.paused);
+      })
+      .catch(() => {
+        const spawn = findSpawn(FALLBACK_SEED);
+        if (!alive) return;
+        setWorld({
+          id: 'local', name: 'society', seed: FALLBACK_SEED, tick: 0, speed: 1, paused: false,
+          spawn: { ...spawn },
+        });
+        setServerOk(false);
+        setSimMinutes(0);
+      });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (preview) {
+      setAuthState('authenticated');
+      return;
+    }
+    let alive = true;
+    api.me()
+      .then((s) => { if (alive) { setSession(s); setAuthState('authenticated'); } })
+      .catch(() => { if (alive) setAuthState('anonymous'); });
+    return () => { alive = false; };
+  }, [preview]);
+
+  useEffect(() => {
+    if (!session) return;
+    setWorld(session.world);
+    setSimMinutes(session.world.tick);
+    setSpeed(session.world.speed);
+    setPaused(session.world.paused);
+  }, [session]);
+
+  // Authoritative tick stream. If it never arrives, the engine keeps its own
+  // deterministic clock between snapshots, so the world never stops.
+  useEffect(() => {
+    if (!session || preview || !serverOk) return;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    } catch {
+      return;
+    }
+    ws.onmessage = (ev) => {
+      try {
+        const m = JSON.parse(String(ev.data)) as { type?: string; tick?: number; speed?: number; paused?: boolean };
+        if (m.type === 'tick' && typeof m.tick === 'number') {
+          setSimMinutes(m.tick);
+          setSpeed(m.speed ?? 1);
+          setPaused(!!m.paused);
+          setWorld((w) => (w ? { ...w, tick: m.tick!, speed: m.speed ?? w.speed, paused: !!m.paused } : w));
+        }
+      } catch { /* ignore malformed frame */ }
+    };
+    return () => { ws?.close(); };
+  }, [session, preview, serverOk]);
+
+  useEffect(() => {
+    engineRef.current?.setLayers({ weather: layers.weather, clouds: layers.clouds, shadows: layers.shadows });
+  }, [layers]);
+
+  useEffect(() => {
+    engineRef.current?.setReducedMotion(reducedMotion);
+    persist('ais.reducedMotion', reducedMotion ? '1' : '0');
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    if (drawer !== 'chronicle') return;
+    let alive = true;
+    const load = (): void => {
+      api.chronicle(100)
+        .then((r) => { if (alive) setChronicle(r.events); })
+        .catch(() => { /* empty chronicle if the archive is unavailable */ });
+    };
+    load();
+    const id = setInterval(load, 8000);
+    return () => { alive = false; clearInterval(id); };
+  }, [drawer]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        setDrawer(null);
+        setSettingsOpen(false);
+        setUserMenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const spawnPoint = useMemo<SpawnPoint | null>(() => {
+    if (!world) return null;
+    const s = world.spawn;
+    return {
+      x: s.x, y: s.y, biome: s.biome as BiomeId, temperature: s.temperature, height: s.height,
+      score: s.score, waterKind: (s.waterKind as SpawnPoint['waterKind']) ?? null,
+      waterDistance: s.waterDistance, mountainDistance: s.mountainDistance,
+    };
+  }, [world]);
+
+  const onFrame = useCallback((info: FrameInfo) => {
+    setFrame(info);
+  }, []);
+
+  const onLoading = useCallback((loading: boolean, progress: number) => {
+    setEngineLoading(loading);
+    setLoadingProgress(progress);
+  }, []);
+
+  const onEngine = useCallback((engine: WorldEngine | null) => {
+    engineRef.current = engine;
+    if (engine) {
+      engine.setLayers({ weather: layers.weather, clouds: layers.clouds, shadows: layers.shadows });
+      engine.setReducedMotion(reducedMotion);
+    }
+  }, [layers, reducedMotion]);
+
+  const changeSpeed = useCallback(async (s: number, p: boolean) => {
+    setSpeed(s);
+    setPaused(p);
+    setWorld((w) => (w ? { ...w, speed: s, paused: p } : w));
+    if (!session || preview) return;
+    try {
+      const updated = await api.setSpeed(s, p);
+      setWorld(updated);
+    } catch {
+      setToast(lang === 'it' ? 'Non è stato possibile cambiare la velocità.' : 'The speed change was refused.');
+    }
+  }, [session, preview, lang]);
+
+  const resetWorld = useCallback(async () => {
+    setDrawer(null);
+    if (!session || preview) {
+      setMapVersion((v) => v + 1);
+      setSimMinutes(0);
+      setChronicle([]);
+      setToast(lang === 'it' ? 'Mondo rigenerato.' : 'World regenerated.');
+      return;
+    }
+    try {
+      const w = await api.resetWorld();
+      setWorld(w);
+      setSimMinutes(w.tick);
+      setSpeed(w.speed);
+      setPaused(w.paused);
+      setChronicle([]);
+      setFrame(null);
+      setMapVersion((v) => v + 1);
+      setToast(lang === 'it' ? 'Mondo rigenerato dallo stesso seed.' : 'World regenerated from the same seed.');
+    } catch {
+      setToast(lang === 'it' ? 'La rigenerazione è stata rifiutata.' : 'The reset was refused.');
+    }
+  }, [session, preview, lang]);
+
+  const exportSnapshot = useCallback(() => {
+    if (!session) {
+      setToast(lang === 'it' ? 'Serve una sessione per esportare.' : 'Sign in to export a snapshot.');
+      return;
+    }
+    window.open('/api/world/snapshot', '_blank', 'noopener');
+  }, [session, lang]);
+
+  const handleSession = useCallback((s: Session) => {
+    setSession(s);
+    setAuthState('authenticated');
+    setWorld(s.world);
+    setSimMinutes(s.world.tick);
+    setSpeed(s.world.speed);
+    setPaused(s.world.paused);
+    setMapVersion((v) => v + 1);
+  }, []);
+
+  const logout = useCallback(async () => {
+    setUserMenu(false);
+    setDrawer(null);
+    try { await api.logout(); } catch { /* cookie is cleared client-side anyway */ }
+    setSession(null);
+    setAuthState('anonymous');
+  }, []);
+
+  const dismissTutorial = useCallback(() => {
+    setTutorial(false);
+    persist('ais.tutorial', 'done');
+  }, []);
+
+  useEffect(() => {
+    if (!tutorial) return;
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') dismissTutorial(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tutorial, dismissTutorial]);
+
+  const inGame = authState === 'authenticated';
+  const user = session?.user ?? (preview ? { id: 'preview', email: '', displayName: 'preview', role: 'admin' as const } : null);
+  const ready = !!world && !!spawnPoint;
+
+  const day = frame ? Math.max(0, Math.min(1, (frame.sun.altitude + 5) / 13)) : 0.6;
+  const moonLight = frame ? Math.max(0, Math.min(1, (frame.moon.altitude + 2) / 30)) * frame.moonIllumination : 0;
+  const light = Math.max(day, moonLight * 0.55);
+  const cloud = frame?.weather.cloud ?? 0;
+  const fog = frame?.weather.fog ?? 0;
+  const stormy = frame ? Math.min(1, frame.weather.precipitation / 8) : 0;
+  const warmth = frame ? Math.max(0, 1 - Math.abs(Math.min(20, Math.max(-3, frame.sun.altitude)) - 7) / 13) : 0;
+  const azimuth = frame?.sun.azimuth ?? 180;
+  const glowX = 50 + Math.sin((azimuth * Math.PI) / 180) * 62;
+  const glowY = 48 - Math.cos((azimuth * Math.PI) / 180) * 62;
+  const atmosphereStyle = {
+    '--sun-x': `${glowX}%`,
+    '--sun-y': `${glowY}%`,
+    '--night': `${(1 - light) * 0.62}`,
+    '--storm': `${cloud * 0.2 + stormy * 0.5}`,
+    '--warm': `${warmth * 0.5}`,
+    '--fog': `${fog * 0.45}`,
+  } as CSSProperties;
+
+  return (
+    <div className={`app ${reducedMotion ? 'reduced-motion' : ''}`} data-lang={lang}>
+      <div className="map-wrap">
+        {ready && (
+          <MapCanvas
+            key={`${world!.seed}-${mapVersion}`}
+            seed={world!.seed}
+            spawn={spawnPoint!}
+            simMinutes={simMinutes}
+            speed={speed}
+            paused={paused}
+            ambient={!inGame}
+            onFrame={onFrame}
+            onLoading={onLoading}
+            onEngine={onEngine}
+          />
+        )}
+        <div className="atmosphere" style={atmosphereStyle} aria-hidden>
+          <div className="grade grade-night" />
+          <div className="grade grade-storm" />
+          <div className="grade grade-warm" />
+          <div className="grade grade-fog" />
+          <div className="vignette" />
+        </div>
+      </div>
+
+      {inGame && (
+        <div className="ui">
+          <TopBar
+            frame={frame}
+            worldName={world?.name ?? '—'}
+            user={user}
+            preview={preview}
+            lang={lang}
+            paused={paused}
+            speed={speed}
+            live={serverOk && !!session}
+            onToggleLang={() => setLang(lang === 'en' ? 'it' : 'en')}
+            onPause={() => changeSpeed(speed, !paused)}
+            onSpeed={(s) => changeSpeed(s, false)}
+            onSettings={() => setSettingsOpen(true)}
+            onLogout={logout}
+            onOpenUser={() => setUserMenu((v) => !v)}
+          />
+
+          <nav className="rail" aria-label="Sections">
+            <RailButton label={t.world} active={drawer === 'world'} onClick={() => setDrawer(drawer === 'world' ? null : 'world')} icon={<WorldIcon />} />
+            <RailButton label={t.chronicle} active={drawer === 'chronicle'} onClick={() => setDrawer(drawer === 'chronicle' ? null : 'chronicle')} icon={<ChronicleIcon />} />
+            <RailButton label={t.codex} active={drawer === 'codex'} onClick={() => setDrawer(drawer === 'codex' ? null : 'codex')} icon={<CodexIcon />} />
+            <RailButton label={t.inhabitants} active={drawer === 'inhabitants'} onClick={() => setDrawer(drawer === 'inhabitants' ? null : 'inhabitants')} icon={<InhabitantsIcon />} />
+            {user?.role === 'admin' && (
+              <RailButton label={t.admin} active={drawer === 'admin'} onClick={() => setDrawer(drawer === 'admin' ? null : 'admin')} icon={<AdminIcon />} />
+            )}
+          </nav>
+
+          {drawer && (
+            <Drawer
+              kind={drawer}
+              lang={lang}
+              frame={frame}
+              world={world}
+              user={user}
+              chronicle={chronicle}
+              onClose={() => setDrawer(null)}
+              onSpeed={changeSpeed}
+              onReset={resetWorld}
+              onExport={exportSnapshot}
+            />
+          )}
+
+          <div className="map-top-right">
+            {frame && (
+              <Compass sun={frame.sun} moon={frame.moon} moonIllumination={frame.moonIllumination} />
+            )}
+          </div>
+
+          {layers.minimap && frame && spawnPoint && (
+            <div className="map-bottom-left">
+              <Minimap seed={world!.seed} center={{ x: frame.camera.x, y: frame.camera.y }} zoom={frame.zoom} spawn={spawnPoint} />
+            </div>
+          )}
+
+          <div className="help-line">{t.controls}</div>
+
+          <div className="map-controls" role="group" aria-label={t.zoom}>
+            <button onClick={() => engineRef.current?.zoomIn()} title={`${t.zoom} +`} aria-label={`${t.zoom} +`}><PlusIcon /></button>
+            <span className="zoom-readout">{Math.round((frame?.zoom ?? 1) * 100)}%</span>
+            <button onClick={() => engineRef.current?.zoomOut()} title={`${t.zoom} −`} aria-label={`${t.zoom} −`}><MinusIcon /></button>
+            <div className="ctrl-sep" />
+            <button onClick={() => engineRef.current?.reset()} title={t.recentre} aria-label={t.recentre}><TargetIcon /></button>
+          </div>
+
+          {userMenu && user && (
+            <div className="user-menu">
+              <div className="user-menu-name">{user.displayName}</div>
+              <div className="user-menu-mail">{user.email || (preview ? 'local preview' : '')}</div>
+              <div className="user-menu-role">{user.role === 'admin' ? t.adminOnly : 'user'}</div>
+              {!preview && <button className="wide-btn" onClick={logout}>{t.signOut}</button>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {authState === 'anonymous' && !preview && ready && (
+        <Login
+          world={world}
+          serverOk={serverOk}
+          lang={lang}
+          onLang={setLang}
+          onSession={handleSession}
+        />
+      )}
+
+      {engineLoading && ready && (
+        <div className="loading-veil" aria-live="polite">
+          <LogoMark size={48} />
+          <div className="loading-title">{t.loadingWorld}</div>
+          <div className="loading-sub">{t.loadingTerrain}</div>
+          <div className="loading-bar"><span style={{ width: `${Math.round(loadingProgress * 100)}%` }} /></div>
+        </div>
+      )}
+
+      {inGame && !engineLoading && tutorial && !preview && (
+        <Tutorial lang={lang} onClose={dismissTutorial} />
+      )}
+
+      <Settings
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        lang={lang}
+        onLang={setLang}
+        reducedMotion={reducedMotion}
+        onReducedMotion={setReducedMotion}
+        layers={layers}
+        onLayers={setLayers}
+      />
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function RailButton({ label, active, onClick, icon }: { label: string; active: boolean; onClick: () => void; icon: React.ReactNode }) {
+  return (
+    <button className={`rail-btn ${active ? 'active' : ''}`} onClick={onClick} title={label} aria-label={label} aria-pressed={active}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}

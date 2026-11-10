@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { WORLD, weatherAt, weatherCategory } from '@ais/world';
+import {
+  createRuntime, detectEvent, prepareSave, simulateDays, spawnFor, stateDigest, stepRuntime,
+  type SimState, type WorldRow,
+} from '../src/sim';
+
+const PHYSICAL_KINDS = new Set(['rain', 'snow', 'storm', 'fog', 'clear', 'frost', 'heat', 'wind', 'flood', 'drought']);
+
+function blankSim(seed: number): SimState {
+  const spawn = spawnFor(seed);
+  const w = weatherAt(seed, 0, spawn.x, spawn.y, spawn.height);
+  return { prevCategory: weatherCategory(w), prevTemp: w.temperature, prevWind: w.windSpeed, wetRun: 0, lastEventAt: {} };
+}
+
+function worldRow(seed: number): WorldRow {
+  return {
+    id: 'test', name: 'test', seed, owner_id: 'u', tick: 0, speed: 1, paused: 0,
+    sim_state: '{}', created_at: 0, updated_at: 0,
+  };
+}
+
+describe('the physical chronicle', () => {
+  it('is deterministic: the same seed produces the same history', () => {
+    const a = simulateDays(42, 0, 45);
+    const b = simulateDays(42, 0, 45);
+    expect(b).toEqual(a);
+    const other = simulateDays(43, 0, 45);
+    expect(other).not.toEqual(a);
+  });
+
+  it('grows on its own when nobody is playing (idle run)', () => {
+    const month = simulateDays(7, 0, 30);
+    const year = simulateDays(7, 0, 365);
+    expect(month.length).toBeGreaterThan(2);
+    expect(year.length).toBeGreaterThan(month.length);
+    expect(year.length).toBeGreaterThan(30);
+    const kinds = new Set(year.map((e) => e.kind));
+    // A warm meadow sees rain, storms and clear skies in a year; frost and snow
+    // belong to colder worlds. The vocabulary is measured across climates
+    // instead of asking one place to be every place.
+    expect(kinds.size).toBeGreaterThanOrEqual(3);
+    const wide = new Set<string>();
+    for (const seed of [7, 42, 1234]) {
+      for (const e of simulateDays(seed, 0, 365)) wide.add(e.kind);
+    }
+    expect(wide.size).toBeGreaterThanOrEqual(5);
+    for (const e of year) {
+      expect(PHYSICAL_KINDS.has(e.kind), `unknown event kind ${e.kind}`).toBe(true);
+      expect(e.severity).toBeGreaterThanOrEqual(0);
+      expect(e.severity).toBeLessThanOrEqual(1);
+      expect(Number.isFinite(Number(e.data.temperature ?? e.data.precipitation ?? 0))).toBe(true);
+    }
+  });
+
+  it('only records what the weather field really does', () => {
+    const spawn = spawnFor(11);
+    const sim = blankSim(11);
+    let previous = weatherCategory(weatherAt(11, 0, spawn.x, spawn.y, spawn.height));
+    let observed = 0;
+    for (let tick = 4; tick < WORLD.MINUTES_PER_DAY * 120; tick += 4) {
+      const event = detectEvent(11, spawn, sim, tick);
+      const now = weatherCategory(weatherAt(11, tick, spawn.x, spawn.y, spawn.height));
+      if (event && ['rain', 'snow', 'storm', 'fog', 'clear'].includes(event.kind)) {
+        observed++;
+        if (event.kind === 'clear') expect(now).not.toBe('rain');
+        if (event.kind === 'rain') expect(now).toBe('rain');
+        if (event.kind === 'snow') expect(now).toBe('snow');
+      }
+      previous = now;
+    }
+    expect(observed).toBeGreaterThan(0);
+    expect(previous).toBeDefined();
+  });
+
+  it('never repeats the same kind of event faster than its documented rate', () => {
+    const events = simulateDays(5, 0, 120);
+    const last: Record<string, number> = {};
+    for (const e of events) {
+      const at = Number((e.data.clock as { totalMinutes?: number } | undefined)?.totalMinutes ?? NaN);
+      if (Number.isFinite(at) && last[e.kind] !== undefined) {
+        expect(at - last[e.kind]).toBeGreaterThanOrEqual(60);
+      }
+      if (Number.isFinite(at)) last[e.kind] = at;
+    }
+  });
+
+  it('advances the tick by the world speed and stops when paused', () => {
+    const rt = createRuntime(worldRow(1));
+    const start = rt.row.tick;
+    rt.row.speed = 4;
+    stepRuntime(rt);
+    expect(rt.row.tick).toBe(start + 4);
+    rt.row.paused = 1;
+    stepRuntime(rt);
+    expect(rt.row.tick).toBe(start + 4);
+  });
+
+  it('survives a save and reload with the same history and digest', () => {
+    const rt = createRuntime(worldRow(9));
+    for (let i = 0; i < 400; i++) stepRuntime(rt);
+    const saved = prepareSave(rt);
+    const reloaded = createRuntime(saved);
+    expect(reloaded.sim).toEqual(rt.sim);
+    expect(reloaded.row.tick).toBe(rt.row.tick);
+    const before = stateDigest(rt.row, rt.sim, 10);
+    const after = stateDigest(reloaded.row, reloaded.sim, 10);
+    expect(after).toBe(before);
+    expect(stateDigest({ ...rt.row, tick: rt.row.tick + 1 }, rt.sim, 10)).not.toBe(before);
+    expect(stateDigest(rt.row, rt.sim, 11)).not.toBe(before);
+  });
+
+  it('has a spawn in the same green place at t=0', () => {
+    const spawn = spawnFor(1);
+    expect(['grassland', 'meadow', 'forest']).toContain(spawn.biome);
+    expect(spawnFor(1)).toEqual(spawn);
+  });
+
+  it('keeps the ontology empty at t=0: no invented concept, no culture, no tool', () => {
+    const rt = createRuntime(worldRow(1));
+    const keys = Object.keys(rt.sim).sort();
+    // Only physical state: weather memory and the water in the soil. No concept,
+    // no culture, no tool — the ontology has not been born yet.
+    expect(keys).toEqual(['lastEventAt', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun']);
+    expect(JSON.stringify(rt.sim)).not.toMatch(/concept|rule|lexicon|myth|norm|institution|tool|fire/i);
+  });
+});

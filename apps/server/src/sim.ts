@@ -1,0 +1,267 @@
+import {
+  WORLD, findSpawn, weatherAt, weatherCategory, windCompass, worldTime,
+  type SpawnPoint, type Weather, type WeatherCategory,
+} from '@ais/world';
+import { createHash } from 'node:crypto';
+import type { Store, WorldRow } from './db';
+
+export interface SimState {
+  prevCategory: WeatherCategory;
+  prevTemp: number;
+  prevWind: number;
+  wetRun: number;
+  /** Soil moisture at the watched place, 0 = dust, 1 = saturated. */
+  soil: number;
+  lastEventAt: Record<string, number>;
+}
+
+export interface SimEvent {
+  kind: string;
+  severity: number;
+  data: Record<string, unknown>;
+}
+
+export interface WorldRuntime {
+  row: WorldRow;
+  spawn: SpawnPoint;
+  sim: SimState;
+  sampleCount: number;
+}
+
+const SPAWN_CACHE = new Map<number, SpawnPoint>();
+
+export function spawnFor(seed: number): SpawnPoint {
+  const hit = SPAWN_CACHE.get(seed);
+  if (hit) return hit;
+  const spawn = findSpawn(seed);
+  SPAWN_CACHE.set(seed, spawn);
+  return spawn;
+}
+
+/** The state of a world that has lived nothing yet. Used on create and on reset. */
+export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): SimState {
+  const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height);
+  return {
+    prevCategory: weatherCategory(w),
+    prevTemp: w.temperature,
+    prevWind: w.windSpeed,
+    wetRun: 0,
+    soil: 0.5,
+    lastEventAt: {},
+  };
+}
+
+export function createRuntime(row: WorldRow): WorldRuntime {
+  const spawn = spawnFor(row.seed);
+  let sim: SimState;
+  try {
+    const parsed = JSON.parse(row.sim_state || '{}') as Partial<SimState>;
+    if (parsed.prevCategory && typeof parsed.prevTemp === 'number') {
+      sim = {
+        prevCategory: parsed.prevCategory,
+        prevTemp: parsed.prevTemp,
+        prevWind: parsed.prevWind ?? 0,
+        wetRun: parsed.wetRun ?? 0,
+        soil: parsed.soil ?? 0.5,
+        lastEventAt: parsed.lastEventAt ?? {},
+      };
+    } else {
+      sim = freshSimState(row.seed, spawn, row.tick);
+    }
+  } catch {
+    sim = freshSimState(row.seed, spawn, row.tick);
+  }
+  return { row, spawn, sim, sampleCount: 0 };
+}
+
+const RATE: Record<string, number> = {
+  rain: 180,
+  snow: 180,
+  storm: 240,
+  fog: 180,
+  clear: 180,
+  frost: 720,
+  heat: 720,
+  wind: 360,
+  flood: 1440,
+  drought: 1440,
+};
+
+/** Minutes between two weather samples of the tick. */
+const SAMPLE_MINUTES = 4;
+
+const WET: WeatherCategory[] = ['rain', 'snow', 'storm', 'hail'];
+
+function severityOf(w: Weather): number {
+  return Math.max(0, Math.min(1, w.precipitation / 20 + w.windSpeed / 30 + w.fog * 0.35 + Math.max(0, Math.abs(w.temperature - 15) - 15) / 30));
+}
+
+/**
+ * The physical chronicle. It is not authored: an event exists only when the
+ * weather field actually changes in a way a person standing there would notice.
+ */
+export function detectEvent(seed: number, spawn: SpawnPoint, sim: SimState, tick: number): SimEvent | null {
+  const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height);
+  const category = weatherCategory(w);
+  const isWet = WET.includes(category);
+  const wasWet = WET.includes(sim.prevCategory);
+  let kind: string | null = null;
+
+  if (category !== sim.prevCategory) {
+    if (isWet && !wasWet) {
+      kind = category === 'snow' ? 'snow' : category === 'storm' || category === 'hail' ? 'storm' : 'rain';
+    } else if (category === 'fog' && sim.prevCategory !== 'fog') {
+      kind = 'fog';
+    } else if (!isWet && category !== 'fog' && (wasWet || sim.prevCategory === 'fog')) {
+      kind = 'clear';
+    }
+  }
+
+  const rateOk = (k: string): boolean => tick - (sim.lastEventAt[k] ?? -Infinity) >= (RATE[k] ?? 180);
+
+  if (kind && rateOk(kind)) {
+    sim.lastEventAt[kind] = tick;
+    const data = {
+      temperature: round(w.temperature, 1),
+      precipitation: round(w.precipitation, 2),
+      precipitationKind: w.precipKind,
+      humidity: round(w.humidity, 3),
+      pressure: round(w.pressure, 1),
+      cloud: round(w.cloud, 3),
+      windSpeed: round(w.windSpeed, 1),
+      windFrom: windCompass(w.windDir),
+      visibility: round(w.visibility, 2),
+      category,
+      place: { x: spawn.x, y: spawn.y, height: round(spawn.height, 1), biome: spawn.biome },
+      clock: worldTime(tick),
+    };
+    const out: SimEvent = { kind, severity: round(severityOf(w), 3), data };
+    sim.prevCategory = category;
+    sim.prevTemp = w.temperature;
+    sim.prevWind = w.windSpeed;
+    sim.wetRun = w.precipitation > 14 ? sim.wetRun + 1 : 0;
+    return out;
+  }
+
+  // Soil water is a real state with memory, not a reading: it integrates what
+  // fell and what evaporated. A long dry spell is what a drought *is*.
+  const previousSoil = sim.soil;
+  const alpha = Math.min(1, SAMPLE_MINUTES / (WORLD.SOIL_MOISTURE_TAU_HOURS * 60));
+  sim.soil = Math.max(0, Math.min(1, sim.soil + (w.wetness - sim.soil) * alpha));
+  if (previousSoil >= 0.2 && sim.soil < 0.12 && rateOk('drought')) {
+    sim.lastEventAt.drought = tick;
+    sim.prevTemp = w.temperature;
+    sim.prevCategory = category;
+    return {
+      kind: 'drought',
+      severity: round(Math.min(1, (0.2 - sim.soil) / 0.2), 3),
+      data: { soil: round(sim.soil, 3), temperature: round(w.temperature, 1), clock: worldTime(tick) },
+    };
+  }
+
+  if (sim.prevTemp >= 0 && w.temperature < 0 && rateOk('frost')) {
+    sim.lastEventAt.frost = tick;
+    sim.prevTemp = w.temperature;
+    sim.prevCategory = category;
+    return { kind: 'frost', severity: round(Math.min(1, -w.temperature / 12), 3), data: { temperature: round(w.temperature, 1), clock: worldTime(tick) } };
+  }
+  if (sim.prevTemp < 32 && w.temperature >= 32 && rateOk('heat')) {
+    sim.lastEventAt.heat = tick;
+    sim.prevTemp = w.temperature;
+    sim.prevCategory = category;
+    return { kind: 'heat', severity: round(Math.min(1, (w.temperature - 30) / 14), 3), data: { temperature: round(w.temperature, 1), clock: worldTime(tick) } };
+  }
+  if (sim.prevWind < 18 && w.windSpeed >= 18 && rateOk('wind')) {
+    sim.lastEventAt.wind = tick;
+    sim.prevWind = w.windSpeed;
+    sim.prevCategory = category;
+    sim.prevTemp = w.temperature;
+    return { kind: 'wind', severity: round(Math.min(1, w.windSpeed / 28), 3), data: { windSpeed: round(w.windSpeed, 1), windFrom: windCompass(w.windDir), clock: worldTime(tick) } };
+  }
+  if (w.precipitation > 14) sim.wetRun += 1;
+  else sim.wetRun = 0;
+  if (sim.wetRun >= 4 && rateOk('flood')) {
+    sim.lastEventAt.flood = tick;
+    sim.wetRun = 0;
+    return {
+      kind: 'flood',
+      severity: round(Math.min(1, w.precipitation / 24), 3),
+      data: { precipitation: round(w.precipitation, 2), windSpeed: round(w.windSpeed, 1), clock: worldTime(tick) },
+    };
+  }
+
+  sim.prevCategory = category;
+  sim.prevTemp = w.temperature;
+  sim.prevWind = w.windSpeed;
+  return null;
+}
+
+export interface StepResult {
+  event: SimEvent | null;
+  events: SimEvent[];
+}
+
+/** One server tick (4 per second at 1×; each tick is one simulated minute). */
+export function stepRuntime(rt: WorldRuntime): SimEvent[] {
+  if (rt.row.paused) return [];
+  rt.row.tick += rt.row.speed;
+  rt.sampleCount++;
+  const out: SimEvent[] = [];
+  // Sample the weather every four simulated minutes: enough to catch fronts,
+  // cheap enough to stay far from the 50 ms tick budget.
+  if (rt.sampleCount % 4 === 0 || rt.row.tick < 5) {
+    const event = detectEvent(rt.row.seed, rt.spawn, rt.sim, rt.row.tick);
+    if (event) out.push(event);
+  }
+  return out;
+}
+
+export function tickIntervalMs(): number {
+  return 250;
+}
+
+export function publicWorld(row: WorldRow, spawn: SpawnPoint): Record<string, unknown> {
+  return {
+    id: row.id,
+    name: row.name,
+    seed: row.seed,
+    tick: row.tick,
+    speed: row.speed,
+    paused: !!row.paused,
+    spawn,
+  };
+}
+
+export function stateDigest(row: WorldRow, sim: SimState, eventCount: number): string {
+  return createHash('sha256')
+    .update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|${JSON.stringify(sim)}|${eventCount}`)
+    .digest('hex')
+    .slice(0, 16);
+}
+
+function round(v: number, digits: number): number {
+  const m = 10 ** digits;
+  return Math.round(v * m) / m;
+}
+
+/** Test helper: run the physical chronicle forward from a tick without a DB. */
+export function simulateDays(seed: number, startTick: number, days: number): SimEvent[] {
+  const spawn = spawnFor(seed);
+  const sim = freshSimState(seed, spawn, startTick);
+  const events: SimEvent[] = [];
+  const end = startTick + days * WORLD.MINUTES_PER_DAY;
+  for (let tick = startTick; tick < end; tick += 4) {
+    const e = detectEvent(seed, spawn, sim, tick);
+    if (e) events.push(e);
+  }
+  return events;
+}
+
+/** Persist runtime state with the world row so a restart continues the same history. */
+export function prepareSave(rt: WorldRuntime): WorldRow {
+  return { ...rt.row, sim_state: JSON.stringify(rt.sim) };
+}
+
+export function applySavedWorld(store: Store, rt: WorldRuntime): void {
+  store.saveWorld(prepareSave(rt));
+}

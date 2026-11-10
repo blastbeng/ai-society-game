@@ -1,0 +1,127 @@
+import { weatherCategory, windCompass } from '@ais/world';
+import type { FrameInfo, SessionUser } from '../types';
+import { WeatherIcon, weatherKey } from './WeatherIcon';
+import { LogoMark, MoonIcon, PauseIcon, PlayIcon, SettingsIcon, SunIcon, UserIcon } from './Icons';
+import { dict, type Lang } from '../i18n';
+
+interface Props {
+  frame: FrameInfo | null;
+  worldName: string;
+  user: SessionUser | null;
+  preview: boolean;
+  lang: Lang;
+  paused: boolean;
+  speed: number;
+  live: boolean;
+  onToggleLang: () => void;
+  onPause: () => void;
+  onSpeed: (speed: number) => void;
+  onSettings: () => void;
+  onLogout: () => void;
+  onOpenUser: () => void;
+}
+
+export function TopBar(props: Props) {
+  const t = dict(props.lang);
+  const f = props.frame;
+  const weather = f?.weather;
+  const category = weather ? weatherCategory(weather) : 'clear';
+  const clock = f?.clock;
+  const season = clock ? t[clock.season] : '—';
+  const phase = clock
+    ? clock.hour < 5 || clock.hour >= 21
+      ? t.night
+      : clock.hour < 7
+        ? t.dawn
+        : clock.hour < 12
+          ? t.daylight
+          : clock.hour < 17
+            ? t.daylight
+            : clock.hour < 20
+              ? t.dusk
+              : t.night
+    : '—';
+  const hh = clock ? String(clock.hour).padStart(2, '0') : '--';
+  const mm = clock ? String(clock.minute).padStart(2, '0') : '--';
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <LogoMark size={34} />
+        <div className="brand-text">
+          <div className="brand-title">A SOCIETY</div>
+          <div className="brand-sub">{t.about}</div>
+        </div>
+      </div>
+
+      <div className="world-chip" title={`${t.worldName}: ${props.worldName}`}>
+        <span className="world-chip-dot" />
+        <span>{props.worldName}</span>
+        <span className={`live-dot ${props.live ? 'on' : ''}`} title={props.live ? t.live : t.serverUnreachable} />
+      </div>
+
+      <div className="time-weather">
+        <div className="clock-block">
+          <div className="clock-time">{hh}:{mm}</div>
+          <div className="clock-date">
+            <span className="date-year">{clock ? `${t.year} ${clock.year} · ${t.today} ${clock.dayOfYear}` : '—'}</span>
+            <span className="sep">·</span>
+            <span className="season">{season}</span>
+            <span className="sep">·</span>
+            <span className="phase">{phase}</span>
+          </div>
+        </div>
+        <div className="weather-block">
+          <span className="weather-icon"><WeatherIcon kind={category} size={26} /></span>
+          <div>
+            <div className="weather-line">
+              <strong>{weather ? Math.round(weather.temperature) : '—'}°C</strong>
+              <span>{t[weatherKey(category)]}</span>
+            </div>
+            <div className="weather-sub">
+              {weather ? `${t.wind} ${windCompass(weather.windDir)} ${weather.windSpeed.toFixed(0)} m/s` : '—'}
+              {weather ? <span className="sep">·</span> : null}
+              {weather ? `${t.clouds} ${Math.round(weather.cloud * 100)}%` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="top-actions">
+        <div className="pop-pill" title={t.population}>
+          <span className="pop-number">0</span>
+          <span className="pop-label">{t.population}</span>
+        </div>
+        <div className="speed-group" role="group" aria-label={t.speed}>
+          <button className="icon-btn" onClick={props.onPause} title={props.paused ? t.play : t.pause} aria-label={props.paused ? t.play : t.pause}>
+            {props.paused ? <PlayIcon /> : <PauseIcon />}
+          </button>
+          {[1, 2, 4, 8].map((s) => (
+            <button
+              key={s}
+              className={`speed-btn ${props.speed === s && !props.paused ? 'active' : ''}`}
+              onClick={() => props.onSpeed(s)}
+              title={`${t.speed} ${s}×`}
+            >
+              {s}×
+            </button>
+          ))}
+        </div>
+        <div className="sun-moon-pill" title={`${t.sun} / ${t.moon}`}>
+          <span className={f && f.sun.altitude > 0 ? 'lum on' : 'lum'}><SunIcon width={15} height={15} /></span>
+          <span className={f && f.moon.altitude > 0 ? 'lum on' : 'lum'}><MoonIcon width={15} height={15} /></span>
+        </div>
+        <button className="lang-btn" onClick={props.onToggleLang} title={t.language} aria-label={t.language}>
+          {props.lang.toUpperCase()}
+        </button>
+        <button className="icon-btn" onClick={props.onSettings} title={t.settings} aria-label={t.settings}>
+          <SettingsIcon />
+        </button>
+        <button className="user-btn" onClick={props.onOpenUser} title={props.user?.displayName ?? t.login} aria-label={t.login}>
+          <UserIcon width={17} height={17} />
+          <span className="user-name">{props.user?.displayName ?? (props.preview ? 'preview' : '—')}</span>
+        </button>
+      </div>
+    </header>
+  );
+}

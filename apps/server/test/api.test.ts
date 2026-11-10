@@ -1,0 +1,173 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type ServerContext } from '../src/app';
+
+const OWNER = 'owner@example.com';
+const MEMBER = 'member.legacy@example.com';
+const NEW_PASSWORD = 'a-longer-secret-9137';
+
+let server: ServerContext;
+let dir: string;
+
+async function login(email: string, password: string): Promise<{ status: number; cookie?: string; body: any }> {
+  const res = await server.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password } });
+  const cookie = res.cookies.find((c) => c.name === 'ais_session');
+  return { status: res.statusCode, cookie: cookie?.value, body: res.json() };
+}
+
+async function get(url: string, cookie?: string) {
+  return server.app.inject({ method: 'GET', url, cookies: cookie ? { ais_session: cookie } : {} });
+}
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'ais-api-'));
+  server = await createServer({
+    dbFile: join(dir, 'world.db'),
+    appSecret: 'test-secret-value-0123456789',
+    seedFile: join(dir, 'no-seed-file.json'),
+    logger: false,
+  });
+});
+
+afterAll(async () => {
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the naked planet is served', () => {
+  it('answers health and status without authentication', async () => {
+    const health = await get('/api/health');
+    expect(health.statusCode).toBe(200);
+    expect(health.json().ok).toBe(true);
+    const status = await get('/api/status');
+    expect(status.statusCode).toBe(200);
+    const body = status.json();
+    expect(body.world.id).toBe('society');
+    expect(typeof body.weather.category).toBe('string');
+    expect(body.digest).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('publishes the spawn so the first frame can be drawn before login', async () => {
+    const world = await get('/api/public/world');
+    expect(world.statusCode).toBe(200);
+    const body = world.json();
+    expect(rootKeys(body)).toContain('spawn');
+    expect(['grassland', 'meadow', 'forest']).toContain(body.spawn.biome);
+    expect(body.seed).toBeTypeOf('number');
+  });
+
+  it('protects every other route', async () => {
+    for (const url of ['/api/world/state', '/api/worlds', '/api/chronicle', '/api/world/snapshot']) {
+      const res = await get(url);
+      expect(res.statusCode, url).toBe(401);
+    }
+  });
+});
+
+function rootKeys(body: Record<string, unknown>): string[] {
+  return Object.keys(body);
+}
+
+describe('the two seed accounts, and first-login onboarding', () => {
+  it('rejects a wrong password', async () => {
+    const res = await login(OWNER, 'not-the-password');
+    expect(res.status).toBe(401);
+    expect(res.cookie).toBeUndefined();
+  });
+
+  it('accepts both historical accounts and forces onboarding', async () => {
+    for (const email of [OWNER, MEMBER]) {
+      const res = await login(email, 'default');
+      expect(res.status, email).toBe(200);
+      expect(res.cookie).toBeTruthy();
+      expect(res.body.mustChangePassword).toBe(true);
+      expect(res.body.user.email).toBe(email);
+    }
+    const owner = await login(OWNER, 'default');
+    expect(owner.body.user.role).toBe('admin');
+    expect(owner.body.user.displayName).toBe('blastbeng');
+    const member = await login(MEMBER, 'default');
+    expect(member.body.user.role).toBe('user');
+  });
+
+  it('serves only the onboarding routes until the password is changed', async () => {
+    const { cookie } = await login(OWNER, 'default');
+    const blocked = await get('/api/world/state', cookie);
+    expect(blocked.statusCode).toBe(428);
+    expect(blocked.json().code).toBe('ONBOARDING_REQUIRED');
+    const me = await get('/api/auth/me', cookie);
+    expect(me.statusCode).toBe(200);
+    expect(me.json().mustChangePassword).toBe(true);
+  });
+
+  it('refuses a temporary or email password and accepts a compliant one', async () => {
+    const { cookie } = await login(OWNER, 'default');
+    for (const bad of ['default', 'short1', OWNER]) {
+      const res = await server.app.inject({
+        method: 'POST', url: '/api/auth/password', cookies: { ais_session: cookie },
+        payload: { currentPassword: 'default', newPassword: bad },
+      });
+      expect(res.statusCode, bad).toBe(400);
+    }
+    const ok = await server.app.inject({
+      method: 'POST', url: '/api/auth/password', cookies: { ais_session: cookie },
+      payload: { currentPassword: 'default', newPassword: NEW_PASSWORD },
+    });
+    expect(ok.statusCode).toBe(200);
+    const after = await get('/api/world/state', cookie);
+    expect(after.statusCode).toBe(200);
+    expect(after.json().world.id).toBe('society');
+  });
+
+  it('lets the second account in after its own onboarding, on the same world', async () => {
+    const { cookie } = await login(MEMBER, 'default');
+    const res = await server.app.inject({
+      method: 'POST', url: '/api/auth/password', cookies: { ais_session: cookie },
+      payload: { currentPassword: 'default', newPassword: 'giulio-secret-4402' },
+    });
+    expect(res.statusCode).toBe(200);
+    const worlds = await get('/api/worlds', cookie);
+    expect(worlds.statusCode).toBe(200);
+    expect(worlds.json().worlds.map((w: { id: string }) => w.id)).toContain('society');
+  });
+
+  it('never returns a password hash', async () => {
+    const res = await login(OWNER, NEW_PASSWORD);
+    const raw = JSON.stringify(res.body);
+    expect(raw).not.toMatch(/scrypt\$/);
+    expect(raw).not.toMatch(/password_hash|totp_secret|recovery/i);
+  });
+});
+
+describe('registration and world creation are switched off, as decided', () => {
+  it('refuses new users', async () => {
+    const res = await server.app.inject({ method: 'POST', url: '/api/auth/register', payload: { email: 'x@y.z', password: 'abcdef1234' } });
+    expect([403, 404]).toContain(res.statusCode);
+  });
+
+  it('refuses new worlds but allows resetting one own world', async () => {
+    const { cookie } = await login(OWNER, NEW_PASSWORD);
+    const create = await server.app.inject({ method: 'POST', url: '/api/worlds', cookies: { ais_session: cookie }, payload: {} });
+    expect(create.statusCode).toBe(403);
+    const reset = await server.app.inject({ method: 'POST', url: '/api/world/reset', cookies: { ais_session: cookie }, payload: {} });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json().tick).toBe(0);
+  });
+});
+
+describe('the chronicle is observable', () => {
+  it('serves a paginated chronicle and a snapshot with provenance', async () => {
+    const { cookie } = await login(OWNER, NEW_PASSWORD);
+    const chronicle = await get('/api/chronicle?limit=10', cookie);
+    expect(chronicle.statusCode).toBe(200);
+    expect(Array.isArray(chronicle.json().events)).toBe(true);
+    const snapshot = await get('/api/world/snapshot', cookie);
+    expect(snapshot.statusCode).toBe(200);
+    const body = snapshot.json();
+    expect(body.format).toBe('ais-world-snapshot/1');
+    expect(body.params.chunkTiles).toBe(32);
+    expect(body.digest).toMatch(/^[0-9a-f]{16}$/);
+  });
+});

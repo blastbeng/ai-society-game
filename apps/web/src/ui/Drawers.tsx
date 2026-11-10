@@ -1,0 +1,313 @@
+import { useState } from 'react';
+import {
+  BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
+} from '@ais/world';
+import type { ChronicleEvent, FrameInfo, PublicWorld, SessionUser } from '../types';
+import { biomeLabel, dict, type Lang } from '../i18n';
+import { WeatherIcon, weatherKey } from './WeatherIcon';
+import { ChevronIcon, CloseIcon } from './Icons';
+
+export type DrawerKind = 'world' | 'chronicle' | 'codex' | 'inhabitants' | 'admin' | null;
+
+interface Common {
+  lang: Lang;
+  frame: FrameInfo | null;
+  world: PublicWorld | null;
+  user: SessionUser | null;
+  onClose: () => void;
+}
+
+export function Drawer({
+  kind, onClose, lang, frame, world, user, chronicle, onSpeed, onReset, onExport,
+}: Common & {
+  kind: Exclude<DrawerKind, null>;
+  chronicle: ChronicleEvent[];
+  onSpeed: (speed: number, paused: boolean) => void;
+  onReset: () => void;
+  onExport: () => void;
+}) {
+  const t = dict(lang);
+  const titles: Record<Exclude<DrawerKind, null>, string> = {
+    world: t.world,
+    chronicle: t.chronicle,
+    codex: t.codex,
+    inhabitants: t.inhabitants,
+    admin: t.admin,
+  };
+  return (
+    <aside className={`drawer drawer-${kind}`} aria-label={titles[kind]}>
+      <div className="drawer-head">
+        <div>
+          <div className="eyebrow">{titles[kind]}</div>
+          <div className="drawer-title">{kind === 'world' ? (world?.name ?? t.world) : titles[kind]}</div>
+        </div>
+        <button className="icon-btn ghost" onClick={onClose} aria-label={t.close} title={t.close}>
+          <CloseIcon />
+        </button>
+      </div>
+      <div className="drawer-body">
+        {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
+        {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
+        {kind === 'codex' && <CodexDrawer lang={lang} />}
+        {kind === 'inhabitants' && <InhabitantsDrawer lang={lang} />}
+        {kind === 'admin' && (
+          <AdminDrawer lang={lang} frame={frame} world={world} user={user} onSpeed={onSpeed} onReset={onReset} onExport={onExport} />
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="stat">
+      <div className="stat-label">{label}</div>
+      <div className="stat-value">{value}</div>
+      {hint ? <div className="stat-hint">{hint}</div> : null}
+    </div>
+  );
+}
+
+function WorldDrawer({ lang, frame, world }: { lang: Lang; frame: FrameInfo | null; world: PublicWorld | null }) {
+  const t = dict(lang);
+  const w = frame?.weather;
+  const category = w ? weatherCategory(w) : 'clear';
+  return (
+    <>
+      <div className="climate-card">
+        <div className="climate-top">
+          <div className="climate-icon"><WeatherIcon kind={category} size={40} /></div>
+          <div>
+            <div className="climate-temp">{w ? `${Math.round(w.temperature)}°` : '—'}</div>
+            <div className="climate-kind">{w ? t[weatherKey(category)] : '—'}</div>
+          </div>
+          <div className="climate-time">
+            {frame?.clock ? `${String(frame.clock.hour).padStart(2, '0')}:${String(frame.clock.minute).padStart(2, '0')}` : '—'}
+            <span>{frame?.clock ? t[frame.clock.season] : ''}</span>
+          </div>
+        </div>
+        <div className="stat-grid">
+          <Stat label={t.humidity} value={w ? `${Math.round(w.humidity * 100)}%` : '—'} />
+          <Stat label={t.pressure} value={w ? `${Math.round(w.pressure)} hPa` : '—'} />
+          <Stat label={t.wind} value={w ? `${windCompass(w.windDir)} ${w.windSpeed.toFixed(0)} m/s` : '—'} />
+          <Stat label={t.clouds} value={w ? `${Math.round(w.cloud * 100)}%` : '—'} />
+          <Stat label={t.precipitation} value={w ? `${w.precipitation.toFixed(1)} mm/h` : '—'} />
+          <Stat label={t.visibility} value={w ? `${Math.round(w.visibility * 100)}%` : '—'} />
+        </div>
+      </div>
+
+      <div className="panel-block">
+        <div className="section-title">{t.terrain}</div>
+        <div className="stat-grid two">
+          <Stat label={t.biome} value={frame ? biomeLabel(frame.camera.biome, lang) : '—'} />
+          <Stat label={t.elevation} value={frame ? `${Math.round(frame.camera.height)} m` : '—'} />
+          <Stat label={t.coordinates} value={frame ? `${frame.camera.x}, ${frame.camera.y}` : '—'} />
+          <Stat
+            label={t.water}
+            value={
+              world?.spawn?.waterKind
+                ? `${t[`waterKind${world.spawn.waterKind.charAt(0).toUpperCase()}${world.spawn.waterKind.slice(1)}`] ?? world.spawn.waterKind} · ${Math.round(world.spawn.waterDistance)} m`
+                : t.noWater
+            }
+          />
+        </div>
+      </div>
+
+      <div className="panel-block">
+        <div className="section-title">{t.legend}</div>
+        <div className="legend-grid">
+          {BIOME_LIST.map((b) => (
+            <div className="legend-item" key={b.id}>
+              <span className="swatch" style={{ background: b.minimap }} />
+              <span>{biomeLabel(b.id, lang)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="note-block">
+        <div className="note-mark">t = 0</div>
+        <p>{t.nakedPlanet}</p>
+      </div>
+    </>
+  );
+}
+
+const eventKey: Record<string, string> = {
+  rain: 'eventRain',
+  snow: 'eventSnow',
+  storm: 'eventStorm',
+  fog: 'eventFog',
+  frost: 'eventFrost',
+  heat: 'eventHeat',
+  wind: 'eventWind',
+  clear: 'eventClear',
+  flood: 'eventFlood',
+};
+
+function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[] }) {
+  const t = dict(lang);
+  const [filter, setFilter] = useState('all');
+  const shown = events.filter((e) => filter === 'all' || e.kind === filter);
+  return (
+    <>
+      {events.length > 0 && (
+        <div className="filter-row">
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t.filter}>
+            <option value="all">{t.filter}: all</option>
+            {[...new Set(events.map((e) => e.kind))].map((k) => (
+              <option key={k} value={k}>{t[eventKey[k] ?? k] ?? k}</option>
+            ))}
+          </select>
+          <span className="count-pill">{shown.length}</span>
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-glyph">✳</div>
+          <p>{t.eventsEmpty}</p>
+        </div>
+      ) : (
+        <div className="timeline">
+          {shown.map((e) => {
+            const time = worldTime(e.tick);
+            return (
+              <article className="event" key={e.id}>
+                <div className="event-dot" data-kind={e.kind} />
+                <div className="event-main">
+                  <div className="event-title">{t[eventKey[e.kind] ?? e.kind] ?? e.kind}</div>
+                  <div className="event-meta">
+                    {t.year} {time.year} · {t.today} {time.dayOfYear} · {String(time.hour).padStart(2, '0')}:{String(time.minute).padStart(2, '0')}
+                    <span className="severity">{Math.round(e.severity * 100)}%</span>
+                  </div>
+                  <details>
+                    <summary>{t.details}</summary>
+                    <pre>{JSON.stringify(e.data, null, 2)}</pre>
+                  </details>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function CodexDrawer({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const sections = [t.concepts, t.lexicon, t.rules, t.institutions, t.places];
+  return (
+    <>
+      <div className="empty-state compact">
+        <div className="empty-glyph">◇</div>
+        <p>{t.emptyOntology}</p>
+      </div>
+      {sections.map((s) => (
+        <details className="codex-section" key={s}>
+          <summary>
+            <ChevronIcon width={14} height={14} />
+            <span>{s}</span>
+            <span className="count-pill">0</span>
+          </summary>
+          <div className="codex-empty">{t.notYet}</div>
+        </details>
+      ))}
+    </>
+  );
+}
+
+function InhabitantsDrawer({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  return (
+    <>
+      <div className="search-row">
+        <input placeholder={t.search} disabled aria-label={t.search} />
+        <span className="count-pill">0</span>
+      </div>
+      <div className="empty-state">
+        <div className="empty-glyph">◌</div>
+        <p>{t.emptyInhabitants}</p>
+      </div>
+    </>
+  );
+}
+
+function AdminDrawer({
+  lang, frame, world, user, onSpeed, onReset, onExport,
+}: {
+  lang: Lang;
+  frame: FrameInfo | null;
+  world: PublicWorld | null;
+  user: SessionUser | null;
+  onSpeed: (speed: number, paused: boolean) => void;
+  onReset: () => void;
+  onExport: () => void;
+}) {
+  const t = dict(lang);
+  const [confirm, setConfirm] = useState(false);
+  if (user?.role !== 'admin') {
+    return <div className="empty-state"><div className="empty-glyph">⛨</div><p>{t.adminOnly}</p></div>;
+  }
+  return (
+    <>
+      <div className="panel-block">
+        <div className="section-title">{t.speed}</div>
+        <div className="admin-speed">
+          <button className="chip" onClick={() => onSpeed(world?.speed ?? 1, true)}>{t.pause}</button>
+          {[1, 2, 4, 8].map((s) => (
+            <button
+              className={`chip ${world?.speed === s && !world.paused ? 'active' : ''}`}
+              key={s}
+              onClick={() => onSpeed(s, false)}
+            >
+              {s}×
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel-block">
+        <div className="section-title">{t.diagnostics}</div>
+        <div className="stat-grid two mono">
+          <Stat label={t.seed} value={world ? String(world.seed) : '—'} />
+          <Stat label={t.tick} value={world ? String(Math.round(world.tick)) : '—'} />
+          <Stat label={t.chunks} value={frame ? String(frame.chunks) : '—'} />
+          <Stat label={t.fps} value={frame ? String(frame.fps) : '—'} />
+          <Stat label={t.zoom} value={frame ? `${frame.zoom}×` : '—'} />
+          <Stat label={t.humanScale} value={frame ? `${Math.round(frame.humanPx)} px` : '—'} />
+        </div>
+      </div>
+
+      <div className="panel-block">
+        <div className="section-title">Scale</div>
+        <div className="param-list">
+          <div><span>TILE_PX</span><code>64 × 32</code></div>
+          <div><span>LEVEL_PX</span><code>{WORLD.LEVEL_PX} px</code></div>
+          <div><span>HUMAN_HEIGHT_PX</span><code>72 px</code></div>
+          <div><span>ZOOM_LEVELS</span><code>0.5 / 0.75 / 1 / 1.5 / 2</code></div>
+          <div><span>CHUNK_TILES</span><code>{WORLD.CHUNK_TILES}</code></div>
+        </div>
+      </div>
+
+      <div className="panel-block">
+        <div className="section-title">{t.exportSnapshot}</div>
+        <button className="wide-btn" onClick={onExport}>{t.exportSnapshot}</button>
+        <div className="section-title danger-title">{t.resetWorld}</div>
+        {confirm ? (
+          <div className="confirm-box">
+            <p>{t.resetWarning}</p>
+            <div className="confirm-actions">
+              <button className="danger-btn" onClick={() => { setConfirm(false); onReset(); }}>{t.confirmReset}</button>
+              <button className="wide-btn ghost" onClick={() => setConfirm(false)}>{t.cancel}</button>
+            </div>
+          </div>
+        ) : (
+          <button className="wide-btn danger-outline" onClick={() => setConfirm(true)}>{t.resetWorld}</button>
+        )}
+      </div>
+    </>
+  );
+}
+
+
