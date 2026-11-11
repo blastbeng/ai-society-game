@@ -548,17 +548,41 @@ authoritative one over ~90 ms, so a 4 Hz snapshot never reads as a hop; a jump
 larger than 240 px (a spawn, a reload, a relocation) is cut instead of glided,
 because a body that slides across the map is a lie about what happened.
 
-**A sleeper is the standing person laid down.** The lying pose had its own set of
-measurements — half a body long, drawn from the left edge of a frame sized for a
-standing figure — so a sleeping body was literally cut in half, and no amount of
-tuning inside those numbers could make it a person. It is now the *standing
-figure* rotated onto its side and squashed across its width (`LYING`:
-`halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17, `squash` 0.7), so it inherits
-every proportion, garment, hair and face the body already had, and the frame is
-built from the same box (`lyingExtent`) plus a margin, so painter and texture
-cannot disagree. Rule: **a pose is a transformation of the body, not a second
-body.** It applies to every pose that comes next — sitting, carrying, working,
-dying.
+**A sleeper is a body on the ground plane, not a body turned sideways.** Two
+wrong answers were tried and both were rejected on a screenshot, which is the
+right way to reject art.
+
+The first was a bespoke painter (`drawLying`): its own measurements, half a body
+long, drawn from the left edge of a frame sized for a standing figure. A sleeping
+body was literally cut in half.
+
+The second — "a pose is a transformation of the body, not a second body" — took
+the standing figure and rotated it ninety degrees inside its own texture. That
+fixes the cut, but it puts the body's *width* where its *length* belongs and
+ignores the projection: on the deployed shot the sleepers read as **planks laid
+on the grass**, and a camp of ten of them read as a row of fish.
+
+What is right, and is now the rule: **a body on the ground is laid out on the
+ground plane.** The ground plane has two axes in this projection — `(0.894,
+0.447)` and `(-0.894, 0.447)`, the directions of world +x and +y — so a body
+asleep runs its length along one of them, its shoulders along the other, and
+raises its chest, its bent knees and its head a few texels of *relief* above the
+grass. `paintLying` places every mass in `(along, across, relief)` coordinates
+built from those two axes, so the body lies in the world instead of standing in
+front of it. What makes it read as a person is anatomy: the knees bend and come
+off the ground, one arm folds over the belly, the head is a face inside a ring of
+hair instead of a dark disc. The materials are the body's own — skin, hair, the
+cloth of its garment — because the sleeper has to be the person you saw walking.
+
+Which of the four ground directions a body lies in is `hashOf(id) % 4`: a draw
+from its identity, stable for that person, free of state, and enough to stop a
+camp from looking like a shoal. (`LYING` — `halfLength` 0.5, `lift` 0.15,
+`halfDepth` 0.17 — stays the box that `bodyFrame`/`lyingExtent` build the texture
+from, so painter and texture cannot disagree about how long a sleeper is.)
+
+Rule for the poses still to come — sitting, carrying, working, dying: **a pose is
+a placement of the body's masses in the projection's own coordinates, never a
+rotation of a picture of the body.**
 
 ### 2026-11-11 — Next admissible unit (S1)
 

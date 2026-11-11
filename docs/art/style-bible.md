@@ -141,14 +141,19 @@ Rules:
   (`GAIT_SECONDS`), so at 1× the legs move at the cadence of a walk and only a
   fast-forward makes them faster — never the jitter of a counter.
 
-  **A pose is a transformation of the body, not a second body.** The sleeper is
-  the standing figure rotated onto its side and squashed to 0.7 across its width
-  (`LYING`: `halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17), drawn from the
-  middle of its own tile. It keeps the same outline, the same cloth, the same
-  hair and the same face as the body standing up, and its frame is built from the
-  same box plus a 6 px margin. A sleeper drawn from its own set of measurements
-  is a sack with a head on the end — and half a body long is a bug, not a
-  style.
+  **A pose is a placement of the body in the projection's own coordinates, never
+  a rotation of a picture of the body.** The sleeper is laid out on the ground
+  plane: its length runs along one isometric axis `(0.894, 0.447)` or
+  `(-0.894, 0.447)`, its shoulders along the other, and its chest, bent knees and
+  head sit a few texels of relief above the grass. Bent knees, an arm folded over
+  the belly, a face inside a crown of hair: those are what say *person*. It keeps
+  the same skin, cloth, hair and face as the body standing up, and its frame is
+  built from the `LYING` box (`halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17)
+  plus a 6 px margin. A sleeper drawn from its own set of measurements is a sack
+  with a head on the end; a standing figure turned ninety degrees is a plank (both
+  were shipped once and rejected on a screenshot); half a body long is a bug, not
+  a style. Which of the four ground directions a body lies in is drawn from its
+  identity, so a camp is not a row of fish.
 
   **At t=0 a body wears underwear and nothing else** — a tanned hide loincloth
   and, for a woman, a band at the chest; bare legs, arms and torso. The garment

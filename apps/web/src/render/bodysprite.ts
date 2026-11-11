@@ -884,17 +884,14 @@ export function paintBody(
   };
 
   if (pose.lying) {
-    // A body on the ground *is* the standing body laid down: the same anatomy,
-    // the same clothes, the same face, rotated onto its side and seen from
-    // above. A second set of measurements for a sleeper drew a second body, and
-    // it never read as one — the person you see asleep has to be the person you
-    // saw walking.
-    ctx.save();
-    ctx.translate(cx - px * LYING.halfLength, floor - px * LYING.lift);
-    ctx.rotate(Math.PI / 2);
-    ctx.scale(LYING.squash, 1);
-    figure();
-    ctx.restore();
+    // A body asleep is not the standing figure turned on its side: turning it
+    // ninety degrees in the picture puts its width where its height should be
+    // and the sleeper reads as a plank. A body on the ground is laid out *on the
+    // ground plane*: the long axis runs along an isometric axis of the world, the
+    // shoulders run along the other one, and the heights of chest, knees and head
+    // are a few texels of relief above it. Same skin, same hair, same cloth as
+    // the person who walked in.
+    paintLying(ctx, w, h, look, px, floor, silhouette);
   } else {
     ctx.save();
     ctx.translate(cx, 0);
@@ -902,6 +899,158 @@ export function paintBody(
     ctx.restore();
   }
   if (silhouette) ctx.filter = 'none';
+}
+
+/**
+ * A body on the ground, laid out on the ground plane.
+ *
+ * The two isometric ground axes are `(TILE_W/2, TILE_H/2)` and
+ * `(-TILE_W/2, TILE_H/2)`: the first runs along the body from the feet to the
+ * head, the second across it from shoulder to shoulder. Everything is placed in
+ * those two coordinates — a along the body in fractions of its height, b across
+ * it — so the body lies *in* the world instead of standing in front of it.
+ *
+ * What makes the shape read as a person and not as a bundle is the anatomy:
+ * the knees are bent and rise off the ground, one arm is folded over the belly,
+ * the head has a crown and a cheek, the cloth sits on the hips or the torso the
+ * way it does when its owner stands up. Nothing here is a new character: the
+ * materials come from the same body, so the sleeper is the walker laid down.
+ */
+function paintLying(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  look: BodyLook,
+  px: number,
+  floor: number,
+  silhouette: boolean,
+): void {
+  const L = px;
+  const cx = w / 2;
+  const g = garmentOf(look);
+  const skin = ramp(SKIN[look.skin % SKIN.length]);
+  const child = look.heightM < 1.32;
+  const hairIndex = child && look.hair % HAIR.length === 3 ? 1 : look.hair % HAIR.length;
+  const hair = ramp(HAIR[hairIndex]);
+  const clothed = g.cut !== 'wrap';
+  const inkColor = silhouette ? '#0b1a26' : 'rgba(26,15,10,0.82)';
+  const paint = (color: string): string => (silhouette ? inkColor : color);
+
+  // The body's centreline: a little above the ground line, because a body on the
+  // grass is not a decal on it.
+  const baseY = floor - L * LYING.lift;
+  // The two ground axes of the projection, and the four ways a body can lie on
+  // them: head down-right, down-left, up-right, up-left — the two directions of
+  // each axis. A camp where every sleeper points the same way reads as a row of
+  // fish; the choice is drawn from the body's identity, so it is stable for that
+  // person and costs no state.
+  const U: [number, number] = [0.894, 0.447]; // along +x of the world
+  const V: [number, number] = [-0.894, 0.447]; // along +y of the world
+  const lying = hashOf(look.id) % 4;
+  const [LX, LY] = lying < 2 ? U : V;
+  const [AX, AY] = lying % 2 === 0 ? (lying < 2 ? V : U) : (lying < 2 ? [-V[0], -V[1]] : [-U[0], -U[1]]);
+  /** A point of the body: along, across, and the relief above the ground. */
+  const at = (a: number, b: number, z = 0): { x: number; y: number } => ({
+    x: cx + (a * LX + b * AX) * L,
+    y: baseY + (a * LY + b * AY) * L - z * L,
+  });
+
+  /** A mass of the body: an ellipse squashed the way the ground plane is. */
+  const mass = (a: number, b: number, rx: number, ry: number, z: number, fill: string): void => {
+    const p = at(a, b, z);
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, rx * L, ry * L, 0, 0, Math.PI * 2);
+    ctx.fillStyle = paint(fill);
+    ctx.fill();
+  };
+
+  /** A limb between two points of the body, round-capped: a limb, not a tube. */
+  const limb = (a0: number, b0: number, z0: number, a1: number, b1: number, z1: number, width: number, fill: string): void => {
+    const p0 = at(a0, b0, z0);
+    const p1 = at(a1, b1, z1);
+    ctx.strokeStyle = paint(fill);
+    ctx.lineWidth = Math.max(1.4, width * L);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+  };
+
+  const legCloth = clothed && g.cut !== 'tunic' ? g.cloth.base : null;
+  const limbSkin = skin.base;
+  const limbShade = skin.mid;
+
+  // ---- the far side first: what lies on the grass, behind the near arm ----
+  limb(-0.30, -0.075, 0, -0.44, -0.085, 0, 0.055, legCloth ?? limbShade); // far calf
+  limb(-0.02, -0.055, 0, -0.30, -0.075, 0.005, 0.072, legCloth ?? limbSkin); // far thigh
+  mass(-0.45, -0.075, 0.045, 0.028, 0, legCloth ?? limbShade); // far foot
+
+  // ---- the torso: chest, waist, shoulders ----
+  mass(-0.02, 0, 0.105, 0.085, 0.02, clothed ? g.cloth.mid : skin.mid); // hips
+  mass(0.09, 0, 0.075, 0.07, 0.03, clothed ? g.cloth.base : skin.base); // waist
+  mass(0.20, 0, 0.14, 0.10, 0.045, clothed ? g.cloth.base : skin.base); // chest
+  mass(0.27, 0, 0.10, 0.088, 0.05, clothed ? g.cloth.light : skin.light); // shoulders
+  if (clothed && !silhouette) {
+    // A seam down the middle of the tunic, and the hem over the hips.
+    const hem = at(-0.08, 0, 0.02);
+    ctx.fillStyle = g.cloth.dark;
+    ctx.fillRect(hem.x - L * 0.1, hem.y - L * 0.005, L * 0.06, Math.max(1, L * 0.012));
+  }
+
+  // ---- the far arm, down the side of the body ----
+  limb(0.24, -0.085, 0.03, 0.10, -0.09, 0.015, 0.042, limbSkin);
+  limb(0.10, -0.09, 0.015, -0.005, -0.075, 0.01, 0.036, limbShade);
+  mass(-0.015, -0.075, 0.026, 0.017, 0.01, limbSkin); // far hand
+
+  // ---- the near leg, bent at the knee: the cue that says "person" ----
+  limb(-0.02, 0.055, 0.01, -0.30, 0.075, 0.05, 0.078, legCloth ?? limbSkin); // thigh up to the knee
+  limb(-0.30, 0.08, 0.05, -0.45, 0.10, 0.01, 0.055, legCloth ?? limbShade); // calf back down
+  mass(-0.46, 0.10, 0.045, 0.028, 0.01, legCloth ? g.boots.dark : limbSkin); // near foot
+  mass(-0.30, 0.08, 0.045, 0.032, 0.055, limbSkin); // the knee itself
+
+  // ---- the near arm, folded over the belly ----
+  limb(0.24, 0.10, 0.05, 0.13, 0.085, 0.06, 0.042, limbSkin);
+  limb(0.13, 0.085, 0.06, 0.04, 0.02, 0.065, 0.034, skin.light);
+  mass(0.03, 0.01, 0.03, 0.019, 0.065, skin.light); // near hand
+
+  // ---- the neck and the head ----
+  limb(0.30, 0, 0.045, 0.35, 0, 0.04, 0.05, skin.mid);
+  const headR = L * 0.082;
+  const head = at(0.40, 0, 0.035);
+  // From above, a head is a ring of hair around a face: the crown is the rim of
+  // it, the face the middle, and the eye is a closed line because this one is
+  // asleep. Drawn any other way — one dark disc — the head reads as a helmet.
+  const hairRx = headR;
+  const hairRy = headR * 0.78;
+  const faceShift = headR * 0.26;
+  if (!silhouette) {
+    ctx.beginPath();
+    ctx.ellipse(head.x + faceShift * LX, head.y + faceShift * LY, hairRx * 1.02, hairRy * 1.02, 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = hair.base;
+    ctx.fill();
+  }
+  mass(0.40, 0, 0.062, 0.05, 0.037, skin.base); // the face, inside the crown
+  if (!silhouette) {
+    // A closed eye and the shadow of the nose: two marks and the head is a head.
+    ctx.fillStyle = 'rgba(42,29,22,0.55)';
+    ctx.fillRect(head.x - headR * 0.30, head.y - headR * 0.02, Math.max(1, headR * 0.22), Math.max(1, headR * 0.09));
+    ctx.fillStyle = skin.mid;
+    ctx.fillRect(head.x - headR * 0.06, head.y + headR * 0.06, Math.max(1, headR * 0.14), Math.max(1, headR * 0.12));
+    // An arm's width of hair spilling on the grass behind the crown.
+    ctx.beginPath();
+    ctx.ellipse(head.x + hairRx * 1.05, head.y + hairRy * 0.55, hairRx * 0.5, hairRy * 0.4, 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = hair.mid;
+    ctx.fill();
+  }
+  // A wound shows on a sleeping body too.
+  if (look.injury > 0.25) {
+    const wound = at(0.18, 0.06, 0.06);
+    ctx.beginPath();
+    ctx.ellipse(wound.x, wound.y, L * 0.025, L * 0.016, 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = paint('rgba(141,58,52,0.55)');
+    ctx.fill();
+  }
 }
 
 /** How tall a head covering stands above the skull, in head radii. */

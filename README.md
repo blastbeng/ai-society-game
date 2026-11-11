@@ -355,13 +355,20 @@ two real hours at 1×.
   footfall is now `GAIT_SECONDS` 0.55 s of *real* time, converted into simulated
   seconds (`GAIT_SIM_SECONDS` 6.6), so at 1× the legs move at the cadence of a
   walk and only a fast-forward makes them faster.
-- **The sleeper is the same person laid down.** `drawLying` was a bespoke set of
+- **The sleeper is a body on the ground.** `drawLying` was a bespoke set of
   measurements, half a body long, drawn from the left edge of a frame sized for
-  something else — a sleeping body was literally cut in half. The lying pose is
-  now the *standing figure* rotated onto its side and squashed across its width
-  (`LYING`), so it inherits every proportion, garment, hair and face; and
-  `bodyFrame`/`lyingExtent` build the texture from that box plus a margin, so the
-  painter and the texture cannot disagree about how long a sleeper is.
+  something else — a sleeping body was literally cut in half (the first report).
+  Turning the standing figure ninety degrees inside its texture fixed the cut but
+  put the body's *width* where its *length* belongs, and the sleepers read as
+  planks (the second report, seen on the deployed shot). The pose is now
+  `paintLying`: the body is laid out **on the ground plane**, along one isometric
+  axis for its length and the other for its shoulders, with the chest, the bent
+  knees and the head a few texels of relief above the grass. Same skin, same
+  hair, same cloth as the walker — a sleeper is that person put down, not a
+  second character. Which of the four ground directions a body lies in is drawn
+  from its identity (`hashOf(id) % 4`), so a camp is not a row of fish.
+  `bodyFrame`/`lyingExtent` still build the texture from the `LYING` box plus a
+  margin, so painter and texture cannot disagree about how long a sleeper is.
 - `WORLD.SPEED_PRESETS` (1 / 2 / 4 / 8) and `WORLD.MAX_SPEED` (16) are
   parameters now and the API schema reads them, so the ladder in `TopBar`, in the
   Admin drawer and in the request validator cannot drift apart.
@@ -374,14 +381,16 @@ asserted by test, not by stopwatch):
 | --- | --- |
 | Walk per tick at 1× | `body.test.ts`: **0.3375 m** per 0.05 simulated minute on flat ground, five consecutive steps → 1.35 m per real second |
 | Band step | exactly one step per tick at 1× (0.05 min), 0.4 min at 8×, never above `MAX_STEP_MINUTES` |
-| Lying frame | adult 1.79 m at 1×: **76 × 38 px**, body 64 px long — as long as the standing body is tall — with a 6 px margin on each side |
+| Walk, end to end | `/api/world/state` sampled twice, 20 real seconds apart, on the dev server: tick advanced **0.2 simulated minutes per real second** (12 sim s / real s) and the fastest walkers covered **0.1125 m per simulated second** — exactly `BODY.WALK_MPS` — which is **1.35 m per real second** on the ground, a 4 m tile every three seconds |
+| Lying frame | adult 1.73 m at 1×: **74 × 30 px**, body 62 px long — as long as the standing body is tall — with a 6 px margin on each side |
 | Day pace | unchanged: `sim.test.ts` asserts 2 real hours per simulated day and 12 simulated seconds per real second |
 | Tests | **154 green, 17 files**; typecheck green |
 
 Screenshots: `docs/verification/sleep-2x-1600.png` and `sleep-1x-1600.png`
-(dev preview, a band placed with the engine's own `setBodies`, day): three
-sleepers and two standing bodies, the sleepers lying head-forward on their tiles
-with their own shadows.
+(the real band of the dev world, asleep at 19:00 at 1×, the camera on the camp at
+default zoom and a followed sleeper at 2×): the sleepers lie on the grass in
+different directions, each with its head, bent knees, folded arm, cloth and its
+own shadow, next to the bodies still standing.
 
 ### 2026-11-11, session 8 — the inhabitant is drawn as one body, and t=0 is its underwear
 
@@ -823,7 +832,7 @@ checks are unchanged (no art asset was modified in this session).
 | Cap | one new bound, `BODY.MAX_STEP_MINUTES` 2: a ceiling on one physiology **slice**, not on the state. `stepBand` consumes the whole advance in pieces of at most that length, and only a gap wider than eight slices (an old snapshot, a stall) snaps the band to the clock — the pre-existing rule, unchanged. No cap on bodies, concepts or time was introduced; the old `SIM_STEP_MINUTES` ceiling disappeared with the teleport it caused |
 | 2D isometric | unchanged: bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint, anchored at the feet, drawn at their elevation level; the lying pose is the same 2D figure rotated inside its texture (Canvas2D → `CanvasTexture` → Pixi WebGL2 batching). `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over `apps/web/src` and `packages/*/src` → none. The camera still pans, zooms and follows; north stays up |
 | Scale | `bodysprite.test.ts` still pins the ladder (≥ 28 px at every zoom, ≥ 36 px at the play zooms, 120–144 px at 2×) and now also the lying frame: as long as the standing body is tall, centred, with a margin on every side so the sleeper cannot be clipped. Population does not change either number |
-| Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the sleepers lie head-forward on their own tile, keep one outline, their cloth and their hair, throw their own shadow, and next to a standing body they read as the same species. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
+| Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
 
@@ -831,6 +840,19 @@ checks are unchanged (no art asset was modified in this session).
 | --- | --- | --- |
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
+
+**2026-11-11, session 9 — build host online.** `192.0.2.12` answered: the
+verification clone `/home/ops/ais-verify` was fast-forwarded by `git push` from
+this host to the bare mirror `/home/ops/ais-verify.git` (never rsync, and never
+the other history that lives in `/home/ops/ai-society-game`), then `npm
+install`, **typecheck green**, **154 tests in 35 s** (16 cores; the same suite
+takes 240 s on the Pi) and `npm run build` green (792 kB JS, 29 kB CSS). The Pi
+rebuilt both images and `sudo systemctl restart docker-compose@ai-society-game`
+brought the world back: `/api/health` `{"ok":true,"db":"ok","worlds":1}`,
+`/api/status` ticking at speed 1, and the served bundle
+(`assets/index-DItKyOLk.js`) is the build of this commit. The deployed server
+bundle carries `WALK_MPS_REAL` (three occurrences in `/app/server.cjs`), so the
+pace fix really is the code the world is running.
 
 **2026-11-11, session 8 — build host online.** `192.0.2.12` answered: the
 verification clone `/home/ops/ais-verify` was fast-forwarded by `git push` from
