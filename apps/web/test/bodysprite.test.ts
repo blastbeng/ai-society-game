@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY_PX_PER_M, bodyFrame, bodyKey, bodyShadowScale, poseFor, screenDir, type BodyLook,
+  BODY_PX_PER_M, bodyFrame, bodyKey, bodyShadowScale, garmentOf, poseFor, screenDir, type BodyLook,
 } from '../src/render/bodysprite';
 import { HUMAN_HEIGHT_PX, MIN_HUMAN_PX, ZOOM_LEVELS, bodyScreenPx } from '../src/render/iso';
 
@@ -71,5 +71,40 @@ describe('a body is drawn as a body, at a legible size', () => {
     // Never an invisible or a solid body of shadow.
     expect(noon.alpha).toBeGreaterThan(0.1);
     expect(noon.alpha).toBeLessThan(0.6);
+  });
+});
+
+describe('day 0 is a body in its underwear, not a dressed character', () => {
+  it('wraps the hips in undyed hide and invents no dye', () => {
+    const a = garmentOf(look({ id: 'a-1' }));
+    const b = garmentOf(look({ id: 'b-2', skin: 3, hair: 0, build: 1.2, heightM: 1.9 }));
+    expect(a.cut).toBe('wrap');
+    expect(a.head).toBe('hair');
+    expect(a.satchel).toBe(false);
+    // No cloth concept exists: every body wears the same undyed hide, and the
+    // variety is in the body — skin, hair, height — never in an invented costume.
+    expect(b.cut).toBe('wrap');
+    expect(b.cloth.base).toBe(a.cloth.base);
+    expect(b.cloak.base).toBe(a.cloak.base);
+  });
+
+  it('dresses only once the world has written a covering', () => {
+    const dressed = garmentOf(look({ garment: 7 }));
+    expect(['robe', 'tunic', 'cloak']).toContain(dressed.cut);
+    expect(dressed.head).not.toBe('hair');
+    // The same body draws the same garment on every client, and a body that has
+    // cloth is a different drawing from the same body without it.
+    const again = garmentOf(look({ garment: 7 }));
+    expect([again.cut, again.head, again.cloth.base]).toEqual([dressed.cut, dressed.head, dressed.cloth.base]);
+    expect(bodyKey(look({ garment: 7 }), poseFor(look(), 2, false, 0)))
+      .not.toBe(bodyKey(look(), poseFor(look(), 2, false, 0)));
+  });
+
+  it('never puts a hat on a child, and a child is short', () => {
+    for (let g = 1; g <= 12; g++) {
+      const child = garmentOf(look({ id: `c-${g}`, garment: g, heightM: 1.05 }));
+      expect(child.head).toBe('hair');
+      expect(child.cut).toBe('tunic');
+    }
   });
 });

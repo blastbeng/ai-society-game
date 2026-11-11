@@ -1,5 +1,5 @@
 import {
-  Application, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
+  Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
   BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, heightAt, latitudeAt,
@@ -204,7 +204,22 @@ interface BodySprite {
   sprite: Sprite;
   shadow: Sprite;
   marker: Graphics;
+  /** The look *and* pose the two canvases currently hold; '' forces a repaint. */
   key: string;
+  /**
+   * Each body owns its two canvases and their textures. A body is repainted in
+   * place when its pose, its wound or the zoom band changes — the previous
+   * implementation cached textures by key and evicted them without destroying
+   * the GPU allocation, so panning across a band of people leaked a texture per
+   * step until the renderer was killed (the map went blank and the pointer went
+   * dead). One body, one canvas, two textures: nothing to cache, nothing to leak.
+   */
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  tex: Texture;
+  shadowCanvas: HTMLCanvasElement;
+  shadowCtx: CanvasRenderingContext2D;
+  shadowTex: Texture;
   prevX: number;
   prevY: number;
   moving: boolean;
@@ -295,7 +310,6 @@ export class WorldEngine {
   private showWeather = true;
   /** The band on the ground, by body id, and who is selected or followed. */
   private bodies = new Map<string, BodySprite>();
-  private bodyTextures = new Map<string, Texture>();
   /**
    * Texel density of the body sprites for the current zoom band. A body is
    * painted at the size it is drawn, so at 2× the figure has twice the pixels
@@ -468,11 +482,10 @@ export class WorldEngine {
       item.prevX = v.x;
       item.prevY = v.y;
       const pose = poseFor(lookOf(v), v.facing, item.moving, this.simMinutes);
-      const key = bodyKey(lookOf(v), pose);
+      const key = `${bodyKey(lookOf(v), pose)}|${Math.round(this.bodyScale * 4)}`;
       if (key !== item.key) {
         item.key = key;
-        item.sprite.texture = this.bodyTexture(v, pose, false);
-        item.shadow.texture = this.bodyTexture(v, pose, true);
+        this.paintBodyInto(item, pose);
       }
       const sx = isoX(v.x, v.y);
       const sy = isoY(v.x, v.y, v.level) + TILE_H / 2;
@@ -488,6 +501,13 @@ export class WorldEngine {
       item.sprite.destroy();
       item.shadow.destroy();
       item.marker.destroy();
+      // The textures belong to the body: they go with it.
+      item.tex.destroy(true);
+      item.shadowTex.destroy(true);
+      item.canvas.width = 0;
+      item.canvas.height = 0;
+      item.shadowCanvas.width = 0;
+      item.shadowCanvas.height = 0;
       this.bodies.delete(id);
     }
     if (this.selectedId && !this.bodies.has(this.selectedId)) {
@@ -501,13 +521,29 @@ export class WorldEngine {
 
   private createBodySprite(v: BodyView): BodySprite {
     const pose = poseFor(lookOf(v), v.facing, false, this.simMinutes);
-    const key = bodyKey(lookOf(v), pose);
-    const sprite = new Sprite(this.bodyTexture(v, pose, false));
+    const frame = bodyFrame(v.heightM, pose.lying, this.bodyScale);
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.w;
+    canvas.height = frame.h;
+    const ctx = canvas.getContext('2d')!;
+    paintBody(ctx, frame.w, frame.h, lookOf(v), pose, false, this.bodyScale);
+    const tex = new Texture(new BaseTexture(canvas));
+    tex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = frame.w;
+    shadowCanvas.height = frame.h;
+    const shadowCtx = shadowCanvas.getContext('2d')!;
+    paintBody(shadowCtx, frame.w, frame.h, lookOf(v), pose, true, this.bodyScale);
+    const shadowTex = new Texture(new BaseTexture(shadowCanvas));
+    shadowTex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+
+    const sprite = new Sprite(tex);
     sprite.anchor.set(0.5, 1);
     sprite.scale.set(1 / this.bodyScale);
     sprite.eventMode = 'none';
     this.worldLayer.addChild(sprite);
-    const shadow = new Sprite(this.bodyTexture(v, pose, true));
+    const shadow = new Sprite(shadowTex);
     // Anchored at the feet of its own silhouette: the shadow grows out of the
     // body's contact with the ground, never slides away from it.
     shadow.anchor.set(0.5, 1);
@@ -537,36 +573,49 @@ export class WorldEngine {
     marker.visible = false;
     marker.eventMode = 'none';
     this.worldLayer.addChild(marker);
-    return { view: v, sprite, shadow, marker, key, prevX: v.x, prevY: v.y, moving: false };
+    return {
+      view: v, sprite, shadow, marker, key: '', canvas, ctx, tex,
+      shadowCanvas, shadowCtx, shadowTex, prevX: v.x, prevY: v.y, moving: false,
+    };
   }
 
   /**
-   * A body's texture, painted once per look and pose.
+   * Repaint a body into its own canvases.
    *
-   * The cache is a *render* cache: evicting an entry costs a repaint and cannot
-   * change the world (see the cap audit). Its size is bounded by the number of
-   * looks on screen, not by the population, because a look is a function of the
-   * body and there are only so many bodies in view.
+   * The frame is resized only when the pose needs a different one (a standing
+   * body becoming a lying one, or a zoom band change); otherwise the same canvas
+   * is cleared and redrawn and its texture is re-uploaded. Nothing is allocated
+   * per pose change, which is what makes a band of people walk without leaking.
    */
-  private bodyTexture(v: BodyView, pose: BodyPose, silhouette: boolean): Texture {
+  private paintBodyInto(item: BodySprite, pose: BodyPose): void {
+    const v = item.view;
+    const frame = bodyFrame(v.heightM, pose.lying, this.bodyScale);
     const look = lookOf(v);
-    const key = `${bodyKey(look, pose)}|${silhouette ? 's' : 'b'}|${Math.round(this.bodyScale * 4)}`;
-    const hit = this.bodyTextures.get(key);
-    if (hit) return hit;
-    const f = bodyFrame(v.heightM, pose.lying, this.bodyScale);
-    const c = document.createElement('canvas');
-    c.width = f.w;
-    c.height = f.h;
-    const ctx = c.getContext('2d')!;
-    paintBody(ctx, f.w, f.h, look, pose, silhouette, this.bodyScale);
-    const tex = Texture.from(c);
-    tex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
-    this.bodyTextures.set(key, tex);
-    if (this.bodyTextures.size > 900) {
-      const oldest = this.bodyTextures.keys().next().value as string;
-      this.bodyTextures.delete(oldest);
+    for (const part of [false, true] as const) {
+      const canvas = part ? item.shadowCanvas : item.canvas;
+      const ctx = part ? item.shadowCtx : item.ctx;
+      let tex = part ? item.shadowTex : item.tex;
+      if (canvas.width !== frame.w || canvas.height !== frame.h) {
+        canvas.width = frame.w;
+        canvas.height = frame.h;
+        // A resized canvas is a new texture as well: the drawing comes after, so
+        // the old texture stays until the canvas has the new picture on it. (A
+        // body that lay down used to vanish until its pose changed again.)
+        const old = tex;
+        tex = new Texture(new BaseTexture(canvas));
+        tex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+        if (part) {
+          item.shadowTex = tex;
+          item.shadow.texture = tex;
+        } else {
+          item.tex = tex;
+          item.sprite.texture = tex;
+        }
+        old.destroy(true);
+      }
+      paintBody(ctx, frame.w, frame.h, look, pose, part, this.bodyScale);
+      tex.baseTexture.update();
     }
-    return tex;
   }
 
   /** The band's shadows, from the same ephemeris that lights the ground. */
@@ -590,7 +639,9 @@ export class WorldEngine {
       item.shadow.rotation = g.angle + Math.PI / 2;
       // Painted at `bodyScale` texels per world pixel, so the world-space shape
       // is that flattening divided back out.
-      item.shadow.scale.set(1 / this.bodyScale, (0.36 * stretch) / this.bodyScale);
+      // The silhouette lies down flatter than a body would: 0.26 of its height,
+      // so a shadow reads as shade on the ground and never as a second figure.
+      item.shadow.scale.set(0.94 / this.bodyScale, (0.26 * stretch) / this.bodyScale);
       item.shadow.alpha = bodyShadowScale(v.heightM, g.length, g.strength).alpha * (v.alive ? 1 : 0.6);
     }
   }
@@ -1609,11 +1660,10 @@ export class WorldEngine {
         for (const item of this.bodies.values()) {
           const v = item.view;
           const pose = poseFor(lookOf(v), v.facing, item.moving, this.simMinutes);
-          const key = bodyKey(lookOf(v), pose);
+          const key = `${bodyKey(lookOf(v), pose)}|${Math.round(this.bodyScale * 4)}`;
           if (key !== item.key) {
             item.key = key;
-            item.sprite.texture = this.bodyTexture(v, pose, false);
-            item.shadow.texture = this.bodyTexture(v, pose, true);
+            this.paintBodyInto(item, pose);
           }
         }
       }
@@ -1895,11 +1945,10 @@ export class WorldEngine {
       // Bodies are painted per texel density: the old textures are the wrong
       // resolution now, and their keys no longer match.
       this.bodyScale = bodyScale;
-      for (const tex of this.bodyTextures.values()) tex.destroy(true);
-      this.bodyTextures.clear();
       for (const item of this.bodies.values()) {
         item.key = '';
         item.sprite.scale.set(1 / bodyScale);
+        this.paintBodyInto(item, poseFor(lookOf(item.view), item.view.facing, item.moving, this.simMinutes));
       }
       this.applyBodyLighting();
     }
@@ -1913,6 +1962,10 @@ export class WorldEngine {
     this.applyDetailLod();
     if (bandChanged) this.rebuildForBand();
     this.updateVisible(false);
+    // The HUD reads the zoom from `emitStatus`; without this the percentage in
+    // the corner showed the level the camera had *before* the wheel or the
+    // button, so a zoom that worked looked like a zoom that did nothing.
+    this.emitStatus();
   }
 
   /**

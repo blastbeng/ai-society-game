@@ -38,7 +38,17 @@ export const DEFAULT_ZOOM: ZoomLevel = 1;
 export const PLAY_ZOOM_MIN: ZoomLevel = 0.5;
 /** 10 % of 1×: the widest the camera goes. */
 export const MAX_ZOOM_OUT: ZoomLevel = ZOOM_LEVELS[0];
-export const HUMAN_HEIGHT_PX = 72;
+/**
+ * On-screen height of an average adult at 1×.
+ *
+ * 72 px was the first number and it made a person taller than the young pines
+ * of the meadow (a pine is ~115 px): the town of the reference has people who
+ * are a fraction of a tree, and the eye reads a giant immediately. 64 px keeps
+ * every floor (≥ 36 px at the default zoom, ≥ 28 px at the minimum, 128 px at
+ * the follow zoom) and brings the figure back inside the landscape without
+ * shrinking the world's props, which are the S0 art and are not touched.
+ */
+export const HUMAN_HEIGHT_PX = 64;
 export const MIN_HUMAN_PX = 28;
 
 /** On-screen height of an adult body at a zoom level. In the play band this is

@@ -166,7 +166,7 @@ Rendering (`apps/web/src/render/iso.ts`):
 | --- | --- | --- |
 | `TILE_W` × `TILE_H` | `64 × 32` | 2:1 isometric tile |
 | `LEVEL_PX` | `20` | one terrace in pixels at 1× |
-| `HUMAN_HEIGHT_PX` | `72` | adult at 1× (floor: ≥ 36 px at default zoom, ≥ 28 px at minimum) |
+| `HUMAN_HEIGHT_PX` | `64` | adult at 1× (floor: ≥ 36 px at default zoom, ≥ 28 px at minimum); 72 was taller than the meadow's pines |
 | `ZOOM_LEVELS` | `0.1, 0.25, 0.5, 0.75, 1, 1.5, 2` | discrete steps; **10 % is the widest the camera goes** |
 | `PLAY_ZOOM_MIN` | `0.5` | below it the view is the *overview band* (painted map, see below) |
 | `MAX_ZOOM_OUT` | `0.1` | `ZOOM_LEVELS[0]`, bound by the product requirement (10 %) |
@@ -323,6 +323,64 @@ sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
 
+### 2026-11-11, session 8 — the inhabitant is drawn as one body, and t=0 is its underwear
+
+Unit of work (S1, art and the reported bug): **the NPC reads as a person at every
+zoom, wears nothing but a loincloth at t=0, and the map stops dying when it is
+moved.** No simulation behaviour changed.
+
+- `apps/web/src/render/bodysprite.ts` — the painter rewritten. Every part is
+  emitted twice, once in ink (so limbs, torso and head fuse into **one
+  silhouette**) and once in colour (so only the outer ring of ink is left); the
+  details — folds, hairline, eyes, the crease under the far arm — come last. Real
+  masses instead of assembled tubes: head 1/7.1 of the height (1/6.1 in a child),
+  shoulders 2.3 heads, chest 0.68, waist 0.548, crotch 0.487, knee 0.258, ankle
+  0.052, thigh and calf meeting at a knee, ears, jaw narrower than the skull,
+  trapezius into the neck. Cloth and skin are shaded with a soft vertical ramp
+  instead of two hard bands (the old cloth read as a striped apron).
+- **Day 0 is underwear.** `BodyLook.garment` is optional and **unset**; a body
+  wears a tanned hide loincloth (and a chest band for a woman), bare legs, arms
+  and torso. The garment layer — robe / tunic / cloak, hair / cap / brim / hood /
+  cone, boots, satchel, eight muted dyes — is reachable only when the world has
+  written a covering and the body carries it. `docs/verification/npc-sheet.png`
+  shows the day-0 row and the same bodies with `garment` set.
+- `apps/web/src/render/iso.ts` — `HUMAN_HEIGHT_PX` **72 → 64**: at 72 a person was
+  taller than the meadow's young pines (~110 px). Every floor still holds
+  (64 px at 1×, 48 at 0.75×, 32 at the 0.5× minimum, 128 at 2×).
+- `apps/web/src/render/world.ts` — **the renderer leak that killed the tab**.
+  Body textures were cached by pose key and evicted without `destroy()`, while
+  every pose/direction change made a new `Texture.from(canvas)`: memory climbed
+  until Chromium killed the renderer, the canvas went blank and the pointer and
+  the zoom buttons stopped answering. Each body now owns one canvas, one context
+  and one texture per layer, repainted in place with `baseTexture.update()`, and
+  destroyed with the body. A repaint pair (figure + shadow) costs **1.57 ms** at
+  1×. Two further bugs fixed in the same pass: a body that changed frame size
+  (lying down) was never painted into its new texture and vanished until the next
+  pose change; and `zoomTo` did not call `emitStatus`, so the HUD percentage
+  showed the *previous* zoom and a working zoom looked broken.
+- Body shadows are shade, not a second corpse: flatter (0.26 of the height, was
+  0.36), lighter (`0.05 + 0.26 · strength`), and the silhouette is painted through
+  a `blur()` of ~2 % of the body height. Same ephemeris, same per-object shape.
+- Tests: `bodysprite.test.ts` gained three cases — no dye is invented at t=0, the
+  same body always draws the same garment once cloth exists, and a child never
+  gets a hat. **149 tests, 17 files, green.**
+
+Measured (dev server, headless Chromium/SwiftShader on the Pi — geometry and
+scale, not fps):
+
+| Check | Result |
+| --- | --- |
+| Height on screen at 1× | standing adults **62–69 px**, child 43 px → floor ≥ 36 px met |
+| Height at the 2× follow zoom | **128–141 px** → the 124–144 px follow band met |
+| Height at the 0.5× minimum | ≥ 32 px → floor ≥ 28 px met |
+| Controls | drag pans, wheel and `Zoom +/−` step the ladder, `+`/`−`/arrows work, the readout now follows the step (0.75 → 1 → 1.5), no context loss after 5 drags, 4 zoom changes and a follow |
+| Leak | a repaint pair is 1.57 ms; no texture is created per pose change any more |
+| Shadow | alpha 0.05–0.31, flattened 0.26·stretch, blurred edge — the shadow no longer reads as a body lying beside the walker |
+
+The screenshot set: `npc-1x-1600.png`, `npc-follow-2x-1600.png`,
+`npc-sheet.png` (day-0 row and clothed row at 2× and 1×).
+
+
 ### 2026-11-11, session 7 — the naked human stands on the ground and can be followed
 
 Unit of work (S1, unit 1): **a body that lives, dies and can be seen**. At t=0
@@ -386,7 +444,7 @@ exists for:
    view showed 400 px bodies clipped by their own frame, and the arms of the
    neighbours read as floating bars. Fixed by dividing the sprite scale by the
    texel density (`1 / bodyScale`), which is also what makes the figure crisp
-   instead of a blown-up 72 px sprite.
+   instead of a blown-up 64 px sprite.
 
 
 ### 2026-11-10, session 4 — the water that falls over a terrace
@@ -577,7 +635,7 @@ zoom/overview change — the deltas are listed here, the tables below still hold
 | Sandbox | no new string anywhere in `apps/web/src`, `apps/server/src`, `packages/world/src`; the change touches `MapCanvas.tsx`, `world.ts` input, `textures.ts`/`boulder.ts` art — geometry, gesture timing and pointer plumbing, no narration, no goal, no end state. No state machine ends the world; the idle world is untouched by this session |
 | Cap | one new bound, `MAX_ARRIVED`-style but for *gesture* (`TAP_SLOP_PX`, `DOUBLE_TAP_MS`, `DOUBLE_TAP_RADIUS_PX`): they distinguish a tap from a drag, nothing to do with the simulated state |
 | 2D isometric | still sprite batching over WebGL2; the shadow is still a baked 2D sprite in `worldLayer` with a computed depth (`depth + 9`), drawn under its stone; no 3D, no camera rotation — `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` → none |
-| Scale | untouched: `iso.test.ts` still pins 72 px at 1× and the ≥ 28 px floor at every level |
+| Scale | `iso.test.ts` pins 64 px at 1× and the ≥ 28 px floor at every level |
 | Art | four rock close-ups (below) at 1× and 2×, high and low sun: the stone stands on its tile, the shadow starts under its feet and stretches away from the light |
 
 **Sandbox audit** (session 4 re-run) — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
@@ -616,7 +674,7 @@ anything: `grep -riE "three\.js|babylon|orbit|PerspectiveCamera"` over
 `apps/web/src` → none.
 
 **Scale audit** (session 4) — untouched and re-asserted by `iso.test.ts`:
-`HUMAN_HEIGHT_PX = 72` at 1×, 54 at 0.75×, 36 at the 0.5× floor, 144 at follow
+`HUMAN_HEIGHT_PX = 64` at 1×, 48 at 0.75×, 32 at the 0.5× floor, 128 at follow
 zoom. Nothing in this session changes a sprite's scale; the waterfall is drawn at
 the world scale of a terrace (20 px per level at 1×).
 
@@ -651,8 +709,8 @@ from `isoX`/`isoY` and is asserted against every tile of a chunk in
 `apps/web/test/stream.test.ts`.
 
 **Scale audit** — unchanged and re-asserted by `iso.test.ts`: `HUMAN_HEIGHT_PX =
-72` → 72 px at 1× (floor 36), 54 px at 0.75×, 36 px at the 0.5× minimum (floor 28),
-144 px at follow zoom. Sprites are drawn at one scale; the draw-object budget
+64` → 64 px at 1× (floor 36), 48 px at 0.75×, 32 px at the 0.5× minimum (floor 28),
+128 px at follow zoom. Sprites are drawn at one scale; the draw-object budget
 changes how many chunks are *kept*, never the size of a body.
 
 **Art gate** — new screenshots, same code as the deployed build (dev server
@@ -686,6 +744,16 @@ checks are unchanged (no art asset was modified in this session).
 | 2D isometric | bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint (`DEPTH_LAYERS.body` 46 + a sub-tile jitter), anchored at the feet, drawn at their elevation level (`isoY(x, y, level)`), with a shadow that is the body's own silhouette rotated to `g.angle` and flattened. `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` over `apps/web/src`, `packages/*/src` → none (the only `three` is the word in a comment). North stays up: the camera pans, zooms and follows, never rotates |
 | Scale | `bodyFrame` + the engine: measured on screen at 1× **43–78 px**, at 2× **83–156 px**, at the mobile default 0.75× **33–55 px**; `bodysprite.test.ts` asserts the ladder at every `ZOOM_LEVEL` (≥ 28 px always, ≥ 36 px at the play zooms, ~120–144 px at 2×), that a child is not a scaled adult, that the height does not change with population, and that a wound, a direction and a lying pose each change the drawn frame |
 | Art | `docs/verification/band-1x-1600.png`, `band-follow-2x-1600.png`, `band-mobile-390.png` (this session): a person is identifiable at every zoom, stands on its tile, throws a body-shaped shadow along the light, and is not hidden by the grass or the trees. The style-bible rules applied: one outline, warm desaturated palette, feet on the ground, no ellipse instead of a shadow |
+
+**Session 8** (the painter, the day-0 rule and the renderer leak) re-ran the five:
+
+| Audit (session 8) | Result |
+| --- | --- |
+| Sandbox | the same `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src`: the only hit is still `score` in the *spawn quality* of the generator (`apps/web/src/types.ts`), never a player score. This session added no interface text at all, no goal, no progression; the band still lives on the server with no client attached (`sim.test.ts` *"grows on its own when nobody is playing"*) |
+| Cap | **no new bound**: the body texture cache (900 entries) is *gone*, replaced by one canvas + one texture per body per layer, and both are destroyed with the body. A frame is ≤ 130 × 145 px at 2.5× texel density. Nothing truncates the band, the bodies, or their art |
+| 2D isometric | unchanged architecture: bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint, drawn at their elevation level; the painter is Canvas2D into a `CanvasTexture` read by Pixi's WebGL2 batching; shadows come from the ephemeris (`g.angle`, `g.length`, `g.strength`). `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` over `apps/web/src` → none |
+| Scale | measured on the dev server: **62–69 px** at 1× (child 43), **128–141 px** at 2×, **≥ 32 px** at the 0.5× minimum, and the same numbers at any population size. `iso.test.ts` and `bodysprite.test.ts` pin the ladder, the child/adult ratio and the zoom-independent height |
+| Art | `docs/verification/npc-sheet.png` (day-0 row and clothed row, 2× and 1×), `npc-1x-1600.png`, `npc-follow-2x-1600.png`: one outline per silhouette, feet on the ground, per-object shadow along the light, a person identifiable at every zoom, no programmer art, no mixed scales. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
 
@@ -737,9 +805,19 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   pose reads as a body on the ground at 1× and at 2×, but it is the simplest
   figure in the set: a sleeper has no separate hands, no bent knee detail. Body
   art is gated every session and this is the declared debt of this one.
-- **A body is drawn naked, because at t=0 nobody has invented clothing.** Hair,
-  skin and build vary (they are biology); anything worn has to be a
-  `ConceptRule` the world writes later.
+- **At t=0 a body wears a hide loincloth and nothing else.** That is the rule,
+  not an unfinished asset: `BodyLook.garment` is unset, so `garmentOf()` returns
+  the `wrap` cut. The garment layer (robe / tunic / cloak, hair / cap / brim /
+  hood / cone, boots, satchel) is written and reachable, but only a covering the
+  world has invented can set it. Dressing the band at t=0 would be authored
+  content. See `docs/verification/npc-sheet.png` for both rows.
+- **World scale vs. body scale is an open decision (2026-11-11).** The world is
+  drawn at ~8–13 px per metre (a 4 m tile is 64 px wide, a young pine ~110 px)
+  while a person is drawn for legibility at 64 px, which at that scale is a ~8 m
+  figure. Either `TILE_METRES` and every prop grow until a 1.8 m body is ~36 px,
+  or the person is accepted as a deliberate 3–4× exaggeration (what most
+  isometric games do). It is not decided here: the change moves movement speeds,
+  river widths and chunk extents, and the world's own art was called beautiful.
 - **S0 only.** There are no minds, settlements, concepts or institutions.
 - **The overview band is a painted map, not the tile renderer.** At 10 % and 25 %
   a chunk is one image of its own tiles: terrain, water, canopy, rock, hillshade

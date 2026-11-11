@@ -449,6 +449,68 @@ session were taken on a dev server whose `import.meta.env.DEV` was `false`
 and `capture.mjs` waited three minutes for it. The lesson of session 6 repeats:
 check the tool before trusting the picture.
 
+### 2026-11-11 — Session 8: the inhabitant is drawn as one body, and t=0 is its underwear
+
+**The report was a dead renderer, not dead controls.** The player said the map
+"disappears when I move it and the zoom is gone". It was one cause with three
+symptoms: every body texture was created with `Texture.from(canvas)` and kept in a
+map keyed by pose, evicted without `destroy()`. A band of eighteen people
+changing pose and direction created and abandoned textures continuously, the
+tab's GPU/JS memory climbed, and Chromium killed the renderer — the canvas went
+blank, the pointer stopped answering and the zoom buttons looked broken because
+nothing was re-rendering. The fix is structural, not a patch: **each body owns a
+canvas, a context and a texture** and a pose change repaints in place and calls
+`baseTexture.update()`; the texture is destroyed with the body. Measured cost of a
+repaint pair (figure + shadow) at 1×: **1.57 ms**; a body's frame is
+≤ 130 × 145 px at 2.5× texel density, so a band of a few hundred people stays
+inside an atlas-sized budget.
+
+**Two more real bugs found under it.** (a) When the frame size changed (a body
+lying down) the resize path created the new texture but never painted it, so the
+body disappeared until its pose changed again — the branch now paints after the
+resize. (b) `zoomTo` did not call `emitStatus`, so the HUD percentage showed the
+zoom of the *previous* step: the wheel and the buttons did zoom the world and the
+corner still said 100 %. A control that works but reports nothing looks broken,
+and it was reported as broken.
+
+**Day 0 is a body in its underwear, and that is a rule, not a placeholder.**
+`BodyLook.garment` is optional and **unset at t=0**; `garmentOf()` then returns a
+`wrap` cut — a hide loincloth, and a band at the chest for a woman — with bare
+legs, arms and torso. The garment layer (robe / tunic / cloak, hair / cap / brim /
+hood / cone, boots, satchel, eight muted dyes) is real code, but it is only
+reachable when the world has written a covering and the body carries it. Recorded
+so that no later session "fixes" the naked band by dressing it: a robe at t=0
+would be authored content, and the reference town's clothed figures are the
+*target for when cloth exists*, not the starting state. `docs/verification/npc-sheet.png`
+shows both rows — the day-0 band and the same bodies once `garment` is set.
+
+**The figure is one silhouette, not six parts assembled.** The first painter
+drew each limb, the torso and the head with their own dark border, and at 1× the
+result read as a doll taken apart: the arms were detached bars and the legs two
+poles. The painter now emits every part twice — once in ink, where the whole body
+fuses into a single silhouette, and once in colour, so the only ink left is the
+ring around the union — and then draws the details (folds, hairline, eyes, the
+crease under the far arm). One outline is what makes a person readable against
+grass, and it is the same technique the reference town uses.
+
+**Proportions, and the one number that had to move.** A head of 1/7.1, shoulders
+of 2.3 heads, the crotch at 48.7 % of the height, the knee at 25.8 %, a thigh and
+a calf that meet at a knee, ears, a jaw that is narrower than the skull, a
+trapezius that rises into the neck — fractions of the drawn height, so the same
+figure holds at 32 px and at 160 px. `HUMAN_HEIGHT_PX` went **72 → 64**: at 72 a
+person was taller than the young pines of the meadow (~110 px), and the eye reads
+a giant immediately. 64 keeps every floor (≥ 36 px at 1×, ≥ 28 px at the minimum
+zoom, 128 px at 2×) and brings the figure back inside the landscape without
+touching the world's own art, which is the S0 art and was called beautiful.
+
+**A shadow is shade, not a corpse.** The silhouette laid on the ground is
+physically right and read wrong: an opaque dark human shape beside a standing
+person looks like a second body lying in the grass. Now the shadow is flattened
+to 0.26 of its height (was 0.36), its alpha is `0.05 + 0.26 · strength` (was
+`0.10 + 0.40 · strength`) and the silhouette is painted through a `blur()` of
+about 2 % of the body height, so its edge is a penumbra. Same ephemeris, same
+per-object shape, no dark twin.
+
 ### 2026-11-11 — Next admissible unit (S1)
 
 1. **Reproduction, pregnancy and ageing.** A body ages with the world clock, a
@@ -481,6 +543,14 @@ check the tool before trusting the picture.
   (c) keep the terraces and give the meadow a *slope shading* strong enough to
   read the staircase as a slope. To be decided with screenshots at 0.5×, 0.75×
   and 1× before any of them is implemented.
+- **World scale vs. body scale (opened 2026-11-11).** The world is drawn at about
+  8–13 px per metre (a 4 m tile is 64 px wide, a young pine ~110 px), while a
+  person is drawn for legibility at 64 px, which is a 8 m figure at that scale.
+  The two cannot both be right: either `TILE_METRES` and every prop grow until a
+  1.8 m body is ~36 px (a much bigger, emptier world), or the person is accepted
+  as a deliberate 3–4× exaggeration, as most isometric games do. Until a global
+  scale decision is taken (it moves movement speeds, river widths and chunk
+  extents), the body stays at 64 px and the props are untouched.
 - **Night grade.** The CSS multiply layer reaches 0.62 opacity; moonlight should
   stay readable enough to follow a body. Revisit together with the 2D light pass
   (S8) rather than by eye now.
