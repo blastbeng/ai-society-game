@@ -954,6 +954,20 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-11, session 10 — deployed.** Both images were rebuilt on the Pi
+(`blastbeng/ai-society-game-server|web:latest`, arm64), `sudo systemctl restart
+docker-compose@ai-society-game` brought the world back (the health check of
+`deploy.sh` fired 0 ms after the restart and failed; a second call 15 s later
+answered), and the served bundle is `assets/index-CZpVOrY0.js`. `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` tick **71 815** at speed 1
+(the world is ~50 simulated days old). The production snapshot in
+`data/world.db` was written by the previous build and was migrated in place by
+`normalizeBody` without loss: **18 bodies, all six new fields present**
+(`adultHeightM`, `adultMassKg`, `carriedBy`, `motherId`, `pregnant`,
+`nursingUntil`), none carrying, none pregnant — the deployed world has no child
+yet and its first birth will need a conception plus 280 simulated days
+(~23 real days at 1×, ~1.5 at 16×).
+
 **2026-11-11, session 10 — the build host now carries this history.** The clone
 at `/home/ops/ai-society-game` held a different history (a Nov-8 lineage of
 S0–S6 that exists nowhere in this repository); on the user's instruction it was
