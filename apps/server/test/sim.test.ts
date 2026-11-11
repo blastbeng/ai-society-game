@@ -146,6 +146,43 @@ describe('the physical chronicle', () => {
     expect(stateDigest(rt.row, rt.sim, 11)).not.toBe(before);
   });
 
+  it('carries a pregnancy through a save, and migrates a snapshot written before it', () => {
+    const rt = createRuntime(worldRow(9));
+    const mother = rt.sim.bodies.find((b) => b.sex === 'female')!;
+    const conceived = rt.row.tick - 100 * WORLD.MINUTES_PER_DAY;
+    mother.pregnant = { fatherId: null, conceivedAt: conceived, dueAt: conceived + BODY.GESTATION_DAYS * WORLD.MINUTES_PER_DAY };
+    for (let i = 0; i < 20; i++) stepRuntime(rt);
+    const saved = prepareSave(rt);
+    const reloaded = createRuntime(saved);
+    const back = reloaded.sim.bodies.find((b) => b.id === mother.id)!;
+    expect(back.pregnant).toEqual(mother.pregnant);
+    // What the sheet reads: the days of a pregnancy already carried.
+    const view = bodiesView(reloaded).find((v) => v.id === mother.id)!;
+    expect(view.pregnancyDays).toBeCloseTo(100, 0);
+    expect(view.gestationDays).toBe(BODY.GESTATION_DAYS);
+
+    // A snapshot written before growth and pregnancy were state is migrated,
+    // not read as a half-object: the stature is derived, the pregnancy unknown.
+    const legacy = JSON.parse(JSON.stringify(saved)) as WorldRow;
+    const parsed = JSON.parse(legacy.sim_state) as SimState;
+    for (const b of parsed.bodies) {
+      const loose = b as unknown as Record<string, unknown>;
+      delete loose.adultHeightM;
+      delete loose.adultMassKg;
+      delete loose.pregnant;
+      delete loose.motherId;
+      delete loose.nursingUntil;
+    }
+    legacy.sim_state = JSON.stringify(parsed);
+    const migrated = createRuntime(legacy);
+    expect(migrated.sim.bodies.length).toBe(parsed.bodies.length);
+    for (const b of migrated.sim.bodies) {
+      expect(b.adultHeightM).toBeGreaterThan(1.2);
+      expect(b.adultMassKg).toBeGreaterThan(25);
+      expect(b.pregnant).toBeNull();
+    }
+  });
+
   it('the band lives inside the tick and reaches the client', () => {
     const rt = createRuntime(worldRow(3));
     const start = bodiesView(rt);

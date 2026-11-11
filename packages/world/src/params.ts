@@ -164,8 +164,79 @@ export const BODY = {
   ADULT_HEIGHT_SPREAD_M: 0.06,
   ADULT_MASS_KG: { female: 62, male: 76 },
   ADULT_MASS_SPREAD_KG: 8,
+  /** A newborn weighs this much; a body's mass grows with its stature. */
+  MASS_AT_BIRTH_KG: 3.3,
+  /**
+   * Mass against stature: a body is not a scaled photograph of its adult self,
+   * it is thinner while it grows, so the curve is the allometric one (2.2).
+   */
+  MASS_HEIGHT_EXPONENT: 2.2,
   /** Lifespan drawn per individual, in years: a range, never a constant. */
   LIFESPAN_YEARS: { min: 62, max: 88 },
+
+  /**
+   * Reproduction. This is the closed core of the body — a mammal's biology, not
+   * a script and not a social rule: nothing here counts "couples", chooses a
+   * partner or decides that a birth is due. A female of fertile age conceives
+   * while she is in her fertile window and a male of fertile age is within reach
+   * of her; a pregnancy runs for its gestation and ends in a body; a child too
+   * young to feed itself draws its food from its mother. Every number is a
+   * measured human figure, and the world decides when they agree.
+   */
+  FERTILE_FROM_YEARS: 13,
+  /** Fertility ends here: the last years of a woman's cycle are not fertile. */
+  FERTILE_TO_YEARS: 45,
+  /** Length of the ovarian cycle, in days (synodic month, as in biology). */
+  CYCLE_DAYS: 29.53,
+  /** Ovulation on this day of the cycle; the ovum is viable about a day and a half. */
+  OVULATION_DAY: 14.5,
+  OVULUM_VIABLE_DAYS: 1.5,
+  /** Two bodies conceive only while they are together: this is how close. */
+  MATING_DISTANCE_TILES: 2.2,
+  /**
+   * Conception hazard per hour of a fertile window spent together, ~0.6 %: a
+   * cycle of regular company is a conception about one time in four, which is
+   * the measured fecundability of a healthy couple. It is a *hazard*, so the
+   * time step cannot double the chance of a birth.
+   */
+  CONCEPTION_HAZARD_PER_H: 0.006,
+  /** A body with less fat reserve than this does not conceive: its own brake. */
+  CONCEPTION_MIN_RESERVE: 0.22,
+  /** A body with less health than this does not conceive either. */
+  CONCEPTION_MIN_HEALTH: 0.6,
+  /** Gestation of a human being, in days. */
+  GESTATION_DAYS: 280,
+  /** The energy a pregnancy costs on top of the mother's own rate, kcal/day. */
+  PREGNANCY_KCAL_PER_DAY: 300,
+  /** What a birth costs the mother: energy burned and water lost. */
+  BIRTH_KCAL: 1200,
+  BIRTH_WATER_L: 0.5,
+  /**
+   * Nursing. A child younger than this cannot feed itself and draws its food
+   * from its mother; a mother who is away, dead or empty leaves it to its own
+   * reserves, which is how an infant dies when its mother does.
+   */
+  WEAN_DAYS: 730,
+  /** Energy and water a nursing mother can give a day, at most. */
+  LACTATION_KCAL_PER_DAY: 520,
+  LACTATION_WATER_L_PER_DAY: 0.8,
+  /** How far a child can be from its mother and still nurse from her. */
+  NURSING_RANGE_TILES: 3,
+  /** Age (days) up to which a body cannot walk and is carried by its mother. */
+  CARRY_UNTIL_DAYS: 365,
+  /** How far from the carrier a carried body stands, in tiles. */
+  CARRY_OFFSET_TILES: 0.35,
+  /** Share of a carried body's skin that the sky reaches. */
+  CARRIED_EXPOSURE: 0.2,
+  /**
+   * Inheritance. A child's adult stature and temperament are its parents' mean,
+   * pulled back toward the population mean (regression, 0.45) and drawn with a
+   * spread of its own: siblings resemble each other and are never copies.
+   */
+  INHERIT_REGRESSION: 0.45,
+  INHERIT_HEIGHT_SPREAD_M: 0.045,
+  INHERIT_MASS_SPREAD_KG: 5,
+  INHERIT_TRAIT_SPREAD: 0.16,
   /** Where the band lives: a home range around the spawn, in tiles. */
   BAND_SCATTER_TILES: 7,
   HOME_RADIUS_TILES: 20,
@@ -228,6 +299,8 @@ export const BODY = {
   /** Huddling with another body adds this much, up to `HUDDLE_MAX`. */
   HUDDLE_W: 110,
   HUDDLE_MAX: 330,
+  /** Skin deficit (K) at which the huddle term saturates; neighbours sit at resting skin. */
+  HUDDLE_DRIVE_K: 6,
   HUDDLE_RADIUS_TILES: 2.6,
   /** Below this core the first answer to cold is another body, not a view. */
   HUDDLE_BELOW_C: 36.55,
@@ -338,6 +411,12 @@ export const BODY = {
   STUMBLE_SLOPE: 1.15,
   STUMBLE_CHANCE_PER_MIN: 0.0016,
   STUMBLE_INJURY: 0.22,
+  /**
+   * Above this injury the damage drains health; below it the body carries it and
+   * heals. Without a threshold a band living on broken ground could never heal:
+   * every bruise kept health from recovering while it slowly drained it.
+   */
+  INJURY_FAILS_ABOVE: 0.45,
 
   /** Health decline per hour at the edge of each failure; 0 restores slowly. */
   HYPOTHERMIA_DECLINE_PER_H: 0.02,

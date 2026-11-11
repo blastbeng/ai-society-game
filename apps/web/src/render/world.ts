@@ -187,6 +187,14 @@ export interface BodyView {
   injury: number;
   coreC: number;
   livedMinutes: number;
+  /** Days of a pregnancy in progress, or null. */
+  pregnancyDays: number | null;
+  /** Length of a human gestation, so the sheet never invents the denominator. */
+  gestationDays: number;
+  /** Mother's id while this body is young enough to nurse, else null. */
+  motherId: string | null;
+  /** Whether this body could conceive or father a child at this age and state. */
+  fertile: boolean;
 }
 
 export interface EngineOptions {
@@ -1609,6 +1617,22 @@ export class WorldEngine {
     this.emitStatus();
   }
 
+  /**
+   * Verification hook: give a body a pregnancy so a screenshot can show what a
+   * carrying body looks like, without waiting twenty simulated days for a real
+   * one to reach that month. It patches the *drawn view*, never the simulation:
+   * the server's state is untouched and the next snapshot restores it. Like
+   * `freezeTime`, it is a tool for the art gate and not a feature of the game.
+   */
+  showPregnancy(bodyId: string, days = 220): void {
+    const item = this.bodies.get(bodyId);
+    if (!item) return;
+    item.view = { ...item.view, pregnancyDays: days, gestationDays: item.view.gestationDays || 280 };
+    const pose = poseFor(lookOf(item.view), item.view.facing, false, this.simMinutes);
+    item.key = `${bodyKey(lookOf(item.view), pose)}|${Math.round(this.bodyScale * 4)}`;
+    this.paintBodyInto(item, pose);
+  }
+
   setTime(minutes: number, speed = 1, paused = false): void {
     if (this.timeFrozen) return;
     this.simMinutes = minutes;
@@ -2109,5 +2133,8 @@ function lookOf(v: BodyView): BodyLook {
     injury: v.injury,
     alive: v.alive,
     action: v.action,
+    // The belly is drawn from the state of the pregnancy, never from an age or
+    // a label: a body that is not carrying is a body with no belly.
+    pregnant: v.pregnancyDays != null && v.gestationDays > 0 ? v.pregnancyDays / v.gestationDays : 0,
   };
 }

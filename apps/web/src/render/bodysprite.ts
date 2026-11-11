@@ -86,6 +86,12 @@ export interface BodyLook {
    * When a clothing concept is written, this carries it and the figure dresses.
    */
   garment?: number;
+  /**
+   * A pregnancy in progress, 0..1 of its term. It is the body's own state and
+   * not a badge: the figure carries its child in front, so the belly is part of
+   * the silhouette. Absent or 0 is a body that is not carrying.
+   */
+  pregnant?: number;
 }
 
 export interface BodyPose {
@@ -181,8 +187,8 @@ export function garmentOf(look: BodyLook): Garment {
       satchel: false,
     };
   }
-  const h = hashOf(`${look.id}|${look.skin}|${look.hair}|${look.hairStyle}|${look.garment}`);
   const child = look.heightM < 1.32;
+  const h = hashOf(`${look.id}|${look.skin}|${look.hair}|${look.hairStyle}|${look.garment}`);
   const cuts: Garment['cut'][] = ['robe', 'tunic', 'cloak'];
   const heads: Garment['head'][] = ['hair', 'cap', 'brim', 'hood', 'cone'];
   const cloth = ramp(CLOTH[h % CLOTH.length]);
@@ -301,6 +307,9 @@ export function bodyKey(look: BodyLook, pose: BodyPose): string {
   return [
     look.id, look.sex, look.skin, look.hair, look.hairStyle, Math.round(look.build * 20),
     Math.round(look.heightM * 100), Math.round(look.injury * 10), look.alive ? 1 : 0,
+    // A belly grows by the month, so the drawing is keyed by the month: eight
+    // repaints over a pregnancy instead of one per frame.
+    Math.round((look.pregnant ?? 0) * 8),
     paletteKey(look), pose.dir, pose.frame, pose.lying ? 1 : 0,
   ].join('|');
 }
@@ -364,6 +373,10 @@ function measure(look: BodyLook, pose: BodyPose, px: number, floor: number, hatH
   const female = look.sex === 'female';
   const child = look.heightM < 1.32;
   const build = 0.86 + (look.build - 1) * 0.85;
+  // A body carrying a child is wider at the waist and the hips, and the extra
+  // width is carried in front (see the belly in `draw`): a pregnancy is anatomy,
+  // not an accessory pinned to the figure.
+  const belly = Math.max(0, Math.min(1, look.pregnant ?? 0));
   // A child carries a bigger skull on a shorter body: that single ratio is what
   // makes a child read as a child at follow zoom.
   const headR = px * (child ? 0.082 : 0.070);
@@ -393,8 +406,8 @@ function measure(look: BodyLook, pose: BodyPose, px: number, floor: number, hatH
     ankleY: floor - px * 0.052,
     shoulderHalf: px * (female ? 0.142 : 0.163) * build,
     chestHalf: px * (female ? 0.132 : 0.150) * build,
-    waistHalf: px * (female ? 0.088 : 0.104) * build,
-    hipHalf: px * (female ? 0.116 : 0.102) * build,
+    waistHalf: px * (female ? 0.088 : 0.104) * build * (1 + 0.22 * Math.pow(belly, 1.45)),
+    hipHalf: px * (female ? 0.116 : 0.102) * build * (1 + 0.1 * Math.pow(belly, 1.45)),
     thighHalf: px * 0.054 * build,
     kneeHalf: px * 0.04 * build,
     ankleHalf: px * 0.031 * build,
@@ -440,6 +453,8 @@ export function paintBody(
   const f = measure(look, pose, px, floor, hatHeight(g.head, px * 0.07));
   const skin = ramp(SKIN[look.skin % SKIN.length]);
   const child = look.heightM < 1.32;
+  /** How far along a pregnancy is, 0..1: a body carries its child in front. */
+  const belly = look.sex === 'female' ? Math.max(0, Math.min(1, look.pregnant ?? 0)) : 0;
   const hairIndex = child && look.hair % HAIR.length === 3 ? 1 : look.hair % HAIR.length;
   const hair = ramp(HAIR[hairIndex]);
   const clothed = g.cut !== 'wrap';
@@ -636,6 +651,39 @@ export function paintBody(
         ctx.quadraticCurveTo(0, bandBottom + px * 0.012, -f.chestHalf * 0.96, bandBottom);
         ctx.closePath();
       }, silhouette ? inkColor : clothFill(g.cloth, f.chestHalf));
+    }
+
+    // The child the body carries comes *forward over the cloth*: at eight months
+    // a wrap sits below the bump, not on top of it. It is painted last among the
+    // masses so it is part of the same silhouette (ink first, then colour), and
+    // it is anatomy, not a badge pinned to the figure.
+    if (belly > 0.2) {
+      // The bump is round but not a ball: it grows faster in the last months
+      // than in the first (a four-month body carries a curve, not a sphere), and
+      // it sits between the waist and the top of the wrap.
+      const grown = Math.pow(belly, 1.45);
+      const r = px * (0.05 + 0.062 * grown);
+      const cy = f.waistY + px * (0.062 + 0.008 * grown);
+      const cxBelly = profile ? px * 0.012 * grown : 0;
+      shape(() => {
+        ctx.ellipse(cxBelly, cy, r * (profile ? 1.05 : 0.9), r * 1.12, 0, 0, Math.PI * 2);
+      }, silhouette ? inkColor : bodyTone);
+      if (!silhouette) {
+        // The crease under the bump and the shade of its far side: without them
+        // a circle on the abdomen reads as a pouch hung from the belt.
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = skin.dark;
+        ctx.lineWidth = Math.max(1, px * 0.011);
+        ctx.beginPath();
+        ctx.ellipse(cxBelly, cy, r * (profile ? 1.05 : 0.9), r * 1.12, 0, Math.PI * 0.12, Math.PI * 0.88);
+        ctx.stroke();
+        ctx.globalAlpha = 0.18;
+        ctx.strokeStyle = skin.light;
+        ctx.beginPath();
+        ctx.ellipse(cxBelly - r * 0.2, cy - r * 0.15, r * 0.6, r * 0.76, 0, Math.PI * 1.05, Math.PI * 1.5);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     }
 
     // Near arm, in front of the torso.

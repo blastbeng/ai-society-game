@@ -584,15 +584,86 @@ Rule for the poses still to come — sitting, carrying, working, dying: **a pose
 a placement of the body's masses in the projection's own coordinates, never a
 rotation of a picture of the body.**
 
+### 2026-11-11, session 10 — Reproduction is biology, and the world was lying about it
+
+**Decision.** Reproduction is in the closed core of `packages/world`, as biology
+and nothing else: growth from a body's own `bornAt`, a cycle counted from the
+same instant, ovulation as a window, conception as the hazard of company between
+two bodies (a `hash4` roll, deterministic), a pregnancy as state on the mother
+with a daily energy cost, a birth as a new body with inherited stature, mass,
+build, tone and temperament, and nursing as a transfer paid by the mother. There
+is **no** bond, no permission, no kinship rule, no name, no family: none of those
+exist in the world yet, and a mechanism that assumed them would be authored
+content (Rule Zero). Kinship that matters — a mother who remembers her child, a
+band that recognises a sibling — is a *concept* the world will invent in S2/S3,
+on top of `motherId`, which is a fact.
+
+Trade-offs, recorded so a future session does not re-litigate them blind:
+
+- **Conception as a per-hour hazard** rather than a mating decision. A decision
+  would need perception and will (S1 unit 3, S2); the hazard needs only what the
+  bodies already know — who is near, whether she is in her window, whether both
+  are fertile. It is the physically minimal model that produces real births, and
+  it is deterministic. When perception and will arrive, the hazard becomes the
+  outcome of a decision without changing the conception machinery underneath.
+- **Lactational amenorrhoea** as `nursingUntil` on the mother: it is not a
+  preference, it is the body's own spacing, and it is what keeps a band from
+  doubling in a season without any rule about how many children a woman should
+  have.
+- **`CARRY_UNTIL_DAYS` 365**: a body under a year cannot walk and is carried. This
+  is the least-authored choice available today (walking is not a behaviour the
+  world has invented; it is what a human body does at that age), and it replaces
+  what the world did before, which was to leave a 3.3 kg body standing alone in
+  the night air to die.
+- **Inheritance pulls to the mean** (`INHERIT_REGRESSION` 0.45): without it, a
+  population's variation collapses or explodes in a few hundred births; with it,
+  siblings resemble each other and the band, and the individual still differs.
+
+**Three verdicts from the audit of the same unit** — all three were *fixed*, none
+postponed, because each one made the new mechanism produce nothing:
+
+1. **`metabolize`'s huddle term — rewritten.** It added up to `HUDDLE_MAX` 330 W
+   to every body regardless of its size and regardless of whether it was cold.
+   For an adult that was hidden by sweat capacity; for a 3.3 kg newborn it was a
+   stove, and every child of the band died of hyperthermia inside a day. Heat
+   from neighbours crosses the skin that sheds heat to the air: the term is now
+   area-scaled and driven by how much colder the body's own skin is than a
+   neighbour's (`HUDDLE_DRIVE_K` 6). A crowded warm band adds nothing; a cold body
+   with neighbours still ends warmer than alone (both pinned by tests).
+2. **Health and injury — rewritten.** Health could not recover while any injury
+   was carried, and the injury only healed above 0.6 health, so a body below that
+   line could never rise again: a band on broken ground died of accumulated
+   stumbles (8 of 13 deaths in a 400-day run, all from falls). Now only damage
+   above `INJURY_FAILS_ABOVE` 0.45 drains health and the bruise heals on its own,
+   faster in a well body. This is a *physiology* fix, and it was found by asking
+   why the band's curve sloped down — not by tuning a parameter until the numbers
+   looked kind.
+3. **The departure of the sleeping pose's debt — kept.** No change.
+
+**Measured.** Seed 1234, 400 simulated days, on the x86 host: 18 bodies → 23,
+5 births (days 280, 302, 306, 307, 324), 5 pregnancies carried to term, no death,
+mean age 22.7, 54.5 ms of CPU per simulated day. Before the three fixes: 3
+births and 13 deaths. The whole suite is 174 tests in 18 files (60 s on the x86
+host, 255 s for the reproduction file alone on the Pi).
+
+**Declared debt of this session.** The belly is verified in the offline sprite
+sheet (`docs/verification/pregnancy-sheet.png`) and not yet on the deployed map;
+a carried infant stands at its mother's feet instead of in her arms (simulation
+right, art missing); mortality in the spawn biome is now benign, which is a
+balance question to take with the needs/perception unit rather than by blind
+tuning.
+
 ### 2026-11-11 — Next admissible unit (S1)
 
-1. **Reproduction, pregnancy and ageing.** A body ages with the world clock, a
-   pregnancy is state on the mother, a birth adds a body with the parents'
-   numbers and its own draw of height, build and temperament — and the band
-   becomes a population that renews itself instead of a cast that dies out.
+1. ~~**Reproduction, pregnancy and ageing.**~~ **Closed 2026-11-11, session 10**
+   (this entry). Ageing follows from `bornAt`: a body grows, ages and dies on its
+   own clock.
 2. **Perception of other bodies.** What a body can see of another (position,
    posture, blood, a fall) enters the decision, which is what makes the first
-   social actions possible without writing a single social rule.
+   social actions possible without writing a single social rule. **This is the
+   next unit**: it is also what turns `motherId` and `fatherId` from recorded
+   facts into something the inhabitants can act on, and what makes a pregnancy
+   legible to a body that is not the mother.
 3. **Emotions and relationships** as state that changes with outcomes.
 
 ## 3. Open questions

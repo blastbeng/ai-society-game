@@ -11,8 +11,9 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S1 — the naked human** (unit 1 closed 2026-11-11: bodies, needs,
-  weather-driven reflexes, isometric bodies, Follow camera; see the milestone
+- Status: **S1 — the naked human** (unit 2 closed 2026-11-11: growth, cycle,
+  conception, pregnancy, birth, nursing and carried infants on top of unit 1's
+  bodies, needs, reflexes, isometric bodies and Follow camera; see the milestone
   table below)
 - Live: <http://192.0.2.11:18090> (systemd unit `docker-compose@ai-society-game`)
 
@@ -23,7 +24,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **in progress (session 7: unit 1 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. **Not yet**: reproduction and pregnancy, ageing over the run, perception of other bodies and the first social actions |
+| **S1 — naked human** | **in progress (session 10: unit 2 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window when a man is within reach, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried — verified over 400 simulated days (18 → 23 bodies, 5 births, 5 pregnancies carried to term). **Not yet**: perception of other bodies and the first social actions, emotions and relationships, the decision journal |
 | S2 — will and open ontology | not started | LLM deliberation outside the tick |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
@@ -62,7 +63,7 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all three workspaces typecheck |
-| `npm test` | 92 tests, ~30 s on the RPi5, ~10 s on the x86 host |
+| `npm test` | 174 tests, ~255 s on the RPi5, ~60 s on the x86 host (18 files, threaded) |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
 
@@ -142,6 +143,18 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `SLOPE_SLOWDOWN` / `SLOPE_MIN_SPEED` | `0.55` / `0.25` | snowballing cost of a climb |
 | `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_MIN` / `STUMBLE_INJURY` | `1.15` / `0.0016` / `0.22` | a steep walk can hurt |
 | `FORAGE_KCAL_PER_PRODUCTIVITY` / `FORAGE_WATER_L` | `1400` / `0.08` | what an hour of gathering yields on this ground |
+| `MASS_AT_BIRTH_KG` / `MASS_HEIGHT_EXPONENT` | `3.3` / `2.2` | mass at birth, and the allometric curve that carries it to the adult mass |
+| `FERTILE_FROM_YEARS` / `FERTILE_TO_YEARS` | `13` / `45` | the fertile span of a body's own clock (a range, drawn per body) |
+| `CYCLE_DAYS` / `OVULATION_DAY` / `OVULUM_VIABLE_DAYS` | `29.53` / `14.5` / `1.5` | the cycle is counted from the body's own `bornAt`, never from a global calendar |
+| `MATING_DISTANCE_TILES` / `CONCEPTION_HAZARD_PER_H` | `2.2` / `0.006` | company: per-hour hazard while a fertile man is within reach (deterministic `hash4`) |
+| `CONCEPTION_MIN_RESERVE` / `CONCEPTION_MIN_HEALTH` | `0.22` / `0.6` | a body too thin or too hurt does not conceive |
+| `GESTATION_DAYS` / `WEAN_DAYS` | `280` / `730` | pregnancy, and the span over which a child is nursed |
+| `PREGNANCY_KCAL_PER_DAY` / `BIRTH_KCAL` / `BIRTH_WATER_L` | `300` / `1200` / `0.5` | what carrying and delivering cost the mother |
+| `LACTATION_KCAL_PER_DAY` / `LACTATION_WATER_L_PER_DAY` / `NURSING_RANGE_TILES` | `520` / `0.8` / `3` | milk is paid by the mother's own stores, and a nursing mother does not conceive again |
+| `CARRY_UNTIL_DAYS` / `CARRY_OFFSET_TILES` / `CARRIED_EXPOSURE` | `365` / `0.35` / `0.2` | a body that cannot walk is in its mother's arms: where she stands, out of wind and sun, losing heat through 20 % of its skin |
+| `INHERIT_REGRESSION` / `INHERIT_HEIGHT_SPREAD_M` / `INHERIT_MASS_SPREAD_KG` / `INHERIT_TRAIT_SPREAD` | `0.45` / `0.045` / `5` / `0.16` | heredity pulls toward the mean and draws the rest |
+| `HUDDLE_W` / `HUDDLE_MAX` / `HUDDLE_DRIVE_K` | `110` / `330` / `6` | warmth from neighbours, area-scaled, flowing only while the body's skin is colder than theirs |
+| `INJURY_FAILS_ABOVE` | `0.45` | above this injury health drains; below it the body carries the bruise and heals |
 | `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
 | `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.05 min at 1×) |
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
@@ -325,6 +338,96 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-11, session 10 — the band renews itself, and a child is carried
+
+Unit of work (S1, unit 2): **reproduction, growth and nursing.** The band was a
+set of adults of fixed age; now it is a population that renews itself, and every
+part of it is biology in the closed core, not a script about families.
+
+- **A body grows with the clock.** `adultHeightM` and `adultMassKg` are state
+  (drawn at t=0 and inherited at birth), and every step recomputes
+  `heightM = heightForAge(sex, age, adultHeightM)` and
+  `massKg = massForHeight(...)` from the body's own `bornAt`. Age is not a field
+  written once: a body of the band is a body at an age, and its surface per kilo
+  — which is what decides whether it freezes — follows from that age.
+- **The cycle is the body's own clock.** `cycleDay(body, tick)` counts from
+  `bornAt` in `CYCLE_DAYS` 29.53, ovulation at day 14.5 with `OVULUM_VIABLE_DAYS`
+  1.5, so `fertileNow()` is a function of the body and the tick and nothing else.
+  A 43-year-old and a 19-year-old of the same band are in different states of the
+  same mechanism.
+- **Conception is the hazard of company.** In a fertile window, a woman conceives
+  with `CONCEPTION_HAZARD_PER_H` 0.006 per simulated hour for as long as a fertile
+  man is within `MATING_DISTANCE_TILES` 2.2 — the roll is `hash4(seed, mother,
+  father, hour)`, so it is deterministic and replayable, and there is no bond, no
+  permission and no ritual in the code (nothing of the kind exists in the world
+  yet). A body below `CONCEPTION_MIN_RESERVE` 0.22 or `CONCEPTION_MIN_HEALTH` 0.6
+  does not conceive: a lean season is contraception.
+- **Pregnancy is 280 days of work.** `pregnant { fatherId, conceivedAt, dueAt }`
+  is state, the mother burns `PREGNANCY_KCAL_PER_DAY` 300 extra every day, and at
+  `dueAt` the birth costs `BIRTH_KCAL` 1 200 and `BIRTH_WATER_L` 0.5. A pregnancy
+  dies with its mother (`pregnant = null` on every death path) — there is no
+  birth without a living body to deliver.
+- **A newborn is a body, not a copy.** `makeChild` draws stature, mass, build,
+  skin, hair and the two temperament traits from both parents with
+  `INHERIT_REGRESSION` 0.45 toward the mean and the documented spreads, so
+  siblings are recognisable as siblings and never as the same person. The id
+  carries the lineage (`<mother>.<tick>`), `motherId` records the mother, and the
+  birth event lands in the chronicle with the mother, the father (or `null` when
+  no man was near enough to be identified), the sex, the stature and the mass.
+- **Nursing is a transfer, not a blessing.** For `WEAN_DAYS` 730 a child draws
+  `LACTATION_KCAL_PER_DAY` 520 and `LACTATION_WATER_L_PER_DAY` 0.8 from its
+  mother's own stores while she is within `NURSING_RANGE_TILES` 3, and while she
+  nurses she does not conceive again (lactational amenorrhoea is the body's own
+  spacing). A dead or absent mother nurses nobody, and the child lives on its
+  reserves.
+- **A body that cannot walk is carried.** `carriedBy` is state: under
+  `CARRY_UNTIL_DAYS` 365 a child stands where its mother stands (a deterministic
+  offset of `CARRY_OFFSET_TILES` 0.35 apart), does not decide and does not
+  wander, is out of the wind and out of the sun, and loses heat through
+  `CARRIED_EXPOSURE` 0.2 of its skin. When she dies or when it can walk, it is on
+  its own ground and decides for itself again.
+
+**Three defects found while auditing the result, all three fixed here** (a bug
+found in the session is not postponed):
+
+1. **The huddle was a stove.** Warmth from neighbours added up to `HUDDLE_MAX`
+   330 W *regardless of the size of the body receiving it* and *regardless of
+   whether that body was cold*: a 3.3 kg newborn in a crowded band took an
+   adult's worth of heat and died of hyperthermia inside a day. Heat from
+   neighbours now crosses the same skin that sheds heat to the air: it is
+   area-scaled, and it flows only while the body's own skin is colder than a
+   neighbour's resting skin (`HUDDLE_DRIVE_K` 6).
+2. **A bruise was a death sentence.** Health could not recover while any injury
+   was carried, and the injury could not heal while health was below 0.6 — a body
+   below that line could never rise again, so a band on broken ground died of
+   accumulated stumbles (8 of 13 deaths in a 400-day run). Now the injury drains
+   health only above `INJURY_FAILS_ABOVE` 0.45 and heals on its own, faster in a
+   well body.
+3. **The newborn was a small adult left in the open.** Every child born in a
+   400-day run died of hypothermia within a day. Hence `carriedBy`, above.
+
+**Measured** (x86 host, seed 1234, one band, 400 simulated days):
+
+| Check | Result |
+| --- | --- |
+| Band at t=0 | 18 bodies: 6 women, 12 men; **5 fertile** at t=0 |
+| After 400 days | **23 bodies**, **5 births** (days 280, 302, 306, 307, 324), **0 deaths**, peak **5 concurrent pregnancies**, 5 children under two alive, mean age 22.7 |
+| Before the three fixes | 13 deaths (8 falls on slopes, 5 newborn hypothermia) and 3 births — the band was a countdown, not a population |
+| Determinism | `reproduction.test.ts`: 120 days twice on seed 4242 → identical bodies and actions; the conception roll is `hash4`, so replay is exact |
+| Persistence | pregnancy round-trips through the snapshot; a band saved before this build is migrated (`normalizeBody` derives `adultHeightM`, `adultMassKg`, `carriedBy`, `motherId`) |
+| Cost | 400 simulated days in **21.8 s** on the x86 host = 54.5 ms of CPU per simulated day for one band, inside the tick budget |
+| Tests | **174 green, 18 files**, typecheck green (`npm run typecheck`) |
+
+UI and art of the unit: `BodySheet` shows the pregnancy as `days / gestation`
+with a progress bar and the nursing mother; the Inhabitants drawer marks a body
+carrying a child and translates the new `birth`, `injury` and `death` events; the
+belly is painted on the female sprite (`BodyLook.pregnant`) as a heavier waist and
+hip, a bump creased under the cloth and a highlight, so a pregnancy is visible on
+the map and not only in a panel. `docs/verification/pregnancy-sheet.png` is the
+day-0 woman, the same woman at four and eight months, and the day-0 man at the
+same texel density; the runtime hook `window.__ais.showPregnancy(bodyId, days)`
+exists so the same drawing can be checked on the deployed world.
 
 ### 2026-11-11, session 9 — the walk is a walk, and the sleeper is the person you saw walking
 
@@ -685,6 +788,16 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 10** re-ran all five audits on the reproduction unit:
+
+| Audit (session 10) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits**: 13 `score` in `spawn.ts` (the place score of the spawn search), 1 in `types.ts` and 1 in `App.tsx` (the same score carried to the client), 1 `ending` in a comment in `bodysprite.ts` ("the shoulders rise into the neck instead of ending flat"). Nothing new: reproduction adds biology, no narration, no goal, no end state. No state machine ends the world; no UI element asks the player for a goal |
+| Cap | no cap on the simulated state was added. `bodies.slice()` in `reproduce` is a *copy* so that a newborn is not also read as a mother in the same step, not a truncation; the population grows without bound. `MAX_STEP_MINUTES` is a step ceiling. `grep populationCap\|MAX_ENTITIES` → 0 |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the three source trees → **0**. The pregnancy is painted into the same 2D sprite atlases, in the same 8 directions, with the same feet anchor, y-sort and per-object shadow |
+| Scale | the belly widens `waistHalf`/`hipHalf` only; the frame and the drawn height are unchanged, so the ≥ 36 px / ≥ 28 px floors of §4 hold at every zoom. A pregnant body is the same person, larger at the waist |
+| Art | `docs/verification/pregnancy-sheet.png` against the style bible: same palette, same outline, same texel density as the day-0 bodies, the bump under the cloth rather than in front of it; the sheet is an offline render of the shipped painter, so what is checked is what is drawn |
+
 Session 4 re-ran all five audits on the changed tree; the results are the tables
 below, with the session-4 additions marked. **Session 5** re-ran all five on the
 zoom/overview change — the deltas are listed here, the tables below still hold.
@@ -841,6 +954,16 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-11, session 10 — the build host now carries this history.** The clone
+at `/home/ops/ai-society-game` held a different history (a Nov-8 lineage of
+S0–S6 that exists nowhere in this repository); on the user's instruction it was
+wiped and cloned again from the local tree through a bare repository on that host
+(`git init --bare`, push of `main`, `git symbolic-ref HEAD refs/heads/main` — the
+clone was warning about a `master` HEAD until that was set). Build host online:
+**typecheck green**, **174 tests in 60 s** (18 files, threaded; 105 s of test time
+in 60 s wall), and the 400-day probe above run there in 21.8 s. The older
+verification clone `/home/ops/ais-verify` was left as it was.
+
 **2026-11-11, session 9 — build host online.** `192.0.2.12` answered: the
 verification clone `/home/ops/ais-verify` was fast-forwarded by `git push` from
 this host to the bare mirror `/home/ops/ais-verify.git` (never rsync, and never
@@ -897,12 +1020,28 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 - **A tap is a press that does not travel** (`TAP_SLOP_PX` 8). On a very jittery
   touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
   the double tap needs 320 ms and 24 px between the two taps.
-- **S1 is not finished.** Bodies have no reproduction, no pregnancy and no ageing
-  over the run (a body's age is a constant of its record); there is no perception
-  of *other* bodies, so nobody sees anybody yet, and no emotion, no relationship,
-  no decision journal. Those are the next units of S1, in that order:
-  reproduction and ageing → perception of bodies and the first social actions →
-  emotions and relationships.
+- **S1 is not finished.** Reproduction, growth, pregnancy, birth, nursing and the
+  carriage of infants are in (session 10); ageing over the run follows from a
+  body's own `bornAt` and its lifespan. Still missing: perception of *other*
+  bodies (nobody sees anybody yet), the first social actions, emotions,
+  relationships and the decision journal. Next units of S1, in that order:
+  perception of bodies and the first social actions → emotions and relationships.
+- **Mortality is now on the benign side.** Over 400 simulated days a band in the
+  spawn biome had five births and **no** death: cold, thirst, starvation, injury
+  and age all have a mechanism, but a competent reflex layer in a hospitable
+  biome avoids them. That is a balance question (mortality should exist without
+  bugs), recorded here rather than tuned blind in this session. The 0.036
+  L/kg/day water loss empties the exchangeable reserve in about a day and a half,
+  which is why the band must drink constantly; whether the reserve is the right
+  size is part of the same tuning.
+- **A pregnancy has only been checked in the offline sprite sheet**, not yet on
+  the deployed map: `window.__ais.showPregnancy(bodyId, days)` is the hook, and a
+  screenshot of a real pregnant body in the running world is the first visual
+  task of the next session.
+- **Infants are carried but not drawn as carried.** A carried body stands at its
+  mother's feet with a small offset, at its own (small) height, with its own
+  shadow: the sprite has no "in arms" pose. The simulation is right; the drawing
+  is a declared art debt.
 - **A sleeping body is drawn as a low silhouette, not as a portrait.** The lying
   pose reads as a body on the ground at 1× and at 2×, but it is the simplest
   figure in the set: a sleeper has no separate hands, no bent knee detail. Body

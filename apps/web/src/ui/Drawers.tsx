@@ -160,6 +160,9 @@ const eventKey: Record<string, string> = {
   wind: 'eventWind',
   clear: 'eventClear',
   flood: 'eventFlood',
+  death: 'eventDeath',
+  injury: 'eventInjury',
+  birth: 'eventBirth',
 };
 
 function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[] }) {
@@ -308,6 +311,7 @@ function InhabitantsDrawer({
                   <span className="body-lines">
                     <span className="body-line-1">
                       {b.sex === 'female' ? t.female : t.male} · {Math.floor(b.ageYears)} {t.years} · {life}
+                      {b.pregnancyDays != null ? ` · ${t.pregnancy}` : ''}
                     </span>
                     <span className="body-line-2">
                       {b.alive ? actionLabel(lang, b.action) : `${t.deadNow}: ${causeLabel(lang, b.cause)}`}

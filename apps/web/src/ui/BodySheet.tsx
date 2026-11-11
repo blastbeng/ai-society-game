@@ -93,7 +93,17 @@ export function BodySheet({
         <div className="stat"><div className="stat-label">{t.action}</div><div className="stat-value">{actionLabel(lang, body.action)}</div></div>
         <div className="stat"><div className="stat-label">{t.coreTemp}</div><div className="stat-value">{body.coreC.toFixed(1)} °C</div></div>
         <div className="stat"><div className="stat-label">{t.livedFor}</div><div className="stat-value">{Math.floor(body.livedMinutes / 1440)} d</div></div>
+        {body.pregnancyDays != null ? (
+          <div className="stat"><div className="stat-label">{t.pregnancy}</div><div className="stat-value">{Math.round(body.pregnancyDays)} / {body.gestationDays} {t.days}</div></div>
+        ) : null}
+        {body.motherId ? (
+          <div className="stat"><div className="stat-label">{t.nursedBy}</div><div className="stat-value mono">#{body.motherId}</div></div>
+        ) : null}
       </div>
+
+      {body.pregnancyDays != null && body.gestationDays > 0 ? (
+        <Bar label={t.pregnancy} value={body.pregnancyDays / body.gestationDays} tone="good" />
+      ) : null}
 
       <div className="section-title">{t.needs}</div>
       <Bar label={t.energy} value={body.energy} tone={tone(body.energy)} />

@@ -206,3 +206,76 @@ describe('drinking is a physical act', () => {
     }
   }, 60_000);
 });
+
+describe('a huddle is an exchange with neighbours, not a stove', () => {
+  const air = (airC: number) => ({
+    airC, windSpeed: 0.6, wetness: 0, daylight: 0.8, sunAltitude: 30,
+    shade: 0, shelter: 0, wading: false, waterDepth: 0,
+  });
+  /** A body the size of a newborn, built from a body of the band. */
+  const small = (body: Body): Body => ({ ...body, heightM: 0.5, massKg: BODY.MASS_AT_BIRTH_KG, coreC: BODY.TARGET_CORE_C });
+
+  it('gives no heat to a body already as warm as the bodies around it', () => {
+    const spawn = findSpawn(11);
+    const world = new BodyWorld(11);
+    const template = spawnBand(11, spawn, 0, world)[0];
+    const alone = small(template);
+    const crowded = small(template);
+    alone.crowding = 0;
+    crowded.crowding = 1;
+    // A warm afternoon: skin at rest, neighbours at rest, nothing to exchange.
+    for (let i = 0; i < 30; i++) {
+      metabolize(alone, air(27), 1);
+      metabolize(crowded, air(27), 1);
+    }
+    expect(crowded.coreC).toBeCloseTo(alone.coreC, 9);
+    // And the newborn does not die of it: a crowded band in the sun is survivable.
+    expect(crowded.coreC).toBeLessThan(BODY.HYPERTHERMIA_C);
+  }, 60_000);
+
+  it('still warms a body whose skin is colder than its neighbours', () => {
+    const spawn = findSpawn(11);
+    const world = new BodyWorld(11);
+    const template = spawnBand(11, spawn, 0, world)[0];
+    const alone = { ...template, coreC: 36.4, crowding: 0 };
+    const crowded = { ...template, coreC: 36.4, crowding: 1 };
+    let a = alone.coreC;
+    let b = crowded.coreC;
+    for (let i = 0; i < 20; i++) {
+      alone.coreC = a;
+      crowded.coreC = b;
+      metabolize(alone, air(2), 1);
+      metabolize(crowded, air(2), 1);
+      a = alone.coreC;
+      b = crowded.coreC;
+    }
+    expect(b).toBeGreaterThan(a + 0.02);
+  }, 60_000);
+});
+
+describe('a bruise is not a death sentence', () => {
+  const mild = { airC: 22, windSpeed: 0.2, wetness: 0, daylight: 0.6, sunAltitude: 40, shade: 0, shelter: 0, wading: false, waterDepth: 0 };
+
+  it('heals a light injury and recovers health, in a body otherwise well', () => {
+    const spawn = findSpawn(5);
+    const world = new BodyWorld(5);
+    const b: Body = { ...spawnBand(5, spawn, 0, world)[0], injury: 0.2, health: 0.5, action: 'idle' };
+    const health0 = b.health;
+    const injury0 = b.injury;
+    // Twelve hours: long enough for the bruise to fade and the health to climb,
+    // short enough that the body is still watered — this air costs it two and a
+    // half litres a day, and thirst is not what this test is about.
+    for (let i = 0; i < 12 * 60; i++) metabolize(b, mild, 1);
+    expect(b.injury).toBeLessThan(injury0);
+    expect(b.health).toBeGreaterThan(health0);
+  }, 60_000);
+
+  it('still drains a body that has taken a serious wound', () => {
+    const spawn = findSpawn(5);
+    const world = new BodyWorld(5);
+    const b: Body = { ...spawnBand(5, spawn, 0, world)[0], injury: 0.85, health: 0.6, action: 'idle' };
+    const health0 = b.health;
+    for (let i = 0; i < 6 * 60; i++) metabolize(b, mild, 1);
+    expect(b.health).toBeLessThan(health0);
+  }, 60_000);
+});

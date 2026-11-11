@@ -38,8 +38,36 @@ export interface Body {
   bornAt: number;
   /** Lifespan drawn per individual, in simulated minutes. */
   lifespan: number;
+  /** Stature this body reached or will reach as an adult, metres. Heritable. */
+  adultHeightM: number;
+  /** Mass it reached or will reach as an adult, kg. Heritable. */
+  adultMassKg: number;
+  /** Current stature and mass: both follow the age of the body, every step. */
   heightM: number;
   massKg: number;
+  /**
+   * A pregnancy in progress: who fathered it and when it is due. The father may
+   * be unknown (null) when no male was near enough to be identified, which is a
+   * fact about the world and not a gap.
+   */
+  pregnant: { fatherId: string | null; conceivedAt: number; dueAt: number } | null;
+  /**
+   * Whose child this body is, for as long as it draws its food from her. When
+   * the mother dies the body keeps the record: a body is its history.
+   */
+  motherId: string | null;
+  /**
+   * Who carries this body while it cannot walk. An infant is not a small adult
+   * left in the open: a body of this age is in the arms of the body that holds
+   * it, is where that body is, and is exposed to the sky only through the part
+   * of its skin the carrier does not cover.
+   */
+  carriedBy: string | null;
+  /**
+   * While a mother nurses, she does not conceive again: lactational amenorrhoea
+   * is the body's own spacing, and it is why a band does not double in a season.
+   */
+  nursingUntil: number | null;
   /** Glycogen store, kcal. Depletes in about a day; that is what hunger is. */
   energyKcal: number;
   /** Fat reserve, kcal. What starvation eats, over weeks. */
@@ -117,10 +145,18 @@ export interface BodyView {
   coreC: number;
   /** Minutes this body has lived in this world. */
   livedMinutes: number;
+  /** Days of a pregnancy in progress, or null: a state, not a label. */
+  pregnancyDays: number | null;
+  /** Length of a human gestation, so the client never invents the denominator. */
+  gestationDays: number;
+  /** Mother's id while this body is young enough to nurse, else null. */
+  motherId: string | null;
+  /** Whether this body could conceive or father a child at this age and state. */
+  fertile: boolean;
 }
 
 export interface BodyEvent {
-  kind: 'death' | 'injury';
+  kind: 'death' | 'injury' | 'birth';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -590,7 +626,10 @@ export function warmthFraction(body: Body): number {
 export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number): void {
   if (body.cause) return;
   const dtSeconds = dtMinutes * 60;
-  const production = metabolicW(body);
+  // A pregnancy is work the body does while it rests: it costs energy every day
+  // on top of the mother's own rate, which is why a woman carrying a child eats
+  // for two and why a lean season decides whether the band grows.
+  const production = metabolicW(body) + (body.pregnant ? (BODY.PREGNANCY_KCAL_PER_DAY * 4184) / 86400 : 0);
   const cold = BODY.TARGET_CORE_C - body.coreC;
   // Heat is exchanged through the skin, and skin goes with the square of the
   // third power of mass: a small body loses less heat in absolute terms — but
@@ -598,6 +637,11 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   // are area-scaled here. Scaling only one of them is what froze the children
   // of the band while the adults were merely cold.
   const area = Math.pow(body.massKg / BODY.REFERENCE_MASS_KG, 2 / 3);
+  // A carried infant loses heat through the share of its skin the carrier does
+  // not cover, and it is out of the wind and out of the sun: without this a
+  // newborn left to the night air cooled and died inside a day, which is what
+  // the world did before the arms were modelled.
+  const exposed = body.carriedBy ? BODY.CARRIED_EXPOSURE : 1;
   // Shivering: the body burns fuel to make heat, up to a documented maximum.
   const shivering = cold > 0.15 ? Math.min(BODY.SHIVER_MAX_W, 60 + cold * 190) * area : 0;
   // Sweating: the only way to lose heat above the set point, and it costs water.
@@ -605,19 +649,29 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
     ? Math.min(BODY.SWEAT_MAX_W * area, (body.coreC - BODY.SWEAT_ABOVE_C) * 260 * area)
     : 0;
   // A windbreak removes wind, not heat: the body feels the air of its own lee.
-  const windEff = Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * env.shelter);
+  const windEff = body.carriedBy ? 0 : Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * env.shelter);
   const wind = 1 + BODY.WIND_COUPLING * Math.pow(windEff, 1.15);
-  const wet = 1 + BODY.WET_COUPLING * env.wetness;
+  const wet = body.carriedBy ? 1 : 1 + BODY.WET_COUPLING * env.wetness;
   // Vasoconstriction cools the shell of the body in the cold, which is the
   // body's own defence: the same air costs it far less than a skin held at core.
   const coldStress = clamp((BODY.TARGET_CORE_C - body.coreC) / BODY.VASOCONSTRICTION_RANGE_C, 0, 1);
   const skin = body.coreC - BODY.SKIN_DELTA_C - BODY.VASOCONSTRICTION_C * coldStress;
-  const dry = BODY.DRY_LOSS_W_PER_K * area * (skin - env.airC) * wind * wet;
-  const solar = BODY.SOLAR_GAIN_W * area
+  const dry = BODY.DRY_LOSS_W_PER_K * area * exposed * (skin - env.airC) * wind * wet;
+  const solar = BODY.SOLAR_GAIN_W * area * exposed
     * env.daylight
     * (1 - BODY.CANOPY_SOLAR_CUT * env.shade)
     * Math.max(0, Math.sin((env.sunAltitude * Math.PI) / 180));
-  const huddle = Math.min(BODY.HUDDLE_MAX, BODY.HUDDLE_W * body.crowding);
+  // Huddling is not a stove, it is an exchange of heat with the skin of the
+  // neighbours over the very skin that loses heat to the air: it is therefore
+  // area-scaled — a newborn pressed into a crowd gains a newborn's surface of
+  // heat, not an adult's — and it flows only while the body's own skin is colder
+  // than theirs, so a body already warm gains nothing from a neighbour. Without
+  // both halves a small body in a crowded, warm band cooked itself within a day.
+  const huddleSkin = BODY.TARGET_CORE_C - BODY.SKIN_DELTA_C;
+  const huddle = Math.min(
+    BODY.HUDDLE_MAX * area,
+    BODY.HUDDLE_W * area * body.crowding * clamp((huddleSkin - skin) / BODY.HUDDLE_DRIVE_K, 0, 1),
+  );
   const net = production + shivering + solar + huddle - dry - BODY.RESPIRATION_W * area - sweat;
   body.coreC += (net * dtSeconds) / (BODY.HEAT_CAPACITY_J_PER_KG_K * body.massKg);
 
@@ -670,13 +724,21 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
     fails((BODY.DEHYDRATION_DECLINE_PER_H * (BODY.DEHYDRATION_BELOW - water)) / BODY.DEHYDRATION_BELOW, 'dehydration');
   }
   if (body.fatKcal <= 0 && body.energyKcal <= 0) fails(BODY.STARVATION_DECLINE_PER_H, 'starvation');
-  fails(body.injury * 0.004, 'injury');
+  // A bruise is not a death sentence: only damage past a documented threshold
+  // drains health. Below it the body carries the bruise and gets on with living.
+  if (body.injury > BODY.INJURY_FAILS_ABOVE) fails(body.injury * 0.004, 'injury');
   if (decline > 0) {
     body.health = clamp(body.health - (decline * dtMinutes) / 60, 0, 1);
   } else if (body.health < 1) {
     body.health = clamp(body.health + (BODY.RECOVERY_PER_H * dtMinutes) / 60, 0, 1);
   }
-  if (body.injury > 0 && body.health > 0.6) body.injury = clamp(body.injury - dtMinutes / 6000, 0, 1);
+  // The bruise heals on its own, faster in a body that is otherwise well: gating
+  // this on health > 0.6 locked a band below that line into a slow death, because
+  // a body could not heal its injury and so could not recover the health that the
+  // injury was draining (the band died of accumulated stumbles on broken ground).
+  if (body.injury > 0) {
+    body.injury = clamp(body.injury - (dtMinutes / 6000) * (0.35 + 0.65 * body.health), 0, 1);
+  }
 
   // Clamp the physical range so an extreme environment cannot produce a NaN.
   body.coreC = clamp(body.coreC, 20, 45);
@@ -1047,12 +1109,23 @@ function updateCrowding(bodies: Body[]): void {
 export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
   updateCrowding(bodies);
   const events: BodyEvent[] = [];
+  // A child eats before it walks: the milk is what the step is paid with, and a
+  // mother pays it from her own store.
+  nurse(bodies, tick, dtMinutes);
   for (const body of bodies) {
     if (body.cause) continue;
+    // A body grows with the clock. Stature and mass are state, not a value
+    // written once when the band was made: a child that never grew would keep
+    // a newborn's surface per kilo and freeze in air an adult ignores.
+    const age = ageYearsAt(body, tick);
+    body.heightM = heightForAge(body.sex, age, body.adultHeightM);
+    body.massKg = massForHeight(body.heightM, body.adultHeightM, body.adultMassKg);
     // Age is a state, not a script: a body dies when its own clock runs out.
     if (tick - body.bornAt > body.lifespan) {
       body.cause = 'age';
       body.diedAt = tick;
+      // A pregnancy does not outlive its mother.
+      body.pregnant = null;
       events.push(deathEvent(body, tick, 'age'));
       continue;
     }
@@ -1060,9 +1133,15 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     metabolize(body, env, dtMinutes);
     if (body.cause) {
       body.diedAt = tick;
+      // A pregnancy does not outlive its mother.
+      body.pregnant = null;
       events.push(deathEvent(body, tick, body.cause));
       continue;
     }
+
+    // A body that cannot walk does not decide and does not wander: it is in the
+    // arms that carry it (see `carry`, which runs after the step).
+    if (body.carriedBy) continue;
 
     // A decision that fires every two minutes would wipe a 25-minute forage —
     // or a drink already at the bank — before it finishes. The body re-decides
@@ -1142,6 +1221,10 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     }
     if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
   }
+  // Last, and only once for the whole band: a birth appends a body, and a body
+  // appended while the loop above is walking the array would be stepped twice.
+  reproduce(world, bodies, tick, events);
+  carry(bodies, tick);
   return events;
 }
 
@@ -1171,6 +1254,307 @@ export function heightForAge(sex: Sex, ageYears: number, adultHeight: number): n
     ? Math.pow(t / 0.35, 0.7) * 0.62
     : 0.62 + 0.38 * Math.pow((t - 0.35) / 0.65, 0.85));
   return Math.max(BODY.HEIGHT_AT_BIRTH_M, adultHeight * growth);
+}
+
+/**
+ * Mass of a body that stands at `heightM` and will stand at `adultHeightM`.
+ *
+ * A growing body is not a scaled photograph of its adult self: it is thinner,
+ * and it starts at the mass it is born with. The curve is the allometric one
+ * (mass ∝ height^2.2), so a child of a metre weighs what a child of a metre
+ * weighs — which is what makes its 40 % of skin per kilo the thing that chills
+ * it, and what the thermoregulation already reads.
+ */
+export function massForHeight(heightM: number, adultHeightM: number, adultMassKg: number): number {
+  const span = adultHeightM - BODY.HEIGHT_AT_BIRTH_M;
+  const t = span > 1e-6 ? clamp((heightM - BODY.HEIGHT_AT_BIRTH_M) / span, 0, 1) : 1;
+  return BODY.MASS_AT_BIRTH_KG + (adultMassKg - BODY.MASS_AT_BIRTH_KG) * Math.pow(t, BODY.MASS_HEIGHT_EXPONENT);
+}
+
+/** A body's age in simulated years, at this minute of the world. */
+export function ageYearsAt(body: Body, tick: number): number {
+  return (tick - body.bornAt) / WORLD.MINUTES_PER_YEAR;
+}
+
+/** A body's age in simulated days, at this minute: the clock of an infant. */
+export function ageDaysAt(body: Body, tick: number): number {
+  return (tick - body.bornAt) / WORLD.MINUTES_PER_DAY;
+}
+
+/**
+ * Where a female body is in her ovarian cycle, in days. The cycle is counted
+ * from the body's own birth, so it is a property of the individual and not of a
+ * calendar — and two women in the same band are never in step.
+ */
+export function cycleDay(body: Body, tick: number): number {
+  const days = (tick - body.bornAt) / WORLD.MINUTES_PER_DAY;
+  return ((days % BODY.CYCLE_DAYS) + BODY.CYCLE_DAYS) % BODY.CYCLE_DAYS;
+}
+
+/** Whether a body is inside the window in which an ovum is viable. */
+export function inFertileWindow(body: Body, tick: number): boolean {
+  if (body.sex !== 'female') return false;
+  const day = cycleDay(body, tick);
+  return day >= BODY.OVULATION_DAY - BODY.OVULUM_VIABLE_DAYS && day <= BODY.OVULATION_DAY + BODY.OVULUM_VIABLE_DAYS;
+}
+
+/**
+ * Whether a body could conceive or father a child *now*. It is derived, never
+ * stored: age, health, reserve, an existing pregnancy and the body's own
+ * lactational amenorrhoea are the whole rule. Nothing here knows about a pair, a
+ * bond or a permission, because the world does not have them yet.
+ */
+export function fertileNow(body: Body, tick: number): boolean {
+  if (body.cause || body.pregnant) return false;
+  const age = ageYearsAt(body, tick);
+  if (age < BODY.FERTILE_FROM_YEARS || age > BODY.FERTILE_TO_YEARS) return false;
+  if (body.health < BODY.CONCEPTION_MIN_HEALTH) return false;
+  if (body.sex === 'female') {
+    if (reserveFraction(body) < BODY.CONCEPTION_MIN_RESERVE) return false;
+    if (body.nursingUntil != null && tick < body.nursingUntil) return false;
+  }
+  return true;
+}
+
+/** Pay a metabolic cost from the glycogen store and then from the fat. */
+function spendEnergy(body: Body, kcal: number): number {
+  const paid = Math.min(kcal, body.energyKcal + body.fatKcal);
+  if (body.energyKcal >= paid) {
+    body.energyKcal -= paid;
+  } else {
+    body.fatKcal = Math.max(0, body.fatKcal - (paid - body.energyKcal));
+    body.energyKcal = 0;
+  }
+  return paid;
+}
+
+function idHash(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** A child's tone, one step either way now and then: skin and hair are inherited. */
+function inheritTone(parent: number, draw: number, steps = 4): number {
+  const shift = draw < 0.08 ? -1 : draw > 0.92 ? 1 : 0;
+  return ((parent + shift) % steps + steps) % steps;
+}
+
+/**
+ * A body is born. Its stature, its mass, its build and its temperament are drawn
+ * from both parents with a regression toward the mean (a very tall pair tends to
+ * have tall children, not taller ones every generation) and a spread of its own;
+ * its sex, its tonality and its lifespan are its own draw. Nothing is authored:
+ * a child is a body like every other, with a mother and a past.
+ *
+ * The id carries the lineage — `mother.bornAt` and the minute of the birth — so
+ * a world that has lived for centuries can still say whose child a person is by
+ * reading the record, without a table of names.
+ */
+function makeChild(seed: number, mother: Body, father: Body | null, tick: number): Body {
+  const id = `${mother.id}.${Math.round(tick)}`;
+  const r = (n: number): number => hash4(seed ^ 0x5e2211, idHash(id), n, 11);
+  const sex: Sex = r(1) < 0.5 ? 'female' : 'male';
+  const fatherHeight = father ? father.adultHeightM : mother.adultHeightM + (BODY.ADULT_HEIGHT_M.male - BODY.ADULT_HEIGHT_M.female);
+  const midHeight = (mother.adultHeightM + fatherHeight) / 2;
+  const sexShift = BODY.ADULT_HEIGHT_M[sex] - (BODY.ADULT_HEIGHT_M.female + BODY.ADULT_HEIGHT_M.male) / 2;
+  const meanHeight = (midHeight + sexShift) * (1 - BODY.INHERIT_REGRESSION) + BODY.ADULT_HEIGHT_M[sex] * BODY.INHERIT_REGRESSION;
+  const adultHeightM = clamp(
+    meanHeight + (r(2) - 0.5) * 2 * BODY.INHERIT_HEIGHT_SPREAD_M,
+    BODY.ADULT_HEIGHT_M.female - 0.24,
+    BODY.ADULT_HEIGHT_M.male + 0.24,
+  );
+  const fatherMass = father ? father.adultMassKg : mother.adultMassKg + (BODY.ADULT_MASS_KG.male - BODY.ADULT_MASS_KG.female);
+  const midMass = (mother.adultMassKg + fatherMass) / 2;
+  const massShift = BODY.ADULT_MASS_KG[sex] - (BODY.ADULT_MASS_KG.female + BODY.ADULT_MASS_KG.male) / 2;
+  const meanMass = (midMass + massShift) * (1 - BODY.INHERIT_REGRESSION) + BODY.ADULT_MASS_KG[sex] * BODY.INHERIT_REGRESSION;
+  const adultMassKg = Math.max(28, meanMass + (r(3) - 0.5) * 2 * BODY.INHERIT_MASS_SPREAD_KG);
+  const build = clamp((mother.build + (father ? father.build : mother.build)) / 2 + (r(4) - 0.5) * 0.16, 0.82, 1.2);
+  const tone = r(5) < 0.5 ? mother : father ?? mother;
+  const lifespan = (BODY.LIFESPAN_YEARS.min + r(6) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
+  return {
+    id,
+    x: mother.x,
+    y: mother.y,
+    level: mother.level,
+    sex,
+    bornAt: tick,
+    lifespan,
+    adultHeightM,
+    adultMassKg,
+    heightM: BODY.HEIGHT_AT_BIRTH_M,
+    massKg: BODY.MASS_AT_BIRTH_KG,
+    pregnant: null,
+    motherId: mother.id,
+    carriedBy: mother.id,
+    nursingUntil: null,
+    energyKcal: glycogenCapacityForMass(BODY.MASS_AT_BIRTH_KG),
+    fatKcal: fatCapacityForMass(BODY.MASS_AT_BIRTH_KG) * 0.5,
+    waterL: waterCapacityForMass(BODY.MASS_AT_BIRTH_KG) * 0.9,
+    coreC: BODY.TARGET_CORE_C,
+    fatigue: 0,
+    health: 1,
+    injury: 0,
+    crowding: 0,
+    skin: inheritTone(tone.skin, r(7)),
+    hair: inheritTone(tone.hair, r(8)),
+    hairStyle: r(9) < 0.5 ? tone.hairStyle : Math.floor(r(10) * 3),
+    build,
+    // Temperament is inherited in part and drawn in part: two siblings in the
+    // same band are recognisable as siblings and never as the same person.
+    caution: clamp((mother.caution + (father ? father.caution : mother.caution)) / 2 + (r(11) - 0.5) * 2 * BODY.INHERIT_TRAIT_SPREAD, 0, 1),
+    endurance: clamp((mother.endurance + (father ? father.endurance : mother.endurance)) / 2 + (r(12) - 0.5) * 2 * BODY.INHERIT_TRAIT_SPREAD, 0, 1),
+    bearing: r(13) * Math.PI * 2,
+    action: 'idle',
+    engaged: false,
+    actionUntil: tick,
+    goalX: null,
+    goalY: null,
+    lastDecision: tick,
+    lastMoved: tick,
+    homeX: mother.homeX,
+    homeY: mother.homeY,
+    facing: Math.floor(r(14) * 8),
+    cause: null,
+    diedAt: null,
+  };
+}
+
+/**
+ * The reproductive pass of one step: a pregnancy advances, a birth happens when
+ * it is due, and a fertile pair that is together may conceive.
+ *
+ * Nothing in it decides *for* anybody. A pregnancy runs for its gestation and
+ * ends in a body whatever the people around think of it; a conception is a
+ * hazard of company during a fertile window; a birth costs the mother energy and
+ * water, like any other physical act. If no male is within reach, no body is
+ * conceived — and a band of a single sex quietly ends, which is a fact about the
+ * world and not a rule of the game.
+ */
+function reproduce(world: BodyWorld, bodies: Body[], tick: number, events: BodyEvent[]): void {
+  // 1. A pregnancy that is due becomes a body. It is done before the conception
+  //    pass so that a mother cannot be pregnant twice in the same step, and over
+  //    a copy of the band so that a newborn is not also read as a mother.
+  for (const mother of bodies.slice()) {
+    if (mother.cause || !mother.pregnant) continue;
+    if (tick < mother.pregnant.dueAt) continue;
+    const father = mother.pregnant.fatherId ? bodies.find((b) => b.id === mother.pregnant?.fatherId) ?? null : null;
+    const child = makeChild(world.seed, mother, father, tick);
+    mother.pregnant = null;
+    mother.nursingUntil = tick + BODY.WEAN_DAYS * WORLD.MINUTES_PER_DAY;
+    spendEnergy(mother, BODY.BIRTH_KCAL);
+    mother.waterL = Math.max(0, mother.waterL - BODY.BIRTH_WATER_L);
+    bodies.push(child);
+    events.push({
+      kind: 'birth',
+      bodyId: child.id,
+      severity: 0.2,
+      data: {
+        motherId: mother.id,
+        fatherId: father ? father.id : null,
+        sex: child.sex,
+        heightM: round(child.heightM, 2),
+        massKg: round(child.massKg, 2),
+        adultHeightM: round(child.adultHeightM, 2),
+        x: round(mother.x, 1),
+        y: round(mother.y, 1),
+        level: mother.level,
+        motherHealth: round(mother.health, 2),
+      },
+    });
+  }
+
+  // 2. Conception: a fertile woman in her window, a fertile man within reach of
+  //    her, and the hazard of the hour. The roll is a function of the two bodies
+  //    and the hour of the world, so it is the same on a replay.
+  for (let i = 0; i < bodies.length; i++) {
+    const woman = bodies[i];
+    if (woman.sex !== 'female' || !fertileNow(woman, tick) || !inFertileWindow(woman, tick)) continue;
+    let father: Body | null = null;
+    let best = Infinity;
+    for (const man of bodies) {
+      if (man === woman || man.sex !== 'male' || !fertileNow(man, tick)) continue;
+      const d = Math.hypot(man.x - woman.x, man.y - woman.y);
+      if (d < best && d <= BODY.MATING_DISTANCE_TILES) {
+        best = d;
+        father = man;
+      }
+    }
+    if (!father) continue;
+    const hour = Math.floor(tick / 60);
+    const roll = hash4(world.seed ^ 0xc0ce17, idHash(woman.id), idHash(father.id), hour);
+    if (roll >= BODY.CONCEPTION_HAZARD_PER_H) continue;
+    woman.pregnant = { fatherId: father.id, conceivedAt: tick, dueAt: tick + BODY.GESTATION_DAYS * WORLD.MINUTES_PER_DAY };
+  }
+}
+
+/**
+ * Nursing: a child too young to feed itself draws its food from its mother.
+ *
+ * The mother pays in calories and water — the cost of a lactation is real — and
+ * a child whose mother is away, dead or empty gets nothing and lives on its own
+ * reserves, which is how an infant dies when its mother does. It runs before the
+ * bodies are metabolised, so the child starts the step with its milk in it.
+ */
+function nurse(bodies: Body[], tick: number, dtMinutes: number): void {
+  if (dtMinutes <= 0) return;
+  const byId = new Map<string, Body>();
+  for (const b of bodies) byId.set(b.id, b);
+  const day = dtMinutes / WORLD.MINUTES_PER_DAY;
+  for (const child of bodies) {
+    if (child.cause || !child.motherId) continue;
+    if (ageDaysAt(child, tick) > BODY.WEAN_DAYS) continue;
+    const mother = byId.get(child.motherId);
+    if (!mother || mother.cause) continue;
+    if (Math.hypot(mother.x - child.x, mother.y - child.y) > BODY.NURSING_RANGE_TILES) continue;
+    // What a lactating body gives in a day, as much of it as the child's store
+    // will hold: milk is richer than what the child burns, because a child grows.
+    const milk = Math.min(BODY.LACTATION_KCAL_PER_DAY * day, Math.max(0, glycogenCapacity(child) - child.energyKcal));
+    if (milk > 0) child.energyKcal += spendEnergy(mother, milk);
+    const water = Math.min(BODY.LACTATION_WATER_L_PER_DAY * day, Math.max(0, waterCapacity(child) - child.waterL));
+    if (water > 0) {
+      const given = Math.min(water, mother.waterL);
+      mother.waterL -= given;
+      child.waterL += given;
+    }
+  }
+}
+
+/**
+ * A body too young to walk is carried by its mother: it stands where she stands,
+ * and when she is gone or when the body can walk, it is on its own ground.
+ */
+function carry(bodies: Body[], tick: number): void {
+  let any = false;
+  for (const body of bodies) if (body.carriedBy) { any = true; break; }
+  if (!any) return;
+  const byId = new Map<string, Body>();
+  for (const b of bodies) byId.set(b.id, b);
+  for (const body of bodies) {
+    const holderId = body.carriedBy;
+    if (!holderId) continue;
+    const holder = byId.get(holderId);
+    if (body.cause || !holder || holder.cause || ageDaysAt(body, tick) > BODY.CARRY_UNTIL_DAYS) {
+      body.carriedBy = null;
+      continue;
+    }
+    // The place of a carried body is the place of the carrier, a step aside so
+    // that two children of the same mother do not share one silhouette.
+    const angle = (idHash(body.id) % 6283) / 1000;
+    body.x = holder.x + Math.cos(angle) * BODY.CARRY_OFFSET_TILES;
+    body.y = holder.y + Math.sin(angle) * BODY.CARRY_OFFSET_TILES;
+    body.level = holder.level;
+    body.bearing = holder.bearing;
+    body.homeX = holder.homeX;
+    body.homeY = holder.homeY;
+    body.action = 'idle';
+    body.engaged = false;
+    body.goalX = null;
+    body.goalY = null;
+  }
 }
 
 /** The first band: a group of human beings with empty hands, at the spawn. */
@@ -1203,7 +1587,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
   const heightM = heightForAge(sex, ageYears, adultHeight);
   const build = 0.86 + r(4) * 0.28;
   const adultMass = BODY.ADULT_MASS_KG[sex] + (r(5) - 0.5) * 2 * BODY.ADULT_MASS_SPREAD_KG;
-  const massKg = adultMass * Math.pow(heightM / adultHeight, 2.2) * build;
+  const massKg = massForHeight(heightM, adultHeight, adultMass) * build;
   const angle = r(6) * Math.PI * 2;
   const radius = Math.sqrt(r(7)) * BODY.BAND_SCATTER_TILES;
   const x = Math.round(spawn.x + Math.cos(angle) * radius);
@@ -1217,8 +1601,14 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     sex,
     bornAt: tick - ageYears * WORLD.MINUTES_PER_YEAR,
     lifespan,
+    adultHeightM: adultHeight,
+    adultMassKg: adultMass,
     heightM,
     massKg,
+    pregnant: null,
+    motherId: null,
+    carriedBy: null,
+    nursingUntil: null,
     energyKcal: glycogenCapacityForMass(massKg) * (0.55 + 0.4 * r(9)),
     fatKcal: fatCapacityForMass(massKg) * (0.6 + 0.4 * r(10)),
     waterL: waterCapacityForMass(massKg) * 0.85,
@@ -1283,7 +1673,40 @@ export function bodyView(body: Body, tick: number): BodyView {
     injury: round(body.injury, 3),
     coreC: round(body.coreC, 2),
     livedMinutes: round(Math.max(0, tick - body.bornAt), 1),
+    pregnancyDays: body.pregnant ? round((tick - body.pregnant.conceivedAt) / WORLD.MINUTES_PER_DAY, 1) : null,
+    gestationDays: BODY.GESTATION_DAYS,
+    motherId: body.motherId && ageDaysAt(body, tick) <= BODY.WEAN_DAYS ? body.motherId : null,
+    fertile: fertileNow(body, tick),
   };
+}
+
+/**
+ * Bring a body written by an older build up to the current record.
+ *
+ * A snapshot is a promise that a world continues: a body saved before growth
+ * was state has no adult stature of its own, and one saved before reproduction
+ * was state has no pregnancy. The migration does not invent a past — it derives
+ * the stature the body must have had from the height it was drawn at, and it
+ * leaves a woman not pregnant, which is the only honest reading of "unknown".
+ */
+export function normalizeBody(body: Body, tick: number): Body {
+  if (typeof body.adultHeightM !== 'number' || !(body.adultHeightM > 0)) {
+    const age = Math.max(0, (tick - body.bornAt) / WORLD.MINUTES_PER_YEAR);
+    // heightForAge is linear in the adult height, so the stature the body must
+    // have had is the height it stands at divided by its growth fraction.
+    const growth = heightForAge(body.sex, age, 1);
+    body.adultHeightM = clamp(body.heightM / Math.max(0.3, growth), 1.3, 2.05);
+  }
+  if (typeof body.adultMassKg !== 'number' || !(body.adultMassKg > 0)) {
+    const span = body.adultHeightM - BODY.HEIGHT_AT_BIRTH_M;
+    const t = span > 1e-6 ? clamp((body.heightM - BODY.HEIGHT_AT_BIRTH_M) / span, 0, 1) : 1;
+    body.adultMassKg = Math.max(28, BODY.MASS_AT_BIRTH_KG + (body.massKg - BODY.MASS_AT_BIRTH_KG) / Math.max(0.02, Math.pow(t, BODY.MASS_HEIGHT_EXPONENT)));
+  }
+  if (body.pregnant === undefined) body.pregnant = null;
+  if (body.motherId === undefined) body.motherId = null;
+  if (body.carriedBy === undefined) body.carriedBy = null;
+  if (body.nursingUntil === undefined) body.nursingUntil = null;
+  return body;
 }
 
 function round(v: number, digits: number): number {

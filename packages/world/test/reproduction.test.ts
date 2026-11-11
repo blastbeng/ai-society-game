@@ -1,0 +1,297 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BODY, BodyWorld, WORLD, ageYearsAt, bodyView, cycleDay, fertileNow, findSpawn, heightForAge,
+  inFertileWindow, massForHeight, metabolize, normalizeBody, spawnBand, stepBodies, type Body,
+} from '../src/index';
+
+/**
+ * Reproduction is the closed core of a mammal, not a script about families: a
+ * body grows with the clock, a fertile woman in her window conceives while a
+ * fertile man is within reach of her, a pregnancy runs for its gestation and
+ * ends in a body, and a child too young to feed itself draws its food from its
+ * mother. These tests are the mechanical form of those sentences.
+ */
+
+const DAY = WORLD.MINUTES_PER_DAY;
+
+function band(seed: number): { bodies: Body[]; world: BodyWorld } {
+  const spawn = findSpawn(seed);
+  const world = new BodyWorld(seed);
+  return { bodies: spawnBand(seed, spawn, 0, world), world };
+}
+
+/** Advance a band for `minutes` in the slices the tick uses; return the events. */
+function advance(world: BodyWorld, bodies: Body[], from: number, minutes: number): string[] {
+  const events: string[] = [];
+  let t = from;
+  const end = from + minutes;
+  while (t < end) {
+    const dt = Math.min(3, end - t);
+    t += dt;
+    for (const e of stepBodies(world, bodies, t, dt)) events.push(`${e.kind}:${e.bodyId}`);
+  }
+  return events;
+}
+
+describe('a body grows with the clock', () => {
+  it('recomputes stature and mass from the age of the body, every step', () => {
+    const { bodies, world } = band(7);
+    const adult = bodies.find((b) => ageYearsAt(b, 0) > 25)!;
+    // A one-year-old, made here so the measurement spans a short time.
+    const child: Body = { ...bodies.find((b) => ageYearsAt(b, 0) < 6)!, bornAt: -WORLD.MINUTES_PER_YEAR, action: 'idle' };
+    stepBodies(world, [child], 0, 3);
+    const height0 = child.heightM;
+    const mass0 = child.massKg;
+    expect(height0).toBeCloseTo(heightForAge(child.sex, 1, child.adultHeightM), 9);
+    expect(mass0).toBeCloseTo(massForHeight(height0, child.adultHeightM, child.adultMassKg), 9);
+
+    // Twenty days of living: a child of one year grows, and its mass follows.
+    advance(world, [child], 0, 20 * DAY);
+    expect(child.heightM).toBeGreaterThan(height0 + 0.001);
+    expect(child.massKg).toBeGreaterThan(mass0);
+    expect(child.heightM).toBeLessThan(child.adultHeightM);
+
+    // An adult has reached her stature and does not grow: age is not a script.
+    const adult0 = adult.heightM;
+    stepBodies(world, [adult], 0, 3);
+    expect(adult.heightM).toBeCloseTo(adult0, 9);
+  }, 120_000);
+
+  it('keeps a band a population of bodies, not eighteen adults', () => {
+    const { bodies } = band(11);
+    const ages = bodies.map((b) => ageYearsAt(b, 0));
+    expect(Math.min(...ages)).toBeLessThan(BODY.ADULT_AGE_YEARS);
+    expect(Math.max(...ages)).toBeGreaterThan(BODY.ADULT_AGE_YEARS);
+    for (const b of bodies) {
+      expect(b.heightM).toBeCloseTo(heightForAge(b.sex, ageYearsAt(b, 0), b.adultHeightM), 6);
+    }
+  });
+});
+
+describe('a woman has a cycle, and a fertile window in it', () => {
+  it('counts the cycle from the body itself, and the window is a few days', () => {
+    const { bodies } = band(3);
+    const woman = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20 && ageYearsAt(b, 0) < 40)!;
+    const shift = (BODY.OVULATION_DAY - cycleDay(woman, 0) + BODY.CYCLE_DAYS) % BODY.CYCLE_DAYS;
+    const ovulationTick = shift * DAY;
+    expect(cycleDay(woman, ovulationTick)).toBeCloseTo(BODY.OVULATION_DAY, 6);
+    expect(inFertileWindow(woman, ovulationTick)).toBe(true);
+    expect(inFertileWindow(woman, ovulationTick + 5 * DAY)).toBe(false);
+    // Two women are not in step: the cycle belongs to the body, not to a calendar.
+    const other = bodies.find((b) => b !== woman && b.sex === 'female')!;
+    expect(Math.abs(cycleDay(woman, 0) - cycleDay(other, 0))).toBeGreaterThan(0.01);
+  });
+
+  it('does not conceive out of the window, in a bad state, or while nursing', () => {
+    const { bodies } = band(5);
+    const woman = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20 && ageYearsAt(b, 0) < 40)!;
+    const shift = (BODY.OVULATION_DAY + 10 - cycleDay(woman, 0) + BODY.CYCLE_DAYS) % BODY.CYCLE_DAYS;
+    expect(inFertileWindow(woman, shift * DAY)).toBe(false);
+    expect(fertileNow({ ...woman, health: 0.2 }, 0)).toBe(false);
+    expect(fertileNow({ ...woman, nursingUntil: 10 * DAY }, 0)).toBe(false);
+    expect(fertileNow({ ...woman, pregnant: { fatherId: null, conceivedAt: 0, dueAt: 9 } }, 0)).toBe(false);
+    expect(fertileNow(woman, 0)).toBe(true);
+  });
+});
+
+describe('a birth is a body with a mother and a past', () => {
+  it('delivers a child when the pregnancy is due, and only then', () => {
+    const { bodies, world } = band(9);
+    const mother = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 18 && ageYearsAt(b, 0) < 40)!;
+    const father = bodies.find((b) => b.sex === 'male' && ageYearsAt(b, 0) > 18 && ageYearsAt(b, 0) < 50)!;
+    const due = BODY.GESTATION_DAYS * DAY;
+    const woman: Body = { ...mother, pregnant: { fatherId: father.id, conceivedAt: 0, dueAt: due }, action: 'idle' };
+
+    // A step before term: she carries the child, and no body is born.
+    stepBodies(world, [woman], due - 10, 3);
+    expect(woman.pregnant).not.toBeNull();
+    expect(bodyView(woman, due - 10).pregnancyDays).toBeCloseTo(BODY.GESTATION_DAYS - 10 / 1440, 1);
+
+    // At term the child exists, whole, and the mother has paid for it.
+    const energyBefore = woman.energyKcal + woman.fatKcal;
+    const born: Body[] = [woman];
+    const events = advance(world, born, due - 10, 20);
+    const child = born.find((b) => b !== woman);
+    expect(child).toBeDefined();
+    expect(child!.motherId).toBe(woman.id);
+    expect(child!.bornAt).toBeGreaterThanOrEqual(due);
+    expect(child!.heightM).toBeCloseTo(BODY.HEIGHT_AT_BIRTH_M, 9);
+    expect(child!.massKg).toBeCloseTo(BODY.MASS_AT_BIRTH_KG, 9);
+    expect(woman.pregnant).toBeNull();
+    expect(woman.nursingUntil).not.toBeNull();
+    expect(woman.energyKcal + woman.fatKcal).toBeLessThan(energyBefore);
+    // It inherits its parents' stature, and is a body of its own.
+    const mid = (mother.adultHeightM + father.adultHeightM) / 2;
+    expect(Math.abs(child!.adultHeightM - mid)).toBeLessThan(0.2);
+    expect(child!.id.startsWith(mother.id)).toBe(true);
+    expect(['female', 'male']).toContain(child!.sex);
+    expect(events.some((e) => e.startsWith('birth:'))).toBe(true);
+  }, 60_000);
+
+  it('ends a pregnancy with its mother: a dead woman does not give birth', () => {
+    const { bodies, world } = band(13);
+    const mother = bodies.find((b) => b.sex === 'female')!;
+    const woman: Body = { ...mother, coreC: 25, pregnant: { fatherId: null, conceivedAt: 0, dueAt: 2000 } };
+    stepBodies(world, [woman], 10_000, 3);
+    expect(woman.cause).not.toBeNull();
+    expect(woman.pregnant).toBeNull();
+  });
+});
+
+describe('a mother feeds a child that cannot feed itself', () => {
+  it('passes energy and water from the mother to the newborn, and stops when she dies', () => {
+    const { bodies, world } = band(17);
+    const mother: Body = { ...bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20)! };
+    const child: Body = {
+      ...mother,
+      id: `${mother.id}.child`,
+      bornAt: 0,
+      motherId: mother.id,
+      heightM: BODY.HEIGHT_AT_BIRTH_M,
+      massKg: BODY.MASS_AT_BIRTH_KG,
+      energyKcal: 5,
+      fatKcal: 5,
+      waterL: 0.15,
+    };
+    const pair = [mother, child];
+    const motherBefore = mother.energyKcal + mother.fatKcal;
+    advance(world, pair, 0, 2 * DAY);
+    // The newborn has been fed, and the mother has paid for it.
+    expect(child.energyKcal).toBeGreaterThan(5);
+    expect(mother.energyKcal + mother.fatKcal).toBeLessThan(motherBefore);
+
+    // A dead mother nurses nobody: the child falls back on its own reserves.
+    mother.cause = 'age';
+    const fed = child.energyKcal;
+    advance(world, pair, 3 * DAY, 30);
+    expect(child.energyKcal).toBeLessThan(fed);
+  }, 120_000);
+});
+
+describe('the band renews itself, deterministically', () => {
+  it('conceives, carries and gives birth over a long stretch of days', () => {
+    const { bodies, world } = band(1234);
+    const start = bodies.length;
+    const events = advance(world, bodies, 0, 400 * DAY);
+    const births = events.filter((e) => e.startsWith('birth:'));
+    expect(births.length).toBeGreaterThan(0);
+    expect(bodies.length).toBeGreaterThan(start);
+    // Every child has a mother in the world, and was born inside the run.
+    for (const child of bodies.slice(start)) {
+      expect(bodies.some((b) => b.id === child.motherId)).toBe(true);
+      expect(child.bornAt).toBeGreaterThanOrEqual(0);
+      expect(ageYearsAt(child, 400 * DAY)).toBeLessThan(2);
+    }
+    // And the band renews itself: a child born in this run is still alive at its
+    // end. A newborn left to the open air died of exposure inside a day, which
+    // made every birth of the world a body counted and then lost.
+    expect(bodies.some((b) => !b.cause && bodies.slice(start).includes(b))).toBe(true);
+  }, 600_000);
+
+  it('lives the same one hundred and twenty days twice: same births, same bodies', () => {
+    const digest = (seed: number): string => {
+      const { bodies, world } = band(seed);
+      advance(world, bodies, 0, 120 * DAY);
+      return bodies.map((b) => `${b.id}|${b.bornAt.toFixed(3)}|${b.heightM.toFixed(4)}|${b.action}`).join(';');
+    };
+    expect(digest(4242)).toBe(digest(4242));
+  }, 600_000);
+});
+
+describe('a body that cannot walk is carried', () => {
+  it('stands where its mother stands, whatever the mother does', () => {
+    const { bodies, world } = band(31);
+    const mother = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20)!;
+    const child: Body = {
+      ...mother,
+      id: `${mother.id}.carried`,
+      bornAt: -30 * DAY,
+      motherId: mother.id,
+      carriedBy: mother.id,
+      massKg: BODY.MASS_AT_BIRTH_KG,
+      heightM: BODY.HEIGHT_AT_BIRTH_M,
+      pregnant: null,
+      nursingUntil: null,
+    };
+    bodies.push(child);
+    const start = { x: mother.x, y: mother.y };
+    advance(world, bodies, 0, 240);
+    // The mother went somewhere — this is not a test of standing still.
+    expect(Math.hypot(mother.x - start.x, mother.y - start.y)).toBeGreaterThan(0.5);
+    expect(Math.hypot(child.x - mother.x, child.y - mother.y)).toBeLessThan(1);
+    expect(child.carriedBy).toBe(mother.id);
+  }, 120_000);
+
+  it('is out of the wind and the sky, so it does not cool like a naked body in the open', () => {
+    const { bodies, world } = band(31);
+    const mother = bodies.find((b) => b.sex === 'female')!;
+    const carried: Body = { ...mother, massKg: BODY.MASS_AT_BIRTH_KG, heightM: BODY.HEIGHT_AT_BIRTH_M, carriedBy: mother.id, coreC: BODY.TARGET_CORE_C };
+    const alone: Body = { ...carried, carriedBy: null };
+    const cold = { airC: 3, windSpeed: 3, wetness: 0.4, daylight: 0, sunAltitude: -5, shade: 0, shelter: 0, wading: false, waterDepth: 0 };
+    for (let i = 0; i < 120; i++) {
+      metabolize(carried, cold, 1);
+      metabolize(alone, cold, 1);
+    }
+    expect(carried.coreC).toBeGreaterThan(alone.coreC + 0.5);
+  }, 60_000);
+
+  it('lets go of a body that can walk, and of one whose mother is gone', () => {
+    const { bodies, world } = band(31);
+    const mother = bodies.find((b) => b.sex === 'female')!;
+    const grown: Body = { ...mother, id: `${mother.id}.grown`, bornAt: -2 * 365 * DAY, motherId: mother.id, carriedBy: mother.id };
+    const orphan: Body = { ...mother, id: `${mother.id}.orphan`, bornAt: -10 * DAY, motherId: 'nobody', carriedBy: 'nobody' };
+    bodies.push(grown, orphan);
+    advance(world, bodies, 0, 30);
+    expect(grown.carriedBy).toBeNull();
+    expect(orphan.carriedBy).toBeNull();
+    // A carried body that has gone on its own ground decides for itself again.
+    expect(grown.action === 'idle' || grown.action === 'wander' || grown.action === 'drink' || grown.action === 'forage' || grown.action === 'sleep' || grown.action === 'shelter').toBe(true);
+  }, 60_000);
+});
+
+describe('a snapshot carries reproduction, and an old snapshot is migrated', () => {
+  it('round-trips a pregnancy through JSON', () => {
+    const { bodies } = band(21);
+    const woman: Body = { ...bodies.find((b) => b.sex === 'female')!, pregnant: { fatherId: 'x', conceivedAt: 100, dueAt: 400_000 } };
+    const back = JSON.parse(JSON.stringify(woman)) as Body;
+    expect(back.pregnant).toEqual(woman.pregnant);
+    normalizeBody(back, 200);
+    expect(bodyView(back, 200).pregnancyDays).toBeGreaterThan(0);
+  });
+
+  it('derives the stature a body saved before growth was state must have had', () => {
+    const { bodies } = band(23);
+    const adult = bodies.find((b) => ageYearsAt(b, 0) > 30)!;
+    const legacy = JSON.parse(JSON.stringify(adult)) as Partial<Body>;
+    delete legacy.adultHeightM;
+    delete legacy.adultMassKg;
+    delete legacy.pregnant;
+    delete legacy.motherId;
+    delete legacy.nursingUntil;
+    const fixed = normalizeBody(legacy as Body, 0);
+    expect(fixed.adultHeightM).toBeCloseTo(adult.heightM, 2);
+    expect(fixed.adultMassKg).toBeGreaterThan(30);
+    expect(fixed.pregnant).toBeNull();
+    expect(fixed.motherId).toBeNull();
+    expect(fixed.carriedBy).toBeNull();
+
+    // A child saved the same way keeps a stature an adult could have.
+    const child = bodies.find((b) => ageYearsAt(b, 0) < 8)!;
+    const legacyChild = JSON.parse(JSON.stringify(child)) as Partial<Body>;
+    delete legacyChild.adultHeightM;
+    delete legacyChild.adultMassKg;
+    const fixedChild = normalizeBody(legacyChild as Body, 0);
+    expect(fixedChild.adultHeightM).toBeGreaterThan(child.heightM - 0.01);
+    expect(fixedChild.adultHeightM).toBeLessThan(2.06);
+  });
+});
+
+describe('nothing about reproduction is cultural', () => {
+  it('has no word for marriage, family, tribe or partner in the body module', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('../src/body.ts', import.meta.url), 'utf8').toLowerCase();
+    for (const word of ['marriage', 'married', 'husband', 'wife', 'family', 'tribe', 'clan', 'partner', 'ritual']) {
+      expect(source).not.toContain(word);
+    }
+  });
+});

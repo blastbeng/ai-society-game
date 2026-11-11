@@ -1,5 +1,5 @@
 import {
-  BODY, BodyWorld, WORLD, bodyView, findSpawn, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
+  BODY, BodyWorld, WORLD, bodyView, findSpawn, normalizeBody, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
   worldTime, type Body, type BodyEvent, type BodyView, type SpawnPoint, type Weather, type WeatherCategory,
 } from '@ais/world';
 import { createHash } from 'node:crypto';
@@ -87,7 +87,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         lastEventAt: parsed.lastEventAt ?? {},
         // A snapshot written before the band existed spawns it once, from the
         // seed: the same people, at the same places, as any other run of it.
-        bodies: Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld),
+        // A body saved by an older build is brought up to the current record
+        // (stature, pregnancy, parentage) instead of being read as a half-object.
+        bodies: (Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld))
+          .map((b) => normalizeBody(b, row.tick)),
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
       };
     } else {

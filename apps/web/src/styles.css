@@ -254,6 +254,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .event-dot[data-kind="fog"] { background: #93a3b4; }
 .event-dot[data-kind="frost"] { background: #a6c9d8; }
 .event-dot[data-kind="heat"] { background: #d88a5f; }
+.event-dot[data-kind="death"] { background: #8d8397; }
+.event-dot[data-kind="injury"] { background: #a86b5a; }
+.event-dot[data-kind="birth"] { background: #c9a86a; box-shadow: 0 0 0 3px rgba(201,168,106,.16); }
 .event-title { font-size: 13px; color: #e4edf2; }
 .event-meta { font-size: 10.5px; color: var(--faint); margin-top: 3px; }
 .severity { margin-left: 8px; color: #8aa1b4; }
