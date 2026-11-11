@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BODY, BodyWorld, bodyView, energyFraction, environmentFor, findSpawn, metabolize, spawnBand,
+  stepBodies, waterFraction, type Body,
+} from '../src/index';
+
+/** A body hash: the same seed and the same days must give the same bodies. */
+function digest(bodies: Body[]): string {
+  let h = 2166136261;
+  const feed = (v: number): void => {
+    h ^= Math.round(v * 1000) | 0;
+    h = Math.imul(h, 16777619);
+  };
+  for (const b of bodies) {
+    feed(b.x);
+    feed(b.y);
+    feed(b.coreC);
+    feed(b.waterL);
+    feed(b.energyKcal);
+    feed(b.fatKcal);
+    feed(b.fatigue);
+    feed(b.health);
+    feed(b.action.length);
+  }
+  return (h >>> 0).toString(16);
+}
+
+function run(seed: number, days: number): { bodies: Body[]; world: BodyWorld } {
+  const spawn = findSpawn(seed);
+  const world = new BodyWorld(seed);
+  const bodies = spawnBand(seed, spawn, 0, world);
+  for (let t = 0; t < days * 1440; t += 3) stepBodies(world, bodies, t, 3);
+  return { bodies, world };
+}
+
+describe('a body is a mammal with needs, not a character', () => {
+  it('is deterministic: the same seed lives the same month', () => {
+    const a = run(42, 6);
+    const b = run(42, 6);
+    expect(digest(a.bodies)).toBe(digest(b.bodies));
+  }, 120_000);
+
+  it('is varied: eighteen people are not eighteen copies', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const bodies = spawnBand(42, spawn, 0, world);
+    expect(bodies.length).toBe(BODY.BAND_SIZE);
+    expect(new Set(bodies.map((b) => b.sex)).size).toBe(2);
+    const heights = bodies.map((b) => b.heightM);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.5);
+    const caution = bodies.map((b) => b.caution);
+    expect(Math.max(...caution) - Math.min(...caution)).toBeGreaterThan(0.6);
+    expect(new Set(bodies.map((b) => b.skin)).size).toBeGreaterThan(1);
+    // Every body is a physical being: mass follows height, and nobody is a point.
+    for (const b of bodies) {
+      expect(b.massKg).toBeGreaterThan(5);
+      expect(b.heightM).toBeGreaterThan(BODY.HEIGHT_AT_BIRTH_M);
+      expect(bodyView(b, 0).ageYears).toBeGreaterThanOrEqual(0);
+    }
+  }, 60_000);
+
+  it('survives a month with empty hands: no culture, no tools, no mind', () => {
+    for (const seed of [42, 0, 1234]) {
+      const { bodies } = run(seed, 30);
+      const alive = bodies.filter((b) => !b.cause);
+      // The band lives. Individuals may die of cold, thirst or poison, but the
+      // band as a whole must not be wiped out by its own reflexes.
+      expect(alive.length).toBeGreaterThanOrEqual(Math.ceil(bodies.length * 2 / 3));
+      // Every death is a physical cause, never a script.
+      for (const b of bodies) {
+        if (b.cause) expect(['dehydration', 'starvation', 'hypothermia', 'hyperthermia', 'injury', 'age']).toContain(b.cause);
+      }
+      // And the survivors are alive in the full sense: warm, watered, not frozen.
+      for (const b of alive) {
+        expect(b.coreC).toBeGreaterThan(BODY.CORE_DEATH_LOW_C);
+        expect(waterFraction(b)).toBeGreaterThan(0.2);
+        expect(Number.isFinite(b.x) && Number.isFinite(b.y)).toBe(true);
+      }
+    }
+  }, 180_000);
+
+  it('moves: a band that cannot move would starve standing still', () => {
+    const spawn = findSpawn(0);
+    const world = new BodyWorld(0);
+    const bodies = spawnBand(0, spawn, 0, world);
+    const start = bodies.map((b) => ({ x: b.x, y: b.y }));
+    for (let t = 0; t < 720; t += 1) stepBodies(world, bodies, t, 1);
+    const moved = bodies.filter((b, i) => Math.hypot(b.x - start[i].x, b.y - start[i].y) > 2).length;
+    expect(moved).toBeGreaterThan(bodies.length / 2);
+  }, 60_000);
+});
+
+describe('weather acts on bodies with measurable effects', () => {
+  it('cools a naked body in the open and keeps one out of the wind warm', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const templates = spawnBand(42, spawn, 0, world);
+    const cold: Body = { ...templates[0], x: spawn.x, y: spawn.y, coreC: BODY.TARGET_CORE_C };
+    const warm: Body = { ...cold };
+    // The comparison is made in cold air: in the heat of the afternoon the same
+    // windbreak would keep the body *cooler*, which is the same physics.
+    // The hour is chosen for both halves of the weather: cold air *and* wind.
+    // A windbreak is worth nothing in a calm — it removes wind, not heat — so a
+    // test that only looks for the coldest hour proves nothing about shelter.
+    let t = 3 * 1440;
+    let best = 0;
+    let bestAir = Infinity;
+    for (let h = 0; h < 24; h++) {
+      const probe = environmentFor(world, cold, 3 * 1440 + h * 60);
+      if (probe.airC >= 16) continue;
+      const score = probe.windSpeed * (16 - probe.airC);
+      if (score > best) {
+        best = score;
+        bestAir = probe.airC;
+        t = 3 * 1440 + h * 60;
+      }
+    }
+    expect(bestAir).toBeLessThan(16);
+    const open = environmentFor(world, cold, t);
+    expect(open.windSpeed).toBeGreaterThan(1.5);
+    // The same air, with and without the windbreak the world offers.
+    const sheltered = { ...open, shelter: 1 };
+    let a = cold.coreC;
+    let b = warm.coreC;
+    const step = { ...cold };
+    const stepWarm = { ...warm };
+    // Twenty minutes, not two hours: in this air a naked body is already
+    // shivering at its ceiling, and two long runs both settle on the same
+    // equilibrium — the difference has to be read over the transient, where the
+    // windbreak is still worth something. Reading the settled value measures
+    // which of the two happened to be on the warm side of the shiver cycle.
+    for (let i = 0; i < 20; i++) {
+      step.coreC = a;
+      stepWarm.coreC = b;
+      metabolize(step, open, 1);
+      metabolize(stepWarm, sheltered, 1);
+      a = step.coreC;
+      b = stepWarm.coreC;
+    }
+    // The same air, the same body: out of the wind it holds measurably more heat.
+    expect(b).toBeGreaterThan(a + 0.02);
+  }, 60_000);
+});
+
+describe('drinking is a physical act', () => {
+  it('does not create water where there is none', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const bodies = spawnBand(42, spawn, 0, world);
+    const b = bodies[0];
+    // Far from any bank, with no drink in hand: a body cannot gain water.
+    b.waterL = 1;
+    b.action = 'drink';
+    b.engaged = true;
+    b.goalX = spawn.x + 400;
+    b.goalY = spawn.y + 400;
+    b.actionUntil = 0;
+    const before = b.waterL;
+    stepBodies(world, bodies, 1, 1);
+    expect(b.waterL).toBeLessThanOrEqual(before);
+  }, 60_000);
+
+  it('gives every body of the first band water it can walk to', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const bodies = spawnBand(42, spawn, 0, world);
+    for (const b of bodies) {
+      expect(world.water.distance(Math.round(b.x), Math.round(b.y))).toBeGreaterThanOrEqual(0);
+      expect(world.waterPath(b.x, b.y)).not.toBeNull();
+    }
+  }, 60_000);
+});

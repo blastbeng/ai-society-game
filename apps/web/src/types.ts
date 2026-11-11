@@ -1,4 +1,6 @@
-import type { FrameInfo } from './render/world';
+import type { BodyView, FrameInfo } from './render/world';
+
+export type { BodyView };
 
 export interface SpawnPublic {
   x: number;
@@ -42,6 +44,13 @@ export interface ChronicleEvent {
   kind: string;
   severity: number;
   data: Record<string, unknown>;
+}
+
+export interface WorldState {
+  world: PublicWorld;
+  bodies: BodyView[];
+  events: number;
+  digest: string;
 }
 
 export type { FrameInfo };

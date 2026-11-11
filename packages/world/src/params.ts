@@ -51,10 +51,19 @@ export const WORLD = {
   SPAWN_SEARCH_RADIUS_TILES: 4800,
   SPAWN_SEARCH_STEP_TILES: 96,
   SPAWN_WATER_RADIUS_TILES: 100,
+  /**
+   * The spawn must not merely *see* water: a body must be able to walk to it.
+   * The search floods the passable ground from the candidate and requires a
+   * bank within this many tiles (see `reachableWater` in spawn.ts).
+   */
+  SPAWN_WATER_REACH_TILES: 10,
+  SPAWN_REACH_EXAMINE: 48,
+  /** Share of the ground around the spawn that must be wooded. */
+  SPAWN_FOREST_SAMPLES: 0.3,
   SPAWN_MOUNTAIN_RADIUS_TILES: 420,
   SPAWN_MOUNTAIN_HEIGHT_M: 280,
-  SPAWN_TEMP_MIN_C: 9,
-  SPAWN_TEMP_MAX_C: 23,
+  SPAWN_TEMP_MIN_C: 18,
+  SPAWN_TEMP_MAX_C: 30,
   SPAWN_ELEVATION_MIN_M: 2,
   SPAWN_ELEVATION_MAX_M: 110,
   SPAWN_MAX_SLOPE_M: 1.6,
@@ -79,15 +88,31 @@ export const WORLD = {
   DAYS_PER_YEAR: 365,
   MINUTES_PER_DAY: 1440,
   MINUTES_PER_YEAR: 1440 * 365,
-  /** Calendar epoch: year 1, first day, 06:00 — a morning world. */
-  EPOCH_MINUTES: 6 * 60,
+  /**
+   * Calendar epoch: year 1 begins in the warm season, at 06:00.
+   *
+   * A choice with a physical reason: the band at t=0 has empty hands — no fire,
+   * no clothing, no shelter — and a naked body on a winter night is not
+   * survivable. The world therefore starts at the summer solstice, and the
+   * first winter arrives after the band has had a season to invent something
+   * or to die. This is a parameter of the planet, not a narrative prologue.
+   */
+  EPOCH_DAY_OF_YEAR: 172,
+  EPOCH_MINUTES: (172 - 1) * 1440 + 6 * 60,
   /** Synodic month used for the moon phase, in days. */
   SYNODIC_MONTH_DAYS: 29.530_588,
 
   /** Weather sampling. */
   WEATHER_FIELD_SCALE: 0.0011,
   WEATHER_TIME_SCALE: 0.055,
-  WIND_BASE_MPS: 2.2,
+  /**
+   * Wind is mostly light over land and only occasionally strong: the field adds
+   * its range on top of a calm base, and a gust is rarer still. A planet where
+   * every hour of every day blows a gale is not a windy planet, it is a bug.
+   */
+  WIND_BASE_MPS: 0.4,
+  WIND_RANGE_MPS: 8.5,
+  WIND_GUST_MPS: 9,
   WIND_MAX_MPS: 26,
   PRECIP_MAX_MM_H: 28,
   /** Humidity at which fog begins (rises with temperature in weather.ts). */
@@ -99,6 +124,230 @@ export const WORLD = {
 } as const;
 
 export type WorldParams = typeof WORLD;
+
+/**
+ * The body. Physiology and the reflexes of a human being with empty hands.
+ *
+ * Every number here is a documented parameter with a physical meaning, and none
+ * of them is a cap on the simulated state: a body is created, lives and dies,
+ * and the world may hold any number of them. The reflexes below are the *body*
+ * (the equivalent fallback layer); what a body decides with a mind arrives in
+ * S2 and never replaces this layer.
+ *
+ * Units are real: kilograms, metres, litres, kcal, watts and °C. The simulation
+ * always works in true units and the renderer converts metres into pixels.
+ */
+export const BODY = {
+  /** Bodies of the first band. Not a cap: the band is a starting population. */
+  BAND_SIZE: 18,
+  /** Youngest and oldest member of the first band, in years. */
+  AGE_MIN_YEARS: 2.5,
+  AGE_MAX_YEARS: 56,
+  ADULT_AGE_YEARS: 16,
+  /** A newborn is 0.5 m; an adult 1.64 m (female) / 1.77 m (male). */
+  HEIGHT_AT_BIRTH_M: 0.5,
+  ADULT_HEIGHT_M: { female: 1.64, male: 1.77 },
+  ADULT_HEIGHT_SPREAD_M: 0.06,
+  ADULT_MASS_KG: { female: 62, male: 76 },
+  ADULT_MASS_SPREAD_KG: 8,
+  /** Lifespan drawn per individual, in years: a range, never a constant. */
+  LIFESPAN_YEARS: { min: 62, max: 88 },
+  /** Where the band lives: a home range around the spawn, in tiles. */
+  BAND_SCATTER_TILES: 7,
+  HOME_RADIUS_TILES: 20,
+
+  /** Basal metabolic rate: 24 kcal per kg per day, as in physiology. */
+  BMR_KCAL_PER_KG_DAY: 24,
+  /** Activity multipliers applied to the BMR. */
+  ACTIVITY: { idle: 1.25, walk: 2.4, work: 2.9, sleep: 1.02 },
+  /** Glycogen store: ~30 kcal per kg of body mass (≈ 2 100 kcal for 70 kg). */
+  GLYCOGEN_KCAL_PER_KG: 30,
+  /** Fat reserve: ~950 kcal per kg of body mass; starvation is what eats it. */
+  FAT_KCAL_PER_KG: 950,
+  /** Water: 0.052 L per kg (≈ 3.6 L for 70 kg). */
+  WATER_CAPACITY_L_PER_KG: 0.052,
+  /** Insensible loss: 0.036 L per kg per day, before sweat and heat. */
+  WATER_LOSS_L_PER_KG_DAY: 0.036,
+  /** One drink at a water tile. */
+  DRINK_L: 0.45,
+  /** Energy needed to evaporate one litre of sweat (2.4 MJ). */
+  SWEAT_J_PER_L: 2_400_000,
+  /** Drinking and foraging take this long once the body has arrived. */
+  DRINK_MINUTES: 2,
+  FORAGE_MINUTES: 20,
+  /** An idle / wandering spell before the body re-evaluates. */
+  WANDER_MINUTES: 9,
+  /** A body stands in a windbreak this long, then weighs its needs again. */
+  SHELTER_MINUTES: 30,
+  /** The body re-evaluates its action at most this often (simulated minutes). */
+  DECISION_MINUTES: 2,
+  /**
+   * Simulated minutes per physiology step. The server advances the band in
+   * fixed steps of this length whatever its tick interval is, so a faster world
+   * speed is a faster world and not a different one: the same seed, the same
+   * people, the same lives.
+   */
+  SIM_STEP_MINUTES: 1,
+  /** A body that cannot reach a goal in this long gives it up and looks again. */
+  TRAVEL_LIMIT_MINUTES: 40,
+
+  /** Thermoregulation. Core temperature is a real state, not a bar. */
+  TARGET_CORE_C: 37,
+  SKIN_DELTA_C: 1.2,
+  /**
+   * Dry heat loss of a naked body, W per K of skin-to-air difference. The
+   * measured range for a resting adult is 5–9 W/K, the low end being a body
+   * that has already vasoconstricted: that is the state that matters here,
+   * because the reflex below is what keeps a naked band alive through a night.
+   */
+  DRY_LOSS_W_PER_K: 6.5,
+  /** Wind multiplies the loss: 1 + 0.11 · v^1.15. */
+  WIND_COUPLING: 0.11,
+  WET_COUPLING: 2.2,
+  /** Solar gain on a naked body at the zenith, W. */
+  SOLAR_GAIN_W: 140,
+  /** Shivering can add at most this much heat, at a metabolic cost. */
+  SHIVER_MAX_W: 320,
+  /** Huddling with another body adds this much, up to `HUDDLE_MAX`. */
+  HUDDLE_W: 110,
+  HUDDLE_MAX: 330,
+  HUDDLE_RADIUS_TILES: 2.6,
+  /** Below this core the first answer to cold is another body, not a view. */
+  HUDDLE_BELOW_C: 36.55,
+  /** How far a body looks for its own when there is no windbreak to be found. */
+  HUDDLE_SEARCH_TILES: 20,
+  /** Heat capacity of the body, J per kg per K. */
+  HEAT_CAPACITY_J_PER_KG_K: 3500,
+  /**
+   * Heat is exchanged through the skin, and skin goes with the square of the
+   * third power of mass, not with mass: a child has a fifth of an adult's mass
+   * but a third of its surface, so it does not lose heat five times faster. The
+   * reference body is the 70 kg adult the loss coefficients were measured on.
+   */
+  REFERENCE_MASS_KG: 70,
+  /** Respiration and small losses, W. */
+  RESPIRATION_W: 10,
+  /** Sweating capacity, W. */
+  SWEAT_MAX_W: 400,
+  /**
+   * A windbreak does not subtract heat: it removes the wind. A body under a
+   * full canopy or in the lee of a ridge feels a fraction of the air the field
+   * carries, and loses heat accordingly — which is why a forest keeps a naked
+   * body alive on a night a gale over open ground would kill it.
+   */
+  SHELTER_WIND_CUT: 0.85,
+  /** Canopy overhead removes this fraction of the solar gain. */
+  CANOPY_SOLAR_CUT: 0.8,
+  /** And this fraction of the rain: standing under a tree keeps a body drier. */
+  CANOPY_RAIN_CUT: 0.85,
+  /**
+   * Vasoconstriction: in the cold the skin cools far below the core (up to
+   * ~6 K), which is what keeps a naked body alive in air it could not survive
+   * with a skin at core temperature. It saturates within this many K of cold.
+   */
+  VASOCONSTRICTION_C: 6,
+  VASOCONSTRICTION_RANGE_C: 1.5,
+  /** Thresholds of the thermoregulatory response. */
+  SHIVER_BELOW_C: 36.4,
+  SWEAT_ABOVE_C: 37.3,
+  HYPOTHERMIA_C: 35,
+  HYPERTHERMIA_C: 40,
+  CORE_DEATH_LOW_C: 30,
+  CORE_DEATH_HIGH_C: 42.5,
+
+  /** Fatigue rises while awake for 16 h and falls while asleep for 8 h. */
+  AWAKE_HOURS: 16,
+  SLEEP_HOURS: 8,
+  SLEEP_ABOVE: 0.85,
+  SLEEP_AT_NIGHT_ABOVE: 0.4,
+  WAKE_BELOW: 0.16,
+  /** Daylight below this counts as night for the sleep reflex. */
+  NIGHT_DAYLIGHT: 0.12,
+
+  /** Reflex thresholds as fractions of capacity. */
+  THIRST_BELOW: 0.7,
+  HUNGER_BELOW: 0.45,
+  FORAGE_PLAN_BELOW: 0.7,
+  COLD_SEEK_BELOW_C: 36.2,
+  /** Below this fraction of body water an action is interrupted, not finished. */
+  EMERGENCY_WATER_BELOW: 0.32,
+  HOT_SEEK_ABOVE_C: 38.1,
+
+  /** Movement. */
+  WALK_MPS: 1.35,
+  /** Speed multiplier in shallow water. */
+  WADE_SPEED: 0.5,
+  /** Deepest water a body wades into, metres. */
+  WADE_DEPTH_M: 1.1,
+  /** Deepest water a body walks into to drink, metres. */
+  DRINK_DEPTH_M: 0.55,
+  /**
+   * A rise or fall larger than this, over one tile, is a cliff face and not a
+   * slope: the body walks around it. Six metres over a four-metre tile is 56°,
+   * which nobody climbs; anything below that is walked, slowly (see
+   * `SLOPE_SLOWDOWN`) and sometimes on hands and knees (see `STUMBLE_SLOPE`).
+   * A smaller threshold does not model a person, it fragments the map: on a
+   * 45° hillside every straight step is over the limit while the diagonal ones
+   * are not, and the band ends up in a lattice of one-tile cells with no walk
+   * out — that is a defect of the rule, measured on seed 7, and not terrain.
+   */
+  CLIFF_STEP_M: 6,
+  /** Slopes above this slow the body: speed / (1 + SLOPE_SLOWDOWN · (slope − 1)). */
+  SLOPE_SLOWDOWN: 0.55,
+  SLOPE_MIN_SPEED: 0.25,
+  /** Reach at which a body is considered to have arrived at a goal. */
+  REACH_TILES: 1.3,
+  /** Search radii of a need scan, in tiles, widened while nothing is found. */
+  SCAN_RADII: [2, 4, 7, 11, 16, 23, 34, 50, 72],
+  SCAN_BEARINGS: 12,
+  /** Injury from moving over broken ground: chance per simulated minute. */
+  STUMBLE_SLOPE: 1.15,
+  STUMBLE_CHANCE_PER_MIN: 0.0016,
+  STUMBLE_INJURY: 0.22,
+
+  /** Health decline per hour at the edge of each failure; 0 restores slowly. */
+  HYPOTHERMIA_DECLINE_PER_H: 0.02,
+  HYPERTHERMIA_DECLINE_PER_H: 0.03,
+  DEHYDRATION_DECLINE_PER_H: 0.02,
+  DEHYDRATION_BELOW: 0.2,
+  STARVATION_DECLINE_PER_H: 0.006,
+  RECOVERY_PER_H: 0.004,
+  /** Foraging: kcal gathered per unit of the biome's own flora productivity. */
+  FORAGE_KCAL_PER_PRODUCTIVITY: 1400,
+  /** The share of a plant's water that counts as drunk while foraging. */
+  FORAGE_WATER_L: 0.08,
+
+  /** A body that has not moved this long is stuck, and breaks out by reflex. */
+  STUCK_MINUTES: 12,
+  /** A body stuck against a wall looks for a way round it (nodes explored). */
+  ROUTE_NODES: 2000,
+  /** After a goal could not be routed the body drops it for this long. */
+  ROUTE_RETRY_MINUTES: 6,
+
+  /**
+   * Which water a body can walk to is one flood over a disc of ground, shared
+   * by every body standing in it. Forty-eight tiles covers the whole home range
+   * of a band with room to spare, so the flood is made once and read by all;
+   * a body that leaves the disc has it re-made around itself.
+   */
+  WATER_COVER_RADIUS_TILES: 48,
+  /** Longest walk a body will follow to a bank before giving up on that water. */
+  WATER_PATH_STEPS: 600,
+
+  /**
+   * What a body senses of the air is the physical weather field sampled on a
+   * grid of 8 tiles (32 m) and one hour, then interpolated in space and time.
+   * Air is a continuum: a body does not meet a new microclimate every step, and
+   * sampling the field exactly per body per minute costs fifty times more for a
+   * difference no physiology can feel. The grid *is* the field, only coarser.
+   */
+  SENSE_CELL_TILES: 8,
+
+  /** Evictable caches, never caps on the world. */
+  TILE_CACHE: 24000,
+  WEATHER_CACHE: 4096,
+  LOCAL_CACHE: 8192,
+} as const;
 
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */
 export const LEVEL_PX = WORLD.LEVEL_PX;

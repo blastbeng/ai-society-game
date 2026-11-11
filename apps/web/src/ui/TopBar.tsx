@@ -13,6 +13,8 @@ interface Props {
   paused: boolean;
   speed: number;
   live: boolean;
+  /** Living bodies in the simulated state. Never a cap, never an estimate. */
+  population: number;
   onToggleLang: () => void;
   onPause: () => void;
   onSpeed: (speed: number) => void;
@@ -89,7 +91,7 @@ export function TopBar(props: Props) {
 
       <div className="top-actions">
         <div className="pop-pill" title={t.population}>
-          <span className="pop-number">0</span>
+          <span className="pop-number">{props.population}</span>
           <span className="pop-label">{t.population}</span>
         </div>
         <div className="speed-group" role="group" aria-label={t.speed}>

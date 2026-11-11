@@ -12,7 +12,7 @@ import {
   hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, createRuntime, detectEvent, freshSimState, prepareSave, publicWorld, spawnFor,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, prepareSave, publicWorld, spawnFor,
   stateDigest, stepRuntime, type SimState, type WorldRuntime,
 } from './sim';
 
@@ -317,6 +317,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       moonIllumination: moonIllumination(rt.row.tick),
       events: count,
       digest: stateDigest(rt.row, rt.sim, count),
+      // The band, as a person standing beside them would see it: never the
+      // internal state of a body, always what is on the ground.
+      bodies: bodiesView(rt),
     };
   });
 
@@ -446,7 +449,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       }
       if (counter % 4 === 0) {
         for (const rt of runtimes.values()) {
-          broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused });
+          broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused, bodies: bodiesView(rt) });
           store.saveWorld(prepareSave(rt));
         }
       }

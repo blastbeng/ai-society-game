@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
-import type { ChronicleEvent, PublicWorld, Session } from './types';
+import type { BodyView, ChronicleEvent, PublicWorld, Session } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
 import { MapCanvas } from './ui/MapCanvas';
 import { TopBar } from './ui/TopBar';
 import { Drawer, type DrawerKind } from './ui/Drawers';
+import { BodySheet } from './ui/BodySheet';
 import { Compass } from './ui/Compass';
 import { Minimap } from './ui/Minimap';
 import { Settings, type LayerSettings } from './ui/Settings';
@@ -30,7 +31,6 @@ const persist = (key: string, value: string): void => {
 
 export default function App() {
   const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1';
-  console.info('[app] preview', preview, 'dev', import.meta.env.DEV, 'search', window.location.search);
   const [lang, setLang] = useState<Lang>(() => (stored('ais.lang') === 'it' ? 'it' : 'en'));
   const [world, setWorld] = useState<PublicWorld | null>(null);
   const [serverOk, setServerOk] = useState(true);
@@ -57,6 +57,9 @@ export default function App() {
   const [simMinutes, setSimMinutes] = useState(0);
   const [mapVersion, setMapVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [bodies, setBodies] = useState<BodyView[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [followingId, setFollowingId] = useState<string | null>(null);
 
   const t = dict(lang);
 
@@ -124,12 +127,16 @@ export default function App() {
     }
     ws.onmessage = (ev) => {
       try {
-        const m = JSON.parse(String(ev.data)) as { type?: string; tick?: number; speed?: number; paused?: boolean };
+        const m = JSON.parse(String(ev.data)) as {
+          type?: string; tick?: number; speed?: number; paused?: boolean; bodies?: BodyView[];
+        };
         if (m.type === 'tick' && typeof m.tick === 'number') {
           setSimMinutes(m.tick);
           setSpeed(m.speed ?? 1);
           setPaused(!!m.paused);
           setWorld((w) => (w ? { ...w, tick: m.tick!, speed: m.speed ?? w.speed, paused: !!m.paused } : w));
+          // The band travels with the tick: the map never invents a body.
+          if (Array.isArray(m.bodies)) setBodies(m.bodies);
         }
       } catch { /* ignore malformed frame */ }
     };
@@ -141,9 +148,51 @@ export default function App() {
   }, [layers]);
 
   useEffect(() => {
+    engineRef.current?.setBodies(bodies);
+  }, [bodies, engineLoading]);
+
+  // The population is what the simulation says it is: the bodies still breathing
+  // in the authoritative state, not a number this screen keeps for itself.
+  const aliveCount = useMemo(() => bodies.reduce((n, b) => n + (b.alive ? 1 : 0), 0), [bodies]);
+
+  // Two directions, kept apart. The engine owns what is selected on the map and
+  // notifies this screen; `selectBody` is this screen asking the engine. Calling
+  // the engine from inside its own notification is an infinite recursion
+  // (engine.selectBody -> onSelect -> engine.selectBody -> ...), which is what a
+  // click on a body used to do: the whole page blew the stack.
+  const onSelectFromMap = useCallback((id: string | null) => setSelectedId(id), []);
+
+  const selectBody = useCallback((id: string | null) => {
+    setSelectedId(id);
+    engineRef.current?.selectBody(id);
+  }, []);
+
+  const followBody = useCallback((id: string | null) => {
+    setFollowingId(id);
+    engineRef.current?.followBody(id);
+    if (id) setSelectedId(id);
+  }, []);
+
+  useEffect(() => {
     engineRef.current?.setReducedMotion(reducedMotion);
     persist('ais.reducedMotion', reducedMotion ? '1' : '0');
   }, [reducedMotion]);
+
+  // The band, from the authoritative state. The tick stream carries it too;
+  // this is the first snapshot after login and the recovery path if the socket
+  // never opens (the world must be visible with the browser's socket blocked).
+  useEffect(() => {
+    if (!session || preview) return;
+    let alive = true;
+    const load = (): void => {
+      api.state()
+        .then((st) => { if (alive && Array.isArray(st.bodies)) setBodies(st.bodies); })
+        .catch(() => { /* the map keeps the bodies it already has */ });
+    };
+    load();
+    const id = setInterval(load, 4000);
+    return () => { alive = false; clearInterval(id); };
+  }, [session, preview]);
 
   useEffect(() => {
     if (drawer !== 'chronicle') return;
@@ -200,8 +249,9 @@ export default function App() {
     if (engine) {
       engine.setLayers({ weather: layers.weather, clouds: layers.clouds, shadows: layers.shadows });
       engine.setReducedMotion(reducedMotion);
+      engine.setBodies(bodies);
     }
-  }, [layers, reducedMotion]);
+  }, [layers, reducedMotion, bodies]);
 
   const changeSpeed = useCallback(async (s: number, p: boolean) => {
     setSpeed(s);
@@ -247,6 +297,12 @@ export default function App() {
     }
     window.open('/api/world/snapshot', '_blank', 'noopener');
   }, [session, lang]);
+
+  // A body that leaves the world while the camera is holding it releases it.
+  useEffect(() => {
+    if (followingId && !bodies.some((b) => b.id === followingId)) setFollowingId(null);
+    if (selectedId && !bodies.some((b) => b.id === selectedId)) setSelectedId(null);
+  }, [bodies, followingId, selectedId]);
 
   const handleSession = useCallback((s: Session) => {
     setSession(s);
@@ -316,6 +372,7 @@ export default function App() {
             onFrame={onFrame}
             onLoading={onLoading}
             onEngine={onEngine}
+            onSelect={onSelectFromMap}
           />
         )}
         <div className="atmosphere" style={atmosphereStyle} aria-hidden>
@@ -338,6 +395,7 @@ export default function App() {
             paused={paused}
             speed={speed}
             live={serverOk && !!session}
+            population={aliveCount}
             onToggleLang={() => setLang(lang === 'en' ? 'it' : 'en')}
             onPause={() => changeSpeed(speed, !paused)}
             onSpeed={(s) => changeSpeed(s, false)}
@@ -364,12 +422,33 @@ export default function App() {
               world={world}
               user={user}
               chronicle={chronicle}
+              bodies={bodies}
+              selectedId={selectedId}
+              followingId={followingId}
+              onSelect={selectBody}
+              onFollow={followBody}
               onClose={() => setDrawer(null)}
               onSpeed={changeSpeed}
               onReset={resetWorld}
               onExport={exportSnapshot}
             />
           )}
+
+          {(() => {
+            const body = bodies.find((b) => b.id === selectedId) ?? null;
+            if (!body) return null;
+            return (
+              <div className="map-body-sheet">
+                <BodySheet
+                  lang={lang}
+                  body={body}
+                  following={body.id === followingId}
+                  onFollow={() => followBody(body.id === followingId ? null : body.id)}
+                  onClose={() => selectBody(null)}
+                />
+              </div>
+            );
+          })()}
 
           <div className="map-top-right">
             {frame && (
@@ -390,6 +469,16 @@ export default function App() {
             <span className="zoom-readout">{Math.round((frame?.zoom ?? 1) * 100)}%</span>
             <button onClick={() => engineRef.current?.zoomOut()} title={`${t.zoom} −`} aria-label={`${t.zoom} −`}><MinusIcon /></button>
             <div className="ctrl-sep" />
+            <button
+              className={followingId ? 'active' : ''}
+              disabled={!selectedId}
+              onClick={() => followBody(followingId ? null : selectedId)}
+              title={followingId ? t.releaseFollow : t.follow}
+              aria-label={followingId ? t.releaseFollow : t.follow}
+              aria-pressed={!!followingId}
+            >
+              <TargetIcon />
+            </button>
             <button onClick={() => engineRef.current?.reset()} title={t.recentre} aria-label={t.recentre}><TargetIcon /></button>
           </div>
 

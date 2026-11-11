@@ -11,7 +11,9 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S0 — the naked planet** (see the milestone table below)
+- Status: **S1 — the naked human** (unit 1 closed 2026-11-11: bodies, needs,
+  weather-driven reflexes, isometric bodies, Follow camera; see the milestone
+  table below)
 - Live: <http://192.0.2.11:18090> (systemd unit `docker-compose@ai-society-game`)
 
 ---
@@ -21,7 +23,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **next** | bodies, needs, perception, reflexes, a 72 px person at 1× that can be followed |
+| **S1 — naked human** | **in progress (session 7: unit 1 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. **Not yet**: reproduction and pregnancy, ageing over the run, perception of other bodies and the first social actions |
 | S2 — will and open ontology | not started | LLM deliberation outside the tick |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
@@ -113,6 +115,50 @@ World (`packages/world/src/params.ts`):
 | `PRECIP_MAX_MM_H` | `28` | storm ceiling |
 | `FOG_HUMIDITY` | `0.74` | fog onset (raised with temperature) |
 | `SOIL_MOISTURE_TAU_HOURS` | `18` | memory of the soil water used by the drought detector |
+
+Bodies (`packages/world/src/params.ts` → `BODY`):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `BAND_SIZE` | `18` | the band the world starts with — a starting population, not a cap |
+| `AGE_MIN/MAX_YEARS` | `2.5` / `56` | the ages drawn for that band (children included: they are bodies too) |
+| `ADULT_AGE_YEARS` | `16` | below it a body grows: a child has a bigger head and shorter limbs |
+| `HEIGHT_AT_BIRTH_M` / `ADULT_HEIGHT_M` | `0.5` / `1.64 ♀ · 1.77 ♂` | growth curve, ± `ADULT_HEIGHT_SPREAD_M` 0.06 per individual |
+| `ADULT_MASS_KG` | `62 ♀` / `76 ♂` ±`8` | mass follows height; area scales as (mass/70)^(2/3) |
+| `LIFESPAN_YEARS` | `62–88` | drawn per individual; a range, never a constant |
+| `BMR_KCAL_PER_KG_DAY` | `24` | basal rate; `ACTIVITY` idle 1.25, walk 2.4, work 2.9, sleep 1.02 |
+| `GLYCOGEN_KCAL_PER_KG` / `FAT_KCAL_PER_KG` | `30` / `950` | the two stores; fasting eats glycogen, then fat |
+| `WATER_CAPACITY_L_PER_KG` | `0.052` | body water; `WATER_LOSS_L_PER_KG_DAY` 0.036 before sweat |
+| `DRINK_L` / `SWEAT_J_PER_L` | `0.45` / `2.4 MJ` | one drink, and the energy a litre of sweat costs |
+| `TARGET_CORE_C` | `37` | core temperature is state: shivering, sweating, vasoconstriction |
+| `COLD_SEEK_BELOW_C` / `HOT_SEEK_ABOVE_C` | `36.2` / `38.1` | the thresholds that make a body look for shelter or shade |
+| `CORE_DEATH_LOW_C` / `CORE_DEATH_HIGH_C` | `30` / `42.5` | the core temperature a body does not come back from |
+| `THIRST_BELOW` / `HUNGER_BELOW` | `0.7` / `0.45` | needs as fractions of capacity |
+| `HYPOTHERMIA` / `HYPERTHERMIA` / `DEHYDRATION` / `STARVATION_DECLINE_PER_H` | `0.02` / `0.03` / `0.02` / `0.006` | health lost per hour in each failure mode |
+| `WALK_MPS` | `1.35` | ground speed; `WADE_SPEED` 0.5 through `WADE_DEPTH_M` 1.1 |
+| `CLIFF_STEP_M` | `6` | a step higher than this is a cliff, not a slope (6 m over a 4 m tile = 56°) |
+| `SLOPE_SLOWDOWN` / `SLOPE_MIN_SPEED` | `0.55` / `0.25` | snowballing cost of a climb |
+| `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_MIN` / `STUMBLE_INJURY` | `1.15` / `0.0016` / `0.22` | a steep walk can hurt |
+| `FORAGE_KCAL_PER_PRODUCTIVITY` / `FORAGE_WATER_L` | `1400` / `0.08` | what an hour of gathering yields on this ground |
+| `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
+| `SIM_STEP_MINUTES` | `1` | physiology advances in fixed steps, so a faster world is a faster world |
+| `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
+| `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
+| `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
+| `WATER_COVER_RADIUS_TILES` | `48` | one flood of the ground serves the whole band; `WATER_PATH_STEPS` 600 |
+| `SENSE_CELL_TILES` | `8` | the weather the body feels is the weather field, sampled per cell |
+| `TILE_CACHE` / `WEATHER_CACHE` / `LOCAL_CACHE` | `24 000` / `4 096` / `8 192` | render/sampling caches: evictable, never state |
+
+Bodies on screen (`apps/web/src/render/bodysprite.ts`):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `BODY_REFERENCE_M` | `1.78` | the adult height `HUMAN_HEIGHT_PX` is defined on |
+| `BODY_PX_PER_M` | `HUMAN_HEIGHT_PX / 1.78` ≈ `40.4` | metres → texture pixels at 1× |
+| texel density | `zoom`, quantised in ¼, clamped `0.75…2.5` | a body is painted at the size it is drawn, never blown up |
+| `bodyFrame` | `0.62 × px` wide, `px + 6 %` tall | the sprite's frame; the anchor is the feet (`0.5, 1`) |
+| gait | 2 frames at 6 per simulated minute | stride in profile, bob from the front |
+| body shadow | own silhouette, rotated to `g.angle + π/2`, flattened `0.36 × stretch` | one ephemeris, one formula, per object |
 
 Rendering (`apps/web/src/render/iso.ts`):
 
@@ -276,6 +322,72 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-11, session 7 — the naked human stands on the ground and can be followed
+
+Unit of work (S1, unit 1): **a body that lives, dies and can be seen**. At t=0
+there are now eighteen people on the spawn meadow with empty hands: no words, no
+fire, no tools, nothing cultural in the code or in the save.
+
+- `packages/world/src/body.ts` — physiology as state, not as a bar: glycogen and
+  fat stores in kcal, body water in litres, a core temperature that is integrated
+  (dry loss scaled by surface area, wind, wet skin, sun, shivering, sweat,
+  vasoconstriction), fatigue, injury, health, and a death whose *cause* is the
+  failure that actually killed (hypothermia, hyperthermia, dehydration,
+  starvation, injury). Reflexes decide one action at a time, in this order:
+  thirst → cold if there is fuel to burn → sleep → hunger → mild cold → gather →
+  wander. The weather that reaches a body is the weather field at that tile.
+- `packages/world/src/waterreach.ts` — one 8-neighbour flood per disc of ground,
+  shared by every body and by the spawn search, with BFS parents so the walk to
+  the bank is the shortest one. The flood, the route and the movement step now
+  share **one** rule (`CLIFF_STEP_M`), which is what stopped the band from dying
+  of thirst on a hillside it could see the lake from.
+- `apps/server/src/sim.ts` — the band lives inside the deterministic tick:
+  `stepBand` advances physiology in fixed `SIM_STEP_MINUTES` steps and maps
+  `BodyEvent` to chronicle events (`death`, `injury`); the bodies are part of
+  `SimState`, so they are in the snapshot, in the digest and in the reload.
+- `apps/web/src/render/bodysprite.ts` (new, ~430 lines) — the human as a 2D
+  sprite painted from the body's own numbers: head 1/7 of the height, legs half,
+  shoulders a quarter, a child with a bigger head and shorter shins, four skin
+  tones, four hair tones, three hair styles, eight directions, a two-frame gait
+  with stride and bob, a limp, a lying pose, and an outline that keeps a person
+  readable against grass, sand and snow.
+- `apps/web/src/render/world.ts` — bodies are sprites in `worldLayer` at
+  `DEPTH_LAYERS.body` (y-sorted by footprint, as everything else), painted at
+  the texel density of the current zoom, with a shadow that is **the body's own
+  silhouette** turned to the ephemeris' ground angle and flattened. Selection
+  (tap a body), the marker, and the Follow camera with a dead zone and
+  smoothing that breaks on any manual pan or zoom (`F` toggles it).
+- `apps/web/src/ui/BodySheet.tsx` (new) + `Drawers.tsx` — the inhabitant sheet
+  and the Inhabitants drawer: search, life-phase filter, per-row follow, needs
+  as bars. No names, because the world has no language yet.
+
+Measured, on the deployed seed (`society`):
+
+| Check | Result |
+| --- | --- |
+| 10 seeds × 30 simulated days, no LLM, no culture | **18/18 alive on every seed** (before the `CLIFF_STEP_M` fix: 12 deaths on seed 7, 10 on seed 13) |
+| Body height on screen at 1× (1600×1000) | children 43 px, adults 69–78 px → floor ≥ 36 px met |
+| Body height at follow zoom 2× | children 83–124 px, adults 152–156 px → the follow floor (120–144 px) is met with margin |
+| Body height at the mobile default 0.75× (390×844) | adults ≈ 55 px, children ≈ 33 px |
+| Same seed + same journal | same digest, band included (the band is in `SimState`) |
+| Tests | **146 tests, 17 files, green** (was 132) |
+
+Two defects found and fixed while verifying, both of the kind this section
+exists for:
+
+1. **A click on a body blew the page's stack.** `selectBody` in `App.tsx` called
+   `engine.selectBody`, which raised `onSelect`, which called `App.selectBody`
+   again: `RangeError: Maximum call stack size exceeded` inside React's scheduler.
+   Fixed by splitting the two directions (`onSelectFromMap` records, `selectBody`
+   commands) — the engine owns what is selected, the screen only hears about it.
+2. **Bodies were drawn at twice their size at 2× zoom.** Sprites painted at the
+   zoom's texel density were then scaled by the world layer *again*, so a 2×
+   view showed 400 px bodies clipped by their own frame, and the arms of the
+   neighbours read as floating bars. Fixed by dividing the sprite scale by the
+   texel density (`1 / bodyScale`), which is also what makes the figure crisp
+   instead of a blown-up 72 px sprite.
+
 
 ### 2026-11-10, session 4 — the water that falls over a terrace
 
@@ -565,12 +677,30 @@ verification hook):
 Perf numbers of the session are in §5; the 20-tile tiling test and the palette
 checks are unchanged (no art asset was modified in this session).
 
+**Session 7** (the naked human) re-ran all five on the body/rendering diff:
+
+| Audit (session 7) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **one** hit, `apps/web/src/types.ts:14 score: number` — the *spawn quality* the generator computed for a point (slope, water distance, warmth), never a player score; it is shown as the spawn's own number in the World drawer. Everything else is the substring `request` (`requestSeq`, `requestChunk`). No body carries a goal, no state machine ends the world, no UI element asks the player for anything: the drawer lists bodies, the sheet shows needs. Idle run: `sim.test.ts` *"grows on its own when nobody is playing"* — the band lives, forages, sleeps, huddles and dies with no client attached |
+| Cap | new bounds are `ROUTE_NODES` 2 000 (breadth-first search budget), `WATER_PATH_STEPS` 600, `SCAN_RADII`/`SCAN_BEARINGS` (how far a reflex looks), `TILE_CACHE`/`WEATHER_CACHE`/`LOCAL_CACHE` (evictable sampling caches) and the texture cache (900 entries, repainted on eviction). None of them truncates the simulated state: `BAND_SIZE` 18 is the starting population, and every body in `SimState` is stepped, saved and served — there is no `MAX_ENTITIES` and no population cap |
+| 2D isometric | bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint (`DEPTH_LAYERS.body` 46 + a sub-tile jitter), anchored at the feet, drawn at their elevation level (`isoY(x, y, level)`), with a shadow that is the body's own silhouette rotated to `g.angle` and flattened. `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` over `apps/web/src`, `packages/*/src` → none (the only `three` is the word in a comment). North stays up: the camera pans, zooms and follows, never rotates |
+| Scale | `bodyFrame` + the engine: measured on screen at 1× **43–78 px**, at 2× **83–156 px**, at the mobile default 0.75× **33–55 px**; `bodysprite.test.ts` asserts the ladder at every `ZOOM_LEVEL` (≥ 28 px always, ≥ 36 px at the play zooms, ~120–144 px at 2×), that a child is not a scaled adult, that the height does not change with population, and that a wound, a direction and a lying pose each change the drawn frame |
+| Art | `docs/verification/band-1x-1600.png`, `band-follow-2x-1600.png`, `band-mobile-390.png` (this session): a person is identifiable at every zoom, stands on its tile, throws a body-shaped shadow along the light, and is not hidden by the grass or the trees. The style-bible rules applied: one outline, warm desaturated palette, feet on the ground, no ellipse instead of a shadow |
+
 ## 7. Hosts
 
 | Host | Role | State (2026-11-10) |
 | --- | --- | --- |
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
+
+**2026-11-11, session 7.** `192.0.2.12` was **offline** (`ssh: No route to
+host`, checked at the start and at the end of the session): the whole baseline,
+the tests and the build ran **here**, on the RPi5. 146 tests in 231 s, typecheck
+green, `npm run build` green (783 kB JS, 29 kB CSS). No frame-rate claim is made
+for either host this session: the only screenshots were taken with headless
+Chromium on the Pi (SwiftShader), which is enough for geometry, scale and
+composition and not for fps.
 
 Chrome on a GPU host needs `--use-angle=vulkan --enable-features=Vulkan
 --ignore-gpu-blocklist` to get the real card in headless; the default (`--use-gl=angle
@@ -589,7 +719,20 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 - **A tap is a press that does not travel** (`TAP_SLOP_PX` 8). On a very jittery
   touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
   the double tap needs 320 ms and 24 px between the two taps.
-- **S0 only.** There are no bodies, minds, settlements, concepts or institutions.
+- **S1 is not finished.** Bodies have no reproduction, no pregnancy and no ageing
+  over the run (a body's age is a constant of its record); there is no perception
+  of *other* bodies, so nobody sees anybody yet, and no emotion, no relationship,
+  no decision journal. Those are the next units of S1, in that order:
+  reproduction and ageing → perception of bodies and the first social actions →
+  emotions and relationships.
+- **A sleeping body is drawn as a low silhouette, not as a portrait.** The lying
+  pose reads as a body on the ground at 1× and at 2×, but it is the simplest
+  figure in the set: a sleeper has no separate hands, no bent knee detail. Body
+  art is gated every session and this is the declared debt of this one.
+- **A body is drawn naked, because at t=0 nobody has invented clothing.** Hair,
+  skin and build vary (they are biology); anything worn has to be a
+  `ConceptRule` the world writes later.
+- **S0 only.** There are no minds, settlements, concepts or institutions.
 - **The overview band is a painted map, not the tile renderer.** At 10 % and 25 %
   a chunk is one image of its own tiles: terrain, water, canopy, rock, hillshade
   (see §5, session 5). Ground detail, per-object shadows and water animation are

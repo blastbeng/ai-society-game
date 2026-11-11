@@ -45,10 +45,15 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
   // Wind: a slowly turning direction and a speed field. Direction is where the
   // air comes from; advection moves the fields the other way.
   const windDir = 2 * Math.PI * fbm(seed ^ 0x1a2b, hours * 0.018, y * 0.00003, 3);
-  const baseWind = 1.2 + 9.5 * Math.pow(fbm(seed ^ 0x3c4d, x * 0.0007 + hours * 0.006, y * 0.0007, 3), 1.6);
-  // Gusts are rare and strong: a cubic field means most hours are calm while a
-  // gale is still possible, so the wind really reaches the top of its range.
-  const gust = 14 * Math.pow(fbm(seed ^ 0x5e6f, x * 0.002 + hours * 0.09, y * 0.002, 2), 3);
+  // The wind field is a share of its range above a calm base: the lower part of
+  // the noise is still air, so calm hours really exist and a gale is the rare
+  // top of the field, not its everyday value.
+  const windField = fbm(seed ^ 0x3c4d, x * 0.0007 + hours * 0.012, y * 0.0007, 3);
+  const baseWind = WORLD.WIND_BASE_MPS
+    + WORLD.WIND_RANGE_MPS * Math.pow(clamp((windField - 0.36) / 0.49, 0, 1), 2);
+  // Gusts are rarer still: only the peaks of their own field add anything.
+  const gustField = fbm(seed ^ 0x5e6f, x * 0.002 + hours * 0.09, y * 0.002, 2);
+  const gust = WORLD.WIND_GUST_MPS * Math.pow(clamp((gustField - 0.6) / 0.4, 0, 1), 3);
   const windSpeed = Math.min(WORLD.WIND_MAX_MPS, baseWind + gust);
   const towardX = Math.cos(windDir + Math.PI);
   const towardY = Math.sin(windDir + Math.PI);
@@ -62,7 +67,7 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
 
   const hUp18 = heightAt(seed, x - towardX * 18, y - towardY * 18);
   const hUp60 = heightAt(seed, x - towardX * 60, y - towardY * 60);
-  const windward = clamp((h - hUp18) * 0.0045 + (h - hUp60) * 0.0012, -0.24, 0.28);
+  const windward = clamp((h - hUp18) * 0.0062 + (h - hUp60) * 0.0018, -0.24, 0.28);
   const coast = 1 - smoothstep(0, 190, h);
   const humidity = clamp(
     0.14 + humField * 0.58 + micro * 0.08 + coast * 0.16 + windward - Math.max(0, h) * 0.00004 + (frontal - 0.5) * 0.12,
@@ -95,7 +100,7 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
   // Fog is air close to saturation, not merely damp air: warm air holds more
   // water before it condenses, so the threshold moves with temperature. It
   // forms when the wind is light, pools in low ground and burns off by day.
-  const saturation = clamp((humidity - (WORLD.FOG_HUMIDITY + Math.max(0, temperature) * 0.004)) / 0.22, 0, 1);
+  const saturation = clamp((humidity - (WORLD.FOG_HUMIDITY + Math.max(0, temperature) * 0.004)) / 0.3, 0, 1);
   const calm = 1 - smoothstep(2.5, 9.5, windSpeed);
   const nightCooling = 0.55 + 0.45 * (1 - smoothstep(4, 11, Math.abs(c.hour - 7)));
   const lowland = h < 160 ? 1 : 0.45;

@@ -1,7 +1,9 @@
-import { WORLD } from './params';
+import { WORLD, BODY } from './params';
 import { classifyBiome, BIOMES, type BiomeId } from './biomes';
 import { sampleTerrain } from './terrain';
 import { waterAt } from './hydrology';
+import { WaterReach } from './waterreach';
+import { tileAt } from './chunk';
 
 export interface SpawnPoint {
   x: number;
@@ -157,6 +159,7 @@ function bfsDistance(queue: number[], dist: Int32Array, n: number): void {
 
 function searchSpawn(seed: number): SpawnPoint {
   const grid = buildGrid(seed);
+  const reach = new WaterReach(seed);
 
   interface Candidate {
     x: number;
@@ -218,7 +221,7 @@ function searchSpawn(seed: number): SpawnPoint {
 
     // Prefer a river or a lake: it is the landscape the first screen should have.
     const fresh = freshWaterDistance(seed, chosen.x, chosen.y);
-    if (fresh.kind && fresh.distance <= WORLD.SPAWN_WATER_RADIUS_TILES) {
+    if (fresh.kind && fresh.distance <= WORLD.SPAWN_WATER_RADIUS_TILES && reachableBank(reach, chosen.x, chosen.y) && bandCanDrink(reach, chosen.x, chosen.y) && hasForest(seed, chosen.x, chosen.y)) {
       return {
         x: chosen.x, y: chosen.y, biome: chosen.b, temperature: chosen.t.temperature,
         height: chosen.t.height, score: c.score + 18, waterKind: fresh.kind,
@@ -235,20 +238,56 @@ function searchSpawn(seed: number): SpawnPoint {
     examined++;
   }
 
-  if (coastSpawn) return coastSpawn;
-
-  // No candidate satisfied every preference. Relax the optional ones (the view
-  // of water, the distance of the mountains) but never the ground underfoot:
-  // the spawn is still dry, green, gentle and in a comfortable climate.
-  const relaxed = candidates.slice(0, 400);
-  for (const c of relaxed) {
+  // Second pass: the shortlist offered no place with both water in sight and a
+  // wood at hand. Walk the remaining candidates in score order and take the
+  // first from which every member of the band can walk to a bank. A wood is
+  // preferred but no longer demanded here: a band that cannot drink is not a
+  // band.
+  let firstReachable: SpawnPoint | null = null;
+  for (const c of candidates.slice(0, WORLD.SPAWN_REACH_EXAMINE)) {
     const chosen = pickTile(seed, c.x, c.y);
     if (!chosen) continue;
+    if (!reachableBank(reach, chosen.x, chosen.y) || !bandCanDrink(reach, chosen.x, chosen.y)) continue;
+    const fresh = freshWaterDistance(seed, chosen.x, chosen.y);
+    const spawn: SpawnPoint = {
+      x: chosen.x, y: chosen.y, biome: chosen.b, temperature: chosen.t.temperature,
+      height: chosen.t.height, score: c.score, waterKind: fresh.kind ?? reach.waterKind(chosen.x, chosen.y),
+      waterDistance: Math.min(fresh.distance, reach.distance(chosen.x, chosen.y)), mountainDistance: c.mountain,
+    };
+    if (!firstReachable) firstReachable = spawn;
+    if (hasForest(seed, chosen.x, chosen.y)) return spawn;
+  }
+  // A wood shelters the band; water keeps it alive. Losing the wood is a
+  // degradation, losing the water is not a spawn at all.
+  if (firstReachable) return firstReachable;
+  if (coastSpawn && bandCanDrink(reach, coastSpawn.x, coastSpawn.y)) return coastSpawn;
+
+  // The shortlist is a dry part of the world. Widen the search before giving
+  // up: the first candidate anywhere in the studied region from which the band
+  // can drink is better than a beautiful meadow it cannot leave.
+  for (const c of candidates.slice(0, WORLD.SPAWN_REACH_EXAMINE)) {
+    const chosen = pickTile(seed, c.x, c.y);
+    if (!chosen) continue;
+    if (!bandCanDrink(reach, chosen.x, chosen.y)) continue;
     const fresh = freshWaterDistance(seed, chosen.x, chosen.y);
     return {
       x: chosen.x, y: chosen.y, biome: chosen.b, temperature: chosen.t.temperature,
-      height: chosen.t.height, score: c.score, waterKind: fresh.kind,
-      waterDistance: fresh.distance, mountainDistance: c.mountain,
+      height: chosen.t.height, score: c.score, waterKind: fresh.kind ?? reach.waterKind(chosen.x, chosen.y),
+      waterDistance: Math.min(fresh.distance, reach.distance(chosen.x, chosen.y)), mountainDistance: c.mountain,
+    };
+  }
+
+  // Known degradation, declared in the README: this seed has no green, gentle
+  // place within reach of water in the searched region. The spawn is still dry,
+  // green and gentle, and the band is told the truth about its water.
+  if (coastSpawn) return coastSpawn;
+  const best = candidates[0] ? pickTile(seed, candidates[0].x, candidates[0].y) : null;
+  if (best) {
+    const fresh = freshWaterDistance(seed, best.x, best.y);
+    return {
+      x: best.x, y: best.y, biome: best.b, temperature: best.t.temperature,
+      height: best.t.height, score: 0, waterKind: fresh.kind,
+      waterDistance: fresh.distance, mountainDistance: candidates[0].mountain,
     };
   }
 
@@ -367,4 +406,66 @@ function freshWaterDistance(seed: number, x: number, y: number): { distance: num
     }
   }
   return { distance: best, kind };
+}
+
+/**
+ * Can a pair of feet get from here to a bank, and how far is the walk?
+ *
+ * Distance to water as the crow flies is the wrong answer: the terrain is
+ * terraced, so a place can see a river twenty tiles away and lie thirty metres
+ * above it behind a cliff, and a band that spawns in that meadow dies of thirst
+ * in a day. `WaterReach` floods the passable ground once per block — the same
+ * rule the bodies use (`|Δh| ≤ BODY.CLIFF_STEP_M`, no water deeper than the
+ * wading depth) — and answers for every tile in it.
+ */
+/**
+ * Is there a stand of trees within reach of this place?
+ *
+ * The spawn is a green, hospitable place, and a wood is part of that: a canopy
+ * is the only roof a band with empty hands has, and the only shelter a naked
+ * body has from rain and from the midday sun. A meadow with no tree in sight is
+ * a beautiful place to die of exposure in.
+ */
+function hasForest(seed: number, x: number, y: number): boolean {
+  let trees = 0;
+  let samples = 0;
+  for (let ring = 4; ring <= 12; ring += 4) {
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2 + ring * 0.31;
+      const tile = tileAt(seed, Math.round(x + Math.cos(ang) * ring), Math.round(y + Math.sin(ang) * ring));
+      samples++;
+      if (tile.tree || tile.shrub) trees++;
+    }
+  }
+  return trees >= WORLD.SPAWN_FOREST_SAMPLES * samples;
+}
+
+/**
+ * The band does not stand on one tile: it scatters over its home range, and a
+ * place where half the band is cut off from the water is not hospitable. Every
+ * direction of the scatter ring must be able to walk to a bank.
+ */
+function bandCanDrink(reach: WaterReach, x: number, y: number): boolean {
+  const r = BODY.BAND_SCATTER_TILES;
+  const limit = WORLD.SPAWN_WATER_REACH_TILES + r;
+  // The flood must be exact for the whole home range of the band, not for one
+  // tile: the ground is flooded over the disc the band will live in.
+  reach.cover(x, y, 2 * r + WORLD.SPAWN_WATER_REACH_TILES + 4);
+  const centre = reach.distance(x, y);
+  if (centre < 0 || centre > limit) return false;
+  for (let a = 0; a < 8; a++) {
+    const ang = (a / 8) * Math.PI * 2;
+    const d = reach.distance(Math.round(x + Math.cos(ang) * r), Math.round(y + Math.sin(ang) * r));
+    if (d < 0 || d > limit) return false;
+  }
+  return true;
+}
+
+function reachableBank(reach: WaterReach, x0: number, y0: number, maxTiles = WORLD.SPAWN_WATER_REACH_TILES): { distance: number; kind: 'sea' | 'lake' | 'river' } | null {
+  const x = Math.round(x0);
+  const y = Math.round(y0);
+  const distance = reach.distance(x, y);
+  if (distance < 0 || distance > maxTiles) return null;
+  const kind = reach.waterKind(x, y);
+  return kind ? { distance, kind } : null;
 }

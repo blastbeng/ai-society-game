@@ -1,6 +1,6 @@
 import {
-  WORLD, findSpawn, weatherAt, weatherCategory, windCompass, worldTime,
-  type SpawnPoint, type Weather, type WeatherCategory,
+  BODY, BodyWorld, WORLD, bodyView, findSpawn, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
+  worldTime, type Body, type BodyEvent, type BodyView, type SpawnPoint, type Weather, type WeatherCategory,
 } from '@ais/world';
 import { createHash } from 'node:crypto';
 import type { Store, WorldRow } from './db';
@@ -16,6 +16,15 @@ export interface SimState {
    *  field on simulated time, never on a count of real ticks. */
   lastSampleTick: number;
   lastEventAt: Record<string, number>;
+  /**
+   * The people of this world, in the snapshot: position, body, needs, history.
+   * They are plain data on purpose — a reload continues the same lives, and the
+   * state hash covers them. What is *not* stored is the sensing cache of
+   * `BodyWorld`: it is a cache of a pure function of the seed.
+   */
+  bodies: Body[];
+  /** Simulated minute of the last physiology step of the band. */
+  lastBodyTick: number;
 }
 
 export interface SimEvent {
@@ -28,6 +37,8 @@ export interface WorldRuntime {
   row: WorldRow;
   spawn: SpawnPoint;
   sim: SimState;
+  /** Tile/weather/water caches for the band; rebuilt from the seed on reload. */
+  bodyWorld: BodyWorld;
 }
 
 const SPAWN_CACHE = new Map<number, SpawnPoint>();
@@ -43,6 +54,7 @@ export function spawnFor(seed: number): SpawnPoint {
 /** The state of a world that has lived nothing yet. Used on create and on reset. */
 export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): SimState {
   const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height);
+  const bodyWorld = new BodyWorld(seed);
   return {
     prevCategory: weatherCategory(w),
     prevTemp: w.temperature,
@@ -51,11 +63,14 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     soil: 0.5,
     lastSampleTick: tick,
     lastEventAt: {},
+    bodies: spawnBand(seed, spawn, tick, bodyWorld),
+    lastBodyTick: tick,
   };
 }
 
 export function createRuntime(row: WorldRow): WorldRuntime {
   const spawn = spawnFor(row.seed);
+  const bodyWorld = new BodyWorld(row.seed);
   let sim: SimState;
   try {
     const parsed = JSON.parse(row.sim_state || '{}') as Partial<SimState>;
@@ -70,6 +85,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         // samples on the next tick instead of inventing a backlog of fronts.
         lastSampleTick: parsed.lastSampleTick ?? row.tick,
         lastEventAt: parsed.lastEventAt ?? {},
+        // A snapshot written before the band existed spawns it once, from the
+        // seed: the same people, at the same places, as any other run of it.
+        bodies: Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld),
+        lastBodyTick: parsed.lastBodyTick ?? row.tick,
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -77,7 +96,7 @@ export function createRuntime(row: WorldRow): WorldRuntime {
   } catch {
     sim = freshSimState(row.seed, spawn, row.tick);
   }
-  return { row, spawn, sim };
+  return { row, spawn, sim, bodyWorld };
 }
 
 const RATE: Record<string, number> = {
@@ -217,6 +236,7 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (rt.row.paused) return [];
   rt.row.tick += simMinutesPerTick() * rt.row.speed;
   const out: SimEvent[] = [];
+  out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
   // fronts, cheap enough to stay far from the 50 ms tick budget. A faster world
   // speed samples more often in real time because it *is* moving faster.
@@ -227,6 +247,43 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
     if (event) out.push(event);
   }
   return out;
+}
+
+/**
+ * Physiology step of the band, at the pace of the simulated clock.
+ *
+ * The body layer is deterministic and pure in the seed, the tick and its own
+ * state, so the band lives at the same speed whatever the server interval is:
+ * one step per `BODY.SIM_STEP_MINUTES` of simulated time, in fixed steps, with
+ * the remainder carried. It never reads the wall clock and never waits on
+ * anything.
+ */
+function stepBand(rt: WorldRuntime): SimEvent[] {
+  const out: SimEvent[] = [];
+  const step = BODY.SIM_STEP_MINUTES;
+  let guard = 0;
+  while (rt.row.tick - rt.sim.lastBodyTick >= step && guard < 8) {
+    guard++;
+    rt.sim.lastBodyTick += step;
+    const events: BodyEvent[] = stepBodies(rt.bodyWorld, rt.sim.bodies, rt.sim.lastBodyTick, step);
+    for (const e of events) {
+      out.push({
+        kind: e.kind,
+        severity: e.severity,
+        data: { ...e.data, bodyId: e.bodyId, clock: worldTime(rt.sim.lastBodyTick) },
+      });
+    }
+  }
+  // A world loaded from an old snapshot, or one running at x16, must not march
+  // away from the clock: the band is brought up to date instead of catching up
+  // one-minute-at-a-time for an hour of real time.
+  if (rt.row.tick - rt.sim.lastBodyTick > 60) rt.sim.lastBodyTick = rt.row.tick;
+  return out;
+}
+
+/** The band as the client sees it: what a person standing next to them sees. */
+export function bodiesView(rt: WorldRuntime): BodyView[] {
+  return rt.sim.bodies.map((b) => bodyView(b, rt.row.tick));
 }
 
 export function tickIntervalMs(): number {
@@ -265,6 +322,11 @@ export function stateDigest(row: WorldRow, sim: SimState, eventCount: number): s
 function round(v: number, digits: number): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
+}
+
+/** The band of a world that has lived nothing yet: a fresh group at the spawn. */
+export function freshBodies(seed: number, spawn: SpawnPoint, tick: number): Body[] {
+  return spawnBand(seed, spawn, tick, new BodyWorld(seed));
 }
 
 /** Test helper: run the physical chronicle forward from a tick without a DB. */

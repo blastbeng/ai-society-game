@@ -117,6 +117,21 @@ Rules:
   documented minimum for one-off props.
 - Anchor at the **footprint base**, never at the sprite centre: a body stands on
   its tile, a tree grows out of it.
+- **A human being** (added 2026-11-11). Head 1/7 of the height, legs half,
+  shoulders a quarter; a child is not a scaled adult but a bigger head on shorter
+  shins. Eight directions, a two-frame gait (stride in profile, bob from the
+  front), a limp when hurt, a low silhouette when asleep or dead. Skin, hair and
+  build vary because bodies vary; nothing is worn, because at t=0 nothing has
+  been invented. One dark outline (`rgba(26,16,10,.55)`) on every limb so the
+  figure reads against grass, sand and snow; a shade under the jaw so the head
+  sits on a neck; the shadow side of the torso at 22 % alpha. **Never** a 3–8 px
+  dot, never a uniform mannequin row, never a silhouette that could be the same
+  person twice: the four numbers that differ (height, build, skin, hair) are the
+  minimum of individuality at this stage.
+- **Texel density follows the zoom band.** A sprite is painted at the size it is
+  drawn (¼-step buckets, 0.75…2.5), and its `scale` is divided by that density.
+  A 72 px sprite blown up to 2× is a blur, and a sprite drawn at 2× density but
+  not divided back is a giant clipped by its own frame — both are bugs.
 - Ambient life is part of the art: swaying canopies, water animation frames,
   drifting cloud shadows, rain and snow particles, foam on the shore.
 

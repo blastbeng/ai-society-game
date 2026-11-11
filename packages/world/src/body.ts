@@ -1,0 +1,1292 @@
+import { BODY, WORLD } from './params';
+import { clamp, hash2, hash4 } from './noise';
+import { daylightFactor, localMinutesAt, sunEphemeris } from './clock';
+import { latitudeAt, levelOfHeight } from './terrain';
+import { tileAt, type Tile } from './chunk';
+import { weatherAt, type Weather } from './weather';
+import { BIOMES } from './biomes';
+import { WaterReach, type WaterKind } from './waterreach';
+
+/**
+ * The body of a human being with empty hands.
+ *
+ * This module is the *body*, not the mind. It owns physiology (glycogen, fat,
+ * water, core temperature, fatigue, injury, health), the senses a body has
+ * (what grows here, where water is, where the wind is broken) and the reflex
+ * layer that keeps a body alive when nobody decides for it. The will — an LLM
+ * deliberation outside the tick — arrives in S2 and orders the same primitive
+ * actions; it never replaces this layer, which is its fallback.
+ *
+ * Nothing here is cultural and nothing here is authored: no word, no garment,
+ * no role, no skill, no name. A body is a mammal with a metabolism, and what it
+ * does is derived from its needs, its senses and the world around it.
+ */
+
+export type BodyAction = 'idle' | 'wander' | 'drink' | 'forage' | 'sleep' | 'shelter';
+export type Sex = 'female' | 'male';
+
+export interface Body {
+  /** Deterministic identity inside the world: seed and ordinal, never a name. */
+  id: string;
+  /** Fractional tile coordinates. A body walks a continuous ground. */
+  x: number;
+  y: number;
+  /** Terrace the feet stand on (simulation state, drawn as a vertical offset). */
+  level: number;
+  sex: Sex;
+  /** Simulated minute of birth; negative for the band that already exists at t=0. */
+  bornAt: number;
+  /** Lifespan drawn per individual, in simulated minutes. */
+  lifespan: number;
+  heightM: number;
+  massKg: number;
+  /** Glycogen store, kcal. Depletes in about a day; that is what hunger is. */
+  energyKcal: number;
+  /** Fat reserve, kcal. What starvation eats, over weeks. */
+  fatKcal: number;
+  /** Body water, litres. */
+  waterL: number;
+  /** Core temperature, °C. */
+  coreC: number;
+  /** Sleep pressure, 0..1. */
+  fatigue: number;
+  /** Health, 0..1; death at 0. */
+  health: number;
+  /** Injury, 0..1; slows the body and is visible in its gait. */
+  injury: number;
+  /** Shared body warmth with the bodies around, 0..1. Derived every step. */
+  crowding: number;
+  /** Appearance, drawn once from the seed: tone indices, never an authored look. */
+  skin: number;
+  hair: number;
+  hairStyle: number;
+  build: number;
+  /** Continuous behavioural dispositions in 0..1: how a body responds, not a type. */
+  caution: number;
+  endurance: number;
+  /** A stable scan bearing, so that two bodies never search the same way. */
+  bearing: number;
+
+  action: BodyAction;
+  /** True once the body has reached the spot where the action happens. */
+  engaged: boolean;
+  /** When the current action's effect completes (simulated minute). */
+  actionUntil: number;
+  goalX: number | null;
+  goalY: number | null;
+  lastDecision: number;
+  /** Simulated minute of the last step that actually moved the body. */
+  lastMoved: number;
+  /** Where the body returns when it has nothing to do. */
+  homeX: number;
+  homeY: number;
+  /** Quantised facing, 0..7 clockwise from +x (east), for the 8 sprite directions. */
+  facing: number;
+
+  /** Cause of death, or null while alive. A body stays as history after it dies. */
+  cause: 'dehydration' | 'starvation' | 'hypothermia' | 'hyperthermia' | 'injury' | 'age' | null;
+  diedAt: number | null;
+}
+
+/** The part of a body another body or the client can perceive. */
+export interface BodyView {
+  id: string;
+  x: number;
+  y: number;
+  level: number;
+  sex: Sex;
+  ageYears: number;
+  heightM: number;
+  massKg: number;
+  skin: number;
+  hair: number;
+  hairStyle: number;
+  build: number;
+  facing: number;
+  action: BodyAction;
+  alive: boolean;
+  cause: Body['cause'];
+  /** 0..1 fractions of capacity, for the sheet and the bars. */
+  energy: number;
+  reserve: number;
+  water: number;
+  warmth: number;
+  fatigue: number;
+  health: number;
+  injury: number;
+  coreC: number;
+  /** Minutes this body has lived in this world. */
+  livedMinutes: number;
+}
+
+export interface BodyEvent {
+  kind: 'death' | 'injury';
+  bodyId: string;
+  severity: number;
+  data: Record<string, unknown>;
+}
+
+export interface BodyEnvironment {
+  airC: number;
+  windSpeed: number;
+  /** Rain, snow and standing water on the skin, 0..1. */
+  wetness: number;
+  daylight: number;
+  sunAltitude: number;
+  /** Canopy overhead, 0..1: cuts the sun and some of the wind. */
+  shade: number;
+  /** Windbreak from canopy and relief, 0..1. */
+  shelter: number;
+  /** Standing in water. */
+  wading: boolean;
+  waterDepth: number;
+}
+
+/** A per-place summary of what a body's senses tell it, cached per tile. */
+export interface LocalSense {
+  /** Flora productivity of this tile in [0, ~1.4]; food is what grows. */
+  food: number;
+  canopy: number;
+  shelter: number;
+  water: boolean;
+  waterDepth: number;
+  /** A bank: this tile is dry ground beside water a body can drink from. */
+  waterNear: boolean;
+  walkable: boolean;
+}
+
+/**
+ * The runtime side of a band: deterministic tile/weather caches.
+ *
+ * These maps are *caches of a pure function* — evicting an entry costs a
+ * recomputation and can never change the world, which is why the limits here
+ * are caches and not caps on the simulated state (see the cap audit).
+ */
+export class BodyWorld {
+  private tiles = new Map<string, Tile>();
+  private locals = new Map<string, LocalSense>();
+  /** The air, sampled on the sensing grid of `BODY.SENSE_CELL_TILES` per hour. */
+  private cells = new Map<string, Weather>();
+  /** The way round a wall a body has already worked out, keyed by body. */
+  private routes = new Map<string, { goal: string; path: Array<{ x: number; y: number }> }>();
+  /** Goals a body could not route, and the minute it may try them again. */
+  private routeMiss = new Map<string, number>();
+  /** Which water can be walked to, flooded once per block of ground. */
+  readonly water: WaterReach;
+
+  constructor(readonly seed: number) {
+    this.water = new WaterReach(seed);
+  }
+
+  routeFor(bodyId: string): { goal: string; path: Array<{ x: number; y: number }> } | null {
+    return this.routes.get(bodyId) ?? null;
+  }
+
+  /** A goal that could not be routed is dropped for a while: a flood on every
+   *  decision would cost the band more than the goal is worth. */
+  routeBlockedUntil(bodyId: string): number {
+    return this.routeMiss.get(bodyId) ?? -Infinity;
+  }
+
+  markRouteMiss(bodyId: string, tick: number): void {
+    this.routeMiss.set(bodyId, tick + BODY.ROUTE_RETRY_MINUTES);
+  }
+
+  setRoute(bodyId: string, goal: string, path: Array<{ x: number; y: number }> | null): void {
+    if (!path) {
+      this.routes.delete(bodyId);
+      return;
+    }
+    this.routes.set(bodyId, { goal, path });
+    // Body ids are few compared with tiles; the map is bounded by the band.
+    if (this.routes.size > 512) {
+      const oldest = this.routes.keys().next().value as string;
+      this.routes.delete(oldest);
+    }
+  }
+
+  /**
+   * A bounded breadth-first walk from one tile to another over ground the body
+   * could actually cross: same rule as `moveToward` (no water past the wading
+   * depth, no rise or drop past a step). It is how a body goes *around* a
+   * terrace instead of standing against it for ever. Deterministic, and pure in
+   * the world — the route is a cache of a walk, not a state of the world.
+   */
+  route(fromX: number, fromY: number, goalX: number, goalY: number): Array<{ x: number; y: number }> | null {
+    if (fromX === goalX && fromY === goalY) return [];
+    const startKey = `${fromX},${fromY}`;
+    const prev = new Map<string, string>([[startKey, '']]);
+    const queue: string[] = [startKey];
+    let head = 0;
+    const goalKey = `${goalX},${goalY}`;
+    while (head < queue.length && prev.size < BODY.ROUTE_NODES) {
+      const key = queue[head++];
+      const comma = key.indexOf(',');
+      const x = Number(key.slice(0, comma));
+      const y = Number(key.slice(comma + 1));
+      const here = this.tile(x, y);
+      // The same eight directions the walking uses, with the same rule against
+      // cutting a corner: a route that a body could not walk is not a route.
+      for (const [dx, dy] of [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const nk = `${nx},${ny}`;
+        if (prev.has(nk)) continue;
+        const next = this.tile(nx, ny);
+        // The same step the walking takes and the same one the water flood
+        // takes: a diagonal is a step, because the ground is continuous and a
+        // person walks the fall line of a slope.
+        if (next.water && next.water.depth > BODY.WADE_DEPTH_M) continue;
+        if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) continue;
+        prev.set(nk, key);
+        if (nk === goalKey) {
+          const path: Array<{ x: number; y: number }> = [];
+          let cursor = nk;
+          while (cursor && cursor !== startKey) {
+            const c = cursor.indexOf(',');
+            path.push({ x: Number(cursor.slice(0, c)), y: Number(cursor.slice(c + 1)) });
+            cursor = prev.get(cursor) ?? '';
+          }
+          path.reverse();
+          return path;
+        }
+        queue.push(nk);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The walk to the nearest bank a body can actually reach, a tile at a time.
+   *
+   * The terraced world can put a lake twenty tiles away behind a cliff, so
+   * "nearest water" and "water I can walk to" are different questions; the
+   * answer here is the flood of `WaterReach`, computed once per block of ground
+   * and shared by every body in it, never a search per body and per thirst.
+   */
+  waterPath(fromX: number, fromY: number): Array<{ x: number; y: number }> | null {
+    const path = this.water.path(fromX, fromY);
+    if (path) return path;
+    // Standing at the bank already: a body drinks where it is.
+    return this.local(Math.round(fromX), Math.round(fromY)).waterNear ? [{ x: Math.round(fromX), y: Math.round(fromY) }] : null;
+  }
+
+  /** Which water that walk ends at, or null when none can be walked to. */
+  waterKindHere(fromX: number, fromY: number): WaterKind | null {
+    return this.water.waterKind(Math.round(fromX), Math.round(fromY));
+  }
+
+  /**
+   * Water runs downhill. A body that can neither walk to a bank nor see one
+   * follows the fall of the ground: every landscape on this planet drains into
+   * a river, a lake or the sea, so descending is walking toward water. It is
+   * what a thirsty animal does, and it needs no search at all.
+   */
+  downhill(fromX: number, fromY: number, steps = 10): { x: number; y: number } | null {
+    let x = Math.round(fromX);
+    let y = Math.round(fromY);
+    const start = { x, y };
+    let height = this.tile(x, y).height;
+    for (let i = 0; i < steps; i++) {
+      let best: { x: number; y: number; h: number } | null = null;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const tile = this.tile(nx, ny);
+        if (tile.water && tile.water.depth > BODY.WADE_DEPTH_M) continue;
+        if (tile.height >= height - 0.05) continue;
+        if (!best || tile.height < best.h) best = { x: nx, y: ny, h: tile.height };
+      }
+      if (!best) break;
+      x = best.x;
+      y = best.y;
+      height = best.h;
+    }
+    return x === start.x && y === start.y ? null : { x, y };
+  }
+
+  /**
+   * Where to walk when no bank can be reached from here but water is in sight.
+   * A thirsty mammal heads for the water it can see and looks again from there:
+   * the walk out of a place the flood cannot leave is a walk, not a search.
+   */
+  towardWater(fromX: number, fromY: number): { x: number; y: number; kind: WaterKind } | null {
+    const x0 = Math.round(fromX);
+    const y0 = Math.round(fromY);
+    for (let r = 4; r <= BODY.SCAN_RADII[BODY.SCAN_RADII.length - 1]; r += 4) {
+      for (let a = 0; a < BODY.SCAN_BEARINGS; a++) {
+        const ang = (a / BODY.SCAN_BEARINGS) * Math.PI * 2;
+        const x = Math.round(x0 + Math.cos(ang) * r);
+        const y = Math.round(y0 + Math.sin(ang) * r);
+        const tile = this.tile(x, y);
+        if (!tile.water) continue;
+        return { x: Math.round(x0 + Math.cos(ang) * 8), y: Math.round(y0 + Math.sin(ang) * 8), kind: tile.water.kind as WaterKind };
+      }
+    }
+    return null;
+  }
+
+  tile(x: number, y: number): Tile {
+    const key = `${x},${y}`;
+    const hit = this.tiles.get(key);
+    if (hit) return hit;
+    const tile = tileAt(this.seed, x, y);
+    this.tiles.set(key, tile);
+    if (this.tiles.size > BODY.TILE_CACHE) {
+      const oldest = this.tiles.keys().next().value as string;
+      this.tiles.delete(oldest);
+    }
+    return tile;
+  }
+
+  /** One sample of the air at a cell centre, at the start of an hour. */
+  private cell(hour: number, cx: number, cy: number): Weather {
+    const key = `${hour},${cx},${cy}`;
+    const hit = this.cells.get(key);
+    if (hit) return hit;
+    const x = cx * BODY.SENSE_CELL_TILES;
+    const y = cy * BODY.SENSE_CELL_TILES;
+    // Sampled at the ground of the cell itself, so the sample is a pure
+    // function of seed, hour and cell and never of who is asking.
+    const w = weatherAt(this.seed, hour * 60, x, y);
+    this.cells.set(key, w);
+    if (this.cells.size > BODY.WEATHER_CACHE) {
+      const oldest = this.cells.keys().next().value as string;
+      this.cells.delete(oldest);
+    }
+    return w;
+  }
+
+  /**
+   * The air as a body senses it: the physical weather field on the sensing grid
+   * (8 tiles) and the hour, interpolated in space and in time so that the air a
+   * body feels is continuous. It is the same `weatherAt` that feeds the sky, the
+   * header and the shadows, only read at a coarser resolution — never a second
+   * weather model.
+   */
+  sensed(tick: number, x: number, y: number): Weather {
+    const hours = tick / 60;
+    const h0 = Math.floor(hours);
+    const tf = hours - h0;
+    const gx = x / BODY.SENSE_CELL_TILES;
+    const gy = y / BODY.SENSE_CELL_TILES;
+    const cx = Math.floor(gx);
+    const cy = Math.floor(gy);
+    const fx = gx - cx;
+    const fy = gy - cy;
+    const a = this.cell(h0, cx, cy);
+    const b = this.cell(h0, cx + 1, cy);
+    const c = this.cell(h0, cx, cy + 1);
+    const d = this.cell(h0, cx + 1, cy + 1);
+    const a2 = tf > 0 ? this.cell(h0 + 1, cx, cy) : a;
+    const b2 = tf > 0 ? this.cell(h0 + 1, cx + 1, cy) : b;
+    const c2 = tf > 0 ? this.cell(h0 + 1, cx, cy + 1) : c;
+    const d2 = tf > 0 ? this.cell(h0 + 1, cx + 1, cy + 1) : d;
+    const w00 = (1 - fx) * (1 - fy);
+    const w10 = fx * (1 - fy);
+    const w01 = (1 - fx) * fy;
+    const w11 = fx * fy;
+    const at = (pick: (w: Weather) => number): number =>
+      ((pick(a) * w00 + pick(b) * w10 + pick(c) * w01 + pick(d) * w11) * (1 - tf))
+      + ((pick(a2) * w00 + pick(b2) * w10 + pick(c2) * w01 + pick(d2) * w11) * tf);
+    // The kind of precipitation is a label, not a quantity: it comes from the
+    // cell that carries the most of what is falling, so rain never becomes snow
+    // because of a weighted average.
+    let heaviest = a;
+    let most = a.precipitation;
+    for (const corner of [b, c, d]) {
+      if (corner.precipitation > most) {
+        most = corner.precipitation;
+        heaviest = corner;
+      }
+    }
+    return {
+      temperature: at((w) => w.temperature),
+      humidity: at((w) => w.humidity),
+      pressure: at((w) => w.pressure),
+      cloud: at((w) => w.cloud),
+      precipitation: at((w) => w.precipitation),
+      precipKind: heaviest.precipKind,
+      windSpeed: at((w) => w.windSpeed),
+      windDir: heaviest.windDir,
+      fog: at((w) => w.fog),
+      visibility: at((w) => w.visibility),
+      wetness: at((w) => w.wetness),
+      instability: at((w) => w.instability),
+      dewPoint: at((w) => w.dewPoint),
+    };
+  }
+
+  local(x: number, y: number): LocalSense {
+    const key = `${x},${y}`;
+    const hit = this.locals.get(key);
+    if (hit) return hit;
+    const sense = localSense(this, x, y);
+    this.locals.set(key, sense);
+    if (this.locals.size > BODY.LOCAL_CACHE) {
+      const oldest = this.locals.keys().next().value as string;
+      this.locals.delete(oldest);
+    }
+    return sense;
+  }
+}
+
+/**
+ * What grows here, how much canopy is overhead and where the wind is broken.
+ * Flora productivity comes from the biome's own flora (`treeChance`,
+ * `shrubChance`, `tuftChance`, `flowerChance`, `wet`) — the same numbers that
+ * draw the ground cover — so food is a property of the biosphere and never a
+ * table of authored resources.
+ */
+export function floraProductivity(biome: Tile['biome']): number {
+  const def = BIOMES[biome];
+  return clamp(
+    def.tuftChance * 0.55 + def.shrubChance * 1.5 + def.treeChance * 1.7 + def.flowerChance * 0.35 + def.wet * 0.18,
+    0,
+    1.4,
+  );
+}
+
+function localSense(world: BodyWorld, x: number, y: number): LocalSense {
+  const t = world.tile(x, y);
+  let canopy = 0;
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      if (i === 0 && j === 0) continue;
+      const n = world.tile(x + i, y + j);
+      if (n.tree) canopy += n.tree.scale;
+      if (n.shrub) canopy += 0.18;
+    }
+  }
+  canopy = clamp(canopy / 5, 0, 1);
+  // A windbreak is canopy plus the relief upwind of this tile: a body under a
+  // lee slope is sheltered from the same wind the field carries.
+  const upwind = 6;
+  const windward = Math.max(
+    world.tile(x - upwind, y).height,
+    world.tile(x + upwind, y).height,
+    world.tile(x, y - upwind).height,
+    world.tile(x, y + upwind).height,
+  );
+  const relief = clamp((windward - t.height) / 24, 0, 0.5);
+  const depth = t.water ? t.water.depth : 0;
+  let waterNear = false;
+  if (!t.water) {
+    for (let j = -1; j <= 1 && !waterNear; j++) {
+      for (let i = -1; i <= 1; i++) {
+        if (i === 0 && j === 0) continue;
+        const n = world.tile(x + i, y + j);
+        if (n.water && n.water.depth < BODY.DRINK_DEPTH_M) {
+          waterNear = true;
+          break;
+        }
+      }
+    }
+  }
+  return {
+    food: t.water ? 0 : floraProductivity(t.biome) * (0.5 + 0.5 * clamp(t.moisture, 0, 1)),
+    canopy,
+    shelter: clamp(canopy * 0.75 + relief + (t.shrub ? 0.1 : 0) + (t.rock ? 0.12 : 0), 0, 1),
+    water: !!t.water,
+    waterDepth: depth,
+    waterNear,
+    walkable: depth < BODY.WADE_DEPTH_M,
+  };
+}
+
+/** The air and ground a body is exposed to at this moment. */
+export function environmentFor(world: BodyWorld, body: Body, tick: number): BodyEnvironment {
+  const x = Math.round(body.x);
+  const y = Math.round(body.y);
+  const tile = world.tile(x, y);
+  const w = world.sensed(tick, x, y);
+  const local = world.local(x, y);
+  const sun = sunEphemeris(localMinutesAt(tick, body.x), latitudeAt(body.y));
+  const wading = !!tile.water && tile.water.depth <= BODY.WADE_DEPTH_M;
+  const rain = w.precipKind === 'rain' || w.precipKind === 'storm';
+  const falling = rain
+    ? clamp(w.precipitation / 3, 0, 1)
+    : w.precipKind === 'hail' ? 0.8 : w.precipKind === 'snow' ? 0.45 : 0;
+  return {
+    airC: w.temperature,
+    windSpeed: w.windSpeed,
+    // Standing in water wets the skin in proportion to how deep the body is:
+    // drinking at the edge with wet ankles is not the same as wading a river.
+    // A canopy keeps most of the rain off a body standing under it: the same
+    // tree that shades the sun breaks the shower.
+    wetness: clamp(wading
+      ? Math.min(1, 0.15 + (tile.water?.depth ?? 0) / BODY.WADE_DEPTH_M)
+      : falling * 0.9 * (1 - BODY.CANOPY_RAIN_CUT * local.canopy), 0, 1),
+    daylight: daylightFactor(sun.altitude),
+    sunAltitude: sun.altitude,
+    shade: local.canopy,
+    shelter: local.shelter,
+    wading,
+    waterDepth: tile.water ? tile.water.depth : 0,
+  };
+}
+
+/** Metabolic rate of the body's current activity, in watts. */
+function metabolicW(body: Body): number {
+  const bmrW = (BODY.BMR_KCAL_PER_KG_DAY * body.massKg * 4184) / 86400;
+  // Travelling toward the place where an action happens is walking, whatever
+  // the action will be: a body does not sleep its way to a windbreak.
+  const travelling = !body.engaged && (body.action === 'drink' || body.action === 'forage' || body.action === 'sleep' || body.action === 'shelter');
+  const kind = travelling ? 'wander' : body.action;
+  const factor = kind === 'sleep' ? BODY.ACTIVITY.sleep
+    : kind === 'wander' ? BODY.ACTIVITY.walk
+      : kind === 'forage' || kind === 'drink' ? BODY.ACTIVITY.work
+        : BODY.ACTIVITY.idle;
+  return bmrW * factor;
+}
+
+export function glycogenCapacityForMass(massKg: number): number {
+  return BODY.GLYCOGEN_KCAL_PER_KG * massKg;
+}
+
+export function fatCapacityForMass(massKg: number): number {
+  return BODY.FAT_KCAL_PER_KG * massKg;
+}
+
+export function waterCapacityForMass(massKg: number): number {
+  return BODY.WATER_CAPACITY_L_PER_KG * massKg;
+}
+
+export function glycogenCapacity(body: Body): number {
+  return glycogenCapacityForMass(body.massKg);
+}
+
+export function fatCapacity(body: Body): number {
+  return fatCapacityForMass(body.massKg);
+}
+
+export function waterCapacity(body: Body): number {
+  return waterCapacityForMass(body.massKg);
+}
+
+/** Fraction of the glycogen store that is left. */
+export function energyFraction(body: Body): number {
+  return clamp(body.energyKcal / glycogenCapacity(body), 0, 1);
+}
+
+export function reserveFraction(body: Body): number {
+  return clamp(body.fatKcal / fatCapacity(body), 0, 1);
+}
+
+export function waterFraction(body: Body): number {
+  return clamp(body.waterL / waterCapacity(body), 0, 1);
+}
+
+/** Core temperature as a readable 0..1 warmth, with 37 °C at the top of comfort. */
+export function warmthFraction(body: Body): number {
+  return clamp((body.coreC - BODY.CORE_DEATH_LOW_C) / (BODY.TARGET_CORE_C - BODY.CORE_DEATH_LOW_C), 0, 1);
+}
+
+/**
+ * One physiology step. Everything is a rate in real units integrated over the
+ * simulated minutes that passed: the function is a pure function of the body,
+ * the environment and the time step, so a replay integrates identically.
+ */
+export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number): void {
+  if (body.cause) return;
+  const dtSeconds = dtMinutes * 60;
+  const production = metabolicW(body);
+  const cold = BODY.TARGET_CORE_C - body.coreC;
+  // Heat is exchanged through the skin, and skin goes with the square of the
+  // third power of mass: a small body loses less heat in absolute terms — but
+  // it also has less mass to hold what it has, and both sides of that balance
+  // are area-scaled here. Scaling only one of them is what froze the children
+  // of the band while the adults were merely cold.
+  const area = Math.pow(body.massKg / BODY.REFERENCE_MASS_KG, 2 / 3);
+  // Shivering: the body burns fuel to make heat, up to a documented maximum.
+  const shivering = cold > 0.15 ? Math.min(BODY.SHIVER_MAX_W, 60 + cold * 190) * area : 0;
+  // Sweating: the only way to lose heat above the set point, and it costs water.
+  const sweat = body.coreC > BODY.SWEAT_ABOVE_C
+    ? Math.min(BODY.SWEAT_MAX_W * area, (body.coreC - BODY.SWEAT_ABOVE_C) * 260 * area)
+    : 0;
+  // A windbreak removes wind, not heat: the body feels the air of its own lee.
+  const windEff = Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * env.shelter);
+  const wind = 1 + BODY.WIND_COUPLING * Math.pow(windEff, 1.15);
+  const wet = 1 + BODY.WET_COUPLING * env.wetness;
+  // Vasoconstriction cools the shell of the body in the cold, which is the
+  // body's own defence: the same air costs it far less than a skin held at core.
+  const coldStress = clamp((BODY.TARGET_CORE_C - body.coreC) / BODY.VASOCONSTRICTION_RANGE_C, 0, 1);
+  const skin = body.coreC - BODY.SKIN_DELTA_C - BODY.VASOCONSTRICTION_C * coldStress;
+  const dry = BODY.DRY_LOSS_W_PER_K * area * (skin - env.airC) * wind * wet;
+  const solar = BODY.SOLAR_GAIN_W * area
+    * env.daylight
+    * (1 - BODY.CANOPY_SOLAR_CUT * env.shade)
+    * Math.max(0, Math.sin((env.sunAltitude * Math.PI) / 180));
+  const huddle = Math.min(BODY.HUDDLE_MAX, BODY.HUDDLE_W * body.crowding);
+  const net = production + shivering + solar + huddle - dry - BODY.RESPIRATION_W * area - sweat;
+  body.coreC += (net * dtSeconds) / (BODY.HEAT_CAPACITY_J_PER_KG_K * body.massKg);
+
+  // Fuel: glycogen first, then the fat reserve. Shivering and sweating are part
+  // of the metabolic cost; a cold body really does eat more.
+  const burn = ((production + shivering + sweat * 0.15) * dtSeconds) / 4184;
+  if (body.energyKcal >= burn) {
+    body.energyKcal -= burn;
+  } else {
+    body.fatKcal -= burn - body.energyKcal;
+    body.energyKcal = 0;
+  }
+  if (body.fatKcal < 0) body.fatKcal = 0;
+
+  // Water: insensible loss plus sweat, higher in heat and on the move.
+  const exertion = body.action === 'forage' || body.action === 'wander' ? 1.35 : 1;
+  const baseLoss = (BODY.WATER_LOSS_L_PER_KG_DAY * body.massKg * dtMinutes) / 1440;
+  body.waterL -= baseLoss * exertion + (sweat * dtSeconds) / BODY.SWEAT_J_PER_L;
+  if (body.waterL < 0) body.waterL = 0;
+
+  // Sleep pressure: a night without sleep is a debt, not a mood.
+  if (body.action === 'sleep') {
+    body.fatigue = clamp(body.fatigue - dtMinutes / (BODY.SLEEP_HOURS * 60), 0, 1);
+  } else {
+    body.fatigue = clamp(body.fatigue + dtMinutes / (BODY.AWAKE_HOURS * 60), 0, 1);
+  }
+
+  // Health: only failures move it. Recovery is slow and only when nothing is wrong.
+  //
+  // Each failure is booked with its own name, and the body dies of the one that
+  // is actually killing it: a body whose health drains away under a slow chill
+  // is not dying of a bruise, and a chronicle that says so is lying about the
+  // world (it reported hypothermia as an injury until the attributions were
+  // summed separately).
+  let decline = 0;
+  let worst = 0;
+  let deathCause: NonNullable<Body['cause']> = 'injury';
+  const fails = (amount: number, kind: NonNullable<Body['cause']>) => {
+    if (amount <= 0) return;
+    decline += amount;
+    if (amount > worst) {
+      worst = amount;
+      deathCause = kind;
+    }
+  };
+  const water = waterFraction(body);
+  if (body.coreC < BODY.HYPOTHERMIA_C) fails(BODY.HYPOTHERMIA_DECLINE_PER_H * (BODY.HYPOTHERMIA_C - body.coreC), 'hypothermia');
+  if (body.coreC > BODY.HYPERTHERMIA_C) fails(BODY.HYPERTHERMIA_DECLINE_PER_H * (body.coreC - BODY.HYPERTHERMIA_C), 'hyperthermia');
+  if (water < BODY.DEHYDRATION_BELOW) {
+    fails((BODY.DEHYDRATION_DECLINE_PER_H * (BODY.DEHYDRATION_BELOW - water)) / BODY.DEHYDRATION_BELOW, 'dehydration');
+  }
+  if (body.fatKcal <= 0 && body.energyKcal <= 0) fails(BODY.STARVATION_DECLINE_PER_H, 'starvation');
+  fails(body.injury * 0.004, 'injury');
+  if (decline > 0) {
+    body.health = clamp(body.health - (decline * dtMinutes) / 60, 0, 1);
+  } else if (body.health < 1) {
+    body.health = clamp(body.health + (BODY.RECOVERY_PER_H * dtMinutes) / 60, 0, 1);
+  }
+  if (body.injury > 0 && body.health > 0.6) body.injury = clamp(body.injury - dtMinutes / 6000, 0, 1);
+
+  // Clamp the physical range so an extreme environment cannot produce a NaN.
+  body.coreC = clamp(body.coreC, 20, 45);
+  if (body.coreC <= BODY.CORE_DEATH_LOW_C) body.cause = 'hypothermia';
+  else if (body.coreC >= BODY.CORE_DEATH_HIGH_C) body.cause = 'hyperthermia';
+  else if (body.health <= 0) body.cause = deathCause;
+}
+
+/** Where the sun is, and whether it is night, for the reflexes. */
+function daylightAt(body: Body, tick: number): number {
+  const sun = sunEphemeris(localMinutesAt(tick, body.x), latitudeAt(body.y));
+  return daylightFactor(sun.altitude);
+}
+
+/**
+ * A deterministic per-place answer for the reflex scan. Nothing here reads the
+ * body's mood: a body looking for water is looking for water.
+ */
+function scan(
+  world: BodyWorld,
+  body: Body,
+  test: (sense: LocalSense) => boolean,
+  originX = body.x,
+  originY = body.y,
+): { x: number; y: number; sense: LocalSense } | null {
+  for (const radius of BODY.SCAN_RADII) {
+    let best: { x: number; y: number; sense: LocalSense; rank: number } | null = null;
+    for (let i = 0; i < BODY.SCAN_BEARINGS; i++) {
+      const angle = body.bearing + (i / BODY.SCAN_BEARINGS) * Math.PI * 2 + radius * 0.37;
+      const x = Math.round(originX + Math.cos(angle) * radius);
+      const y = Math.round(originY + Math.sin(angle) * radius);
+      const sense = world.local(x, y);
+      if (!test(sense)) continue;
+      // Prefer the nearest, then the richest ground; the tie-break is the
+      // body's own bearing, so two bodies choose differently.
+      const rank = radius - sense.food * 0.8;
+      if (!best || rank < best.rank) best = { x, y, sense, rank };
+    }
+    if (best) return { x: best.x, y: best.y, sense: best.sense };
+  }
+  return null;
+}
+
+/**
+ * The reflex layer: choose the next action from need, sense and body only.
+ * Priority is survival first (water, warmth, fuel, rest), and is the same for
+ * every body; what differs between individuals is what they sense, how far
+ * they search, how cautious they are and how much reserve they keep before
+ * acting — all continuous, all from their own state.
+ */
+export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] = []): void {
+  if (body.cause) return;
+  body.lastDecision = tick;
+  body.engaged = false;
+  const water = waterFraction(body);
+  const energy = energyFraction(body);
+  const daylight = daylightAt(body, tick);
+  const night = daylight < BODY.NIGHT_DAYLIGHT;
+  const air = world.sensed(tick, body.x, body.y);
+  const rainy = air.precipitation > 0.4;
+  /** Stand or sleep in a windbreak; the search starts from the home range so
+   *  that the bodies end up close enough to share warmth. */
+  /** The nearest of its own, which is where the warmth is on a cold night. */
+  const nearestOther = (within: number): Body | null => {
+    let near: Body | null = null;
+    let nearD = Infinity;
+    for (const other of band) {
+      if (other === body || other.cause) continue;
+      const d = Math.hypot(other.x - body.x, other.y - body.y);
+      if (d < nearD && d < within) {
+        nearD = d;
+        near = other;
+      }
+    }
+    return near;
+  };
+  const seekShelter = (action: 'shelter' | 'sleep'): boolean => {
+    // A body that is already cold does not go looking for scenery: heat is
+    // shared, so the first thing it does is join the nearest of its own —
+    // unless it is raining, because huddling with the soaked keeps nobody dry.
+    if (body.coreC < BODY.HUDDLE_BELOW_C && !rainy) {
+      const near = nearestOther(BODY.HUDDLE_SEARCH_TILES);
+      if (near) {
+        body.action = action;
+        body.goalX = near.x;
+        body.goalY = near.y;
+        body.actionUntil = tick + BODY.SHELTER_MINUTES;
+        return true;
+      }
+    }
+    const spot = scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
+    if (!spot) {
+      // No windbreak anywhere: naked people keep warm by keeping together. The
+      // body walks to the nearest of its own, which is where the huddle is —
+      // a reflex of a mammal, not a custom.
+      const near = nearestOther(BODY.HUDDLE_SEARCH_TILES);
+      if (!near) return false;
+      body.action = action;
+      body.goalX = near.x;
+      body.goalY = near.y;
+      body.actionUntil = tick + BODY.SHELTER_MINUTES;
+      return true;
+    }
+    body.action = action;
+    body.goalX = spot.x;
+    body.goalY = spot.y;
+    body.actionUntil = tick + (action === 'shelter' ? BODY.SHELTER_MINUTES : BODY.DECISION_MINUTES);
+    return true;
+  };
+
+  // 1. Thirst. Water has no substitute.
+  if (water < BODY.THIRST_BELOW) {
+    // Drink from the bank: a body walks to the edge and drinks there, it does
+    // not wade into the current. If the nearest water is across a cliff, the
+    // walk is the one it can actually make.
+    const path = world.waterPath(body.x, body.y);
+    if (path && path.length) {
+      const end = path[path.length - 1];
+      world.setRoute(body.id, `${end.x},${end.y}`, path.slice());
+      body.action = 'drink';
+      body.goalX = end.x;
+      body.goalY = end.y;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+      return;
+    }
+    // No bank can be walked to from this block, but water may still be in
+    // sight: head for it and look again from the ground it can reach.
+    const aim = world.towardWater(body.x, body.y) ?? world.downhill(body.x, body.y);
+    if (aim) {
+      world.setRoute(body.id, `${aim.x},${aim.y}`, null);
+      body.action = 'drink';
+      body.goalX = aim.x;
+      body.goalY = aim.y;
+      body.actionUntil = tick + BODY.TRAVEL_LIMIT_MINUTES;
+      return;
+    }
+  }
+
+  // 2. Cold. This is the body's own thermostat, not a comfort preference: below
+  //    this the shivering is spending reserves it may not have, and the body
+  //    stops what it is doing to get out of the air.
+  //
+  //    But only while it has the fuel to pay for it. Shivering is the most
+  //    expensive thing a body can do — five times its resting rate — and a day
+  //    spent out of the wind costs a day of glycogen. A body that is cold *and*
+  //    hungry eats first, because without fuel the warmth cannot be bought at
+  //    all; the other order shelters through a cold spell and starves standing
+  //    still (measured on seed 13, where the whole band did exactly that).
+  if (body.coreC < BODY.COLD_SEEK_BELOW_C && energy > BODY.HUNGER_BELOW && seekShelter('shelter')) return;
+
+  // 3. Sleep: at night, or when the debt is too large to carry. The windbreak
+  //    doubles as the sleeping place, which is how a band keeps its warmth.
+  if ((night && body.fatigue > BODY.SLEEP_AT_NIGHT_ABOVE) || body.fatigue > BODY.SLEEP_ABOVE) {
+    const spot = scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
+    // Sleeping in the open under rain is a way to die; without a windbreak the
+    // body keeps looking for one instead of lying down in the water.
+    if (rainy && !spot && seekShelter('shelter')) return;
+    body.action = 'sleep';
+    body.goalX = spot ? spot.x : body.homeX;
+    body.goalY = spot ? spot.y : body.homeY;
+    body.actionUntil = tick + BODY.DECISION_MINUTES;
+    return;
+  }
+
+  // 4. Fuel. Hunger is the glycogen store, not the fat reserve: a body eats
+  //    before it burns fat, and plans while it is still comfortable. Shivering
+  //    burns fuel, so a cold body needs food as much as it needs a windbreak.
+  const wantFood = energy < (night ? BODY.HUNGER_BELOW : BODY.FORAGE_PLAN_BELOW);
+  if (wantFood) {
+    const spot = scan(world, body, (s) => s.walkable && s.food > 0.16);
+    if (spot) {
+      body.action = 'forage';
+      body.goalX = spot.x;
+      body.goalY = spot.y;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+      return;
+    }
+  }
+
+  // 5. Cold but not in danger: out of the wind and the rain while there is
+  //    nothing more urgent to do.
+  if ((body.coreC < BODY.COLD_SEEK_BELOW_C || (rainy && body.coreC < BODY.TARGET_CORE_C)) && seekShelter('shelter')) return;
+
+  // 6. Nothing is wrong: stay near the home range, and let the sun move the body.
+  //    A cautious body keeps a shorter leash; an enduring one wanders further.
+  const leash = BODY.HOME_RADIUS_TILES * (0.45 + 0.35 * (1 - body.caution) + 0.3 * body.endurance);
+  const drift = Math.hypot(body.x - body.homeX, body.y - body.homeY);
+  if (drift > leash) {
+    body.action = 'wander';
+    body.goalX = body.homeX;
+    body.goalY = body.homeY;
+    body.actionUntil = tick + BODY.WANDER_MINUTES;
+    return;
+  }
+  const roll = hash2(world.seed ^ 0x51ee1, Math.round(body.x * 3), Math.round(tick / BODY.DECISION_MINUTES));
+  if (roll < 0.45) {
+    body.action = 'idle';
+    body.goalX = null;
+    body.goalY = null;
+    body.actionUntil = tick + BODY.WANDER_MINUTES;
+  } else {
+    const angle = body.bearing + roll * Math.PI * 2;
+    const r = 3 + roll * 6;
+    body.action = 'wander';
+    body.goalX = clamp(body.homeX + Math.cos(angle) * r, body.homeX - leash, body.homeX + leash);
+    body.goalY = clamp(body.homeY + Math.sin(angle) * r, body.homeY - leash, body.homeY + leash);
+    body.actionUntil = tick + BODY.WANDER_MINUTES;
+  }
+}
+
+/** How far a body can walk in one step, in tiles, through this ground. */
+function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
+  let speed = BODY.WALK_MPS;
+  if (to.water) speed *= BODY.WADE_SPEED;
+  const slope = to.slope;
+  if (slope > 1) speed *= Math.max(BODY.SLOPE_MIN_SPEED, 1 / (1 + BODY.SLOPE_SLOWDOWN * (slope - 1)));
+  speed *= 1 - 0.55 * body.injury;
+  return (speed * dtMinutes * 60) / WORLD.TILE_METRES;
+}
+
+/**
+ * Walk toward the goal, a tile at a time, around walls rather than through
+ * them. The body never enters water deeper than its wading depth and never
+ * climbs a rise it could not step up: the elevation level is state, not a
+ * drawing offset.
+ *
+ * The walk is made of substeps of at most one tile. A minute of walking covers
+ * up to twenty tiles, and a single bound of that length would let a body cross
+ * a cliff because only the far end of the jump were checked. A body crosses the
+ * ground it walks on, one tile at a time, and the terrain that it meets is the
+ * terrain it must go round.
+ */
+function moveToward(world: BodyWorld, body: Body, dtMinutes: number, events: BodyEvent[], allowRoute = false): void {
+  if (body.goalX == null || body.goalY == null) return;
+  const goalX = body.goalX;
+  const goalY = body.goalY;
+  if (Math.hypot(goalX - body.x, goalY - body.y) < BODY.REACH_TILES) return;
+  const hereTile = world.tile(Math.round(body.x), Math.round(body.y));
+  let remaining = stepDistance(body, hereTile, dtMinutes);
+  const goalKey = `${goalX},${goalY}`;
+  let movedAny = false;
+
+  /** One substep of at most a tile, sliding along an axis when the line is blocked. */
+  const slide = (tx: number, ty: number, step: number): boolean => {
+    const dx = tx - body.x;
+    const dy = ty - body.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return false;
+    const here = world.tile(Math.round(body.x), Math.round(body.y));
+    for (const [vx, vy] of [[dx / d, dy / d], [dx / d, 0], [0, dy / d]] as const) {
+      if (Math.hypot(vx, vy) < 1e-6) continue;
+      const nx = body.x + vx * step;
+      const ny = body.y + vy * step;
+      const next = world.tile(Math.round(nx), Math.round(ny));
+      if (next.water && next.water.depth > BODY.WADE_DEPTH_M) continue;
+      // A cliff face is not a step: the body walks around it, because the
+      // elevation it stands on is state. Everything gentler than that it climbs.
+      if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) continue;
+      body.x = nx;
+      body.y = ny;
+      body.level = levelOfHeight(next.height);
+      const angle = Math.atan2(vy, vx);
+      body.facing = (Math.round(angle / (Math.PI / 4)) % 8 + 8) % 8;
+      return true;
+    }
+    return false;
+  };
+
+  while (remaining > 0.08) {
+    const left = Math.hypot(goalX - body.x, goalY - body.y);
+    if (left < BODY.REACH_TILES * 0.6) break;
+    let tx = goalX;
+    let ty = goalY;
+    const route = world.routeFor(body.id);
+    if (route && route.goal === goalKey) {
+      // Follow the way round: drop the waypoints already reached.
+      while (route.path.length && Math.hypot(route.path[0].x - body.x, route.path[0].y - body.y) < 0.6) route.path.shift();
+      if (route.path.length && Math.hypot(route.path[0].x - body.x, route.path[0].y - body.y) < 4) {
+        tx = route.path[0].x;
+        ty = route.path[0].y;
+      }
+    }
+    const step = Math.min(1, remaining, Math.hypot(tx - body.x, ty - body.y));
+    if (!slide(tx, ty, step)) {
+      if (allowRoute && body.lastDecision >= world.routeBlockedUntil(body.id)) {
+        // Against a wall: work out the way round it once, then follow it. Only
+        // for a goal that matters — a wanderer that meets a terrace simply turns
+        // away instead of paying for a flood search.
+        const path = world.route(Math.round(body.x), Math.round(body.y), Math.round(goalX), Math.round(goalY));
+        world.setRoute(body.id, goalKey, path);
+        if (!path) {
+          world.markRouteMiss(body.id, body.lastDecision);
+          break;
+        }
+        continue;
+      }
+      break;
+    }
+    remaining -= step;
+    movedAny = true;
+  }
+
+  if (!movedAny) return;
+
+  // Broken ground under a moving body is a real source of injury.
+  const slope = world.tile(Math.round(body.x), Math.round(body.y)).slope;
+  if (slope > BODY.STUMBLE_SLOPE) {
+    const roll = hash4(world.seed ^ 0xdead1, Math.floor(body.x * 4), Math.floor(body.y * 4), Math.floor(body.lastDecision));
+    if (roll < BODY.STUMBLE_CHANCE_PER_MIN * dtMinutes) {
+      const injury = BODY.STUMBLE_INJURY * (0.5 + roll * 8);
+      body.injury = clamp(body.injury + injury, 0, 1);
+      body.health = clamp(body.health - injury * 0.55, 0, 1);
+      events.push({
+        kind: 'injury',
+        bodyId: body.id,
+        severity: clamp(injury, 0, 1),
+        data: { x: round(body.x, 1), y: round(body.y, 1), slope: round(slope, 2) },
+      });
+    }
+  }
+}
+
+/** Finish an action that the body has been performing. */
+function completeAction(world: BodyWorld, body: Body, tick: number): void {
+  const gx = body.goalX == null ? Math.round(body.x) : body.goalX;
+  const gy = body.goalY == null ? Math.round(body.y) : body.goalY;
+  if (body.action === 'drink') {
+    // Drinking is a physical act at a physical place: water has to be at hand.
+    // A body that walked to an aim point and found dry ground has not drunk,
+    // and must keep looking.
+    const sense = world.local(gx, gy);
+    if (sense.waterNear || (sense.water && sense.waterDepth <= BODY.DRINK_DEPTH_M)) {
+      body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.DRINK_L);
+    }
+  } else if (body.action === 'forage') {
+    const sense = world.local(gx, gy);
+    body.energyKcal = Math.min(glycogenCapacity(body), body.energyKcal + sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY);
+    body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
+  }
+  body.action = 'idle';
+  body.engaged = false;
+  body.goalX = null;
+  body.goalY = null;
+  body.actionUntil = tick + BODY.DECISION_MINUTES;
+}
+
+/** Count the bodies close enough to share warmth with each one. */
+function updateCrowding(bodies: Body[]): void {
+  for (const body of bodies) {
+    if (body.cause) {
+      body.crowding = 0;
+      continue;
+    }
+    let near = 0;
+    for (const other of bodies) {
+      if (other === body || other.cause) continue;
+      if (Math.hypot(other.x - body.x, other.y - body.y) < BODY.HUDDLE_RADIUS_TILES) near++;
+    }
+    // Three neighbours already saturate the shared warmth of a huddle.
+    body.crowding = Math.min(1, near / 3);
+  }
+}
+
+/**
+ * One step of a whole band: physiology, action progress and movement. Returns
+ * the physical events a person standing there would notice — a death, an injury.
+ */
+export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
+  updateCrowding(bodies);
+  const events: BodyEvent[] = [];
+  for (const body of bodies) {
+    if (body.cause) continue;
+    // Age is a state, not a script: a body dies when its own clock runs out.
+    if (tick - body.bornAt > body.lifespan) {
+      body.cause = 'age';
+      body.diedAt = tick;
+      events.push(deathEvent(body, tick, 'age'));
+      continue;
+    }
+    const env = environmentFor(world, body, tick);
+    metabolize(body, env, dtMinutes);
+    if (body.cause) {
+      body.diedAt = tick;
+      events.push(deathEvent(body, tick, body.cause));
+      continue;
+    }
+
+    // A decision that fires every two minutes would wipe a 25-minute forage —
+    // or a drink already at the bank — before it finishes. The body re-decides
+    // when it has nothing in progress, and is *woken* out of rest by an
+    // emergency, but work in hand is finished first.
+    const water = waterFraction(body);
+    const emergency = water < BODY.EMERGENCY_WATER_BELOW
+      || body.coreC < BODY.COLD_SEEK_BELOW_C - 0.6
+      || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6;
+    const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && tick >= body.actionUntil);
+    const interrupt = emergency && body.action !== 'drink' && body.action !== 'forage';
+    if (tick - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, tick, bodies);
+
+    const wasX = body.x;
+    const wasY = body.y;
+    // Working in place is not being stuck: only a body that is *travelling* and
+    // getting nowhere needs breaking out.
+    if (!body.engaged && tick - body.lastMoved >= BODY.STUCK_MINUTES) {
+      // A body that cannot move is broken, not patient. It gives up the plan,
+      // forgets the way round, and steps aside by reflex; a stuck band would
+      // otherwise stand still until it starved, which is a defect and not fate.
+      world.setRoute(body.id, '', null);
+      const backX = body.x - (body.goalX ?? body.x);
+      const backY = body.y - (body.goalY ?? body.y);
+      // Square to the direction that failed, so the step is out of the trap.
+      const away = (Math.abs(backX) + Math.abs(backY) < 1e-6 ? body.bearing : Math.atan2(backY, backX)) + Math.PI / 2;
+      body.action = 'wander';
+      body.engaged = false;
+      body.goalX = body.x + Math.cos(away) * 3;
+      body.goalY = body.y + Math.sin(away) * 3;
+      body.actionUntil = tick + BODY.WANDER_MINUTES;
+      body.lastMoved = tick;
+    }
+
+    if (body.action === 'drink' || body.action === 'forage') {
+      const gx = body.goalX ?? body.x;
+      const gy = body.goalY ?? body.y;
+      if (!body.engaged) {
+        // What counts is the ground under the feet, not a waypoint: a body that
+        // reaches the bank drinks there, even if the last tile of the walk is
+        // half a step further on.
+        const here = world.local(Math.round(body.x), Math.round(body.y));
+        const atWork = body.action === 'drink'
+          ? here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M)
+          : here.walkable && here.food > 0.16;
+        if (atWork || Math.hypot(gx - body.x, gy - body.y) <= BODY.REACH_TILES) {
+          body.engaged = true;
+          body.actionUntil = tick + (body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES);
+        } else {
+          moveToward(world, body, dtMinutes, events, true);
+          // A goal the body cannot reach is given up, not walked at forever.
+          if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick);
+        }
+      }
+      if (body.engaged && tick >= body.actionUntil) completeAction(world, body, tick);
+    } else if (body.action === 'sleep' || body.action === 'shelter') {
+      const gx = body.goalX ?? body.x;
+      const gy = body.goalY ?? body.y;
+      if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
+        moveToward(world, body, dtMinutes, events, true);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick);
+      } else {
+        body.engaged = true;
+        // Sleep ends when the debt is paid, or at first light for a light sleeper.
+        const rested = body.fatigue <= BODY.WAKE_BELOW;
+        const morning = body.action === 'sleep' && daylightAt(body, tick) > BODY.NIGHT_DAYLIGHT && body.fatigue < 0.35;
+        // A body does not stay in the windbreak for ever: it stands there until
+        // it is warm, or until the spell is over and it weighs its needs again.
+        const spellOver = body.action === 'shelter' && tick >= body.actionUntil;
+        if (rested || morning || spellOver) decide(world, body, tick);
+      }
+    } else if (body.action === 'wander') {
+      moveToward(world, body, dtMinutes, events, false);
+      if (tick >= body.actionUntil) decide(world, body, tick);
+    } else if (tick >= body.actionUntil) {
+      decide(world, body, tick);
+    }
+    if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
+  }
+  return events;
+}
+
+function deathEvent(body: Body, tick: number, cause: NonNullable<Body['cause']>): BodyEvent {
+  return {
+    kind: 'death',
+    bodyId: body.id,
+    severity: clamp(1 - body.health, 0, 1),
+    data: {
+      cause,
+      ageYears: round((tick - body.bornAt) / WORLD.MINUTES_PER_YEAR, 2),
+      x: round(body.x, 1),
+      y: round(body.y, 1),
+      level: body.level,
+      coreC: round(body.coreC, 1),
+      water: round(waterFraction(body), 3),
+      energy: round(energyFraction(body), 3),
+    },
+  };
+}
+
+/** Growth: a human reaches adult height around sixteen and does not shrink. */
+export function heightForAge(sex: Sex, ageYears: number, adultHeight: number): number {
+  const t = clamp(ageYears / BODY.ADULT_AGE_YEARS, 0, 1);
+  // A fast infant curve and a slower adolescent one, continuous at both ends.
+  const growth = 0.3 + 0.7 * (t < 0.35
+    ? Math.pow(t / 0.35, 0.7) * 0.62
+    : 0.62 + 0.38 * Math.pow((t - 0.35) / 0.65, 0.85));
+  return Math.max(BODY.HEIGHT_AT_BIRTH_M, adultHeight * growth);
+}
+
+/** The first band: a group of human beings with empty hands, at the spawn. */
+export function spawnBand(seed: number, spawn: { x: number; y: number }, tick: number, world: BodyWorld): Body[] {
+  const bodies: Body[] = [];
+  for (let i = 0; i < BODY.BAND_SIZE; i++) bodies.push(makeBody(seed, spawn, tick, i));
+  for (const body of bodies) {
+    // A member of the band cannot wake up somewhere it could never walk out of:
+    // a scatter point inside a pocket of the terrain would starve it beside
+    // water it cannot reach. Such a body starts with the others.
+    if (world.water.distance(Math.round(body.x), Math.round(body.y)) < 0) {
+      body.x = spawn.x + 0.5;
+      body.y = spawn.y + 0.5;
+    }
+    const tile = world.tile(Math.round(body.x), Math.round(body.y));
+    body.level = levelOfHeight(tile.height);
+    body.homeX = Math.round(body.homeX) + 0.5;
+    body.homeY = Math.round(body.homeY) + 0.5;
+  }
+  return bodies;
+}
+
+function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, index: number): Body {
+  const r = (n: number): number => hash4(seed ^ 0xb0d1e5, index, n, 7);
+  const sex: Sex = r(1) < 0.5 ? 'female' : 'male';
+  // Ages spread over the whole range, with more adults than infants: a band is
+  // a population, not a list of archetypes.
+  const ageYears = BODY.AGE_MIN_YEARS + (BODY.AGE_MAX_YEARS - BODY.AGE_MIN_YEARS) * Math.pow(r(2), 1.35);
+  const adultHeight = BODY.ADULT_HEIGHT_M[sex] + (r(3) - 0.5) * 2 * BODY.ADULT_HEIGHT_SPREAD_M;
+  const heightM = heightForAge(sex, ageYears, adultHeight);
+  const build = 0.86 + r(4) * 0.28;
+  const adultMass = BODY.ADULT_MASS_KG[sex] + (r(5) - 0.5) * 2 * BODY.ADULT_MASS_SPREAD_KG;
+  const massKg = adultMass * Math.pow(heightM / adultHeight, 2.2) * build;
+  const angle = r(6) * Math.PI * 2;
+  const radius = Math.sqrt(r(7)) * BODY.BAND_SCATTER_TILES;
+  const x = Math.round(spawn.x + Math.cos(angle) * radius);
+  const y = Math.round(spawn.y + Math.sin(angle) * radius);
+  const lifespan = (BODY.LIFESPAN_YEARS.min + r(8) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
+  return {
+    id: `${(seed >>> 0).toString(36)}-${index}`,
+    x: x + 0.5,
+    y: y + 0.5,
+    level: 0,
+    sex,
+    bornAt: tick - ageYears * WORLD.MINUTES_PER_YEAR,
+    lifespan,
+    heightM,
+    massKg,
+    energyKcal: glycogenCapacityForMass(massKg) * (0.55 + 0.4 * r(9)),
+    fatKcal: fatCapacityForMass(massKg) * (0.6 + 0.4 * r(10)),
+    waterL: waterCapacityForMass(massKg) * 0.85,
+    coreC: BODY.TARGET_CORE_C,
+    fatigue: r(11) * 0.5,
+    health: 1,
+    injury: 0,
+    crowding: 0,
+    skin: Math.floor(r(12) * 4),
+    hair: Math.floor(r(13) * 4),
+    hairStyle: Math.floor(r(14) * 3),
+    build,
+    caution: r(15),
+    endurance: r(16),
+    bearing: r(17) * Math.PI * 2,
+    action: 'idle',
+    engaged: false,
+    actionUntil: tick,
+    goalX: null,
+    goalY: null,
+    lastDecision: tick - r(18) * BODY.DECISION_MINUTES,
+    lastMoved: tick,
+    // One home range for the band: people scatter, but they come back to the
+    // same place — which is why they can find each other in the dark.
+    homeX: spawn.x + 0.5,
+    homeY: spawn.y + 0.5,
+    facing: Math.floor(r(19) * 8),
+    cause: null,
+    diedAt: null,
+  };
+}
+
+/**
+ * The client view of a body: what a person standing next to it could see. It is
+ * derived from the state and never stored, so the wire format cannot drift out
+ * of sync with the simulation.
+ */
+export function bodyView(body: Body, tick: number): BodyView {
+  return {
+    id: body.id,
+    x: round(body.x, 3),
+    y: round(body.y, 3),
+    level: body.level,
+    sex: body.sex,
+    ageYears: round((tick - body.bornAt) / WORLD.MINUTES_PER_YEAR, 2),
+    heightM: round(body.heightM, 2),
+    massKg: round(body.massKg, 1),
+    skin: body.skin,
+    hair: body.hair,
+    hairStyle: body.hairStyle,
+    build: round(body.build, 3),
+    facing: body.facing,
+    action: body.action,
+    alive: !body.cause,
+    cause: body.cause,
+    energy: round(energyFraction(body), 3),
+    reserve: round(reserveFraction(body), 3),
+    water: round(waterFraction(body), 3),
+    warmth: round(warmthFraction(body), 3),
+    fatigue: round(body.fatigue, 3),
+    health: round(body.health, 3),
+    injury: round(body.injury, 3),
+    coreC: round(body.coreC, 2),
+    livedMinutes: round(Math.max(0, tick - body.bornAt), 1),
+  };
+}
+
+function round(v: number, digits: number): number {
+  const m = 10 ** digits;
+  return Math.round(v * m) / m;
+}

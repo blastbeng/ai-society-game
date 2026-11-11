@@ -13,17 +13,20 @@ interface Props {
   onFrame?: (info: FrameInfo) => void;
   onLoading?: (loading: boolean, progress: number) => void;
   onEngine?: (engine: WorldEngine | null) => void;
+  onSelect?: (id: string | null) => void;
 }
 
-export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onFrame, onLoading, onEngine }: Props) {
+export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onFrame, onLoading, onEngine, onSelect }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WorldEngine | null>(null);
   const frameRef = useRef(onFrame);
   const loadingRef = useRef(onLoading);
+  const selectRef = useRef(onSelect);
 
   frameRef.current = onFrame;
   loadingRef.current = onLoading;
+  selectRef.current = onSelect;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -60,6 +63,7 @@ export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onF
         simMinutes,
         onFrame: (info) => frameRef.current?.(info),
         onLoading: (loading, progress) => loadingRef.current?.(loading, progress),
+        onSelect: (id) => selectRef.current?.(id),
       });
       engineRef.current = engine;
       if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__ais = engine;

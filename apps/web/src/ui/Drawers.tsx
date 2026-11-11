@@ -2,7 +2,8 @@ import { useState } from 'react';
 import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
-import type { ChronicleEvent, FrameInfo, PublicWorld, SessionUser } from '../types';
+import type { BodyView, ChronicleEvent, FrameInfo, PublicWorld, SessionUser } from '../types';
+import { BodySheet, actionLabel, causeLabel } from './BodySheet';
 import { biomeLabel, dict, type Lang } from '../i18n';
 import { ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
@@ -19,13 +20,19 @@ interface Common {
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, chronicle, onSpeed, onReset, onExport,
+  kind, onClose, lang, frame, world, user, chronicle, bodies, selectedId, followingId,
+  onSpeed, onReset, onExport, onSelect, onFollow,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
+  bodies: BodyView[];
+  selectedId: string | null;
+  followingId: string | null;
   onSpeed: (speed: number, paused: boolean) => void;
   onReset: () => void;
   onExport: () => void;
+  onSelect: (id: string | null) => void;
+  onFollow: (id: string | null) => void;
 }) {
   const t = dict(lang);
   const titles: Record<Exclude<DrawerKind, null>, string> = {
@@ -50,7 +57,16 @@ export function Drawer({
         {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
         {kind === 'codex' && <CodexDrawer lang={lang} />}
-        {kind === 'inhabitants' && <InhabitantsDrawer lang={lang} />}
+        {kind === 'inhabitants' && (
+          <InhabitantsDrawer
+            lang={lang}
+            bodies={bodies}
+            selectedId={selectedId}
+            followingId={followingId}
+            onSelect={onSelect}
+            onFollow={onFollow}
+          />
+        )}
         {kind === 'admin' && (
           <AdminDrawer lang={lang} frame={frame} world={world} user={user} onSpeed={onSpeed} onReset={onReset} onExport={onExport} />
         )}
@@ -218,19 +234,122 @@ function CodexDrawer({ lang }: { lang: Lang }) {
   );
 }
 
-function InhabitantsDrawer({ lang }: { lang: Lang }) {
+/**
+ * The inhabitants: every body in the world, with the one thing a player needs to
+ * find one — its needs and what it is doing — and two ways to reach it: centre
+ * the map on it, or hold the camera on it.
+ *
+ * The list is a window, never a task list: nothing here is assigned to the
+ * player and nothing is graded.
+ */
+function InhabitantsDrawer({
+  lang, bodies, selectedId, followingId, onSelect, onFollow,
+}: {
+  lang: Lang;
+  bodies: BodyView[];
+  selectedId: string | null;
+  followingId: string | null;
+  onSelect: (id: string | null) => void;
+  onFollow: (id: string | null) => void;
+}) {
   const t = dict(lang);
+  const [query, setQuery] = useState('');
+  const [phase, setPhase] = useState<'all' | 'child' | 'adult' | 'elder'>('all');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const alive = bodies.filter((b) => b.alive);
+  const visible = bodies.filter((b) => {
+    if (phase !== 'all') {
+      const life = b.ageYears < 14 ? 'child' : b.ageYears > 55 ? 'elder' : 'adult';
+      if (life !== phase) return false;
+    }
+    if (!query.trim()) return true;
+    // A body has no name to search: the query matches its identity and its
+    // state, which is all the world holds.
+    const hay = `${b.id} ${b.sex} ${b.action} ${b.ageYears.toFixed(0)}`;
+    return hay.toLowerCase().includes(query.trim().toLowerCase());
+  });
+  const open = bodies.find((b) => b.id === openId) ?? null;
   return (
     <>
       <div className="search-row">
-        <input placeholder={t.search} disabled aria-label={t.search} />
-        <span className="count-pill">0</span>
+        <input
+          placeholder={t.search}
+          aria-label={t.search}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <span className="count-pill" title={t.population}>{alive.length}</span>
       </div>
-      <div className="empty-state">
-        <div className="empty-glyph">◌</div>
-        <p>{t.emptyInhabitants}</p>
+      <div className="filter-row">
+        {(['all', 'child', 'adult', 'elder'] as const).map((key) => (
+          <button
+            key={key}
+            className={`chip ${phase === key ? 'active' : ''}`}
+            onClick={() => setPhase(key)}
+          >
+            {key === 'all' ? t.lifeAll : key === 'child' ? t.lifeChild : key === 'adult' ? t.lifeAdult : t.lifeElder}
+          </button>
+        ))}
       </div>
+      {bodies.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-glyph">◌</div>
+          <p>{t.emptyInhabitants}</p>
+        </div>
+      ) : (
+        <ul className="body-list">
+          {visible.map((b) => {
+            const life = b.ageYears < 14 ? t.lifeChild : b.ageYears > 55 ? t.lifeElder : t.lifeAdult;
+            const worst = Math.min(b.water, b.energy, b.warmth, b.health);
+            return (
+              <li key={b.id} className={`body-row ${b.id === selectedId ? 'selected' : ''} ${b.alive ? '' : 'dead'}`}>
+                <button className="body-main" onClick={() => { onSelect(b.id); setOpenId(b.id); }}>
+                  <span className={`body-dot ${worst < 0.25 ? 'bad' : worst < 0.55 ? 'warn' : 'good'}`} />
+                  <span className="body-lines">
+                    <span className="body-line-1">
+                      {b.sex === 'female' ? t.female : t.male} · {Math.floor(b.ageYears)} {t.years} · {life}
+                    </span>
+                    <span className="body-line-2">
+                      {b.alive ? actionLabel(lang, b.action) : `${t.deadNow}: ${causeLabel(lang, b.cause)}`}
+                      {' · '}
+                      {b.water < 0.3 ? `${t.bodyWater} ${Math.round(b.water * 100)}%` : `${Math.round(b.energy * 100)}%`}
+                    </span>
+                  </span>
+                  <span className="body-id mono">#{b.id}</span>
+                </button>
+                <button
+                  className={`icon-btn ghost ${b.id === followingId ? 'active' : ''}`}
+                  title={t.follow}
+                  aria-label={`${t.follow} #${b.id}`}
+                  onClick={() => onFollow(b.id === followingId ? null : b.id)}
+                >
+                  <TargetIconMini />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {open ? (
+        <BodySheet
+          lang={lang}
+          body={open}
+          following={open.id === followingId}
+          onFollow={() => onFollow(open.id === followingId ? null : open.id)}
+          onClose={() => setOpenId(null)}
+        />
+      ) : null}
     </>
+  );
+}
+
+function TargetIconMini() {
+  return (
+    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
+      <circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="10" cy="10" r="1.9" fill="currentColor" />
+      <path d="M10 1.6v3.2M10 15.2v3.2M1.6 10h3.2M15.2 10h3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }
 

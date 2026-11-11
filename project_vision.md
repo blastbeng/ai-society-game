@@ -385,6 +385,81 @@ sun the ground diamond of the tile in front paints over the far end of the
 shadow. A real shadow pass (after all ground, before the objects of a chunk) is
 the fix and belongs with the S1 body shadows, not with one sprite kind.
 
+### 2026-11-11 — Session 7: the body is the body, and the mind is not written yet
+
+**A body's death has to name its cause.** The band starved and the chronicle said
+`injury` for ten of them, because the health block subtracted four independent
+degenerations and then wrote a single `injury` label. Rewritten so each failure
+is attributed: `fails(amount, kind)` accumulates the decline and keeps the
+largest bucket, and the death carries that bucket as its cause. A wrong cause is
+not a cosmetic detail — the chronicle is the world's memory, and a world that
+remembers dying of the wrong thing cannot learn anything from it.
+
+**One step rule, or the band dies of thirst beside a lake.** The water flood
+(`waterreach.ts`), the route search and the movement step each had their own idea
+of what a walkable step is; the flood's diagonal-corner rule was stricter than
+the walker's, so a body standing on a 45° hillside could *see* the lake and have
+no path it was allowed to take. Measured: 12 dehydration deaths on seed 7, 10
+starvation/injury deaths on seed 13, all of them on slopes. Decision: **the
+flood, the route and the step share one rule** (`CLIFF_STEP_M` 6 m: over a 4 m
+tile that is a 56° face, a cliff rather than a slope), and the corner rule is
+gone — the ground is continuous, the grid is only how it is sampled. After it:
+18/18 alive over 30 days on 10 seeds. The old `MAX_STEP_M` 1.6 fragmenting the
+map is what the comment in `params.ts` records.
+
+**Physiology scales with the body.** Shivering, insensible loss, sweat and
+respiration were per-adult constants while the metabolic rate was already
+area-scaled, so the children of the band froze first: a 1.15 m body lost heat at
+an adult's rate and had a fifth of the mass to pay for it. All four are now
+multiplied by `(mass / 70)^(2/3)`. This is S1's version of the Rule Zero
+principle: the mechanism is the same for everybody, the *numbers* come from the
+individual.
+
+**The body is stepped in fixed simulated minutes, not per tick.** `stepBand`
+advances one `SIM_STEP_MINUTES` (1) at a time whatever the server's tick is, so
+1× and 8× are the same world at different speeds instead of two different
+physiologies. It is the same principle the weather field already followed.
+
+**A human sprite is painted at the size it is drawn.** Two decisions, one bug:
+the figure is painted from the body's numbers (never from a per-character asset,
+never from a name) at a texel density that follows the zoom band, and the sprite
+scale is then divided by that density. Without the division a 2× view drew 400 px
+bodies clipped by their own frame — the arms of the neighbours read as floating
+bars, and the map looked broken rather than zoomed. The quantisation (¼ steps,
+clamped 0.75…2.5) exists so scrolling the zoom ladder does not repaint the band
+seven times.
+
+**A body's shadow is its own silhouette.** `bodyShadowScale` returned a scale
+but nothing rotated the sprite, so the shadow stood *behind* the body like a dark
+twin. Now the silhouette is turned to the shadow's ground angle (`g.angle`, the
+same variable the stones use) plus π/2 and flattened to 0.36 × stretch, anchored
+at the feet: one ephemeris, one formula, and a person never casts a pebble's
+ellipse.
+
+**What a body may not be.** The figure is drawn naked, with skin tone, hair and
+build — biology. It is *not* given a garment, a tool, a mark or a role, because
+at t=0 nobody has invented one, and a `switch` on a "clothing" enum would be
+exactly the authored content Rule Zero forbids. When the world invents clothing
+it will be a `ConceptRule` that changes what the painter is asked to draw, not a
+branch in the painter.
+
+**A verification hook is code too (repeated).** The first 1× screenshots of this
+session were taken on a dev server whose `import.meta.env.DEV` was `false`
+(`NODE_ENV=production` in the shell), so the `window.__ais` hook did not exist
+and `capture.mjs` waited three minutes for it. The lesson of session 6 repeats:
+check the tool before trusting the picture.
+
+### 2026-11-11 — Next admissible unit (S1)
+
+1. **Reproduction, pregnancy and ageing.** A body ages with the world clock, a
+   pregnancy is state on the mother, a birth adds a body with the parents'
+   numbers and its own draw of height, build and temperament — and the band
+   becomes a population that renews itself instead of a cast that dies out.
+2. **Perception of other bodies.** What a body can see of another (position,
+   posture, blood, a fall) enters the decision, which is what makes the first
+   social actions possible without writing a single social rule.
+3. **Emotions and relationships** as state that changes with outcomes.
+
 ## 3. Open questions
 
 - **Regional chronicle.** S0 watches the spawn point. From S1 the watchers are

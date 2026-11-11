@@ -27,6 +27,12 @@ const level = opt('level', null);
 const zoom = opt('zoom', null);
 const wait = Number(opt('wait', 2500));
 const mobile = opt('mobile', 'false') === 'true';
+// A band of bodies only exists behind a session: `--login email:password` signs
+// in through the real API before the shot is taken, so a screenshot can show the
+// inhabitants and not just the planet.
+const login = opt('login', null);
+const select = opt('select', null);
+const follow = opt('follow', null);
 
 mkdirSync(dirname(out), { recursive: true });
 
@@ -45,18 +51,53 @@ const browser = await chromium.launch({
     '--ignore-gpu-blocklist',
   ],
 });
-const page = await browser.newPage({
+// One context for the whole run: `browser.newPage()` would make a fresh one
+// every time, and the session cookie set by `--login` would not survive the page
+// that signed in being closed.
+const context = await browser.newContext({
   viewport: { width, height },
   deviceScaleFactor: 1,
   isMobile: mobile,
   hasTouch: mobile,
 });
+let page = await context.newPage();
 const errors = [];
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
 });
 page.on('pageerror', (e) => errors.push(String(e)));
 
+if (login) {
+  const [email, password] = login.split(':');
+  const base = new URL(url).origin;
+  await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  const signed = await page.evaluate(
+    async ([mail, pass]) => {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: mail, password: pass }),
+      });
+      return res.ok ? res.status : `HTTP ${res.status}`;
+    },
+    [email, password],
+  );
+  if (signed !== 200) throw new Error(`login failed: ${signed}`);
+  // The session cookie is in this context; the page that signed in is where the
+  // engine was already building its atlas, so it is closed rather than reused —
+  // a second navigation from a page that is painting a full-screen tile world on
+  // a software rasteriser can take longer than the navigation timeout.
+  await page.close();
+  page = await context.newPage();
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e)));
+}
+// The first-run controls card is dismissed for a verification shot: the shot is
+// of the world, and the card is a one-time overlay, not content.
+await page.addInitScript(() => {
+  try { localStorage.setItem('ais.tutorial', 'done'); } catch { /* private mode */ }
+});
 await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
 await page.waitForFunction(() => !!window.__ais, null, { timeout: 180_000 });
 await page.evaluate(
@@ -68,6 +109,30 @@ await page.evaluate(
   },
   [x === null ? null : Number(x), y === null ? null : Number(y), level === null ? null : Number(level), time === null ? null : Number(time), zoom === null ? null : Number(zoom)],
 );
+// The first-run card is a dismissal, not content: a verification shot shows the
+// world, so it is closed when it is up.
+const gotIt = page.getByRole('button', { name: /got it|ho capito/i });
+if (await gotIt.count()) {
+  await gotIt.first().click({ timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(600);
+}
+if (select || follow) {
+  // Wait for the band to reach the map, then act on a real body.
+  await page.waitForFunction(
+    () => window.__ais && window.__ais.setBodies !== undefined && window.__ais.bodies && window.__ais.bodies.size > 0,
+    null,
+    { timeout: 120_000 },
+  );
+  await page.evaluate(
+    ([sel, fol]) => {
+      const e = window.__ais;
+      const id = fol || sel;
+      if (id) e.selectBody(id);
+      if (fol) e.followBody(fol);
+    },
+    [select, follow],
+  );
+}
 await page.waitForTimeout(wait);
 const info = await page.evaluate(() => {
   const e = window.__ais;
@@ -76,6 +141,13 @@ const info = await page.evaluate(() => {
     views: e.views ? e.views.size : null,
     tiles: e.worldLayer ? e.worldLayer.children.length : null,
     camera: e.camX !== undefined ? { x: e.camX, y: e.camY, level: e.camLevel } : null,
+    bodies: e.bodies ? e.bodies.size : null,
+    following: e.followId ?? null,
+    bodyList: e.bodies ? [...e.bodies.values()].map((b) => ({ id: b.view.id, x: Math.round(b.view.x), y: Math.round(b.view.y) })) : [],
+    // The scale audit reads this: the height in screen pixels of each body at
+    // the current zoom, so a screenshot run can be checked against the floors
+    // (≥ 28 px always, ≥ 36 px at the default zoom, ~120–144 px at 2×).
+    bodyPx: e.bodies ? [...e.bodies.values()].map((b) => Math.round(b.sprite.height * e.zoom)) : [],
   };
 });
 await page.screenshot({ path: out, timeout: 120_000 });

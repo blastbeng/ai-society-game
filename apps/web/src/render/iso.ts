@@ -114,6 +114,13 @@ export const DEPTH_LAYERS = {
   rock: 47,
   shrub: 48,
   tree: 50,
+  /**
+   * A body stands in front of the grass, the reeds and the tufts it walks
+   * through, and behind a trunk, a shrub or a boulder on its own tile. Between
+   * the ground cover and the vegetation: a person of 1.7 m is taller than a
+   * tuft and shorter than a tree, and the depth table says so.
+   */
+  body: 46,
 } as const;
 
 export function depthOf(x: number, y: number, layer: number = DEPTH_LAYERS.ground): number {

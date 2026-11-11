@@ -7,9 +7,10 @@ import {
   type Chunk, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
-import { DEFAULT_ZOOM, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
+import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
 import { rockShadowPose } from './boulder';
+import { bodyFrame, bodyKey, bodyShadowScale, paintBody, poseFor, type BodyLook, type BodyPose } from './bodysprite';
 import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -159,12 +160,54 @@ export interface FrameInfo {
   humanPx: number;
 }
 
+/** One inhabitant as the map needs it: a body on the ground, nothing more. */
+export interface BodyView {
+  id: string;
+  x: number;
+  y: number;
+  level: number;
+  sex: 'female' | 'male';
+  ageYears: number;
+  heightM: number;
+  massKg: number;
+  skin: number;
+  hair: number;
+  hairStyle: number;
+  build: number;
+  facing: number;
+  action: string;
+  alive: boolean;
+  cause: string | null;
+  energy: number;
+  reserve: number;
+  water: number;
+  warmth: number;
+  fatigue: number;
+  health: number;
+  injury: number;
+  coreC: number;
+  livedMinutes: number;
+}
+
 export interface EngineOptions {
   seed: number;
   spawn: SpawnPoint;
   simMinutes: number;
   onFrame?: (info: FrameInfo) => void;
   onLoading?: (loading: boolean, progress: number) => void;
+  /** Raised when the player picks a body on the map, or taps empty ground. */
+  onSelect?: (id: string | null) => void;
+}
+
+interface BodySprite {
+  view: BodyView;
+  sprite: Sprite;
+  shadow: Sprite;
+  marker: Graphics;
+  key: string;
+  prevX: number;
+  prevY: number;
+  moving: boolean;
 }
 
 export class WorldEngine {
@@ -250,6 +293,21 @@ export class WorldEngine {
   private speed = 1;
   private paused = false;
   private showWeather = true;
+  /** The band on the ground, by body id, and who is selected or followed. */
+  private bodies = new Map<string, BodySprite>();
+  private bodyTextures = new Map<string, Texture>();
+  /**
+   * Texel density of the body sprites for the current zoom band. A body is
+   * painted at the size it is drawn, so at 2× the figure has twice the pixels
+   * instead of a 72 px sprite blown up into a blur. It is quantised in quarters
+   * so scrolling through the zoom levels does not repaint on every step.
+   */
+  private bodyScale = 1;
+  private selectedId: string | null = null;
+  private followId: string | null = null;
+  /** Smoothing of the follow camera: the screen never snaps between bodies. */
+  private followAnchor: { x: number; y: number } | null = null;
+  private bodyTimer = 0;
   private showClouds = true;
   private showShadows = true;
   private reducedMotion = false;
@@ -380,6 +438,249 @@ export class WorldEngine {
       { kind: null, surface: height, depth: 0 },
     );
     return { x, y, level, height, biome };
+  }
+
+  // -------------------------------------------------------------------------
+  // The band: bodies on the ground
+  // -------------------------------------------------------------------------
+
+  /**
+   * Put the band on the map.
+   *
+   * Every body is a 2D sprite standing on its own tile at its own elevation,
+   * depth-sorted into the same painter order as the grass and the trees, with
+   * its own silhouette shadow thrown by the same ephemeris. What the caller
+   * passes is the *view* of a body (see `BodyView`), so the map can never show
+   * something the simulation does not have.
+   */
+  setBodies(views: BodyView[]): void {
+    if (this.destroyed) return;
+    const seen = new Set<string>();
+    for (const v of views) {
+      seen.add(v.id);
+      let item = this.bodies.get(v.id);
+      if (!item) {
+        item = this.createBodySprite(v);
+        this.bodies.set(v.id, item);
+      }
+      item.view = v;
+      item.moving = Math.hypot(v.x - item.prevX, v.y - item.prevY) > 0.015;
+      item.prevX = v.x;
+      item.prevY = v.y;
+      const pose = poseFor(lookOf(v), v.facing, item.moving, this.simMinutes);
+      const key = bodyKey(lookOf(v), pose);
+      if (key !== item.key) {
+        item.key = key;
+        item.sprite.texture = this.bodyTexture(v, pose, false);
+        item.shadow.texture = this.bodyTexture(v, pose, true);
+      }
+      const sx = isoX(v.x, v.y);
+      const sy = isoY(v.x, v.y, v.level) + TILE_H / 2;
+      item.sprite.position.set(sx, sy);
+      item.sprite.zIndex = depthOf(v.x, v.y, DEPTH_LAYERS.body) + ((v.x + v.y) % 1) * 0.9;
+      item.shadow.zIndex = item.sprite.zIndex - 1;
+      item.marker.position.set(sx, sy);
+      item.marker.zIndex = item.sprite.zIndex - 0.5;
+    }
+    // A body that is no longer in the world leaves no sprite behind.
+    for (const [id, item] of this.bodies) {
+      if (seen.has(id)) continue;
+      item.sprite.destroy();
+      item.shadow.destroy();
+      item.marker.destroy();
+      this.bodies.delete(id);
+    }
+    if (this.selectedId && !this.bodies.has(this.selectedId)) {
+      this.selectedId = null;
+      this.opts.onSelect?.(null);
+    }
+    if (this.followId && !this.bodies.has(this.followId)) this.followId = null;
+    this.refreshMarkers();
+    this.applyBodyLighting();
+  }
+
+  private createBodySprite(v: BodyView): BodySprite {
+    const pose = poseFor(lookOf(v), v.facing, false, this.simMinutes);
+    const key = bodyKey(lookOf(v), pose);
+    const sprite = new Sprite(this.bodyTexture(v, pose, false));
+    sprite.anchor.set(0.5, 1);
+    sprite.scale.set(1 / this.bodyScale);
+    sprite.eventMode = 'none';
+    this.worldLayer.addChild(sprite);
+    const shadow = new Sprite(this.bodyTexture(v, pose, true));
+    // Anchored at the feet of its own silhouette: the shadow grows out of the
+    // body's contact with the ground, never slides away from it.
+    shadow.anchor.set(0.5, 1);
+    // The shadow is scaled in `applyBodyLighting`, which owns its flattening:
+    // only the texel density is undone here.
+    shadow.tint = 0x0a1824;
+    shadow.alpha = 0.3;
+    shadow.eventMode = 'none';
+    this.worldLayer.addChild(shadow);
+    // The marker is how the player finds the body they are looking at: a ring
+    // under the feet plus a chevron over the head, never a name.
+    const marker = new Graphics();
+    marker.beginFill(0x8fd0ff, 0.28);
+    marker.drawEllipse(0, 0, 15, 7.5);
+    marker.endFill();
+    marker.lineStyle(1.5, 0xd6ecff, 0.85);
+    marker.drawEllipse(0, 0, 15, 7.5);
+    // The chevron sits just over the body's ground point, not over the head it
+    // would have if it were standing: a body asleep or dead is low, and a
+    // marker floating two metres above it belongs to nothing.
+    marker.beginFill(0xd6ecff, 0.95);
+    marker.moveTo(-4, -30);
+    marker.lineTo(4, -30);
+    marker.lineTo(0, -22);
+    marker.closePath();
+    marker.endFill();
+    marker.visible = false;
+    marker.eventMode = 'none';
+    this.worldLayer.addChild(marker);
+    return { view: v, sprite, shadow, marker, key, prevX: v.x, prevY: v.y, moving: false };
+  }
+
+  /**
+   * A body's texture, painted once per look and pose.
+   *
+   * The cache is a *render* cache: evicting an entry costs a repaint and cannot
+   * change the world (see the cap audit). Its size is bounded by the number of
+   * looks on screen, not by the population, because a look is a function of the
+   * body and there are only so many bodies in view.
+   */
+  private bodyTexture(v: BodyView, pose: BodyPose, silhouette: boolean): Texture {
+    const look = lookOf(v);
+    const key = `${bodyKey(look, pose)}|${silhouette ? 's' : 'b'}|${Math.round(this.bodyScale * 4)}`;
+    const hit = this.bodyTextures.get(key);
+    if (hit) return hit;
+    const f = bodyFrame(v.heightM, pose.lying, this.bodyScale);
+    const c = document.createElement('canvas');
+    c.width = f.w;
+    c.height = f.h;
+    const ctx = c.getContext('2d')!;
+    paintBody(ctx, f.w, f.h, look, pose, silhouette, this.bodyScale);
+    const tex = Texture.from(c);
+    tex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+    this.bodyTextures.set(key, tex);
+    if (this.bodyTextures.size > 900) {
+      const oldest = this.bodyTextures.keys().next().value as string;
+      this.bodyTextures.delete(oldest);
+    }
+    return tex;
+  }
+
+  /** The band's shadows, from the same ephemeris that lights the ground. */
+  private applyBodyLighting(): void {
+    if (this.bodies.size === 0) return;
+    const sky = this.showShadows ? skyState(this.simMinutes, this.camX, this.camY) : null;
+    const g = sky?.shadow;
+    for (const item of this.bodies.values()) {
+      const v = item.view;
+      if (!g || !g.active) {
+        item.shadow.alpha = 0;
+        continue;
+      }
+      // The shadow is the body's own silhouette laid down on the ground and
+      // thrown along the light: the sprite's standing axis is turned to the
+      // shadow's ground direction (`g.angle`, the same one the stones use) and
+      // flattened, then stretched as the source drops. One light, one formula,
+      // and a person no longer casts the same dark ellipse as a pebble.
+      const stretch = 1 + Math.max(0, g.length - 0.6) * 0.7;
+      item.shadow.position.set(isoX(v.x, v.y), isoY(v.x, v.y, v.level) + TILE_H / 2);
+      item.shadow.rotation = g.angle + Math.PI / 2;
+      // Painted at `bodyScale` texels per world pixel, so the world-space shape
+      // is that flattening divided back out.
+      item.shadow.scale.set(1 / this.bodyScale, (0.36 * stretch) / this.bodyScale);
+      item.shadow.alpha = bodyShadowScale(v.heightM, g.length, g.strength).alpha * (v.alive ? 1 : 0.6);
+    }
+  }
+
+  /** Select a body (or nothing). Raises `onSelect`, never changes the world. */
+  selectBody(id: string | null): void {
+    if (id && !this.bodies.has(id)) return;
+    this.selectedId = id;
+    this.refreshMarkers();
+    this.opts.onSelect?.(id);
+  }
+
+  getSelected(): string | null {
+    return this.selectedId;
+  }
+
+  /** Lock the camera onto a body. Passing null releases it. */
+  followBody(id: string | null): void {
+    if (id && !this.bodies.has(id)) return;
+    this.followId = id;
+    this.selectedId = id ?? this.selectedId;
+    this.followAnchor = null;
+    this.refreshMarkers();
+  }
+
+  isFollowing(): string | null {
+    return this.followId;
+  }
+
+  /** Any manual pan or zoom is a decision to look elsewhere: the lock breaks. */
+  releaseFollow(): void {
+    if (!this.followId) return;
+    this.followId = null;
+    this.refreshMarkers();
+  }
+
+  private refreshMarkers(): void {
+    for (const [id, item] of this.bodies) {
+      item.marker.visible = id === this.selectedId || id === this.followId;
+    }
+  }
+
+  /**
+   * The follow camera: smoothing and a dead zone, so the frame does not twitch
+   * with every step of the body it is holding, and the body stays centred over
+   * long distances, across biomes and up and down the terraces.
+   */
+  private applyFollow(): void {
+    if (!this.followId) return;
+    const item = this.bodies.get(this.followId);
+    if (!item) return;
+    const v = item.view;
+    const dx = v.x - this.camX;
+    const dy = v.y - this.camY;
+    const gap = Math.hypot(dx, dy);
+    if (gap < 0.7) return;
+    const k = gap > 12 ? 0.55 : 0.16;
+    this.camX += dx * k;
+    this.camY += dy * k;
+    this.camLevel = v.level;
+    this.applyCamera();
+    if (gap > 5) this.updateVisible(false);
+    this.emitStatus();
+  }
+
+  /** The body under a screen point, if any: the tap that selects a person. */
+  private pickBody(clientX: number, clientY: number): string | null {
+    const rect = this.canvas().getBoundingClientRect();
+    const wx = (clientX - rect.left - this.worldLayer.x) / this.zoom;
+    const wy = (clientY - rect.top - this.worldLayer.y) / this.zoom;
+    let best: string | null = null;
+    let bestD = Infinity;
+    for (const [id, item] of this.bodies) {
+      const v = item.view;
+      const sx = isoX(v.x, v.y);
+      const sy = isoY(v.x, v.y, v.level) + TILE_H / 2;
+      const h = v.heightM * (HUMAN_HEIGHT_PX / 1.78);
+      // The hit box is the body, not the tile: from the feet to the crown.
+      const dx = Math.abs(wx - sx);
+      const dyTop = wy - (sy - h);
+      const dyBottom = wy - sy;
+      if (dx < 16 && dyTop > -6 && dyBottom < 6) {
+        const d = Math.hypot(dx, dyBottom);
+        if (d < bestD) {
+          bestD = d;
+          best = id;
+        }
+      }
+    }
+    return best;
   }
 
   private syncCameraFromLayer(): void {
@@ -1298,6 +1599,27 @@ export class WorldEngine {
 
     this.updateWeather(dt);
 
+    // The band breathes with the world clock: the walk cycle is a function of
+    // the simulated minute, and the follow camera holds the body the player is
+    // looking at without ever letting the frame drift away from it.
+    if (this.bodies.size) {
+      this.bodyTimer += dt;
+      if (this.bodyTimer > 160) {
+        this.bodyTimer = 0;
+        for (const item of this.bodies.values()) {
+          const v = item.view;
+          const pose = poseFor(lookOf(v), v.facing, item.moving, this.simMinutes);
+          const key = bodyKey(lookOf(v), pose);
+          if (key !== item.key) {
+            item.key = key;
+            item.sprite.texture = this.bodyTexture(v, pose, false);
+            item.shadow.texture = this.bodyTexture(v, pose, true);
+          }
+        }
+      }
+      this.applyFollow();
+    }
+
     this.statusTimer += dt;
     if (this.statusTimer > 450) {
       this.statusTimer = 0;
@@ -1411,6 +1733,8 @@ export class WorldEngine {
     if (!this.drag || this.drag.id !== e.pointerId) return;
     const dx = e.clientX - this.drag.x;
     const dy = e.clientY - this.drag.y;
+    // A drag is the player deciding where to look: the camera stops following.
+    if (Math.abs(dx) + Math.abs(dy) > 2) this.releaseFollow();
     this.drag.x = e.clientX;
     this.drag.y = e.clientY;
     this.worldLayer.x += dx;
@@ -1424,6 +1748,14 @@ export class WorldEngine {
     this.pointers.delete(e.pointerId);
     if (this.drag && this.drag.id === e.pointerId) this.drag = null;
     if (this.pointers.size < 2) this.pinch = null;
+    // A tap on a body selects it; a tap on the ground clears the selection. The
+    // double tap still re-centres the camera, because a second tap on the same
+    // spot is a different gesture from one.
+    const travelled = this.tapStart ? Math.hypot(e.clientX - this.tapStart.x, e.clientY - this.tapStart.y) : Infinity;
+    if (travelled <= TAP_SLOP_PX) {
+      const hit = this.pickBody(e.clientX, e.clientY);
+      if (hit || this.selectedId) this.selectBody(hit);
+    }
     this.detectDoubleTap(e);
     this.syncCameraFromLayer();
     this.weatherTimer = 0;
@@ -1432,6 +1764,7 @@ export class WorldEngine {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
+    this.releaseFollow();
     this.stepZoom(e.deltaY > 0 ? -1 : 1, e.clientX, e.clientY);
   };
 
@@ -1440,7 +1773,10 @@ export class WorldEngine {
   private stepZoom(dir: 1 | -1, px = this.app.screen.width / 2, py = this.app.screen.height / 2): void {
     const i = ZOOM_LEVELS.indexOf(this.zoom);
     const next = ZOOM_LEVELS[Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + dir))];
-    if (next !== this.zoom) this.zoomTo(next, px, py);
+    if (next !== this.zoom) {
+      this.releaseFollow();
+      this.zoomTo(next, px, py);
+    }
   }
 
   /**
@@ -1501,7 +1837,14 @@ export class WorldEngine {
         this.stepZoom(1); break;
       case '-': case '_':
         this.stepZoom(-1); break;
-      case 'Home': case 'f': case 'F':
+      // F toggles the follow camera on the selected body; with nobody selected
+      // it does what it always did and takes the camera home.
+      case 'f': case 'F':
+        if (this.followId) this.followBody(null);
+        else if (this.selectedId) this.followBody(this.selectedId);
+        else this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
+        break;
+      case 'Home':
         this.focus(this.spawn.x, this.spawn.y, this.camLevel, true); break;
       default:
         handled = false;
@@ -1547,6 +1890,19 @@ export class WorldEngine {
       || mapTexelFor(this.zoom) !== mapTexelFor(target);
     this.zoom = target;
     this.applySampling();
+    const bodyScale = Math.min(2.5, Math.max(0.75, Math.round(target * 4) / 4));
+    if (bodyScale !== this.bodyScale) {
+      // Bodies are painted per texel density: the old textures are the wrong
+      // resolution now, and their keys no longer match.
+      this.bodyScale = bodyScale;
+      for (const tex of this.bodyTextures.values()) tex.destroy(true);
+      this.bodyTextures.clear();
+      for (const item of this.bodies.values()) {
+        item.key = '';
+        item.sprite.scale.set(1 / bodyScale);
+      }
+      this.applyBodyLighting();
+    }
     this.worldLayer.scale.set(target);
     this.worldLayer.x = px - wx * target;
     this.worldLayer.y = py - wy * target;
@@ -1639,4 +1995,20 @@ export class WorldEngine {
     this.chunkCache.clear();
     this.asset.dispose();
   }
+}
+
+/** The art-relevant part of a body view: nothing cultural, only the body. */
+function lookOf(v: BodyView): BodyLook {
+  return {
+    id: v.id,
+    sex: v.sex,
+    skin: v.skin,
+    hair: v.hair,
+    hairStyle: v.hairStyle,
+    build: v.build,
+    heightM: v.heightM,
+    injury: v.injury,
+    alive: v.alive,
+    action: v.action,
+  };
 }

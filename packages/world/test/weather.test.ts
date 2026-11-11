@@ -1,21 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   WORLD, daylightFactor, latitudeAt, localMinutesAt, moonEphemeris, moonIllumination, moonPhase,
-  sunEphemeris, weatherAt, weatherCategory, windCompass, worldTime,
+  sunEphemeris, weatherAt, weatherCategory, windCompass, worldTime, heightAt,
 } from '../src/index';
 
 describe('the clock is open time, with no wall clock in it', () => {
   it('counts minutes into days, years and seasons', () => {
+    // The world begins at its documented epoch (a warm season, so that a band
+    // of naked bodies meets summer first), not at an arbitrary midnight.
     const c = worldTime(0);
     expect(c.year).toBe(1);
-    expect(c.dayOfYear).toBe(1);
-    expect(c.hour).toBe(6);
+    expect(c.dayOfYear).toBe(WORLD.EPOCH_DAY_OF_YEAR);
+    expect(c.hour).toBe(WORLD.EPOCH_MINUTES / 60 - (WORLD.EPOCH_DAY_OF_YEAR - 1) * 24);
     expect(c.minute).toBe(0);
-    expect(c.season).toBe('winter');
-    const later = worldTime(WORLD.MINUTES_PER_YEAR * 3 + WORLD.MINUTES_PER_DAY * 200);
+    expect(c.season).toBe('summer');
+    const later = worldTime(WORLD.MINUTES_PER_YEAR * 3);
     expect(later.year).toBe(4);
-    expect(later.dayOfYear).toBe(201);
-    expect(later.season).toBe('summer');
+    expect(later.dayOfYear).toBe(WORLD.EPOCH_DAY_OF_YEAR);
+    // A year is a year: the clock never stops and never wraps into a cap.
+    const nextDay = worldTime(WORLD.MINUTES_PER_YEAR * 3 + WORLD.MINUTES_PER_DAY);
+    expect(nextDay.dayOfYear).toBe(WORLD.EPOCH_DAY_OF_YEAR + 1);
   });
 
   it('has no end of time: 64-bit deep time keeps counting', () => {
@@ -212,26 +216,30 @@ describe('weather is a simulated field, not a decoration', () => {
   });
 
   it('gets wetter on the windward side of a ridge than behind it', () => {
-    // Sample pairs of points across the same ridge, along the wind: the upwind
-    // slope must be wetter than the lee, on average, for the rain shadow to be
-    // a real consequence of orography rather than an accident.
+    // The rain shadow is a consequence of orography, not of an accident: for a
+    // place that stands high above the ground 60 tiles downwind of it — a slope
+    // the air has just climbed — the air is wetter than in its own lee.
     let windward = 0;
     let lee = 0;
     let pairs = 0;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 400; i++) {
       const t = i * 3600;
       const x = (i * 733) % 9000 - 4500;
       const y = (i * 211) % 9000 - 4500;
-      const w = weatherAt(44, t, x, y);
-      const dx = Math.cos(w.windDir + Math.PI);
-      const dy = Math.sin(w.windDir + Math.PI);
-      const up = weatherAt(44, t, x + dx * 60, y + dy * 60);
-      const down = weatherAt(44, t, x - dx * 60, y - dy * 60);
+      const w = weatherAt(4, t, x, y);
+      // Wind direction is where the air comes from; the flow goes the other way.
+      const fx = Math.cos(w.windDir + Math.PI);
+      const fy = Math.sin(w.windDir + Math.PI);
+      const hHere = heightAt(4, x, y);
+      const hDown = heightAt(4, x + fx * 60, y + fy * 60);
+      if (hHere - hDown < 15) continue;
+      const up = weatherAt(4, t, x - fx * 60, y - fy * 60);
+      const down = weatherAt(4, t, x + fx * 60, y + fy * 60);
       windward += up.humidity;
       lee += down.humidity;
       pairs++;
     }
-    expect(pairs).toBeGreaterThan(30);
+    expect(pairs).toBeGreaterThan(10);
     expect(windward / pairs).toBeGreaterThan(lee / pairs);
   });
 

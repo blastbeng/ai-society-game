@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD, weatherAt, weatherCategory, worldTime } from '@ais/world';
 import {
-  createRuntime, detectEvent, prepareSave, realSecondsPerDay, simMinutesPerTick, simulateDays,
+  bodiesView, createRuntime, detectEvent, prepareSave, realSecondsPerDay, simMinutesPerTick, simulateDays,
   spawnFor, stateDigest, stepRuntime, tickIntervalMs,
   type SimState, type WorldRow,
 } from '../src/sim';
@@ -132,6 +132,30 @@ describe('the physical chronicle', () => {
     expect(stateDigest(rt.row, rt.sim, 11)).not.toBe(before);
   });
 
+  it('the band lives inside the tick and reaches the client', () => {
+    const rt = createRuntime(worldRow(3));
+    const start = bodiesView(rt);
+    expect(start.length).toBeGreaterThan(0);
+    // What a body is on the wire: a body, not an internal record.
+    for (const v of start) {
+      expect(typeof v.x).toBe('number');
+      expect(typeof v.y).toBe('number');
+      // A band is a population, children included: every body is a human body.
+      expect(v.heightM).toBeGreaterThan(0.4);
+      expect(v.heightM).toBeLessThan(2.1);
+      expect(v.alive).toBe(true);
+    }
+    for (let i = 0; i < 3000; i++) stepRuntime(rt);
+    const now = bodiesView(rt);
+    expect(now.length).toBe(start.length);
+    // The band is not pinned: after two and a half simulated hours somebody has
+    // walked somewhere, and everyone has a physiological state that is not the
+    // starting one.
+    const moved = now.some((v, i) => Math.hypot(v.x - start[i].x, v.y - start[i].y) > 0.5);
+    expect(moved).toBe(true);
+    expect(now.some((v) => Math.abs(v.coreC - 37) > 0.05)).toBe(true);
+  });
+
   it('has a spawn in the same green place at t=0', () => {
     const spawn = spawnFor(1);
     expect(['grassland', 'meadow', 'forest']).toContain(spawn.biome);
@@ -141,9 +165,15 @@ describe('the physical chronicle', () => {
   it('keeps the ontology empty at t=0: no invented concept, no culture, no tool', () => {
     const rt = createRuntime(worldRow(1));
     const keys = Object.keys(rt.sim).sort();
-    // Only physical state: weather memory and the water in the soil. No concept,
-    // no culture, no tool — the ontology has not been born yet.
-    expect(keys).toEqual(['lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun']);
+    // Only physical state: weather memory, the water in the soil, and the
+    // bodies of a band with empty hands. No concept, no culture, no tool — the
+    // ontology has not been born yet.
+    expect(keys).toEqual([
+      'bodies', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
+    ]);
+    // The band is there, it is alive, it has nothing: no object, no word.
+    expect(rt.sim.bodies.length).toBeGreaterThan(0);
+    expect(rt.sim.bodies.every((b) => !b.cause)).toBe(true);
     expect(JSON.stringify(rt.sim)).not.toMatch(/concept|rule|lexicon|myth|norm|institution|tool|fire/i);
   });
 });

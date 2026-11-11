@@ -1,4 +1,4 @@
-import type { ChronicleEvent, PublicWorld, Session } from './types';
+import type { ChronicleEvent, PublicWorld, Session, WorldState } from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -35,6 +35,7 @@ export const api = {
   totpActivate: (code: string): Promise<{ recoveryCodes: string[] }> =>
     request('/api/auth/totp/activate', { method: 'POST', body: JSON.stringify({ code }) }),
   totpSkip: (): Promise<void> => request('/api/auth/totp/skip', { method: 'POST', body: '{}' }),
+  state: (): Promise<WorldState> => request('/api/world/state'),
   chronicle: (limit = 60): Promise<{ events: ChronicleEvent[] }> =>
     request(`/api/chronicle?limit=${limit}`),
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>

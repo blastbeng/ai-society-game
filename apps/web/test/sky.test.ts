@@ -72,18 +72,21 @@ describe('one voice for sky, compass, header and ground', () => {
   });
 
   it('has no shadow at midnight on a new moon and cold lunar shadows on a full one', () => {
-    let newMoonNight = 0;
-    let fullMoonNight = 0;
+    // `null`, not 0: the world's epoch is mid-year, so a tick near the start of
+    // the year is a *negative* number of minutes and "not found" must not be
+    // confused with "found at a small value".
+    let newMoonNight: number | null = null;
+    let fullMoonNight: number | null = null;
     for (let d = 0; d < 40; d++) {
       const base = d * WORLD.MINUTES_PER_DAY + MIDNIGHT;
       const p = skyState(base, 0, 0).moonIllumination;
       if (p < 0.03) newMoonNight = base;
       if (p > 0.97) fullMoonNight = base;
     }
-    expect(newMoonNight).toBeGreaterThan(0);
-    expect(fullMoonNight).toBeGreaterThan(0);
-    expect(skyState(newMoonNight, 0, 0).shadow.active).toBe(false);
-    const full = skyState(fullMoonNight, 0, 0);
+    expect(newMoonNight).not.toBeNull();
+    expect(fullMoonNight).not.toBeNull();
+    expect(skyState(newMoonNight!, 0, 0).shadow.active).toBe(false);
+    const full = skyState(fullMoonNight!, 0, 0);
     if (full.moon.altitude > 2) {
       expect(full.shadow.active).toBe(true);
       expect(full.shadow.strength).toBeLessThanOrEqual(0.45);

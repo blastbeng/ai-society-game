@@ -1,0 +1,225 @@
+import { BODY } from './params';
+import { tileAt, type Tile } from './chunk';
+
+export type WaterKind = 'sea' | 'lake' | 'river';
+
+/**
+ * Which water a body can actually walk to.
+ *
+ * The nearest water is not the same answer as reachable water. The terrain is
+ * terraced, so a lake can lie twenty tiles away behind a wall of ground the
+ * body cannot climb: it sees the water, walks at it and dies of thirst against
+ * the slope. The answer is a flood over the ground a body can cross — but a
+ * flood per body per thirst is a search the band cannot afford.
+ *
+ * So the flood is made once, over a disc of ground around the band, and every
+ * body in it reads the same labels: the length of the shortest walk to a place
+ * where water can be drunk, and which water that is. A body walking to water
+ * descends the field, four lookups a step, no search at all. The disc follows
+ * the band: if a body leaves it, it is re-flooded around the body.
+ *
+ * A disc and not a grid cell: a block boundary would cut the walk that leaves
+ * one cell and comes back into it, and the body would be told there is no water
+ * in a land where a river runs. The flood is a pure function of the seed, so an
+ * eviction or a re-centring costs a recomputation and can never change the
+ * world (see the cap audit).
+ */
+export class WaterReach {
+  private x0 = 0;
+  private y0 = 0;
+  private radius = 0;
+  private size = 0;
+  private dist = new Int16Array(0);
+  private kind = new Uint8Array(0);
+  /** The direction each tile was reached from: the walk back to the bank. */
+  private parent = new Uint8Array(0);
+
+  constructor(readonly seed: number) {}
+
+  /**
+   * Flood the ground within `radius` tiles of a point, unless a flood that
+   * already covers the point is held. Returns the radius actually covered.
+   */
+  cover(x: number, y: number, radius: number = BODY.WATER_COVER_RADIUS_TILES): number {
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    if (this.radius > 0 && Math.abs(cx - this.x0) + Math.abs(cy - this.y0) <= this.radius) return this.radius;
+    this.flood(cx, cy, radius);
+    return this.radius;
+  }
+
+  private flood(cx: number, cy: number, radius: number): void {
+    const size = radius * 2 + 1;
+    const dist = new Int16Array(size * size).fill(-1);
+    const kind = new Uint8Array(size * size);
+    const parent = new Uint8Array(size * size).fill(255);
+    const tiles: Array<Tile | null> = new Array(size * size).fill(null);
+    const at = (i: number, j: number): Tile => {
+      const idx = j * size + i;
+      const hit = tiles[idx];
+      if (hit) return hit;
+      const tile = tileAt(this.seed, cx - radius + i, cy - radius + j);
+      tiles[idx] = tile;
+      return tile;
+    };
+
+    const queue = new Int32Array(size * size);
+    let tail = 0;
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const code = drinkHere(at, i, j, at(i, j), radius);
+        if (!code) continue;
+        dist[j * size + i] = 0;
+        kind[j * size + i] = code;
+        queue[tail++] = j * size + i;
+      }
+    }
+
+    let head = 0;
+    while (head < tail) {
+      const idx = queue[head++];
+      const i = idx % size;
+      const j = (idx - i) / size;
+      const here = at(i, j);
+      const d = dist[idx];
+      for (let dir = 0; dir < NEIGHBOURS.length; dir++) {
+        const [dx, dy] = NEIGHBOURS[dir];
+        const ni = i + dx;
+        const nj = j + dy;
+        if (ni < 0 || nj < 0 || ni >= size || nj >= size) continue;
+        const nIdx = nj * size + ni;
+        if (dist[nIdx] >= 0) continue;
+        const next = at(ni, nj);
+        // The rule of a step is the rule of the walking: dry ground, or water a
+        // body can stand in, and no cliff face between the two tiles. A
+        // diagonal step is a step like any other — the ground is continuous and
+        // the grid is only how it is sampled, so a body on the fall line of a
+        // slope must be able to walk it. Refusing the diagonal between two steep
+        // tiles is what once told a band standing on a 45° hillside that no
+        // water was reachable, and it died of thirst beside a river it could see.
+        if (next.water && next.water.depth > BODY.WADE_DEPTH_M) continue;
+        if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) continue;
+        dist[nIdx] = d + 1;
+        kind[nIdx] = kind[idx];
+        parent[nIdx] = dir;
+        queue[tail++] = nIdx;
+      }
+    }
+
+    this.x0 = cx;
+    this.y0 = cy;
+    this.radius = radius;
+    this.size = size;
+    this.dist = dist;
+    this.kind = kind;
+    this.parent = parent;
+  }
+
+  private read(x: number, y: number): number {
+    const i = Math.round(x) - this.x0 + this.radius;
+    const j = Math.round(y) - this.y0 + this.radius;
+    if (i < 0 || j < 0 || i >= this.size || j >= this.size) return -1;
+    return this.dist[j * this.size + i];
+  }
+
+  /**
+   * Walk distance to the nearest bank, or -1 when no bank can be walked to.
+   *
+   * "No bank" is only believed when the flood is centred on the place: at the
+   * edge of the disc a walk that leaves and comes back is cut, and a body told
+   * it is stranded beside water it can see would die there. Near the centre the
+   * answer is final.
+   */
+  distance(x: number, y: number): number {
+    this.cover(x, y);
+    let d = this.read(x, y);
+    if (d >= 0) return d;
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    if (Math.abs(cx - this.x0) + Math.abs(cy - this.y0) > this.radius / 3) {
+      this.flood(cx, cy, this.radius);
+      d = this.read(x, y);
+    }
+    return d;
+  }
+
+  /** Which water the shortest walk from here ends at, if any. */
+  waterKind(x: number, y: number): WaterKind | null {
+    this.distance(x, y);
+    const i = Math.round(x) - this.x0 + this.radius;
+    const j = Math.round(y) - this.y0 + this.radius;
+    if (i < 0 || j < 0 || i >= this.size || j >= this.size) return null;
+    if (this.dist[j * this.size + i] < 0) return null;
+    return CODE_KIND[this.kind[j * this.size + i]] ?? null;
+  }
+
+  /**
+   * The walk to the nearest bank, a tile at a time, following the edges the
+   * flood actually crossed — not the gradient of the field, which can point
+   * down a cliff the flood went around. One step when the body already stands
+   * where it can drink. Null when this place has no reachable water at all.
+   */
+  path(fromX: number, fromY: number, maxSteps = BODY.WATER_PATH_STEPS): Array<{ x: number; y: number }> | null {
+    const x0 = Math.round(fromX);
+    const y0 = Math.round(fromY);
+    if (this.distance(x0, y0) < 0) return null;
+    const path: Array<{ x: number; y: number }> = [];
+    let x = x0;
+    let y = y0;
+    while (path.length < maxSteps) {
+      const i = x - this.x0 + this.radius;
+      const j = y - this.y0 + this.radius;
+      if (i < 0 || j < 0 || i >= this.size || j >= this.size) return null;
+      const idx = j * this.size + i;
+      if (this.dist[idx] <= 0) break;
+      const dir = this.parent[idx];
+      if (dir === 255) return null;
+      // The flood crossed from the parent to this tile in `dir`; the walk home
+      // goes the other way.
+      x -= NEIGHBOURS[dir][0];
+      y -= NEIGHBOURS[dir][1];
+      path.push({ x, y });
+    }
+    return path.length ? path : [{ x: x0, y: y0 }];
+  }
+}
+
+/**
+ * The flood walks the way the bodies walk: eight directions, because a body
+ * slides diagonally along a face and crosses on the diagonal a gap that a
+ * four-neighbour flood would call a wall. A diagonal step costs one, so the
+ * field counts steps and not metres.
+ */
+const NEIGHBOURS = [
+  [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1],
+] as const;
+
+const KIND_CODE: Record<WaterKind, number> = { sea: 1, lake: 2, river: 3 };
+const CODE_KIND: Array<WaterKind | null> = [null, 'sea', 'lake', 'river'];
+
+/**
+ * Can a body drink from this tile's place? Drinking happens at the edge of the
+ * water, so a dry tile beside drinkable water counts, and so does shallow water
+ * deep enough to stand in but not deep enough to be out of one's depth.
+ */
+function drinkHere(at: (i: number, j: number) => Tile, i: number, j: number, tile: Tile, radius: number): number {
+  const size = radius * 2 + 1;
+  if (tile.water) {
+    if (tile.water.depth > BODY.DRINK_DEPTH_M) return 0;
+    return KIND_CODE[tile.water.kind as WaterKind] ?? 0;
+  }
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      if (di === 0 && dj === 0) continue;
+      const ni = i + di;
+      const nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= size || nj >= size) continue;
+      const n = at(ni, nj);
+      if (!n.water) continue;
+      if (n.water.depth >= BODY.DRINK_DEPTH_M) continue;
+      const code = KIND_CODE[n.water.kind as WaterKind];
+      if (code) return code;
+    }
+  }
+  return 0;
+}
