@@ -190,6 +190,19 @@ Rules:
 
 - Dark Night-Blue theme, one accent (`#5fd0c8`), one display face for numbers,
   one UI face for text.
+- **Typeface: Ubuntu** (`--font-ui` and `--font-display`), **Ubuntu Mono** for
+  readouts (`--font-mono`). Bundled with the app — never a CDN, never a web
+  font service — in `apps/web/public/fonts/*.woff2` (400, 400 italic, 500, 700,
+  latin + latin-ext; Mono 400/700). It is under the **Ubuntu Font Licence 1.0**
+  (`apps/web/public/fonts/LICENCE-Ubuntu-font-1.0.txt`), which permits
+  propagation "with or without charging a redistribution fee", i.e. commercial
+  use, provided each copy ships the notice and the licence and the original
+  files keep their name; documents made with the font (our UI, our screenshots)
+  are not affected by the licence. Files here are unmodified upstream builds, so
+  the name stays `Ubuntu`. A future subset or editorial cut that is
+  substantially changed must be renamed (`Ubuntu derivative <name>` or a new
+  name). No second typeface is introduced for decoration: display, UI and mono
+  are the same family, three weights apart.
 - Spacing on a 4 px grid; touch targets ≥ 44 px; visible focus ring on every
   control; AA contrast for text.
 - No default browser widgets, no placeholder rectangles, no lorem ipsum in a

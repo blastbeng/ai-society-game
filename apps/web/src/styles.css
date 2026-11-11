@@ -1,3 +1,95 @@
+/*
+ * Typography — one free family, bundled here, no CDN and no webfont service.
+ *
+ * Ubuntu (with Ubuntu Mono for the readouts) is licensed under the Ubuntu Font
+ * Licence 1.0: free to use, study, modify and redistribute, including inside a
+ * commercial product, provided the font files stay under that licence and carry
+ * their copyright notice — see `public/fonts/LICENCE-Ubuntu-font-1.0.txt`. The
+ * files here are the original, unmodified latin and latin-ext subsets, so they
+ * keep their names. The words on the screen are not the world's culture: this is
+ * the interface, and a machine that renders it does not need a network.
+ */
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-400-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-400-italic-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-500-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/Ubuntu-700-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Ubuntu Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/UbuntuMono-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Ubuntu Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/UbuntuMono-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --bg: #070d19;
   --bg-soft: #0b1424;
@@ -13,8 +105,9 @@
   --accent-soft: rgba(87, 199, 184, 0.16);
   --gold: #e8b86d;
   --danger: #e07a78;
-  --font-ui: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-ui: Ubuntu, "Ubuntu Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: Ubuntu, "Ubuntu Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Ubuntu Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --shadow: 0 18px 48px rgba(1, 6, 15, 0.55);
   --radius: 14px;
 }
@@ -227,7 +320,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); }
 .stat-value { font-size: 13px; color: #dbe7ee; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .stat-hint { font-size: 10px; color: var(--faint); }
-.stat-grid.mono .stat-value { font-family: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.stat-grid.mono .stat-value { font-family: var(--font-mono); font-size: 12px; }
 
 .note-block { margin-top: 18px; padding: 14px 15px; border-radius: 13px; border: 1px dashed rgba(118, 160, 190, 0.22); background: rgba(13, 26, 44, 0.5); }
 .note-mark { font-family: var(--font-display); color: var(--gold); font-size: 13px; letter-spacing: 0.12em; }
@@ -288,7 +381,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .param-list { display: flex; flex-direction: column; gap: 7px; }
 .param-list > div { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--muted); }
-.param-list code { font-family: "SFMono-Regular", ui-monospace, Menlo, monospace; color: #b9d8dc; font-size: 10.5px; }
+.param-list code { font-family: var(--font-mono); color: #b9d8dc; font-size: 10.5px; }
 
 .wide-btn { width: 100%; height: 42px; border-radius: 10px; border: 1px solid var(--border); background: rgba(20, 36, 58, 0.75); color: #d9e7ec; font-size: 12.5px; }
 .wide-btn:hover { border-color: var(--border-strong); background: rgba(28, 48, 74, 0.85); }
@@ -403,7 +496,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .secret-row { font-size: 10.5px; color: var(--faint); text-align: center; }
 .secret-row code { color: #b9d8dc; font-size: 10px; letter-spacing: .06em; }
 .recovery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.recovery-grid code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; padding: 7px 8px; border-radius: 7px; background: rgba(0,0,0,.28); border: 1px solid var(--border); text-align: center; letter-spacing: .06em; }
+.recovery-grid code { font-family: var(--font-mono); font-size: 11px; padding: 7px 8px; border-radius: 7px; background: rgba(0,0,0,.28); border: 1px solid var(--border); text-align: center; letter-spacing: .06em; }
 .login-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 10px; color: var(--faint); }
 .link-btn { border: 0; background: none; color: var(--accent); font-size: 10.5px; padding: 0; }
 .link-btn:hover { text-decoration: underline; }

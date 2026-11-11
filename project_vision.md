@@ -653,6 +653,57 @@ right, art missing); mortality in the spawn biome is now benign, which is a
 balance question to take with the needs/perception unit rather than by blind
 tuning.
 
+### 2026-11-11, session 12 — The interface is set in a face that ships with the build, and that face is free
+
+**Decision.** The UI typeface is a **bundled free font**: *Ubuntu* for text and
+display, *Ubuntu Mono* for readouts, shipped as `.woff2` inside
+`apps/web/public/fonts/` and declared once in `apps/web/src/styles.css`
+(`--font-ui`, `--font-display`, `--font-mono`). Components never name a face
+directly; they name one of the three variables. There is no CDN and no web-font
+service, so the interface is byte-identical on the Pi, on a desktop and behind
+the SWAG proxy, and the game still renders offline and in tests.
+
+**Why it had to be decided at all.** Until now the UI had *no* typeface: three
+system stacks that resolve differently on every operating system, and a serif
+display face for the clock and the numbers. That is a latent style-bible
+violation, not a preference — the same screen looked like a different product
+depending on the machine, and the "one style, enforced" rule could not be
+verified on a screenshot.
+
+**Licence — verified against the text that ships, not from memory.** The Ubuntu
+Font Licence 1.0 is included verbatim
+(`apps/web/public/fonts/LICENCE-Ubuntu-font-1.0.txt`) and permits **commercial
+use**: permission is granted, free of charge, "to propagate the Font Software"
+including "distribution (…) with or without charging a redistribution fee", and
+it states explicitly that the requirement for the font to stay under this licence
+"does not require any document created using the fonts … to be published under
+this licence". Our obligations and how they are met: (1) each copy carries the
+notice and the licence → the file ships in `public/fonts/` and is copied into
+`dist/fonts/` by the build, so the deployed bundle carries it; (2) the Original
+Version keeps its name → the files are unmodified upstream builds, untouched
+apart from format (already `.woff2`); (3) the copyright holders' names are not
+used to promote or endorse this work → the game is called *A Society*, and the
+font is credited in the style bible, nowhere claimed as ours.
+**Trademark is not granted**: naming the product "Ubuntu" or implying
+endorsement would be outside the licence; we do neither.
+**Consequence for the future**: any subset or editorial cut that is *substantially
+changed* must be renamed (`Ubuntu derivative <name>`, or a new name), and a
+different licence would have to be recorded here with a date. This is why the
+licence text is a committed artefact and not a link.
+
+**Trade-off.** 362 kB of font payload for 10 faces, of which the browser fetches
+two on first paint (`Ubuntu-400-latin`, `Ubuntu-700-latin`) thanks to
+`unicode-range` + `font-display: swap`; the CSS grows to 32.60 kB (7.60 kB gzip).
+The alternative — a system stack — costs nothing and makes the product
+unverifiable across hosts. Chosen: the font ships.
+
+**Verdict of the audit.** *`apps/web/src/styles.css`: rewritten* (typeface
+variables + ten `@font-face` rules, hardcoded mono stacks removed);
+*`apps/web/public/fonts/`: added* (10 `.woff2` + licence);
+*`docs/art/style-bible.md` §6: fixed* (the face, its weights and its licence are
+now written down as part of the art direction, so a later session cannot swap the
+face silently).
+
 ### 2026-11-11, session 11 — Perception is geometry and attention, and the first social act is a sound
 
 **Decision.** Perception is its own module (`packages/world/src/perception.ts`) and

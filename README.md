@@ -357,6 +357,52 @@ sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
 
+### 2026-11-11, session 12 — the interface has a typeface, and it is free
+
+**The unit.** The UI had no typeface of its own: `--font-ui` fell back to
+whatever the operating system offered (`Segoe UI`, `system-ui`, …) and
+`--font-display` was a serif stack (Iowan Old Style), so the same screen looked
+different on Windows, on the Pi and on a phone, and the numbers of the clock sat
+in a face that had nothing to do with the world.
+
+- **Ubuntu** is now the interface face, **Ubuntu Mono** the readout face, both
+  **bundled with the app** in `apps/web/public/fonts/` (10 `.woff2`: 400, 400
+  italic, 500, 700 over latin + latin-ext; Mono 400/700) — no CDN, no web-font
+  service, so the game renders identically offline and behind the SWAG reverse
+  proxy. Ten `@font-face` blocks in `apps/web/src/styles.css`; the three
+  variables `--font-ui`, `--font-display`, `--font-mono` are the only way a
+  component names a face (the hardcoded `ui-monospace …` stacks were replaced).
+  `font-display: swap` and `unicode-range` keep the first paint immediate.
+- **Licence verified, not assumed**: the Ubuntu Font Licence 1.0 ships next to
+  the files (`apps/web/public/fonts/LICENCE-Ubuntu-font-1.0.txt`, copied into
+  `dist/fonts/` by the build) and it **permits commercial use** — propagation is
+  granted "with or without charging a redistribution fee", and documents made
+  with the font are explicitly unaffected by it. The conditions we satisfy: the
+  notice and the licence travel with every copy; the files are unmodified
+  upstream builds, so the reservation of the name for the Original Version is
+  respected. What the licence does **not** grant is trademark: the product is not
+  called Ubuntu and implies no endorsement. A future subset/editorial cut that is
+  *substantially changed* would have to be renamed (`Ubuntu derivative <name>`).
+  Verdict written into `docs/art/style-bible.md` §6 so no later session ships a
+  different face by accident.
+- **Measured**: the built CSS is 32.94 kB (7.60 kB gzip) with the ten
+  `@font-face` rules, and the whole font set is 362 kB of `.woff2` served once and
+  cached; two faces are actually downloaded at first paint (`Ubuntu-400-latin`,
+  `Ubuntu-700-latin`), the rest on demand.
+- **Proof**: `docs/verification/font-login-1600.png` (login card, 1600×1000) and
+  `docs/verification/font-sheet-1600.png` (the game at 1600×1000 with the
+  Inhabitants drawer and the inhabitant sheet open, showing the session-11
+  **Perceives** list). Both captured from the dev build on the Pi with the local
+  `chromium --headless` and the gateway `playwright` server (declared: no remote
+  MCP, the x86 host was offline).
+- **Audits of this unit**: no simulation file was touched — `packages/world`,
+  `apps/server` and the renderer are unchanged, so the cap, 2D-isometric and
+  sandbox audits of session 11 stand as they are. The typeface is *interface*,
+  not the world's culture (it writes no word the world did not invent); it adds
+  no objective and no player progress. The art gate is the three screenshots
+  above against `docs/art/style-bible.md` §6, which now names the face and its
+  licence.
+
 ### 2026-11-11, session 11 — a body sees another body, and the first social act is a cry
 
 **The unit.** Perception of other bodies, as geometry and attention, then the
@@ -1050,6 +1096,16 @@ checks are unchanged (no art asset was modified in this session).
 | --- | --- | --- |
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
+
+**2026-11-11, session 12 — build host offline, everything on the Pi.**
+`192.0.2.12` stopped answering during the session (ssh timeout, then no route)
+and was not woken: the session continued locally, as the mandate allows. On the
+Pi: **typecheck green** (world + web + server), **191 tests in 792 s** (19 files,
+threaded; the reproduction suite alone is 787 s because it runs two 120-day bands
+twice), `npm run build` green for web and server. No frame-rate claim is made for
+the Pi — headless Chromium here has no GPU. The screenshots of this session were
+produced by the **local gateway `playwright` server** and by **host Chromium
+`--headless=new` with ANGLE/SwiftShader**; no remote MCP was available.
 
 **2026-11-11, session 11 — build host online.** `192.0.2.12` answered: the
 bare mirror `/home/ops/ais-verify.git` was pushed from this host and the clone
