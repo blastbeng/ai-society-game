@@ -694,6 +694,14 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-11, session 7 — deploy verified.** Images rebuilt on the Pi
+(`blastbeng/ai-society-game-server|web:latest`, arm64),
+`sudo systemctl restart docker-compose@ai-society-game`, `/api/health`
+`{"ok":true,"db":"ok"}`, `/api/status` ticking, and the deployed snapshot in
+`data/world.db` holds the band: **18 bodies, tick 62 836** (the production world
+was already 43 simulated days old, so the bodies were spawned deterministically
+on first boot of this build).
+
 **2026-11-11, session 7.** `192.0.2.12` was **offline** (`ssh: No route to
 host`, checked at the start and at the end of the session): the whole baseline,
 the tests and the build ran **here**, on the RPi5. 146 tests in 231 s, typecheck
