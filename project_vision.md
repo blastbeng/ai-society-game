@@ -336,6 +336,55 @@ open-sea depth ramp.
 
 ---
 
+### 2026-11-11 — Session 6: the canvas answers the hand, and a stone's shadow is its own footprint
+
+**The input bug was a lifetime bug, not a mouse bug.** `MapCanvas` is created as
+soon as the *world hint* resolves — before `/api/auth/me` — so the engine and its
+canvas exist while the visitor is still anonymous, and the login screen's living
+picture sets `pointer-events: none` on them. That decision was applied once, in
+the mount effect, keyed on `[seed]`: when the session arrived the same canvas
+stayed deaf, while the keyboard kept working because `keydown` is bound to
+`window`. Decision: **every prop that changes what the canvas *is* must be
+applied by an effect keyed on that prop**, never captured at mount. The React
+`key` stays `seed + mapVersion` and is not widened to include auth state: an
+authentication transition must not rebuild (and re-generate) the world.
+
+**`dblclick` is a mouse event.** The documented mobile gesture "double tap =
+centre" cannot be built on it, because a finger never produces one. Decision: the
+gesture is detected on the pointer path (`TAP_SLOP_PX`, `DOUBLE_TAP_MS`,
+`DOUBLE_TAP_RADIUS_PX` in `world.ts`), for mouse and finger alike, and a press
+that travelled is a drag but never a tap. Rule: **a gesture that the mobile
+contract requires must be detected from pointer events, not from a mouse-only
+DOM event.**
+
+**Art and shadow must be baked from one outline.** The boulder hung 8–16 px above
+its tile because the art carried a transparent margin under it while the sprite
+is anchored at its foot, and its shadow was a fixed blurred ellipse pushed along
+the ground, i.e. never in contact with the stone. Decision: the stone's geometry
+lives in `apps/web/src/render/boulder.ts` — one outline, the art normalised so the
+lowest pixel is the frame's floor (`BOULDER_BASE_PAD` = 1), and the shadow is the
+stone's **own footprint** (the outline flattened into the isometric plane), baked
+per variant, centred on the contact point and *growing from it* so the near edge
+never leaves the feet. Rule, for every object the world will add: **a sprite's
+anchor is where the object touches the ground, and a shadow starts there** —
+`docs/art/style-bible.md` §10. The 12 tests in `boulder.test.ts` are the
+mechanical form of the rule.
+
+**The verification hook itself can lie.** `freezeTime` went through `setTime`,
+which is latched while the clock is frozen, so the second call was ignored and
+every "another hour" screenshot showed the first frozen moment — two rock shots
+came out pixel-comparable and nearly passed as evidence of "the shadow does not
+follow the sun". Decision: **verification hooks are code and get the same
+suspicion as the game**: `freezeTime` now sets the clock and the shadow pass
+directly, and a shadow table across 24 hours (alpha 0 below the horizon, 1.29
+around local noon, 3.92 near the horizon, direction reversing) is the proof the
+shadows read the ephemeris.
+
+Declared debt: a stone's shadow is depth-sorted with the tiles, so at a very low
+sun the ground diamond of the tile in front paints over the far end of the
+shadow. A real shadow pass (after all ground, before the objects of a chunk) is
+the fix and belongs with the S1 body shadows, not with one sprite kind.
+
 ## 3. Open questions
 
 - **Regional chronicle.** S0 watches the spawn point. From S1 the watchers are

@@ -174,14 +174,38 @@ Rules:
   river, a lake as a lake, a wood as a wood at a glance (§"Readability beats
   decoration").
 
-## 9. Verification of an art change
+## 9. Contact, and the shadow that proves it
+
+A sprite is anchored where the object touches the ground: `anchor(0.5, 1)` on the
+tile centre for anything that stands, `anchor(0.5, 0.5)` for anything that lies on
+it. Two consequences, and both are bugs when broken:
+
+- **No transparent margin under the art.** A stone baked into a 52 × 44 frame with
+  11 px of empty space under it hangs 11 px above its tile — that is what made the
+  boulders read as floating for two sessions. The lowest painted pixel of a
+  standing object is the frame's floor (`BOULDER_BASE_PAD` = 1).
+- **A shadow begins at the contact point.** It is not a decoration placed near the
+  object: it is the object's *own footprint* — its outline squashed into the
+  isometric plane — baked per variant so the silhouette is recognisable
+  (`drawRockShadow`). It stays anchored where the object meets the ground and
+  grows away from the light, never slides off: the centre moves by half the
+  growth, so the near edge is on the feet at noon and at sunset.
+- Direction **opposite** the source's azimuth, length monotonic with its altitude,
+  alpha 0 with the source below the horizon, cold and faint under the moon — all
+  read from the one `skyState` (§"Map, compass, sun, moon").
+- Same rule for whatever S1 adds: a body's shadow starts under its feet, a roof's
+  under the eaves, a tree's under the trunk — the shape of the object is visible
+  in its shadow, not a generic ellipse.
+
+## 10. Verification of an art change
 
 1. `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1'
    --out docs/verification/<name>.png --w 1600 --h 1000 --time 600`
    (default zoom) and the same with `--zoom 2` (follow zoom).
 2. Look at the shot: a person must be identifiable at every zoom, the coast must
    not stair-step, no black hairlines, no dark wedges on a terrace, no checker
-   quilt on a meadow, no visible chunk seam after panning.
+   quilt on a meadow, no visible chunk seam after panning, no stone (or tree)
+   hanging above its tile, every shadow touching the object that casts it.
 3. Mobile: 390 × 844, no broken layout, header not glued together.
 4. The three bands: the same place at 50 %, 25 % and 10 % — same colours, same
    hills, no black speck at a chunk junction, no coastline staircase.

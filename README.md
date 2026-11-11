@@ -154,6 +154,14 @@ it covers, never on a coarse grid):
 | `BOX_LEVEL_PAD` | `6` | elevation-level slack on a box measured from the height field |
 | `CANOPY_PX` | `150` | vertical slack for tree canopies and boulders above their tile |
 | `CHUNK_BOX_CACHE` | `4096` | memoised screen boxes (a render cache, evictable) |
+| `TAP_SLOP_PX` | `8` | a press that travels further is a drag, not a tap (double tap needs a tap) |
+| `DOUBLE_TAP_MS` | `320` | the two taps of a double tap must be this close in time |
+| `DOUBLE_TAP_RADIUS_PX` | `24` | ...and this close in space |
+| `BOULDER_W` / `BOULDER_H` | `46` / `34` | the stone's footprint in the frame (boulder), pebble drawn at `PEBBLE_SCALE` 0.22 |
+| `BOULDER_BASE_PAD` | `1` | transparent margin under a stone; more is a rock in the air |
+| `BOULDER_FOOT_RADIUS` | `23` | radius the stone's shadow grows from |
+| `ROCK_SHADOW_STRETCH` | `0.55` | shadow growth per unit of shadow length |
+| `ROCK_SHADOW_FLATTEN` | `0.9` | extra flattening of the baked footprint |
 
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
@@ -213,6 +221,59 @@ met in a **black speck at every chunk junction** — the image covered the tiles
 centres, not their footprints. The rectangle now spans the full 64-tile diamond
 and membership is decided on the exact tile coordinate, never on a rounded index.
 `farmap.test.ts` pins the border and the four-chunk corner.
+
+### 2026-11-11, session 6 — the map listens to the mouse again, and a stone stands on its tile
+
+Two bugs reported against the deployed build (mouse, then touch, then the
+rocks), each traced to a cause, fixed with a regression test.
+
+**1. The canvas was deaf for every logged-in player.** The world hint
+(`/api/public/world`) resolves before `/api/auth/me`, so `MapCanvas` is created
+while the visitor is still anonymous — and `ambient` (the login screen's living
+picture) was applied **once, in the mount effect**, as `pointer-events: none`.
+When the session arrived the same canvas stayed deaf: no wheel, no drag, no
+touch. WASD kept working because the key handler is on `window`, which is exactly
+the asymmetry the report described. `ambient` is now applied by its own effect
+keyed on the prop, and again when a canvas is created. The probe replays the real
+ordering — `/api/auth/me` stubbed with a 2 s delay — and measures the canvas
+through the transition: `none` at mount → `auto` when the session lands, then
+wheel `1 → 1.5` and a drag that moves the camera 90 px. On a phone (390×844,
+`hasTouch`) the same probe shows a touch drag panning the view.
+
+**2. Double tap now exists on touch.** `dblclick` is a mouse event: a finger
+never produces one, so "double tap = centre" was dead on mobile. The gesture is
+detected on the pointer path instead (`TAP_SLOP_PX` 8, `DOUBLE_TAP_MS` 320,
+`DOUBLE_TAP_RADIUS_PX` 24), for mouse and finger alike; a drag is not a tap, so
+panning never re-centres by accident. Verified on both probes (camera tile moves
+on double click/tap).
+
+**3. Rocks floated, and their shadow was a blob in mid-air.** Two faults in the
+same stone:
+- the boulder was baked into a 52×44 frame with **~11 px of transparent margin
+  under it**, while the sprite is anchored at its foot (0.5, 1) on the tile
+  centre — so every rock hung 8–16 px above the ground, i.e. nearly half a tile;
+- the shadow was a fixed blurred ellipse drawn 2 px above the tile centre and
+  then *pushed along the ground* with the sun, so it never touched the stone.
+
+`apps/web/src/render/boulder.ts` now owns the stone's geometry: one outline
+drives both the art and the shadow, the art is shifted so the lowest pixel is the
+frame's floor (`boulderBaseShift`), and the shadow is the stone's own
+**footprint** — the outline flattened into the isometric plane, baked per variant
+— centred on the contact point and *growing from it* (`rockShadowPose`): the
+centre moves by half the growth, so the near edge never leaves the feet while the
+far edge reaches out as the sun drops. `boulder.test.ts` (12 tests) pins the
+flush base for boulder and pebble, that nothing spills out of the frame, that the
+footprint covers the contact point, and that the shadow keeps contact at every
+shadow length from `SHADOW_MIN_LENGTH` to `SHADOW_MAX_LENGTH`.
+
+**4. `freezeTime` could freeze only once.** The verification hook went through
+`setTime`, which is latched while the clock is frozen — so the second call was
+silently ignored and every "another hour" screenshot showed the first frozen
+moment (which is how the rock shots first came out identical). It now sets the
+clock directly and re-runs the shadow pass, so an hour can be chosen per
+screenshot. The shadow table it made possible: alpha 0 with the source below the
+horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
+sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
 
@@ -397,6 +458,16 @@ zoom/overview change — the deltas are listed here, the tables below still hold
 | Scale | `iso.test.ts` asserts the ladder 0.1…2, that a body is ≥ 28 px at every level (`bodyScreenPx`), that the play band satisfies the floor by projection alone, and that the overview band is excluded from the pixel-art crispness claim (it is filtered on purpose) |
 | Art | four new screenshots (below); the seams, the black specks at the junction of four chunks, the coastline staircase and the two map resolutions were all fixed in this session and are pinned by `farmap.test.ts` |
 
+**Session 6** (input + stone contact) re-ran them on the smaller diff:
+
+| Audit (session 6) | Result |
+| --- | --- |
+| Sandbox | no new string anywhere in `apps/web/src`, `apps/server/src`, `packages/world/src`; the change touches `MapCanvas.tsx`, `world.ts` input, `textures.ts`/`boulder.ts` art — geometry, gesture timing and pointer plumbing, no narration, no goal, no end state. No state machine ends the world; the idle world is untouched by this session |
+| Cap | one new bound, `MAX_ARRIVED`-style but for *gesture* (`TAP_SLOP_PX`, `DOUBLE_TAP_MS`, `DOUBLE_TAP_RADIUS_PX`): they distinguish a tap from a drag, nothing to do with the simulated state |
+| 2D isometric | still sprite batching over WebGL2; the shadow is still a baked 2D sprite in `worldLayer` with a computed depth (`depth + 9`), drawn under its stone; no 3D, no camera rotation — `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` → none |
+| Scale | untouched: `iso.test.ts` still pins 72 px at 1× and the ≥ 28 px floor at every level |
+| Art | four rock close-ups (below) at 1× and 2×, high and low sun: the stone stands on its tile, the shadow starts under its feet and stretches away from the light |
+
 **Sandbox audit** (session 4 re-run) — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
 over `apps/web/src`, `apps/server/src`, `packages/world/src`: **three files, the
 same hits as session 3** (`spawn.ts` ×10, `types.ts`, `App.tsx` — the *place*
@@ -486,6 +557,10 @@ verification hook):
 | `docs/verification/overview-25pct-1200.png` | **25 %**: the second map resolution (texel 4, light smoothing) | added |
 | `docs/verification/overview-play-50pct-1200.png` | **50 %**, the first play-band level: tiles, terraces, falling water — the boundary where the map hands back to the isometric renderer | added |
 | `docs/verification/overview-10pct-mobile-390.png` | 390×844 at 10 %: the map fills the frame, controls and rail intact, no horizontal scroll (`scrollWidth = innerWidth = 390`) | added |
+| `docs/verification/rock-noon-100.png` | 1×, local noon: the boulder's lowest pixel is the tile it stands on, the footprint shadow sits under it | added |
+| `docs/verification/rock-evening-100.png` | 1×, sun near the horizon: the shadow stretches away from the light and still starts at the feet | added |
+| `docs/verification/rock-noon-200.png` | 2×: no gap between stone and ground | added |
+| `docs/verification/rock-evening-200.png` | 2×: the long shadow is attached at the contact point, not a blob in mid-air | added |
 
 Perf numbers of the session are in §5; the 20-tile tiling test and the palette
 checks are unchanged (no art asset was modified in this session).
@@ -505,6 +580,15 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A stone's shadow is drawn under the ground of the tile in front of it.** The
+  shadow is depth-sorted with the tiles (`depth + 9`), so when the sun is very low
+  and the shadow reaches across the neighbour's diamond, that diamond paints over
+  its far end. The fix is a shadow pass drawn after all ground tiles and before
+  the objects of a chunk — a whole-layer change, scheduled with the S1 body
+  shadows rather than bolted on for one sprite kind.
+- **A tap is a press that does not travel** (`TAP_SLOP_PX` 8). On a very jittery
+  touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
+  the double tap needs 320 ms and 24 px between the two taps.
 - **S0 only.** There are no bodies, minds, settlements, concepts or institutions.
 - **The overview band is a painted map, not the tile renderer.** At 10 % and 25 %
   a chunk is one image of its own tiles: terrain, water, canopy, rock, hillshade

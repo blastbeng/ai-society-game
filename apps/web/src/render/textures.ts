@@ -2,6 +2,10 @@ import { BaseTexture, Rectangle, SCALE_MODES, Texture } from 'pixi.js';
 import { BIOMES, BIOME_LIST, type BiomeDef, type BiomeId, type TreeSpecies } from '@ais/world';
 import { LEVEL_PX, SPRITE_H, SPRITE_W, TILE_H, TILE_PAD, TILE_W } from './iso';
 import {
+  BOULDER_CX, BOULDER_FRAME, BOULDER_H, BOULDER_W, PEBBLE_FRAME, PEBBLE_SCALE, ROCK_SHADOW_FRAME,
+  boulderBaseShift, boulderFootprint, boulderOutline,
+} from './boulder';
+import {
   canvas, hardParallelogramMask, jaggedTriangle, mix, mulberry32, organicDiamondMask, rgba, shade, softBlob, speckle, stroke,
 } from './paint';
 
@@ -726,21 +730,19 @@ function drawShrub(ctx: CanvasRenderingContext2D, variant: number): void {
 
 function drawBoulder(ctx: CanvasRenderingContext2D, variant: number, scale = 1): void {
   const rnd = mulberry32(67867967 + variant * 89);
-  const w = 46 * scale;
-  const h = 34 * scale;
-  const cx = 26 * scale;
+  const w = BOULDER_W * scale;
+  const h = BOULDER_H * scale;
+  const cx = BOULDER_CX * scale;
   const base = ['#8a8276', '#756f66', '#978e80'][variant % 3];
   const dark = shade(base, -0.32);
   const lite = shade(base, 0.24);
   ctx.save();
+  // The sprite is anchored at its foot, so the stone's lowest pixel must be the
+  // frame's floor: baked with a margin under it, the rock stands in the air and
+  // its shadow comes loose underneath (see boulder.ts).
+  ctx.translate(0, boulderBaseShift(variant, scale, ctx.canvas.height));
   ctx.beginPath();
-  const n = 11;
-  const pts: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const r = (w / 2) * (0.68 + rnd() * 0.34);
-    pts.push([cx + Math.cos(a) * r, h * 0.62 + Math.sin(a) * r * 0.48]);
-  }
+  const pts = boulderOutline(variant, scale);
   pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.closePath();
   ctx.fillStyle = dark;
@@ -806,6 +808,22 @@ function drawBoulder(ctx: CanvasRenderingContext2D, variant: number, scale = 1):
   }
   ctx.stroke();
   ctx.restore();
+}
+
+function drawRockShadow(ctx: CanvasRenderingContext2D, variant: number): void {
+  const cx = ROCK_SHADOW_FRAME.w / 2;
+  const cy = ROCK_SHADOW_FRAME.h / 2;
+  ctx.filter = 'blur(2.5px)';
+  ctx.fillStyle = 'rgba(8,18,28,0.62)';
+  ctx.beginPath();
+  boulderFootprint(variant).forEach(([x, y], i) => {
+    const px = cx + (x - BOULDER_CX);
+    const py = cy + y;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.filter = 'none';
 }
 
 function drawTuft(ctx: CanvasRenderingContext2D, variant: number): void {
@@ -1241,18 +1259,17 @@ export function buildTextures(): TextureAsset {
   for (const species of ['pine', 'broadleaf', 'palm', 'dead'] as TreeSpecies[]) {
     atlas.add(`shadow:${species}`, 112, 112, (ctx) => drawShadow(ctx, species));
   }
-  atlas.add('shadow:rock', 64, 40, (ctx) => {
-    ctx.filter = 'blur(3px)';
-    ctx.fillStyle = 'rgba(8,18,28,0.55)';
-    ctx.beginPath();
-    ctx.ellipse(32, 22, 22, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.filter = 'none';
-  });
+  // A stone's shadow is its own footprint (see boulder.ts): the outline the rock
+  // stands on, flattened into the isometric plane and centred on the contact
+  // point, so the shadow always covers the feet. The blurred ellipse it used to
+  // be sat between the rock and the ground and read as a floating stone.
+  for (let v = 0; v < 4; v++) {
+    atlas.add(`shadow:rock:${v}`, ROCK_SHADOW_FRAME.w, ROCK_SHADOW_FRAME.h, (ctx) => drawRockShadow(ctx, v));
+  }
 
   for (let v = 0; v < 4; v++) {
-    atlas.add(`rock:${v}`, 52, 44, (ctx) => drawBoulder(ctx, v, 1));
-    atlas.add(`pebble:${v}`, 14, 10, (ctx) => drawBoulder(ctx, v, 0.22));
+    atlas.add(`rock:${v}`, BOULDER_FRAME.w, BOULDER_FRAME.h, (ctx) => drawBoulder(ctx, v, 1));
+    atlas.add(`pebble:${v}`, PEBBLE_FRAME.w, PEBBLE_FRAME.h, (ctx) => drawBoulder(ctx, v, PEBBLE_SCALE));
     atlas.add(`tuft:${v}`, 16, 14, (ctx) => drawTuft(ctx, v));
     atlas.add(`flower:${v}`, 12, 12, (ctx) => drawFlower(ctx, v));
     atlas.add(`reed:${v}`, 20, 30, (ctx) => drawReed(ctx, v));
@@ -1366,6 +1383,11 @@ export class Art {
 
   rock(variant: number): Texture {
     return this.tex(`rock:${variant % 4}`);
+  }
+
+  /** The stone's own footprint, centred on the point where it stands. */
+  rockShadow(variant: number): Texture {
+    return this.tex(`shadow:rock:${variant % 4}`);
   }
 
   pebble(variant: number): Texture {

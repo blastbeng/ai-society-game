@@ -8,7 +8,8 @@ import {
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
 import { DEFAULT_ZOOM, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
-import { skyState, type SkyState } from './sky';
+import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
+import { rockShadowPose } from './boulder';
 import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -19,6 +20,11 @@ const CHUNK = WORLD.CHUNK_TILES;
 const TREE_SCALE = 0.8;
 /** Degrees of sun azimuth change that justify repainting the overview maps. */
 const MAP_REPAINT_DEGREES = 12;
+/** A press that travels further than this is a drag, not a tap. */
+const TAP_SLOP_PX = 8;
+/** Two taps closer than this in time and space are a double tap. */
+const DOUBLE_TAP_MS = 320;
+const DOUBLE_TAP_RADIUS_PX = 24;
 
 /**
  * Turn a painted chunk map into the single sprite that stands for that chunk in
@@ -225,6 +231,12 @@ export class WorldEngine {
   private drag: { id: number; x: number; y: number } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: { dist: number; zoom: ZoomLevel; x: number; y: number } | null = null;
+  /** Where the current press went down, to tell a tap from a drag. */
+  private tapStart: { x: number; y: number } | null = null;
+  /** The previous tap, for double-tap. `dblclick` never arrives for a touch, so
+   * the gesture is detected on pointer events and works with a finger and a
+   * mouse alike. */
+  private lastTap: { t: number; x: number; y: number } | null = null;
   private rainDrops: { s: Sprite; vx: number; vy: number }[] = [];
   private snowFlakes: { s: Sprite; vx: number; vy: number; phase: number }[] = [];
   private clouds: { s: Sprite; speed: number; phase: number }[] = [];
@@ -716,15 +728,19 @@ export class WorldEngine {
         rock.scale.set(tile.rock.scale);
         rock.zIndex = depth + 47;
         add(rock);
-        const shadow = new Sprite(this.art.tex('shadow:rock'));
+        // The shadow is the stone's own footprint, centred on the point the rock
+        // stands on (`sy + 16` is the tile centre, where every body's feet go),
+        // so it always covers the feet instead of hovering between rock and
+        // ground.
+        const shadow = new Sprite(this.art.rockShadow(tile.rock.variant));
         shadow.anchor.set(0.5, 0.5);
-        shadow.position.set(rx, sy + 14);
-        shadow.alpha = 0.36;
+        shadow.position.set(rx, sy + 16);
+        shadow.alpha = 0.4;
         shadow.tint = 0x0a1824;
-        shadow.scale.set(0.8 * tile.rock.scale, 0.55 * tile.rock.scale);
+        shadow.scale.set(tile.rock.scale);
         shadow.zIndex = depth + 9;
         add(shadow);
-        view.shadows.push({ sprite: shadow, baseX: rx, baseY: sy + 14, scale: tile.rock.scale, kind: 'rock' });
+        view.shadows.push({ sprite: shadow, baseX: rx, baseY: sy + 16, scale: tile.rock.scale, kind: 'rock' });
       }
     }
 
@@ -969,13 +985,22 @@ export class WorldEngine {
     this.applyTerrainLighting(view, sky);
     const { shadow: g } = sky;
     for (const sh of view.shadows) {
-      const base = sh.kind === 'rock' ? 10 : 12;
-      sh.sprite.position.set(
-        sh.baseX + g.dirX * base * g.length * 0.8,
-        sh.baseY + g.dirY * base * g.length * 0.34,
-      );
-      sh.sprite.rotation = g.angle;
-      sh.sprite.scale.set(sh.scale * (0.8 + g.length * 0.42), sh.scale * 0.5);
+      if (sh.kind === 'rock') {
+        // A stone's shadow starts under the stone and reaches away from the
+        // light as the source drops; `rockShadowPose` keeps its near edge on the
+        // feet (see boulder.ts).
+        const pose = rockShadowPose(sh.baseX, sh.baseY, sh.scale, g.length, g.angle, SHADOW_MIN_LENGTH);
+        sh.sprite.position.set(pose.x, pose.y);
+        sh.sprite.rotation = pose.rotation;
+        sh.sprite.scale.set(pose.scaleX, pose.scaleY);
+      } else {
+        sh.sprite.position.set(
+          sh.baseX + g.dirX * 12 * g.length * 0.8,
+          sh.baseY + g.dirY * 12 * g.length * 0.34,
+        );
+        sh.sprite.rotation = g.angle;
+        sh.sprite.scale.set(sh.scale * (0.8 + g.length * 0.42), sh.scale * 0.5);
+      }
       sh.sprite.alpha = g.active ? 0.08 + g.strength * 0.42 : 0;
     }
   }
@@ -1184,8 +1209,18 @@ export class WorldEngine {
    * without the latch the next status frame would overwrite the choice.
    */
   freezeTime(minutes: number): void {
-    this.setTime(minutes, 0, true);
+    // Set directly instead of through `setTime`: that one is latched while the
+    // clock is frozen, so a second call was silently ignored and every "another
+    // hour" screenshot showed the first frozen moment.
+    this.simMinutes = minutes;
+    this.speed = 0;
+    this.paused = true;
+    this.clockAnchor.real = performance.now();
+    this.clockAnchor.minutes = minutes;
     this.timeFrozen = true;
+    // The shadow pass runs every 12 s of wall clock; a screenshot must not wait
+    // for it, nor show the previous hour.
+    this.applyShadowLighting();
     this.emitStatus();
   }
 
@@ -1320,7 +1355,6 @@ export class WorldEngine {
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('pointercancel', this.onPointerUp);
     el.addEventListener('wheel', this.onWheel, { passive: false });
-    el.addEventListener('dblclick', this.onDoubleClick);
     el.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('keydown', this.onKeyDown);
   }
@@ -1332,7 +1366,6 @@ export class WorldEngine {
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerUp);
     el.removeEventListener('wheel', this.onWheel);
-    el.removeEventListener('dblclick', this.onDoubleClick);
     el.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('keydown', this.onKeyDown);
   }
@@ -1346,7 +1379,9 @@ export class WorldEngine {
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 1) {
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.tapStart = { x: e.clientX, y: e.clientY };
     } else if (this.pointers.size === 2) {
+      this.tapStart = null;
       this.drag = null;
       const [a, b] = [...this.pointers.values()];
       this.pinch = {
@@ -1389,6 +1424,7 @@ export class WorldEngine {
     this.pointers.delete(e.pointerId);
     if (this.drag && this.drag.id === e.pointerId) this.drag = null;
     if (this.pointers.size < 2) this.pinch = null;
+    this.detectDoubleTap(e);
     this.syncCameraFromLayer();
     this.weatherTimer = 0;
     this.emitStatus();
@@ -1407,14 +1443,38 @@ export class WorldEngine {
     if (next !== this.zoom) this.zoomTo(next, px, py);
   }
 
-  private onDoubleClick = (e: MouseEvent): void => {
+  /**
+   * Two taps in the same place, in time: centre the camera there. A tap is a
+   * press that did not travel — a drag is not a tap, so panning never re-centres
+   * by accident. The browser's `dblclick` is not used because a touch never
+   * produces one, which left the documented mobile gesture dead.
+   */
+  private detectDoubleTap(e: PointerEvent): void {
+    const start = this.tapStart;
+    this.tapStart = null;
+    if (!start || this.pointers.size > 0) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) {
+      this.lastTap = null;
+      return;
+    }
+    const now = performance.now();
+    const last = this.lastTap;
+    if (last && now - last.t <= DOUBLE_TAP_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) <= DOUBLE_TAP_RADIUS_PX) {
+      this.lastTap = null;
+      this.centreOnScreenPoint(e.clientX, e.clientY);
+    } else {
+      this.lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+  }
+
+  private centreOnScreenPoint(clientX: number, clientY: number): void {
     const rect = this.canvas().getBoundingClientRect();
-    const t = this.screenToTileAt(e.clientX - rect.left, e.clientY - rect.top);
+    const t = this.screenToTileAt(clientX - rect.left, clientY - rect.top);
     this.focus(Math.round(t.x), Math.round(t.y));
     this.applyCamera();
     this.syncCameraFromLayer();
     this.updateVisible(false);
-  };
+  }
 
   private onKeyDown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement | null;

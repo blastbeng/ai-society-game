@@ -17,6 +17,7 @@ interface Props {
 
 export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onFrame, onLoading, onEngine }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WorldEngine | null>(null);
   const frameRef = useRef(onFrame);
   const loadingRef = useRef(onLoading);
@@ -44,8 +45,13 @@ export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onF
       autoDensity: true,
       clearBeforeRender: true,
     });
-    host.appendChild(app.view as HTMLCanvasElement);
-    (app.view as HTMLCanvasElement).setAttribute('aria-label', 'Isometric world map');
+    const canvas = app.view as HTMLCanvasElement;
+    canvasRef.current = canvas;
+    host.appendChild(canvas);
+    canvas.setAttribute('aria-label', 'Isometric world map');
+    // Initial state of this canvas; the effect below keeps it in step with the
+    // session, which resolves a moment later.
+    canvas.style.pointerEvents = ambient ? 'none' : 'auto';
     // The engine paints its atlas synchronously; the loading veil covers it.
     try {
       engine = new WorldEngine(app, {
@@ -58,9 +64,6 @@ export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onF
       engineRef.current = engine;
       if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__ais = engine;
       onEngine?.(engine);
-      if (ambient) {
-        (app.view as HTMLCanvasElement).style.pointerEvents = 'none';
-      }
     } catch (err) {
       console.error('[world] failed to start', err);
       loadingRef.current?.(false, 1);
@@ -79,6 +82,7 @@ export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onF
         ro.disconnect();
         onEngine?.(null);
         engineRef.current = null;
+        canvasRef.current = null;
         engine?.destroy();
         if (app.renderer) app.destroy(true, { children: true });
       }
@@ -86,6 +90,18 @@ export function MapCanvas({ seed, spawn, simMinutes, speed, paused, ambient, onF
     // The engine is rebuilt only when the world changes, never on a HUD update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
+
+  // The ambience (login screen, before the session arrives) is a picture, not a
+  // control surface, so its canvas must not swallow the pointer. That decision
+  // belongs to the *current* props, not to the mount: the world hint resolves
+  // before `/api/me`, so the canvas is created while the visitor is still
+  // anonymous and then has to become interactive when the session arrives.
+  // Setting it once in the mount effect left every logged-in player with a
+  // canvas that ignored the wheel and the drag.
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (el) el.style.pointerEvents = ambient ? 'none' : 'auto';
+  }, [ambient]);
 
   useEffect(() => {
     engineRef.current?.setTime(simMinutes, speed, paused);
