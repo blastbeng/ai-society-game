@@ -6,6 +6,7 @@ import { tileAt, type Tile } from './chunk';
 import { weatherAt, type Weather } from './weather';
 import { BIOMES } from './biomes';
 import { WaterReach, type WaterKind } from './waterreach';
+import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 
 /**
  * The body of a human being with empty hands.
@@ -22,7 +23,7 @@ import { WaterReach, type WaterKind } from './waterreach';
  * does is derived from its needs, its senses and the world around it.
  */
 
-export type BodyAction = 'idle' | 'wander' | 'drink' | 'forage' | 'sleep' | 'shelter';
+export type BodyAction = 'idle' | 'wander' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse';
 export type Sex = 'female' | 'male';
 
 export interface Body {
@@ -95,6 +96,15 @@ export interface Body {
   /** A stable scan bearing, so that two bodies never search the same way. */
   bearing: number;
 
+  /**
+   * What this body had in mind at its last look: the bodies it saw or heard,
+   * most urgent first. Perception is state — a body acts on what it perceived a
+   * minute ago, not on a fresh survey of the whole band — and it is what the
+   * inhabitant sheet shows. The senses themselves are not capped (see
+   * `perception.ts`): this is the attention a mind can hold.
+   */
+  aware: PerceivedBody[];
+
   action: BodyAction;
   /** True once the body has reached the spot where the action happens. */
   engaged: boolean;
@@ -153,6 +163,27 @@ export interface BodyView {
   motherId: string | null;
   /** Whether this body could conceive or father a child at this age and state. */
   fertile: boolean;
+  /**
+   * What this body had in front of it at its last look, most urgent first. The
+   * sheet shows it because perception is the whole of a body's contact with the
+   * others: nobody reacts to a person they never saw.
+   */
+  aware: BodyAwareness[];
+}
+
+/** One body as another one perceived it: the geometry of the encounter. */
+export interface BodyAwareness {
+  id: string;
+  /** Tiles. */
+  distance: number;
+  /** Radians in the world frame, from the perceiver. */
+  bearing: number;
+  posture: Posture;
+  /** Loudness of a cry: 0 for a body that is not crying. */
+  cry: number;
+  kin: 'child' | 'mother' | null;
+  /** True when it was heard and not seen. */
+  heard: boolean;
 }
 
 export interface BodyEvent {
@@ -209,6 +240,8 @@ export class BodyWorld {
   private routeMiss = new Map<string, number>();
   /** Which water can be walked to, flooded once per block of ground. */
   readonly water: WaterReach;
+  /** Sight lines already walked: a memo of a pure function, never state. */
+  readonly losCache = new Map<string, boolean>();
 
   constructor(readonly seed: number) {
     this.water = new WaterReach(seed);
@@ -619,6 +652,62 @@ export function warmthFraction(body: Body): number {
 }
 
 /**
+ * What another body's eyes would read of this one: a figure of a certain
+ * stature, standing or lying, hurt or whole, carrying or not, and — if it is an
+ * infant in distress — a cry. Nothing here is a label: every field is a
+ * quantity of the body, and the one relation (`kin`) is a fact of the world
+ * recorded at a birth.
+ */
+export function signalOf(body: Body, tick: number): BodySignal {
+  return {
+    id: body.id,
+    x: body.x,
+    y: body.y,
+    level: body.level,
+    heightM: body.heightM,
+    sex: body.sex,
+    ageYears: ageYearsAt(body, tick),
+    posture: postureOf(body),
+    injury: body.injury,
+    // A belly at the end of a pregnancy is visible under a garment; at the start
+    // it is not, which is the difference between a body and a diagram.
+    pregnancy: body.pregnant != null
+      && (tick - body.pregnant.conceivedAt) / WORLD.MINUTES_PER_DAY >= BODY.PREGNANCY_VISIBLE_DAYS,
+    cry: cryOf(body, tick),
+    kin: null,
+  };
+}
+
+/**
+ * What a body is doing, as far as the eye can tell. A body on the ground is
+ * distinguishable from one standing, and a dead body is not asleep.
+ */
+export function postureOf(body: Body): Posture {
+  if (body.cause) return 'dead';
+  if (body.action === 'sleep') return 'lying';
+  if (body.goalX != null && body.goalY != null && !body.engaged) return 'walking';
+  return 'standing';
+}
+
+/**
+ * How loud a body's cry is, 0..1.
+ *
+ * Only a body too young to say what is wrong cries, and the loudness is the
+ * size of what is wrong with it: hunger, thirst, cold, pain. This is the one
+ * signal that crosses a ridge, because it is sound — and it is what lets a
+ * mother find a child she cannot see, without a single rule about mothers.
+ */
+export function cryOf(body: Body, tick: number): number {
+  if (body.cause) return 0;
+  if (ageDaysAt(body, tick) > BODY.CRY_UNTIL_DAYS) return 0;
+  const hunger = clamp((1 - energyFraction(body)) / BODY.CRY_HUNGER_SPAN, 0, 1);
+  const thirst = clamp((1 - waterFraction(body)) / BODY.CRY_THIRST_SPAN, 0, 1);
+  const cold = clamp((BODY.TARGET_CORE_C - 0.8 - body.coreC) / 1.2, 0, 1);
+  const pain = clamp(body.injury / BODY.CRY_PAIN_SPAN, 0, 1);
+  return clamp(Math.max(hunger, thirst, cold, pain), 0, 1);
+}
+
+/**
  * One physiology step. Everything is a rate in real units integrated over the
  * simulated minutes that passed: the function is a pure function of the body,
  * the environment and the time step, so a replay integrates identically.
@@ -789,32 +878,60 @@ function scan(
  * they search, how cautious they are and how much reserve they keep before
  * acting — all continuous, all from their own state.
  */
-export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] = []): void {
+export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] = [], grid?: BodyGrid<Body>): void {
   if (body.cause) return;
   body.lastDecision = tick;
   body.engaged = false;
+  /**
+   * First of all, look. Perception is not a detail of the decision: what a body
+   * perceives *is* its world, and everything below is decided from what it saw
+   * a moment ago. The grid is built once per step by `stepBodies` and shared by
+   * the whole band, so that looking does not cost a comparison with a city.
+   */
   const water = waterFraction(body);
   const energy = energyFraction(body);
   const daylight = daylightAt(body, tick);
   const night = daylight < BODY.NIGHT_DAYLIGHT;
+  // The eyes reach further by day than by night, and the ears do not care.
+  const sightTiles = BODY.SIGHT_NIGHT_TILES
+    + (BODY.SIGHT_TILES - BODY.SIGHT_NIGHT_TILES) * clamp(daylight / BODY.SIGHT_DUSK_DAYLIGHT, 0, 1);
+  const seen = perceive(world, body, signalsAround(body, band, grid, tick), sightTiles);
+  /**
+   * What it *knew* before it looked, kept for a moment: a cold body at night
+   * walks toward the group it was with at dusk, not toward a scene it can no
+   * longer see. Memory of a look is not sight, and it is not social knowledge —
+   * it is a place where somebody stood.
+   */
+  const remembered = body.aware;
+  body.aware = seen.bodies;
+  const reachable: PerceivedBody[] = seen.all.slice();
+  const seenIds = new Set(reachable.map((p) => p.id));
+  for (const was of remembered) {
+    if (seenIds.has(was.id)) continue;
+    const distance = Math.hypot(was.x - body.x, was.y - body.y);
+    if (distance > SENSE_RADIUS_TILES) continue;
+    reachable.push({ ...was, distance, bearing: Math.atan2(was.y - body.y, was.x - body.x) });
+  }
   const air = world.sensed(tick, body.x, body.y);
   const rainy = air.precipitation > 0.4;
-  /** Stand or sleep in a windbreak; the search starts from the home range so
-   *  that the bodies end up close enough to share warmth. */
-  /** The nearest of its own, which is where the warmth is on a cold night. */
-  const nearestOther = (within: number): Body | null => {
-    let near: Body | null = null;
-    let nearD = Infinity;
-    for (const other of band) {
-      if (other === body || other.cause) continue;
-      const d = Math.hypot(other.x - body.x, other.y - body.y);
-      if (d < nearD && d < within) {
-        nearD = d;
-        near = other;
-      }
+  /**
+   * Who is close enough to share warmth with: only a body it can perceive. A
+   * neighbour hidden behind a crest is not a huddle — the world has an elevation
+   * field, and warmth is radiated at arm's length.
+   */
+  const nearestOther = (within: number): PerceivedBody | null => {
+    let near: PerceivedBody | null = null;
+    for (const other of reachable) {
+      if (other.posture === 'dead') continue;
+      if (other.distance < within && (!near || other.distance < near.distance)) near = other;
     }
     return near;
   };
+  /** Where to stand beside a perceived body: close, but not inside it. */
+  const beside = (other: PerceivedBody): { x: number; y: number } => ({
+    x: other.x - Math.cos(other.bearing) * BODY.PERSONAL_SPACE_TILES,
+    y: other.y - Math.sin(other.bearing) * BODY.PERSONAL_SPACE_TILES,
+  });
   const seekShelter = (action: 'shelter' | 'sleep'): boolean => {
     // A body that is already cold does not go looking for scenery: heat is
     // shared, so the first thing it does is join the nearest of its own —
@@ -822,9 +939,10 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     if (body.coreC < BODY.HUDDLE_BELOW_C && !rainy) {
       const near = nearestOther(BODY.HUDDLE_SEARCH_TILES);
       if (near) {
+        const spot = beside(near);
         body.action = action;
-        body.goalX = near.x;
-        body.goalY = near.y;
+        body.goalX = spot.x;
+        body.goalY = spot.y;
         body.actionUntil = tick + BODY.SHELTER_MINUTES;
         return true;
       }
@@ -836,9 +954,10 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       // a reflex of a mammal, not a custom.
       const near = nearestOther(BODY.HUDDLE_SEARCH_TILES);
       if (!near) return false;
+      const nearSpot = beside(near);
       body.action = action;
-      body.goalX = near.x;
-      body.goalY = near.y;
+      body.goalX = nearSpot.x;
+      body.goalY = nearSpot.y;
       body.actionUntil = tick + BODY.SHELTER_MINUTES;
       return true;
     }
@@ -877,7 +996,25 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     }
   }
 
-  // 2. Cold. This is the body's own thermostat, not a comfort preference: below
+  // 2. A cry. A body lactating for a child hears it through the ground and goes
+  //    to it: the milk is a reflex of her own body and the cry is what tells her
+  //    where the child is. This is the first social act of the world and it is
+  //    a mammal's, not a custom — nowhere in the code is there a rule about
+  //    mothers, only a lactation and a sound.
+  const cry = seen.cry;
+  if (cry && cry.kin === 'child' && body.nursingUntil != null && body.nursingUntil > tick
+    && cry.distance > BODY.NURSING_RANGE_TILES) {
+    const child = band.find((b) => b.id === cry.id);
+    if (child && !child.carriedBy) {
+      body.action = 'nurse';
+      body.goalX = child.x;
+      body.goalY = child.y;
+      body.actionUntil = tick + BODY.NURSE_MINUTES;
+      return;
+    }
+  }
+
+  // 3. Cold. This is the body's own thermostat, not a comfort preference: below
   //    this the shivering is spending reserves it may not have, and the body
   //    stops what it is doing to get out of the air.
   //
@@ -939,6 +1076,10 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     body.goalX = null;
     body.goalY = null;
     body.actionUntil = tick + BODY.WANDER_MINUTES;
+    // A body with nothing to do looks at someone. Attention is a direction, and
+    // the direction is visible: the sprite turns its face to the body it saw.
+    const watch = seen.nearest;
+    if (watch) body.facing = facingToward(watch.bearing);
   } else {
     const angle = body.bearing + roll * Math.PI * 2;
     const r = 3 + roll * 6;
@@ -947,6 +1088,29 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     body.goalY = clamp(body.homeY + Math.sin(angle) * r, body.homeY - leash, body.homeY + leash);
     body.actionUntil = tick + BODY.WANDER_MINUTES;
   }
+}
+
+/** The 8 sprite directions are octants clockwise from +x (east). */
+export function facingToward(bearing: number): number {
+  return ((Math.round(bearing / (Math.PI / 4)) % 8) + 8) % 8;
+}
+
+/**
+ * The signals of the bodies within reach of this one's senses, with the facts
+ * this body carries about each of them. `kin` is a record of the world — a
+ * mother's id on a newborn — reported the way a posture is: perception says what
+ * is there, not what it means.
+ */
+function signalsAround(body: Body, band: Body[], grid: BodyGrid<Body> | undefined, tick: number): BodySignal[] {
+  const candidates = grid ? grid.around(body.x, body.y, SENSE_RADIUS_TILES) : band;
+  const signals: BodySignal[] = [];
+  for (const other of candidates) {
+    if (other.id === body.id) continue;
+    const signal = signalOf(other, tick);
+    signal.kin = other.motherId === body.id ? 'child' : body.motherId === other.id ? 'mother' : null;
+    signals.push(signal);
+  }
+  return signals;
 }
 
 /** How far a body can walk in one step, in tiles, through this ground. */
@@ -1109,6 +1273,11 @@ function updateCrowding(bodies: Body[]): void {
 export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
   updateCrowding(bodies);
   const events: BodyEvent[] = [];
+  // Where everybody is, once per step: looking and spacing both query it, and
+  // rebuilding it per body would be the cost of a city squared.
+  // The dead are in it too: a body on the ground is something the eyes read.
+  const grid = new BodyGrid<Body>(BODY.PERCEPTION_CELL_TILES);
+  for (const body of bodies) grid.add(body);
   // A child eats before it walks: the milk is what the step is paid with, and a
   // mother pays it from her own store.
   nurse(bodies, tick, dtMinutes);
@@ -1153,7 +1322,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6;
     const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && tick >= body.actionUntil);
     const interrupt = emergency && body.action !== 'drink' && body.action !== 'forage';
-    if (tick - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, tick, bodies);
+    if (tick - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, tick, bodies, grid);
 
     const wasX = body.x;
     const wasY = body.y;
@@ -1193,7 +1362,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         } else {
           moveToward(world, body, dtMinutes, events, true);
           // A goal the body cannot reach is given up, not walked at forever.
-          if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick);
+          if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
         }
       }
       if (body.engaged && tick >= body.actionUntil) completeAction(world, body, tick);
@@ -1202,7 +1371,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       const gy = body.goalY ?? body.y;
       if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
         moveToward(world, body, dtMinutes, events, true);
-        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
       } else {
         body.engaged = true;
         // Sleep ends when the debt is paid, or at first light for a light sleeper.
@@ -1211,13 +1380,32 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         // A body does not stay in the windbreak for ever: it stands there until
         // it is warm, or until the spell is over and it weighs its needs again.
         const spellOver = body.action === 'shelter' && tick >= body.actionUntil;
-        if (rested || morning || spellOver) decide(world, body, tick);
+        if (rested || morning || spellOver) decide(world, body, tick, bodies, grid);
+      }
+    } else if (body.action === 'nurse') {
+      // A mother who answered a cry walks to the child she heard, and stays with
+      // it while it feeds. The milk itself is transferred by `nurse`, one step at
+      // a time, out of her own store: the action is the walk and the waiting.
+      const child = nearestChild(bodies, body, tick);
+      if (!child) {
+        decide(world, body, tick, bodies, grid);
+      } else if (Math.hypot(child.x - body.x, child.y - body.y) > BODY.NURSING_RANGE_TILES) {
+        body.goalX = child.x;
+        body.goalY = child.y;
+        moveToward(world, body, dtMinutes, events, true);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+      } else {
+        body.engaged = true;
+        body.goalX = child.x;
+        body.goalY = child.y;
+        body.facing = facingToward(Math.atan2(child.y - body.y, child.x - body.x));
+        if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
       }
     } else if (body.action === 'wander') {
       moveToward(world, body, dtMinutes, events, false);
-      if (tick >= body.actionUntil) decide(world, body, tick);
+      if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
     } else if (tick >= body.actionUntil) {
-      decide(world, body, tick);
+      decide(world, body, tick, bodies, grid);
     }
     if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
   }
@@ -1225,7 +1413,86 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // appended while the loop above is walking the array would be stepped twice.
   reproduce(world, bodies, tick, events);
   carry(bodies, tick);
+  // Bodies occupy volume: two of them cannot stand in the same place. This runs
+  // after everybody has moved, so a step never puts a body inside another one.
+  resolveSpacing(world, bodies, tick);
   return events;
+}
+
+/** The child of this body that still draws its food from it, nearest first. */
+function nearestChild(bodies: Body[], parent: Body, tick: number): Body | null {
+  let near: Body | null = null;
+  let nearD = Infinity;
+  for (const other of bodies) {
+    if (other.cause || other.motherId !== parent.id) continue;
+    if (other.carriedBy) continue;
+    if (ageDaysAt(other, tick) > BODY.WEAN_DAYS) continue;
+    const d = Math.hypot(other.x - parent.x, other.y - parent.y);
+    if (d < nearD && d <= BODY.CRY_HEAR_TILES) {
+      nearD = d;
+      near = other;
+    }
+  }
+  return near;
+}
+
+/**
+ * Two bodies cannot share the ground.
+ *
+ * The push is physical: bodies have volume and the closer two of them are, the
+ * more they are inside each other. Each pair closer than `PERSONAL_SPACE_TILES`
+ * is separated to exactly that distance, half each, and the move obeys the same
+ * rules as walking (no deep water, no cliff face) — a body is never pushed into
+ * a lake to make room. It is what keeps a band a group of people on the map
+ * instead of one silhouette, and it changes nothing about their needs.
+ */
+function resolveSpacing(world: BodyWorld, bodies: Body[], tick: number): void {
+  // A grid of its own: spacing asks about a metre, looking asks about a valley.
+  const grid = new BodyGrid<Body>(BODY.GRID_CELL_TILES);
+  for (const body of bodies) if (!body.cause && !body.carriedBy) grid.add(body);
+  for (const body of bodies) {
+    if (body.cause || body.carriedBy) continue;
+    for (const other of grid.around(body.x, body.y, BODY.PERSONAL_SPACE_TILES)) {
+      if (other === body || other.cause || other.carriedBy) continue;
+      // One resolution per pair, in an order that does not depend on the array:
+      // the band can be reordered by a birth, the ids cannot.
+      if (other.id < body.id) continue;
+      const dx = other.x - body.x;
+      const dy = other.y - body.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= BODY.PERSONAL_SPACE_TILES) continue;
+      let ux: number;
+      let uy: number;
+      if (d < 1e-6) {
+        // Exactly on top of each other: which way they part is a draw from their
+        // own identities, so the push is deterministic and not a coin toss.
+        const a = (idHash(body.id) % 6283) / 1000;
+        ux = Math.cos(a);
+        uy = Math.sin(a);
+      } else {
+        ux = dx / d;
+        uy = dy / d;
+      }
+      const push = (BODY.PERSONAL_SPACE_TILES - d) / 2;
+      if (shiftGround(world, body, -ux * push, -uy * push)) body.lastMoved = tick;
+      if (shiftGround(world, other, ux * push, uy * push)) other.lastMoved = tick;
+    }
+  }
+}
+
+/** Move a body a short way over the ground, if the ground allows it. */
+function shiftGround(world: BodyWorld, body: Body, dx: number, dy: number): boolean {
+  if (dx === 0 && dy === 0) return false;
+  const here = world.tile(Math.round(body.x), Math.round(body.y));
+  const nx = body.x + dx;
+  const ny = body.y + dy;
+  const next = world.tile(Math.round(nx), Math.round(ny));
+  if (next.water && next.water.depth > BODY.WADE_DEPTH_M) return false;
+  if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) return false;
+  body.x = nx;
+  body.y = ny;
+  body.level = levelOfHeight(next.height);
+  return true;
 }
 
 function deathEvent(body: Body, tick: number, cause: NonNullable<Body['cause']>): BodyEvent {
@@ -1408,6 +1675,8 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     caution: clamp((mother.caution + (father ? father.caution : mother.caution)) / 2 + (r(11) - 0.5) * 2 * BODY.INHERIT_TRAIT_SPREAD, 0, 1),
     endurance: clamp((mother.endurance + (father ? father.endurance : mother.endurance)) / 2 + (r(12) - 0.5) * 2 * BODY.INHERIT_TRAIT_SPREAD, 0, 1),
     bearing: r(13) * Math.PI * 2,
+    // A newborn has perceived nothing yet: the first look is the first decision.
+    aware: [],
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -1624,6 +1893,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     caution: r(15),
     endurance: r(16),
     bearing: r(17) * Math.PI * 2,
+    aware: [],
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -1677,6 +1947,15 @@ export function bodyView(body: Body, tick: number): BodyView {
     gestationDays: BODY.GESTATION_DAYS,
     motherId: body.motherId && ageDaysAt(body, tick) <= BODY.WEAN_DAYS ? body.motherId : null,
     fertile: fertileNow(body, tick),
+    aware: body.aware.map((p) => ({
+      id: p.id,
+      distance: round(p.distance, 2),
+      bearing: round(p.bearing, 3),
+      posture: p.posture,
+      cry: round(p.cry, 2),
+      kin: p.kin,
+      heard: p.heard,
+    })),
   };
 }
 
@@ -1706,6 +1985,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   if (body.motherId === undefined) body.motherId = null;
   if (body.carriedBy === undefined) body.carriedBy = null;
   if (body.nursingUntil === undefined) body.nursingUntil = null;
+  // A snapshot written before bodies perceived each other has no memory of a
+  // look: it looks again at its next decision instead of inventing one.
+  if (!Array.isArray(body.aware)) body.aware = [];
   return body;
 }
 

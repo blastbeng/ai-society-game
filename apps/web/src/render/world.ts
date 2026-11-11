@@ -195,6 +195,16 @@ export interface BodyView {
   motherId: string | null;
   /** Whether this body could conceive or father a child at this age and state. */
   fertile: boolean;
+  /** What this body perceives, most urgent first: its attention, drawn as it is. */
+  aware: Array<{
+    id: string;
+    distance: number;
+    bearing: number;
+    posture: 'standing' | 'walking' | 'lying' | 'dead';
+    cry: number;
+    kin: 'child' | 'mother' | null;
+    heard: boolean;
+  }>;
 }
 
 export interface EngineOptions {

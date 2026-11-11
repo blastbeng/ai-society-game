@@ -18,8 +18,21 @@ export function actionLabel(lang: Lang, action: string): string {
     forage: t.actionForage,
     sleep: t.actionSleep,
     shelter: t.actionShelter,
+    nurse: t.actionNurse,
   };
   return map[action] ?? action;
+}
+
+/** How a body was doing, in the words the sheet uses for it. */
+export function postureLabel(lang: Lang, posture: string): string {
+  const t = dict(lang);
+  const map: Record<string, string> = {
+    standing: t.postureStanding,
+    walking: t.postureWalking,
+    lying: t.postureLying,
+    dead: t.postureDead,
+  };
+  return map[posture] ?? posture;
 }
 
 export function causeLabel(lang: Lang, cause: string | null): string {
@@ -113,6 +126,27 @@ export function BodySheet({
       <Bar label={t.health} value={body.health} tone={tone(body.health)} />
       <Bar label={t.fatigue} value={1 - body.fatigue} tone="good" />
       {body.injury > 0.02 ? <Bar label={t.injury} value={1 - body.injury} tone={tone(1 - body.injury)} /> : null}
+
+      <div className="section-title">{t.perceives}</div>
+      {body.aware.length === 0 ? (
+        <p className="sheet-empty">{t.perceivesNone}</p>
+      ) : (
+        <ul className="aware-list">
+          {body.aware.map((seen) => (
+            <li key={seen.id} className="aware-row">
+              <span className="mono">#{seen.id}</span>
+              <span className={`aware-posture posture-${seen.posture}`}>
+                {seen.cry > 0.15 ? `${t.crying}` : postureLabel(lang, seen.posture)}
+              </span>
+              <span className="aware-note">
+                {seen.kin === 'child' ? t.kinChild : seen.kin === 'mother' ? t.kinMother : ''}
+                {seen.heard ? ` · ${t.heardNotSeen}` : ''}
+              </span>
+              <span className="mono aware-distance">{seen.distance.toFixed(0)} {t.tiles}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {!body.alive && body.cause ? (
         <p className="sheet-cause">{t.deadNow}: {causeLabel(lang, body.cause)}</p>

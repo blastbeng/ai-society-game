@@ -653,18 +653,95 @@ right, art missing); mortality in the spawn biome is now benign, which is a
 balance question to take with the needs/perception unit rather than by blind
 tuning.
 
+### 2026-11-11, session 11 — Perception is geometry and attention, and the first social act is a sound
+
+**Decision.** Perception is its own module (`packages/world/src/perception.ts`) and
+it is *state*: a body keeps what it had in front of it at its last look
+(`Body.aware`), because a body acts on what it perceived a minute ago, not on a
+fresh survey of the band. The module owns only the eye and the ear — a sight line
+walked over the elevation field, a cry carried over it by the air, and the
+attention a mind can hold. It never maps a perception to an action; that stays in
+`decide`, which reads the perceived facts (posture, a wound, a belly, a cry,
+whose child it is) and its own needs.
+
+Why this shape, and not a "social perception" layer:
+
+- **A sight line is a physical object, so it is drawn, not approximated by
+  distance.** It is walked one sample per tile along the dominant axis: a fixed
+  number of divisions can look straight through a one-tile crest, which the first
+  implementation did (measured: a 40 m ridge five tiles away was "visible"). The
+  lines are memoised per seed in `BodyWorld` — a cache of a pure function, so the
+  size is a cache limit and never a limit on the world.
+- **Two channels, because they are two organs.** Sight reaches
+  `SIGHT_TILES` 24 (96 m: the distance at which a posture and a wound are still
+  readable) and less at night; hearing reaches `CRY_HEAR_TILES` 90 and does not
+  care what the ground does. This is what makes a cry the *first* social signal
+  the world can use: it crosses a valley that hides the body.
+- **Attention, not truncation.** `ATTENTION_MAX` 6 is the number of bodies a
+  person holds in mind; the full perceived set is returned as `Perception.all`
+  and is what a question with a radius in it (where is the nearest body to huddle
+  with) consults. No body stops existing because it was not attended to: the
+  state of the world holds them all.
+- **The first social act is a reflex of a mammal, not a rule about mothers.** A
+  lactating body hears her own child cry and walks to it; the milk is transferred
+  by the biology of session 10, out of her own stores. `motherId` is a *fact*
+  recorded at a birth, reported by perception the way a posture is. There is no
+  family, no bond, no obligation, no rule in the code.
+- **A memory of a look is not sight.** A cold body at night joins a body it can
+  see, or else walks toward the place where it last saw one: perception is also a
+  memory, and the memory is a place where somebody stood, never a social fact.
+- **Two bodies occupy volume.** They are separated by `PERSONAL_SPACE_TILES`
+  0.16 — half a metre of shoulders on a four-metre tile— and the push obeys the
+  terrain (no lake, no cliff). This is a body width, deliberately *not* a social
+  distance: proxemics is culture, and the world has none.
+
+**Three answers that were measured and thrown away**, because a parameter chosen
+by taste is a parameter that will be re-litigated:
+
+1. `PERSONAL_SPACE_TILES` 0.85 (3.4 m) — a huddle spread over two tiles, half the
+   band outside the windbreak it had chosen: **6 hypothermia deaths at 400 days**
+   against 0 in the previous build. At 0.16: 1 at 400 days, 3 at 800.
+2. `SIGHT_NIGHT_TILES` 10 — the last death at 400 days was a young body alone in
+   the dark that could not find the group: **1 death**, and 0 with 16 tiles
+   (64 m, a silhouette in moonlight).
+3. Counting a displacement by a neighbour as "stuck" — the stuck-breaker then
+   fired every twelve minutes in a crowded camp and sent bodies walking away from
+   the huddle all night: **6 deaths** at 400 days. A push is a movement;
+   `shiftGround` now updates `lastMoved`.
+
+**Verdicts of the audit of the same unit**: `nearestOther` — **rewritten** (it
+sensed the whole band regardless of the cliff between the two: a body huddle
+through a mountain); `seekShelter`'s goals — **fixed** (a goal on the neighbour's
+exact position is now a goal beside it, so a huddle does not fight its own
+spacing); `updateCrowding` — **kept** (distance-based, unchanged); `decide`'s
+priority order — **kept with one insertion** (a cry comes after thirst and before
+cold: a mother dying of thirst cannot help anybody).
+
+**Measured.** Seed 1234, 800 simulated days on the Pi: 20 of 23 bodies alive
+against 18 before, 5 births both, **3 hypothermia deaths against 5**, 4 650
+answered cries (0 before: the act did not exist), 541 ms of CPU per simulated day
+against 243 (0.13 ms per tick at 1× with twenty bodies). The 400-day run is
+unchanged in outcome: 23 alive, no death. 191 tests (174 + 17 new).
+
+**Trade-off recorded**: perception is the first system whose cost is *quadratic in
+the band* (a look compares a body with its neighbourhood). The grid makes it a
+neighbourhood and not the band, but a city needs the cohort layer of S7; until
+then the numbers above are the honest scale.
+
 ### 2026-11-11 — Next admissible unit (S1)
 
 1. ~~**Reproduction, pregnancy and ageing.**~~ **Closed 2026-11-11, session 10**
    (this entry). Ageing follows from `bornAt`: a body grows, ages and dies on its
    own clock.
-2. **Perception of other bodies.** What a body can see of another (position,
-   posture, blood, a fall) enters the decision, which is what makes the first
-   social actions possible without writing a single social rule. **This is the
-   next unit**: it is also what turns `motherId` and `fatherId` from recorded
-   facts into something the inhabitants can act on, and what makes a pregnancy
-   legible to a body that is not the mother.
-3. **Emotions and relationships** as state that changes with outcomes.
+2. ~~**Perception of other bodies.**~~ **Closed 2026-11-11, session 11** (this
+   entry): a sight line over the elevation field, a cry over it, attention of six
+   bodies, and the first social act — a mother answering her child's cry.
+3. **Emotions and relationships** as state that changes with outcomes. **This is
+   the next unit**: trust, fear, affection, resentment and debt as quantities of a
+   pair of bodies, updated by what actually happened between them (who fed whom,
+   who was left in the cold, who was there when the other cried), never by a
+   written catalogue of feelings. It is what makes the perceived body a *person*
+   and what the S2 will will read.
 
 ## 3. Open questions
 
@@ -695,6 +772,14 @@ tuning.
   as a deliberate 3–4× exaggeration, as most isometric games do. Until a global
   scale decision is taken (it moves movement speeds, river widths and chunk
   extents), the body stays at 64 px and the props are untouched.
+- **Night sight and the moon (opened 2026-11-11).** `SIGHT_NIGHT_TILES` 16 is one
+  number for every night, while the ephemeris already knows the phase and the
+  altitude of the moon and the shadows already fade with it. A moonless night
+  should be darker than a full-moon one *for the eyes as well as for the screen*.
+  Not done in session 11 because it changes survival (a darker night is a colder
+  night for a body that cannot find its group) and the huddle had just been
+  measured; it is the next step of the sensor, to be taken together with the
+  night grade and the 2D light pass.
 - **Night grade.** The CSS multiply layer reaches 0.62 opacity; moonlight should
   stay readable enough to follow a body. Revisit together with the 2D light pass
   (S8) rather than by eye now.

@@ -24,7 +24,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **in progress (session 10: unit 2 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window when a man is within reach, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried — verified over 400 simulated days (18 → 23 bodies, 5 births, 5 pregnancies carried to term). **Not yet**: perception of other bodies and the first social actions, emotions and relationships, the decision journal |
+| **S1 — naked human** | **in progress (session 11: unit 3 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window when a man is within reach, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception of other bodies** — a sight line walked over the elevation field (a crest hides what is behind it), a cry carried over it, attention of six bodies, and what a body reads of another (posture, a wound, a belly, a cry, whether that is her child); from perception, the first social act of the world — a mother hears a crying child and walks to it — plus huddling only with a body it can actually perceive (or with where it saw one last), attention turning the face, and bodies that occupy the ground instead of sharing a point. Verified over 800 simulated days: 20 alive of 23 bodies, 5 births, 3 hypothermia deaths against the pre-perception build's 18 alive / 5 deaths, and 4 650 answered cries. **Not yet**: emotions and relationships, the decision journal |
 | S2 — will and open ontology | not started | LLM deliberation outside the tick |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
@@ -163,6 +163,24 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `WATER_COVER_RADIUS_TILES` | `48` | one flood of the ground serves the whole band; `WATER_PATH_STEPS` 600 |
 | `SENSE_CELL_TILES` | `8` | the weather the body feels is the weather field, sampled per cell |
 | `TILE_CACHE` / `WEATHER_CACHE` / `LOCAL_CACHE` | `24 000` / `4 096` / `8 192` | render/sampling caches: evictable, never state |
+
+**Perception** (`packages/world/src/perception.ts` → `BODY`, session 11). The eye and the ear, never a social rule:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `SIGHT_TILES` | `24` | a person is a *readable* figure out to here (96 m): posture, a wound, a belly. Beyond it is a dot, and a dot is not evidence |
+| `SIGHT_NIGHT_TILES` / `SIGHT_DUSK_DAYLIGHT` | `16` / `0.35` | the eyes reach this far at night, and recover to `SIGHT_TILES` by this daylight |
+| `SIGHT_EYE_FRACTION` / `LOS_CLEARANCE_M` | `0.93` / `0.6` | the eyes above the ground; a rise this far above the sight line is a crest |
+| `LOS_CACHE` | `20 000` | sight lines already walked (a memo of a pure function: evictable, never state) |
+| `CRY_HEAR_TILES` / `CRY_AUDIBLE` | `90` / `0.15` | sound goes over a crest: a distressed infant is heard 360 m away; below this loudness it is noise |
+| `CRY_UNTIL_DAYS` | `730` | a body younger than this cries — it cannot yet say what is wrong |
+| `CRY_HUNGER_SPAN` / `CRY_THIRST_SPAN` / `CRY_PAIN_SPAN` | `0.5` / `0.4` / `0.3` | the deficit at which the cry reads as hunger, thirst, pain |
+| `ATTENTION_MAX` | `6` | how many bodies a mind holds at once (a capacity of the perceiver, never a limit on the world) |
+| `SALIENCE_CRY_TILES` / `SALIENCE_KIN_TILES` / `SALIENCE_DISTRESS_TILES` | `60` / `25` / `12` | what outranks distance when attention is full |
+| `PERSONAL_SPACE_TILES` | `0.16` | two bodies are inside each other closer than this (0.64 m, half a metre of shoulders); they push apart, and the push obeys the terrain |
+| `NURSE_MINUTES` | `20` | how long a mother stays with the child whose cry she answered |
+| `PERCEPTION_CELL_TILES` / `GRID_CELL_TILES` | `24` / `4` | cell of the grid the senses query (a valley) and of the one spacing queries (a metre) |
+| `PREGNANCY_VISIBLE_DAYS` | `150` | after this the belly shows under a garment; before it, a pregnancy is invisible |
 
 Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 
@@ -338,6 +356,75 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-11, session 11 — a body sees another body, and the first social act is a cry
+
+**The unit.** Perception of other bodies, as geometry and attention, then the
+behaviour that follows from it — because perception that changes nothing would be
+a diagram.
+
+- `packages/world/src/perception.ts` (new): a body presents a *signal* (stature,
+  sex, age, posture — standing, walking, lying, dead — a wound, a visible belly,
+  a cry, and whose child it is); `perceive` decides which signals reach the eye
+  and which the ear, and ranks them by salience.
+- **The sight line is walked over the elevation field**, one sample per tile
+  along the dominant axis, so a one-tile crest can never fall between two
+  samples: a body behind a ridge is not seen, a body across a slope is, and a
+  knoll is not a wall. The lines are memoised in `BodyWorld` (a cache of a pure
+  function of the seed, 20 000 entries, evictable, never state).
+- **A cry is sound**: an infant too young to say what is wrong cries in
+  proportion to its hunger, thirst, cold or pain, and a cry is heard 90 tiles
+  away — over a crest that would hide the body. That is why a mother can find a
+  child she cannot see.
+- **The first social act**: a lactating mother who hears her own child's cry
+  walks to it and stays with it while the milk flows (the transfer itself is the
+  biology of session 10, paid out of her own stores). There is no rule about
+  mothers in the code — only a lactation, a sound, and `motherId`.
+- **Attention is a direction**: an idle body turns its face to the body it saw,
+  and the sprite shows it.
+- **Huddling is now by perception** — a cold body joins a body it can see, or,
+  at night, the place where it last saw one (a memory of a look is not sight and
+  not social knowledge: it is a place where somebody stood).
+- **Bodies occupy the ground**: two of them closer than `PERSONAL_SPACE_TILES`
+  (0.16 tiles = 0.64 m) push each other apart, and the push obeys the same rules
+  as walking — nobody is shoved into a lake to make room.
+- The inhabitant sheet gained **Perceives**: the bodies it holds, with distance,
+  posture, a cry, "heard, not seen" and whose child it is (IT/EN).
+
+**Measured** (seed 1234, on the Pi, `/tmp/measure2.ts` shaped run, 800 simulated
+days):
+
+| | before perception | with perception |
+| --- | --- | --- |
+| alive at day 800 | 18 / 23 | **20 / 23** |
+| births | 5 | 5 |
+| deaths (all hypothermia) | 5 | **3** |
+| answered cries | 0 (no such act) | **4 650 episodes** |
+| CPU per simulated day | 243 ms | 541 ms |
+
+The 400-day run is identical in outcome to the previous build: 23 alive, no
+death. The extra 0.30 s per simulated *day* is 0.13 ms per tick at 1× with twenty
+bodies; what it buys is a body that sees over the ground instead of through it.
+
+**Three wrong answers were measured and rejected**, not guessed away:
+
+1. **Personal space at 0.85 tiles** (3.4 m) — the physically wrong number: it
+   spread every huddle over two tiles, so half the band slept outside the
+   windbreak it had chosen. 6 hypothermia deaths at 400 days against 0 before.
+   Half a metre of shoulders is 0.16 tiles; with that, 1 death at 400 days and 3
+   at 800.
+2. **Night sight at 10 tiles** — a cold body at night could no longer find its
+   neighbours and the last death at 400 days was a young body alone in the dark.
+   16 tiles (64 m: a figure is a silhouette in moonlight) keeps the effect of the
+   dark without making the group invisible to itself.
+3. **Counting a push as being stuck** — a body displaced by its neighbours looked
+   like a body that could not move, so it "broke out" every twelve minutes and
+   spent the night walking away from the huddle. A push is a movement.
+
+**A defect the audit found at the source**: the earlier `nearestOther` sensed the
+whole band regardless of what stood between the two, so a body huddled through a
+cliff. That is what perception replaces, and it is the reason the huddle is now
+correct rather than merely warm.
 
 ### 2026-11-11, session 10 — the band renews itself, and a child is carried
 
@@ -788,6 +875,16 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 11** re-ran all five audits on the perception unit:
+
+| Audit (session 11) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **the same 16 hits as session 10 and nothing new**: 13 `score` and 1 in `types.ts` + 1 in `App.tsx` are the *place* score of the spawn search, 1 `ending` is a comment in `bodysprite.ts` about a trapezius. Perception adds a cry, a posture, a distance: no narration, no goal, no end state. No state machine ends the world; no UI element asks the player for a goal. The Perceives list is a window on a body's attention, not a task list |
+| Cap | `grep populationCap\|MAX_ENTITIES` → **0**. The one new `.slice` is `out.slice(0, BODY.ATTENTION_MAX)` in `perceive`: it is the attention a human mind can hold, and the full set it was cut from is returned in `Perception.all` (the huddle asks it a question with a radius in it). `seen.all.slice()` and `bodies.slice()` are *copies*; `PERSONAL_SPACE_TILES` is a body's width, not a bound on the population |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` → **0**. Perception changes no pixel: the sprite turns to the face already drawn for its octant, and the shadow, the depth sort and the projection are untouched |
+| Scale | no parameter of §4 moved: the drawn height of a body is still `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom and ≥ 28 px at the minimum. A turning body is the same body |
+| Art | nothing new is drawn; the sheet's new `Perceives` list uses the existing sheet typography and the AA-contrast tokens of the Night theme |
+
 **Session 10** re-ran all five audits on the reproduction unit:
 
 | Audit (session 10) | Result |
@@ -954,6 +1051,13 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-11, session 11 — build host online.** `192.0.2.12` answered: the
+bare mirror `/home/ops/ais-verify.git` was pushed from this host and the clone
+`/home/ops/ais-verify` reset to it (never rsync), then `npm install`,
+**typecheck green**, the suite green and `npm run build` green. The Pi rebuilt
+the images and `sudo systemctl restart docker-compose@ai-society-game` brought
+the world back; the served bundle is the build of this commit (see below).
+
 **2026-11-11, session 10 — deployed.** Both images were rebuilt on the Pi
 (`blastbeng/ai-society-game-server|web:latest`, arm64), `sudo systemctl restart
 docker-compose@ai-society-game` brought the world back (the health check of
@@ -1034,12 +1138,41 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 - **A tap is a press that does not travel** (`TAP_SLOP_PX` 8). On a very jittery
   touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
   the double tap needs 320 ms and 24 px between the two taps.
-- **S1 is not finished.** Reproduction, growth, pregnancy, birth, nursing and the
-  carriage of infants are in (session 10); ageing over the run follows from a
-  body's own `bornAt` and its lifespan. Still missing: perception of *other*
-  bodies (nobody sees anybody yet), the first social actions, emotions,
-  relationships and the decision journal. Next units of S1, in that order:
-  perception of bodies and the first social actions → emotions and relationships.
+- **S1 is not finished.** Reproduction, growth, pregnancy, birth, nursing, the
+  carriage of infants (session 10) and perception of other bodies with the first
+  social act (session 11) are in. Still missing: **emotions and relationships**
+  as state that changes with outcomes, and the decision journal. Next unit of
+  S1: emotions and relationships — trust, fear, affection, resentment, updated by
+  what actually happened between two bodies, which is the state the LLM will in
+  S2 will be asked to read.
+- **Perception is not in a snapshot written before it existed.** `normalizeBody`
+  gives such a body an empty `aware` and it looks again at its next decision; no
+  past is invented. The same is true of `BodyView.aware` on the client: an old
+  cached bundle would show no list.
+- **A corpse is perceived and nothing is done about it.** A dead body is read as
+  `posture: 'dead'` (it is excluded from a huddle) and the band walks past it.
+  Avoiding the dead needs a model of rot and disease, which the world does not
+  have yet; inventing a taboo would be authored content.
+- **A crowded camp still overlaps at 1×.** Bodies now keep 0.64 m apart — a
+  tenth of a tile, 10 px at 1× — so a band is a group of bodies and not one
+  silhouette, but five people in a huddle still read as a cluster. Making them
+  legible as *individuals* in a dense camp is body art and LOD (S8), not spacing.
+- **Attention is six.** A seventh body is still perceived (it is in
+  `Perception.all` and the huddle can ask about it) but it is not held in mind,
+  so the sheet lists the six most salient. The number is a human capacity, not a
+  cap on the world.
+- **The cry needs a child who can walk.** An infant under a year is carried, so
+  it is always within nursing range and never needs to be found; in the first
+  400 days the world produces no answered cry at all (5 births, all infants). The
+  mechanism is measured at 800 days, 4 650 episodes.
+- **Night sight is one number, not the moon.** `SIGHT_NIGHT_TILES` 16 applies to
+  every night; the ephemeris already knows the phase and altitude of the moon, so
+  a moonless night should be darker than a full-moon one. Recorded as the next
+  step of the sensor (open question in `project_vision.md`).
+- **Perception costs twice the CPU of not having it**: 243 → 541 ms per
+  simulated day on the Pi with twenty bodies (0.13 ms per tick at 1×). The grid
+  and the sight-line memo keep it from being worse; a city needs the cohort layer
+  of S7, which is the documented answer to every O(n) cost of a band.
 - **Mortality is now on the benign side.** Over 400 simulated days a band in the
   spawn biome had five births and **no** death: cold, thirst, starvation, injury
   and age all have a mechanism, but a competent reflex layer in a hospitable

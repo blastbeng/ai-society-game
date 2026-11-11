@@ -8,4 +8,5 @@ export * from './spawn';
 export * from './clock';
 export * from './weather';
 export * from './body';
+export * from './perception';
 export * from './waterreach';

@@ -206,6 +206,12 @@ export const BODY = {
   CONCEPTION_MIN_HEALTH: 0.6,
   /** Gestation of a human being, in days. */
   GESTATION_DAYS: 280,
+  /**
+   * Days of a pregnancy after which the belly is visible under a garment. Before
+   * it, a body is pregnant and nobody can see it: perception reports a body, not
+   * a state of the world.
+   */
+  PREGNANCY_VISIBLE_DAYS: 150,
   /** The energy a pregnancy costs on top of the mother's own rate, kcal/day. */
   PREGNANCY_KCAL_PER_DAY: 300,
   /** What a birth costs the mother: energy burned and water lost. */
@@ -446,6 +452,77 @@ export const BODY = {
   WATER_COVER_RADIUS_TILES: 48,
   /** Longest walk a body will follow to a bank before giving up on that water. */
   WATER_PATH_STEPS: 600,
+
+  /**
+   * Perception of other bodies. This is the eye and the ear, not a social rule:
+   * what is here is how far a person can see, what stops the view, how far a
+   * cry carries, and how many bodies a mind can hold at once. What a body does
+   * with what it sees is decided in `decide` from its needs.
+   */
+  /**
+   * A person is a readable figure out to here — posture, a wound, a belly. Six
+   * hundred metres is a dot, and a dot is not evidence: what a body can act on
+   * is what it can read, which is about a hundred metres of open ground.
+   */
+  SIGHT_TILES: 24,
+  /**
+   * The eyes at night. A dark-adapted person reads a figure at a few tens of
+   * metres and no further, while a cry still crosses the valley: the radius
+   * falls from `SIGHT_TILES` to this one as the light goes.
+   */
+  SIGHT_NIGHT_TILES: 16,
+  /** Daylight at which the eyes are fully adapted to the dark. */
+  SIGHT_DUSK_DAYLIGHT: 0.35,
+  /** The eyes sit this fraction of the body's height above the ground it stands on. */
+  SIGHT_EYE_FRACTION: 0.93,
+  /** Sight lines remembered by `BodyWorld`, evictable and never state. */
+  LOS_CACHE: 20000,
+  /** A rise this far above the sight line is a crest, and hides what is behind it. */
+  LOS_CLEARANCE_M: 0.6,
+  /**
+   * A cry is sound and goes over a crest: a distressed infant is heard through
+   * terrain out to here. 90 tiles is 360 m, which is the crossing of a small
+   * valley — a cry that carries, not a cry that is always heard.
+   */
+  CRY_HEAR_TILES: 90,
+  /** Below this loudness a sound is not a signal, it is noise. */
+  CRY_AUDIBLE: 0.15,
+  /** A body younger than this cries: it cannot yet say what is wrong. */
+  CRY_UNTIL_DAYS: 730,
+  /** The deficit (1 − energy fraction) over which an infant's cry is hunger. */
+  CRY_HUNGER_SPAN: 0.5,
+  /** The deficit (1 − water fraction) over which an infant's cry is thirst. */
+  CRY_THIRST_SPAN: 0.4,
+  /** The stiffness/injury over which a cry is pain. */
+  CRY_PAIN_SPAN: 0.3,
+  /**
+   * Attention. A person holds a handful of others in mind at once; that is the
+   * capacity of a mind, not a limit on the world (see the cap audit: every body
+   * is in the state whether or not it is attended to).
+   */
+  ATTENTION_MAX: 6,
+  /** Salience is distance in tiles minus these bonuses: an urgent body wins. */
+  SALIENCE_CRY_TILES: 60,
+  SALIENCE_KIN_TILES: 25,
+  SALIENCE_DISTRESS_TILES: 12,
+  /** Injury at which the "this body is hurt" bonus saturates. */
+  SALIENCE_INJURY_FULL: 0.35,
+  /**
+   * Two bodies occupy volume and cannot share the ground.
+   *
+   * A person is about half a metre across, which on a four-metre tile is a tenth
+   * of a tile: this is the distance at which two bodies are inside each other,
+   * and no more. It is deliberately small — a band that cannot stand closer than
+   * a metre and a half of air is not a group of people, and a huddle is heat at
+   * arm's length, not a diagram of personal distance.
+   */
+  PERSONAL_SPACE_TILES: 0.16,
+  /** How long a mother stays with a child whose cry she answered, in minutes. */
+  NURSE_MINUTES: 20,
+  /** Cell of the spatial grid used by body spacing, in tiles. */
+  GRID_CELL_TILES: 4,
+  /** Cell of the grid used by looking: coarse, because sight is a long radius. */
+  PERCEPTION_CELL_TILES: 24,
 
   /**
    * What a body senses of the air is the physical weather field sampled on a
