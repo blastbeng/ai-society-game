@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, bodyView, energyFraction, environmentFor, findSpawn, metabolize, spawnBand,
+  BODY, BodyWorld, WORLD, bodyView, energyFraction, environmentFor, findSpawn, metabolize, spawnBand,
   stepBodies, waterFraction, type Body,
 } from '../src/index';
 
@@ -78,6 +78,42 @@ describe('a body is a mammal with needs, not a character', () => {
       }
     }
   }, 180_000);
+
+  it('walks at the pace of a person at 1x: 1.35 metres per real second', () => {
+    // The world's day lasts two real hours, so one tick — three simulated
+    // seconds — is a quarter of a real second. In it a walking body must cover
+    // what a person covers in a quarter of a second: 0.34 m, no more.
+    const spawn = findSpawn(0);
+    const world = new BodyWorld(0);
+    const bodies = spawnBand(0, spawn, 0, world);
+    const body = bodies[0];
+    // This test is about the pace of the legs, not about what the body decided
+    // to do: the walk is given a goal and kept from re-deciding.
+    body.action = 'wander';
+    body.engaged = false;
+    body.lastDecision = 1e9;
+    body.actionUntil = 1e9;
+    const dt = 0.05;                                  // one tick at 1x
+    const perStep = BODY.WALK_MPS * dt * 60;           // metres walked in it
+    expect(perStep).toBeCloseTo(BODY.WALK_MPS_REAL * 0.25, 9);
+    let walked = 0;
+    let steps = 0;
+    for (let i = 0; i < 8 && steps < 5; i++) {
+      const x0 = body.x;
+      const y0 = body.y;
+      body.goalX = body.x + 4;
+      body.goalY = body.y;
+      stepBodies(world, [body], 0, dt);
+      const metres = Math.hypot(body.x - x0, body.y - y0) * WORLD.TILE_METRES;
+      // A cliff or a river stops a walk; only the steps that walked count.
+      if (metres > 0.01) {
+        walked += metres;
+        steps++;
+      }
+    }
+    expect(steps).toBeGreaterThanOrEqual(5);
+    expect(walked / steps).toBeCloseTo(perStep, 4);
+  });
 
   it('moves: a band that cannot move would starve standing still', () => {
     const spawn = findSpawn(0);

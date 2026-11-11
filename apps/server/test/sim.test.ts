@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD, weatherAt, weatherCategory, worldTime } from '@ais/world';
+import { BODY, WORLD, weatherAt, weatherCategory, worldTime } from '@ais/world';
 import {
   bodiesView, createRuntime, detectEvent, prepareSave, realSecondsPerDay, simMinutesPerTick, simulateDays,
   spawnFor, stateDigest, stepRuntime, tickIntervalMs,
@@ -97,25 +97,39 @@ describe('the physical chronicle', () => {
     expect(rt.row.tick).toBeCloseTo(start + 4 * simMinutesPerTick(), 9);
   });
 
-  it('takes exactly two real hours per simulated day at 1x', () => {
+  it('keeps a two-hour day and a real walk: the two clocks of the world', () => {
     // The pace of the world is a parameter, and this is the parameter: one day
-    // of the world costs REAL_SECONDS_PER_DAY of real time, whatever the tick
-    // interval is, and the multiplier only changes how fast it is lived.
+    // of the world costs REAL_SECONDS_PER_DAY of real time — two hours —
+    // whatever the tick interval is, and the multiplier only changes how fast
+    // it is lived.
     expect(WORLD.REAL_SECONDS_PER_DAY).toBe(7200);
     expect(WORLD.SIM_MINUTES_PER_REAL_SECOND).toBeCloseTo(1440 / 7200, 12);
     expect(simMinutesPerTick()).toBeCloseTo(0.05, 12);
     expect(realSecondsPerDay()).toBeCloseTo(7200, 6);
 
-    const ticksPerDay = Math.round(WORLD.MINUTES_PER_DAY / simMinutesPerTick());
-    const realSeconds = (ticksPerDay * tickIntervalMs()) / 1000;
-    expect(realSeconds).toBeCloseTo(7200, 6);
+    // A day is two real hours, so one real second is twelve simulated ones…
+    const ticksPerSecond = Math.round(1000 / tickIntervalMs());
+    expect(ticksPerSecond * simMinutesPerTick() * 60).toBeCloseTo(12, 6);
 
+    // …and a body still crosses the ground at the pace of a person: 1.35 m of
+    // world per REAL second, which is 21.6 px at the default zoom and 3.375
+    // tiles of four metres in ten seconds. The two clocks agree because the
+    // walk is calibrated in real seconds (`BODY.WALK_MPS_REAL`).
     const rt = createRuntime(worldRow(3));
-    const before = worldTime(rt.row.tick);
-    for (let i = 0; i < ticksPerDay; i++) stepRuntime(rt);
-    const after = worldTime(rt.row.tick);
-    expect(after.dayOfYear).toBe(before.dayOfYear + 1);
-    expect(rt.row.tick).toBeCloseTo(WORLD.MINUTES_PER_DAY, 6);
+    const before = rt.row.tick;
+    for (let i = 0; i < ticksPerSecond * 10; i++) stepRuntime(rt);
+    const simSeconds = (rt.row.tick - before) * 60;
+    const realSeconds = simSeconds * (WORLD.REAL_SECONDS_PER_DAY / 86_400);
+    expect(realSeconds).toBeCloseTo(10, 6);
+    expect((BODY.WALK_MPS * simSeconds) / WORLD.TILE_METRES).toBeCloseTo(3.375, 6);
+    expect(BODY.WALK_MPS * simSeconds).toBeCloseTo(BODY.WALK_MPS_REAL * realSeconds, 6);
+
+    // The calendar rolls on the boundary of a simulated day, whatever the pace.
+    const dusk = 100 * WORLD.MINUTES_PER_DAY - WORLD.EPOCH_MINUTES - 1 / 120;
+    const beforeMidnight = worldTime(dusk);
+    const afterMidnight = worldTime(dusk + 1 / 60);
+    expect(afterMidnight.dayOfYear).toBe(beforeMidnight.dayOfYear + 1);
+    expect(afterMidnight.totalMinutes - beforeMidnight.totalMinutes).toBeCloseTo(1 / 60, 9);
   });
 
   it('survives a save and reload with the same history and digest', () => {

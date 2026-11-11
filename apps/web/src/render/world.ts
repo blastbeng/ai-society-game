@@ -223,6 +223,19 @@ interface BodySprite {
   prevX: number;
   prevY: number;
   moving: boolean;
+  /**
+   * Where the simulation says the body is, and where the screen is drawing it.
+   *
+   * The server is authoritative and speaks four times a second; a body that
+   * walked a third of a metre between two snapshots would hop. The drawn
+   * position eases toward the authoritative one over a few frames, so the walk
+   * reads as a walk without the picture ever disagreeing with the state it is
+   * a picture of.
+   */
+  targetX: number;
+  targetY: number;
+  renderX: number;
+  renderY: number;
 }
 
 export class WorldEngine {
@@ -489,10 +502,18 @@ export class WorldEngine {
       }
       const sx = isoX(v.x, v.y);
       const sy = isoY(v.x, v.y, v.level) + TILE_H / 2;
-      item.sprite.position.set(sx, sy);
+      item.targetX = sx;
+      item.targetY = sy;
+      // A body that jumped — a new spawn, a reload, a god-game relocation — is
+      // cut to its new place instead of gliding across the map.
+      if (Math.hypot(sx - item.renderX, sy - item.renderY) > 240) {
+        item.renderX = sx;
+        item.renderY = sy;
+      }
+      item.sprite.position.set(item.renderX, item.renderY);
       item.sprite.zIndex = depthOf(v.x, v.y, DEPTH_LAYERS.body) + ((v.x + v.y) % 1) * 0.9;
       item.shadow.zIndex = item.sprite.zIndex - 1;
-      item.marker.position.set(sx, sy);
+      item.marker.position.set(item.renderX, item.renderY);
       item.marker.zIndex = item.sprite.zIndex - 0.5;
     }
     // A body that is no longer in the world leaves no sprite behind.
@@ -573,9 +594,14 @@ export class WorldEngine {
     marker.visible = false;
     marker.eventMode = 'none';
     this.worldLayer.addChild(marker);
+    const startX = isoX(v.x, v.y);
+    const startY = isoY(v.x, v.y, v.level) + TILE_H / 2;
+    sprite.position.set(startX, startY);
+    marker.position.set(startX, startY);
     return {
       view: v, sprite, shadow, marker, key: '', canvas, ctx, tex,
       shadowCanvas, shadowCtx, shadowTex, prevX: v.x, prevY: v.y, moving: false,
+      targetX: startX, targetY: startY, renderX: startX, renderY: startY,
     };
   }
 
@@ -716,14 +742,21 @@ export class WorldEngine {
     let bestD = Infinity;
     for (const [id, item] of this.bodies) {
       const v = item.view;
-      const sx = isoX(v.x, v.y);
-      const sy = isoY(v.x, v.y, v.level) + TILE_H / 2;
-      const h = v.heightM * (HUMAN_HEIGHT_PX / 1.78);
-      // The hit box is the body, not the tile: from the feet to the crown.
+      // Picked where the body is drawn, not where the last snapshot put it.
+      const sx = item.renderX;
+      const sy = item.renderY;
+      // The hit box is the body, not the tile: standing, from the feet to the
+      // crown; on the ground, the long low shape that is actually drawn there,
+      // or a sleeper would be impossible to click and a walker impossible to
+      // miss on the tiles beside them.
+      const lying = v.action === 'sleep' || !v.alive;
+      const h = lying
+        ? (bodyFrame(v.heightM, true, this.bodyScale).h - 8) / this.bodyScale
+        : v.heightM * (HUMAN_HEIGHT_PX / 1.78);
       const dx = Math.abs(wx - sx);
-      const dyTop = wy - (sy - h);
+      const dyTop = wy - (sy - (lying ? h * 0.9 : h));
       const dyBottom = wy - sy;
-      if (dx < 16 && dyTop > -6 && dyBottom < 6) {
+      if (dx < (lying ? 34 : 16) && dyTop > -6 && dyBottom < 6) {
         const d = Math.hypot(dx, dyBottom);
         if (d < bestD) {
           bestD = d;
@@ -1666,6 +1699,19 @@ export class WorldEngine {
             this.paintBodyInto(item, pose);
           }
         }
+      }
+      // Between two snapshots the screen walks the rest of the way: the ease is
+      // a time constant in milliseconds, so the motion is the same at 30 and at
+      // 144 frames per second, and a body never hops by a third of a metre.
+      const ease = 1 - Math.exp(-dt / 90);
+      for (const item of this.bodies.values()) {
+        const dx = item.targetX - item.renderX;
+        const dy = item.targetY - item.renderY;
+        if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) continue;
+        item.renderX += dx * ease;
+        item.renderY += dy * ease;
+        item.sprite.position.set(item.renderX, item.renderY);
+        item.marker.position.set(item.renderX, item.renderY);
       }
       this.applyFollow();
     }

@@ -65,7 +65,7 @@ export interface ServerContext {
 const loginSchema = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(400), code: z.string().max(12).optional() });
 const passwordSchema = z.object({ currentPassword: z.string().min(1).max(400), newPassword: z.string().min(1).max(400) });
 const totpCodeSchema = z.object({ code: z.string().min(4).max(12) });
-const speedSchema = z.object({ speed: z.number().min(0.25).max(16), paused: z.boolean() });
+const speedSchema = z.object({ speed: z.number().min(0.25).max(WORLD.MAX_SPEED), paused: z.boolean() });
 
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;

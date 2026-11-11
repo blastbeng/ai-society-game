@@ -511,6 +511,55 @@ to 0.26 of its height (was 0.36), its alpha is `0.05 + 0.26 · strength` (was
 about 2 % of the body height, so its edge is a penumbra. Same ephemeris, same
 per-object shape, no dark twin.
 
+### 2026-11-11 — Session 9: the two clocks of the world, and a sleeper is a person laid down
+
+**The clock of the world and the clock of the body are not the same clock, and
+they were being confused.** The world keeps its documented pace — one simulated
+day every two real hours at 1× (`REAL_SECONDS_PER_DAY` 7200) — because the whole
+project depends on that: history has to be visible in a session, and the world
+runs while nobody watches. But a *body* does not live at that pace. Treated as a
+real second, a simulated second made a person cross 16 m of ground per real
+second: the band moved at 2.25 body-heights a second, twelve times a walk, and
+the eye reads that as insects and not as people.
+
+Decision (binding): **the pace of a body is calibrated in real seconds.**
+`BODY.WALK_MPS_REAL` is 1.35 m/s of *wall* time; `BODY.WALK_MPS` is the same
+number converted into the world's own time (0.1125 m per simulated second). The
+two readings then agree with each other and with the person: a body crosses a
+four-metre tile in three seconds on the screen at 1× (21.6 px), and it covers
+about **10 km in a simulated day**, which is what a human being covers. The
+multiplier changes how fast the world is lived, never the pace of a person
+inside it. Any future system that gives a body a speed (running, carrying,
+swimming, riding) is expressed the same way: a real-world figure, converted
+once.
+
+The same conversion governs the *gait*: one footfall per 0.55 s of real time
+(`GAIT_SECONDS`), converted into simulated seconds (`GAIT_SIM_SECONDS` 6.6)
+where the sprite clock is read. The walk cycle is a clock of the world, so it is
+fast-forwarded with it — but at 1× it is the cadence of a walk, not a blur.
+
+**A body is stepped by the tick.** The band used to advance in fixed one-minute
+slices regardless of the tick, which at 1× meant a step every twenty ticks and
+twenty tiles per step: a teleport every five seconds. `BODY.SIM_STEP_MINUTES` is
+gone; `stepBand` steps the band by exactly the time the tick advanced (0.337 m at
+1×) and `BODY.MAX_STEP_MINUTES` 2 only caps a slice when an old snapshot or a
+stall hands over a wider gap. The renderer eases the drawn position toward the
+authoritative one over ~90 ms, so a 4 Hz snapshot never reads as a hop; a jump
+larger than 240 px (a spawn, a reload, a relocation) is cut instead of glided,
+because a body that slides across the map is a lie about what happened.
+
+**A sleeper is the standing person laid down.** The lying pose had its own set of
+measurements — half a body long, drawn from the left edge of a frame sized for a
+standing figure — so a sleeping body was literally cut in half, and no amount of
+tuning inside those numbers could make it a person. It is now the *standing
+figure* rotated onto its side and squashed across its width (`LYING`:
+`halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17, `squash` 0.7), so it inherits
+every proportion, garment, hair and face the body already had, and the frame is
+built from the same box (`lyingExtent`) plus a margin, so painter and texture
+cannot disagree. Rule: **a pose is a transformation of the body, not a second
+body.** It applies to every pose that comes next — sitting, carrying, working,
+dying.
+
 ### 2026-11-11 — Next admissible unit (S1)
 
 1. **Reproduction, pregnancy and ageing.** A body ages with the world clock, a

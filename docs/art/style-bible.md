@@ -136,7 +136,19 @@ Rules:
   0.487, knee at 0.258, ankle at 0.052; a thigh and a calf that meet at a knee,
   ears, a jaw narrower than the skull, a trapezius that rises into the neck.
   Eight directions, a two-frame gait (stride in profile, bob from the front), a
-  limp and a hunched shoulder when hurt, a low silhouette when asleep or dead.
+  limp and a hunched shoulder when hurt, a low figure when asleep or dead. The
+  gait is a **clock of the world**: one footfall per 0.55 s of real time
+  (`GAIT_SECONDS`), so at 1× the legs move at the cadence of a walk and only a
+  fast-forward makes them faster — never the jitter of a counter.
+
+  **A pose is a transformation of the body, not a second body.** The sleeper is
+  the standing figure rotated onto its side and squashed to 0.7 across its width
+  (`LYING`: `halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17), drawn from the
+  middle of its own tile. It keeps the same outline, the same cloth, the same
+  hair and the same face as the body standing up, and its frame is built from the
+  same box plus a 6 px margin. A sleeper drawn from its own set of measurements
+  is a sack with a head on the end — and half a body long is a bug, not a
+  style.
 
   **At t=0 a body wears underwear and nothing else** — a tanned hide loincloth
   and, for a woman, a band at the chest; bare legs, arms and torso. The garment

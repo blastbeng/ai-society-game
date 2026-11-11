@@ -72,15 +72,29 @@ export const WORLD = {
   SPAWN_FOREST_COVER_MAX: 0.72,
 
   /**
-   * Wall-clock pace of the simulation. One simulated day at 1x lasts exactly
-   * REAL_SECONDS_PER_DAY of real time, whatever the tick interval is: the tick
-   * advances by a fraction of a minute, derived from these two numbers and from
-   * the interval (see `SIM_MINUTES_PER_TICK` in apps/server/src/sim.ts). Changing
-   * the pace is a parameter change, never a rewrite of the clock.
+   * Wall-clock pace of the simulation. One simulated day lasts exactly
+   * REAL_SECONDS_PER_DAY of real time — two hours — whatever the tick interval
+   * is: the tick advances by a fraction of a minute, derived from these two
+   * numbers and from the interval (see `simMinutesPerTick` in
+   * apps/server/src/sim.ts). Changing the pace is a parameter change, never a
+   * rewrite of the clock.
+   *
+   * A day therefore passes twelve times faster than the wall clock, and the
+   * people still walk at the pace of people: their speed is calibrated in real
+   * seconds, not in simulated ones — see `BODY.WALK_MPS_REAL`.
    */
   REAL_SECONDS_PER_DAY: 7200,
   /** Simulated minutes that pass per real second at 1x (1440 / 7200 = 0.2). */
   SIM_MINUTES_PER_REAL_SECOND: 1440 / 7200,
+
+  /**
+   * The observation multipliers offered to the player, and the fastest one
+   * accepted from the API. They change how fast the world is lived, never what
+   * it is: at 1× a person crosses the screen at the pace of a person, at 8× the
+   * same walk is a time-lapse.
+   */
+  SPEED_PRESETS: [1, 2, 4, 8] as const,
+  MAX_SPEED: 16,
 
   /** Time. One tick is one simulated minute of engine time. */
   MINUTES_PER_HOUR: 60,
@@ -182,12 +196,15 @@ export const BODY = {
   /** The body re-evaluates its action at most this often (simulated minutes). */
   DECISION_MINUTES: 2,
   /**
-   * Simulated minutes per physiology step. The server advances the band in
-   * fixed steps of this length whatever its tick interval is, so a faster world
-   * speed is a faster world and not a different one: the same seed, the same
-   * people, the same lives.
+   * The longest slice of simulated time a body is stepped by at once.
+   *
+   * The band is stepped by exactly the time the tick advanced, so at 1x a body
+   * moves a third of a metre per step and walks instead of teleporting. Only a
+   * legacy snapshot, a stall or a fast-forward can produce a longer slice, and
+   * then it is cut into pieces of this length: a body never crosses ground it
+   * did not walk on.
    */
-  SIM_STEP_MINUTES: 1,
+  MAX_STEP_MINUTES: 2,
   /** A body that cannot reach a goal in this long gives it up and looks again. */
   TRAVEL_LIMIT_MINUTES: 40,
 
@@ -273,8 +290,25 @@ export const BODY = {
   EMERGENCY_WATER_BELOW: 0.32,
   HOT_SEEK_ABOVE_C: 38.1,
 
-  /** Movement. */
-  WALK_MPS: 1.35,
+  /**
+   * Movement. The pace of a person, in metres per REAL second at 1×.
+   *
+   * The world keeps two clocks, and this parameter is where they meet. A
+   * simulated day lasts `WORLD.REAL_SECONDS_PER_DAY` of real time, so one
+   * simulated second is 86 400 / REAL_SECONDS_PER_DAY of a real one. On the
+   * screen the body must cross the ground at the pace of someone walking —
+   * 21.6 px/s, one four-metre tile every three seconds at 1× — so its speed in
+   * the world's own time is this number scaled by that ratio.
+   *
+   * The two readings agree: a person walks the way a person walks, and in a
+   * simulated day they cover what a person covers, about 10 km. Treated as a
+   * simulated-second speed instead, a body walked 116 km a day and crossed the
+   * screen like a thrown stone. The multiplier fast-forwards the whole world;
+   * it never changes the pace of a person.
+   */
+  WALK_MPS_REAL: 1.35,
+  /** Movement in the world's own time: see `WALK_MPS_REAL`. */
+  WALK_MPS: 1.35 * (WORLD.REAL_SECONDS_PER_DAY / 86_400),
   /** Speed multiplier in shallow water. */
   WADE_SPEED: 0.5,
   /** Deepest water a body wades into, metres. */

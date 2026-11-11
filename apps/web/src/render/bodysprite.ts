@@ -1,3 +1,4 @@
+import { WORLD } from '@ais/world';
 import { HUMAN_HEIGHT_PX } from './iso';
 
 /**
@@ -217,11 +218,63 @@ export function screenDir(facing: number): number {
   return f;
 }
 
+/**
+ * One footfall every this many *real* seconds at 1×: the cadence of a person
+ * walking, not of an animation that plays on its own.
+ *
+ * The walk cycle is read off the simulated clock, and the simulated clock runs
+ * faster than the wall — a day in two hours — so the cadence is converted into
+ * simulated seconds here. Without that conversion the legs moved twelve times
+ * per human step and the band read as a swarm of insects.
+ */
+export const GAIT_SECONDS = 0.55;
+
+/** Simulated seconds that pass per real second at 1×: the two clocks of the world. */
+const SIM_SECONDS_PER_REAL = 86_400 / WORLD.REAL_SECONDS_PER_DAY;
+
+/** The walk cycle in simulated seconds: `GAIT_SECONDS` of real time. */
+export const GAIT_SIM_SECONDS = GAIT_SECONDS * SIM_SECONDS_PER_REAL;
+
 export function poseFor(look: BodyLook, facing: number, moving: boolean, minutes: number): BodyPose {
   if (!look.alive) return { dir: screenDir(facing), frame: 0, lying: true, dead: true };
   const lying = look.action === 'sleep';
-  const frame = moving ? ((Math.floor(minutes * 6) % 2) as 0 | 1) : 0;
+  const frame = moving ? ((Math.floor((minutes * 60) / GAIT_SIM_SECONDS) % 2) as 0 | 1) : 0;
   return { dir: screenDir(facing), frame, lying, dead: false };
+}
+
+
+/**
+ * The shape of a body lying on the ground, in fractions of its drawn height.
+ *
+ * A sleeper is as long as the standing body is tall — feet at one end, crown at
+ * the other — and this box is the only description of that length in the code:
+ * the frame, the ink pass and the shadow all grow from these numbers, so the
+ * texture and the painter cannot disagree and cut the body in half.
+ */
+export const LYING = {
+  /** The body's centreline, in drawn heights, above its ground line. */
+  lift: 0.15,
+  /** How far the body reaches forward and back from its middle, in heights. */
+  halfLength: 0.5,
+  /** How far it rises above the centreline once laid down, in heights. */
+  halfDepth: 0.17,
+  /**
+   * The figure is squashed across its own width when it lies down: seen from
+   * above, a person is a body and not a pane of glass, and the compression is
+   * what tells the eye that this one is on the ground.
+   */
+  squash: 0.7,
+} as const;
+
+/** The extent a sleeping body occupies, in texels, around its contact point. */
+export function lyingExtent(heightM: number, scale = 1): { px: number; left: number; right: number; top: number } {
+  const px = Math.max(18, Math.round(heightM * BODY_PX_PER_M * scale));
+  return {
+    px,
+    left: -px * LYING.halfLength,
+    right: px * LYING.halfLength,
+    top: px * (LYING.lift + LYING.halfDepth),
+  };
 }
 
 /**
@@ -233,9 +286,13 @@ export function poseFor(look: BodyLook, facing: number, moving: boolean, minutes
  */
 export function bodyFrame(heightM: number, lying = false, scale = 1): { w: number; h: number } {
   const px = Math.max(18, Math.round(heightM * BODY_PX_PER_M * scale));
-  // A body on the ground is wider than tall, and the frame is centred on the
-  // body: the selection ring stands under the sleeper's belly, not beside it.
-  if (lying) return { w: Math.round(px * 0.9) + 8, h: Math.max(16, Math.round(px * 0.4)) + 6 };
+  if (lying) {
+    // The frame is the body's own box plus a margin on every side: the ink pass
+    // fattens the silhouette, and a figure drawn to the very edge of its texture
+    // is a figure with its feet and its crown sliced off.
+    const e = lyingExtent(heightM, scale);
+    return { w: Math.ceil(e.right - e.left) + 12, h: Math.ceil(e.top) + 10 };
+  }
   return { w: Math.round(px * 0.62) + 10, h: px + Math.max(4, Math.round(px * 0.08)) };
 }
 
@@ -380,12 +437,6 @@ export function paintBody(
   const floor = h - Math.max(1, px * 0.045);
   const g = garmentOf(look);
 
-  if (pose.lying) {
-    drawLying(ctx, px, floor, look, silhouette);
-    if (silhouette) ctx.filter = 'none';
-    return;
-  }
-
   const f = measure(look, pose, px, floor, hatHeight(g.head, px * 0.07));
   const skin = ramp(SKIN[look.skin % SKIN.length]);
   const child = look.heightM < 1.32;
@@ -399,8 +450,9 @@ export function paintBody(
   const back = pose.dir === 6 || pose.dir === 7;
   const mirror = pose.dir === 3 || pose.dir === 4 || pose.dir === 5;
 
+  /** The standing figure, drawn around the origin between its feet. */
+  const figure = (): void => {
   ctx.save();
-  ctx.translate(cx, 0);
   if (mirror) ctx.scale(-1, 1);
 
   const farFootX = -f.hipHalf * 0.5 - f.stride;
@@ -829,6 +881,26 @@ export function paintBody(
 
   draw();
   ctx.restore();
+  };
+
+  if (pose.lying) {
+    // A body on the ground *is* the standing body laid down: the same anatomy,
+    // the same clothes, the same face, rotated onto its side and seen from
+    // above. A second set of measurements for a sleeper drew a second body, and
+    // it never read as one — the person you see asleep has to be the person you
+    // saw walking.
+    ctx.save();
+    ctx.translate(cx - px * LYING.halfLength, floor - px * LYING.lift);
+    ctx.rotate(Math.PI / 2);
+    ctx.scale(LYING.squash, 1);
+    figure();
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.translate(cx, 0);
+    figure();
+    ctx.restore();
+  }
   if (silhouette) ctx.filter = 'none';
 }
 
@@ -843,71 +915,6 @@ function hatHeight(head: Garment['head'], r: number): number {
   }
 }
 
-/** A body on the ground: asleep, or dead, still dressed. */
-function drawLying(
-  ctx: CanvasRenderingContext2D,
-  px: number,
-  floor: number,
-  look: BodyLook,
-  silhouette: boolean,
-): void {
-  const g = garmentOf(look);
-  const skin = ramp(SKIN[look.skin % SKIN.length]);
-  const hair = ramp(HAIR[look.hair % HAIR.length]);
-  const ink = (hex: string): string => (silhouette ? '#0b1a26' : hex);
-  const clothed = g.cut !== 'wrap';
-  const thick = Math.max(4, px * 0.14);
-  const axis = floor - thick * 0.62;
-  const hip = -px * 0.05;
-  const shoulder = px * 0.2;
-  const headR = Math.max(2.5, px * 0.062);
-  ctx.lineCap = 'round';
-
-  const limb = (x0: number, y0: number, x1: number, y1: number, wd: number, color: string): void => {
-    if (!silhouette) {
-      ctx.strokeStyle = 'rgba(24,14,10,0.5)';
-      ctx.lineWidth = wd + 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = color;
-    ctx.lineWidth = wd;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
-  };
-
-  // Legs folded, then the cloth over them: the cloth is what lies on the ground.
-  limb(hip, axis + thick * 0.22, hip - px * 0.2, axis + thick * 0.3, thick * 0.9, ink(clothed ? g.boots.dark : skin.dark));
-  limb(hip, axis + thick * 0.04, hip - px * 0.21, axis, thick * 0.98, ink(clothed ? g.cloth.dark : skin.dark));
-  // The torso, in skin or cloth.
-  limb(hip, axis, shoulder, axis - thick * 0.06, thick * 1.25, ink(clothed ? g.cloth.base : skin.base));
-  // An arm over the chest.
-  limb(shoulder - px * 0.02, axis - thick * 0.4, shoulder - px * 0.17, axis + thick * 0.28, thick * 0.5, ink(clothed ? g.cloth.dark : skin.base));
-  // The head, hair under it.
-  ctx.fillStyle = ink(hair.base);
-  ctx.beginPath();
-  ctx.ellipse(shoulder + headR * 0.9, axis - thick * 0.18, headR * 1.1, headR * 1.02, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = ink(skin.base);
-  ctx.beginPath();
-  ctx.ellipse(shoulder + headR * 1.25, axis - thick * 0.12, headR * 0.86, headR * 0.82, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (!silhouette) {
-    ctx.strokeStyle = 'rgba(24,14,10,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // A closed eye: the sleeper's face is turned up.
-    ctx.fillStyle = '#241a14';
-    ctx.fillRect(
-      Math.round(shoulder + headR * 1.5), Math.round(axis - thick * 0.2),
-      Math.max(1, Math.round(headR * 0.2)), Math.max(1, Math.round(headR * 0.14)),
-    );
-  }
-}
 
 /**
  * The ground shadow of a body: its own silhouette, laid down and thrown along

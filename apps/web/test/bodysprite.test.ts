@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY_PX_PER_M, bodyFrame, bodyKey, bodyShadowScale, garmentOf, poseFor, screenDir, type BodyLook,
+  BODY_PX_PER_M, GAIT_SECONDS, GAIT_SIM_SECONDS, bodyFrame, bodyKey, bodyShadowScale, garmentOf, lyingExtent, poseFor, screenDir,
+  type BodyLook,
 } from '../src/render/bodysprite';
 import { HUMAN_HEIGHT_PX, MIN_HUMAN_PX, ZOOM_LEVELS, bodyScreenPx } from '../src/render/iso';
 
@@ -71,6 +72,52 @@ describe('a body is drawn as a body, at a legible size', () => {
     // Never an invisible or a solid body of shadow.
     expect(noon.alpha).toBeGreaterThan(0.1);
     expect(noon.alpha).toBeLessThan(0.6);
+  });
+});
+
+describe('a body asleep lies on the grass as a body, not as a bundle', () => {
+  it('is as long as the standing body is tall, so it reads as a person', () => {
+    for (const h of [1.72, 1.2, 1.95]) {
+      const e = lyingExtent(h);
+      expect(e.right - e.left).toBeGreaterThan(e.px * 0.85);
+      expect(e.right - e.left).toBeLessThan(e.px * 1.1);
+    }
+  });
+
+  it('is centred in its own texture, with a margin, so nothing is cut in half', () => {
+    for (const scale of [1, 2, 2.5]) {
+      const e = lyingExtent(1.72, scale);
+      const f = bodyFrame(1.72, true, scale);
+      // Half the frame must hold the feet and the crown plus the ink margin.
+      expect(f.w / 2).toBeGreaterThanOrEqual(Math.abs(e.left) + 3);
+      expect(f.w / 2).toBeGreaterThanOrEqual(e.right + 3);
+      // The same vertical margin the standing figure gets, so the head is not
+      // shaved off by the top of the texture.
+      const floor = f.h - Math.max(1, e.px * 0.045);
+      expect(floor - e.top).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('uses a low wide frame, never the standing one', () => {
+    for (const h of [1.05, 1.72, 1.95]) {
+      const standing = bodyFrame(h);
+      const lying = bodyFrame(h, true);
+      expect(lying.w).toBeGreaterThan(standing.w);
+      expect(lying.h).toBeLessThan(standing.h * 0.6);
+    }
+  });
+
+  it('keeps the sleeper and the dead on the ground, and the living on their feet', () => {
+    expect(poseFor(look({ action: 'sleep' }), 2, false, 0).lying).toBe(true);
+    expect(poseFor(look({ action: 'forage' }), 2, true, 0).lying).toBe(false);
+    // The gait is a clock of the world, not a frame counter: the legs change
+    // once per footfall of *real* time — `GAIT_SECONDS` of it — and they are
+    // still when the body is still.
+    const gait = (m: number) => poseFor(look(), 2, true, m).frame;
+    expect(GAIT_SIM_SECONDS).toBeCloseTo(GAIT_SECONDS * 12, 9);
+    expect(gait(0)).not.toBe(gait(GAIT_SIM_SECONDS / 60));
+    expect(gait(0)).toBe(gait((10 * GAIT_SIM_SECONDS) / 60));
+    expect(poseFor(look(), 2, false, 12.7).frame).toBe(0);
   });
 });
 

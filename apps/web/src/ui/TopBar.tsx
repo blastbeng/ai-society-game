@@ -1,4 +1,4 @@
-import { weatherCategory, windCompass } from '@ais/world';
+import { WORLD, weatherCategory, windCompass } from '@ais/world';
 import type { FrameInfo, SessionUser } from '../types';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { LogoMark, MoonIcon, PauseIcon, PlayIcon, SettingsIcon, SunIcon, UserIcon } from './Icons';
@@ -98,7 +98,7 @@ export function TopBar(props: Props) {
           <button className="icon-btn" onClick={props.onPause} title={props.paused ? t.play : t.pause} aria-label={props.paused ? t.play : t.pause}>
             {props.paused ? <PlayIcon /> : <PauseIcon />}
           </button>
-          {[1, 2, 4, 8].map((s) => (
+          {WORLD.SPEED_PRESETS.map((s) => (
             <button
               key={s}
               className={`speed-btn ${props.speed === s && !props.paused ? 'active' : ''}`}

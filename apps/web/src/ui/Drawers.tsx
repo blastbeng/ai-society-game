@@ -375,7 +375,7 @@ function AdminDrawer({
         <div className="section-title">{t.speed}</div>
         <div className="admin-speed">
           <button className="chip" onClick={() => onSpeed(world?.speed ?? 1, true)}>{t.pause}</button>
-          {[1, 2, 4, 8].map((s) => (
+          {WORLD.SPEED_PRESETS.map((s) => (
             <button
               className={`chip ${world?.speed === s && !world.paused ? 'active' : ''}`}
               key={s}

@@ -107,6 +107,7 @@ World (`packages/world/src/params.ts`):
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
+| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8` / `16` | the observation multipliers, read by the UI and by the API schema |
 | `SIM_MINUTES_PER_REAL_SECOND` | `0.2` | pace of the clock at 1× (`1440 / 7200`), the tick derives its fraction from it |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
 | `SYNODIC_MONTH_DAYS` | `29.530 588` | moon phase |
@@ -135,13 +136,14 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `CORE_DEATH_LOW_C` / `CORE_DEATH_HIGH_C` | `30` / `42.5` | the core temperature a body does not come back from |
 | `THIRST_BELOW` / `HUNGER_BELOW` | `0.7` / `0.45` | needs as fractions of capacity |
 | `HYPOTHERMIA` / `HYPERTHERMIA` / `DEHYDRATION` / `STARVATION_DECLINE_PER_H` | `0.02` / `0.03` / `0.02` / `0.006` | health lost per hour in each failure mode |
-| `WALK_MPS` | `1.35` | ground speed; `WADE_SPEED` 0.5 through `WADE_DEPTH_M` 1.1 |
+| `WALK_MPS_REAL` | `1.35` | a person's pace in **real** metres per second at 1×; `WADE_SPEED` 0.5 through `WADE_DEPTH_M` 1.1 |
+| `WALK_MPS` | `1.35 × 7200/86400` = `0.1125` | the same pace in the world's own time (a day is two real hours), so a body covers ~10 km a day |
 | `CLIFF_STEP_M` | `6` | a step higher than this is a cliff, not a slope (6 m over a 4 m tile = 56°) |
 | `SLOPE_SLOWDOWN` / `SLOPE_MIN_SPEED` | `0.55` / `0.25` | snowballing cost of a climb |
 | `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_MIN` / `STUMBLE_INJURY` | `1.15` / `0.0016` / `0.22` | a steep walk can hurt |
 | `FORAGE_KCAL_PER_PRODUCTIVITY` / `FORAGE_WATER_L` | `1400` / `0.08` | what an hour of gathering yields on this ground |
 | `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
-| `SIM_STEP_MINUTES` | `1` | physiology advances in fixed steps, so a faster world is a faster world |
+| `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.05 min at 1×) |
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
 | `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
@@ -157,7 +159,8 @@ Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 | `BODY_PX_PER_M` | `HUMAN_HEIGHT_PX / 1.78` ≈ `40.4` | metres → texture pixels at 1× |
 | texel density | `zoom`, quantised in ¼, clamped `0.75…2.5` | a body is painted at the size it is drawn, never blown up |
 | `bodyFrame` | `0.62 × px` wide, `px + 6 %` tall | the sprite's frame; the anchor is the feet (`0.5, 1`) |
-| gait | 2 frames at 6 per simulated minute | stride in profile, bob from the front |
+| `bodyFrame` (lying) | `1.0 × px` wide, `0.32 × px + 10` tall | the standing figure laid down: `LYING.halfLength` 0.5, `lift` 0.15, `halfDepth` 0.17, `squash` 0.7 |
+| gait | 2 frames, one footfall per `GAIT_SECONDS` 0.55 s of real time (`GAIT_SIM_SECONDS` 6.6 simulated seconds) | stride in profile, bob from the front |
 | body shadow | own silhouette, rotated to `g.angle + π/2`, flattened `0.36 × stretch` | one ephemeris, one formula, per object |
 
 Rendering (`apps/web/src/render/iso.ts`):
@@ -322,6 +325,63 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-11, session 9 — the walk is a walk, and the sleeper is the person you saw walking
+
+Unit of work (S1, the two defects the user reported): **at 1× the band moves at
+the pace of people, and a body asleep lies on the grass instead of being cut in
+half.** The pace of the world itself is unchanged: a simulated day still costs
+two real hours at 1×.
+
+- **Two clocks, one pace.** `WORLD.REAL_SECONDS_PER_DAY` stays `7200`, but the
+  pace of a *body* is now calibrated in real seconds: `BODY.WALK_MPS_REAL` is
+  1.35 m/s of wall time, which is `WALK_MPS` 0.1125 m per *simulated* second.
+  A person crosses 4 m of ground in three seconds on the screen at 1× — 21.6 px
+  at the default zoom — and covers about 10 km in a simulated day, which is what
+  a person covers. Before, a simulated second was walked as a real one and the
+  band crossed the map twelve times too fast (116 km a day, 2.25 body-heights a
+  second).
+- **The band is stepped by the tick.** `BODY.SIM_STEP_MINUTES` (one simulated
+  minute) is gone: bodies advanced once every twenty ticks, twenty tiles at a
+  time — the five-second teleport that was there to see. `BODY.MAX_STEP_MINUTES`
+  (2) is now only a ceiling for a legacy snapshot or a stall, and `stepBand`
+  steps the band by exactly the simulated time the tick advanced: 0.337 m, one
+  step of a walk, per tick at 1×. `world.ts` eases the drawn position toward the
+  authoritative one over ~90 ms, so a 4 Hz snapshot reads as a continuous walk;
+  a jump of more than 240 px (a spawn, a reload, a relocation) is cut, not
+  glided, and the hit box is taken where the body is drawn.
+- **The gait is a clock, not a counter.** `poseFor` flipped the legs 6 times per
+  simulated minute — twelve times too slow once the clocks are separated. One
+  footfall is now `GAIT_SECONDS` 0.55 s of *real* time, converted into simulated
+  seconds (`GAIT_SIM_SECONDS` 6.6), so at 1× the legs move at the cadence of a
+  walk and only a fast-forward makes them faster.
+- **The sleeper is the same person laid down.** `drawLying` was a bespoke set of
+  measurements, half a body long, drawn from the left edge of a frame sized for
+  something else — a sleeping body was literally cut in half. The lying pose is
+  now the *standing figure* rotated onto its side and squashed across its width
+  (`LYING`), so it inherits every proportion, garment, hair and face; and
+  `bodyFrame`/`lyingExtent` build the texture from that box plus a margin, so the
+  painter and the texture cannot disagree about how long a sleeper is.
+- `WORLD.SPEED_PRESETS` (1 / 2 / 4 / 8) and `WORLD.MAX_SPEED` (16) are
+  parameters now and the API schema reads them, so the ladder in `TopBar`, in the
+  Admin drawer and in the request validator cannot drift apart.
+
+Measured (dev server on the Pi; geometry and pace, not fps — headless Chromium
+here throttles `requestAnimationFrame` to ~1 Hz, so the on-screen speed is
+asserted by test, not by stopwatch):
+
+| Check | Result |
+| --- | --- |
+| Walk per tick at 1× | `body.test.ts`: **0.3375 m** per 0.05 simulated minute on flat ground, five consecutive steps → 1.35 m per real second |
+| Band step | exactly one step per tick at 1× (0.05 min), 0.4 min at 8×, never above `MAX_STEP_MINUTES` |
+| Lying frame | adult 1.79 m at 1×: **76 × 38 px**, body 64 px long — as long as the standing body is tall — with a 6 px margin on each side |
+| Day pace | unchanged: `sim.test.ts` asserts 2 real hours per simulated day and 12 simulated seconds per real second |
+| Tests | **154 green, 17 files**; typecheck green |
+
+Screenshots: `docs/verification/sleep-2x-1600.png` and `sleep-1x-1600.png`
+(dev preview, a band placed with the engine's own `setBodies`, day): three
+sleepers and two standing bodies, the sleepers lying head-forward on their tiles
+with their own shadows.
 
 ### 2026-11-11, session 8 — the inhabitant is drawn as one body, and t=0 is its underwear
 
@@ -754,6 +814,16 @@ checks are unchanged (no art asset was modified in this session).
 | 2D isometric | unchanged architecture: bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint, drawn at their elevation level; the painter is Canvas2D into a `CanvasTexture` read by Pixi's WebGL2 batching; shadows come from the ephemeris (`g.angle`, `g.length`, `g.strength`). `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` over `apps/web/src` → none |
 | Scale | measured on the dev server: **62–69 px** at 1× (child 43), **128–141 px** at 2×, **≥ 32 px** at the 0.5× minimum, and the same numbers at any population size. `iso.test.ts` and `bodysprite.test.ts` pin the ladder, the child/adult ratio and the zoom-independent height |
 | Art | `docs/verification/npc-sheet.png` (day-0 row and clothed row, 2× and 1×), `npc-1x-1600.png`, `npc-follow-2x-1600.png`: one outline per silhouette, feet on the ground, per-object shadow along the light, a person identifiable at every zoom, no programmer art, no mixed scales. Reviewed against `docs/art/style-bible.md` §5 |
+
+**Session 9** (the two clocks and the lying body) re-ran the five:
+
+| Audit (session 9) | Result |
+| --- | --- |
+| Sandbox | same `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src`: the only hit is still `score` — the spawn quality the generator computed for a point — and the rest is the substring `request`. Nothing was added that assigns anything to anybody; the band keeps living with no client (`sim.test.ts` *"grows on its own when nobody is playing"*) |
+| Cap | one new bound, `BODY.MAX_STEP_MINUTES` 2: a ceiling on one physiology **slice**, not on the state. `stepBand` consumes the whole advance in pieces of at most that length, and only a gap wider than eight slices (an old snapshot, a stall) snaps the band to the clock — the pre-existing rule, unchanged. No cap on bodies, concepts or time was introduced; the old `SIM_STEP_MINUTES` ceiling disappeared with the teleport it caused |
+| 2D isometric | unchanged: bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint, anchored at the feet, drawn at their elevation level; the lying pose is the same 2D figure rotated inside its texture (Canvas2D → `CanvasTexture` → Pixi WebGL2 batching). `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over `apps/web/src` and `packages/*/src` → none. The camera still pans, zooms and follows; north stays up |
+| Scale | `bodysprite.test.ts` still pins the ladder (≥ 28 px at every zoom, ≥ 36 px at the play zooms, 120–144 px at 2×) and now also the lying frame: as long as the standing body is tall, centred, with a margin on every side so the sleeper cannot be clipped. Population does not change either number |
+| Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the sleepers lie head-forward on their own tile, keep one outline, their cloth and their hair, throw their own shadow, and next to a standing body they read as the same species. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
 

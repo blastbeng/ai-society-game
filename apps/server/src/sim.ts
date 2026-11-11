@@ -253,19 +253,25 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
  * Physiology step of the band, at the pace of the simulated clock.
  *
  * The body layer is deterministic and pure in the seed, the tick and its own
- * state, so the band lives at the same speed whatever the server interval is:
- * one step per `BODY.SIM_STEP_MINUTES` of simulated time, in fixed steps, with
- * the remainder carried. It never reads the wall clock and never waits on
- * anything.
+ * state, so the band lives at the pace of the clock whatever the server
+ * interval is: it advances by the simulated time the tick advanced, cut into
+ * slices of at most `BODY.MAX_STEP_MINUTES`. It never reads the wall clock and
+ * never waits on anything.
  */
 function stepBand(rt: WorldRuntime): SimEvent[] {
   const out: SimEvent[] = [];
-  const step = BODY.SIM_STEP_MINUTES;
+  // The band lives in the same time as the clock: it is stepped by exactly what
+  // the tick advanced, in slices of at most `MAX_STEP_MINUTES`. At 1× that is
+  // three simulated seconds per tick and a third of a metre of walking, which
+  // is a step and not a teleport.
+  let remaining = rt.row.tick - rt.sim.lastBodyTick;
   let guard = 0;
-  while (rt.row.tick - rt.sim.lastBodyTick >= step && guard < 8) {
+  while (remaining > 1e-6 && guard < 8) {
+    const dt = Math.min(BODY.MAX_STEP_MINUTES, remaining);
     guard++;
-    rt.sim.lastBodyTick += step;
-    const events: BodyEvent[] = stepBodies(rt.bodyWorld, rt.sim.bodies, rt.sim.lastBodyTick, step);
+    rt.sim.lastBodyTick += dt;
+    remaining -= dt;
+    const events: BodyEvent[] = stepBodies(rt.bodyWorld, rt.sim.bodies, rt.sim.lastBodyTick, dt);
     for (const e of events) {
       out.push({
         kind: e.kind,
@@ -274,10 +280,10 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
       });
     }
   }
-  // A world loaded from an old snapshot, or one running at x16, must not march
-  // away from the clock: the band is brought up to date instead of catching up
-  // one-minute-at-a-time for an hour of real time.
-  if (rt.row.tick - rt.sim.lastBodyTick > 60) rt.sim.lastBodyTick = rt.row.tick;
+  // A world loaded from a snapshot of an older world, or one woken after a
+  // frozen process, must not march away from the clock: the band is brought up
+  // to date once instead of walking the gap for an hour of real time.
+  if (rt.row.tick - rt.sim.lastBodyTick > 1e-6) rt.sim.lastBodyTick = rt.row.tick;
   return out;
 }
 
