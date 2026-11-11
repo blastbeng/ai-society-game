@@ -850,7 +850,7 @@ takes 240 s on the Pi) and `npm run build` green (792 kB JS, 29 kB CSS). The Pi
 rebuilt both images and `sudo systemctl restart docker-compose@ai-society-game`
 brought the world back: `/api/health` `{"ok":true,"db":"ok","worlds":1}`,
 `/api/status` ticking at speed 1, and the served bundle
-(`assets/index-DItKyOLk.js`) is the build of this commit. The deployed server
+(`assets/index-09FuXl4c.js`) is the build of this commit. The deployed server
 bundle carries `WALK_MPS_REAL` (three occurrences in `/app/server.cjs`), so the
 pace fix really is the code the world is running.
 
