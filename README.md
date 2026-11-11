@@ -762,6 +762,16 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-11, session 8 — build host online.** `192.0.2.12` answered: the
+verification clone `/home/ops/ais-verify` was fast-forwarded by `git push` from
+this host to the bare mirror `/home/ops/ais-verify.git` (never rsync), then
+`npm ci`, **typecheck green**, **149 tests in 27 s** (8 threads; the same suite
+takes 298 s on the Pi) and `npm run build` green. The Pi then rebuilt the web
+image (11 min) and `sudo systemctl restart docker-compose@ai-society-game`
+brought the world back: `/api/health` `{"ok":true,"db":"ok"}`, `/api/status`
+tick 68 909 with the band in the snapshot, and the served bundle
+(`assets/index-BMgzhkxm.js`) is the build of commit `be79820`.
+
 **2026-11-11, session 7 — deploy verified.** Images rebuilt on the Pi
 (`blastbeng/ai-society-game-server|web:latest`, arm64),
 `sudo systemctl restart docker-compose@ai-society-game`, `/api/health`
