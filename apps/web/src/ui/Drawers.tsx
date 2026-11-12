@@ -533,10 +533,22 @@ function LlmPanel({ lang }: { lang: Lang }) {
   const refreshLogs = (): void => {
     api.llm.logs(30).then((r) => setLogs(r.entries)).catch(() => undefined);
   };
+  // The list of models is the gateway's answer, not a file next to it: it is
+  // fetched together with the configuration, so the panel never shows an id the
+  // deployment no longer serves.
   const load = (): void => {
     setBusy('load');
-    Promise.all([api.llm.get(), api.llm.logs(30)])
-      .then(([next, lines]) => { absorb(next); setLogs(lines.entries); setError(null); })
+    Promise.all([
+      api.llm.get(),
+      api.llm.logs(30),
+      api.llm.catalogue().catch((err: Error) => ({ models: [], error: err.message, source: '' })),
+    ])
+      .then(([next, lines, list]) => {
+        absorb(next);
+        setLogs(lines.entries);
+        setCatalogue(list);
+        setError(null);
+      })
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(null));
   };
@@ -598,6 +610,16 @@ function LlmPanel({ lang }: { lang: Lang }) {
     const next = current.trim() ? `${current.trim()}|${pick}` : pick;
     patch(which === 'primary' ? { chain: next } : { fastChain: next });
   };
+
+  // Every id the panel edits can be checked against what `/models` actually
+  // answers. A model with its own endpoint is exempt: it is not in this
+  // catalogue by definition.
+  const known = catalogue && !catalogue.error ? new Set(catalogue.models) : null;
+  const splitChain = (spec: string): string[] =>
+    spec.split(',').flatMap((group) => group.split('|')).map((id) => id.trim()).filter(Boolean);
+  const overridden = new Set(form?.models.filter((m) => m.baseUrl.trim()).map((m) => m.id.trim()) ?? []);
+  const unknownIn = (spec: string): string[] =>
+    known ? [...new Set(splitChain(spec))].filter((id) => !known.has(id) && !overridden.has(id)) : [];
 
   if (!payload || !form) {
     return (
@@ -679,19 +701,44 @@ function LlmPanel({ lang }: { lang: Lang }) {
         <textarea value={form.fastChain} onChange={(e) => patch({ fastChain: e.target.value })} spellCheck={false} rows={2} />
       </label>
       <p className="sheet-hint">{t.llmChainHint}</p>
+      {unknownIn(form.chain).length > 0 ? (
+        <p className="sheet-cause">{t.llmUnknownModels}: {unknownIn(form.chain).join(', ')}</p>
+      ) : null}
+      {unknownIn(form.fastChain).length > 0 ? (
+        <p className="sheet-cause">{t.llmUnknownModels}: {unknownIn(form.fastChain).join(', ')}</p>
+      ) : null}
 
       <div className="section-title">{t.llmModels}</div>
       <p className="sheet-hint">{t.llmModelsHint}</p>
+      {catalogue && !catalogue.error ? (
+        <p className="sheet-hint mono">{t.llmSource} {catalogue.source} — {catalogue.models.length} {t.llmModelsAvailable}</p>
+      ) : null}
+      <datalist id="llm-model-options">
+        {(catalogue?.models ?? []).map((id) => <option key={id} value={id} />)}
+      </datalist>
       {form.models.map((model, index) => (
         <div className="llm-model-row" key={`${model.id}-${index}`}>
           <input
+            className="llm-model-id"
+            list="llm-model-options"
             value={model.id}
             onChange={(e) => patchModel(index, { id: e.target.value })}
             placeholder={t.llmModelId}
             aria-label={t.llmModelId}
             spellCheck={false}
+            autoComplete="off"
           />
+          <button className="chip llm-model-test" onClick={() => probe([model.id.trim()])} disabled={!!busy || !model.id.trim()}>{t.llmTest}</button>
+          <button
+            className="icon-btn ghost llm-model-remove"
+            aria-label={t.remove}
+            title={t.remove}
+            onClick={() => patch({ models: form.models.filter((_m, i) => i !== index) })}
+          >
+            ×
+          </button>
           <input
+            className="llm-model-url"
             value={model.baseUrl}
             onChange={(e) => patchModel(index, { baseUrl: e.target.value })}
             placeholder={t.llmEndpoint}
@@ -699,6 +746,7 @@ function LlmPanel({ lang }: { lang: Lang }) {
             spellCheck={false}
           />
           <input
+            className="llm-model-key"
             type="password"
             value={model.apiKey}
             onChange={(e) => patchModel(index, { apiKey: e.target.value })}
@@ -706,15 +754,9 @@ function LlmPanel({ lang }: { lang: Lang }) {
             aria-label={t.llmKey}
             autoComplete="new-password"
           />
-          <button className="chip" onClick={() => probe([model.id.trim()])} disabled={!!busy || !model.id.trim()}>{t.llmTest}</button>
-          <button
-            className="icon-btn ghost"
-            aria-label={t.remove}
-            title={t.remove}
-            onClick={() => patch({ models: form.models.filter((_m, i) => i !== index) })}
-          >
-            ×
-          </button>
+          {known && model.id.trim() && !known.has(model.id.trim()) && !model.baseUrl.trim() ? (
+            <span className="llm-model-missing">{t.llmNotServed}</span>
+          ) : null}
         </div>
       ))}
       <button className="chip" onClick={() => patch({ models: [...form.models, { id: '', baseUrl: '', apiKey: '', hasKey: false }] })}>

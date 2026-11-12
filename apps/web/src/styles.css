@@ -795,6 +795,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 /* The model gateway, for the master admin: a deployment-wide panel, so it is
    laid out as a form, not as a status card. The key is write-only and the
    required cache header is shown as a fact, not offered as an option. */
+.llm-panel, .llm-panel .field, .llm-panel .field-grid, .llm-panel textarea, .llm-panel input { min-width: 0; }
+.llm-panel { max-width: 100%; overflow-wrap: anywhere; }
 .llm-panel .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .llm-panel .field { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .llm-panel .field > span { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
@@ -808,7 +810,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-panel textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; resize: vertical; }
 .llm-panel .toggle-field { flex-direction: row; align-items: center; justify-content: space-between; }
 .llm-panel .toggle-field input { width: 20px; height: 20px; }
-.llm-model-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr auto auto; gap: 6px; margin-top: 6px; align-items: center; }
+.llm-model-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px;
+  margin-top: 7px; align-items: center; padding: 7px; border-radius: 8px;
+  background: rgba(148, 163, 184, .05); border: 1px solid rgba(148, 163, 184, .09);
+}
+.llm-panel input, .llm-panel select, .llm-panel textarea { max-width: 100%; box-sizing: border-box; }
+.llm-model-row { width: 100%; max-width: 100%; }
+.llm-model-row input { min-width: 0; width: 100%; box-sizing: border-box; }
+.llm-model-row .llm-model-id { grid-column: 1; }
+.llm-model-row .llm-model-test { grid-column: 2; white-space: nowrap; }
+.llm-model-row .llm-model-remove { grid-column: 3; }
+.llm-model-row .llm-model-url,
+.llm-model-row .llm-model-key { grid-column: 1 / -1; }
+.llm-model-missing { grid-column: 1 / -1; font-size: 10px; color: #e0b47a; }
 .llm-header-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-top: 6px; align-items: center; }
 .llm-fixed-header { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--muted); }
 .llm-fixed-header code { padding: 3px 6px; border-radius: 6px; background: rgba(148, 163, 184, .1); font-size: 11px; }
@@ -833,8 +848,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-log-kind.ok { color: #8fc9a0; }
 .llm-log-kind.bad { color: #e07a78; }
 @media (max-width: 620px) {
-  .llm-panel .field-grid { grid-template-columns: 1fr; }
-  .llm-model-row { grid-template-columns: 1fr 1fr; }
+  .llm-panel, .llm-panel .field, .llm-panel .field-grid, .llm-panel textarea, .llm-panel input { min-width: 0; }
+.llm-panel { max-width: 100%; overflow-wrap: anywhere; }
+.llm-panel .field-grid { grid-template-columns: 1fr; }
+  .llm-model-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .llm-header-row { grid-template-columns: 1fr 1fr auto; }
   .llm-catalogue { grid-template-columns: 1fr auto; }
 }
