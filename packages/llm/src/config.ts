@@ -77,12 +77,22 @@ export const REQUIRED_HEADERS: Readonly<Record<string, string>> = Object.freeze(
 });
 
 /** The documented default chain. Overridable in full by `LLM_CHAIN`. */
+/**
+ * The documented default chain.
+ *
+ * Every id here is one that this deployment's `/v1/models` actually answers and
+ * that replied inside `LLM_TIMEOUT_MS` when the defaults were last measured
+ * (2026-11-12, session 19). The older defaults named `gpt4free/free`, which the
+ * gateway does not serve at all, and `gemini/models/gemini-3.5-flash-lite`, which
+ * had begun to hang past the timeout: a chain is a claim about what exists, and
+ * a claim the catalogue contradicts is a bug, not a preference.
+ */
 export const DEFAULT_CHAIN =
-  'groq/qwen/qwen3.8-27b|openrouter/free|gemini/models/gemini-3.5-flash-lite,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite|gpt4free/free,synthetic/syn:small:text';
+  'groq/qwen/qwen3.8-27b|openrouter/free,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite,synthetic/syn:small:text';
 
 /** The documented default fast chain. Overridable in full by `LLM_CHAIN_FAST`. */
 export const DEFAULT_FAST_CHAIN =
-  'groq/qwen/qwen3.8-27b|openrouter/free|gemini/models/gemini-3.5-flash-lite,synthetic/syn:small:text,gpt4free/qwen-3.8-27b|gpt4free/free';
+  'groq/qwen/qwen3.8-27b|openrouter/free,synthetic/syn:small:text,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite';
 
 function num(value: string | number | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number(value);

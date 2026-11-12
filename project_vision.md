@@ -125,6 +125,49 @@ fail where it is typed. `openrouter/free` is a reasoning router: at 700 tokens i
 answers here, at 300 it may spend the whole budget on `reasoning_content`; the
 `LLM_MAX_TOKENS=700` floor is documented rather than hidden.
 
+### 2026-11-12, session 19 — a chain is a claim about what exists, and `/v1/models` is the witness
+
+**Decision (binding).** The list of models is a **runtime fact of the gateway**,
+obtained from its OpenAI-compatible `GET <baseUrl>/models` route, and nothing in
+the repository may state it a second time. The panel therefore fetches the
+catalogue **together with** the configuration (no button to press, no cached
+copy on disk), renders the chain and the per-model rows against it, and names in
+plain words any id the gateway does not serve. The only exception is a row with
+its own `baseUrl`: a model behind a different endpoint is not in this catalogue
+by definition, so it is exempt from the check and is never called "missing".
+
+**Why.** The previous state had the catalogue behind a button, so the default
+screen showed ids that nothing had confirmed; and the shipped default chain
+contained `gpt4free/free`, which `/v1/models` does **not** contain — every
+request to it was a 404 that the blacklist had to learn — and
+`gemini/models/gemini-3.5-flash-lite`, which had begun to exceed
+`LLM_TIMEOUT_MS` (measured > 45 s while the other ids answered in 5.7–7.3 s).
+The contradiction was invisible precisely because nobody looked at the API at
+boot.
+
+**Consequences.**
+
+- The defaults in `packages/llm/src/config.ts`, `docker-compose.yml`,
+  `.env.example` and `.env` name only ids the deployment serves **and** that
+  answered inside the timeout when measured: `groq/qwen/qwen3.8-27b`,
+  `openrouter/free`, `gpt4free/qwen-3.8-27b`, `gpt4free/gemini-3.5-flash-lite`,
+  `synthetic/syn:small:text`. Three groups are kept, in the constitution's
+  order; `gpt4free/auto` and `gpt4free/free` are out because the first exceeds
+  25 s here and the second does not exist here.
+- The panel's model-id inputs are a `<datalist>` fed by that answer, so adding a
+  model is choosing one that exists rather than typing a hope; the chain specs
+  are still free text, because a chain is an operator's decision, and a wrong id
+  is now *named* at the moment it is typed instead of failing silently at night.
+- The evidence is a measurement, not a memory: README §5 (session 19) carries the
+  latency table, and the next session that sees a default time out must re-run
+  `/v1/models` before changing anything else.
+
+**Trade-offs / open.** The catalogue is a live network call, so a panel opened
+while the gateway is down shows the failure and no list — deliberately: an empty
+list is a fact, a remembered one is a guess. `ollama-cloud/*` (402 here) and the
+vision route remain outside the defaults; adding them belongs to the master
+admin, with the catalogue in front of them.
+
 ### 2026-11-12, session 15 — the will is an order, and the body may always refuse it
 
 **Decision (binding).** A deliberation never acts on the world. What the model

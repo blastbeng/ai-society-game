@@ -92,8 +92,8 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
 | `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
-| `LLM_CHAIN` | `groq/qwen/qwen3.8-27b\|openrouter/free\|gemini/models/gemini-3.5-flash-lite,gpt4free/qwen-3.8-27b\|gpt4free/gemini-3.5-flash-lite\|gpt4free/free,synthetic/syn:small:text` | the primary chain: groups `,` tried in order, `\|` shuffled per request. Like the constitution's three primaries, but with ids this gateway actually serves |
-| `LLM_CHAIN_FAST` | `groq/qwen/qwen3.8-27b\|openrouter/free\|gemini/models/gemini-3.5-flash-lite,synthetic/syn:small:text,gpt4free/qwen-3.8-27b\|gpt4free/free` | the one-to-one chat chain: primaries → small model → free providers |
+| `LLM_CHAIN` | `groq/qwen/qwen3.8-27b\|openrouter/free,gpt4free/qwen-3.8-27b\|gpt4free/gemini-3.5-flash-lite,synthetic/syn:small:text` | the primary chain: groups `,` tried in order, `\|` shuffled per request. Every id is one the gateway's own `/v1/models` answers and that replied inside `LLM_TIMEOUT_MS` when measured (session 19); the panel warns about any id it does not serve |
+| `LLM_CHAIN_FAST` | `groq/qwen/qwen3.8-27b\|openrouter/free,synthetic/syn:small:text,gpt4free/qwen-3.8-27b\|gpt4free/gemini-3.5-flash-lite` | the one-to-one chat chain: primaries → small model → free providers |
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
 | `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway (also editable per row in the panel) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
@@ -421,6 +421,73 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 19 — the model list is the gateway's answer, not a file
+
+The panel had a button that *fetched* the catalogue, which left the default state
+showing ids nobody could confirm, and the shipped chain still named a model the
+deployment does not serve. A chain is a claim about what exists: if the gateway's
+own `/v1/models` contradicts it, the claim is the bug.
+
+**What changed**
+
+- **The catalogue is read with the configuration.** `GET <LITELLM_BASE_URL>/models`
+  is fetched by the panel *in the same request batch* as the config, so the list
+  on screen is what the deployment answers right now — never a YAML file next to
+  LiteLLM, never a hardcoded table in the web bundle. Measured on the running
+  stack: **792 ids** from `http://127.0.0.1:4000/v1/models`.
+- **The model rows are the catalogue.** Each row's id input is backed by a
+  `<datalist>` built from that answer, and an id the gateway does not serve is
+  named in the row (`not served by this gateway`) and under the chain
+  (`Not in the gateway list: …`). A row with its own `baseUrl` is exempt: its
+  model does not live in this catalogue by definition.
+- **The default chain no longer lies.** `gpt4free/free` is **absent** from
+  `/v1/models` — every request was a 404 that blacklisted nothing and burned
+  budget — and `gemini/models/gemini-3.5-flash-lite` had begun to hang past
+  `LLM_TIMEOUT_MS` (> 45 s, measured). The defaults are now ids that answer:
+
+  | model | status | latency (measured 2026-11-12) |
+  | --- | --- | --- |
+  | `groq/qwen/qwen3.8-27b` | 200 | 6.1 s |
+  | `openrouter/free` | 200 | 5.9 s |
+  | `gpt4free/qwen-3.8-27b` | 200 | 5.7 s |
+  | `gpt4free/gemini-3.5-flash-lite` | 200 | 6.5 s |
+  | `synthetic/syn:small:text` | 200 | 7.3 s |
+  | `gemini/models/gemini-3.5-flash-lite` | timeout | > 45 s |
+  | `gpt4free/auto`, `gpt4free/beam-free` | timeout / 500 | — |
+  | `gpt4free/free` | **not served** | — |
+
+  Shipped as
+  `LLM_CHAIN=groq/qwen/qwen3.8-27b|openrouter/free,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite,synthetic/syn:small:text`
+  and
+  `LLM_CHAIN_FAST=groq/qwen/qwen3.8-27b|openrouter/free,synthetic/syn:small:text,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite`
+  (same three groups, `,` in order, `|` shuffled per request). `ollama-cloud/*`
+  stays out of the defaults: the provider answers **402** on this deployment, so a
+  group of it would only spend timeouts. All of them remain one click away in the
+  catalogue.
+- **The row layout stopped overflowing.** The measured boxes on a 1600×1000
+  window: drawer **382 px**, `.drawer-body` `scrollWidth` **380** = `clientWidth`
+  **380** (no horizontal overflow), model row id **232 px** with `Test` and `×`
+  on the same line, URL/key spanning the row below it.
+
+**Verification**
+
+`npm run typecheck` green (four workspaces); `vitest run packages/llm
+apps/server/test/llm-admin.test.ts apps/server/test/api.test.ts` → **39 tests
+green**; the full local suite **294 tests in 28 files green in 1102 s**;
+`npm run build` green (825.72 kB / 257.20 kB gzip); both images rebuilt
+`linux/arm64` and `sudo systemctl restart docker-compose@ai-society-game`, then
+`/api/health` `{ok:true,worlds:1}` and `/api/status` answering with the world at
+tick 85 006, 137 events, rain 10.9 °C.
+
+The two screenshots were taken on the **Pi itself** with `playwright-core`
+driving the system Chromium (ANGLE/SwiftShader, software — declared, not claimed
+as GPU) against an **isolated stack**: `apps/server/src/index.ts` on port 18081
+with `DB_FILE=/tmp/ais-verify/world.db` — a temporary database, never the
+production one — and `vite apps/web` on 5175. The panel reported
+`read from http://127.0.0.1:4000/v1/models — 792 models served` and the datalist
+held **792 options**. Files: `docs/verification/s18-llm-desktop.png` (1600×1000)
+and `docs/verification/s18-llm-mobile.png` (390×844, one column, no clipping).
 
 ### 2026-11-12, session 18 — the gateway is configuration, and only one account owns it
 
@@ -1316,6 +1383,18 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 19** re-ran the audits on the files it touched (`packages/llm/src/config.ts`,
+`apps/web/src/ui/Drawers.tsx`, `apps/web/src/i18n.ts`, `apps/web/src/styles.css`,
+the compose defaults):
+
+| Audit (session 19) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/llm/src`, `packages/world/src`: only `score` (the spawn quality a point gets, `types.ts:15`), `staircase` (a comment in `farmap.ts`) and the `request`/`Request` substrings. Nothing assigns anything to anybody; the panel gained no task, no goal, no progress |
+| Cap | `MAX_`/`slice`/`limit` over the touched files: `LOG_MAX` (200 log lines), `BLACKLIST_MAX_MS`/`BREAKER_MAX_MS` (network TTLs), `LLM_MAX_TOKENS` bounds 32–4 096, `slice` used only to truncate a *log string* or to mask a key. No bound on the simulated state, none on the catalogue (792 ids rendered whole), none on the chain length |
+| 2D isometric | untouched: no renderer file was edited, no 3D dependency exists. `grep -riE "three\\.js|babylon|PerspectiveCamera|orbitcontrols"` over `apps/web/src`, `packages/*/src` → none; the map behind the panel in `s18-llm-desktop.png` is the tile world, north up, bodies upright on their elevation |
+| Scale | untouched by this unit; the screenshot still shows people at the default zoom on the map behind the drawer, and `frame.humanPx` continues to be reported in the panel's diagnostics |
+| Art | no new asset: the panel reuses the Night-theme tokens, the catalogue line is `mono` 10–11 px, the "not served" note is amber on slate (AA against the panel background), one column below 620 px with ≥ 44 px controls. Screenshots reviewed against `docs/art/style-bible.md` §2 (palette) and §6 (UI kit) |
+
 **Session 18** re-ran all five audits on the gateway (the files touched:
 `packages/llm`, `apps/server/src/{app,db,llm-settings}.ts`,
 `apps/web/src/{api,types,App}.tsx`, `Drawers.tsx`, `i18n.ts`, `styles.css`):
@@ -1569,6 +1648,15 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-12, session 19 — build host online for one minute, then gone.**
+`ssh ops@192.0.2.12` answered once (16 cores) at the start of the session and
+then stopped answering (`No route to host`, then `Connection refused`); no
+wake-on-LAN was attempted, as the protocol requires. **Everything was therefore
+run on the Pi (`192.0.2.11`)**: typecheck, the 294-test suite in 1102 s, the
+bundles, both `linux/arm64` images and the deploy
+(`sudo systemctl restart docker-compose@ai-society-game`). The next session with
+the x86 host online should re-run the suite there and compare the two timings.
 
 **2026-11-12, session 18 — build host online.** `192.0.2.12` answered; the
 session's verification was run there and the deploy was rebuilt on the Pi
