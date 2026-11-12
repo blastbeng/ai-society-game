@@ -1618,6 +1618,16 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   have a consumer — a rule that cannot be applied is not a capability. Nothing is
   transmitted yet: every record belongs to the body that worked it out, so a
   technique dies with its last holder (S3).
+- **What a first hour in production looks like, so nobody reads it as a break.**
+  A world restarted into this build begins with `baselines: {}` on every body, and
+  the inventor only asks a body that has *measured* `PROPOSE_MIN_REALISATIONS`
+  (4) forage outcomes. In the hour after the deploy the chronicle therefore showed
+  rain, clear skies, deaths, injuries and one flood and **no `technique` events
+  yet**: the band had not been hungry four times. The four-day idle run in
+  `apps/server/test/invent.test.ts` is the same mechanism with the same cadence
+  taken far enough to produce records; the production world will follow its own
+  hunger, and the event `kind: 'technique'` in the `events` table is the place to
+  look.
 - **Records have names only when a mind is available.** The deterministic
   proposer invents no word, so with the gateway off every record is `label: ''`
   and the sheet says *not named yet*. That is the honest state of a world
