@@ -499,7 +499,7 @@ knowledge table; it is what people say to each other.
 | determinism | same file | same learner, word and minute ⇒ same word, same fidelity |
 | the word is state | `apps/server/test/transmission.test.ts` | the digest moves when a word is added; the lexeme survives `prepareSave`/`createRuntime`; an old snapshot reloads with `lexicon: []` |
 | the naming path | `apps/server/test/invent.test.ts` | a model claim with a label leaves `body.lexicon[0].word` = that label, with the record's signature |
-| the whole suite | `npm test` (remote host, 16 cores) | **see §6 of this session** |
+| the whole suite | `npm test` on `192.0.2.12` (16 cores) | **31 files, 322 tests passed** (was 310; +11 in `lexicon.test.ts`, +1 in `apps/server/test/transmission.test.ts`), `npm run typecheck` clean, `npm run build` exit 0 |
 
 **Not this unit**: *whether to teach* and *whether to imitate* as decisions of
 the learned policy (S5); a lexicon that grows new words for things nobody has
@@ -1590,7 +1590,7 @@ event, spawn search validates solid ground around the feet, and the deployment
 | Cap | `grep -rnE "\b(cap\|MAX_)\b\|\.slice\("` over the touched files: `cleanWord`'s `slice(0, LABEL_MAX)` and the three `driftWord` string slices (edits on a word, not on the state), `evidence.slice(-6)` (six most recent realisations a card shows), `plainProps`' key/value slices (a string a model wrote), `lastError.slice(0, 240)` (a log line). **No cap on the simulated state**: `Body.lexicon` grows with the words a mind holds and is forgotten only by the mechanism; it is in the snapshot and in `stateDigest`. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them |
 | 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the four source trees → **0**. This unit draws one DOM list inside the existing Codex drawer and one note line on an existing card; no renderer, projection, sprite, y-sort, elevation or shadow file was touched |
 | Scale | no scale parameter moved (`HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, 128 px at 2×). A word is text in a drawer and cannot shrink a body; the map behind the drawer still shows people at the default zoom |
-| Art | no new asset: the word rows reuse the Night-theme tokens — `.word-name` on `--text`, `.word-kind`/`.word-holders` on `--muted` (**7.09:1** on the panel, AA), the row background is the same 6 % slate wash the technique cards use, 12 px names and 10 px counts, no new colour or icon. `docs/art/style-bible.md` untouched (palette unchanged); the list is one column at any width and has no fixed height. Both languages have the new keys (`namedBy`, `eventWord`, Lexicon section) |
+| Art | no new asset: the word rows reuse the Night-theme tokens — `.word-name` on `--text`, `.word-kind`/`.word-holders` on `--muted` (**7.09:1** on the panel, AA), the row background is the same 6 % slate wash the technique cards use, 12 px names and 10 px counts, no new colour or icon. `docs/art/style-bible.md` untouched (palette unchanged); the list is one column at any width and has no fixed height. Both languages have the new keys (`namedBy`, `eventWord`, Lexicon section). **No screenshot of the new section was taken**: the deployed instance answers `401` without a session, the session has no credentials (the admin password is not in `.env` and no account is created or modified by a session), and a screenshot of a hand-made mock would be a false artifact. The style check is the computed contrast above plus the fact that the list renders only tokens the drawer already uses. Declared, not hidden |
 
 **Idle run, this session.** Two runs with no model and no player:
 `apps/server/test/sim.test.ts` (the physical chronicle) and the lexicon test's
@@ -2141,6 +2141,12 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   the body forgot is closed, because nothing in this world speaks for its own
   sake yet. When speech exists (a chat, a cry with words), a word can outlive
   the technique it named; the lexeme already carries `until` for that.
+- **The new Lexicon section has no production screenshot yet (2026-11-12).**
+  A session cannot log in to the deployed world (no credentials in `.env`, and
+  creating or resetting an account is the owner's act), so the Codex's word list
+  is verified by its tests, its types and its computed contrast, not by a
+  screenshot. The first session that has a session cookie should take it at
+  1600×1000 and 390×844 and add it to `docs/verification/`.
 - **The copy of a word is one edit, drawn once (2026-11-12).** No phonology, no
   regular sound change, no repair: a word drifts by a dropped, swapped or
   doubled character with probability 0.25 when heard. Over many generations that
