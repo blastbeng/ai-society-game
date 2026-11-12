@@ -54,15 +54,6 @@ export interface LexiconHost {
   lexicon: Lexeme[];
 }
 
-/** A word as the Codex shows it: how many minds say it, and how long they have. */
-export interface WordView {
-  word: string;
-  kind: string;
-  holders: number;
-  since: number;
-  origin: WordOrigin;
-}
-
 /**
  * Keep what a mind said, minus anything that is not a word: control characters
  * out, runs of space collapsed, length bounded. Nothing is transliterated and
@@ -190,44 +181,4 @@ function driftWord(word: string, draw: (salt: number) => number): string {
     return word.slice(0, at + 1) + word[at] + word.slice(at + 1);
   }
   return word;
-}
-
-/**
- * The world's vocabulary, folded out of the minds that speak it: one entry per
- * idea, and every word that any living mind uses for it. Two groups that worked
- * out the same thing and named it differently appear here as one idea with two
- * words — which is what a divergence of cultures looks like in the data.
- */
-export function lexiconOf(bodies: Array<{ lexicon: Lexeme[] }>): Array<{ signature: string; words: WordView[] }> {
-  const bySignature = new Map<string, Map<string, WordView>>();
-  for (const body of bodies) {
-    for (const lexeme of body.lexicon) {
-      if (lexeme.until != null || !lexeme.word) continue;
-      let words = bySignature.get(lexeme.signature);
-      if (!words) {
-        words = new Map<string, WordView>();
-        bySignature.set(lexeme.signature, words);
-      }
-      const held = words.get(lexeme.word);
-      if (held) {
-        held.holders += 1;
-        if (lexeme.since < held.since) {
-          held.since = lexeme.since;
-          held.origin = lexeme.origin;
-        }
-        continue;
-      }
-      words.set(lexeme.word, {
-        word: lexeme.word,
-        kind: lexeme.kind,
-        holders: 1,
-        since: lexeme.since,
-        origin: lexeme.origin,
-      });
-    }
-  }
-  return [...bySignature.entries()].map(([signature, words]) => ({
-    signature,
-    words: [...words.values()].sort((a, b) => b.holders - a.holders || (a.word < b.word ? -1 : 1)),
-  }));
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BodyWorld, ONTOLOGY, WORLD, cleanWord, codexOf, copyWord, findSpawn, forgetWord, interpretClaim,
-  lexiconOf, nameIdea, normalizeBody, ruleSignature, spawnBand, stepBodies, transmissions, wordFor,
+  nameIdea, normalizeBody, ruleSignature, spawnBand, stepBodies, transmissions, wordFor,
   type ClaimContext, type Lexeme, type Technique, type TransmitBody,
 } from '../src';
 
@@ -235,10 +235,6 @@ describe('two groups can name one idea differently', () => {
     expect(codex[0].holders).toBe(2);
     expect(codex[0].words.map((w) => w.word).sort()).toEqual(['gomo', 'tara']);
     expect(codex[0].words.every((w) => w.holders === 1)).toBe(true);
-
-    const vocabulary = lexiconOf([a, b]);
-    expect(vocabulary.length).toBe(1);
-    expect(vocabulary[0].words.length).toBe(2);
   });
 
   it('does not overwrite a word a body already has', () => {

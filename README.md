@@ -478,8 +478,8 @@ knowledge table; it is what people say to each other.
   is refused, which is what lets two groups' vocabularies stay apart instead of
   collapsing into one. Forgetting the technique forgets the word with it: a name
   with nothing to call is not kept.
-- **The Codex shows the vocabulary** (`ConceptView.words`, `lexiconOf`): one
-  entry per idea with every word its holders say and how many say each. The
+- **The Codex shows the vocabulary** (`ConceptView.words`): one entry per
+  idea with every word its holders say and how many say each. The
   drawer's Lexicon section stopped being a placeholder and is now the world's
   words, folded out of the bodies — a word nobody says does not exist. The card
   prints *named by #id* when the name came from another mind, and lists both
@@ -494,7 +494,7 @@ knowledge table; it is what people say to each other.
 | said, not seen | same file | 120 cadences of pure imitation: the rule arrives, `word: null`, the lexicon stays empty |
 | heard, heard wrong, not heard | same file (40 pairs) | all three outcomes observed; no empty word; `fidelity` in (0, 1] |
 | a name without a second record | same file | a body holding the idea but no word receives the word only: `technique: null`, `techniques.length` unchanged |
-| two groups, two names | same file | two records of one shape named `tara`/`gomo` ⇒ `codexOf` = **1 concept, 2 holders, 2 words**; `lexiconOf` = 1 idea, 2 words |
+| two groups, two names | same file | two records of one shape named `tara`/`gomo` ⇒ `codexOf` = **1 concept, 2 holders, 2 words** |
 | a word is not replaced | same file | a body that says `gomo` keeps it after 120 cadences beside a teacher saying `tara` |
 | determinism | same file | same learner, word and minute ⇒ same word, same fidelity |
 | the word is state | `apps/server/test/transmission.test.ts` | the digest moves when a word is added; the lexeme survives `prepareSave`/`createRuntime`; an old snapshot reloads with `lexicon: []` |

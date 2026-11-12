@@ -145,8 +145,10 @@ when speech exists a word can outlive the technique.
   the fallback for a snapshot written before lexemes existed.
 - `codexOf` — **fixed**: it folds the holders' words per idea (`words`), so one
   concept with two names is visible; grouping by signature (session 21) is kept.
-- `ConceptView.words` / `lexiconOf` — **added**: the Codex's Lexicon section is
-  the world's words, not a placeholder.
+- `ConceptView.words` — **added**: the Codex folds the holders' words per idea,
+  so its Lexicon section is the world's words, not a placeholder. A first draft
+  also exported `lexiconOf`, a second fold of the same thing; **deleted** — a
+  vocabulary is a view, and two functions computing it is how they disagree.
 - `sim.settleCodex` — **fixed**: the archive's etymology reads `label`, then the
   transmitted `word`; a transmission event carries no birth name.
 - `BodyView` — **fixed**: gained `wordCount` (the size of a mind's vocabulary).
