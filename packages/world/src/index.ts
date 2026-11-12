@@ -9,4 +9,5 @@ export * from './clock';
 export * from './weather';
 export * from './body';
 export * from './perception';
+export * from './relation';
 export * from './waterreach';

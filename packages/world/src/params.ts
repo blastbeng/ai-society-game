@@ -308,6 +308,12 @@ export const BODY = {
   /** Skin deficit (K) at which the huddle term saturates; neighbours sit at resting skin. */
   HUDDLE_DRIVE_K: 6,
   HUDDLE_RADIUS_TILES: 2.6,
+  /**
+   * Bodies whose skin is close enough to exchange heat with this one: three
+   * neighbours already saturate a huddle, and they are the three whose heat is
+   * credited to their bond (see `relation.ts`).
+   */
+  HUDDLE_SHARERS: 3,
   /** Below this core the first answer to cold is another body, not a view. */
   HUDDLE_BELOW_C: 36.55,
   /** How far a body looks for its own when there is no windbreak to be found. */
@@ -519,6 +525,78 @@ export const BODY = {
   PERSONAL_SPACE_TILES: 0.16,
   /** How long a mother stays with a child whose cry she answered, in minutes. */
   NURSE_MINUTES: 20,
+
+  /**
+   * Bonds between two bodies: what one of them has learned about the other from
+   * what actually happened between them. These are quantities of a *relation*,
+   * not a catalogue of feelings written by hand: every one of them is moved only
+   * by a measured outcome of the world (heat received, milk given, a cry
+   * answered, a way blocked, a body found dead), and all of them decay if
+   * nothing happens.
+   *
+   * The reference for the warmth term is about forty minutes of a full huddle
+   * (110 W for 2 400 s ≈ 63 kcal), so one night beside a body is an
+   * acquaintance and a week of nights is trust.
+   */
+  BOND_WARMTH_REFERENCE_KCAL: 63,
+  /** Share of the remaining gap closed by one reference huddle, per quantity. */
+  BOND_TRUST_GAIN: 0.25,
+  BOND_AFFECTION_GAIN: 0.35,
+  BOND_RESENTMENT_EASE: 0.5,
+  /** The most a shove that blocks the way costs, over the whole distance. */
+  BOND_BLOCK_FEAR: 0.06,
+  BOND_BLOCK_RESENTMENT: 0.12,
+  /** A push shorter than this is two bodies breathing, not a body blocked. */
+  BOND_BLOCK_MIN_TILES: 0.01,
+  /** Grief: how much a known body found dead adds to distress, once. */
+  BOND_GRIEF_DISTRESS: 0.45,
+  /** Time constant of forgetting, in days: what is not renewed fades. */
+  BOND_TAU_DAYS: 30,
+  /** The dead are forgotten more slowly, because nothing renews their memory. */
+  BOND_DEAD_TAU_MULT: 4,
+  /** Below this a quantity is no longer a memory of anything. */
+  BOND_FORGET_BELOW: 0.02,
+  /** A debt smaller than this is forgotten with the rest of the bond, kcal. */
+  BOND_FORGET_DEBT_KCAL: 60,
+  /** How many bonds the inhabitant sheet shows (the state holds all of them). */
+  BOND_VIEW_MAX: 6,
+  /**
+   * Two outcomes closer than this are one occasion: a night in a huddle is one
+   * night, not nine hundred steps, and `contacts` counts occasions.
+   */
+  BOND_CONTACT_GAP_MINUTES: 30,
+
+  /**
+   * Affect. Two continuous quantities, because a mood that is a word is a
+   * catalogue: distress is how far the body is from what it needs, fear is how
+   * much it expects harm from what it can see. Both are state — they persist and
+   * they are in the snapshot — and both are smoothed, because a body carries the
+   * hour it has had and not only the instant it is in.
+   */
+  DISTRESS_TAU_HOURS: 3,
+  FEAR_TAU_HOURS: 6,
+  /** Core temperature below the set point that is a whole distress, in K. */
+  DISTRESS_COLD_SPAN_K: 2.5,
+  /** Glycogen fraction below which hunger is distress. */
+  DISTRESS_HUNGER_BELOW: 0.35,
+  /** Injury that is a whole distress. */
+  DISTRESS_INJURY_SPAN: 0.4,
+  /** Health lost that is a whole distress. */
+  DISTRESS_SICK_SPAN: 0.5,
+  /**
+   * How the bonds move a decision. A warmth huddle prefers a body it trusts and
+   * avoids one it fears: the weight is in units of the search radius, so a bond
+   * can move the choice by a third of the distance the body is willing to walk —
+   * never so far that a huddle scatters.
+   */
+  BOND_PREFERENCE_WEIGHT: 0.3,
+  /** Above this fear a body will not choose that one while another is in reach. */
+  BOND_AVOID_ABOVE: 0.35,
+  /** A feared body is given this much more room, as a share of personal space. */
+  BOND_FEAR_SPACE: 2,
+  /** Distress that makes a body seek contact this much earlier (K). */
+  BOND_DISTRESS_CONTACT_C: 0.45,
+
   /** Cell of the spatial grid used by body spacing, in tiles. */
   GRID_CELL_TILES: 4,
   /** Cell of the grid used by looking: coarse, because sight is a long radius. */

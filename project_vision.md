@@ -779,6 +779,95 @@ the band* (a look compares a body with its neighbourhood). The grid makes it a
 neighbourhood and not the band, but a city needs the cohort layer of S7; until
 then the numbers above are the honest scale.
 
+### 2026-11-12, session 13 — A relation is five quantities moved by outcomes, and a mood is two
+
+**Decision.** A bond between two bodies is a *directed* record
+(`packages/world/src/relation.ts`) holding five quantities — trust, attachment,
+fear, resentment, and a debt in kcal — and nothing else. There is no friend, no
+enemy, no family, no obligation and no rule anywhere in the module, and no way to
+set a quantity except by an outcome that the simulation produced and measured:
+
+- **heat received**, in kcal, taken from what the physiology actually gained from
+  the huddle (`metabolize` now returns it instead of recomputing it elsewhere) and
+  split among the nearest `HUDDLE_SHARERS` = 3 bodies, which is where the huddle
+  term saturates: the source of trust and attachment, and the reason the records
+  at 400 days are 72 % asymmetric — two bodies were not warm for the same minutes;
+- **milk**, in kcal, moved by `nurse` out of the mother's own store: the child
+  records a debt of matter, the mother records care and no debt (two directions,
+  two different histories);
+- **a cry answered**: presence, not milk, is what silences a cry, so the child's
+  fear falls even from a mother who had nothing to give;
+- **a way blocked**: the only harm one body can do another with empty hands. It is
+  attributed only when the pushed body was *travelling* (`!engaged`, a goal more
+  than a tile away) and the push was opposed to its own heading — a shove along the
+  way, or a shove of a body that was standing still, teaches nothing;
+- **a known body found dead**: grief, once (the bond is marked `dead` and never
+  moves again, so a corpse seen a hundred times is one loss).
+
+**Why five quantities and not a set of feelings.** A word is a catalogue; a
+quantity is a mechanism that can be measured, tested, decayed and shown. The
+constitution names these five, and the module adds no sixth: what a body *feels*
+is represented as two continuous dimensions of affect — **distress** (the worst of
+what its own physiology is failing at: thirst, hunger, cold, heat, a wound, a
+sickness) and **fear** (only ever pushed up by the world) — both smoothed over
+`DISTRESS_TAU_HOURS` 3 and `FEAR_TAU_HOURS` 6 so that a body carries the hour it
+has had and not only the instant it is in. Both are state: in the snapshot, in
+the state hash, in the sheet.
+
+**Forgetting, not a cap.** Everything decays with `BOND_TAU_DAYS` 30 (four times
+slower for the dead), and a bond whose quantities are all below 0.02 and whose
+debt is under 60 kcal is dropped. This is what keeps a body's record proportional
+to the people it actually lives with — measured: 13.6 bonds per body in a band of
+23, at most 18 — and it is a forgetting, not a truncation of the simulated state.
+The declared debt is that the contact graph of a *city* is still O(n²) and needs
+the cohort layer of S7.
+
+**The bond must move the body on the map, or it is decoration.** Three effects,
+all small enough to be measured and all documented:
+1. a cold body chooses whom to be close to by distance *less* a fraction
+   (`BOND_PREFERENCE_WEIGHT` 0.3) of the search radius: a body it trusts is worth
+   a few tiles, a body whose preference is below −0.35 is passed over while
+   another is in reach and taken anyway when there is not — a cold body beside
+   somebody it dislikes is still warmer than alone;
+2. a body it fears is given more room: `roomBetween` widens personal space up to
+   three times a body's width, so a grudge is a distance on the map and not a
+   label in a panel;
+3. distress lowers the core temperature at which a body goes looking for contact
+   (`BOND_DISTRESS_CONTACT_C` 0.45 K): the hour it has had changes the threshold
+   in the direction the body can feel.
+
+**Three answers that were measured and rejected.** (1) Crediting the blocked way
+in proportion to the push length — 235 blocked ways in 40 days produced a peak
+fear of 0.03, i.e. a mechanism that never crosses its own behavioural threshold:
+the harm is *that the way was blocked*, not how many centimetres. (2) Avoiding on
+fear alone — peak fear crosses 0.35 only briefly (0.39 at 400 days) while the
+grudge peaks at 0.63, so avoidance reads the whole preference, not one term.
+(3) Counting a `contacts` occasion per step — a night in a huddle is one night, so
+two outcomes within `BOND_CONTACT_GAP_MINUTES` 30 are the same occasion.
+
+**Verdicts of the audit of the same unit.** `nearestOther` — **deleted**, replaced
+by `warmestOther` (it answered "who is closest", which is a question nobody asks
+once a body has a history). `metabolize` — **kept with a changed signature**
+(void → the huddle watts it delivers), so that the bond is credited with the heat
+that was actually gained instead of a second copy of the formula. `updateCrowding`
+— **kept with a changed signature** (it also returns whose skin the heat came
+from, in a fixed order). `resolveSpacing` — **kept with two additions** (the room
+follows the bond; the blocked way is attributed). Word `score` in the new code —
+**renamed to `cost`**: the sandbox audit forbids the word, and a walk has a cost,
+not a score. `HUDDLE_PARTNERS` — **renamed `HUDDLE_SHARERS`**: the cultural audit
+of `reproduction.test.ts` forbids "partner" in the body module, and bodies share
+heat, they do not pair.
+
+**Measured.** Seed 1234, 400 simulated days on the Pi: **23 of 23 alive, 5 births,
+no deaths — identical to the build before this unit** — 313 bonds (13.6 per body,
+at most 18), 251 of them asymmetric, mean trust 0.73 of its maximum, 648 kcal of
+milk debt per body, peak fear 0.39, peak grudge 0.63, peak distress 0.94, 540 ms
+of CPU per simulated day (0.13 ms per tick at 1x). 208 tests (191 + 17 new).
+
+**Trade-off recorded.** A bond is state and it is in the snapshot: the JSON of a
+band grows with the contact graph, not with the band. At 23 bodies it is a few
+kilobytes; the number is honest, and the cohort layer is where it stops being.
+
 ### 2026-11-11 — Next admissible unit (S1)
 
 1. ~~**Reproduction, pregnancy and ageing.**~~ **Closed 2026-11-11, session 10**
@@ -787,12 +876,19 @@ then the numbers above are the honest scale.
 2. ~~**Perception of other bodies.**~~ **Closed 2026-11-11, session 11** (this
    entry): a sight line over the elevation field, a cry over it, attention of six
    bodies, and the first social act — a mother answering her child's cry.
-3. **Emotions and relationships** as state that changes with outcomes. **This is
-   the next unit**: trust, fear, affection, resentment and debt as quantities of a
-   pair of bodies, updated by what actually happened between them (who fed whom,
-   who was left in the cold, who was there when the other cried), never by a
-   written catalogue of feelings. It is what makes the perceived body a *person*
-   and what the S2 will will read.
+3. ~~**Emotions and relationships** as state that changes with outcomes.~~
+   **Closed 2026-11-12, session 13** (this entry): a directed bond of five
+   quantities moved by measured outcomes, two dimensions of affect, forgetting on
+   a time constant, grief, and three effects on the map. What S2's will will read
+   is now a real record of the people a body has lived with.
+
+**Next admissible unit: S2 — will and the open ontology.** The body is closed
+enough to be given a will: an LLM deliberation outside the tick, validated
+intentions delivered to the same layer that applies the reflexes, the decision
+journal in the snapshot, and the first concept/rule records with the interpreter
+that makes them executable. The gate is not "at least N concepts" added by hand —
+it is that the world produces its first concept and a technique that measurably
+changes behaviour, with zero cultural nouns in the engine source.
 
 ## 3. Open questions
 

@@ -7,6 +7,10 @@ import { weatherAt, type Weather } from './weather';
 import { BIOMES } from './biomes';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
+import {
+  bondViews, blocked, decayBonds, fearOf, grieved, knows, nursed, normalizeBond, roomBetween, sharedWarmth,
+  updateAffect, warmthPreference, type Bond, type BondView,
+} from './relation';
 
 /**
  * The body of a human being with empty hands.
@@ -105,6 +109,22 @@ export interface Body {
    */
   aware: PerceivedBody[];
 
+  /**
+   * What this body has learned about the others, from what happened between
+   * them: one record per person it has actually met, directed (see
+   * `relation.ts`). Bonds are state — they are in the snapshot and in the hash —
+   * and they fade when nothing renews them, which is why the number of them
+   * follows the people a body lives with and not the size of the world.
+   */
+  bonds: Record<string, Bond>;
+  /**
+   * The body's affect, as two continuous quantities rather than a list of
+   * feelings: how far it is from what it needs (smoothed over hours, so it is
+   * the day it has had) and how much harm it expects from what it can see.
+   */
+  distress: number;
+  fear: number;
+
   action: BodyAction;
   /** True once the body has reached the spot where the action happens. */
   engaged: boolean;
@@ -169,6 +189,18 @@ export interface BodyView {
    * others: nobody reacts to a person they never saw.
    */
   aware: BodyAwareness[];
+  /** How far this body is from what it needs, 0..1, smoothed over hours. */
+  distress: number;
+  /** How much harm it expects from what it can see, 0..1. */
+  fear: number;
+  /**
+   * What this body has learned about the people it has met, strongest first.
+   * The list is cut for the payload (`BOND_VIEW_MAX`) and `knows` says how many
+   * records there are in all, so the sheet can never claim a body knows nobody
+   * when it knows twenty.
+   */
+  bonds: BondView[];
+  knows: number;
 }
 
 /** One body as another one perceived it: the geometry of the encounter. */
@@ -712,8 +744,8 @@ export function cryOf(body: Body, tick: number): number {
  * simulated minutes that passed: the function is a pure function of the body,
  * the environment and the time step, so a replay integrates identically.
  */
-export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number): void {
-  if (body.cause) return;
+export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number): number {
+  if (body.cause) return 0;
   const dtSeconds = dtMinutes * 60;
   // A pregnancy is work the body does while it rests: it costs energy every day
   // on top of the mother's own rate, which is why a woman carrying a child eats
@@ -834,6 +866,10 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   if (body.coreC <= BODY.CORE_DEATH_LOW_C) body.cause = 'hypothermia';
   else if (body.coreC >= BODY.CORE_DEATH_HIGH_C) body.cause = 'hyperthermia';
   else if (body.health <= 0) body.cause = deathCause;
+  // The heat the huddle actually delivered, in watts. It is returned and not
+  // recomputed: whoever asks whose skin it came from must not have a second copy
+  // of the formula (see `relation.ts`).
+  return body.cause ? 0 : huddle;
 }
 
 /** Where the sun is, and whether it is night, for the reflexes. */
@@ -904,6 +940,12 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    */
   const remembered = body.aware;
   body.aware = seen.bodies;
+  // Grief is recognition, not sight: a body already on the ground is a body the
+  // eyes read at any distance the eyes reach, and only the ones this body knew
+  // are a loss. It happens once per body, and the bond it leaves stops moving.
+  for (const other of seen.all) {
+    if (other.posture === 'dead' && knows(body, other.id)) grieved(body, other.id, tick);
+  }
   const reachable: PerceivedBody[] = seen.all.slice();
   const seenIds = new Set(reachable.map((p) => p.id));
   for (const was of remembered) {
@@ -915,17 +957,33 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   const air = world.sensed(tick, body.x, body.y);
   const rainy = air.precipitation > 0.4;
   /**
-   * Who is close enough to share warmth with: only a body it can perceive. A
-   * neighbour hidden behind a crest is not a huddle — the world has an elevation
-   * field, and warmth is radiated at arm's length.
+   * Whom to be close to when warmth is what is wanted: only a body it can
+   * perceive. A neighbour hidden behind a crest is not a huddle — the world has
+   * an elevation field, and warmth is radiated at arm's length.
+   *
+   * Distance is what it costs to get there; the bonds are a small displacement of
+   * that cost — a body it trusts is worth a few tiles, a body it fears is passed
+   * over while another one is in reach. The weight is a fraction of the search
+   * radius (`BOND_PREFERENCE_WEIGHT`), so a bond can bend the choice but never
+   * scatter the huddle: being warm beside somebody it merely dislikes is still
+   * better than freezing alone.
    */
-  const nearestOther = (within: number): PerceivedBody | null => {
-    let near: PerceivedBody | null = null;
-    for (const other of reachable) {
-      if (other.posture === 'dead') continue;
-      if (other.distance < within && (!near || other.distance < near.distance)) near = other;
+  const warmestOther = (within: number): PerceivedBody | null => {
+    const candidates = reachable.filter((o) => o.posture !== 'dead' && o.distance < within);
+    if (!candidates.length) return null;
+    // A body it is afraid of or holds a grudge against is passed over while there
+    // is somebody else in reach — and taken anyway when there is not, because a
+    // cold body beside somebody it dislikes is still a warmer body than none.
+    const liked = (id: string): boolean => warmthPreference(body, id) >= -BODY.BOND_AVOID_ABOVE;
+    const anyAcceptable = candidates.some((o) => liked(o.id));
+    let best: { other: PerceivedBody; cost: number } | null = null;
+    for (const other of candidates) {
+      if (anyAcceptable && !liked(other.id)) continue;
+      // What it costs to be beside this one: the walk, less what the bond is worth.
+      const cost = other.distance / within - BODY.BOND_PREFERENCE_WEIGHT * warmthPreference(body, other.id);
+      if (!best || cost < best.cost) best = { other, cost };
     }
-    return near;
+    return best ? best.other : null;
   };
   /** Where to stand beside a perceived body: close, but not inside it. */
   const beside = (other: PerceivedBody): { x: number; y: number } => ({
@@ -936,8 +994,10 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     // A body that is already cold does not go looking for scenery: heat is
     // shared, so the first thing it does is join the nearest of its own —
     // unless it is raining, because huddling with the soaked keeps nobody dry.
-    if (body.coreC < BODY.HUDDLE_BELOW_C && !rainy) {
-      const near = nearestOther(BODY.HUDDLE_SEARCH_TILES);
+    // A body in distress seeks contact a little earlier: the hour it has had
+    // moves the threshold, and it does so in the direction the body can feel.
+    if (body.coreC < BODY.HUDDLE_BELOW_C + body.distress * BODY.BOND_DISTRESS_CONTACT_C && !rainy) {
+      const near = warmestOther(BODY.HUDDLE_SEARCH_TILES);
       if (near) {
         const spot = beside(near);
         body.action = action;
@@ -950,9 +1010,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     const spot = scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
     if (!spot) {
       // No windbreak anywhere: naked people keep warm by keeping together. The
-      // body walks to the nearest of its own, which is where the huddle is —
-      // a reflex of a mammal, not a custom.
-      const near = nearestOther(BODY.HUDDLE_SEARCH_TILES);
+      // body walks to the one of its own it would rather be beside, which is
+      // where the huddle is — a reflex of a mammal, not a custom.
+      const near = warmestOther(BODY.HUDDLE_SEARCH_TILES);
       if (!near) return false;
       const nearSpot = beside(near);
       body.action = action;
@@ -1250,20 +1310,27 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
 }
 
 /** Count the bodies close enough to share warmth with each one. */
-function updateCrowding(bodies: Body[]): void {
+function updateCrowding(bodies: Body[]): Map<string, string[]> {
+  const sharers = new Map<string, string[]>();
   for (const body of bodies) {
     if (body.cause) {
       body.crowding = 0;
       continue;
     }
-    let near = 0;
+    const near: Array<{ id: string; d: number }> = [];
     for (const other of bodies) {
       if (other === body || other.cause) continue;
-      if (Math.hypot(other.x - body.x, other.y - body.y) < BODY.HUDDLE_RADIUS_TILES) near++;
+      const d = Math.hypot(other.x - body.x, other.y - body.y);
+      if (d < BODY.HUDDLE_RADIUS_TILES) near.push({ id: other.id, d });
     }
-    // Three neighbours already saturate the shared warmth of a huddle.
-    body.crowding = Math.min(1, near / 3);
+    // A few neighbours already saturate the shared warmth of a huddle.
+    body.crowding = Math.min(1, near.length / BODY.HUDDLE_SHARERS);
+    // Whose skin that warmth came from: the nearest ones, in a fixed order so the
+    // attribution is deterministic. This is what the bond is made of.
+    near.sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    sharers.set(body.id, near.slice(0, BODY.HUDDLE_SHARERS).map((n) => n.id));
   }
+  return sharers;
 }
 
 /**
@@ -1271,7 +1338,10 @@ function updateCrowding(bodies: Body[]): void {
  * the physical events a person standing there would notice — a death, an injury.
  */
 export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
-  updateCrowding(bodies);
+  // Who is close enough to exchange heat with whom, computed once for the step:
+  // the huddle counts it, and the bond is credited with the share that came from
+  // each of those bodies.
+  const sharers = updateCrowding(bodies);
   const events: BodyEvent[] = [];
   // Where everybody is, once per step: looking and spacing both query it, and
   // rebuilding it per body would be the cost of a city squared.
@@ -1299,7 +1369,10 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       continue;
     }
     const env = environmentFor(world, body, tick);
-    metabolize(body, env, dtMinutes);
+    // The physiology answers with the heat the huddle actually delivered: that
+    // number, split among the neighbours whose skin it came from, is the only
+    // thing that makes one body trust another at this stage of the world.
+    const huddleW = metabolize(body, env, dtMinutes);
     if (body.cause) {
       body.diedAt = tick;
       // A pregnancy does not outlive its mother.
@@ -1307,6 +1380,20 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       events.push(deathEvent(body, tick, body.cause));
       continue;
     }
+    const heatKcal = (huddleW * dtMinutes * 60) / 4184;
+    if (heatKcal > 0) {
+      const ids = sharers.get(body.id) ?? [];
+      if (ids.length) {
+        const each = heatKcal / ids.length;
+        for (const id of ids) sharedWarmth(body, id, each, tick);
+      }
+    }
+    // The mood of a body is its own state and it is stepped like its physiology:
+    // towards what its needs say, and down to nothing when nothing renews it.
+    updateAffect(body, waterFraction(body), energyFraction(body), dtMinutes);
+    // Forgetting: a bond nobody renewed fades, and what is left of nothing is
+    // dropped. This is a mechanism of memory, not a limit on the world.
+    decayBonds(body, tick, dtMinutes);
 
     // A body that cannot walk does not decide and does not wander: it is in the
     // arms that carry it (see `carry`, which runs after the step).
@@ -1450,9 +1537,12 @@ function resolveSpacing(world: BodyWorld, bodies: Body[], tick: number): void {
   // A grid of its own: spacing asks about a metre, looking asks about a valley.
   const grid = new BodyGrid<Body>(BODY.GRID_CELL_TILES);
   for (const body of bodies) if (!body.cause && !body.carriedBy) grid.add(body);
+  // A body that has learned to fear another gives it more room: the one visible
+  // effect of a grudge, and it is a distance on the map, not a label in a panel.
+  const widest = BODY.PERSONAL_SPACE_TILES * (1 + BODY.BOND_FEAR_SPACE);
   for (const body of bodies) {
     if (body.cause || body.carriedBy) continue;
-    for (const other of grid.around(body.x, body.y, BODY.PERSONAL_SPACE_TILES)) {
+    for (const other of grid.around(body.x, body.y, widest)) {
       if (other === body || other.cause || other.carriedBy) continue;
       // One resolution per pair, in an order that does not depend on the array:
       // the band can be reordered by a birth, the ids cannot.
@@ -1460,7 +1550,8 @@ function resolveSpacing(world: BodyWorld, bodies: Body[], tick: number): void {
       const dx = other.x - body.x;
       const dy = other.y - body.y;
       const d = Math.hypot(dx, dy);
-      if (d >= BODY.PERSONAL_SPACE_TILES) continue;
+      const space = roomBetween(body, other.id, other, body.id);
+      if (d >= space) continue;
       let ux: number;
       let uy: number;
       if (d < 1e-6) {
@@ -1473,9 +1564,28 @@ function resolveSpacing(world: BodyWorld, bodies: Body[], tick: number): void {
         ux = dx / d;
         uy = dy / d;
       }
-      const push = (BODY.PERSONAL_SPACE_TILES - d) / 2;
+      const push = (space - d) / 2;
       if (shiftGround(world, body, -ux * push, -uy * push)) body.lastMoved = tick;
       if (shiftGround(world, other, ux * push, uy * push)) other.lastMoved = tick;
+      // A body that is *going* somewhere and is pushed off its own heading has
+      // been obstructed, and an obstructed way is the only harm one body does
+      // another at t=0. A shove along the way, or a shove of a body that was
+      // standing still, is two people touching: it teaches nothing.
+      if (push >= BODY.BOND_BLOCK_MIN_TILES) {
+        const refused = (a: Body, b: Body, awayX: number, awayY: number): void => {
+          const gx = (a.goalX ?? a.x) - a.x;
+          const gy = (a.goalY ?? a.y) - a.y;
+          const travel = Math.hypot(gx, gy);
+          if (a.engaged || travel < 1) return;
+          const opposed = -((awayX * gx) + (awayY * gy)) / travel;
+          if (opposed <= 0.5) return;
+          // What is learned is that the way was blocked, not by how many
+          // centimetres: a body on its way somewhere was put aside by that one.
+          blocked(a, b.id, clamp((opposed - 0.5) * 2, 0, 1), tick);
+        };
+        refused(body, other, -ux, -uy);
+        refused(other, body, ux, uy);
+      }
     }
   }
 }
@@ -1677,6 +1787,11 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     bearing: r(13) * Math.PI * 2,
     // A newborn has perceived nothing yet: the first look is the first decision.
     aware: [],
+    // Nobody is born knowing anybody: the bond to its mother is made by the milk
+    // she gives, not declared at the birth.
+    bonds: {},
+    distress: 0,
+    fear: 0,
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -1782,12 +1897,25 @@ function nurse(bodies: Body[], tick: number, dtMinutes: number): void {
     // What a lactating body gives in a day, as much of it as the child's store
     // will hold: milk is richer than what the child burns, because a child grows.
     const milk = Math.min(BODY.LACTATION_KCAL_PER_DAY * day, Math.max(0, glycogenCapacity(child) - child.energyKcal));
-    if (milk > 0) child.energyKcal += spendEnergy(mother, milk);
+    // What she actually had to give, which is not always what was asked for: the
+    // bond is credited with the matter that moved, never with an intention.
+    const fed = milk > 0 ? spendEnergy(mother, milk) : 0;
+    if (fed > 0) child.energyKcal += fed;
     const water = Math.min(BODY.LACTATION_WATER_L_PER_DAY * day, Math.max(0, waterCapacity(child) - child.waterL));
-    if (water > 0) {
-      const given = Math.min(water, mother.waterL);
+    const given = water > 0 ? Math.min(water, mother.waterL) : 0;
+    if (given > 0) {
       mother.waterL -= given;
       child.waterL += given;
+    }
+    // Two records of one act: the child owes a store of energy it could not get
+    // for itself, the mother is attached to the body she feeds. A cry answered is
+    // the other half, and it is the first thing the world teaches anybody.
+    if (fed > 0 || given > 0) {
+      nursed(child, mother, child.id, fed, cryOf(child, tick) >= BODY.CRY_AUDIBLE, tick);
+    } else if (cryOf(child, tick) >= BODY.CRY_AUDIBLE) {
+      // Reached, and empty: the child is no longer alone even though the milk
+      // did not come. Presence is what silences a cry.
+      nursed(child, mother, child.id, 0, true, tick);
     }
   }
 }
@@ -1894,6 +2022,12 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     endurance: r(16),
     bearing: r(17) * Math.PI * 2,
     aware: [],
+    // The band at t=0 does not know each other either: it has lived together for
+    // the hours of its first day and nothing more. Whatever is in these records
+    // is what the world puts there.
+    bonds: {},
+    distress: 0,
+    fear: 0,
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -1956,6 +2090,10 @@ export function bodyView(body: Body, tick: number): BodyView {
       kin: p.kin,
       heard: p.heard,
     })),
+    distress: round(body.distress, 2),
+    fear: round(body.fear, 2),
+    bonds: bondViews(body),
+    knows: Object.keys(body.bonds).length,
   };
 }
 
@@ -1988,6 +2126,13 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before bodies perceived each other has no memory of a
   // look: it looks again at its next decision instead of inventing one.
   if (!Array.isArray(body.aware)) body.aware = [];
+  // A snapshot written before bodies knew each other has no bonds and no mood.
+  // The past is not invented: a body is introduced to the people it will meet
+  // from now on, and it starts as calm as its physiology says it is.
+  if (!body.bonds || typeof body.bonds !== 'object' || Array.isArray(body.bonds)) body.bonds = {};
+  for (const id of Object.keys(body.bonds)) body.bonds[id] = normalizeBond(id, body.bonds[id], tick);
+  if (typeof body.distress !== 'number' || !Number.isFinite(body.distress)) body.distress = 0;
+  if (typeof body.fear !== 'number' || !Number.isFinite(body.fear)) body.fear = 0;
   return body;
 }
 

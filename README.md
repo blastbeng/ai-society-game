@@ -11,10 +11,11 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S1 — the naked human** (unit 2 closed 2026-11-11: growth, cycle,
-  conception, pregnancy, birth, nursing and carried infants on top of unit 1's
-  bodies, needs, reflexes, isometric bodies and Follow camera; see the milestone
-  table below)
+- Status: **S1 — the naked human** (unit 4 closed 2026-11-12: relations and
+  affect — trust, fear, attachment, resentment and debt between two bodies, moved
+  by measured outcomes and forgotten when nothing renews them, on top of unit 3's
+  perception, unit 2's reproduction and unit 1's bodies; see the milestone table
+  below)
 - Live: <http://192.0.2.11:18090> (systemd unit `docker-compose@ai-society-game`)
 
 ---
@@ -24,7 +25,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **in progress (session 11: unit 3 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window when a man is within reach, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception of other bodies** — a sight line walked over the elevation field (a crest hides what is behind it), a cry carried over it, attention of six bodies, and what a body reads of another (posture, a wound, a belly, a cry, whether that is her child); from perception, the first social act of the world — a mother hears a crying child and walks to it — plus huddling only with a body it can actually perceive (or with where it saw one last), attention turning the face, and bodies that occupy the ground instead of sharing a point. Verified over 800 simulated days: 20 alive of 23 bodies, 5 births, 3 hypothermia deaths against the pre-perception build's 18 alive / 5 deaths, and 4 650 answered cries. **Not yet**: emotions and relationships, the decision journal |
+| **S1 — naked human** | **in progress (session 13: unit 4 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2) |
 | S2 — will and open ontology | not started | LLM deliberation outside the tick |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
@@ -181,6 +182,28 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `NURSE_MINUTES` | `20` | how long a mother stays with the child whose cry she answered |
 | `PERCEPTION_CELL_TILES` / `GRID_CELL_TILES` | `24` / `4` | cell of the grid the senses query (a valley) and of the one spacing queries (a metre) |
 | `PREGNANCY_VISIBLE_DAYS` | `150` | after this the belly shows under a garment; before it, a pregnancy is invisible |
+
+**Relations and affect** (`packages/world/src/relation.ts` → `BODY`, session 13).
+The state that makes a perceived body a person, moved only by measured outcomes:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `BOND_WARMTH_REFERENCE_KCAL` | `63` | heat from about forty minutes of a full huddle (110 W for 2 400 s); one reference share of the gap per quantity |
+| `BOND_TRUST_GAIN` / `BOND_AFFECTION_GAIN` | `0.25` / `0.35` | the share of the remaining gap one reference huddle closes in trust and in attachment |
+| `BOND_RESENTMENT_EASE` | `0.5` | how fast warmth with a body wears down a grudge against it |
+| `BOND_BLOCK_FEAR` / `BOND_BLOCK_RESENTMENT` | `0.06` / `0.12` | what one blocked way costs: wariness and a grudge (weighted by how squarely the body was pushed off its heading) |
+| `BOND_BLOCK_MIN_TILES` | `0.01` | a push shorter than this is two bodies breathing, not a way blocked (40 mm) |
+| `BOND_GRIEF_DISTRESS` | `0.45` | the distress of finding a body it knew dead, once (scaled by attachment) |
+| `BOND_TAU_DAYS` / `BOND_DEAD_TAU_MULT` | `30` / `4` | forgetting: what nothing renews fades with this time constant; the dead fade four times more slowly |
+| `BOND_FORGET_BELOW` / `BOND_FORGET_DEBT_KCAL` | `0.02` / `60` | below these a bond is forgotten and dropped — a mechanism of memory, never a cap on the world |
+| `BOND_VIEW_MAX` | `6` | bonds the sheet lists; `BodyView.knows` reports how many there are |
+| `BOND_CONTACT_GAP_MINUTES` | `30` | two outcomes closer than this are one occasion: a night is one night, not nine hundred steps |
+| `BOND_PREFERENCE_WEIGHT` | `0.3` | how far a bond can move the choice of whom to huddle with, as a fraction of the search radius |
+| `BOND_AVOID_ABOVE` / `BOND_FEAR_SPACE` | `0.35` / `2` | a body whose preference is below −this is passed over while another is in reach; a feared body is given up to three times a body's width in room |
+| `BOND_DISTRESS_CONTACT_C` | `0.45` | a body in distress seeks contact this much earlier (K of core temperature) |
+| `HUDDLE_SHARERS` | `3` | whose skin the huddle heat is credited to: the nearest three, as the huddle term saturates at three |
+| `DISTRESS_TAU_HOURS` / `FEAR_TAU_HOURS` | `3` / `6` | how long the hour a body has had stays in its mood |
+| `DISTRESS_COLD_SPAN_K` / `DISTRESS_HUNGER_BELOW` / `DISTRESS_INJURY_SPAN` / `DISTRESS_SICK_SPAN` | `2.5` / `0.35` / `0.4` / `0.5` | the deficit of core temperature, glycogen, injury and health that is a whole distress |
 
 Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 
@@ -921,6 +944,16 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 13** re-ran all five audits on the relations unit:
+
+| Audit (session 13) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, the same as session 10/11 and nothing new**: 13 `score` and 1 in `types.ts` + 1 in `App.tsx` are the *place* score of the spawn search, 1 `ending` is a comment in `bodysprite.ts` about a trapezius. The new code had three `score` hits of its own (a variable named for what it cost to walk somewhere) and they were **renamed to `cost`** rather than allowlisted. A bond is a quantity, the sheet is a window on it: no goal, no grade, no end state. No state machine ends the world; no UI element asks the player for a goal |
+| Cap | `grep populationCap\|MAX_ENTITIES` → **0** outside the purity test that forbids them. One new `.slice(0, BODY.BOND_VIEW_MAX)` in `bondViews`: it cuts the **payload** of the sheet and `BodyView.knows` reports the full number, so the record is never truncated — the bond state itself is unbounded and is forgotten by time, not by a limit. `Object.keys(body.bonds)` in `decayBonds` is an iteration copy. `near.slice(0, BODY.HUDDLE_SHARERS)` is the body whose skin the heat came from (a huddle saturates at three), not a cap on the band |
+| 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols"` over the three source trees → **0** outside the purity test. Relations change no pixel of the map: the sheet is DOM, the sprite, the depth sort, the per-object shadow and the projection are untouched. `docs/verification/s13-map-desktop-1600.png` is the real 2D pipeline at 1× — north up, y-sorted bodies, per-object shadows, no voxel |
+| Scale | no scale parameter moved: a body is still `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, and `s13-map-desktop-1600.png` shows the band at that height. Population is unchanged by this unit; nothing shrinks a sprite |
+| Art | `docs/verification/s13-sheet-relations.png` (the sheet at 1×) and `s13-sheet-mobile-390.png` (390×844): the section typography, the muted row background and the AA-contrast tokens of the Night theme are the ones already in the sheet; trust and attachment read warm, fear and grudge cool-red, and a bond row is never a label but four quantities with their numbers. The mobile defect found by the gate — the drawer staying open behind the sheet on a 390 px screen — was **fixed in this session** (`App.tsx`: selecting a body on a narrow screen closes the drawer, which is what the sheet takes the place of) |
+
 **Session 11** re-ran all five audits on the perception unit:
 
 | Audit (session 11) | Result |
@@ -1097,6 +1130,17 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-12, session 13 — build host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` timed out at the start of the session and was not woken.
+On the Pi: **typecheck green** (world + web + server), **208 tests in 20 files
+green** (§6), `npm run build` green for web and server, both images rebuilt
+`linux/arm64`, `sudo systemctl restart docker-compose@ai-society-game`. No
+frame-rate claim is made for the Pi: headless Chromium here has no GPU. The
+screenshots of this session (`docs/verification/s13-*.png`) were produced by the
+**local gateway `playwright` server** against the dev bundle with a **temporary
+database in `/tmp`** whose snapshot holds a band that lived 60 simulated days —
+never the production database, which was not touched.
+
 **2026-11-11, session 12 — build host offline, everything on the Pi.**
 `192.0.2.12` stopped answering during the session (ssh timeout, then no route)
 and was not woken: the session continued locally, as the mandate allows. On the
@@ -1195,12 +1239,34 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
   the double tap needs 320 ms and 24 px between the two taps.
 - **S1 is not finished.** Reproduction, growth, pregnancy, birth, nursing, the
-  carriage of infants (session 10) and perception of other bodies with the first
-  social act (session 11) are in. Still missing: **emotions and relationships**
-  as state that changes with outcomes, and the decision journal. Next unit of
-  S1: emotions and relationships — trust, fear, affection, resentment, updated by
-  what actually happened between two bodies, which is the state the LLM will in
-  S2 will be asked to read.
+  carriage of infants (session 10), perception of other bodies with the first
+  social act (session 11) and relations and affect (session 13) are in. Still
+  missing: the **decision journal**, which is S2 (it records the input a
+  deliberation was given, and there is no deliberation yet). With relations in,
+  S1's observable behaviour is closed; the next unit is S2.
+- **Fear is episodic and mostly absent at t=0, and that is the honest reading of
+  the world.** The only harm one body can do another with empty hands is to stand
+  in its way: over 400 simulated days on seed 1234 the peak fear between a pair
+  was 0.39 (crossing the 0.35 threshold at which a body is passed over) and the
+  peak grudge 0.63, while at any given instant most bonds are at zero because the
+  fear term decays in six hours. Panic, violence and theft do not exist yet, so a
+  band of naked people is mostly warm with the people it sleeps beside. The other
+  quantities are not episodic: average trust was 0.73 of its maximum and every
+  body held a bond with 13.6 of the 22 people in the band after 400 days (18 at
+  most, and the mean trust of those bonds was 0.73 of its maximum).
+- **Bonds grow with the band, not with the world.** A body holds a record only
+  for a person it met, and forgetting (30 days of silence, four times slower for
+  the dead) keeps the record proportional to the people it lives with — measured:
+  13.6 bonds per body in a band of 23, 18 of 22 at most. But a settlement of a
+  thousand people is a thousand times the pairs, and the contact graph of a city
+  needs the cohort layer of S7. Declared debt: relations are O(k) per body today
+  and will have to become O(k) with clusters before a city exists.
+- **A snapshot written before relations existed has none.** `normalizeBody` gives
+  such a body `bonds: {}`, `distress: 0`, `fear: 0`: the band is introduced to
+  each other from the first step of the reloaded world instead of being given an
+  invented past. The bonds a living body holds toward a body that died are kept
+  and marked `dead`; a body's own bonds die with it (they are in its record, on
+  the ground).
 - **Perception is not in a snapshot written before it existed.** `normalizeBody`
   gives such a body an empty `aware` and it looks again at its next decision; no
   past is invented. The same is true of `BodyView.aware` on the client: an old

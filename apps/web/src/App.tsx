@@ -160,12 +160,25 @@ export default function App() {
   // the engine from inside its own notification is an infinite recursion
   // (engine.selectBody -> onSelect -> engine.selectBody -> ...), which is what a
   // click on a body used to do: the whole page blew the stack.
-  const onSelectFromMap = useCallback((id: string | null) => setSelectedId(id), []);
+  /**
+   * On a phone the drawer and the sheet are the same panel: choosing a body makes
+   * the sheet take the drawer's place instead of stacking on top of it, which is
+   * what a 390 px screen showed when both were open.
+   */
+  const narrowScreen = useCallback((): boolean => (
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches
+  ), []);
+
+  const onSelectFromMap = useCallback((id: string | null) => {
+    setSelectedId(id);
+    if (id && narrowScreen()) setDrawer(null);
+  }, [narrowScreen]);
 
   const selectBody = useCallback((id: string | null) => {
     setSelectedId(id);
+    if (id && narrowScreen()) setDrawer(null);
     engineRef.current?.selectBody(id);
-  }, []);
+  }, [narrowScreen]);
 
   const followBody = useCallback((id: string | null) => {
     setFollowingId(id);

@@ -1,0 +1,361 @@
+import { BODY, WORLD } from './params';
+import { clamp } from './noise';
+
+/**
+ * The relation between two bodies, and the mood of one.
+ *
+ * This module is where a body learns about *that* person. It is not a social
+ * layer and it holds no culture: there is no friend, no enemy, no family, no
+ * obligation and no rule anywhere in it. What it holds is five quantities that
+ * move only when the world produced a measurable outcome between two bodies, and
+ * two quantities of affect that are the body's own state:
+ *
+ *  - **shared warmth** — this body received heat from that one (kcal), which is
+ *    what huddling physically is: the source of trust and attachment;
+ *  - **milk** — a store of energy moved from a lactating body to a child, which
+ *    is a debt of matter and the only exchange the world has so far;
+ *  - **an answered cry** — a body that was in distress and is no longer alone;
+ *  - **a blocked way** — a body was pushed off its own heading by another one
+ *    standing in it: the only harm one body can do to another at t=0, and the
+ *    source of fear and resentment;
+ *  - **a known body found dead** — grief, once, and a bond that stops changing.
+ *
+ * Everything decays. A body that has not met somebody for a month has forgotten
+ * most of what it knew about them: forgetting is a mechanism here, not a cap, and
+ * it is the reason the number of bonds a body holds follows the people it
+ * actually lives with instead of the size of the world.
+ *
+ * The bond is *directed*: what A feels toward B is not what B feels toward A, and
+ * a mother's bond to her child and the child's to its mother are two records
+ * that moved for different reasons.
+ */
+
+/** What one body has learned about one other, from what happened between them. */
+export interface Bond {
+  /** The other body. */
+  id: string;
+  /** 0..1 expectation that being near this one ends well. Grows with heat received. */
+  trust: number;
+  /** 0..1 expectation of harm: this body avoids that one. Grows when it blocks the way. */
+  fear: number;
+  /** 0..1 attachment: it seeks that one out. Grows with heat, milk and an answered cry. */
+  affection: number;
+  /** 0..1 grudge for a way blocked. Eased by heat shared afterwards. */
+  resentment: number;
+  /** kcal this body owes that one: a signed account of matter actually received. */
+  debtKcal: number;
+  /** Simulated minute of the last outcome attributed to this pair. */
+  lastAt: number;
+  /** How many measured outcomes this pair has produced. */
+  contacts: number;
+  /** That body is dead: the bond is a memory and never moves again. */
+  dead: boolean;
+}
+
+/** The part of a bond the inhabitant sheet shows. */
+export interface BondView {
+  id: string;
+  trust: number;
+  fear: number;
+  affection: number;
+  resentment: number;
+  debtKcal: number;
+  dead: boolean;
+}
+
+/** The bond this body holds toward `otherId`, created on the first outcome. */
+export function bondOf(body: { bonds: Record<string, Bond> }, otherId: string, tick: number): Bond {
+  const existing = body.bonds[otherId];
+  if (existing) return existing;
+  const fresh: Bond = {
+    id: otherId,
+    trust: 0,
+    fear: 0,
+    affection: 0,
+    resentment: 0,
+    debtKcal: 0,
+    lastAt: tick,
+    contacts: 0,
+    dead: false,
+  };
+  body.bonds[otherId] = fresh;
+  return fresh;
+}
+
+/** Does this body hold a bond toward that one at all? A stranger is not a record. */
+export function knows(body: { bonds: Record<string, Bond> }, otherId: string): boolean {
+  return body.bonds[otherId] !== undefined;
+}
+
+/** Mark an occasion: the first outcome in a while counts as a separate one. */
+function touch(bond: Bond, tick: number): void {
+  // The first outcome is always an occasion; after that, two outcomes a few
+  // minutes apart are the same one.
+  if (bond.contacts === 0 || tick - bond.lastAt >= BODY.BOND_CONTACT_GAP_MINUTES) bond.contacts += 1;
+  bond.lastAt = tick;
+}
+
+/** Share of a quantity's remaining distance closed, saturating at 1. */
+function close(gap: number, share: number): number {
+  return gap + (1 - gap) * clamp(share, 0, 1);
+}
+
+/**
+ * Heat received from another body.
+ *
+ * The quantity is the heat the physiology actually gained from the huddle, in
+ * kcal, divided among the neighbours whose skin it came from. There is no
+ * "affinity" anywhere: being warm next to somebody is the whole of it.
+ */
+export function sharedWarmth(
+  body: { bonds: Record<string, Bond> },
+  otherId: string,
+  kcal: number,
+  tick: number,
+): void {
+  if (!(kcal > 0)) return;
+  const bond = bondOf(body, otherId, tick);
+  if (bond.dead) return;
+  const share = Math.min(1, kcal / BODY.BOND_WARMTH_REFERENCE_KCAL);
+  bond.trust = close(bond.trust, share * BODY.BOND_TRUST_GAIN);
+  bond.affection = close(bond.affection, share * BODY.BOND_AFFECTION_GAIN);
+  // Warmth with a body is evidence against the grudge: the way it once blocked
+  // is not what it is doing now.
+  bond.resentment = Math.max(0, bond.resentment * (1 - share * BODY.BOND_RESENTMENT_EASE));
+  bond.fear = Math.max(0, bond.fear * (1 - share * 0.5));
+  touch(bond, tick);
+}
+
+/**
+ * Energy given by a lactating body to a child, in kcal.
+ *
+ * Two records, because two different things happened: the child received matter
+ * it could not get for itself (a debt, and attachment to the body that fed it),
+ * and the mother spent its own store on it (attachment without a debt).
+ * `cried` says whether the child was calling out at the time: a cry that was
+ * answered is the other half of what the child learns about that body.
+ */
+export function nursed(
+  child: { bonds: Record<string, Bond> },
+  mother: { id: string; bonds: Record<string, Bond> },
+  childId: string,
+  kcal: number,
+  cried: boolean,
+  tick: number,
+): void {
+  if (kcal > 0) {
+    const bond = bondOf(child, mother.id, tick);
+    if (!bond.dead) {
+      bond.debtKcal += kcal;
+      bond.trust = close(bond.trust, 0.08);
+      bond.affection = close(bond.affection, 0.12);
+      bond.fear = Math.max(0, bond.fear * 0.9);
+      touch(bond, tick);
+    }
+    const hers = bondOf(mother, childId, tick);
+    if (!hers.dead) {
+      hers.affection = close(hers.affection, 0.14);
+      hers.trust = close(hers.trust, 0.04);
+      touch(hers, tick);
+    }
+  }
+  if (cried) {
+    // The cry was heard and answered: the child's fear of being alone falls.
+    const bond = bondOf(child, mother.id, tick);
+    if (!bond.dead) {
+      bond.fear = Math.max(0, bond.fear * 0.6);
+      bond.affection = close(bond.affection, 0.06);
+      touch(bond, tick);
+    }
+  }
+}
+
+/**
+ * A body stood in this one's way.
+ *
+ * The harm is not the touch — a band touches all day — it is the *way blocked*:
+ * a body that was walking somewhere and was pushed off its heading. `blocked` is
+ * the share of the push that was opposed to the body's own direction, 0..1, so a
+ * shove along the way costs nothing and a shove across it is the whole of it.
+ */
+export function blocked(
+  body: { bonds: Record<string, Bond> },
+  otherId: string,
+  blockedShare: number,
+  tick: number,
+): void {
+  const share = clamp(blockedShare, 0, 1);
+  if (share <= 0) return;
+  const bond = bondOf(body, otherId, tick);
+  if (bond.dead) return;
+  bond.fear = close(bond.fear, share * BODY.BOND_BLOCK_FEAR);
+  bond.resentment = close(bond.resentment, share * BODY.BOND_BLOCK_RESENTMENT);
+  bond.trust = Math.max(0, bond.trust * (1 - share * 0.1));
+  touch(bond, tick);
+}
+
+/**
+ * A body this one knew was found dead.
+ *
+ * The grief is the body's own distress, once — it does not accumulate for a body
+ * that stays on the ground where it fell and is seen a hundred times — and the
+ * bond becomes a memory: it is kept, it is not renewed, it fades more slowly than
+ * a living one, and nothing that happens afterwards moves it.
+ */
+export function grieved(
+  body: { bonds: Record<string, Bond>; distress: number },
+  otherId: string,
+  tick: number,
+): boolean {
+  const bond = body.bonds[otherId];
+  if (!bond || bond.dead) return false;
+  bond.dead = true;
+  bond.lastAt = tick;
+  body.distress = clamp(body.distress + BODY.BOND_GRIEF_DISTRESS * (0.35 + 0.65 * bond.affection), 0, 1);
+  return true;
+}
+
+/**
+ * Forgetting.
+ *
+ * One step of decay, applied to every bond this body holds. The time constant is
+ * the same for all of them and it is short on purpose: a month without a body is
+ * a month of not knowing it. A bond is dropped when nothing about it is left and
+ * it carries no debt, which is what keeps the record of a body proportional to
+ * the people it actually lives with — a forgetting, not a cap on the world.
+ *
+ * Returns true when the bond was forgotten in this step, so the caller can count
+ * it (the metric the world reports, never a silent eviction).
+ */
+export function decayBonds(body: { bonds: Record<string, Bond> }, tick: number, dtMinutes: number): number {
+  if (dtMinutes <= 0) return 0;
+  const days = dtMinutes / WORLD.MINUTES_PER_DAY;
+  let forgotten = 0;
+  for (const id of Object.keys(body.bonds)) {
+    const bond = body.bonds[id];
+    const through = bond.dead ? BODY.BOND_DEAD_TAU_MULT : 1;
+    const keep = Math.exp(-days / (BODY.BOND_TAU_DAYS * through));
+    bond.trust *= keep;
+    bond.fear *= keep;
+    bond.affection *= keep;
+    bond.resentment *= keep;
+    bond.debtKcal *= keep;
+    const gone = bond.trust < BODY.BOND_FORGET_BELOW
+      && bond.fear < BODY.BOND_FORGET_BELOW
+      && bond.affection < BODY.BOND_FORGET_BELOW
+      && bond.resentment < BODY.BOND_FORGET_BELOW
+      && Math.abs(bond.debtKcal) < BODY.BOND_FORGET_DEBT_KCAL;
+    if (gone) {
+      delete body.bonds[id];
+      forgotten += 1;
+    }
+  }
+  return forgotten;
+}
+
+/**
+ * What a bond is worth when a body chooses whom to be close to: positive for a
+ * body it trusts or is attached to, negative for one it fears or resents. It is
+ * a number in −2..1 and it is used only as a small displacement of a distance.
+ */
+export function warmthPreference(body: { bonds: Record<string, Bond> }, otherId: string): number {
+  const bond = body.bonds[otherId];
+  if (!bond || bond.dead) return 0;
+  return (bond.trust + bond.affection) / 2 - bond.resentment - bond.fear;
+}
+
+/** How much extra room this body keeps from `otherId`, as a share of a body's width. */
+export function fearOf(body: { bonds: Record<string, Bond> }, otherId: string): number {
+  const bond = body.bonds[otherId];
+  if (!bond) return 0;
+  return bond.fear;
+}
+
+/**
+ * The room two bodies keep from each other, in tiles.
+ *
+ * A body's width is fixed; a body that has learned to fear another gives it
+ * more. This is the one effect of a grudge that is visible on the map — a
+ * distance, not a label — and it is symmetric because the push is: the two move
+ * apart, so whichever of them is afraid, the gap is the same.
+ */
+export function roomBetween(
+  a: { bonds: Record<string, Bond> },
+  bId: string,
+  b: { bonds: Record<string, Bond> },
+  aId: string,
+): number {
+  return BODY.PERSONAL_SPACE_TILES * (1 + BODY.BOND_FEAR_SPACE * Math.max(fearOf(a, bId), fearOf(b, aId)));
+}
+
+/**
+ * The affect of a body at the end of a step.
+ *
+ * Distress is the worst of what the body's own physiology is failing at — thirst,
+ * hunger, cold, heat, a wound, a sickness — smoothed over `DISTRESS_TAU_HOURS`, so
+ * it is the hour the body has had and not only the instant it is in. Fear decays
+ * towards nothing unless the world pushes it up again (a blocked way, a body
+ * found dead). Both are state: they are in the snapshot and in the hash.
+ */
+export function updateAffect(
+  body: {
+    distress: number;
+    fear: number;
+    coreC: number;
+    injury: number;
+    health: number;
+  },
+  /** Fractions of capacity, computed by the caller from the body's own stores. */
+  water: number,
+  energy: number,
+  dtMinutes: number,
+): void {
+  if (dtMinutes <= 0) return;
+  const thirst = clamp((BODY.THIRST_BELOW - water) / Math.max(1e-6, BODY.THIRST_BELOW), 0, 1);
+  const hunger = clamp((BODY.DISTRESS_HUNGER_BELOW - energy) / BODY.DISTRESS_HUNGER_BELOW, 0, 1);
+  const cold = clamp((BODY.TARGET_CORE_C - body.coreC) / BODY.DISTRESS_COLD_SPAN_K, 0, 1);
+  const heat = clamp((body.coreC - BODY.TARGET_CORE_C) / BODY.DISTRESS_COLD_SPAN_K, 0, 1);
+  const hurt = clamp(body.injury / BODY.DISTRESS_INJURY_SPAN, 0, 1);
+  const sick = clamp((1 - body.health) / BODY.DISTRESS_SICK_SPAN, 0, 1);
+  const target = Math.max(thirst, hunger, cold, heat, hurt, sick);
+  const towards = 1 - Math.exp(-dtMinutes / (BODY.DISTRESS_TAU_HOURS * 60));
+  body.distress = clamp(body.distress + (target - body.distress) * towards, 0, 1);
+  body.fear = clamp(body.fear * Math.exp(-dtMinutes / (BODY.FEAR_TAU_HOURS * 60)), 0, 1);
+}
+
+/** The bonds the sheet shows: the ones that still mean something, strongest first. */
+export function bondViews(body: { bonds: Record<string, Bond> }): BondView[] {
+  return Object.values(body.bonds)
+    .map((bond) => ({ bond, salience: bond.trust + bond.affection + bond.fear + bond.resentment + Math.min(1, Math.abs(bond.debtKcal) / 500) }))
+    .sort((a, b) => b.salience - a.salience)
+    .slice(0, BODY.BOND_VIEW_MAX)
+    .map(({ bond }) => ({
+      id: bond.id,
+      trust: round(bond.trust),
+      fear: round(bond.fear),
+      affection: round(bond.affection),
+      resentment: round(bond.resentment),
+      debtKcal: Math.round(bond.debtKcal),
+      dead: bond.dead,
+    }));
+}
+
+/** Bring a bond written by an older build up to the current record. */
+export function normalizeBond(id: string, raw: Partial<Bond>, tick: number): Bond {
+  const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return {
+    id,
+    trust: clamp(n(raw.trust), 0, 1),
+    fear: clamp(n(raw.fear), 0, 1),
+    affection: clamp(n(raw.affection), 0, 1),
+    resentment: clamp(n(raw.resentment), 0, 1),
+    debtKcal: n(raw.debtKcal),
+    lastAt: n(raw.lastAt) || tick,
+    contacts: Math.max(0, Math.round(n(raw.contacts))),
+    dead: raw.dead === true,
+  };
+}
+
+function round(v: number): number {
+  return Math.round(clamp(v, 0, 1) * 100) / 100;
+}

@@ -205,6 +205,21 @@ export interface BodyView {
     kin: 'child' | 'mother' | null;
     heard: boolean;
   }>;
+  /** How far it is from what it needs, and how much harm it expects. 0..1. */
+  distress: number;
+  fear: number;
+  /** What it has learned about the people it met, strongest bond first. */
+  bonds: Array<{
+    id: string;
+    trust: number;
+    fear: number;
+    affection: number;
+    resentment: number;
+    debtKcal: number;
+    dead: boolean;
+  }>;
+  /** How many bonds it holds in all: the list above is cut for the payload. */
+  knows: number;
 }
 
 export interface EngineOptions {

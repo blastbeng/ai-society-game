@@ -66,6 +66,11 @@ function tone(value: number): 'good' | 'warn' | 'bad' {
   return value < 0.25 ? 'bad' : value < 0.55 ? 'warn' : 'good';
 }
 
+/** A bond quantity as a percentage: it is a fraction of the most it can be. */
+function pct(value: number): string {
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+}
+
 export function BodySheet({
   lang, body, following, onFollow, onClose,
 }: {
@@ -126,6 +131,36 @@ export function BodySheet({
       <Bar label={t.health} value={body.health} tone={tone(body.health)} />
       <Bar label={t.fatigue} value={1 - body.fatigue} tone="good" />
       {body.injury > 0.02 ? <Bar label={t.injury} value={1 - body.injury} tone={tone(1 - body.injury)} /> : null}
+
+      <div className="section-title">{t.feels}</div>
+      <Bar label={t.distress} value={1 - body.distress} tone={tone(1 - body.distress)} />
+      <Bar label={t.fearAffect} value={1 - body.fear} tone={tone(1 - body.fear)} />
+
+      <div className="section-title">
+        {t.knows}
+        {body.knows > 0 ? <span className="section-count">{body.knows} {t.knowsCount}</span> : null}
+      </div>
+      {body.bonds.length === 0 ? (
+        <p className="sheet-empty">{t.knowsNone}</p>
+      ) : (
+        <ul className="bond-list">
+          {body.bonds.map((bond) => (
+            <li key={bond.id} className={`bond-row${bond.dead ? ' bond-dead' : ''}`}>
+              <span className="mono bond-id">#{bond.id}</span>
+              <span className="bond-chips">
+                <span className="bond-chip tone-trust">{t.bondTrust} {pct(bond.trust)}</span>
+                <span className="bond-chip tone-affection">{t.bondAffection} {pct(bond.affection)}</span>
+                {bond.fear > 0.02 ? <span className="bond-chip tone-fear">{t.bondFear} {pct(bond.fear)}</span> : null}
+                {bond.resentment > 0.02 ? <span className="bond-chip tone-grudge">{t.bondResentment} {pct(bond.resentment)}</span> : null}
+              </span>
+              <span className="mono bond-note">
+                {bond.dead ? t.bondDead : bond.debtKcal >= 1 ? `${Math.round(bond.debtKcal)} ${t.bondDebt}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="sheet-hint">{t.bondHint}</p>
 
       <div className="section-title">{t.perceives}</div>
       {body.aware.length === 0 ? (
