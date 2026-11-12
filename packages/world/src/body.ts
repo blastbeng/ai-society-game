@@ -2,7 +2,7 @@ import { BODY, WORLD } from './params';
 import { clamp, hash2, hash4 } from './noise';
 import { daylightFactor, localMinutesAt, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
-import { tileAt, type Tile } from './chunk';
+import { canStep, tileAt, type Tile } from './chunk';
 import { weatherAt, type Weather } from './weather';
 import { BIOMES } from './biomes';
 import { WaterReach, type WaterKind } from './waterreach';
@@ -135,6 +135,12 @@ export interface Body {
   lastDecision: number;
   /** Simulated minute of the last step that actually moved the body. */
   lastMoved: number;
+  /**
+   * Motion owed to the body but not yet walked, in tiles. A step buys a
+   * distance, and a distance shorter than a tile is walked in the next step
+   * rather than dropped — see `BODY.STEP_CARRY_MAX_TILES`.
+   */
+  stepCarry: number;
   /** Where the body returns when it has nothing to do. */
   homeX: number;
   homeY: number;
@@ -337,8 +343,7 @@ export class BodyWorld {
         // The same step the walking takes and the same one the water flood
         // takes: a diagonal is a step, because the ground is continuous and a
         // person walks the fall line of a slope.
-        if (next.water && next.water.depth > BODY.WADE_DEPTH_M) continue;
-        if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) continue;
+        if (!canStep(here, next)) continue;
         prev.set(nk, key);
         if (nk === goalKey) {
           const path: Array<{ x: number; y: number }> = [];
@@ -370,6 +375,16 @@ export class BodyWorld {
     if (path) return path;
     // Standing at the bank already: a body drinks where it is.
     return this.local(Math.round(fromX), Math.round(fromY)).waterNear ? [{ x: Math.round(fromX), y: Math.round(fromY) }] : null;
+  }
+
+  /**
+   * The next tile a thirsty body should step on to get to water, from where it
+   * stands. The walk is read off the flood, one tile at a time, and not from a
+   * path remembered at the last decision: a body that has drifted off its path
+   * must still be able to reach the bank it can see.
+   */
+  nextWaterStep(fromX: number, fromY: number): { x: number; y: number } | null {
+    return this.water.stepTowards(fromX, fromY);
   }
 
   /** Which water that walk ends at, or null when none can be walked to. */
@@ -1195,13 +1210,29 @@ function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
  * ground it walks on, one tile at a time, and the terrain that it meets is the
  * terrain it must go round.
  */
-function moveToward(world: BodyWorld, body: Body, dtMinutes: number, events: BodyEvent[], allowRoute = false): void {
-  if (body.goalX == null || body.goalY == null) return;
+function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: number, events: BodyEvent[], allowRoute = false): void {
+  if (body.goalX == null || body.goalY == null) {
+    body.stepCarry = 0;
+    return;
+  }
   const goalX = body.goalX;
   const goalY = body.goalY;
-  if (Math.hypot(goalX - body.x, goalY - body.y) < BODY.REACH_TILES) return;
+  if (Math.hypot(goalX - body.x, goalY - body.y) < BODY.REACH_TILES) {
+    // Arriving spends the motion: it is not banked towards the next goal.
+    body.stepCarry = 0;
+    return;
+  }
   const hereTile = world.tile(Math.round(body.x), Math.round(body.y));
-  let remaining = stepDistance(body, hereTile, dtMinutes);
+  /**
+   * The distance this step buys, plus whatever the last step could not walk.
+   * A step shorter than a tile is walked in the next step instead of being
+   * dropped: at the server's pace (a twentieth of a simulated minute per tick)
+   * a body on a slope takes two hundredths of a tile, and a threshold measured
+   * in tiles meant it took none at all — the band froze on the terraces and
+   * died of thirst beside water it could see (production, 2026-11-12).
+   */
+  let remaining = stepDistance(body, hereTile, dtMinutes) + body.stepCarry;
+  body.stepCarry = 0;
   const goalKey = `${goalX},${goalY}`;
   let movedAny = false;
 
@@ -1217,10 +1248,10 @@ function moveToward(world: BodyWorld, body: Body, dtMinutes: number, events: Bod
       const nx = body.x + vx * step;
       const ny = body.y + vy * step;
       const next = world.tile(Math.round(nx), Math.round(ny));
-      if (next.water && next.water.depth > BODY.WADE_DEPTH_M) continue;
       // A cliff face is not a step: the body walks around it, because the
-      // elevation it stands on is state. Everything gentler than that it climbs.
-      if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) continue;
+      // elevation it stands on is state. The rule is `canStep`, shared with the
+      // water flood and the route search.
+      if (!canStep(here, next)) continue;
       body.x = nx;
       body.y = ny;
       body.level = levelOfHeight(next.height);
@@ -1231,21 +1262,56 @@ function moveToward(world: BodyWorld, body: Body, dtMinutes: number, events: Bod
     return false;
   };
 
-  while (remaining > 0.08) {
+  let substeps = 0;
+  while (remaining > 1e-6 && substeps++ < BODY.STEP_SUBSTEPS_MAX) {
     const left = Math.hypot(goalX - body.x, goalY - body.y);
-    if (left < BODY.REACH_TILES * 0.6) break;
+    if (left < BODY.REACH_TILES * 0.6) {
+      remaining = 0;
+      break;
+    }
     let tx = goalX;
     let ty = goalY;
+    /**
+     * A thirsty body does not walk a remembered path: it walks *down the water
+     * field*, one tile at a time, from wherever it now stands. The field counts
+     * the steps left to a bank, so every step strictly lowers the count, and a
+     * body that follows it cannot circle. That is the whole difference between
+     * arriving and dying on the spot: the production band, whose bodies had a
+     * good path at the moment they decided and lost it one terrace later, spent
+     * fifty days sliding back and forth along a face with a river in sight.
+     */
+    if (body.action === 'drink') {
+      const next = world.nextWaterStep(body.x, body.y);
+      if (next && (next.x !== Math.round(body.x) || next.y !== Math.round(body.y))) {
+        tx = next.x;
+        ty = next.y;
+      }
+    }
     const route = world.routeFor(body.id);
-    if (route && route.goal === goalKey) {
+    if (route && route.goal === goalKey && body.action !== 'drink') {
       // Follow the way round: drop the waypoints already reached.
       while (route.path.length && Math.hypot(route.path[0].x - body.x, route.path[0].y - body.y) < 0.6) route.path.shift();
-      if (route.path.length && Math.hypot(route.path[0].x - body.x, route.path[0].y - body.y) < 4) {
-        tx = route.path[0].x;
-        ty = route.path[0].y;
+      const toWay = route.path.length ? Math.hypot(route.path[0].x - body.x, route.path[0].y - body.y) : Infinity;
+      if (toWay < 4) {
+        // The first hop is judged from where the body actually stands: a body
+        // that straddles a tile boundary can hold a route planned from the tile
+        // it was *rounded* into, and that route can begin across a terrace
+        // face. A waypoint further off is reached over the ground between, and
+        // cannot be judged as one step.
+        const here = world.tile(Math.round(body.x), Math.round(body.y));
+        if (toWay < 1.5 && !canStep(here, world.tile(route.path[0].x, route.path[0].y))) {
+          world.setRoute(body.id, goalKey, null);
+          world.markRouteMiss(body.id, body.lastDecision);
+        } else {
+          tx = route.path[0].x;
+          ty = route.path[0].y;
+        }
       }
     }
     const step = Math.min(1, remaining, Math.hypot(tx - body.x, ty - body.y));
+    // Standing on the aim point while the goal is still far: there is no step to
+    // take, and a step of zero would spin here for ever.
+    if (step < 1e-9) break;
     if (!slide(tx, ty, step)) {
       if (allowRoute && body.lastDecision >= world.routeBlockedUntil(body.id)) {
         // Against a wall: work out the way round it once, then follow it. Only
@@ -1265,12 +1331,23 @@ function moveToward(world: BodyWorld, body: Body, dtMinutes: number, events: Bod
     movedAny = true;
   }
 
+  // What is left of the step is owed to the body, up to one tile: it walks it
+  // when the ground allows it, and never more than that in one go.
+  body.stepCarry = Math.min(remaining, BODY.STEP_CARRY_MAX_TILES);
   if (!movedAny) return;
 
   // Broken ground under a moving body is a real source of injury.
   const slope = world.tile(Math.round(body.x), Math.round(body.y)).slope;
   if (slope > BODY.STUMBLE_SLOPE) {
-    const roll = hash4(world.seed ^ 0xdead1, Math.floor(body.x * 4), Math.floor(body.y * 4), Math.floor(body.lastDecision));
+    /**
+     * The die is thrown per step of the world, not per decision: the roll used
+     * to be a hash of the place *and the last decision*, so every tick spent on
+     * the same slope threw the same number. A body unlucky in that hash was
+     * injured on every tick it stood there — twenty times a simulated minute at
+     * the server's pace — and died of bruises it never had. The tick is state,
+     * so the die stays deterministic.
+     */
+    const roll = hash4(world.seed ^ 0xdead1, Math.floor(body.x * 4), Math.floor(body.y * 4), Math.floor(tick * 60));
     if (roll < BODY.STUMBLE_CHANCE_PER_MIN * dtMinutes) {
       const injury = BODY.STUMBLE_INJURY * (0.5 + roll * 8);
       body.injury = clamp(body.injury + injury, 0, 1);
@@ -1447,7 +1524,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           body.engaged = true;
           body.actionUntil = tick + (body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES);
         } else {
-          moveToward(world, body, dtMinutes, events, true);
+          moveToward(world, body, tick, dtMinutes, events, true);
           // A goal the body cannot reach is given up, not walked at forever.
           if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
         }
@@ -1457,7 +1534,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       const gx = body.goalX ?? body.x;
       const gy = body.goalY ?? body.y;
       if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
-        moveToward(world, body, dtMinutes, events, true);
+        moveToward(world, body, tick, dtMinutes, events, true);
         if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
       } else {
         body.engaged = true;
@@ -1479,7 +1556,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       } else if (Math.hypot(child.x - body.x, child.y - body.y) > BODY.NURSING_RANGE_TILES) {
         body.goalX = child.x;
         body.goalY = child.y;
-        moveToward(world, body, dtMinutes, events, true);
+        moveToward(world, body, tick, dtMinutes, events, true);
         if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
       } else {
         body.engaged = true;
@@ -1489,7 +1566,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
       }
     } else if (body.action === 'wander') {
-      moveToward(world, body, dtMinutes, events, false);
+      moveToward(world, body, tick, dtMinutes, events, false);
       if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
     } else if (tick >= body.actionUntil) {
       decide(world, body, tick, bodies, grid);
@@ -1597,8 +1674,7 @@ function shiftGround(world: BodyWorld, body: Body, dx: number, dy: number): bool
   const nx = body.x + dx;
   const ny = body.y + dy;
   const next = world.tile(Math.round(nx), Math.round(ny));
-  if (next.water && next.water.depth > BODY.WADE_DEPTH_M) return false;
-  if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) return false;
+  if (!canStep(here, next)) return false;
   body.x = nx;
   body.y = ny;
   body.level = levelOfHeight(next.height);
@@ -1799,6 +1875,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     goalY: null,
     lastDecision: tick,
     lastMoved: tick,
+    stepCarry: 0,
     homeX: mother.homeX,
     homeY: mother.homeY,
     facing: Math.floor(r(14) * 8),
@@ -2035,6 +2112,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     goalY: null,
     lastDecision: tick - r(18) * BODY.DECISION_MINUTES,
     lastMoved: tick,
+    stepCarry: 0,
     // One home range for the band: people scatter, but they come back to the
     // same place — which is why they can find each other in the dark.
     homeX: spawn.x + 0.5,
@@ -2133,6 +2211,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   for (const id of Object.keys(body.bonds)) body.bonds[id] = normalizeBond(id, body.bonds[id], tick);
   if (typeof body.distress !== 'number' || !Number.isFinite(body.distress)) body.distress = 0;
   if (typeof body.fear !== 'number' || !Number.isFinite(body.fear)) body.fear = 0;
+  // A snapshot written before motion was carried has nothing owed to it: the
+  // body starts its next step with the distance that step buys, and no more.
+  if (typeof body.stepCarry !== 'number' || !Number.isFinite(body.stepCarry)) body.stepCarry = 0;
   return body;
 }
 

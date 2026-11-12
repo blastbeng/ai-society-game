@@ -1,5 +1,5 @@
 import { BODY } from './params';
-import { tileAt, type Tile } from './chunk';
+import { canStep, tileAt, type Tile } from './chunk';
 
 export type WaterKind = 'sea' | 'lake' | 'river';
 
@@ -97,8 +97,7 @@ export class WaterReach {
         // slope must be able to walk it. Refusing the diagonal between two steep
         // tiles is what once told a band standing on a 45° hillside that no
         // water was reachable, and it died of thirst beside a river it could see.
-        if (next.water && next.water.depth > BODY.WADE_DEPTH_M) continue;
-        if (Math.abs(next.height - here.height) > BODY.CLIFF_STEP_M) continue;
+        if (!canStep(here, next)) continue;
         dist[nIdx] = d + 1;
         kind[nIdx] = kind[idx];
         parent[nIdx] = dir;
@@ -151,6 +150,39 @@ export class WaterReach {
     if (i < 0 || j < 0 || i >= this.size || j >= this.size) return null;
     if (this.dist[j * this.size + i] < 0) return null;
     return CODE_KIND[this.kind[j * this.size + i]] ?? null;
+  }
+
+  /**
+   * The next tile of the walk to water: the neighbour the flood reached in one
+   * fewer step. Following the field cannot walk in a circle, because every step
+   * strictly lowers the number of steps left. Following a *path* can, and did:
+   * a body that lost its way round a terrace spent the next fifty simulated
+   * days sliding back and forth along the face until it died of thirst, in
+   * production, with a river eight tiles away.
+   */
+  stepTowards(x: number, y: number): { x: number; y: number } | null {
+    const x0 = Math.round(x);
+    const y0 = Math.round(y);
+    if (this.distance(x0, y0) <= 0) return null;
+    const i = x0 - this.x0 + this.radius;
+    const j = y0 - this.y0 + this.radius;
+    if (i < 0 || j < 0 || i >= this.size || j >= this.size) return null;
+    const own = this.dist[j * this.size + i];
+    if (own <= 0) return null;
+    const here = tileAt(this.seed, x0, y0);
+    let best: { x: number; y: number; d: number } | null = null;
+    for (const [dx, dy] of NEIGHBOURS) {
+      const ni = i + dx;
+      const nj = j + dy;
+      if (ni < 0 || nj < 0 || ni >= this.size || nj >= this.size) continue;
+      const d = this.dist[nj * this.size + ni];
+      if (d < 0 || d >= own) continue;
+      // A step the legs can take, or it is not a step: the same rule as the
+      // walking, read from the same place.
+      if (!canStep(here, tileAt(this.seed, x0 + dx, y0 + dy))) continue;
+      if (!best || d < best.d) best = { x: x0 + dx, y: y0 + dy, d };
+    }
+    return best ? { x: best.x, y: best.y } : null;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { WORLD } from './params';
+import { BODY, WORLD } from './params';
 import { hash2, valueNoise } from './noise';
 import { sampleTerrain, levelOfHeight, vegetationNoise } from './terrain';
 import { classifyBiome, BIOMES, type BiomeId, type TreeSpecies, type WaterSample } from './biomes';
@@ -313,4 +313,20 @@ export function generateChunk(seed: number, cx: number, cy: number): Chunk {
 /** A single tile without building a whole chunk (used by spawn search and tests). */
 export function tileAt(seed: number, x: number, y: number): Tile {
   return makeTile(seed, x, y);
+}
+
+/**
+ * Whether a body standing on one tile can walk onto the next: dry ground, or
+ * water shallow enough to wade, and no rise or drop past a step.
+ *
+ * This is *the* step rule of the world. The water flood, the route search and
+ * the walking itself all read it here, because three copies of one rule drift
+ * apart — and a route that crosses a face the legs then refuse is a body
+ * standing against a terrace until it dies of thirst. That is not a hypothesis:
+ * it is what the production band did for fifty simulated days, and the copies
+ * had already been re-unified once by hand before that.
+ */
+export function canStep(here: Tile, next: Tile): boolean {
+  if (next.water && next.water.depth > BODY.WADE_DEPTH_M) return false;
+  return Math.abs(next.height - here.height) <= BODY.CLIFF_STEP_M;
 }

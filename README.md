@@ -25,7 +25,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **in progress (session 13: unit 4 closed)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2) |
+| **S1 — naked human** | **in progress (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
 | S2 — will and open ontology | not started | LLM deliberation outside the tick |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
@@ -379,6 +379,78 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 14 — the band was walking in place, and fourteen people died of thirst beside water
+
+**The defect (found while verifying the deploy, on the world that is running).**
+Fourteen of the eighteen people in the deployed world died of dehydration
+between tick 73 359 and 75 704, every one of them with `water 0` and
+`action: 'drink'`, standing one to ten tiles from a bank that `waterPath`
+answered with a walkable path of five to ten steps. Four survived, and all four
+survived because they were already standing at the water. Over the 52 simulated
+days before those deaths the whole band never left a box nine tiles wide.
+
+**The cause.** A body's step was discarded when it bought less than `0.08`
+tiles, and the server advances the band by `0.05` *simulated minutes* per tick —
+twelve times finer than the three-minute steps every probe and every test used.
+A step that small is 0.0844 tiles on flat dry grass: four thousandths above the
+threshold. On a terrace riser (`slope` 2.5–6.2 in this terraced world) it is
+0.022 tiles, and the body moved **zero** tiles per simulated hour. Measured on
+the spot where the band died: `0.00` tiles in one simulated hour at `dt` 0.05,
+0.52 at 0.5, 12.13 at 3 — the same ground, the same person, a different cutting
+of time. The production band was frozen not by terrain but by the size of the
+clock's tick.
+
+Three defects of the same family came out with it:
+
+- **`moveToward` threw away motion.** A step shorter than a tile was dropped
+  instead of being walked in the next step. Now the remainder is carried on the
+  body (`Body.stepCarry`, `BODY.STEP_CARRY_MAX_TILES` 1: banked motion is
+  bounded at one tile so clearing an obstacle cannot teleport a body), and it is
+  spent on arrival instead of being saved for the next goal.
+- **The step rule had four copies and they drifted.** The walking, the route
+  search, the water flood and the shove of one body against another each wrote
+  `|Δh| ≤ CLIFF_STEP_M` and the wading depth for themselves, fifteen hundred
+  lines apart. They now all call `canStep(here, next)` in
+  `chunk.ts`. A route whose first hop the legs refuse (a path planned from the
+  tile the body was *rounded* into) now invalidates itself instead of shearing
+  the body along the face.
+- **A thirsty body followed a path, and a path can be lost.** It now walks
+  **down the water field**: `WaterReach.stepTowards` returns the neighbour the
+  flood reached in one fewer step, so every step strictly lowers the count and a
+  body that follows it cannot circle. Measured before: a body oscillating on a
+  terrace for fifty days with `waterPath` 14 the whole time.
+- **The stumble die was thrown per place, not per step.** The roll was a hash of
+  the position *and the last decision*, so every tick spent on the same slope
+  threw the same number: a body unlucky in that hash was injured on every tick,
+  twenty times a simulated minute. The roll now includes the tick
+  (`hash4(seed, x, y, floor(tick · 60))`), so the per-minute rate in the
+  parameter is the rate the world applies. It was killing three of eighteen in
+  five days at production pace.
+
+The substep loop is also bounded (`BODY.STEP_SUBSTEPS_MAX` 12) with a zero-step
+break, after the first green run of this session hung the suite on a walker that
+disagreed with the ground about a hair's width: a bound on the work of one step,
+not on where a body may go.
+
+**Measured after the repair.** The same terrace, same body, one simulated hour:
+10.1 tiles walked at every `dt` in 0.05 / 0.1 / 0.2 / 0.4 / 0.5 / 1 / 2 / 3 and
+water 3.1 (it drinks and sleeps). A band at the pace the server actually runs:
+**18 of 18 alive for 5 days on seed 7 and seed 1234 and 10 days on the
+production seed 2843028677**, 0.65 ms of CPU per tick, nobody above 0.7 injury.
+Deployed and observed: the four survivors moved 7–14 tiles in the first 25
+simulated minutes after the restart, where the whole band had not moved in 52
+days. New suite: `packages/world/test/movement.test.ts`, six tests that all fail
+on the old code (production pace, pace-independence, the banked-motion bound,
+the descending field, `canStep`, and a day of a band at production pace).
+
+**Audit verdicts of this session.** `moveToward`'s tile threshold — **rewritten**
+(it was wrong by definition at the pace the world runs). The four copies of the
+step rule — **deleted, one `canStep` kept**. `WaterReach.path` — **kept** (the
+walk is still the honest answer to "how far to water"), but the body no longer
+follows it: `stepTowards` is what is walked, `path` is what the sheet and the
+tests read. The stumble die — **fixed**. `BODY.STEP_CARRY_MAX_TILES` and
+`STEP_SUBSTEPS_MAX` — **added**, documented with default and meaning.
 
 ### 2026-11-11, session 12 — the interface has a typeface, and it is free
 
@@ -944,6 +1016,16 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 14** re-ran all five audits on the movement repair:
+
+| Audit (session 14) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged** (13 `score` and 2 more are the *place* score of the spawn search, 1 `ending` is a comment in `bodysprite.ts` about a trapezius). This session adds motion, a die and a bound: no goal, no grade, no end state. No state machine ends the world; the band died of a defect and the world went on, which is what the chronicle now records |
+| Cap | the two new bounds are `BODY.STEP_CARRY_MAX_TILES` (1 tile of banked motion — a property of a body, not of the world) and `BODY.STEP_SUBSTEPS_MAX` (12 substeps of *work* per step, well above the 3.4 tiles a two-minute step can buy). Neither truncates the simulated state: a body's position, its carry and its bonds are all in the snapshot and in the digest. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the three source trees → **0** outside the purity test. No rendering file is touched: the walk only changes where a body *is*, and the sprite, the y-sort, the per-object shadow and the projection read that position as before |
+| Scale | no scale parameter moved. A body is still 64 px at 1×, ≥ 36 px at the default zoom and ≥ 28 px at the minimum (`bodyScreenPx`, `iso.test.ts`); a body that walked is drawn at the same height as one that stood |
+| Art | no pixel changes: this unit corrects position and physiology. The deployed world was left in its own state — four survivors, fourteen graves — rather than dressed up for a screenshot; no frame-rate claim is made for the Pi (headless Chromium here has no GPU) |
+
 **Session 13** re-ran all five audits on the relations unit:
 
 | Audit (session 13) | Result |
@@ -1130,6 +1212,16 @@ checks are unchanged (no art asset was modified in this session).
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
 | `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of §5 measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
 
+**2026-11-12, session 14 — build host offline again, everything on the Pi.**
+`ssh ops@192.0.2.12` answered `No route to host` at the start of the session
+and the host was not woken. On the Pi: **typecheck green** (world + web +
+server), **214 tests in 21 files green** (725 s; the new `movement.test.ts` adds
+29 s, and `body.test.ts` now takes 109 s because bodies actually roam), `npm run
+build` green, both images rebuilt `linux/arm64`, `sudo systemctl restart
+docker-compose@ai-society-game`, `/api/health` `{"ok":true}`, `/api/status` tick
+advancing, and the deployed band observed walking 7–14 tiles in 25 simulated
+minutes. No frame-rate claim is made for the Pi.
+
 **2026-11-12, session 13 — build host offline, everything on the Pi.**
 `ssh ops@192.0.2.12` timed out at the start of the session and was not woken.
 On the Pi: **typecheck green** (world + web + server), **208 tests in 20 files
@@ -1238,6 +1330,19 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 - **A tap is a press that does not travel** (`TAP_SLOP_PX` 8). On a very jittery
   touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
   the double tap needs 320 ms and 24 px between the two taps.
+- **The deployed world lost fourteen of its eighteen people to this defect
+  (2026-11-12).** The four who survived were standing at the water when the walk
+  froze; the repair cannot bring the others back, and it must not — a death is
+  history. The world (`society`, owned by blastbeng) therefore continues with
+  four people and fourteen graves in its chronicle. Resetting it is the owner's
+  decision, taken with the admin tools already in the game; no session
+  resurrects a body or edits a chronicle.
+- **A body on a terrace riser walks at a quarter of its pace.** `SLOPE_MIN_SPEED`
+  0.25 is what makes a 56° face a crawl instead of a wall, and in the terraced
+  spawn it is met every four to eight tiles. Movement is now correct at every
+  tick size, but the *speed* on broken ground is a design question of the
+  terraces themselves (the open question of §3 in `project_vision.md`), not of
+  the walker.
 - **S1 is not finished.** Reproduction, growth, pregnancy, birth, nursing, the
   carriage of infants (session 10), perception of other bodies with the first
   social act (session 11) and relations and affect (session 13) are in. Still

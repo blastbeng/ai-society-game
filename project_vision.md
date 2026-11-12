@@ -71,6 +71,80 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-12, session 14 — the clock's tick is not allowed to decide whether a body can walk
+
+**The defect, found on the deployed world.** Fourteen of the eighteen people
+alive in production died of dehydration between tick 73 359 and 75 704, with
+`water 0`, `action: 'drink'` and a walkable bank five to ten tiles away. The four
+survivors survived only because they already stood at the water. In 52 simulated
+days the band had not left a nine-tile box.
+
+**The cause, measured.** `moveToward` discarded any step that bought less than
+`0.08` tiles. The server advances the band `0.05` simulated minutes per tick
+(`stepBand` in `apps/server/src/sim.ts`), and at that `dt` a step is `0.0844` tiles on flat dry grass and
+`0.022` on a terrace riser — so on anything but flat ground the walk was exactly
+zero. On the spot where the band died, one simulated hour moved the body `0.00`
+tiles at `dt` 0.05, `0.52` at `dt` 0.5 and `12.13` at `dt` 3. Every probe and
+every test in the repository cut time in three-minute steps, which is why a
+green suite coexisted with a dead world.
+
+**Decisions taken.**
+
+1. **Motion is carried, not discarded.** `Body.stepCarry` holds the distance a
+   step bought but the legs could not walk, bounded by
+   `BODY.STEP_CARRY_MAX_TILES` (1). It is a bound on *banked motion* — the reason
+   a body that clears an obstacle does not teleport — never a bound on where a
+   body may go or on the state. It is spent on arrival, so it cannot accumulate
+   into a dash toward the next goal. It is in the snapshot and in the digest.
+2. **The step rule is one function.** `canStep(here, next)` in `chunk.ts` is now
+   read by the walking, the route search, the water flood and the shove between
+   bodies. The four copies had already been re-unified by hand once and had
+   drifted again; a rule that exists once cannot drift. A route whose first hop
+   the legs refuse (a path planned from the tile the body was *rounded* into)
+   invalidates itself instead of shearing the body along a terrace face.
+3. **A thirsty body descends the water field, it does not follow a path.**
+   `WaterReach.stepTowards` returns the neighbour the flood reached in one fewer
+   step, so each step strictly lowers the count of steps left and circulation is
+   impossible by construction. `WaterReach.path` stays for the answers it gives
+   ("how far to water", the sheet, the tests) but the walk reads the field.
+4. **A die is thrown per step, not per place.** The stumble roll was a hash of
+   position and `lastDecision`, so a body unlucky in that hash was injured on
+   every tick it spent on the same slope — twenty times a simulated minute. The
+   roll now includes the tick (`hash4(seed, x, y, floor(tick · 60))`), which is
+   state, so the world stays deterministic and the per-minute rate in the
+   parameter is the rate applied. That defect alone was killing three of
+   eighteen in five days at production pace.
+5. **One step's work is bounded.** `BODY.STEP_SUBSTEPS_MAX` (12) plus a
+   zero-step break: the first green run of this session hung the suite in a
+   synchronous loop where the leader and the ground disagreed about a hair's
+   width. A tick that can hang is worse than a body that creeps; the carry makes
+   the lost fraction recoverable.
+
+**Verdicts on the existing code.**
+
+| Area | Verdict | Reason |
+| --- | --- | --- |
+| `moveToward` tile threshold (`while (remaining > 0.08)`) | **rewritten** | wrong by definition at the pace the world runs: it turned a sub-tile step into no step |
+| four copies of the step rule (`slide`, `route`, `waterreach`, `shiftGround`) | **deleted, one `canStep` kept** | duplication that had already drifted once |
+| `WaterReach.path` | **kept**, no longer walked | correct as a distance and as a route; fragile as something a body follows after drifting off it |
+| stumble die (`hash4(…, lastDecision)`) | **fixed** | same number every tick in the same place; a per-minute rate applied twenty times a minute |
+| `Body` record | **extended** | `stepCarry`, migrated in `normalizeBody`, part of the snapshot and the digest |
+
+**Measured after.** Same terrace, one simulated hour: 10.1 tiles walked at every
+`dt` in 0.05 … 3, water 3.1. Band at production pace: 18/18 alive for 5 days on
+seeds 7 and 1234, 10 days on 2843028677, 0.65 ms of CPU per tick, max injury
+below 0.7. Deployed: the four survivors walked 7–14 tiles in the first 25
+simulated minutes. Suite: 214 tests in 21 files, 725 s, green, including the six
+new tests of `movement.test.ts` that fail on the old code.
+
+**What is not fixed, and is now declared.** The fourteen dead are not resurrected
+and their chronicle is not edited: a death is history. The deployed world
+continues with four people. The *speed* on a 56° terrace (`SLOPE_MIN_SPEED`
+0.25) is still a crawl — that is the open question of the terraces in §3, not a
+defect of the walker. The suite is now honest about the pace it tests: a reflex that
+reads `dtMinutes` must be tested at `dt` 0.05 as well as at three, because those
+are the same world cut differently and only one of them was ever tested.
+
 ### 2026-11-10 — Session: restore green, fix the visual defects, make it deployable
 
 **State on arrival.** 11 of 80 tests failing across 6 files; no README, no

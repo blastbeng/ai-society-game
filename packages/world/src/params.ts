@@ -416,6 +416,25 @@ export const BODY = {
   SLOPE_MIN_SPEED: 0.25,
   /** Reach at which a body is considered to have arrived at a goal. */
   REACH_TILES: 1.3,
+  /**
+   * Motion a step buys but that is shorter than a tile is carried to the next
+   * step, up to this many tiles. It is a bound on banked motion, not on where a
+   * body may go: a body that cannot walk banks at most one tile, so clearing an
+   * obstacle does not teleport it. Without the carry a step smaller than a tile
+   * was discarded, and at the pace the server runs — a twentieth of a simulated
+   * minute per tick — a body on a terrace took two hundredths of a tile per
+   * tick and therefore took none, standing still until it died of thirst beside
+   * water it could see (production, 2026-11-12).
+   */
+  STEP_CARRY_MAX_TILES: 1,
+  /**
+   * Motion never buys more than twelve tiles in one step — a fast-forwarded
+   * world walks that in a single call — so the substep loop is bounded well
+   * above it. The bound is on the work one step may do, not on where a body may
+   * go: a walker that disagrees with the ground about a hair's width must not be
+   * able to hang the tick on it.
+   */
+  STEP_SUBSTEPS_MAX: 12,
   /** Search radii of a need scan, in tiles, widened while nothing is found. */
   SCAN_RADII: [2, 4, 7, 11, 16, 23, 34, 50, 72],
   SCAN_BEARINGS: 12,
