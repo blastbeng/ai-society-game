@@ -1165,6 +1165,43 @@ another with loss (imitation of what was *seen done*, teaching of what is
 last holder forgets or dies. That is the mechanism S2 deliberately does not
 have: `Body.techniques` is already the right shape for it.
 
+### 2026-11-12, session 17 (cont.) — the client must read its own environment, and a reasoning router is not a will
+
+**Decision: `LlmClient` is configured from `process.env` unless a caller says
+otherwise.** The bug is worth recording as a rule, not just as a fix: the
+constructor called `loadLlmConfig({})`, so the client the *server* builds — the only
+one that matters in production — had an empty key on every host, and `enabled` was
+false forever. Two consequences, both now enforced by a test
+(`packages/llm/test/client.test.ts`, *"reads the deployment environment, because
+that is where the key lives"*): defaults come from the environment (`deps.env ??
+process.env`), and an explicit argument still overrides it, which is how the
+failure-path tests stay hermetic. The lesson for future layers: **a default that
+answers "disabled" must be distinguishable from a configuration that is missing**,
+and only the second is an operator's problem.
+
+**Decision: the chain in `.env` names real model ids, and it is the deployment's
+job to choose them.** The constitution's chain is a *shape* (`RANDOM[primary] →
+secondary → floor`); a `*` entry is a provider surface the client skips, and a
+gateway that takes it literally answers `404`. Measured with the game's own prompt
+shape on 2026-11-12: `groq/qwen/qwen3.8-27b` returns valid JSON in 0.69 s at 700
+tokens and `400`s at 300; `openrouter/free` is a reasoning router that returns an
+**empty `content`** at 300 *and* at 700 (all of the budget goes to
+`reasoning_content`), and since an empty answer is a failure by the client's own
+taxonomy it blacklists itself — it must never lead a chain for this workload;
+`gpt4free/auto` exceeds the 12 s timeout; `synthetic/syn:small:text` still answers
+in 8 s and is the floor. Hence `LLM_MAX_TOKENS=700` and
+`LLM_CHAIN=groq/qwen/qwen3.8-27b,gpt4free/auto|gpt4free/free,synthetic/syn:small:text`.
+The key is a *virtual* LiteLLM key with a model allowlist and a budget, not the
+master key: revocable, and it cannot reach admin routes.
+
+**Declared debt: the server image copies a pre-built bundle.**
+`apps/server/Dockerfile` copies `apps/server/dist/server.cjs`, so `docker build`
+alone ships whatever was last built — this session lost one redeploy to it
+(`will.enabled` stayed false while the fix was already committed). `scripts/build.sh`
+does it in the right order and is the supported path; the trap is written in the
+README so a manual build does not repeat it. Making the Dockerfile build inside
+would be the durable fix and is not done yet.
+
 ## 3. Open questions
 
 - **Regional chronicle.** S0 watches the spawn point. From S1 the watchers are

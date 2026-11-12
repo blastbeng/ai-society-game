@@ -68,7 +68,7 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | 277 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
+| `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
 
@@ -444,6 +444,59 @@ on the Raspberry Pi, including the invention cadence. On the same ground at the
 same instant a body holding a 1.4× rule gains exactly 1.4× the kilocalories of
 the body beside it (`ontology.test.ts`, asserted on the measured outcome, not on
 a total that metabolism would blur).
+
+### 2026-11-12, session 17 (cont.) — the will was never switched on, and the line was ours
+
+**A bug found while unblocking an external one.** The record said the will could
+not speak because LiteLLM refused: `400 no_db_connection` with a key, `401 No api
+key passed in` without. That was true and it was not the whole truth. The stack was
+rebuilt outside the repository with Postgres (`litellm-db`, healthy) and a
+`master_key` in `general_settings`; a chat then answered in 1–5 s. The game still
+reported `will.enabled: false`, and the reason was in `packages/llm`:
+
+```ts
+const base = loadLlmConfig({});   // an empty object, not process.env
+```
+
+A client built with no arguments — the one `app.ts` builds — was therefore born
+without a key on **every** host, whatever `.env` said, and `complete()` refused to
+ask before opening a socket. The layer was correct and tested against a fake
+gateway; the deployed process simply never read its own environment. It is now
+`loadLlmConfig(deps.env ?? process.env)`, with `env` added to `LlmDeps` so tests
+stay hermetic and an explicit argument still wins.
+
+**What the deployment needed, measured rather than guessed.** A virtual key
+(`/key/generate`, alias `ai-society-game`, five allowed models, 30-day budget)
+instead of the master key; `LITELLM_API_KEY` and `LLM_CHAIN` in `.env` (gitignored,
+mode 600, never in the repo); a chain of **real ids** — the shipped default names
+`groq/*` and `ollama-cloud/*`, which are provider *surfaces*, not ids, and answer
+`404`. Probes with the game's own prompt shape (JSON object, `max_tokens`, 25 s
+budget):
+
+| model | 300 tokens | 700 tokens | verdict |
+| --- | --- | --- | --- |
+| `openrouter/free` | empty `content`, `finish: length` | **still empty** | a reasoning router: it spends the whole budget on `reasoning_content`, and an empty answer counts as a failure, so it blacklists itself. Not first in a chain |
+| `groq/qwen/qwen3.8-27b` | `400` | `{"action":"drink",…}` in **0.69 s** | the primary |
+| `gpt4free/auto` | — | `>25 s` | behind `LLM_TIMEOUT_MS=12000` it cannot answer: keep it last, before the floor |
+| `synthetic/syn:small:text` | valid JSON | valid JSON in **8.0 s** | the deterministic floor |
+
+So the deployment chain is `groq/qwen/qwen3.8-27b,gpt4free/auto|gpt4free/free,synthetic/syn:small:text`
+and `LLM_MAX_TOKENS=700` (qwen answers at 700 and `400`s at 300 where its
+reasoning eats the budget). **Verified on the deployed world**: `/api/status` →
+`will: {enabled: true, asked: 1, accepted: 1, journal: 2}`, and the snapshot's
+journal holds an intention answered by `groq/qwen/qwen3.8-27b` in **3907 ms**,
+`accepted: true`, `action: idle`, *"body is warm, hydrated…"* — plus, earlier, a
+`gpt4free/free` answer refused with `too-far`, which is the reflex layer doing its
+job rather than an error.
+
+**A trap worth writing down.** `apps/server/Dockerfile` copies
+`apps/server/dist/server.cjs`; `docker build` on its own therefore ships the
+*last* bundle, silently. My first redeploy after the fix did exactly that and
+`will.enabled` stayed false. `scripts/build.sh` builds before it builds images and
+is safe; a manual `docker build` is not.
+
+Measured: **278 tests in 27 files** (the new one pins `loadLlmConfig(env)`), the
+fix committed on its own, image rebuilt, unit restarted.
 
 ### 2026-11-12, session 16 — the camera chases the body in milliseconds, and the phone keeps its people
 
@@ -1446,6 +1499,15 @@ that host: `apps/server/dist/server.cjs` on port 18081 with `DATA_DIR=/tmp/ais-s
 so `?preview=1` opens the world without a session. The scratch script and the dev
 stack were removed afterwards.
 
+Later in the session the will was unblocked and deployed: a virtual LiteLLM key
+(alias `ai-society-game`, five models, 30-day budget) and `LLM_CHAIN` written into
+`/opt/docker/compose/ai-society-game/.env` — mode 600, gitignored, **the value is
+not in this document** — then `sudo systemctl restart docker-compose@ai-society-game`
+and `/api/status` answered `will: {enabled: true, asked: 1, accepted: 1,
+journal: 2}` with a 3.9 s journaled intention from `groq/qwen/qwen3.8-27b`.
+`apps/server/dist/server.cjs` was rebuilt **before** the image this time: the
+Dockerfile copies that file, so a bare `docker build` ships the previous bundle.
+
 *Declared:* the same suite was also started on the Pi and **did not finish** — the
 machine was at load 12.5 with 265 MB free (other, unrelated tasks running
 Chromium/MCP processes), and the run stopped after every file it reached had
@@ -1603,13 +1665,19 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
-- **The will cannot speak in production until the gateway accepts a key
-  (2026-11-12).** LiteLLM on this host requires a virtual key, validates it
-  against a database that is not configured, and answers `400 no_db_connection`
-  to every chat request. `LITELLM_API_KEY` is therefore empty in compose and
-  `will.enabled` is false: the mechanism is complete and tested against a real
-  HTTP server, but no body in the deployed world has ever been ordered by a
-  model. This is declared, not hidden: `Admin → Will` says it in one line.
+- **The will speaks, and it costs money (2026-11-12).** The blocker recorded in
+  the previous revision of this section was *two* blockers, and the second was in
+  this repository: `LlmClient` built its defaults with `loadLlmConfig({})`, so the
+  server's client was born without a key on every host, whatever `.env` said. The
+  gateway's own problem (a virtual key validated against a database that did not
+  exist → `400 no_db_connection`) was fixed outside the repo by the rebuilt
+  LiteLLM stack with Postgres and a master key. Both are gone: the deployed world
+  now asks `groq/qwen/qwen3.8-27b`, journals the answer (3.9 s in the first entry)
+  and hands the intention to the reflex layer, which accepted it. What remains is
+  *cost and model quality*, not capability: the chain in `.env` names real ids and
+  must avoid the reasoning-only routers that answer with an empty `content`.
+  With `LITELLM_API_KEY` empty the game is byte-identical to before — that path is
+  still tested (`will.test.ts`, `invent.test.ts`).
 - **One outcome, and five operations still uninterpreted (2026-11-12).** A rule
   can change exactly `forage.kcal` today: the other primitive actions have no
   measured quantity, and adding one is adding a call site, not a mechanism.
