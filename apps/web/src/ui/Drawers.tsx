@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
-import type { BodyView, ChronicleEvent, FrameInfo, PublicWorld, SessionUser } from '../types';
+import type { BodyView, ChronicleEvent, ConceptView, FrameInfo, PublicWorld, SessionUser } from '../types';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
+import { TechniqueCard } from './Technique';
 import { biomeLabel, dict, type Lang } from '../i18n';
 import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
@@ -20,12 +21,13 @@ interface Common {
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, chronicle, bodies, selectedId, followingId,
+  kind, onClose, lang, frame, world, user, chronicle, bodies, codex, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
   bodies: BodyView[];
+  codex: ConceptView[];
   selectedId: string | null;
   followingId: string | null;
   onSpeed: (speed: number, paused: boolean) => void;
@@ -56,7 +58,7 @@ export function Drawer({
       <div className="drawer-body">
         {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
-        {kind === 'codex' && <CodexDrawer lang={lang} />}
+        {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} />}
         {kind === 'inhabitants' && (
           <InhabitantsDrawer
             lang={lang}
@@ -163,6 +165,7 @@ const eventKey: Record<string, string> = {
   death: 'eventDeath',
   injury: 'eventInjury',
   birth: 'eventBirth',
+  technique: 'eventTechnique',
 };
 
 function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[] }) {
@@ -214,15 +217,39 @@ function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[
   );
 }
 
-function CodexDrawer({ lang }: { lang: Lang }) {
+/**
+ * The Codex: the world's model of itself.
+ *
+ * It renders whatever is in the world, from the records themselves — no section
+ * is filled by hand and none is filled with content. At t=0 it is empty; later
+ * it holds what somebody has worked out, with the trials that decided it and
+ * the body that proposed it. The sections that have no mechanism yet say so
+ * instead of pretending to be a list.
+ */
+function CodexDrawer({ lang, codex }: { lang: Lang; codex: ConceptView[] }) {
   const t = dict(lang);
-  const sections = [t.concepts, t.lexicon, t.rules, t.institutions, t.places];
+  const sections = [t.lexicon, t.institutions, t.places];
   return (
     <>
-      <div className="empty-state compact">
-        <div className="empty-glyph">◇</div>
-        <p>{t.emptyOntology}</p>
-      </div>
+      {codex.length === 0 ? (
+        <div className="empty-state compact">
+          <div className="empty-glyph">◇</div>
+          <p>{t.emptyOntology}</p>
+        </div>
+      ) : (
+        <>
+          <div className="filter-row">
+            <span className="section-title">{t.concepts}</span>
+            <span className="count-pill">{codex.length}</span>
+          </div>
+          <ul className="technique-list">
+            {codex.map((record) => (
+              <TechniqueCard key={record.id} lang={lang} view={record} holders={record.holders} origin={record.origin} />
+            ))}
+          </ul>
+          <p className="sheet-hint">{t.inventedHint}</p>
+        </>
+      )}
       {sections.map((s) => (
         <details className="codex-section" key={s}>
           <summary>

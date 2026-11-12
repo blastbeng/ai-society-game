@@ -4,7 +4,7 @@ import websocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import {
-  WORLD, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -333,6 +333,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // The band, as a person standing beside them would see it: never the
       // internal state of a body, always what is on the ground.
       bodies: bodiesView(rt),
+      // The world's model of itself: every record somebody holds, folded out of
+      // the bodies that hold it. Empty at t=0, and empty in a world whose people
+      // have not yet worked anything out — which is a state, not a gap.
+      codex: codexOf(rt.sim.bodies),
     };
   });
 
@@ -477,7 +481,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // of the world, and the world never waits on one. The answer, if it ever
       // comes, lands on a body and in the journal between two ticks.
       setImmediate(() => {
-        for (const rt of runtimes.values()) void deliberator.maybe(rt);
+        for (const rt of runtimes.values()) {
+          void deliberator.maybe(rt);
+          // The second question — "is there something here I have not worked
+          // out" — is asked on its own, rarer cadence, and equally outside the
+          // tick. With the gateway off it is the body's own measured history
+          // that answers, through the same validator.
+          void deliberator.maybeInvent(rt);
+        }
       });
       if (counter % 4 === 0) {
         for (const rt of runtimes.values()) {

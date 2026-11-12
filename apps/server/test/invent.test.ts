@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import { stepBodies } from '@ais/world';
+import { LlmClient } from '@ais/llm';
+import { Deliberator, type JournalEntry } from '../src/deliberate';
+import { createRuntime, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
+
+/**
+ * The invention asked outside the tick.
+ *
+ * What is proven here is the boundary and the fallback, never a model's quality:
+ * a claim that arrives is validated against the closed vocabulary before it can
+ * touch a body; a claim that is refused changes nothing but the journal; with
+ * the gateway off the body's own measured history proposes the same kind of
+ * record; and a body that has measured nothing invents nothing.
+ */
+
+const SEED = 1234;
+
+function runtime(tick = 0): WorldRuntime {
+  return createRuntime({
+    id: 'test', name: 'test', seed: SEED, owner_id: 'u', tick, speed: 1, paused: 0,
+    sim_state: '{}', created_at: 0, updated_at: 0,
+  });
+}
+
+/** A body that has eaten ten times: an idea can be *about* something it measured. */
+function experienced(rt: WorldRuntime) {
+  const body = rt.sim.bodies[0];
+  body.baselines['forage.kcal'] = { mean: 80, n: 10 };
+  return body;
+}
+
+function client(reply: () => { status?: number; content?: string; reject?: boolean }): LlmClient {
+  const fetchImpl = (async () => {
+    const r = reply();
+    if (r.reject) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify({ choices: [{ message: { content: r.content ?? '' } }] }), { status: r.status ?? 200 });
+  }) as unknown as typeof fetch;
+  return new LlmClient(
+    {
+      baseUrl: 'http://gateway.invalid/v1',
+      apiKey: 'test-key',
+      timeoutMs: 1_000,
+      budgetPerMinute: 100,
+      chain: [[{ id: 'fake-model' }]],
+      jsonMode: true,
+    },
+    { fetchImpl, random: () => 0.99, now: () => 1_000_000 },
+  );
+}
+
+const VALID = JSON.stringify({
+  kind: 'gathering',
+  label: 'two hands',
+  when: { fact: 'body.energy', op: 'lt', value: 0.7 },
+  then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 1.4, minutes: 120 }],
+  cost: [{ target: 'energyKcal', amount: 25 }],
+  because: 'more food for the same walk',
+});
+
+describe('a claim becomes a record only through the interpreter', () => {
+  it('turns a valid answer into a technique on one body and an entry in the journal', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const before = stateDigest(rt.row, rt.sim, 0);
+    const deliberator = new Deliberator({ client: client(() => ({ content: VALID })) });
+
+    const done = deliberator.maybeInvent(rt);
+    expect(done).toBeInstanceOf(Promise);
+    await done;
+
+    expect(body.techniques).toHaveLength(1);
+    const record = body.techniques[0];
+    expect(record.concept.label).toBe('two hands');
+    expect(record.concept.kind).toBe('gathering');
+    expect(record.rule.origin.via).toBe('model');
+    expect(record.rule.origin.agent).toBe(body.id);
+    expect(record.rule.adoption.state).toBe('trial');
+    // The record is state: it moves the digest and it is in the snapshot.
+    expect(stateDigest(rt.row, rt.sim, 0)).not.toBe(before);
+    const saved = JSON.parse(prepareSave(rt).sim_state) as { journal: JournalEntry[]; bodies: Array<{ techniques: unknown[] }> };
+    expect(saved.journal).toHaveLength(1);
+    expect(saved.journal[0].kind).toBe('concept');
+    expect(saved.journal[0].technique).not.toBeNull();
+    expect(saved.bodies[0].techniques).toHaveLength(1);
+  });
+
+  it('refuses a claim outside the vocabulary, and never lets one reach a body', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const deliberator = new Deliberator({ client: client(() => ({ content: JSON.stringify({ ...JSON.parse(VALID), then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 40, minutes: 120 }] }) })) });
+    // The model's claim is refused; on this tick the body's own history may or
+    // may not have an idea. Whatever happens, nothing a model wrote is used.
+    let model = 0;
+    for (let i = 0; i < 80; i++) {
+      rt.row.tick += 60;
+      const p = deliberator.maybeInvent(rt);
+      if (p) await p;
+      model += body.techniques.filter((t) => t.rule.origin.via === 'model').length;
+    }
+    expect(model).toBe(0);
+    const refused = rt.sim.journal.filter((e) => !e.accepted);
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused[0].reason).toBe('effect');
+    expect(rt.sim.bodies[0].techniques.every((t) => t.rule.origin.via === 'outcome')).toBe(true);
+  });
+
+  it('invents nothing when the body has measured nothing', async () => {
+    const rt = runtime();
+    const deliberator = new Deliberator({ client: null });
+    expect(deliberator.maybeInvent(rt)).toBeNull();
+    expect(rt.sim.journal).toHaveLength(0);
+    expect(rt.sim.bodies[0].techniques).toHaveLength(0);
+  });
+
+  it('asks one body per cadence and never twice while a question is in flight', async () => {
+    const rt = runtime();
+    experienced(rt);
+    let release: (() => void) | null = null;
+    const slow = new LlmClient(
+      { baseUrl: 'http://gateway.invalid/v1', apiKey: 'k', timeoutMs: 5_000, budgetPerMinute: 100, chain: [[{ id: 'fake-model' }]] },
+      {
+        random: () => 0.99,
+        now: () => 1_000_000,
+        fetchImpl: (async () => {
+          await new Promise<void>((resolve) => { release = resolve; });
+          return new Response(JSON.stringify({ choices: [{ message: { content: VALID } }] }), { status: 200 });
+        }) as unknown as typeof fetch,
+      },
+    );
+    const deliberator = new Deliberator({ client: slow, inventMinutes: 30 });
+    const first = deliberator.maybeInvent(rt);
+    expect(first).not.toBeNull();
+    expect(deliberator.maybeInvent(rt)).toBeNull();
+    release!();
+    await first;
+    expect(rt.sim.journal).toHaveLength(1);
+    rt.row.tick += 5;
+    expect(deliberator.maybeInvent(rt)).toBeNull();
+  });
+});
+
+describe('with the chain off the world still works things out, from what it measured', () => {
+  it('proposes a record out of the body’s own experience, journaled like any answer', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const deliberator = new Deliberator({ client: null, inventMinutes: 30 });
+    expect(deliberator.enabled).toBe(false);
+
+    let made = 0;
+    for (let i = 0; i < 120 && made === 0; i++) {
+      rt.row.tick += 30;
+      const p = deliberator.maybeInvent(rt);
+      if (p) await p;
+      made = body.techniques.length;
+    }
+    expect(made).toBeGreaterThan(0);
+    const record = body.techniques[0];
+    expect(record.rule.origin.via).toBe('outcome');
+    // No mind, no word: a record invented from measurement has no name yet.
+    expect(record.concept.label).toBe('');
+    expect(record.concept.kind).toBe('');
+
+    const last = rt.sim.journal[rt.sim.journal.length - 1];
+    expect(last.kind).toBe('concept');
+    expect(last.via).toBe('outcome');
+    expect(last.model).toBeNull();
+    expect(last.technique).not.toBeNull();
+    expect(deliberator.status(rt.sim.journal.length).invented).toBe(made);
+  });
+});
+
+describe('the world works things out on its own, with no model and no content', () => {
+  it('produces a first record inside a few simulated days of a band living', async () => {
+    const rt = runtime();
+    // No client at all: this is the gateway-off world, which is production
+    // today, and it must still invent — out of what its own bodies measured.
+    const deliberator = new Deliberator({ client: null, inventMinutes: 60 });
+    let lastInvent = -1e9;
+    const end = 4 * 1440;
+    for (let tick = 0; tick < end; tick += 2) {
+      stepBodies(rt.bodyWorld, rt.sim.bodies, tick, 2);
+      if (tick - lastInvent >= 60) {
+        rt.row.tick = tick;
+        const pending = deliberator.maybeInvent(rt);
+        if (pending) await pending;
+        lastInvent = tick;
+      }
+    }
+    const records = rt.sim.bodies.flatMap((b) => b.techniques);
+    expect(records.length).toBeGreaterThan(0);
+    // Every record came from measurement, carries its origin, and no word was
+    // written by anybody: the world has no language yet.
+    for (const record of records) {
+      expect(record.rule.origin.via).toBe('outcome');
+      expect(record.concept.label).toBe('');
+      expect(record.rule.when).toBeTruthy();
+    }
+    expect(rt.sim.journal.some((e) => e.kind === 'concept' && e.accepted)).toBe(true);
+  }, 120_000);
+});

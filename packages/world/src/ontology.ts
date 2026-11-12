@@ -1,0 +1,835 @@
+/**
+ * The open ontology: the records a mind can produce and the interpreter that
+ * makes them executable.
+ *
+ * This module is *capability*, not content. It knows a closed vocabulary — the
+ * facts of the core state a condition may read, the outcome of one primitive
+ * action that a rule may change, a modifier with a bounded factor and duration,
+ * and a cost paid out of the body's own store — and nothing else. It has no
+ * word for a technique, a tool, a custom or a thing, and it never matches on a
+ * label: `kind`, `label` and `props` are data the world produces at runtime.
+ * At t=0 there are no records at all.
+ *
+ * There is no `eval` and no generated code anywhere: a rule is data, and this
+ * file is its interpreter. An effect is a composition of the closed core
+ * operations (a modifier on an outcome, a cost subtracted from a store), it is
+ * validated against numeric limits and against conservation, and it is applied
+ * by the same code for every body.
+ *
+ * The life of an invention is measured, not declared: a rule that fires is a
+ * *trial*, each realisation of its outcome is compared with the body's own
+ * baseline for that outcome, the cost it paid is subtracted, and the rule is
+ * adopted or rejected by the result. A body forgets what it does not use.
+ */
+
+import { ONTOLOGY, WORLD } from './params';
+import { clamp, hash4 } from './noise';
+
+/* -------------------------------------------------------------------------- */
+/* The closed vocabulary                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The facts a condition may read. Every one of them is a number the body layer
+ * already computes for its own physiology, its own senses and the weather: the
+ * ontology cannot see anything the body does not see.
+ */
+export const FACT_KEYS = [
+  'body.water',
+  'body.energy',
+  'body.fatigue',
+  'body.warmth',
+  'body.coreC',
+  'body.injury',
+  'body.health',
+  'body.distress',
+  'body.fear',
+  'air.temperature',
+  'air.precipitation',
+  'air.windSpeed',
+  'air.daylight',
+  'ground.food',
+  'ground.shelter',
+  'ground.water',
+  'self.others',
+] as const;
+
+export type FactKey = (typeof FACT_KEYS)[number];
+
+export type FactSheet = Record<FactKey, number>;
+
+/**
+ * The resolution at which each fact means something: how much a threshold moves
+ * when the proposer names one. These are physical scales (a degree, a fraction
+ * of a store, a metre per second), never tuned parameters of a decision.
+ */
+const FACT_STEP: Record<FactKey, number> = {
+  'body.water': 0.08,
+  'body.energy': 0.08,
+  'body.fatigue': 0.1,
+  'body.warmth': 0.08,
+  'body.coreC': 0.6,
+  'body.injury': 0.1,
+  'body.health': 0.1,
+  'body.distress': 0.1,
+  'body.fear': 0.1,
+  'air.temperature': 3,
+  'air.precipitation': 0.5,
+  'air.windSpeed': 2,
+  'air.daylight': 0.15,
+  'ground.food': 0.15,
+  'ground.shelter': 0.15,
+  'ground.water': 0.5,
+  'self.others': 1,
+};
+
+/**
+ * The measured outcomes a rule may change. One per primitive action that has a
+ * quantity worth measuring, in the unit that quantity already has: adding an
+ * outcome is adding a call site where the action completes, never a new
+ * mechanism.
+ */
+export const OUTCOMES = ['forage.kcal'] as const;
+export type OutcomeKey = (typeof OUTCOMES)[number];
+
+/** What an outcome costs to pursue, and what a cost may be paid in. */
+export const COST_UNITS: Record<OutcomeKey, ResourceKey> = { 'forage.kcal': 'energyKcal' };
+
+/** The stores a rule may spend. A rule never creates matter or energy. */
+export const RESOURCES = ['energyKcal', 'waterL', 'fatKcal'] as const;
+export type ResourceKey = (typeof RESOURCES)[number];
+
+export type Comparator = 'lt' | 'lte' | 'gt' | 'gte';
+
+/** A condition over the core state. Composed with `all`, `any` and `not`. */
+export type Predicate =
+  | { all: Predicate[] }
+  | { any: Predicate[] }
+  | { not: Predicate }
+  | { fact: FactKey; op: Comparator; value: number };
+
+/**
+ * What a rule does. The closed operations of this session are:
+ *
+ * - `modifier`: the outcome of an action is multiplied for a number of minutes;
+ * - `consume`: a quantity is subtracted from one of the body's own stores.
+ *
+ * `move`, `transform`, `create`, `bind` and `destroy` are part of the closed
+ * core the constitution names, but they have no consumer in the body layer yet,
+ * so the interpreter refuses them (`unsupported-op`) instead of pretending: a
+ * rule that cannot be applied is not an invention, it is a sentence.
+ */
+export type Effect =
+  | { op: 'modifier'; outcome: OutcomeKey; factor: number; minutes: number }
+  | { op: 'consume'; target: ResourceKey; amount: number };
+
+export interface Cost {
+  target: ResourceKey;
+  amount: number;
+}
+
+/** Where a record came from: who, when, where, and through which mind. */
+export interface Origin {
+  agent: string;
+  tick: number;
+  place: { x: number; y: number };
+  /** `model` when a deliberating model proposed it, `outcome` when the body's
+   *  own measured history did. Both go through the same validation. */
+  via: 'model' | 'outcome';
+}
+
+/** One measured realisation that justified (or contradicted) a record. */
+export interface Evidence {
+  tick: number;
+  outcome: OutcomeKey;
+  /** What the body got. */
+  value: number;
+  /** What it got above its own baseline, minus what the trial cost. */
+  net: number;
+}
+
+export interface ConceptRecord {
+  id: string;
+  /** An invented string. Empty while nobody has named the thing. */
+  kind: string;
+  /** An invented word. Empty while the world has no word for it. */
+  label: string;
+  props: Record<string, number | string | boolean>;
+  /** Concept ids this one was derived from. All of them must exist. */
+  parents: string[];
+  origin: Origin;
+  evidence: Evidence[];
+  since: number;
+  until: number | null;
+}
+
+export interface RuleRecord {
+  id: string;
+  when: Predicate;
+  then: Effect[];
+  cost: Cost[];
+  origin: Origin;
+  adoption: { state: 'trial' | 'adopted' | 'rejected'; realisations: number; wins: number; losses: number };
+  since: number;
+  until: number | null;
+  /** The earliest simulated minute this rule may fire again. */
+  cooldownUntil: number;
+  /** Last minute it was used, adopted or not: what forgetting counts from. */
+  lastUsed: number;
+}
+
+/** A concept and the rule that makes it executable. Both live on the body
+ *  that holds them: knowledge is a property of a mind, not of a place. */
+export interface Technique {
+  concept: ConceptRecord;
+  rule: RuleRecord;
+}
+
+/** A rule in force on a body: what it changes, until when, and what it costs. */
+export interface ActiveEffect {
+  ruleId: string;
+  outcome: OutcomeKey;
+  factor: number;
+  until: number;
+  firedAt: number;
+  /** Paid when it fired, in the outcome's own unit, and what the trial spent. */
+  spent: number;
+  /** The body's baseline for that outcome at the moment it fired. */
+  baseline: number;
+  /** What the outcome actually produced inside the window. */
+  gained: number;
+  realisations: number;
+}
+
+/** A body's own running mean of what an outcome gives it. */
+export interface Baseline {
+  mean: number;
+  n: number;
+}
+
+/** The part of a body the interpreter reads and writes. Structural on purpose:
+ *  `ontology.ts` never imports the body layer, so the body can import it. */
+export interface RuleHost {
+  id: string;
+  x: number;
+  y: number;
+  energyKcal: number;
+  waterL: number;
+  fatKcal: number;
+  techniques: Technique[];
+  effects: ActiveEffect[];
+  baselines: Record<string, Baseline>;
+}
+
+/** The facts of one body at one instant, assembled by the body layer. */
+export interface RuleSubject {
+  water: number;
+  energy: number;
+  warmth: number;
+  coreC: number;
+  fatigue: number;
+  injury: number;
+  health: number;
+  distress: number;
+  fear: number;
+}
+
+export interface RuleAir {
+  temperature: number;
+  precipitation: number;
+  windSpeed: number;
+}
+
+export interface RuleGround {
+  food: number;
+  shelter: number;
+  water: boolean;
+}
+
+export function factsOf(subject: RuleSubject, air: RuleAir, ground: RuleGround, daylight: number, others: number): FactSheet {
+  return {
+    'body.water': subject.water,
+    'body.energy': subject.energy,
+    'body.fatigue': subject.fatigue,
+    'body.warmth': subject.warmth,
+    'body.coreC': subject.coreC,
+    'body.injury': subject.injury,
+    'body.health': subject.health,
+    'body.distress': subject.distress,
+    'body.fear': subject.fear,
+    'air.temperature': air.temperature,
+    'air.precipitation': air.precipitation,
+    'air.windSpeed': air.windSpeed,
+    'air.daylight': daylight,
+    'ground.food': ground.food,
+    'ground.shelter': ground.shelter,
+    'ground.water': ground.water ? 1 : 0,
+    'self.others': others,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Predicates                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export function evalPredicate(predicate: Predicate, facts: FactSheet): boolean {
+  if ('all' in predicate) return predicate.all.every((p) => evalPredicate(p, facts));
+  if ('any' in predicate) return predicate.any.some((p) => evalPredicate(p, facts));
+  if ('not' in predicate) return !evalPredicate(predicate.not, facts);
+  const value = facts[predicate.fact];
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  switch (predicate.op) {
+    case 'lt': return value < predicate.value;
+    case 'lte': return value <= predicate.value;
+    case 'gt': return value > predicate.value;
+    case 'gte': return value >= predicate.value;
+    default: return false;
+  }
+}
+
+/** The leaves of a condition, in reading order: what the sheet shows. */
+export function conditionsOf(predicate: Predicate): Array<{ fact: FactKey; op: Comparator; value: number; negated: boolean }> {
+  const out: Array<{ fact: FactKey; op: Comparator; value: number; negated: boolean }> = [];
+  const walk = (p: Predicate, negated: boolean): void => {
+    if ('all' in p) { for (const q of p.all) walk(q, negated); return; }
+    if ('any' in p) { for (const q of p.any) walk(q, negated); return; }
+    if ('not' in p) { walk(p.not, !negated); return; }
+    out.push({ fact: p.fact, op: p.op, value: p.value, negated });
+  };
+  walk(predicate, false);
+  return out;
+}
+
+export function termsOf(predicate: Predicate): number {
+  return conditionsOf(predicate).length;
+}
+
+/* -------------------------------------------------------------------------- */
+/* The interpreter                                                             */
+/* -------------------------------------------------------------------------- */
+
+/** How much a body's outcome is multiplied right now, and by which rules. */
+export function modifierFactor(host: RuleHost, outcome: OutcomeKey, tick: number): number {
+  let factor = 1;
+  for (const effect of host.effects) {
+    if (effect.outcome !== outcome || effect.until <= tick) continue;
+    factor *= effect.factor;
+  }
+  // Stacking is bounded: two techniques that help are worth more than one, and
+  // four of them are not a perpetual motion machine.
+  return clamp(factor, ONTOLOGY.FACTOR_MIN / 2, ONTOLOGY.FACTOR_MAX * 2);
+}
+
+/**
+ * Record what an outcome actually produced.
+ *
+ * The baseline is the body's own mean of that outcome *without* a rule, so it is
+ * only updated while nothing modifies it: otherwise the technique would be
+ * measured against itself and every invention would win. A realisation inside a
+ * window is what a trial is measured on.
+ */
+export function noteOutcome(host: RuleHost, outcome: OutcomeKey, value: number, tick: number): void {
+  if (!Number.isFinite(value) || value < 0) return;
+  const active = host.effects.find((e) => e.outcome === outcome && e.until > tick);
+  if (active) {
+    active.gained += value;
+    active.realisations += 1;
+    return;
+  }
+  const baseline = host.baselines[outcome] ?? { mean: value, n: 0 };
+  baseline.n += 1;
+  baseline.mean += (value - baseline.mean) / Math.min(baseline.n, ONTOLOGY.BASELINE_TAU);
+  host.baselines[outcome] = baseline;
+}
+
+/** What a rule fired, as the chronicle reports it. */
+export interface Firing {
+  technique: Technique;
+  spent: number;
+  until: number;
+}
+
+/**
+ * Weigh a body's rules against the facts of this instant, and start the ones
+ * that hold. The cost is paid here, out of the body's own store: a rule that
+ * cannot be paid for does not fire, because a technique is effort and effort
+ * costs something.
+ */
+export function fireTechniques(host: RuleHost, facts: FactSheet, tick: number): Firing[] {
+  const fired: Firing[] = [];
+  for (const technique of host.techniques) {
+    const rule = technique.rule;
+    if (rule.until != null && rule.until <= tick) continue;
+    if (rule.adoption.state === 'rejected') continue;
+    if (rule.cooldownUntil > tick) continue;
+    if (!evalPredicate(rule.when, facts)) continue;
+
+    // Everything the rule costs: the price recorded on it and any store an
+    // effect consumes. A rule can never spend what the body does not have, so a
+    // technique that cannot be paid for simply does not fire.
+    // What the trial may be charged for is what was paid in the unit its
+    // outcome is measured in: any other store is spent, but cannot be
+    // subtracted from a number in a different unit (see `cost-unit`).
+    const measured = rule.then.find((e) => e.op === 'modifier') as { op: 'modifier'; outcome: OutcomeKey } | undefined;
+    const unit = measured ? COST_UNITS[measured.outcome] : null;
+    const charges: Array<{ target: ResourceKey; amount: number }> = [...rule.cost];
+    for (const effect of rule.then) if (effect.op === 'consume') charges.push({ target: effect.target, amount: effect.amount });
+    const total = new Map<ResourceKey, number>();
+    for (const charge of charges) total.set(charge.target, (total.get(charge.target) ?? 0) + charge.amount);
+    let payable = true;
+    for (const [target, amount] of total) if (storeOf(host, target) < amount) payable = false;
+    if (!payable) continue;
+
+    let spent = 0;
+    for (const charge of charges) {
+      const before = storeOf(host, charge.target);
+      const after = Math.max(0, before - charge.amount);
+      setStore(host, charge.target, after);
+      if (unit && charge.target === unit) spent += before - after;
+    }
+
+    let until = tick;
+    for (const effect of rule.then) {
+      if (effect.op !== 'modifier') continue;
+      until = Math.max(until, tick + effect.minutes);
+      const baseline = host.baselines[effect.outcome]?.mean ?? 0;
+      // One window per rule and outcome: a second firing replaces the first
+      // rather than stacking two identical effects in the same list.
+      host.effects = host.effects.filter((e) => e.ruleId !== rule.id || e.until <= tick);
+      host.effects.push({
+        ruleId: rule.id,
+        outcome: effect.outcome,
+        factor: effect.factor,
+        until: tick + effect.minutes,
+        firedAt: tick,
+        spent,
+        baseline,
+        gained: 0,
+        realisations: 0,
+      });
+    }
+    rule.cooldownUntil = Math.max(until, tick + ONTOLOGY.MODIFIER_MIN_MINUTES) + ONTOLOGY.RULE_GAP_MINUTES;
+    rule.lastUsed = tick;
+    fired.push({ technique, spent, until });
+  }
+  return fired;
+}
+
+/** What happened to a rule when its window closed. */
+export interface Settlement {
+  technique: Technique;
+  /** What it yielded above the body's baseline, minus what it cost. */
+  net: number;
+  realisations: number;
+  /** The adoption state after this window, and whether it changed. */
+  state: RuleRecord['adoption']['state'];
+  changed: boolean;
+  /** True when this window made the record decidable. */
+  decided: boolean;
+}
+
+/**
+ * Close the windows whose effect is over and decide what they proved.
+ *
+ * A window with no realisation is *no evidence* — the body paid for a technique
+ * that had nothing to apply to — and is not counted either way; it is only
+ * remembered as a use. A window with realisations is a trial: the excess over
+ * the body's own baseline, minus what the firing cost, is the verdict.
+ */
+export function settleTechniques(host: RuleHost, tick: number): Settlement[] {
+  const out: Settlement[] = [];
+  const open = host.effects.filter((e) => e.until > tick);
+  const closed = host.effects.filter((e) => e.until <= tick);
+  host.effects = open;
+  for (const effect of closed) {
+    const technique = host.techniques.find((t) => t.rule.id === effect.ruleId);
+    if (!technique) continue;
+    const rule = technique.rule;
+    const excess = effect.gained - effect.baseline * effect.realisations;
+    const net = excess - effect.spent;
+    const before = rule.adoption.state;
+    if (effect.realisations > 0) {
+      rule.adoption.realisations += effect.realisations;
+      if (net > 0) rule.adoption.wins += 1;
+      else rule.adoption.losses += 1;
+    }
+    let decided = false;
+    if (rule.adoption.state === 'trial' && rule.adoption.realisations >= ONTOLOGY.TRIAL_REALISATIONS) {
+      const windows = rule.adoption.wins + rule.adoption.losses;
+      const ratio = windows ? rule.adoption.wins / windows : 0;
+      if (ratio >= ONTOLOGY.ADOPT_WIN_FRACTION) rule.adoption.state = 'adopted';
+      else if (ratio <= ONTOLOGY.REJECT_WIN_FRACTION) rule.adoption.state = 'rejected';
+      decided = rule.adoption.state !== before;
+    }
+    technique.concept.evidence.push({ tick, outcome: effect.outcome, value: effect.gained, net });
+    // The evidence list is the record's own history, and a record is not a log:
+    // it keeps the realisations that made it, bounded like any cache of a
+    // measurement, never the state of the world.
+    if (technique.concept.evidence.length > 24) technique.concept.evidence.splice(0, technique.concept.evidence.length - 24);
+    rule.lastUsed = Math.max(rule.lastUsed, tick);
+    out.push({ technique, net, realisations: effect.realisations, state: rule.adoption.state, changed: rule.adoption.state !== before, decided });
+  }
+  return out;
+}
+
+/**
+ * Forgetting. A technique nobody has used for `FORGET_DAYS` is dropped, and a
+ * rejected rule is kept only long enough for the record to be read. Knowledge
+ * is not a file: what is not used is lost, which is what makes it history.
+ */
+export function forgetTechniques(host: RuleHost, tick: number): Technique[] {
+  const forgotten: Technique[] = [];
+  const keep: Technique[] = [];
+  for (const technique of host.techniques) {
+    const age = tick - technique.rule.lastUsed;
+    const rejected = technique.rule.adoption.state === 'rejected';
+    const limit = (rejected ? ONTOLOGY.REJECT_KEEP_DAYS : ONTOLOGY.FORGET_DAYS) * WORLD.MINUTES_PER_DAY;
+    if (age > limit) {
+      technique.rule.until = tick;
+      technique.concept.until = tick;
+      forgotten.push(technique);
+    } else {
+      keep.push(technique);
+    }
+  }
+  if (forgotten.length) host.techniques = keep;
+  return forgotten;
+}
+
+/** The body's baseline for an outcome, or null when it has never measured it. */
+export function baselineOf(host: RuleHost, outcome: OutcomeKey): Baseline | null {
+  const baseline = host.baselines[outcome];
+  return baseline && baseline.n > 0 ? baseline : null;
+}
+
+function storeOf(host: RuleHost, target: ResourceKey): number {
+  if (target === 'waterL') return host.waterL;
+  if (target === 'fatKcal') return host.fatKcal;
+  return host.energyKcal;
+}
+
+function setStore(host: RuleHost, target: ResourceKey, value: number): void {
+  if (target === 'waterL') host.waterL = value;
+  else if (target === 'fatKcal') host.fatKcal = value;
+  else host.energyKcal = value;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Validation of a claim                                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface ClaimContext {
+  id: string;
+  agent: string;
+  tick: number;
+  place: { x: number; y: number };
+  via: 'model' | 'outcome';
+  /** Concept ids that already exist in the world: a parent must be one of them. */
+  known: string[];
+}
+
+export interface ClaimVerdict {
+  technique: Technique | null;
+  reason: string | null;
+}
+
+/**
+ * Validate what a mind — a model, or the body's own measured history — claims.
+ *
+ * Structural checks are here, semantic checks are the world's: a fact that does
+ * not exist, a modifier outside its bounds, an outcome the body layer does not
+ * measure, a cost in the wrong unit and a rule that changes nothing are all
+ * refused. Nothing here matches on a word: `kind` and `label` are carried into
+ * the record untouched, because their meaning is the world's business.
+ */
+export function interpretClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
+  if (!isRecord(raw)) return { technique: null, reason: 'schema' };
+
+  const kind = typeof raw.kind === 'string' ? sanitize(raw.kind) : '';
+  const label = typeof raw.label === 'string' ? sanitize(raw.label) : '';
+  if (label.length > ONTOLOGY.LABEL_MAX) return { technique: null, reason: 'label-length' };
+
+  const when = parsePredicate(raw.when);
+  if (!when) return { technique: null, reason: 'predicate' };
+  if (termsOf(when) === 0) return { technique: null, reason: 'empty-condition' };
+  if (termsOf(when) > ONTOLOGY.PREDICATE_MAX_TERMS) return { technique: null, reason: 'too-many-terms' };
+
+  if (!Array.isArray(raw.then) || raw.then.length === 0) return { technique: null, reason: 'no-effect' };
+  const then: Effect[] = [];
+  for (const item of raw.then) {
+    const effect = parseEffect(item);
+    if (!effect) return { technique: null, reason: 'effect' };
+    then.push(effect);
+  }
+  if (!then.some((e) => e.op === 'modifier')) return { technique: null, reason: 'no-effect' };
+
+  const cost: Cost[] = [];
+  if (raw.cost != null) {
+    if (!Array.isArray(raw.cost)) return { technique: null, reason: 'cost' };
+    for (const item of raw.cost) {
+      if (!isRecord(item)) return { technique: null, reason: 'cost' };
+      const target = RESOURCES.find((r) => r === item.target);
+      if (!target) return { technique: null, reason: 'unknown-cost' };
+      const amount = num(item.amount);
+      if (amount == null || amount < 0 || amount > ONTOLOGY.COST_MAX) return { technique: null, reason: 'cost-range' };
+      cost.push({ target, amount });
+    }
+  }
+  // Conservation of the *experiment*: what a technique costs must be paid in the
+  // unit its outcome is measured in, otherwise the trial cannot be compared with
+  // its own price and the adoption would be decided by incomparable numbers.
+  for (const effect of then) {
+    if (effect.op !== 'modifier') continue;
+    const unit = COST_UNITS[effect.outcome];
+    for (const c of cost) if (c.target !== unit) return { technique: null, reason: 'cost-unit' };
+  }
+
+  const parents: string[] = [];
+  if (raw.parents != null) {
+    if (!Array.isArray(raw.parents)) return { technique: null, reason: 'parents' };
+    for (const p of raw.parents) {
+      if (typeof p !== 'string' || !ctx.known.includes(p)) return { technique: null, reason: 'unknown-parent' };
+      parents.push(p);
+    }
+  }
+
+  const concept: ConceptRecord = {
+    id: `${ctx.id}:c`,
+    kind,
+    label,
+    props: isRecord(raw.props) ? plainProps(raw.props) : {},
+    parents,
+    origin: { agent: ctx.agent, tick: ctx.tick, place: ctx.place, via: ctx.via },
+    evidence: [],
+    since: ctx.tick,
+    until: null,
+  };
+  const rule: RuleRecord = {
+    id: ctx.id,
+    when,
+    then,
+    cost,
+    origin: { agent: ctx.agent, tick: ctx.tick, place: ctx.place, via: ctx.via },
+    adoption: { state: 'trial', realisations: 0, wins: 0, losses: 0 },
+    since: ctx.tick,
+    until: null,
+    cooldownUntil: ctx.tick,
+    lastUsed: ctx.tick,
+  };
+  return { technique: { concept, rule }, reason: null };
+}
+
+function parsePredicate(raw: unknown, depth = 0): Predicate | null {
+  if (!isRecord(raw) || depth > 3) return null;
+  if (Array.isArray(raw.all)) {
+    const all = raw.all.map((p) => parsePredicate(p, depth + 1));
+    return all.some((p) => p == null) ? null : { all: all as Predicate[] };
+  }
+  if (Array.isArray(raw.any)) {
+    const any = raw.any.map((p) => parsePredicate(p, depth + 1));
+    return any.some((p) => p == null) ? null : { any: any as Predicate[] };
+  }
+  if (raw.not != null) {
+    const inner = parsePredicate(raw.not, depth + 1);
+    return inner ? { not: inner } : null;
+  }
+  const fact = FACT_KEYS.find((k) => k === raw.fact);
+  if (!fact) return null;
+  if (raw.op !== 'lt' && raw.op !== 'lte' && raw.op !== 'gt' && raw.op !== 'gte') return null;
+  const value = num(raw.value);
+  if (value == null) return null;
+  return { fact, op: raw.op, value };
+}
+
+function parseEffect(raw: unknown): Effect | null {
+  if (!isRecord(raw)) return null;
+  if (raw.op === 'modifier') {
+    const outcome = OUTCOMES.find((o) => o === raw.outcome);
+    if (!outcome) return null;
+    const factor = num(raw.factor);
+    const minutes = num(raw.minutes);
+    if (factor == null || factor < ONTOLOGY.FACTOR_MIN || factor > ONTOLOGY.FACTOR_MAX) return null;
+    if (factor === 1) return null;
+    if (minutes == null || minutes < ONTOLOGY.MODIFIER_MIN_MINUTES || minutes > ONTOLOGY.MODIFIER_MAX_MINUTES) return null;
+    return { op: 'modifier', outcome, factor, minutes };
+  }
+  if (raw.op === 'consume') {
+    const target = RESOURCES.find((r) => r === raw.target);
+    const amount = num(raw.amount);
+    if (!target || amount == null || amount < 0 || amount > ONTOLOGY.COST_MAX) return null;
+    return { op: 'consume', target, amount };
+  }
+  // `move`, `transform`, `create`, `bind`, `destroy`: named by the closed core,
+  // not yet interpreted, and therefore refused rather than half-applied.
+  return null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* The proposer of last resort                                                 */
+/* -------------------------------------------------------------------------- */
+
+/** Stable integer from an id: the body's own identity as a source of variety. */
+function idSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h | 0;
+}
+
+/**
+ * A hypothesis drawn from a body's own measured history.
+ *
+ * This is the proposer that exists when no mind is available: it does not know
+ * what anything is called and it invents no word. It looks at the outcome the
+ * body has actually measured, conditions the rule on one of its own facts at
+ * the resolution of that fact, and tries a factor and a price drawn from a small
+ * documented grid. Whether the idea is any good is not decided here: it is
+ * decided by the trials that follow, exactly as it is for a claim a model made.
+ */
+export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: number): ClaimVerdict {
+  const baseline = baselineOf(host, 'forage.kcal');
+  if (!baseline || baseline.n < ONTOLOGY.PROPOSE_MIN_REALISATIONS) return { technique: null, reason: 'no-experience' };
+  // One idea at a time: a body that is already trying something new finishes
+  // the trial before it invents another.
+  if (host.techniques.some((t) => t.rule.adoption.state === 'trial' && (t.rule.until == null || t.rule.until > tick))) {
+    return { technique: null, reason: 'already-trying' };
+  }
+  const id = idSeed(host.id);
+  const roll = hash4(id, Math.floor(tick), 0x51ee, 3);
+  if (roll > ONTOLOGY.PROPOSE_CHANCE) return { technique: null, reason: 'not-now' };
+
+  const fact = FACT_KEYS[Math.floor(hash4(id, Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
+  const step = FACT_STEP[fact];
+  const current = facts[fact];
+  // The condition is drawn so that it is true now, so that the idea is tried
+  // while the body is in the state that made it: a rule nobody can reach is
+  // not a hypothesis, it is a sentence about nothing.
+  const up = hash4(id, Math.floor(tick), 2, 9) < 0.5;
+  const raise = hash4(id, Math.floor(tick), 3, 11);
+  const value = up ? current + step * (0.5 + raise) : current - step * (0.5 + raise);
+  const op: Comparator = up ? 'gte' : 'lte';
+  const factors = [1.15, 1.25, 1.35, 1.5, 1.7];
+  const factor = factors[Math.floor(hash4(id, Math.floor(tick), 4, 13) * factors.length) % factors.length];
+  const prices = [0.08, 0.15, 0.25, 0.4];
+  const price = prices[Math.floor(hash4(id, Math.floor(tick), 5, 17) * prices.length) % prices.length];
+  const minutes = ONTOLOGY.MODIFIER_MIN_MINUTES + Math.round(hash4(id, Math.floor(tick), 6, 19) * 4) * 30;
+
+  const claim = {
+    kind: '',
+    label: '',
+    props: { fact, step },
+    when: { fact, op, value },
+    then: [{ op: 'modifier', outcome: 'forage.kcal', factor, minutes }],
+    cost: [{ target: COST_UNITS['forage.kcal'], amount: Math.round(baseline.mean * price * 10) / 10 }],
+    parents: [],
+  };
+  return interpretClaim(claim, {
+    id: `${host.id}:${Math.floor(tick)}`,
+    agent: host.id,
+    tick,
+    place: { x: host.x, y: host.y },
+    via: 'outcome',
+    known: host.techniques.map((t) => t.concept.id),
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Views                                                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface TechniqueView {
+  id: string;
+  kind: string;
+  label: string;
+  since: number;
+  until: number | null;
+  state: RuleRecord['adoption']['state'];
+  realisations: number;
+  wins: number;
+  losses: number;
+  via: 'model' | 'outcome';
+  conditions: Array<{ fact: FactKey; op: Comparator; value: number; negated: boolean }>;
+  effects: Effect[];
+  cost: Cost[];
+  evidence: Evidence[];
+}
+
+/** What the inhabitant sheet shows of a body's knowledge. */
+export function techniqueViews(host: { techniques: Technique[] }): TechniqueView[] {
+  return host.techniques.map((t) => ({
+    id: t.rule.id,
+    kind: t.concept.kind,
+    label: t.concept.label,
+    since: t.concept.since,
+    until: t.concept.until,
+    state: t.rule.adoption.state,
+    realisations: t.rule.adoption.realisations,
+    wins: t.rule.adoption.wins,
+    losses: t.rule.adoption.losses,
+    via: t.rule.origin.via,
+    conditions: conditionsOf(t.rule.when),
+    effects: t.rule.then,
+    cost: t.rule.cost,
+    evidence: t.concept.evidence.slice(-6),
+  }));
+}
+
+/** One record of the world's model of itself, as the Codex renders it. */
+export interface ConceptView extends TechniqueView {
+  /** How many living or dead bodies hold this record. */
+  holders: number;
+  origin: Origin;
+}
+
+/**
+ * The world's ontology, folded out of the bodies that hold it. There is no
+ * separate table and no separate truth: a concept exists because somebody
+ * carries it, and a record held by twenty people is one concept with twenty
+ * holders. Transmission will copy them (S3); until then a copy is what
+ * knowledge is.
+ */
+export function codexOf(bodies: Array<{ techniques: Technique[] }>): ConceptView[] {
+  const byId = new Map<string, ConceptView>();
+  for (const body of bodies) {
+    for (const view of techniqueViews(body)) {
+      const held = byId.get(view.id);
+      if (held) {
+        held.holders += 1;
+        continue;
+      }
+      const technique = body.techniques.find((t) => t.rule.id === view.id)!;
+      byId.set(view.id, { ...view, holders: 1, origin: technique.rule.origin });
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+}
+
+/* -------------------------------------------------------------------------- */
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** Keep a word the world invented, minus anything that is not a word. */
+function sanitize(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+}
+
+function plainProps(props: Record<string, unknown>): Record<string, number | string | boolean> {
+  const out: Record<string, number | string | boolean> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(props)) {
+    if (count >= 16) break;
+    if (typeof value === 'number' && Number.isFinite(value)) out[key.slice(0, 32)] = value;
+    else if (typeof value === 'boolean') out[key.slice(0, 32)] = value;
+    else if (typeof value === 'string') out[key.slice(0, 32)] = sanitize(value).slice(0, 48);
+    count++;
+  }
+  return out;
+}

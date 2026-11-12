@@ -18,10 +18,13 @@
  * hash covers it (the journal lives in `SimState`).
  */
 
-import { BODY } from '@ais/world';
+import { BODY, ONTOLOGY, factsOfBody, proposeFromHistory, type Technique } from '@ais/world';
 // The will lives behind its own entry point so that the browser bundle never
 // carries the validator (zod) for a decision that is made on the server.
-import { observe, parseIntention, willPrompt, type Intention } from '@ais/world/will';
+import {
+  inventionPrompt, observe, observeForInvention, parseConceptClaim, parseIntention, willPrompt,
+  type Intention,
+} from '@ais/world/will';
 import { LlmClient, jsonFromText, type LlmMetrics } from '@ais/llm';
 import type { WorldRuntime } from './sim';
 
@@ -29,14 +32,22 @@ import type { WorldRuntime } from './sim';
 export interface JournalEntry {
   tick: number;
   bodyId: string;
-  model: string;
+  /**
+   * What was asked: an order for the next step (`intention`) or an idea about
+   * one of the body's own outcomes (`concept`). Absent in a snapshot written
+   * before the open ontology existed, where every entry was an intention.
+   */
+  kind?: 'intention' | 'concept';
+  model: string | null;
   latencyMs: number;
-  via: 'network' | 'cache';
+  via: 'network' | 'cache' | 'outcome';
   /** The normalized observation the model was given: replay reads this, not the world. */
   input: unknown;
   /** The raw answer. Kept because validation can be audited, never parsed again. */
   answer: string;
   intention: Intention | null;
+  /** The record a concept answer produced, when it produced one. */
+  technique?: Technique | null;
   accepted: boolean;
   /** Why an answer was refused: `schema`, `half-a-place`, `too-far`, … */
   reason: string | null;
@@ -54,28 +65,44 @@ export interface WillStatus {
   lastError: string | null;
   journal: number;
   cadenceMinutes: number;
+  /** How often the world asks for an idea, in simulated minutes. */
+  inventMinutes: number;
+  /** Hypotheses that became a record on a body, and claims that were refused. */
+  invented: number;
+  refusedClaims: number;
+  lastInventTick: number | null;
   llm: LlmMetrics;
 }
 
 export interface DeliberatorOptions {
   client?: LlmClient | null;
   cadenceMinutes?: number;
+  inventMinutes?: number;
 }
 
 export class Deliberator {
   private readonly client: LlmClient | null;
   private readonly cadence: number;
+  private readonly inventCadence: number;
   private lastAskTick: number | null = null;
+  private lastInventTick: number | null = null;
   private inFlight = false;
+  private inventInFlight = false;
   private cursor = 0;
+  private inventCursor = 0;
   private asked = 0;
   private accepted = 0;
   private refused = 0;
+  private invented = 0;
+  private refusedClaims = 0;
   private lastError: string | null = null;
 
   constructor(opts: DeliberatorOptions = {}) {
     this.client = opts.client ?? null;
     this.cadence = opts.cadenceMinutes ?? BODY.WILL_TICK_MINUTES;
+    // Ideas are rarer than decisions: an invention is an experiment, and an
+    // experiment needs an hour of the body's life to mean anything.
+    this.inventCadence = opts.inventMinutes ?? BODY.WILL_TICK_MINUTES * 2;
   }
 
   get enabled(): boolean {
@@ -93,6 +120,10 @@ export class Deliberator {
       lastError: this.lastError,
       journal,
       cadenceMinutes: this.cadence,
+      inventMinutes: this.inventCadence,
+      invented: this.invented,
+      refusedClaims: this.refusedClaims,
+      lastInventTick: this.lastInventTick,
       llm: this.client
         ? this.client.metrics()
         : {
@@ -138,6 +169,7 @@ export class Deliberator {
       const entry: JournalEntry = {
         tick,
         bodyId,
+        kind: 'intention',
         model: completion.model,
         latencyMs: completion.latencyMs,
         via: completion.via,
@@ -170,5 +202,110 @@ export class Deliberator {
       // own reflexes are the fallback, and they cost the world nothing.
       this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
     }
+  }
+
+  /**
+   * Ask for an idea, if it is time. Returns immediately, like `maybe()`.
+   *
+   * This is the second question the world asks: not "what do I do next" but
+   * "is there something here I have not worked out". The answer is a *claim*
+   * about a rule; it becomes a record on one body only after the interpreter
+   * accepts it, and it is judged afterwards by trials in the world, never by
+   * the model's confidence.
+   *
+   * With the gateway off the question is not asked, and the body's own measured
+   * history proposes the hypothesis instead: same vocabulary, same validator,
+   * same trials. The world keeps inventing without a network, and a world that
+   * has measured nothing invents nothing.
+   */
+  maybeInvent(rt: WorldRuntime): Promise<void> | null {
+    if (this.inventInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastInventTick != null && tick - this.lastInventTick < this.inventCadence) return null;
+    // Only a body that has actually measured an outcome can have an idea about
+    // it: a hypothesis with no experience behind it is a guess about nothing.
+    const able = rt.sim.bodies.filter(
+      (b) => !b.cause && (b.baselines['forage.kcal']?.n ?? 0) >= ONTOLOGY.PROPOSE_MIN_REALISATIONS,
+    );
+    if (!able.length) return null;
+    const body = able[this.inventCursor % able.length];
+    this.inventCursor++;
+    this.lastInventTick = tick;
+    this.inventInFlight = true;
+    // The caller is the ticker and it does not await this.
+    return this.askConcept(rt, body.id, tick).finally(() => { this.inventInFlight = false; });
+  }
+
+  private async askConcept(rt: WorldRuntime, bodyId: string, tick: number): Promise<void> {
+    const body = rt.sim.bodies.find((b) => b.id === bodyId);
+    if (!body || body.cause) return;
+    const input = observeForInvention(rt.bodyWorld, body, tick);
+    let model: string | null = null;
+    let answer = '';
+    let via: 'network' | 'cache' | 'outcome' = 'outcome';
+    let latencyMs = 0;
+    let technique: Technique | null = null;
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const prompt = inventionPrompt(input);
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true },
+        );
+        model = completion.model;
+        answer = completion.content;
+        via = completion.via;
+        latencyMs = completion.latencyMs;
+        const verdict = parseConceptClaim(jsonFromText(completion.content), {
+          id: `${bodyId}:${Math.round(tick)}`,
+          agent: bodyId,
+          tick,
+          place: { x: body.x, y: body.y },
+          via: 'model',
+          known: body.techniques.map((t) => t.concept.id),
+        });
+        technique = verdict.technique;
+        reason = verdict.reason;
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+      }
+    }
+
+    if (!technique) {
+      const fallback = proposeFromHistory(body, factsOfBody(rt.bodyWorld, body, tick), tick);
+      if (fallback.technique) {
+        technique = fallback.technique;
+        reason = null;
+        // The proposer is deterministic in the body, the tick and the world, but
+        // it is still journaled: the journal is what a replay reads, and a replay
+        // must not have to run a mechanism a second time to know what happened.
+        via = 'outcome';
+      } else if (!reason) {
+        reason = fallback.reason;
+      }
+    }
+
+    if (!technique) {
+      this.refusedClaims++;
+      if (answer) {
+        rt.sim.journal.push({
+          tick, bodyId, kind: 'concept', model, latencyMs, via, input, answer,
+          intention: null, technique: null, accepted: false, reason,
+        });
+      }
+      return;
+    }
+
+    const current = rt.sim.bodies.find((b) => b.id === bodyId);
+    if (!current || current.cause) return;
+    current.techniques.push(technique);
+    this.invented++;
+    rt.sim.journal.push({
+      tick, bodyId, kind: 'concept', model, latencyMs, via, input, answer,
+      intention: null, technique, accepted: true, reason: null,
+    });
   }
 }

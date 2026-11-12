@@ -209,6 +209,13 @@ Rules:
   shipped screen.
 - The interface shows the world, never a task list: no objective, quest log,
   progress bar or reward notification (§"It is a sandbox").
+- **A record of the open ontology** (2026-11-12) is one card of the drawer's own
+  type: 11 px UI face, a muted `rgba(148,163,184,0.07)` row, one 2 px left rule
+  that is slate while *being tried*, warm green (`#8fc9a0`) when kept and cold
+  red (`#e07a78`) when given up, the condition and the effect in the mono face,
+  and the trials as a quiet note (`seen 6 · 1 better · 0 worse`). A record
+  without a name reads **not named yet** — never a placeholder name, never a
+  grey block. Nothing in the card may invent a word for a thing.
 
 ## 7. Forbidden shortcuts
 

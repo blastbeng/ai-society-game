@@ -769,3 +769,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .sheet-will { margin: 6px 0 0; font-size: 12px; line-height: 1.55; color: var(--text); }
 .sheet-will .will-action { font-weight: 600; color: var(--accent); }
 .sheet-will .will-because { color: var(--muted); }
+
+/* The open ontology: one record of what a body has worked out. Generic by
+   construction — a condition over the core facts, an effect, a price, and the
+   trials that decided it. Nothing here is content: a record with no name says
+   so. */
+.technique-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.technique {
+  padding: 8px 9px; border-radius: 7px; font-size: 11px;
+  background: rgba(148, 163, 184, 0.07); border-left: 2px solid rgba(148, 163, 184, 0.25);
+}
+.technique.state-adopted { border-left-color: #8fc9a0; }
+.technique.state-rejected { border-left-color: #e07a78; opacity: 0.78; }
+.technique-head { display: flex; align-items: baseline; gap: 8px; }
+.technique-name { font-weight: 600; color: var(--text); }
+.technique-kind { font-size: 10px; color: var(--muted); }
+.technique-state { margin-left: auto; font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.technique.state-adopted .technique-state { color: #8fc9a0; }
+.technique.state-rejected .technique-state { color: #e07a78; }
+.technique-line { display: flex; gap: 6px; margin-top: 4px; line-height: 1.45; }
+.technique-key { flex: 0 0 auto; color: var(--faint); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; padding-top: 1px; }
+.technique-line .mono { color: var(--text); overflow-wrap: anywhere; }
+.technique-note { margin-top: 5px; color: var(--faint); font-size: 10px; }

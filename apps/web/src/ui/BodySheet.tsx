@@ -1,6 +1,7 @@
 import type { BodyView } from '../types';
 import { dict, type Lang } from '../i18n';
 import { CloseIcon, TargetIcon } from './Icons';
+import { TechniqueCard } from './Technique';
 
 /**
  * The inhabitant sheet: what a body *is*, not what it decides.
@@ -171,6 +172,21 @@ export function BodySheet({
         </ul>
       )}
       <p className="sheet-hint">{t.bondHint}</p>
+
+      <div className="section-title">
+        {t.invented}
+        {body.techniqueCount > 0 ? <span className="section-count">{body.techniqueCount}</span> : null}
+      </div>
+      {body.techniques.length === 0 ? (
+        <p className="sheet-empty">{t.inventedNone}</p>
+      ) : (
+        <ul className="technique-list">
+          {body.techniques.map((record) => (
+            <TechniqueCard key={record.id} lang={lang} view={record} />
+          ))}
+        </ul>
+      )}
+      <p className="sheet-hint">{t.inventedHint}</p>
 
       <div className="section-title">{t.perceives}</div>
       {body.aware.length === 0 ? (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
-import type { BodyView, ChronicleEvent, PublicWorld, Session } from './types';
+import type { BodyView, ChronicleEvent, ConceptView, PublicWorld, Session } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
 import { MapCanvas } from './ui/MapCanvas';
@@ -58,6 +58,7 @@ export default function App() {
   const [mapVersion, setMapVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [bodies, setBodies] = useState<BodyView[]>([]);
+  const [codex, setCodex] = useState<ConceptView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
 
@@ -241,7 +242,11 @@ export default function App() {
     let alive = true;
     const load = (): void => {
       api.state()
-        .then((st) => { if (alive && Array.isArray(st.bodies)) setBodies(st.bodies); })
+        .then((st) => {
+          if (!alive) return;
+          if (Array.isArray(st.bodies)) setBodies(st.bodies);
+          if (Array.isArray(st.codex)) setCodex(st.codex);
+        })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };
     load();
@@ -478,6 +483,7 @@ export default function App() {
               user={user}
               chronicle={chronicle}
               bodies={bodies}
+              codex={codex}
               selectedId={selectedId}
               followingId={followingId}
               onSelect={selectBody}

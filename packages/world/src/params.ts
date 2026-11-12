@@ -650,5 +650,46 @@ export const BODY = {
   LOCAL_CACHE: 8192,
 } as const;
 
+/**
+ * The open ontology (S2). A rule an invented record may carry is expressed over
+ * the closed vocabulary of `ontology.ts`: facts of the core state, one measured
+ * outcome per primitive action, a modifier with a bounded factor and duration,
+ * and a cost paid out of the body's own store. Nothing here names a culture, a
+ * technique or a thing: every value is a physical quantity.
+ */
+export const ONTOLOGY = {
+  /** How often a body weighs its rules against its state (simulated minutes). */
+  RULE_CHECK_MINUTES: 2,
+  /** Bounds of a modifier: a factor outside this range is not a mechanism. */
+  FACTOR_MIN: 0.5,
+  FACTOR_MAX: 2,
+  /** A modifier lives between these simulated minutes. */
+  MODIFIER_MIN_MINUTES: 30,
+  MODIFIER_MAX_MINUTES: 480,
+  /** Between two firings of the same rule: the effect must be over for a while. */
+  RULE_GAP_MINUTES: 60,
+  /** A rule may read at most this many conditions: a decision is not a formula. */
+  PREDICATE_MAX_TERMS: 4,
+  /** A cost may not exceed this many kcal (or litres) in one firing. */
+  COST_MAX: 900,
+  /** Realisations of the outcome needed before a body may propose a rule. */
+  PROPOSE_MIN_REALISATIONS: 4,
+  /** A body proposes at most with this probability per cadence, drawn from its id. */
+  PROPOSE_CHANCE: 0.18,
+  /** The running mean of an outcome keeps at most this many realisations. */
+  BASELINE_TAU: 40,
+  /** Realisations of the outcome that make a trial decidable. */
+  TRIAL_REALISATIONS: 6,
+  /** Win ratios at which a rule is adopted or rejected. */
+  ADOPT_WIN_FRACTION: 0.6,
+  REJECT_WIN_FRACTION: 0.4,
+  /** A technique nobody has used for this long is forgotten (simulated days). */
+  FORGET_DAYS: 60,
+  /** A rejected rule is kept this long, so the Codex can show the refusal. */
+  REJECT_KEEP_DAYS: 10,
+  /** A concept label the world (or a model) wrote is kept at most this long. */
+  LABEL_MAX: 32,
+} as const;
+
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */
 export const LEVEL_PX = WORLD.LEVEL_PX;

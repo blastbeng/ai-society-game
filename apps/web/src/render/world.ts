@@ -5,6 +5,7 @@ import {
   BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, heightAt, latitudeAt,
   tileAt, waterAt, weatherAt, worldTime,
   type Chunk, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
+  type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
@@ -223,6 +224,10 @@ export interface BodyView {
   knows: number;
   /** The intention in force on this body, or null: an order, never a goal. */
   intent: { action: string; until: number; because: string } | null;
+  /** What this body has worked out, with the trials that decided it (S2). */
+  techniques: TechniqueView[];
+  /** How many records it holds in all. */
+  techniqueCount: number;
 }
 
 export interface EngineOptions {

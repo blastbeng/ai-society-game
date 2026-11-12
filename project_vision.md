@@ -1059,6 +1059,112 @@ technique that measurably changes behaviour, with zero cultural nouns in the
 engine source. The first consumer must be real (a rule that changes what a body
 does), not a library with no caller.
 
+### 2026-11-12, session 17 — the open ontology: a record is data and the interpreter is its only meaning
+
+**Decision (binding).** S2 unit 2 is the ontology, and it is built in three
+pieces, each with one job:
+
+1. **`packages/world/src/ontology.ts`** — a *closed vocabulary* and an
+   **interpreter**. No `eval`, no generated code, no `switch` on a word:
+   - facts a condition may read: `body.{water,energy,fatigue,warmth,coreC,injury,health,distress,fear}`,
+     `air.{temperature,precipitation,windSpeed,daylight}`, `ground.{food,shelter,water}`,
+     `self.others` — the numbers the body layer already computes for its own
+     physiology and its own senses;
+   - outcomes a rule may change: `forage.kcal`, and **one call site per outcome**
+     (`completeAction`, where the action produces it);
+   - effects: `modifier{outcome,factor,minutes}` and `consume{target,amount}`;
+   - predicates: `{fact,op,value}` composed with `all` / `any` / `not`, at most
+     `PREDICATE_MAX_TERMS` 4 leaves and depth 3.
+
+   `move`, `transform`, `create`, `bind` and `destroy` are named by the closed
+   core the constitution asks for and are **refused** (`effect`) until they have
+   a consumer in the body layer. A record that cannot be applied is not a
+   capability, it is a sentence, and pretending otherwise would put dead
+   vocabulary in the state.
+
+2. **Knowledge is a property of a mind, not of a place.** A `Technique` (a
+   `ConceptRecord` plus the `RuleRecord` that makes it executable) lives on the
+   body that holds it, in `Body.techniques`, and is in the snapshot and in the
+   digest. There is no separate world table and no second source of truth: the
+   **Codex is folded out of the holders** (`codexOf`), a record held by twenty
+   people is one concept with twenty holders, and 0 records at t=0 is a state,
+   not a gap. Transmission will copy them (S3); until then a copy is what
+   knowledge is, and a record whose holder dies is still history in the
+   chronicle and gone from the Codex — which is what *lost* means.
+
+3. **An invention is decided by measurement, not by confidence.**
+
+   - Firing a rule spends its `cost` **out of the body's own store** (a hungry
+     body does not experiment: `decide` only weighs rules above
+     `HUNGER_BELOW`), starts its modifier and opens a **trial window**.
+   - Every realisation of the outcome inside the window is recorded. The
+     window closes into one number: `gained − baseline·n − spent`.
+   - The baseline is the body's **own running mean of that outcome with no rule
+     in force**. It is updated only while nothing modifies the outcome,
+     otherwise the technique would be measured against itself and every
+     invention would win.
+   - `TRIAL_REALISATIONS` 6 realisations and a win ratio ≥ `ADOPT_WIN_FRACTION`
+     0.6 → **adopted**; ≤ `REJECT_WIN_FRACTION` 0.4 → **rejected**, and a
+     rejected rule is never tried again. A window with nothing to apply to is
+     *no evidence*: the body paid, and learned that the price bought nothing.
+   - **Conservation of the experiment**: a cost must be paid in the unit its
+     outcome is measured in (`cost-unit`), so the price and the gain are the
+     same kind of number. A cost above `COST_MAX` 900, a factor outside
+     `0.5 … 2`, a duration outside `30 … 480` min and a modifier of exactly 1
+     are refused.
+   - **Forgetting**: a technique nobody has used for `FORGET_DAYS` 60 is
+     dropped, a rejected one is kept `REJECT_KEEP_DAYS` 10 so the Codex can
+     show the refusal. Knowledge is not a file; this is the mechanism that keeps
+     a body's records proportional to the life that renews them, and it is a
+     forgetting, never a cap on the world.
+
+4. **Two proposers, one validator.** A deliberation asks a model for a claim
+   (`inventionPrompt`, outside the tick, journaled) and — when the chain is off,
+   degraded, or its answer is refused — the body's **own measured history**
+   proposes one (`proposeFromHistory`: an outcome it has realised at least
+   `PROPOSE_MIN_REALISATIONS` 4 times, one of its own facts at that fact's
+   physical resolution, a factor and a price from a documented grid, at
+   `PROPOSE_CHANCE` 0.18 per cadence). Both go through `interpretClaim`,
+   the same trials and the same verdict. Consequence, recorded so no later
+   session is surprised: **with the gateway off the world invents, and invents
+   without words** — `label` and `kind` are empty because no mind has named
+   anything, and the interface says *not named yet*. The world is not gated on
+   the gateway; the *naming* is.
+
+**Verdicts of the audit of this session.**
+
+| Area | Verdict | Reason |
+| --- | --- | --- |
+| `Body` record | **extended** (`techniques`, `effects`, `baselines`) | knowledge, the rule in force and the measurement are state: snapshot, digest, sheet |
+| `completeAction` forage | **extended**, one call site | the outcome is measured where it is produced; adding an outcome is adding a call site, never a mechanism |
+| `decide` | **extended** (rule firing before the will, above `HUNGER_BELOW`) | a rule changes what a body *gets*; it never orders a step, so the reflex vocabulary stays the only vocabulary |
+| `stepBodies` | **extended** (settle + forget, one event each when a verdict changes) | the trial closes on the world's clock, not on a decision |
+| `JournalEntry` | **extended** (`kind`, `technique`, `via: 'outcome'`) | the journal is what a replay reads; a hypothesis is journaled even when it is deterministic |
+| Codex drawer / inhabitant sheet | **extended** (generic record card) | renders whatever exists, from the record's own structure; no section filled by hand, no invented name |
+| `apps/server/test/will.test.ts` | **kept** | the boundary of the will is unchanged |
+
+**Measured.** `packages/world/test/ontology.test.ts` 20 tests (validation,
+firing and its price, adoption by measurement, refusal, baseline cleanliness,
+forgetting, a foraging body gaining ×1.4 on the same ground, an empty ontology
+at t=0, holders in the Codex, a deterministic proposer that invents nothing
+without experience). `apps/server/test/invent.test.ts` 6 tests, including
+**the world working something out on its own**: with no client at all, a band
+left alive for four simulated days produces records with `via: 'outcome'` and
+no name, in 4.2 s on the Raspberry Pi including the invention cadence.
+
+**Declared debt.** One outcome (`forage.kcal`); the other primitive actions have
+no measured quantity yet. Nothing is transmitted (S3), so every record belongs
+to its inventor. The production gateway still answers `400 no_db_connection`, so
+names — and with them the world's first words — do not exist in production
+today; the mechanism is verified against a real HTTP server in
+`apps/server/test/invent.test.ts`, exactly as the will was in session 15.
+
+**Next admissible unit: S3 — transmission.** A record copied from one body to
+another with loss (imitation of what was *seen done*, teaching of what is
+*held*), the copy diverging from the original, and a technique lost when its
+last holder forgets or dies. That is the mechanism S2 deliberately does not
+have: `Body.techniques` is already the right shape for it.
+
 ## 3. Open questions
 
 - **Regional chronicle.** S0 watches the spawn point. From S1 the watchers are

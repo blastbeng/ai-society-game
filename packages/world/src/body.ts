@@ -12,6 +12,10 @@ import {
   bondViews, blocked, decayBonds, fearOf, grieved, knows, nursed, normalizeBond, roomBetween, sharedWarmth,
   updateAffect, warmthPreference, type Bond, type BondView,
 } from './relation';
+import {
+  factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, settleTechniques, techniqueViews,
+  type ActiveEffect, type Baseline, type FactSheet, type Technique, type TechniqueView,
+} from './ontology';
 
 /**
  * The body of a human being with empty hands.
@@ -132,6 +136,17 @@ export interface Body {
    * always have the last word when the body is failing.
    */
   intent: Intention | null;
+  /**
+   * What this body has worked out and holds (S2's open ontology): records of a
+   * rule it can apply, each with its provenance, its trials and its evidence.
+   * Knowledge is a property of a mind, not of the world: a record exists because
+   * this body carries it, and it is forgotten when it is not used.
+   */
+  techniques: Technique[];
+  /** The rules in force on this body right now, with the trial they are paying for. */
+  effects: ActiveEffect[];
+  /** The body's own running mean of what an outcome gives it, per outcome. */
+  baselines: Record<string, Baseline>;
 
   action: BodyAction;
   /** True once the body has reached the spot where the action happens. */
@@ -217,6 +232,14 @@ export interface BodyView {
    */
   bonds: BondView[];
   knows: number;
+  /**
+   * What this body has worked out, with the trials that decided it. A record
+   * with no word yet has an empty label: the world has not named it, and the
+   * sheet says so instead of inventing a name.
+   */
+  techniques: TechniqueView[];
+  /** How many records this body holds in all (the list is complete today). */
+  techniqueCount: number;
 }
 
 /** One body as another one perceived it: the geometry of the encounter. */
@@ -235,7 +258,7 @@ export interface BodyAwareness {
 }
 
 export interface BodyEvent {
-  kind: 'death' | 'injury' | 'birth';
+  kind: 'death' | 'injury' | 'birth' | 'technique';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -933,6 +956,31 @@ function scan(
 }
 
 /**
+ * The facts of one body at one instant, in the closed vocabulary of the open
+ * ontology: what a rule's condition may read, and nothing else. It is built from
+ * the same senses and the same physiology the reflexes use, so a record can
+ * never know something the body does not.
+ *
+ * (The server also reads this to propose a hypothesis from a body's measured
+ * history, which is why it is exported rather than private to the decision.)
+ */
+export function factsOfBody(world: BodyWorld, body: Body, tick: number): FactSheet {
+  const air = world.sensed(tick, body.x, body.y);
+  const here = world.local(Math.round(body.x), Math.round(body.y));
+  return factsOf({
+    water: waterFraction(body),
+    energy: energyFraction(body),
+    warmth: warmthFraction(body),
+    coreC: body.coreC,
+    fatigue: body.fatigue,
+    injury: body.injury,
+    health: body.health,
+    distress: body.distress,
+    fear: body.fear,
+  }, air, here, daylightAt(body, tick), body.aware.length);
+}
+
+/**
  * The reflex layer: choose the next action from need, sense and body only.
  * Priority is survival first (water, warmth, fuel, rest), and is the same for
  * every body; what differs between individuals is what they sense, how far
@@ -1218,6 +1266,18 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     return;
   }
 
+  /**
+   * 3c. The rules this body has worked out (S2).
+   *
+   * A technique is effort spent *now*, out of the body's own store, in exchange
+   * for more of what one of its own actions yields while the effect lasts. It is
+   * weighed after the survival layers, because a hungry body does not
+   * experiment: it eats. No record can order a step — a rule may change what
+   * the body gets and what it pays, never what it does — so the vocabulary of
+   * the reflexes stays the only vocabulary of the world.
+   */
+  if (energy > BODY.HUNGER_BELOW) fireTechniques(body, factsOfBody(world, body, tick), tick);
+
   // 3b. An order from the will, if one is in force and the body is not failing.
   if (pursueIntent()) return;
 
@@ -1482,8 +1542,15 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
     }
   } else if (body.action === 'forage') {
     const sense = world.local(gx, gy);
-    body.energyKcal = Math.min(glycogenCapacity(body), body.energyKcal + sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY);
+    // What the forage yields is the ground's product, multiplied by whatever a
+    // rule this body holds and has paid for is changing right now (S2). The
+    // yield is then *measured*: it is what makes the next candidate rule
+    // decidable, and what a trial is judged on.
+    const factor = modifierFactor(body, 'forage.kcal', tick);
+    const gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
+    body.energyKcal = Math.min(glycogenCapacity(body), body.energyKcal + gained);
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
+    noteOutcome(body, 'forage.kcal', gained, tick);
   }
   body.action = 'idle';
   body.engaged = false;
@@ -1577,6 +1644,44 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     // Forgetting: a bond nobody renewed fades, and what is left of nothing is
     // dropped. This is a mechanism of memory, not a limit on the world.
     decayBonds(body, tick, dtMinutes);
+
+    // A rule whose window is over has been tested: what it produced above the
+    // body's own baseline, minus what it cost, is what adopted or rejected it.
+    for (const settled of settleTechniques(body, tick)) {
+      if (!settled.changed) continue;
+      events.push({
+        kind: 'technique',
+        bodyId: body.id,
+        severity: settled.state === 'adopted' ? 0.35 : 0.22,
+        data: {
+          ruleId: settled.technique.rule.id,
+          conceptId: settled.technique.concept.id,
+          state: settled.state,
+          realisations: settled.technique.rule.adoption.realisations,
+          wins: settled.technique.rule.adoption.wins,
+          losses: settled.technique.rule.adoption.losses,
+          net: round(settled.net, 2),
+          x: round(body.x, 1),
+          y: round(body.y, 1),
+        },
+      });
+    }
+    // Knowledge that is not used is lost. Forgetting is the mechanism that keeps
+    // a record proportional to the life that renews it, never a cap on the world.
+    for (const gone of forgetTechniques(body, tick)) {
+      events.push({
+        kind: 'technique',
+        bodyId: body.id,
+        severity: 0.3,
+        data: {
+          ruleId: gone.rule.id,
+          conceptId: gone.concept.id,
+          state: 'forgotten',
+          x: round(body.x, 1),
+          y: round(body.y, 1),
+        },
+      });
+    }
 
     // A body that cannot walk does not decide and does not wander: it is in the
     // arms that carry it (see `carry`, which runs after the step).
@@ -1975,6 +2080,11 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     distress: 0,
     fear: 0,
     intent: null,
+    // Nothing is inherited but a body: what a mind works out is not in the
+    // blood, and this one has worked nothing out yet.
+    techniques: [],
+    effects: [],
+    baselines: {},
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -2213,6 +2323,11 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     distress: 0,
     fear: 0,
     intent: null,
+    // The open ontology is empty at t=0: nobody has worked anything out, no
+    // rule is in force, and nothing has been measured yet.
+    techniques: [],
+    effects: [],
+    baselines: {},
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -2283,6 +2398,8 @@ export function bodyView(body: Body, tick: number): BodyView {
       : null,
     bonds: bondViews(body),
     knows: Object.keys(body.bonds).length,
+    techniques: techniqueViews(body),
+    techniqueCount: body.techniques.length,
   };
 }
 
@@ -2328,6 +2445,12 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before the will existed has no order in force: the body
   // is given none, and its reflexes speak for it until a deliberation arrives.
   if (body.intent === undefined) body.intent = null;
+  // A snapshot written before the open ontology has no records, no rule in
+  // force and no measurement of its own. The past is not invented: a body
+  // starts knowing nothing and learns from the next hour it lives.
+  if (!Array.isArray(body.techniques)) body.techniques = [];
+  if (!Array.isArray(body.effects)) body.effects = [];
+  if (!body.baselines || typeof body.baselines !== 'object' || Array.isArray(body.baselines)) body.baselines = {};
   return body;
 }
 

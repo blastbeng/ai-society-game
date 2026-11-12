@@ -12,7 +12,11 @@
  */
 
 import { z } from 'zod';
-import { BODY, WORLD } from './params';
+import { BODY, ONTOLOGY, WORLD } from './params';
+import {
+  COST_UNITS, FACT_KEYS, OUTCOMES, interpretClaim, techniqueViews,
+  type ClaimContext, type ClaimVerdict,
+} from './ontology';
 import { ageYearsAt, energyFraction, fatCapacity, reserveFraction, waterFraction, warmthFraction, type Body, type BodyAction, type BodyWorld, type LocalSense } from './body';
 import { daylightFactor, localMinutesAt, sunEphemeris, worldTime } from './clock';
 import { latitudeAt } from './terrain';
@@ -209,6 +213,88 @@ const SYSTEM = [
 /** The two messages a deliberation is given: instructions and the observation. */
 export function willPrompt(obs: Observation): { system: string; user: string } {
   return { system: SYSTEM, user: JSON.stringify(obs) };
+}
+
+/* -------------------------------------------------------------------------- */
+/* The invention question                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A deliberation may also be *about* an idea. The question is asked outside the
+ * tick, like the will, and the answer is a claim — never a change to the world:
+ * `interpretClaim` validates it against the closed vocabulary, and only then is
+ * it a record with provenance, a trial and (later) a verdict.
+ *
+ * Nothing in this prompt names a culture, a tool or a custom. The model is
+ * asked for a rule about one physical outcome of one of the body's own actions,
+ * in the vocabulary the interpreter understands, and it may invent the words it
+ * wants for what it has thought of — those words are the world's first names,
+ * and they are data.
+ */
+const INVENTION_SYSTEM = [
+  'You are the mind of one human body in a simulated world with empty hands. You are trying to work something out about getting food.',
+  'State exactly one rule, in a closed vocabulary, that changes what this body obtains from foraging while it holds. A machine applies it literally: it cannot follow anything you do not express.',
+  `Facts (numbers) a condition may read: ${FACT_KEYS.join(', ')}.`,
+  'A condition is one comparison: {"fact":"<one of the facts>","op":"lt"|"lte"|"gt"|"gte","value":<number>}, or {"all":[<conditions>]} / {"any":[<conditions>]} / {"not":<condition>}.',
+  'The only outcome you may change is "forage.kcal": the kilocalories of food the body gets from one foraging trip.',
+  `Effects: [{"op":"modifier","outcome":"forage.kcal","factor":<${ONTOLOGY.FACTOR_MIN}-${ONTOLOGY.FACTOR_MAX}>,"minutes":<${ONTOLOGY.MODIFIER_MIN_MINUTES}-${ONTOLOGY.MODIFIER_MAX_MINUTES}>}]. A factor of 1 changes nothing and is refused.`,
+  `Cost: [{"target":"${COST_UNITS[OUTCOMES[0]]}","amount":<0-${ONTOLOGY.COST_MAX}>}] — effort the body pays out of its own store when the rule starts. A technique that costs more than it yields will be rejected by measurement.`,
+  'Reply with one JSON object and nothing else, with exactly these keys:',
+  '{"kind":"<one short word you invent for what kind of thing this is>","label":"<a short name you invent for it>","when":<condition>,"then":<effects>,"cost":<cost>,"because":"<a short physical reason>"}',
+  'Use only what the observation says: do not invent food, water, people or places. The rule must be something this body could act on today.',
+].join('\n');
+
+/** The observation plus what this body has already measured and already holds. */
+export interface InventionObservation extends Observation {
+  knowledge: {
+    /** How many realisations of the outcome this body has measured, and their mean. */
+    samples: number;
+    meanKcal: number | null;
+    /** What it has already worked out, so it does not propose the same thing twice. */
+    holds: ReturnType<typeof techniqueViews>;
+  };
+}
+
+export function observeForInvention(world: BodyWorld, body: Body, tick: number): InventionObservation {
+  const baseline = body.baselines['forage.kcal'];
+  return {
+    ...observe(world, body, tick),
+    knowledge: {
+      samples: baseline?.n ?? 0,
+      meanKcal: baseline ? round(baseline.mean, 1) : null,
+      holds: techniqueViews(body),
+    },
+  };
+}
+
+export function inventionPrompt(obs: InventionObservation): { system: string; user: string } {
+  return { system: INVENTION_SYSTEM, user: JSON.stringify(obs) };
+}
+
+/** The outer shape of a claim. Semantics belong to the interpreter, not to zod. */
+export const ConceptClaimSchema = z.object({
+  kind: z.string().max(ONTOLOGY.LABEL_MAX).optional(),
+  label: z.string().max(ONTOLOGY.LABEL_MAX).optional(),
+  props: z.record(z.union([z.number(), z.string().max(48), z.boolean()])).optional(),
+  when: z.unknown(),
+  then: z.array(z.unknown()).min(1).max(3),
+  cost: z.array(z.unknown()).max(3).optional(),
+  parents: z.array(z.string().max(80)).max(4).optional(),
+  because: z.string().max(240).optional(),
+});
+
+/**
+ * Validate a claim a model made. Two gates, in this order: the outer shape is
+ * zod's, and everything that makes the rule *executable* — a fact that exists, a
+ * factor inside its bounds, a cost in the unit of its own outcome — is the
+ * interpreter's, so a model answer and a hypothesis drawn from experience are
+ * held to exactly the same standard.
+ */
+export function parseConceptClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
+  const parsed = ConceptClaimSchema.safeParse(raw);
+  if (!parsed.success) return { technique: null, reason: 'schema' };
+  const verdict = interpretClaim(parsed.data, ctx);
+  return verdict;
 }
 
 function round(v: number, digits: number): number {

@@ -11,11 +11,15 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S2 — will and the open ontology** (unit 1 closed 2026-11-12: the
-  **will** — a deliberation asked outside the tick, over LiteLLM, whose validated
-  answer becomes an *intention* on one body and an entry in the **decision
-  journal**, with the reflex layer as the body that may always refuse it, and the
-  game identical when the gateway is off; S1 is closed behind it)
+- Status: **S2 — will and the open ontology** (closed 2026-11-12, in two units:
+  the **will** — a deliberation asked outside the tick whose validated answer
+  becomes an *intention* on one body and an entry in the **decision journal**,
+  with the reflex layer as the body that may always refuse it — and the **open
+  ontology** — `Concept`/`Rule` records carried by the bodies that hold them, an
+  interpreter over a closed vocabulary (no `eval`), an invention pipeline whose
+  every proposal is validated and then **adopted or rejected by measurement**,
+  the Codex folded out of the holders, and the world inviting itself with the
+  gateway off, without words; S1 is closed behind it)
 - Live: <http://192.0.2.11:18090> (systemd unit `docker-compose@ai-society-game`)
 
 ---
@@ -26,7 +30,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
-| **S2 — will and open ontology** | **in progress (session 15: unit 1 closed — the will)** | a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it; the gateway off leaves the game identical. **Not yet**: the concept/rule records and their interpreter (unit 2), which is what will let the world invent its first technique |
+| **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
 | S5 — individuals that learn | not started | `packages/policy` |
@@ -281,6 +285,26 @@ Follow camera (`apps/web/src/render/follow.ts` and `setViewInset` in
 | `FOLLOW_TAU_MS` | `120` | time constant of the pursuit: 63 % of the remaining distance per 120 ms, whatever the frame rate |
 | `VIEW_INSET_MAX` | `65 %` of the viewport | the strip a bottom panel may reserve before the frame it describes would be swallowed |
 
+The open ontology (`ONTOLOGY` in `packages/world/src/params.ts`; the facts and
+outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `RULE_CHECK_MINUTES` | `2` | how often a body weighs its rules against its state |
+| `FACTOR_MIN` / `FACTOR_MAX` | `0.5` / `2` | the bounds of a modifier: outside them it is not a mechanism |
+| `MODIFIER_MIN_MINUTES` / `MODIFIER_MAX_MINUTES` | `30` / `480` | the life of a modifier |
+| `RULE_GAP_MINUTES` | `60` | after an effect ends, before the same rule may fire again |
+| `PREDICATE_MAX_TERMS` | `4` | conditions one rule may read: a decision, not a formula |
+| `COST_MAX` | `900` | the most a single firing may cost, in the outcome's own unit (kcal, L) |
+| `PROPOSE_MIN_REALISATIONS` | `4` | how many times a body must have measured an outcome before it may propose a rule about it |
+| `PROPOSE_CHANCE` | `0.18` | probability per cadence that a body's own history proposes a hypothesis (drawn from its id and the tick) |
+| `BASELINE_TAU` | `40` | realisations the running mean of an outcome keeps |
+| `TRIAL_REALISATIONS` | `6` | realisations that make a trial decidable |
+| `ADOPT_WIN_FRACTION` / `REJECT_WIN_FRACTION` | `0.6` / `0.4` | win ratios at which a rule is kept or given up |
+| `FORGET_DAYS` | `60` | a technique nobody has used for this long is forgotten |
+| `REJECT_KEEP_DAYS` | `10` | a rejected rule is kept this long, so the Codex can show the refusal |
+| `LABEL_MAX` | `32` | the most characters of a name a model may write |
+
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
 generator worker and one arrived chunk built per frame** (8 in the arrival
@@ -394,6 +418,32 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 17 — the world works something out, and the world decides what it is worth
+
+**Unit of work: S2 unit 2, the open ontology and its interpreter.** The full
+decision — what the closed vocabulary is, what the interpreter applies and what
+it refuses, why knowledge lives on the body, how a trial is measured, why the
+baseline is only updated while no rule is in force, and what the two proposers
+are — is recorded in `project_vision.md` (2026-11-12, session 17). In one line:
+a rule is **data with provenance**, the interpreter is its only meaning, and its
+worth is decided by what it produced against what the bodies got without it.
+
+What a player sees: an inhabitant sheet gains **Worked out** — one quiet card
+per record, saying when it applies, what it changes, what it costs, how many
+times it was seen and whether it is better or worse so far — and the **Codex**
+stops being an empty placeholder and lists every record somebody holds, with its
+holders and who proposed it. At t=0 both are empty and say so, which is the
+truth of the first hour.
+
+**Measured.** 20 new tests in `packages/world/test/ontology.test.ts` and 6 in
+`apps/server/test/invent.test.ts`; the latter includes the end-to-end claim of
+the milestone: **with no client at all, a band left alive for four simulated
+days produces its own records** (`via: 'outcome'`, no label, no kind) in 4.2 s
+on the Raspberry Pi, including the invention cadence. On the same ground at the
+same instant a body holding a 1.4× rule gains exactly 1.4× the kilocalories of
+the body beside it (`ontology.test.ts`, asserted on the measured outcome, not on
+a total that metabolism would blur).
 
 ### 2026-11-12, session 16 — the camera chases the body in milliseconds, and the phone keeps its people
 
@@ -1142,6 +1192,25 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 17** re-ran all five audits on the open ontology:
+
+| Audit (session 17) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged from sessions 13–16**: the *place* score of the spawn search (`spawn.ts`, `types.ts`, `App.tsx`) and one comment in `bodysprite.ts` about a trapezius. The new files add **zero**. A record is a rule with provenance; the sheet says *"seen 6 · 1 better · 0 worse"*, which is a report of trials, never a grade of the player; the Codex lists what exists and has no empty "next thing to do". No state machine ends the world; the idle run is untouched (`sim.test.ts`), and `invent.test.ts` proves a band left alone for four days produces its own records with nobody playing |
+| Cap | every new bound annotated: `PREDICATE_MAX_TERMS` (conditions one rule may read), `FACTOR_MIN/MAX`, `MODIFIER_*_MINUTES`, `COST_MAX`, `LABEL_MAX` (a string a model wrote), `BASELINE_TAU` (the running mean's window), `TRIAL_REALISATIONS`, `PROPOSE_CHANCE`, `FORGET_DAYS` / `REJECT_KEEP_DAYS` (`forgetTechniques`'s `limit` is a *time*, not a count). `concept.evidence` keeps the last 24 realisations — a measurement log, and the only `splice` in the new code; the record itself, its trials and its holders are unbounded and in the snapshot. `grep populationCap\|MAX_ENTITIES` → **0** outside the purity test that forbids them. Nothing truncates the simulated state: a body's techniques, its active effects and its baselines are all in `stateDigest` |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0** outside the purity test. This session touches no pixel of the map: a technique changes a quantity in a body, and the existing sprite, y-sort, per-object shadow and fixed 2:1 projection draw that body as before. `docs/verification/s17-codex-empty.png` is the real renderer, north up, elevation levels in the tiles |
+| Scale | no scale parameter moved. `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum (`iso.test.ts`), 128 px at 2×; population growth changes nothing; a record adds DOM inside the drawer, never a pixel of a body |
+| Art | no new asset: the record card is the existing Night-theme tokens (muted row background, 10–11 px type, AA-contrast colours, a 2 px left rule that turns warm for *kept* and cold for *given up*), and the Codex's empty state is the one it already had. `docs/art/style-bible.md` untouched. Screenshots in `docs/verification/s17-*` |
+
+**Idle run, this session.** Two runs, both with no model: `sim.test.ts` (the
+physical chronicle still grows untouched) and the new
+`invent.test.ts` → *"produces a first record inside a few simulated days of a
+band living"*, which steps a band of eighteen bodies for four simulated days,
+asks the inventor on its cadence with **no client at all**, and finds records
+with `via: 'outcome'`, an empty `label` and an empty `kind`. The world invented;
+nobody wrote what it invented.
+
+
 **Session 16** re-ran all five audits on the follow camera and the mobile frame:
 
 | Audit (session 16) | Result |
@@ -1516,10 +1585,20 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   `will.enabled` is false: the mechanism is complete and tested against a real
   HTTP server, but no body in the deployed world has ever been ordered by a
   model. This is declared, not hidden: `Admin → Will` says it in one line.
-- **The will has no concepts to invent with.** It can order the seven verbs the
-  body layer already has. The open ontology (concepts, rules, the interpreter of
-  the closed core operations) is S2 unit 2; until it exists there is nothing for a
-  body to invent, and no `Concept` record exists at t=0.
+- **One outcome, and five operations still uninterpreted (2026-11-12).** A rule
+  can change exactly `forage.kcal` today: the other primitive actions have no
+  measured quantity, and adding one is adding a call site, not a mechanism.
+  `move`, `transform`, `create`, `bind` and `destroy` are part of the closed core
+  the constitution names and are refused by the interpreter (`effect`) until they
+  have a consumer — a rule that cannot be applied is not a capability. Nothing is
+  transmitted yet: every record belongs to the body that worked it out, so a
+  technique dies with its last holder (S3).
+- **Records have names only when a mind is available.** The deterministic
+  proposer invents no word, so with the gateway off every record is `label: ''`
+  and the sheet says *not named yet*. That is the honest state of a world
+  without language, not a missing feature: naming is S3's lexicon and needs a
+  model that answers, which the production gateway still does not (see the first
+  bullet of this section).
 - **No vision, no embeddings and no fast chain yet.** `packages/llm` has one
   text path with the primary chain; the vision crop, the embedding model and the
   one-to-one chat chain of §"Models" are later units and are not half-implemented

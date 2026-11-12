@@ -1,0 +1,360 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BodyWorld, ONTOLOGY, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, interpretClaim,
+  modifierFactor, noteOutcome, proposeFromHistory, settleTechniques, spawnBand, stepBodies, techniqueViews,
+  type ClaimContext, type FactSheet, type RuleHost, type Technique,
+} from '../src';
+
+/**
+ * The open ontology: records, the interpreter that makes them executable, and
+ * the measurement that decides whether an invention is kept.
+ *
+ * What is proven here: nothing is applied that the closed vocabulary does not
+ * describe; a rule pays its own price or does not fire; a rule is adopted or
+ * rejected by what it produced against the body's own baseline; knowledge that
+ * is not used is forgotten; and a technique really changes what a foraging body
+ * obtains, at the call site where the outcome is produced.
+ */
+
+const SEED = 1234;
+
+function host(overrides: Partial<RuleHost> = {}): RuleHost {
+  return {
+    id: 'b-1',
+    x: 10,
+    y: 10,
+    energyKcal: 1200,
+    waterL: 2,
+    fatKcal: 4000,
+    techniques: [],
+    effects: [],
+    baselines: {},
+    ...overrides,
+  };
+}
+
+const ctx = (over: Partial<ClaimContext> = {}): ClaimContext => ({
+  id: 'claim-1',
+  agent: 'b-1',
+  tick: 0,
+  place: { x: 10, y: 10 },
+  via: 'model',
+  known: [],
+  ...over,
+});
+
+/** A claim that is valid in every respect; each test breaks exactly one thing. */
+function claim(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    kind: 'gathering',
+    label: 'two hands',
+    when: { fact: 'body.energy', op: 'lt', value: 0.5 },
+    then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 1.4, minutes: 120 }],
+    cost: [{ target: 'energyKcal', amount: 30 }],
+    ...over,
+  };
+}
+
+function withRule(host: RuleHost, over: Record<string, unknown> = {}): Technique {
+  const verdict = interpretClaim(claim(over), ctx());
+  expect(verdict.reason).toBeNull();
+  const technique = verdict.technique!;
+  host.techniques.push(technique);
+  return technique;
+}
+
+const facts = (over: Partial<FactSheet> = {}): FactSheet => ({
+  'body.water': 0.8, 'body.energy': 0.4, 'body.fatigue': 0.2, 'body.warmth': 0.7, 'body.coreC': 37,
+  'body.injury': 0, 'body.health': 1, 'body.distress': 0.1, 'body.fear': 0,
+  'air.temperature': 12, 'air.precipitation': 0, 'air.windSpeed': 3, 'air.daylight': 0.6,
+  'ground.food': 0.5, 'ground.shelter': 0.2, 'ground.water': 1, 'self.others': 2,
+  ...over,
+});
+
+describe('a rule is data and the interpreter is its only meaning', () => {
+  it('accepts a rule in the closed vocabulary, with provenance and no verdict yet', () => {
+    const verdict = interpretClaim(claim(), ctx());
+    expect(verdict.reason).toBeNull();
+    const technique = verdict.technique!;
+    expect(technique.rule.adoption).toEqual({ state: 'trial', realisations: 0, wins: 0, losses: 0 });
+    expect(technique.rule.origin).toEqual({ agent: 'b-1', tick: 0, place: { x: 10, y: 10 }, via: 'model' });
+    expect(technique.concept.until).toBeNull();
+    expect(technique.concept.evidence).toEqual([]);
+  });
+
+  it('refuses a fact the body cannot see, and a comparator that is not one', () => {
+    expect(interpretClaim(claim({ when: { fact: 'market.price', op: 'lt', value: 1 } }), ctx()).reason).toBe('predicate');
+    expect(interpretClaim(claim({ when: { fact: 'body.energy', op: 'equals', value: 1 } }), ctx()).reason).toBe('predicate');
+  });
+
+  it('refuses an effect outside its bounds, a rule that changes nothing, and an op nobody interprets', () => {
+    expect(interpretClaim(claim({ then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 9, minutes: 120 }] }), ctx()).reason).toBe('effect');
+    expect(interpretClaim(claim({ then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 1, minutes: 120 }] }), ctx()).reason).toBe('effect');
+    expect(interpretClaim(claim({ then: [{ op: 'move', body: 'b-1' }] }), ctx()).reason).toBe('effect');
+    expect(interpretClaim(claim({ then: [{ op: 'consume', target: 'energyKcal', amount: 10 }] }), ctx()).reason).toBe('no-effect');
+    expect(interpretClaim(claim({ then: [] }), ctx()).reason).toBe('no-effect');
+  });
+
+  it('refuses a cost in a unit its outcome is not measured in', () => {
+    const verdict = interpretClaim(claim({ cost: [{ target: 'waterL', amount: 1 }] }), ctx());
+    expect(verdict.reason).toBe('cost-unit');
+  });
+
+  it('refuses an empty condition, too many terms, a cost above its bound, and a parent that does not exist', () => {
+    expect(interpretClaim(claim({ when: { all: [] } }), ctx()).reason).toBe('empty-condition');
+    expect(interpretClaim(claim({
+      when: {
+        all: [
+          { fact: 'body.energy', op: 'lt', value: 0.5 },
+          { fact: 'body.water', op: 'lt', value: 0.5 },
+          { fact: 'air.temperature', op: 'lt', value: 3 },
+          { fact: 'ground.food', op: 'gt', value: 0.1 },
+          { fact: 'self.others', op: 'gt', value: 0 },
+        ],
+      },
+    }), ctx()).reason).toBe('too-many-terms');
+    expect(interpretClaim(claim({ cost: [{ target: 'energyKcal', amount: ONTOLOGY.COST_MAX + 1 }] }), ctx()).reason).toBe('cost-range');
+    expect(interpretClaim(claim({ parents: ['nobody'] }), ctx()).reason).toBe('unknown-parent');
+  });
+
+  it('keeps the words a mind invented as data, never as something the engine reads', () => {
+    const verdict = interpretClaim(claim({ kind: '', label: '' }), ctx());
+    expect(verdict.technique!.concept.label).toBe('');
+    // A record with no word is a valid record: the world has not named it yet.
+    expect(verdict.technique!.concept.kind).toBe('');
+  });
+});
+
+describe('firing is effort paid out of the body, and never free', () => {
+  it('starts the effect when the condition holds, and takes its price', () => {
+    const h = host();
+    withRule(h);
+    const fired = fireTechniques(h, facts(), 0);
+    expect(fired).toHaveLength(1);
+    expect(h.energyKcal).toBe(1170);
+    expect(fired[0].spent).toBe(30);
+    expect(modifierFactor(h, 'forage.kcal', 1)).toBeCloseTo(1.4, 6);
+    // The effect ends where its duration says.
+    expect(modifierFactor(h, 'forage.kcal', 121)).toBe(1);
+  });
+
+  it('does not fire when the condition is false, or when the body cannot pay', () => {
+    const falseCondition = host();
+    withRule(falseCondition);
+    expect(fireTechniques(falseCondition, facts({ 'body.energy': 0.9 }), 0)).toHaveLength(0);
+
+    const broke = host({ energyKcal: 10 });
+    withRule(broke);
+    expect(fireTechniques(broke, facts(), 0)).toHaveLength(0);
+    expect(broke.energyKcal).toBe(10);
+    expect(broke.effects).toHaveLength(0);
+  });
+
+  it('does not fire again inside its cooldown', () => {
+    const h = host();
+    withRule(h);
+    expect(fireTechniques(h, facts(), 0)).toHaveLength(1);
+    expect(fireTechniques(h, facts(), 30)).toHaveLength(0);
+    // The effect is over, a gap has passed, and the rule may be tried again.
+    expect(fireTechniques(h, facts(), 120 + ONTOLOGY.RULE_GAP_MINUTES)).toHaveLength(1);
+  });
+});
+
+describe('an invention is kept or given up by what it produced', () => {
+  function trial(host: RuleHost, value: number, realisations: number): void {
+    fireTechniques(host, facts(), 0);
+    for (let i = 0; i < realisations; i++) noteOutcome(host, 'forage.kcal', value, 1 + i);
+    settleTechniques(host, 121);
+  }
+
+  it('adopts a rule whose outcome beats the body’s own baseline by more than its price', () => {
+    const h = host();
+    h.baselines['forage.kcal'] = { mean: 100, n: 20 };
+    const technique = withRule(h);
+    trial(h, 150, 6);
+    expect(technique.rule.adoption.state).toBe('adopted');
+    expect(technique.rule.adoption.realisations).toBe(6);
+    expect(technique.rule.adoption.wins).toBe(1);
+    expect(technique.concept.evidence).toHaveLength(1);
+    expect(technique.concept.evidence[0].net).toBeCloseTo(6 * 50 - 30, 4);
+  });
+
+  it('gives up a rule that costs more than it yields', () => {
+    const h = host();
+    h.baselines['forage.kcal'] = { mean: 100, n: 20 };
+    const technique = withRule(h);
+    trial(h, 101, 6);
+    expect(technique.rule.adoption.state).toBe('rejected');
+    // A rejected rule is never tried again.
+    expect(fireTechniques(h, facts(), 1000)).toHaveLength(0);
+  });
+
+  it('does not count a window with nothing to apply to: the body paid and got no evidence', () => {
+    const h = host();
+    h.baselines['forage.kcal'] = { mean: 100, n: 20 };
+    const technique = withRule(h);
+    fireTechniques(h, facts(), 0);
+    const settled = settleTechniques(h, 121);
+    expect(settled).toHaveLength(1);
+    expect(settled[0].realisations).toBe(0);
+    expect(technique.rule.adoption.wins).toBe(0);
+    expect(technique.rule.adoption.losses).toBe(0);
+    expect(technique.rule.adoption.state).toBe('trial');
+  });
+
+  it('keeps the baseline clean while a rule is in force: an invention is not measured against itself', () => {
+    const h = host();
+    h.baselines['forage.kcal'] = { mean: 100, n: 20 };
+    withRule(h);
+    fireTechniques(h, facts(), 0);
+    noteOutcome(h, 'forage.kcal', 400, 1);
+    expect(h.baselines['forage.kcal'].mean).toBe(100);
+    // Once the window is over, the body measures itself again.
+    settleTechniques(h, 121);
+    noteOutcome(h, 'forage.kcal', 400, 122);
+    expect(h.baselines['forage.kcal'].mean).toBeGreaterThan(100);
+  });
+
+  it('forgets what it does not use, and says which record was lost', () => {
+    const h = host();
+    h.baselines['forage.kcal'] = { mean: 100, n: 20 };
+    withRule(h);
+    h.techniques[0].rule.lastUsed = 0;
+    expect(forgetTechniques(h, ONTOLOGY.FORGET_DAYS * 1440 - 1)).toHaveLength(0);
+    const gone = forgetTechniques(h, ONTOLOGY.FORGET_DAYS * 1440 + 1);
+    expect(gone).toHaveLength(1);
+    expect(h.techniques).toHaveLength(0);
+    expect(gone[0].concept.until).not.toBeNull();
+  });
+});
+
+describe('a technique changes what a foraging body gets', () => {
+  const spawn = findSpawn(SEED);
+  const world = new BodyWorld(SEED);
+
+  /** A walkable tile with something growing on it, near the spawn. */
+  function foodTile(): { x: number; y: number; food: number } {
+    for (let r = 0; r < 16; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dy = -r; dy <= r; dy++) {
+          const sense = world.local(spawn.x + dx, spawn.y + dy);
+          if (sense.walkable && sense.food > 0.3) return { x: spawn.x + dx, y: spawn.y + dy, food: sense.food };
+        }
+      }
+    }
+    throw new Error('no food near the spawn');
+  }
+
+  function forager(): ReturnType<typeof spawnBand>[number] {
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    const spot = foodTile();
+    body.x = spot.x + 0.5;
+    body.y = spot.y + 0.5;
+    body.action = 'forage';
+    body.goalX = spot.x;
+    body.goalY = spot.y;
+    body.engaged = true;
+    body.actionUntil = 0;
+    // Below capacity on purpose: the store must not clamp the gain, or the
+    // measurement could not tell a technique from a full belly.
+    body.energyKcal = 500;
+    body.waterL = 2;
+    return body;
+  }
+
+  it('gains more from the same ground when a rule it paid for is in force', () => {
+    const plain = forager();
+    const learner = forager();
+    learner.baselines['forage.kcal'] = { mean: 60, n: 8 };
+    // A condition that holds for this body now: the trial starts here.
+    withRule(learner, { cost: [], when: { fact: 'body.health', op: 'gt', value: 0.1 } });
+    expect(fireTechniques(learner, factsOfBody(world, learner, 1), 1)).toHaveLength(1);
+
+    const plainBefore = plain.energyKcal;
+    const learnerBefore = learner.energyKcal;
+    stepBodies(world, [plain], 2, 0.05);
+    stepBodies(world, [learner], 2, 0.05);
+    const plainGain = plain.energyKcal - plainBefore;
+    const learnerGain = learner.energyKcal - learnerBefore;
+
+    expect(plainGain).toBeGreaterThan(0);
+    // The technique multiplies the *outcome*, not the whole metabolism: the
+    // ground's product is what the rule changes, and the plain body's baseline
+    // is that product measured on the same ground at the same instant.
+    const yielded = plain.baselines['forage.kcal'].mean;
+    expect(learner.effects[0].gained / yielded).toBeCloseTo(1.4, 6);
+    expect(learnerGain).toBeGreaterThan(plainGain);
+    // The outcome of the unmodified body is measured; the modified one is a trial.
+    expect(plain.baselines['forage.kcal'].n).toBe(1);
+    expect(learner.baselines['forage.kcal'].n).toBe(8);
+    expect(learner.effects[0].realisations).toBe(1);
+  });
+
+  it('starts with nothing at t=0: no record, no rule in force, no measurement', () => {
+    for (const body of spawnBand(SEED, spawn, 0, world)) {
+      expect(body.techniques).toEqual([]);
+      expect(body.effects).toEqual([]);
+      expect(body.baselines).toEqual({});
+    }
+  });
+
+  it('shows the world only what somebody holds, and counts the holders', () => {
+    const band = spawnBand(SEED, spawn, 0, world);
+    band[0].baselines['forage.kcal'] = { mean: 60, n: 8 };
+    const technique = withRule(band[0], { cost: [] });
+    band[1].techniques.push(structuredClone(technique));
+    band[2].techniques.push(structuredClone(technique));
+
+    const codex = codexOf(band);
+    expect(codex).toHaveLength(1);
+    expect(codex[0].holders).toBe(3);
+    expect(techniqueViews(band[0])[0].conditions).toEqual([{ fact: 'body.energy', op: 'lt', value: 0.5, negated: false }]);
+    expect(codexOf([])).toEqual([]);
+  });
+});
+
+describe('a hypothesis drawn from experience is deterministic and needs experience', () => {
+  it('proposes nothing for a body that has measured nothing', () => {
+    const h = host();
+    expect(proposeFromHistory(h, facts(), 0).reason).toBe('no-experience');
+  });
+
+  it('proposes the same rule for the same body, state and tick — and only sometimes', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    const first = proposeFromHistory(h, facts(), 600);
+    const again = proposeFromHistory(h, facts(), 600);
+    expect(again.reason).toBe(first.reason);
+    expect(again.technique?.rule.when).toEqual(first.technique?.rule.when ?? again.technique?.rule.when);
+
+    // Over a stretch of time the body does have ideas; each one is a valid
+    // record in the same closed vocabulary, with no word in it, because the
+    // body has invented no word.
+    let made = 0;
+    for (let tick = 0; tick < 4000; tick += 30) {
+      const verdict = proposeFromHistory(h, facts(), tick);
+      if (verdict.technique) {
+        made++;
+        expect(verdict.technique.concept.label).toBe('');
+        expect(verdict.technique.concept.kind).toBe('');
+        expect(verdict.technique.rule.origin.via).toBe('outcome');
+        // Every proposal is expressed over the closed vocabulary.
+        expect(verdict.technique.rule.then[0].op).toBe('modifier');
+      }
+    }
+    expect(made).toBeGreaterThan(0);
+  });
+
+  it('waits for the trial in progress before inventing again', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    // A body that is already trying something new does not start a second idea.
+    let technique: Technique | null = null;
+    for (let tick = 0; tick < 4000 && !technique; tick += 30) {
+      technique = proposeFromHistory(h, facts(), tick).technique;
+    }
+    expect(technique).not.toBeNull();
+    h.techniques.push(technique!);
+    for (let tick = 0; tick < 4000; tick += 30) {
+      expect(proposeFromHistory(h, facts(), tick).reason).toBe('already-trying');
+    }
+  });
+});

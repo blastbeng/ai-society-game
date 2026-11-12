@@ -1,6 +1,7 @@
+import type { ConceptView } from '@ais/world';
 import type { BodyView, FrameInfo } from './render/world';
 
-export type { BodyView };
+export type { BodyView, ConceptView };
 
 export interface SpawnPublic {
   x: number;
@@ -49,6 +50,8 @@ export interface ChronicleEvent {
 export interface WorldState {
   world: PublicWorld;
   bodies: BodyView[];
+  /** Everything the world has worked out, folded out of the bodies that hold it. */
+  codex: ConceptView[];
   events: number;
   digest: string;
 }
