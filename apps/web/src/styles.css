@@ -227,6 +227,11 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 }
 .speed-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
 .speed-btn.active { color: #0a1422; background: var(--accent); font-weight: 700; }
+/* A visitor reads the pace; the controls belong to an administrator. */
+.speed-group.speed-readonly { padding: 6px 10px; gap: 6px; cursor: default; }
+.speed-readonly .speed-label { font-size: 10.5px; letter-spacing: 0.04em; color: var(--muted); }
+.speed-readonly .speed-label-icon { display: grid; place-items: center; color: var(--faint); }
+.speed-readonly .speed-label-icon svg { width: 13px; height: 13px; }
 
 .sun-moon-pill { display: flex; gap: 4px; align-items: center; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--border); background: rgba(14, 26, 44, 0.42); }
 .lum { color: #637388; display: grid; place-items: center; }

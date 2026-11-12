@@ -125,6 +125,33 @@ fail where it is typed. `openrouter/free` is a reasoning router: at 700 tokens i
 answers here, at 300 it may spend the whole budget on `reasoning_content`; the
 `LLM_MAX_TOKENS=700` floor is documented rather than hidden.
 
+### 2026-11-12, session 20 — the pace of time is an administrator's, and the world does not wait for a viewer
+
+**Decision (binding).** Pause and speed are **administrative means of
+observation**, not a facility of the interface: `POST /api/world/speed` requires
+`role === 'admin'` and answers `403 ADMIN_ONLY` to every other account, after the
+world-access check has already answered `403 WORLD_FORBIDDEN` to a stranger. The
+header renders the controls only for an administrator; everybody else reads the
+current pace as a plain pill (`1×`, `Paused`) with the reason in its tooltip.
+Owning a world is not enough: a world's owner renames and resets it, and still
+watches time go by.
+
+**Why.** The route previously asked only whether the caller could see the world,
+so any member could pause the simulation under somebody else's eyes or push it to
+8×. The constitution says pause and speed are observation tools, and §"It is a
+sandbox" says the world does not wait for the player; a visitor who can freeze
+time contradicts both.
+
+**Consequences.** The refusal is a state guarantee, not a hidden button: a
+non-admin request returns 403 and the world's `speed`/`paused` are read back
+unchanged in the test. The read-only pill keeps the header honest (a visitor must
+know whether the world is paused, or a frozen chronicle looks like a broken one).
+No new environment variable, no cap, no change to the tick.
+
+**Trade-offs / open.** A world owner with role `user` cannot change the pace even
+of their own world; if a per-world pace grant is ever wanted, it must be a
+recorded permission in the world, not a loosening of this route.
+
 ### 2026-11-12, session 19 — a chain is a claim about what exists, and `/v1/models` is the witness
 
 **Decision (binding).** The list of models is a **runtime fact of the gateway**,

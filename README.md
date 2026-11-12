@@ -422,6 +422,34 @@ sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
 
+### 2026-11-12, session 20 — a viewer watches time; only an administrator moves it
+
+The header offered pause and speed to everybody who could open the world, and
+`POST /api/world/speed` only asked whether the account could *see* that world. A
+visitor could therefore freeze the world under another person's eyes, or run it at
+8×. Time is not a viewer's, so:
+
+- **The API refuses it**: the route checks world access first (`403 WORLD_FORBIDDEN`
+  for a stranger) and then the role (`403 ADMIN_ONLY`). Only `role === 'admin'`
+  passes; the refusal leaves `speed`/`paused` untouched, which the test asserts by
+  reading the state before and after.
+- **The interface shows the pace, it does not offer it**: with
+  `canSpeed={user.role === 'admin'}` the header renders the pause/speed cluster for
+  an administrator (5 controls) and a read-only pill for everybody else (0 buttons)
+  carrying `1×` or `Paused`, an `aria-label` and the tooltip *"Only an
+  administrator can change the pace of time."* / *"Solo un amministratore può
+  cambiare il ritmo del tempo."*. The Admin drawer's speed section stays inside
+  the `role === 'admin'` block, as it already was.
+- **Measured on an isolated stack** (own DB, `/tmp/ais-speed`, dev server 5176):
+  as `member@example.com` (role `user`) `buttons: 0, readonly: true,
+  label: "1×"`; as `owner@example.com` (role `admin`) `buttons: 5,
+  readonly: false`. Screenshots of the header in both states:
+  `docs/verification/s20-speed-user.png`, `docs/verification/s20-speed-admin.png`.
+- **Tests**: `apps/server/test/api.test.ts` gained *"refuses pause and speed from
+  an account that is not an administrator"* (403 `ADMIN_ONLY`, state unchanged) and
+  *"lets an administrator pause and then resume"* — **14 tests green** in that
+  file, and the full suite re-run before the deploy.
+
 ### 2026-11-12, session 19 — the model list is the gateway's answer, not a file
 
 The panel had a button that *fetched* the catalogue, which left the default state

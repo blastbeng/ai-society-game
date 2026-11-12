@@ -15,6 +15,8 @@ interface Props {
   live: boolean;
   /** Living bodies in the simulated state. Never a cap, never an estimate. */
   population: number;
+  /** Only a site administrator may move time: everybody else reads it. */
+  canSpeed: boolean;
   onToggleLang: () => void;
   onPause: () => void;
   onSpeed: (speed: number) => void;
@@ -94,21 +96,30 @@ export function TopBar(props: Props) {
           <span className="pop-number">{props.population}</span>
           <span className="pop-label">{t.population}</span>
         </div>
-        <div className="speed-group" role="group" aria-label={t.speed}>
-          <button className="icon-btn" onClick={props.onPause} title={props.paused ? t.play : t.pause} aria-label={props.paused ? t.play : t.pause}>
-            {props.paused ? <PlayIcon /> : <PauseIcon />}
-          </button>
-          {WORLD.SPEED_PRESETS.map((s) => (
-            <button
-              key={s}
-              className={`speed-btn ${props.speed === s && !props.paused ? 'active' : ''}`}
-              onClick={() => props.onSpeed(s)}
-              title={`${t.speed} ${s}×`}
-            >
-              {s}×
+        {props.canSpeed ? (
+          <div className="speed-group" role="group" aria-label={t.speed}>
+            <button className="icon-btn" onClick={props.onPause} title={props.paused ? t.play : t.pause} aria-label={props.paused ? t.play : t.pause}>
+              {props.paused ? <PlayIcon /> : <PauseIcon />}
             </button>
-          ))}
-        </div>
+            {WORLD.SPEED_PRESETS.map((s) => (
+              <button
+                key={s}
+                className={`speed-btn ${props.speed === s && !props.paused ? 'active' : ''}`}
+                onClick={() => props.onSpeed(s)}
+                title={`${t.speed} ${s}×`}
+              >
+                {s}×
+              </button>
+            ))}
+          </div>
+        ) : (
+          // The pace is still readable, because it tells the visitor what the
+          // world is doing; it is simply not theirs to move.
+          <div className="speed-group speed-readonly" title={t.speedAdminOnly} aria-label={t.speedAdminOnly}>
+            <span className="speed-label speed-label-icon" aria-hidden="true">{props.paused ? <PauseIcon /> : null}</span>
+            <span className="speed-label">{props.paused ? t.paused : `${props.speed}×`}</span>
+          </div>
+        )}
         <div className="sun-moon-pill" title={`${t.sun} / ${t.moon}`}>
           <span className={f && f.sun.altitude > 0 ? 'lum on' : 'lum'}><SunIcon width={15} height={15} /></span>
           <span className={f && f.moon.altitude > 0 ? 'lum on' : 'lum'}><MoonIcon width={15} height={15} /></span>

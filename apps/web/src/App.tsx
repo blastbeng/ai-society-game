@@ -469,6 +469,7 @@ export default function App() {
             lang={lang}
             paused={paused}
             speed={speed}
+            canSpeed={user?.role === 'admin'}
             live={serverOk && !!session}
             population={aliveCount}
             onToggleLang={() => setLang(lang === 'en' ? 'it' : 'en')}

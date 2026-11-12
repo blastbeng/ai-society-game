@@ -426,9 +426,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     };
   });
 
+  /**
+   * The pace of time is not a world's property and not a viewer's: a visitor
+   * observes a world that keeps running, so pause and speed belong to the site
+   * administrator alone. Access to the world is checked first (403
+   * `WORLD_FORBIDDEN` for a stranger), then the role (403 `ADMIN_ONLY`): an
+   * account that can watch a world still cannot freeze it.
+   */
   app.post('/api/world/speed', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
     const parsed = speedSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
     rt.row.speed = parsed.data.speed;
