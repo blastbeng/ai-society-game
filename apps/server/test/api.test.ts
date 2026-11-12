@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type ServerContext } from '../src/app';
 
 const OWNER = 'owner@example.com';
-const MEMBER = 'member.legacy@example.com';
+const MEMBER = 'member@example.com';
 const NEW_PASSWORD = 'a-longer-secret-9137';
 
 let server: ServerContext;
@@ -154,6 +154,45 @@ describe('registration and world creation are switched off, as decided', () => {
     const reset = await server.app.inject({ method: 'POST', url: '/api/world/reset', cookies: { ais_session: cookie }, payload: {} });
     expect(reset.statusCode).toBe(200);
     expect(reset.json().tick).toBe(0);
+  });
+});
+
+describe('the pace of time belongs to an administrator, not to a viewer', () => {
+  it('refuses pause and speed from an account that is not an administrator', async () => {
+    const member = await login(MEMBER, 'giulio-secret-4402');
+    expect(member.status).toBe(200);
+    const before = await get('/api/world/state', member.cookie);
+    expect(before.statusCode).toBe(200);
+    const speed = before.json().world.speed;
+    const paused = before.json().world.paused;
+
+    const res = await server.app.inject({
+      method: 'POST', url: '/api/world/speed', cookies: { ais_session: member.cookie },
+      payload: { speed: 4, paused: true },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('ADMIN_ONLY');
+
+    // Refused means unchanged: the world kept the pace it had.
+    const after = await get('/api/world/state', member.cookie);
+    expect(after.json().world.speed).toBe(speed);
+    expect(after.json().world.paused).toBe(paused);
+  });
+
+  it('lets an administrator pause and then resume', async () => {
+    const owner = await login(OWNER, NEW_PASSWORD);
+    const paused = await server.app.inject({
+      method: 'POST', url: '/api/world/speed', cookies: { ais_session: owner.cookie },
+      payload: { speed: 1, paused: true },
+    });
+    expect(paused.statusCode).toBe(200);
+    expect(paused.json().paused).toBe(true);
+    const resumed = await server.app.inject({
+      method: 'POST', url: '/api/world/speed', cookies: { ais_session: owner.cookie },
+      payload: { speed: 1, paused: false },
+    });
+    expect(resumed.statusCode).toBe(200);
+    expect(resumed.json().paused).toBe(false);
   });
 });
 

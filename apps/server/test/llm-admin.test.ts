@@ -9,7 +9,7 @@ import { Store } from '../src/db';
 
 const OWNER = 'owner@example.com';
 const OWNER_PASSWORD = 'a-longer-secret-owner-1';
-const MEMBER = 'member.legacy@example.com';
+const MEMBER = 'member@example.com';
 const MEMBER_PASSWORD = 'a-longer-secret-member-2';
 const WORLD_ADMIN = 'world-admin@example.test';
 const WORLD_ADMIN_PASSWORD = 'a-longer-secret-admin-3';

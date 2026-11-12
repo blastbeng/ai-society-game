@@ -61,7 +61,7 @@ export interface EventRow {
 
 const SEED_ACCOUNTS = [
   { email: 'owner@example.com', displayName: 'blastbeng', role: 'admin' as const },
-  { email: 'member.legacy@example.com', displayName: 'Giuliobro88', role: 'user' as const },
+  { email: 'member@example.com', displayName: 'Giuliobro88', role: 'user' as const },
 ];
 
 const INITIAL_WORLD_ID = 'society';
