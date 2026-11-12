@@ -16,7 +16,7 @@ import {
 } from './auth';
 import {
   applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, prepareSave, publicWorld, spawnFor,
-  stateDigest, stepRuntime, type SimState, type WorldRuntime,
+  stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
 } from './sim';
 
 const COOKIE = 'ais_session';
@@ -129,7 +129,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   const llmRuntime = loadLlmRuntime(store, encKey);
   let currentLlm = llmRuntime;
   const llm = new LlmClient(llmRuntime.config);
-  const deliberator = new Deliberator({ client: llm });
+  // One place decides how an event enters the chronicle, whether it came out of
+  // the tick or out of a mind answering between two ticks.
+  const record = (event: SimEvent, rt: WorldRuntime): void => {
+    const stored = store.insertEvent(rt.row.id, rt.row.tick, event.kind, event.severity, event.data);
+    store.saveWorld(prepareSave(rt));
+    broadcast({
+      type: 'event',
+      event: { id: stored.id, tick: stored.tick, kind: stored.kind, severity: stored.severity, data: event.data },
+    });
+  };
+  const deliberator = new Deliberator({ client: llm, emit: record });
 
   /** The one account allowed to change the game's own configuration. */
   const masterOf = (user: UserRow | null | undefined): boolean => !!user?.is_master;
@@ -689,15 +699,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     ticker = setInterval(() => {
       counter++;
       for (const rt of runtimes.values()) {
-        const events = stepRuntime(rt);
-        for (const event of events) {
-          const stored = store.insertEvent(rt.row.id, rt.row.tick, event.kind, event.severity, event.data);
-          store.saveWorld(prepareSave(rt));
-          broadcast({
-            type: 'event',
-            event: { id: stored.id, tick: stored.tick, kind: stored.kind, severity: stored.severity, data: event.data },
-          });
-        }
+        for (const event of stepRuntime(rt)) record(event, rt);
       }
       // The will is asked *after* the tick has completed, in its own turn of the
       // event loop, and never awaited: no model call happens inside the stepping

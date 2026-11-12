@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { interpretClaim, ruleSignature, type Technique } from '@ais/world';
+import { createRuntime, noteLost, noteProduced, prepareSave, stepRuntime, type WorldRuntime } from '../src/sim';
+
+/**
+ * The Codex's memory of what has existed, and what a *rediscovery* is.
+ *
+ * What is proven here: an idea enters the archive once and stays there after it
+ * is lost; the world can tell a first invention from the return of an idea that
+ * had gone; a record still held by somebody is never "rediscovered"; the archive
+ * survives a snapshot and a reload; and the band's own transmission lands in it
+ * with the provenance the chronicle needs.
+ */
+
+const SEED = 1234;
+
+function runtime(tick = 0): WorldRuntime {
+  return createRuntime({
+    id: 'test', name: 'test', seed: SEED, owner_id: 'u', tick, speed: 1, paused: 0,
+    sim_state: '{}', created_at: 0, updated_at: 0,
+  });
+}
+
+function technique(id: string, label = 'two hands'): Technique {
+  const verdict = interpretClaim(
+    {
+      kind: 'gathering',
+      label,
+      when: { fact: 'body.distress', op: 'gte', value: 0.5 },
+      then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 1.35, minutes: 240 }],
+      cost: [{ target: 'energyKcal', amount: 40 }],
+    },
+    { id, agent: 'b-1', tick: 0, place: { x: 10, y: 10 }, via: 'outcome', known: [] },
+  );
+  if (!verdict.technique) throw new Error(`fixture: ${verdict.reason}`);
+  return verdict.technique;
+}
+
+const record = (t: Technique) => ({
+  signature: ruleSignature(t.rule),
+  conceptId: t.concept.id,
+  kind: t.concept.kind,
+  label: t.concept.label,
+});
+
+describe('the world remembers what has existed', () => {
+  it('enters an idea once, and marks it lost when the last holder forgets it', () => {
+    const rt = runtime();
+    const first = technique('b-1:0');
+    // An idea born into a mind: not a rediscovery.
+    expect(noteProduced(rt, record(first), 100)).toBeNull();
+    expect(rt.sim.codexHistory.length).toBe(1);
+    expect(rt.sim.codexHistory[0].until).toBeNull();
+
+    // The mind that held it is gone, so it is lost.
+    expect(noteLost(rt, record(first), 900)?.until).toBe(900);
+
+    // And it comes back, worked out again, by somebody who never knew it.
+    const again = technique('b-7:900');
+    const back = noteProduced(rt, record(again), 900);
+    expect(back?.conceptId).toBe(first.concept.id);
+    expect(rt.sim.codexHistory[0].rediscoveries).toBe(1);
+    expect(rt.sim.codexHistory[0].until).toBeNull();
+    // One idea, still one entry: the archive is not a log of every copy.
+    expect(rt.sim.codexHistory.length).toBe(1);
+  });
+
+  it('never calls it a rediscovery while somebody still holds it', () => {
+    const rt = runtime();
+    const held = technique('b-1:0');
+    rt.sim.bodies[0].techniques.push(held);
+    noteProduced(rt, record(held), 10);
+    // A second body forgets the same idea: it is not lost, the first holds it.
+    expect(noteLost(rt, record(held), 50)).toBeNull();
+    expect(rt.sim.codexHistory[0].until).toBeNull();
+    // And a third body working it out is one more holder, not a return.
+    expect(noteProduced(rt, record(technique('b-3:60')), 60)).toBeNull();
+    expect(rt.sim.codexHistory[0].rediscoveries).toBe(0);
+  });
+
+  it('survives a snapshot: the archive is state, like everything the world knows of itself', () => {
+    const rt = runtime();
+    const first = technique('b-1:0');
+    noteProduced(rt, record(first), 10);
+    noteLost(rt, record(first), 20);
+    const row = prepareSave(rt);
+    const reloaded = createRuntime(row);
+    expect(reloaded.sim.codexHistory).toEqual(rt.sim.codexHistory);
+    expect(reloaded.sim.codexHistory[0].until).toBe(20);
+  });
+
+  it('starts empty for a snapshot written before it existed', () => {
+    const rt = runtime();
+    const old = { ...rt.sim } as Record<string, unknown>;
+    delete old.codexHistory;
+    const reloaded = createRuntime({ ...rt.row, sim_state: JSON.stringify(old) });
+    expect(reloaded.sim.codexHistory).toEqual([]);
+  });
+});
+
+describe('the band writes its own history of ideas', () => {
+  it('records a copy that changed hands, with its provenance and its fidelity', () => {
+    const rt = runtime();
+    const [teacher, pupil] = rt.sim.bodies;
+    const src = technique(`${teacher.id}:0`);
+    src.rule.adoption.state = 'adopted';
+    src.rule.adoption.realisations = 8;
+    teacher.techniques.push(src);
+    noteProduced(rt, record(src), 0);
+    teacher.bonds[pupil.id] = {
+      id: pupil.id, trust: 0.8, fear: 0, affection: 0, resentment: 0, debtKcal: 0, lastAt: 0, contacts: 1, dead: false,
+    };
+    // The two stand together, as a band does at night.
+    pupil.x = teacher.x + 0.4;
+    pupil.y = teacher.y;
+    teacher.aware = [];
+    pupil.aware = [];
+
+    const seen: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 400 && !seen.length; i++) {
+      rt.row.tick += 4;
+      for (const event of stepRuntime(rt)) {
+        if (event.kind === 'technique' && event.data.state === 'learned') seen.push(event.data);
+      }
+    }
+    expect(seen.length).toBe(1);
+    expect(seen[0].from).toBe(teacher.id);
+    expect(typeof seen[0].fidelity).toBe('number');
+    expect(seen[0].mode === 'teaching' || seen[0].mode === 'imitation').toBe(true);
+    expect(typeof seen[0].signature).toBe('string');
+    // The idea is in the archive — and it is the *same* idea the teacher held.
+    expect(rt.sim.codexHistory.length).toBe(1);
+    expect(rt.sim.codexHistory[0].signature).toBe(seen[0].signature);
+    expect(rt.sim.codexHistory[0].conceptId).toBe(src.concept.id);
+  });
+});

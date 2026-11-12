@@ -11,4 +11,5 @@ export * from './body';
 export * from './perception';
 export * from './relation';
 export * from './ontology';
+export * from './transmit';
 export * from './waterreach';

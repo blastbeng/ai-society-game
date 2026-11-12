@@ -231,7 +231,8 @@ export function willPrompt(obs: Observation): { system: string; user: string } {
  * wants for what it has thought of — those words are the world's first names,
  * and they are data.
  */
-const INVENTION_SYSTEM = [
+function inventionSystem(): string {
+  return [
   'You are the mind of one human body in a simulated world with empty hands. You are trying to work something out about getting food.',
   'State exactly one rule, in a closed vocabulary, that changes what this body obtains from foraging while it holds. A machine applies it literally: it cannot follow anything you do not express.',
   `Facts (numbers) a condition may read: ${FACT_KEYS.join(', ')}.`,
@@ -241,8 +242,9 @@ const INVENTION_SYSTEM = [
   `Cost: [{"target":"${COST_UNITS[OUTCOMES[0]]}","amount":<0-${ONTOLOGY.COST_MAX}>}] — effort the body pays out of its own store when the rule starts. A technique that costs more than it yields will be rejected by measurement.`,
   'Reply with one JSON object and nothing else, with exactly these keys:',
   '{"kind":"<one short word you invent for what kind of thing this is>","label":"<a short name you invent for it>","when":<condition>,"then":<effects>,"cost":<cost>,"because":"<a short physical reason>"}',
-  'Use only what the observation says: do not invent food, water, people or places. The rule must be something this body could act on today.',
-].join('\n');
+    'Use only what the observation says: do not invent food, water, people or places. The rule must be something this body could act on today.',
+  ].join('\n');
+}
 
 /** The observation plus what this body has already measured and already holds. */
 export interface InventionObservation extends Observation {
@@ -268,7 +270,7 @@ export function observeForInvention(world: BodyWorld, body: Body, tick: number):
 }
 
 export function inventionPrompt(obs: InventionObservation): { system: string; user: string } {
-  return { system: INVENTION_SYSTEM, user: JSON.stringify(obs) };
+  return { system: inventionSystem(), user: JSON.stringify(obs) };
 }
 
 /** The outer shape of a claim. Semantics belong to the interpreter, not to zod. */

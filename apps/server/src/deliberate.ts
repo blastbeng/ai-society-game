@@ -18,7 +18,7 @@
  * hash covers it (the journal lives in `SimState`).
  */
 
-import { BODY, ONTOLOGY, factsOfBody, proposeFromHistory, type Technique } from '@ais/world';
+import { BODY, ONTOLOGY, factsOfBody, proposeFromHistory, ruleSignature, type Technique } from '@ais/world';
 // The will lives behind its own entry point so that the browser bundle never
 // carries the validator (zod) for a decision that is made on the server.
 import {
@@ -26,7 +26,7 @@ import {
   type Intention,
 } from '@ais/world/will';
 import { LlmClient, jsonFromText, type LlmMetrics } from '@ais/llm';
-import type { WorldRuntime } from './sim';
+import { noteProduced, type SimEvent, type WorldRuntime } from './sim';
 
 /** One answered deliberation, as it is persisted and replayed. */
 export interface JournalEntry {
@@ -78,12 +78,20 @@ export interface DeliberatorOptions {
   client?: LlmClient | null;
   cadenceMinutes?: number;
   inventMinutes?: number;
+  /**
+   * Where an idea that arrived from outside the tick goes into the chronicle.
+   * The ticker owns the event store; the will must not reach into it, and the
+   * world must still be able to say that something was invented — or that an
+   * idea the world had lost has come back.
+   */
+  emit?: (event: SimEvent, rt: WorldRuntime) => void;
 }
 
 export class Deliberator {
   private readonly client: LlmClient | null;
   private readonly cadence: number;
   private readonly inventCadence: number;
+  private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
   private lastAskTick: number | null = null;
   private lastInventTick: number | null = null;
   private inFlight = false;
@@ -103,6 +111,7 @@ export class Deliberator {
     // Ideas are rarer than decisions: an invention is an experiment, and an
     // experiment needs an hour of the body's life to mean anything.
     this.inventCadence = opts.inventMinutes ?? BODY.WILL_TICK_MINUTES * 2;
+    this.emit = opts.emit ?? null;
   }
 
   get enabled(): boolean {
@@ -303,6 +312,34 @@ export class Deliberator {
     if (!current || current.cause) return;
     current.techniques.push(technique);
     this.invented++;
+    // The archive is the world's memory of what has existed: an idea is entered
+    // once, and if the same idea had been lost, its return is a rediscovery and
+    // not a first invention.
+    const signature = ruleSignature(technique.rule);
+    const lostAt = rt.sim.codexHistory.find((e) => e.signature === signature)?.until ?? null;
+    const rediscovered = noteProduced(rt, {
+      signature,
+      conceptId: technique.concept.id,
+      kind: technique.concept.kind,
+      label: technique.concept.label,
+    }, tick, bodyId);
+    this.emit?.({
+      kind: 'technique',
+      severity: rediscovered ? 0.4 : 0.35,
+      data: {
+        state: rediscovered ? 'rediscovered' : 'invented',
+        bodyId,
+        ruleId: technique.rule.id,
+        conceptId: technique.concept.id,
+        signature,
+        kind: technique.concept.kind,
+        label: technique.concept.label,
+        via,
+        x: Math.round(technique.rule.origin.place.x * 10) / 10,
+        y: Math.round(technique.rule.origin.place.y * 10) / 10,
+        ...(rediscovered ? { rediscoveredFrom: rediscovered.conceptId, lostAt, since: rediscovered.since } : {}),
+      },
+    }, rt);
     rt.sim.journal.push({
       tick, bodyId, kind: 'concept', model, latencyMs, via, input, answer,
       intention: null, technique, accepted: true, reason: null,

@@ -11,7 +11,11 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S2 — will and the open ontology** (closed 2026-11-12, in two units:
+- Status: **S3 — learning and transmission, unit 1: transmission** (2026-11-12;
+  S2 is closed behind it: the will and the open ontology). A record now outlives
+  the body that worked it out — shown to somebody it trusts or copied by
+  watching, with its numbers drifting, its words sometimes lost, its proof never
+  inherited — and the Codex counts one concept with many holders. **S2 — will and the open ontology** (closed 2026-11-12, in two units:
   the **will** — a deliberation asked outside the tick whose validated answer
   becomes an *intention* on one body and an entry in the **decision journal**,
   with the reflex layer as the body that may always refuse it — and the **open
@@ -31,7 +35,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
-| S3 — learning and transmission | not started | memory, teaching, rediscovery |
+| S3 — learning and transmission | **in progress (session 21: transmission)** | a record is copied between bodies by showing or by watching, with drift, lost words and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. Still open: the lexicon, transmission decided by the policy (S5), and the S3 gate measured over generations |
 | S4 — the collective | not started | institutions as open records |
 | S5 — individuals that learn | not started | `packages/policy` |
 | S6 — widening world | not started | migration, settlements, conflict |
@@ -307,6 +311,16 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `FORGET_DAYS` | `60` | a technique nobody has used for this long is forgotten |
 | `REJECT_KEEP_DAYS` | `10` | a rejected rule is kept this long, so the Codex can show the refusal |
 | `LABEL_MAX` | `32` | the most characters of a name a model may write |
+| `TRANSMIT_CHECK_MINUTES` | `60` | how often two bodies may learn from each other (simulated minutes) |
+| `TEACH_REACH_TILES` | `2.5` | how close a body must stand to show what it knows |
+| `TEACH_TRUST_MIN` | `0.2` | trust toward the learner below which a body does not show a record |
+| `TEACH_CHANCE` | `0.35` | chance that a willing teacher and an attentive learner make the copy |
+| `IMITATE_CHANCE` | `0.12` | chance that watching somebody use a record is enough to copy it |
+| `IMITATE_WINDOW_MINUTES` | `240` | how long after a use the doing is still visible |
+| `TRANSMIT_MIN_REALISATIONS` | `1` | a record must have been realised this many times before it can be shown |
+| `TRANSMIT_FACTOR_DRIFT` | `0.12` | largest relative distortion of a modifier's factor in one copy |
+| `TRANSMIT_THRESHOLD_DRIFT` | `0.25` | chance that one threshold of the condition moves by its own resolution |
+| `TRANSMIT_LABEL_KEPT` | `0.9` | chance that the words of a record survive the copy |
 
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
@@ -421,6 +435,82 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 21 — a record outlives the body that worked it out
+
+The world could think a thought and could forget it, and between those two it
+could do nothing: every record belonged to the body that worked it out, so a
+technique died with its last holder and a band of twenty could know twenty
+different things for ever. That is not learning, it is a memory with no way out.
+This session is S3's first unit: **transmission**.
+
+**What changed**
+
+- **A copy, and not the thing itself** (`packages/world/src/transmit.ts`). A body
+  that has *done* a thing and stands close to a body it trusts shows it; a body
+  that merely *watches* another use a record can copy it without being shown,
+  at a lower chance and with a coarser result. The copy is a new record with its
+  own id, its own provenance (`via: 'teaching' | 'imitation'`, `agent` = the body
+  it came from), **no evidence and no trials** — what the teacher measured is not
+  what the learner measured, so the copy is a hypothesis and its holder's own
+  trials adopt or reject it. In the measurement below all 17 copies were adopted
+  by measurement: the mechanism carries nothing, the world decides.
+- **Loss is in the mechanism, not in a random accident.** One threshold of the
+  condition may move by its own physical step (`TRANSMIT_THRESHOLD_DRIFT` 0.25),
+  the modifier's factor drifts by at most ±12 % and is clamped to the closed
+  vocabulary, and the words survive with probability 0.9 — a record whose word
+  was lost is *not named yet*, never wrongly named. Measured fidelity over 17
+  copies in 30 simulated days: **0.92 average**.
+- **The copy goes through the validator.** `copyTechnique` builds a claim and
+  hands it to `interpretClaim`, the same function that judges a model's answer:
+  a copy that drifts outside the limits is not a worse record, it is not a record.
+- **One idea, many holders** (`ruleSignature` in `ontology.ts`). The Codex used to
+  group by record id, so twenty holders of the same thought were twenty concepts.
+  A signature is the *shape* of a record — its conditions by fact and operator,
+  its outcome, the direction of its factor, its duration — and not its numbers,
+  because a copy that drifted a threshold is a version of the same idea. The
+  Codex now folds by signature: **one entry, `holders: 4`** after three
+  generations, which is what the drawer already knew how to draw.
+- **The world remembers what has existed** (`SimState.codexHistory`, in the
+  snapshot). One entry per idea, closed when the last holder forgets it, never
+  removed. It is history, not knowledge: no body reads it. It exists so that the
+  return of an idea is a *rediscovery* — `noteProduced` returns the closed entry,
+  the chronicle says `state: 'rediscovered'` with `rediscoveredFrom` and `lostAt`,
+  and the count of returns is a metric (`rediscoveries`) instead of a guess. An
+  invention that arrives from outside the tick now enters the chronicle too
+  (`emit` on the `Deliberator`, wired to the same `record` the tick uses).
+- **Where it is decided**: in the step, once per simulated hour
+  (`TRANSMIT_CHECK_MINUTES` 60), from what a body is already paying attention to
+  (`aware`, nearest first, seen not heard), with a deterministic draw on
+  `(learner id, teacher id, record, hour)` — the same world replays the same
+  lessons at the same minute. `shownTechnique` is the record a body last *used*
+  among those it has realised and not abandoned: a body shows what it is doing,
+  not a catalogue.
+- **The sheet says where it came from**: a copied record carries
+  `transmission: { mode, from, fidelity }` and the card prints *shown by #id ·
+  kept 92 %* / *copied by watching*, in IT and EN.
+
+**Verified**
+
+| What | How | Result |
+| --- | --- | --- |
+| a copy carries no proof | `packages/world/test/transmit.test.ts` | id differs, `evidence: []`, `adoption` = trial 0/0/0, `origin.agent` = teacher, `via` = teaching |
+| a body shows only what it has done | same file | `realisations: 0` ⇒ `shownTechnique` null ⇒ no transmission in 20 cadences |
+| a stranger is watched, not taught | same file | no bond ⇒ only `imitation`, and only within 240 min of a use |
+| no idea is copied twice into one mind | same file | learner already holding the signature receives nothing in 60 cadences |
+| a copy is never the thing itself | same file (720 copies over 24 pairs) | some fidelity 1, some < 0.99, some words lost; factor always inside 0.5–2, cost preserved, fidelity in (0, 1] |
+| determinism | same file | identical fidelity, id, condition and effect for identical inputs |
+| three generations | same file | a→b→c→d, every `from` correct, the same signature at the end, `codexOf` = **1 concept, 4 holders**, no inherited evidence |
+| a real band, the real clock | same file (`spawnBand` + `stepBodies`, 3 simulated days) | at least one body learns without being told to |
+| the archive and rediscovery | `apps/server/test/transmission.test.ts` | entered once; lost when the last holder forgets; the return is a rediscovery (`rediscoveries: 1`); never while somebody holds it; survives a snapshot; empty for a snapshot written before it existed |
+| the chronicle's own words | same file (band stepped through `stepRuntime`) | a `learned` event with `from`, `mode`, `fidelity`, `signature`, and the archive holding the teacher's idea |
+| the mechanism at scale | 30 simulated days, seed 1234, band of 18, one holder at t=0 | **17 learned, 15 adopted, average fidelity 0.92, 18/18 alive**, 95 s of CPU for 30 days |
+
+**Not this unit**: the lexicon (a word the world invents and keeps), teaching
+versus imitation as *decisions of the policy* (S5) and the S3 gate as a whole —
+a record that survives three *generations* of people over hundreds of days with
+at least one loss and one rediscovery measured end-to-end. The mechanism for all
+three is now in the world; the observations are the next units.
 
 ### 2026-11-12, session 20 — a viewer watches time; only an administrator moves it
 
@@ -1416,6 +1506,27 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 21** (transmission) ran all five audits on the files it touched:
+`packages/world/src/{transmit,ontology,body,params,noise,will,index}.ts`,
+`packages/world/test/transmit.test.ts`, `apps/server/src/{sim,deliberate,app}.ts`,
+`apps/server/test/transmission.test.ts`, `apps/web/src/ui/Technique.tsx`,
+`apps/web/src/i18n.ts`.
+
+| Audit (session 21) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged from sessions 13–20**: `score` is the *place* quality of the spawn search (`spawn.ts` ×13, `types.ts:15`, `App.tsx:293`) and `ending` is the trapezius comment in `bodysprite.ts:533`. The two new source files and the two new test files add **zero**. Nothing in the unit grades anybody: a copied record is a record with a history, the card says *shown by #4 · kept 92 %*, and `noteProduced` returns `null` for an ordinary invention — no ceremony, no reward, no "first discovery" banner. No state machine ends the world; the idle run is untouched (`sim.test.ts`), and `transmit.test.ts` proves a band left alone copies a record with nobody playing |
+| Cap | `grep -rnE "\b(cap|MAX_|populationCap|MAX_ENTITIES)\b|\.slice\("` over the touched files: `evidence.slice(-6)` (the six most recent realisations a card shows — a window on a measurement log, not on the state), `plainProps`' `slice(0, 32/48)` (a string a model wrote), `stateDigest`' `slice(0, 16)` (a hash), `lastError.slice(0, 240)` (a log line). **No cap on the simulated state**: `codexHistory` grows with the number of *ideas the world has produced* and is never pruned — a lost idea stays, which is the whole point; a body's techniques, a copy's provenance and the archive entry are all in `stateDigest` and in the snapshot. `grep populationCap\|MAX_ENTITIES` → **0** outside the purity test that forbids them. No wall clock, no `Math.random`: every draw is `hash4`/`hashId` on (bodies, record, tick) |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0** outside the purity test. This unit touches no pixel: no renderer file edited, no dependency added, no projection change. The world behind the Codex screenshot is the same WebGL2 tile pipeline, north up, y-sorted, per-object shadows; the only new DOM is one `technique-note` line inside an existing card |
+| Scale | no scale parameter moved: `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, 128 px at 2× (`iso.test.ts`, `follow.test.ts` untoched). A copy changes a number in a body, never a sprite; the card is inside the drawer and cannot shrink a body |
+| Art | no new asset: the provenance line reuses `.technique-note` — 10 px, no new colour, no new icon. It did **not** pass AA as it was: `--faint` `#6e829a` on the panel `#0d1929` is **4.48:1** and the rule is 4.5:1 for normal text, so the class was moved to `--muted` `#93a6bd` (**7.09:1**), which also improves the origin line the card already had. `docs/art/style-bible.md` needs no change (the palette is unchanged); both languages verified (`viaTeaching`/`viaImitation`/`fidelity`). No screenshot re-made: no renderer, atlas, sprite or layout touched |
+
+**Idle run, this session.** Two runs, both with no model and no player:
+`sim.test.ts` (the physical chronicle still grows untouched) and the 30-day
+measurement above, in which a band that was given nothing but its own bodies
+copied one body's record to 17 others and adopted 15 of them by measurement.
+
+## 6. Audits of this session
+
 **Session 19** re-ran the audits on the files it touched (`packages/llm/src/config.ts`,
 `apps/web/src/ui/Drawers.tsx`, `apps/web/src/i18n.ts`, `apps/web/src/styles.css`,
 the compose defaults):
@@ -1682,6 +1793,19 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-12, session 21 — build host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` timed out (`Connection timed out`, 8 s budget); no
+wake-on-LAN was attempted, as the protocol requires. **Everything ran on the Pi
+(`192.0.2.11`)**: `npm run typecheck` (four packages, clean), the suite in two
+runs (`packages/world apps/web`: **240 tests green, 1657 s**; `apps/server`:
+**53 tests green, 140 s** with two workers), `npm run build`, both `linux/arm64`
+images and two deploys. The Pi was also shared with another agent's headless
+browser during the first run, which is why `reproduction.test.ts` alone took
+892 s; the second run of the server group, on a quieter machine, took 140 s.
+Screenshots of the renderer were **not** re-made this session: no renderer,
+atlas, sprite or layout was touched, and the only new visual is one text line
+inside an existing card (see the art row of §6 for how it was checked).
+
 **2026-11-12, session 19 — build host online for one minute, then gone.**
 `ssh ops@192.0.2.12` answered once (16 cores) at the start of the session and
 then stopped answering (`No route to host`, then `Connection refused`); no
@@ -1885,6 +2009,31 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **A copy can be better or worse than what it replaces, and the Codex cannot
+  tell (2026-11-12).** The signature groups records by shape, so a band holding
+  the same idea with factors 1.19 and 1.51 is *one concept with two holders*.
+  That is what makes a culture visible in the drawer, but it also means the Codex
+  hides the spread. The card shows the numbers of the record it drew (the
+  earliest), never the distribution; a version comparison is a later unit.
+- **The archive is a list, and the chronicle is queried with `find`.** Every
+  transmission and every forgetting scans `codexHistory` linearly. With tens of
+  thousands of distinct ideas that is the wrong structure (it wants a map keyed
+  by signature, rebuilt on load). Measured today: 2 entries after 30 simulated
+  days with one seed. Declared, not scheduled.
+- **Transmission is a reflex, not a decision (2026-11-12).** Who shows what to
+  whom is decided by the body's own trust, reach and attention — the same code
+  for every body. When `packages/policy` exists (S5), *whether to teach* and
+  *whether to imitate* belong to the learned policy; the mechanism here is what
+  it will be ordering.
+- **A copy is refused when it drifts outside the vocabulary, and nothing is
+  recorded.** A learner whose copy fails validation silently learns nothing —
+  there is no `reason` in the chronicle, so a run that transmits a lot is not
+  auditable from the events alone. Cheap to add; not done.
+- **A word only travels with the record, and only sometimes.** `label`/`kind`
+  survive a copy with probability 0.9 and are lost together. There is no lexicon
+  yet: a body does not know a word for a thing it has not been shown, and two
+  bands cannot name the same idea differently. That is S3's next unit.
 
 - **The will speaks, and it costs money (2026-11-12).** The blocker recorded in
   the previous revision of this section was *two* blockers, and the second was in

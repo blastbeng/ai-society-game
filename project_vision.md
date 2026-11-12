@@ -71,6 +71,89 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-12, session 21 — a copy is a hypothesis, an idea has a signature, and the world keeps an archive
+
+**Decision 1: transmission is a mechanism in the body layer, and a copy carries no
+proof.** A body that has *realised* a record (state not `rejected`, at least one
+realisation, not ended) and stands within `TEACH_REACH_TILES` of a body it trusts
+(`TEACH_TRUST_MIN`) may show it, once per `TRANSMIT_CHECK_MINUTES`, with
+`TEACH_CHANCE`; a body that *sees* another use a record it has not held may copy
+it with `IMITATE_CHANCE` while the use is within `IMITATE_WINDOW_MINUTES`. The copy
+is a **new record**: new id, `origin.agent` = the body it came from,
+`origin.via` = `teaching | imitation`, `evidence: []`, `adoption` reset to a trial
+with zero realisations. The copy is built as a claim and passed through
+`interpretClaim`, the same validator a model's answer passes.
+
+*Why.* The constitution's learning pipeline says an outcome becomes *that* body's
+experience, and culture is "shared records transmitted with loss". A copy that
+inherited evidence would let a band adopt a rule because somebody else measured
+it — which is exactly the reward-shaping the S5 section forbids, arriving one
+milestone early. Passing through the validator is what makes "transmission with
+loss" physical instead of literary: a copy that drifts outside the closed
+vocabulary is refused, and the learner learns nothing.
+
+**Decision 2: an idea is identified by the shape of its record, not by its id.**
+`ruleSignature(rule)` is its conditions by *fact and operator*, its outcomes, the
+direction of its factor (above 1.05 / neutral / below 0.95) and its duration in
+two-hour bands — and not its numbers. `codexOf` now folds by signature, so
+twenty holders of one thought are one concept with twenty holders.
+
+*Why.* Two requirements collided: transmission must produce *versions* (a copy
+that drifts is not the same record), and the Codex must say *this is one thing
+that many people know*, which is what a reader needs to see a culture forming.
+By record id, a perfectly taught band produced twenty concepts on the first day.
+By exact numbers, a 12 % drift made every copy a new notion and the Codex stayed
+as fragmented. The shape is the only resolution at which "the same idea, held
+differently" is a fact rather than a guess. The cost is declared: two records
+that differ only in a threshold or in the size of a factor are one concept, so
+the Codex cannot show the difference between a good and a poor version — the
+card still shows the numbers of the record it drew.
+
+**Decision 3: the world keeps an archive of the ideas it has produced**
+(`SimState.codexHistory`, in the snapshot): one entry per signature, `until` set
+when the last holder forgets, never removed, `rediscoveries` counted.
+`noteProduced` returns the closed entry when an idea comes back with nobody
+holding it, and the chronicle then says `state: 'rediscovered'` with
+`rediscoveredFrom` and `lostAt`.
+
+*Why.* "The rediscovery of a lost concept is an event, not a respawn" cannot be
+observed from live state: the Codex is folded out of the holders, so a lost idea
+leaves no trace and its return is indistinguishable from a first invention. The
+archive is **history, not knowledge** — no body reads it, no body can learn from
+it, nothing about it enters a decision — so it does not violate Rule Zero. It is
+the same category as the chronicle: the world's model of itself. Inventions from
+outside the tick now enter the chronicle through the same `record()` the tick
+uses (`DeliberatorOptions.emit`), because an event that the world cannot see is
+not history.
+
+**Audit verdicts of this session** (kept / fixed / rewritten / deleted):
+
+- `codexOf` — **rewritten**: grouped by record id, which made every copy a new
+  concept; now groups by signature, and the earliest record is the one shown
+  because the age of an idea is the age of its first record.
+- `idHash` (body.ts) and `idSeed` (ontology.ts) — **deleted**, and one
+  `hashId(id)` now lives in `noise.ts`. Two FNV-1a copies with different sign
+  conventions is how a draw about the same body becomes two different draws.
+  Behaviour is unchanged: `hash4` does `seed | 0` itself.
+- `INVENTION_SYSTEM` in `will.ts` — **fixed**: a template literal evaluated at
+  module load read `ONTOLOGY.FACTOR_MIN` before `params.ts` had finished
+  evaluating under the test runner's module order, which failed three server
+  test files at *collection* (219 tests passed, the suite was red). The prompt is
+  now built inside `inventionSystem()`; nothing about the text changed.
+- `forgetTechniques` / `settleTechniques` — **kept**: they already emitted the
+  events the archive needs; the forgotten event gained `signature`, `label` and
+  `kind` so the archive can be fed from the chronicle instead of recomputing it.
+- `TechniqueView` — **fixed**: it exposed `via: 'model' | 'outcome'`, which the
+  new provenance values would have made a lie; it now carries
+  `via: Origin['via']`, `transmission` and `signature`, and the card prints
+  *shown by #id · kept 92 %* in both languages.
+
+**Measured (seed 1234, band of 18, one holder at t=0, 30 simulated days, gateway
+off):** 17 copies, 15 adopted by the holder's own measurement, average fidelity
+0.92, 18/18 alive, 95 s of CPU for 30 days (≈ 3.2 s per simulated day, inside the
+budget the tick has). Before this unit the same world would have ended with one
+holder and one record.
+
 ### 2026-11-12, session 18 — the model gateway is deployment configuration, and one account owns it
 
 **Decision.** The gateway is not a property of a world. Its configuration
@@ -1328,6 +1411,22 @@ would be the durable fix and is not done yet.
 
 ## 3. Open questions
 
+- **The lexicon (S3, opened 2026-11-12).** A record can now travel, but its
+  *words* only travel with it (`TRANSMIT_LABEL_KEPT`), and with the gateway off
+  there are no words at all: `label` stays empty and the sheet says *not named
+  yet*. A lexicon is not a name table — it is a shared set of words that drift,
+  split and are lost like any record. The design question is whether a word is
+  a `ConceptRecord` of another kind (the ontology already allows an invented
+  `kind`) or a separate map on the body, and it must be answered before the
+  first line of code: the wrong answer makes naming authored content by the back
+  door.
+- **The S3 gate over generations (opened 2026-11-12).** Transmission is
+  demonstrated inside one band in thirty days. The milestone's gate speaks of
+  three *generations* — teachers dead, learners grown, the record still there —
+  and of a loss and a rediscovery measured end to end. That needs runs of
+  hundreds of days, which cost ~3 s of CPU per simulated day on the RPi5, so the
+  observation has to be a scripted measurement (many seeds, threaded on the x86
+  host) and not a test in the suite.
 - **Regional chronicle.** S0 watches the spawn point. From S1 the watchers are
   the inhabitants; until then, should the chronicle sample a deterministic set of
   reference sites (coast, mountain, wetland) so a cold spell is recorded somewhere

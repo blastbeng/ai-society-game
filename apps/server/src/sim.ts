@@ -1,6 +1,6 @@
 import {
-  BODY, BodyWorld, WORLD, bodyView, findSpawn, normalizeBody, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
-  worldTime, type Body, type BodyEvent, type BodyView, type SpawnPoint, type Weather, type WeatherCategory,
+  BODY, BodyWorld, WORLD, bodyView, findSpawn, normalizeBody, ruleSignature, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
+  worldTime, type Body, type BodyEvent, type BodyView, type SpawnPoint, type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
 import { createHash } from 'node:crypto';
 import type { Store, WorldRow } from './db';
@@ -34,6 +34,31 @@ export interface SimState {
    * world. Empty when no model ever answered, which is a valid world.
    */
   journal: JournalEntry[];
+  /**
+   * The Codex's memory of what has existed: one entry per *idea* the world has
+   * produced, whoever held it. It is history, not knowledge — no body reads it,
+   * no body learns from it, and a record that was lost is marked closed and
+   * stays in the list. What it makes possible is the one thing a world without
+   * an archive cannot see: that an idea was lost and came back, which is a
+   * rediscovery and not a first invention.
+   */
+  codexHistory: CodexEntry[];
+}
+
+/** One idea the world has produced, whether or not anybody holds it now. */
+export interface CodexEntry {
+  /** What makes two records versions of one idea (see `ruleSignature`). */
+  signature: string;
+  /** The first record of it the world produced. */
+  conceptId: string;
+  kind: string;
+  label: string;
+  /** The minute the idea first appeared. */
+  since: number;
+  /** The minute it was lost, or null while somebody still holds it. */
+  until: number | null;
+  /** How many times the same idea has come back after being lost. */
+  rediscoveries: number;
 }
 
 export interface SimEvent {
@@ -75,6 +100,7 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     bodies: spawnBand(seed, spawn, tick, bodyWorld),
     lastBodyTick: tick,
     journal: [],
+    codexHistory: [],
   };
 }
 
@@ -103,6 +129,9 @@ export function createRuntime(row: WorldRow): WorldRuntime {
           .map((b) => normalizeBody(b, row.tick)),
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
         journal: Array.isArray(parsed.journal) ? parsed.journal : [],
+        // A snapshot written before the archive existed has one that starts
+        // empty: the world does not invent a past of concepts it never saw.
+        codexHistory: Array.isArray(parsed.codexHistory) ? parsed.codexHistory : [],
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -286,19 +315,129 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
     rt.sim.lastBodyTick += dt;
     remaining -= dt;
     const events: BodyEvent[] = stepBodies(rt.bodyWorld, rt.sim.bodies, rt.sim.lastBodyTick, dt);
+    const slice: SimEvent[] = [];
     for (const e of events) {
-      out.push({
+      slice.push({
         kind: e.kind,
         severity: e.severity,
         data: { ...e.data, bodyId: e.bodyId, clock: worldTime(rt.sim.lastBodyTick) },
       });
     }
+    // What the chronicle will say happened to an idea — born, copied, lost — is
+    // read here, once, from the events themselves: the archive is fed by the
+    // world's own history and never by a second calculation of it.
+    settleCodex(rt, slice, rt.sim.lastBodyTick);
+    out.push(...slice);
   }
   // A world loaded from a snapshot of an older world, or one woken after a
   // frozen process, must not march away from the clock: the band is brought up
   // to date once instead of walking the gap for an hour of real time.
   if (rt.row.tick - rt.sim.lastBodyTick > 1e-6) rt.sim.lastBodyTick = rt.row.tick;
   return out;
+}
+
+/** Is anybody still holding this idea, other than the body named? */
+function heldNow(rt: WorldRuntime, signature: string, exceptBodyId = ''): boolean {
+  return rt.sim.bodies.some((body) => body.id !== exceptBodyId
+    && !body.cause
+    && body.techniques.some((t) => t.rule.until == null && ruleSignature(t.rule) === signature));
+}
+
+/**
+ * An idea appeared in the world, in a mind that did not have it before.
+ *
+ * Returns the closed entry when this is a *rediscovery* — the same idea, after
+ * the world had lost it — and null when it is a first invention or one more
+ * holder of something already alive. Nothing is ever removed from the archive:
+ * a lost idea stays there as history, which is what makes the return of one
+ * visible at all.
+ */
+export function noteProduced(
+  rt: WorldRuntime,
+  record: { signature: string; conceptId: string; kind: string; label: string },
+  tick: number,
+  exceptBodyId = '',
+): CodexEntry | null {
+  const entry = rt.sim.codexHistory.find((e) => e.signature === record.signature);
+  if (!entry) {
+    rt.sim.codexHistory.push({
+      signature: record.signature,
+      conceptId: record.conceptId,
+      kind: record.kind,
+      label: record.label,
+      since: tick,
+      until: null,
+      rediscoveries: 0,
+    });
+    return null;
+  }
+  if (entry.until == null) return null;
+  if (heldNow(rt, entry.signature, exceptBodyId)) {
+    // Somebody never lost it: the archive was closed by a body that forgot
+    // while another held the same idea. Reopen silently, this is not a return.
+    entry.until = null;
+    return null;
+  }
+  entry.until = null;
+  entry.rediscoveries += 1;
+  return entry;
+}
+
+/** The last body holding an idea forgot it: the world has lost it, for now. */
+export function noteLost(rt: WorldRuntime, record: { signature: string; conceptId: string; kind: string; label: string }, tick: number): CodexEntry | null {
+  const entry = rt.sim.codexHistory.find((e) => e.signature === record.signature);
+  if (!entry) {
+    rt.sim.codexHistory.push({
+      signature: record.signature,
+      conceptId: record.conceptId,
+      kind: record.kind,
+      label: record.label,
+      since: tick,
+      until: tick,
+      rediscoveries: 0,
+    });
+    return null;
+  }
+  if (heldNow(rt, entry.signature)) return null;
+  entry.until = tick;
+  return entry;
+}
+
+/**
+ * Fold one slice of body events into the archive, and say so in the chronicle
+ * when a record that had been lost has come back.
+ */
+function settleCodex(rt: WorldRuntime, events: SimEvent[], tick: number): void {
+  for (const event of events) {
+    if (event.kind !== 'technique') continue;
+    const data = event.data as Record<string, unknown>;
+    const signature = typeof data.signature === 'string' ? data.signature : null;
+    const conceptId = typeof data.conceptId === 'string' ? data.conceptId : null;
+    if (!signature || !conceptId) continue;
+    const record = {
+      signature,
+      conceptId,
+      kind: typeof data.kind === 'string' ? data.kind : '',
+      label: typeof data.label === 'string' ? data.label : '',
+    };
+    if (data.state === 'forgotten') {
+      noteLost(rt, record, tick);
+      continue;
+    }
+    if (data.state !== 'learned') continue;
+    const stillHeld = heldNow(rt, signature, typeof data.bodyId === 'string' ? data.bodyId : '');
+    const lostAt = rt.sim.codexHistory.find((e) => e.signature === signature)?.until ?? null;
+    const rediscovered = noteProduced(rt, record, tick, typeof data.bodyId === 'string' ? data.bodyId : '');
+    if (rediscovered) {
+      data.state = 'rediscovered';
+      data.rediscoveredFrom = rediscovered.conceptId;
+      data.lostAt = lostAt;
+      data.since = rediscovered.since;
+    } else if (stillHeld) {
+      // One more holder of an idea that never went away.
+      data.state = 'learned';
+    }
+  }
 }
 
 /** The band as the client sees it: what a person standing next to them sees. */

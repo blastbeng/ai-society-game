@@ -220,9 +220,14 @@ describe('the physical chronicle', () => {
     // band with empty hands, and the journal of deliberations (empty: no model
     // has answered). No concept, no culture, no tool — the ontology has not been
     // born yet.
+    // `codexHistory` is the archive of *ideas that have existed*, and at t=0 no
+    // idea has: it is an empty list, which is the honest shape of a world whose
+    // ontology has not been born. It holds history, never knowledge a body can
+    // read.
     expect(keys).toEqual([
-      'bodies', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
+      'bodies', 'codexHistory', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
     ]);
+    expect(rt.sim.codexHistory).toEqual([]);
     // The band is there, it is alive, it has nothing: no object, no word.
     expect(rt.sim.bodies.length).toBeGreaterThan(0);
     expect(rt.sim.bodies.every((b) => !b.cause)).toBe(true);

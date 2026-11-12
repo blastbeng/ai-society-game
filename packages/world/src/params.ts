@@ -689,6 +689,32 @@ export const ONTOLOGY = {
   REJECT_KEEP_DAYS: 10,
   /** A concept label the world (or a model) wrote is kept at most this long. */
   LABEL_MAX: 32,
+  /*
+   * Transmission (S3): how a record moves from one mind to another. These are
+   * physical and cognitive quantities, never cultural ones: how far a lesson
+   * carries, how much trust makes a body show what it knows, how often a
+   * record survives the copy, and how much of its numbers survives with it.
+   */
+  /** How often two bodies may learn from each other (simulated minutes). */
+  TRANSMIT_CHECK_MINUTES: 60,
+  /** A body shows what it knows only to somebody within this many tiles. */
+  TEACH_REACH_TILES: 2.5,
+  /** Trust toward the learner below which a body does not show what it knows. */
+  TEACH_TRUST_MIN: 0.2,
+  /** Chance that a willing teacher and an attentive learner make the copy. */
+  TEACH_CHANCE: 0.35,
+  /** Chance that merely watching somebody use a record is enough to copy it. */
+  IMITATE_CHANCE: 0.12,
+  /** How long after a use the doing is still visible to an observer (minutes). */
+  IMITATE_WINDOW_MINUTES: 240,
+  /** A record must have been realised this many times before it can be shown. */
+  TRANSMIT_MIN_REALISATIONS: 1,
+  /** Largest relative distortion of a modifier's factor in one copy. */
+  TRANSMIT_FACTOR_DRIFT: 0.12,
+  /** Chance that one threshold of the condition moves by its own resolution. */
+  TRANSMIT_THRESHOLD_DRIFT: 0.25,
+  /** Chance that the words of a record survive the copy at all. */
+  TRANSMIT_LABEL_KEPT: 0.9,
 } as const;
 
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */

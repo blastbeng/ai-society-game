@@ -189,12 +189,21 @@ describe('the world works things out on its own, with no model and no content', 
     }
     const records = rt.sim.bodies.flatMap((b) => b.techniques);
     expect(records.length).toBeGreaterThan(0);
-    // Every record came from measurement, carries its origin, and no word was
-    // written by anybody: the world has no language yet.
+    // The world invents out of measurement, and then a record *moves*: a body
+    // that has worked something out and a body that has only watched it end up
+    // with the same idea, and the copy says where it came from. Nobody wrote a
+    // word: the world has no language yet, so no record carries a name.
+    expect(records.some((r) => r.rule.origin.via === 'outcome')).toBe(true);
     for (const record of records) {
-      expect(record.rule.origin.via).toBe('outcome');
+      expect(['outcome', 'teaching', 'imitation']).toContain(record.rule.origin.via);
       expect(record.concept.label).toBe('');
       expect(record.rule.when).toBeTruthy();
+      if (record.rule.origin.via !== 'outcome') {
+        // A copy has a body it came from, and its evidence — if it has any —
+        // is its own: every realisation is stamped after the copy was made.
+        expect(record.rule.transmission?.from).toBeTruthy();
+        for (const seen of record.concept.evidence) expect(seen.tick).toBeGreaterThanOrEqual(record.rule.since);
+      }
     }
     expect(rt.sim.journal.some((e) => e.kind === 'concept' && e.accepted)).toBe(true);
   }, 120_000);

@@ -795,7 +795,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .technique-line { display: flex; gap: 6px; margin-top: 4px; line-height: 1.45; }
 .technique-key { flex: 0 0 auto; color: var(--faint); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; padding-top: 1px; }
 .technique-line .mono { color: var(--text); overflow-wrap: anywhere; }
-.technique-note { margin-top: 5px; color: var(--faint); font-size: 10px; }
+/* The line that says where a record came from is read, not decoration: at
+   10 px on the panel it needs AA, and --faint is 4.48:1 (below 4.5). */
+.technique-note { margin-top: 5px; color: var(--muted); font-size: 10px; }
 
 /* The model gateway, for the master admin: a deployment-wide panel, so it is
    laid out as a form, not as a status card. The key is write-only and the

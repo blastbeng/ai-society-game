@@ -23,7 +23,7 @@
  */
 
 import { ONTOLOGY, WORLD } from './params';
-import { clamp, hash4 } from './noise';
+import { clamp, hash4, hashId } from './noise';
 
 /* -------------------------------------------------------------------------- */
 /* The closed vocabulary                                                       */
@@ -63,7 +63,7 @@ export type FactSheet = Record<FactKey, number>;
  * when the proposer names one. These are physical scales (a degree, a fraction
  * of a store, a metre per second), never tuned parameters of a decision.
  */
-const FACT_STEP: Record<FactKey, number> = {
+export const FACT_STEP: Record<FactKey, number> = {
   'body.water': 0.08,
   'body.energy': 0.08,
   'body.fatigue': 0.1,
@@ -133,9 +133,14 @@ export interface Origin {
   agent: string;
   tick: number;
   place: { x: number; y: number };
-  /** `model` when a deliberating model proposed it, `outcome` when the body's
-   *  own measured history did. Both go through the same validation. */
-  via: 'model' | 'outcome';
+  /**
+   * How it reached the mind that holds it: `model` when a deliberating model
+   * proposed it, `outcome` when the body's own measured history did, and
+   * `teaching`/`imitation` when it was copied from another body — shown, or
+   * watched. All four go through the same validation, and none of them is
+   * proof: only the trials of the holder are.
+   */
+  via: 'model' | 'outcome' | 'teaching' | 'imitation';
 }
 
 /** One measured realisation that justified (or contradicted) a record. */
@@ -176,6 +181,12 @@ export interface RuleRecord {
   cooldownUntil: number;
   /** Last minute it was used, adopted or not: what forgetting counts from. */
   lastUsed: number;
+  /**
+   * How this copy came out of another mind, when it did. A copy is a new
+   * record with its own trials and no evidence: what somebody else measured is
+   * not what this body measured, and transmission carries no proof.
+   */
+  transmission?: { mode: 'teaching' | 'imitation'; from: string; fidelity: number } | null;
 }
 
 /** A concept and the rule that makes it executable. Both live on the body
@@ -523,7 +534,7 @@ export interface ClaimContext {
   agent: string;
   tick: number;
   place: { x: number; y: number };
-  via: 'model' | 'outcome';
+  via: Origin['via'];
   /** Concept ids that already exist in the world: a parent must be one of them. */
   known: string[];
 }
@@ -668,16 +679,6 @@ function parseEffect(raw: unknown): Effect | null {
 /* The proposer of last resort                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** Stable integer from an id: the body's own identity as a source of variety. */
-function idSeed(id: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    h ^= id.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h | 0;
-}
-
 /**
  * A hypothesis drawn from a body's own measured history.
  *
@@ -696,25 +697,24 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
   if (host.techniques.some((t) => t.rule.adoption.state === 'trial' && (t.rule.until == null || t.rule.until > tick))) {
     return { technique: null, reason: 'already-trying' };
   }
-  const id = idSeed(host.id);
-  const roll = hash4(id, Math.floor(tick), 0x51ee, 3);
+  const roll = hash4(hashId(host.id), Math.floor(tick), 0x51ee, 3);
   if (roll > ONTOLOGY.PROPOSE_CHANCE) return { technique: null, reason: 'not-now' };
 
-  const fact = FACT_KEYS[Math.floor(hash4(id, Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
+  const fact = FACT_KEYS[Math.floor(hash4(hashId(host.id), Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
   const step = FACT_STEP[fact];
   const current = facts[fact];
   // The condition is drawn so that it is true now, so that the idea is tried
   // while the body is in the state that made it: a rule nobody can reach is
   // not a hypothesis, it is a sentence about nothing.
-  const up = hash4(id, Math.floor(tick), 2, 9) < 0.5;
-  const raise = hash4(id, Math.floor(tick), 3, 11);
+  const up = hash4(hashId(host.id), Math.floor(tick), 2, 9) < 0.5;
+  const raise = hash4(hashId(host.id), Math.floor(tick), 3, 11);
   const value = up ? current + step * (0.5 + raise) : current - step * (0.5 + raise);
   const op: Comparator = up ? 'gte' : 'lte';
   const factors = [1.15, 1.25, 1.35, 1.5, 1.7];
-  const factor = factors[Math.floor(hash4(id, Math.floor(tick), 4, 13) * factors.length) % factors.length];
+  const factor = factors[Math.floor(hash4(hashId(host.id), Math.floor(tick), 4, 13) * factors.length) % factors.length];
   const prices = [0.08, 0.15, 0.25, 0.4];
-  const price = prices[Math.floor(hash4(id, Math.floor(tick), 5, 17) * prices.length) % prices.length];
-  const minutes = ONTOLOGY.MODIFIER_MIN_MINUTES + Math.round(hash4(id, Math.floor(tick), 6, 19) * 4) * 30;
+  const price = prices[Math.floor(hash4(hashId(host.id), Math.floor(tick), 5, 17) * prices.length) % prices.length];
+  const minutes = ONTOLOGY.MODIFIER_MIN_MINUTES + Math.round(hash4(hashId(host.id), Math.floor(tick), 6, 19) * 4) * 30;
 
   const claim = {
     kind: '',
@@ -736,6 +736,43 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
 }
 
 /* -------------------------------------------------------------------------- */
+/* Identity of an idea                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The signature of a thought: what two records must agree on to be the same
+ * idea held by two minds.
+ *
+ * It is the *shape* of the record and not its numbers, on purpose. A copy that
+ * drifts a threshold by one step or a factor by a tenth is a version of the same
+ * idea, and a body that learned a slightly worse way of doing a thing still
+ * holds the thing: what makes it a different idea is a different condition or a
+ * different effect. Grouping by signature is what makes *one concept with
+ * twenty holders* possible; the same signature turning up after the record had
+ * been lost is what a rediscovery is.
+ */
+export function ruleSignature(rule: Pick<RuleRecord, 'when' | 'then' | 'cost'>): string {
+  const effects = rule.then.map(effectKey).sort().join('+');
+  const cost = rule.cost.map((c) => c.target).sort().join('+');
+  return `${predicateKey(rule.when)}|${effects}|${cost}`;
+}
+
+function predicateKey(predicate: Predicate): string {
+  if ('all' in predicate) return `all(${predicate.all.map(predicateKey).join(',')})`;
+  if ('any' in predicate) return `any(${predicate.any.map(predicateKey).join(',')})`;
+  if ('not' in predicate) return `not(${predicateKey(predicate.not)})`;
+  return `${predicate.fact}${predicate.op}`;
+}
+
+function effectKey(effect: Effect): string {
+  if (effect.op === 'modifier') {
+    const band = effect.factor > 1.05 ? 'up' : effect.factor < 0.95 ? 'down' : 'same';
+    return `${effect.outcome}:${band}:${Math.round(effect.minutes / 120)}`;
+  }
+  return `${effect.target}-`;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Views                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -749,7 +786,11 @@ export interface TechniqueView {
   realisations: number;
   wins: number;
   losses: number;
-  via: 'model' | 'outcome';
+  via: Origin['via'];
+  /** Where a copy came from, when this record was learned rather than worked out. */
+  transmission: RuleRecord['transmission'] | null;
+  /** The idea this record is a version of: copies of one thought share it. */
+  signature: string;
   conditions: Array<{ fact: FactKey; op: Comparator; value: number; negated: boolean }>;
   effects: Effect[];
   cost: Cost[];
@@ -769,6 +810,8 @@ export function techniqueViews(host: { techniques: Technique[] }): TechniqueView
     wins: t.rule.adoption.wins,
     losses: t.rule.adoption.losses,
     via: t.rule.origin.via,
+    transmission: t.rule.transmission ?? null,
+    signature: ruleSignature(t.rule),
     conditions: conditionsOf(t.rule.when),
     effects: t.rule.then,
     cost: t.rule.cost,
@@ -791,19 +834,29 @@ export interface ConceptView extends TechniqueView {
  * knowledge is.
  */
 export function codexOf(bodies: Array<{ techniques: Technique[] }>): ConceptView[] {
-  const byId = new Map<string, ConceptView>();
+  // One entry per *idea*, not per record: two bodies that hold the same
+  // signature hold the same thought, whether one showed it to the other or both
+  // worked it out. The earliest record is the one the Codex shows, because a
+  // record's age is the age of the idea it carries.
+  const bySignature = new Map<string, ConceptView>();
   for (const body of bodies) {
     for (const view of techniqueViews(body)) {
-      const held = byId.get(view.id);
+      const held = bySignature.get(view.signature);
       if (held) {
         held.holders += 1;
+        if (view.since < held.since) {
+          const technique = body.techniques.find((t) => t.rule.id === view.id)!;
+          held.since = view.since;
+          held.id = view.id;
+          held.origin = technique.rule.origin;
+        }
         continue;
       }
       const technique = body.techniques.find((t) => t.rule.id === view.id)!;
-      byId.set(view.id, { ...view, holders: 1, origin: technique.rule.origin });
+      bySignature.set(view.signature, { ...view, holders: 1, origin: technique.rule.origin });
     }
   }
-  return [...byId.values()].sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+  return [...bySignature.values()].sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
 }
 
 /* -------------------------------------------------------------------------- */

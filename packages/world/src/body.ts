@@ -1,5 +1,6 @@
 import { BODY, WORLD } from './params';
-import { clamp, hash2, hash4 } from './noise';
+import { transmissions } from './transmit';
+import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
 import { canStep, tileAt, type Tile } from './chunk';
@@ -13,7 +14,7 @@ import {
   updateAffect, warmthPreference, type Bond, type BondView,
 } from './relation';
 import {
-  factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, settleTechniques, techniqueViews,
+  factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, ruleSignature, settleTechniques, techniqueViews,
   type ActiveEffect, type Baseline, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 
@@ -1601,6 +1602,31 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // A child eats before it walks: the milk is what the step is paid with, and a
   // mother pays it from her own store.
   nurse(bodies, tick, dtMinutes);
+  // What one mind shows another, once the bodies are where they are. A record
+  // that changes hands is a copy with its own trials and no evidence — see
+  // `transmit.ts` — and it is the only way knowledge outlives the body that
+  // worked it out.
+  for (const learned of transmissions(bodies, tick, dtMinutes)) {
+    events.push({
+      kind: 'technique',
+      bodyId: learned.to,
+      severity: 0.28,
+      data: {
+        state: 'learned',
+        mode: learned.mode,
+        from: learned.from,
+        ruleId: learned.technique.rule.id,
+        conceptId: learned.technique.concept.id,
+        signature: learned.signature,
+        label: learned.technique.concept.label,
+        kind: learned.technique.concept.kind,
+        fidelity: round(learned.fidelity, 3),
+        labelLost: learned.labelLost,
+        x: round(learned.technique.rule.origin.place.x, 1),
+        y: round(learned.technique.rule.origin.place.y, 1),
+      },
+    });
+  }
   for (const body of bodies) {
     if (body.cause) continue;
     // A body grows with the clock. Stature and mass are state, not a value
@@ -1677,6 +1703,9 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           ruleId: gone.rule.id,
           conceptId: gone.concept.id,
           state: 'forgotten',
+          signature: ruleSignature(gone.rule),
+          label: gone.concept.label,
+          kind: gone.concept.kind,
           x: round(body.x, 1),
           y: round(body.y, 1),
         },
@@ -1845,7 +1874,7 @@ function resolveSpacing(world: BodyWorld, bodies: Body[], tick: number): void {
       if (d < 1e-6) {
         // Exactly on top of each other: which way they part is a draw from their
         // own identities, so the push is deterministic and not a coin toss.
-        const a = (idHash(body.id) % 6283) / 1000;
+        const a = (hashId(body.id) % 6283) / 1000;
         ux = Math.cos(a);
         uy = Math.sin(a);
       } else {
@@ -1992,15 +2021,6 @@ function spendEnergy(body: Body, kcal: number): number {
   return paid;
 }
 
-function idHash(id: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    h ^= id.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
 /** A child's tone, one step either way now and then: skin and hair are inherited. */
 function inheritTone(parent: number, draw: number, steps = 4): number {
   const shift = draw < 0.08 ? -1 : draw > 0.92 ? 1 : 0;
@@ -2020,7 +2040,7 @@ function inheritTone(parent: number, draw: number, steps = 4): number {
  */
 function makeChild(seed: number, mother: Body, father: Body | null, tick: number): Body {
   const id = `${mother.id}.${Math.round(tick)}`;
-  const r = (n: number): number => hash4(seed ^ 0x5e2211, idHash(id), n, 11);
+  const r = (n: number): number => hash4(seed ^ 0x5e2211, hashId(id), n, 11);
   const sex: Sex = r(1) < 0.5 ? 'female' : 'male';
   const fatherHeight = father ? father.adultHeightM : mother.adultHeightM + (BODY.ADULT_HEIGHT_M.male - BODY.ADULT_HEIGHT_M.female);
   const midHeight = (mother.adultHeightM + fatherHeight) / 2;
@@ -2163,7 +2183,7 @@ function reproduce(world: BodyWorld, bodies: Body[], tick: number, events: BodyE
     }
     if (!father) continue;
     const hour = Math.floor(tick / 60);
-    const roll = hash4(world.seed ^ 0xc0ce17, idHash(woman.id), idHash(father.id), hour);
+    const roll = hash4(world.seed ^ 0xc0ce17, hashId(woman.id), hashId(father.id), hour);
     if (roll >= BODY.CONCEPTION_HAZARD_PER_H) continue;
     woman.pregnant = { fatherId: father.id, conceivedAt: tick, dueAt: tick + BODY.GESTATION_DAYS * WORLD.MINUTES_PER_DAY };
   }
@@ -2234,7 +2254,7 @@ function carry(bodies: Body[], tick: number): void {
     }
     // The place of a carried body is the place of the carrier, a step aside so
     // that two children of the same mother do not share one silhouette.
-    const angle = (idHash(body.id) % 6283) / 1000;
+    const angle = (hashId(body.id) % 6283) / 1000;
     body.x = holder.x + Math.cos(angle) * BODY.CARRY_OFFSET_TILES;
     body.y = holder.y + Math.sin(angle) * BODY.CARRY_OFFSET_TILES;
     body.level = holder.level;

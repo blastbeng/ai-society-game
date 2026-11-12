@@ -61,6 +61,14 @@ function formatValue(fact: string, value: number): string {
   return `${rounded}${unit}`;
 }
 
+/** Where a record came from, in the words of the interface. */
+function viaText(t: Record<string, string>, via: string): string {
+  if (via === 'model') return t.viaModel;
+  if (via === 'teaching') return t.viaTeaching;
+  if (via === 'imitation') return t.viaImitation;
+  return t.viaOutcome;
+}
+
 export function conditionText(lang: Lang, condition: TechniqueView['conditions'][number]): string {
   const t = dict(lang);
   return `${condition.negated ? '¬' : ''}${factLabel(t, condition.fact)} ${OP[condition.op] ?? condition.op} ${formatValue(condition.fact, condition.value)}`;
@@ -107,9 +115,15 @@ export function TechniqueCard({
         {t.conceptTrials} {view.realisations} · {view.wins} {t.conceptWins} · {view.losses} {t.conceptLosses}
         {holders != null ? ` · ${holders} ${holders === 1 ? t.holdersOne : t.holdersMany}` : ''}
       </div>
+      {view.transmission ? (
+        <div className="technique-note">
+          {view.transmission.mode === 'teaching' ? t.viaTeaching : t.viaImitation}{' '}
+          #{view.transmission.from} · {t.fidelity} {Math.round(view.transmission.fidelity * 100)}%
+        </div>
+      ) : null}
       {origin ? (
         <div className="technique-note">
-          #{origin.agent} · {origin.via === 'model' ? t.viaModel : t.viaOutcome}
+          #{origin.agent} · {viaText(t, origin.via)}
         </div>
       ) : null}
     </li>

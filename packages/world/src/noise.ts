@@ -17,6 +17,23 @@ export function hash2(seed: number, x: number, y: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+/**
+ * Stable 32-bit integer from a string id.
+ *
+ * An id is the only identity a body has (seed and ordinal, never a name), and
+ * every deterministic draw about it — its gait, its proposals, who it learns
+ * from — is seeded on this number. One copy, in one place: two implementations
+ * of the same idea are two different worlds.
+ */
+export function hashId(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 /** Deterministic hash of up to four integers (used for stable sub-seeds). */
 export function hash4(seed: number, a: number, b: number, c: number): number {
   let h = seed | 0;
