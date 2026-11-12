@@ -158,6 +158,70 @@ when speech exists a word can outlive the technique.
 `gomo` fold to **1 concept, 2 holders, 2 words**; a band stepped for a simulated
 day invents **no word** (no mind answered) and keeps an empty lexicon.
 
+### 2026-11-12, session 23 — a surface is a provider, expanded by the catalogue; a blacklist is a model
+
+**Decision (binding, supersedes the default-chain consequence of session 19).**
+`provider/*` is a **surface**, not a placeholder and not a model id. A surface is
+resolved *at request time* against the gateway's own catalogue — `GET /models`
+for the ids, `GET /model/info` for `mode` and `supports_vision` — to the ids the
+provider actually serves, filtered to the chat-capable ones (and, in the vision
+chain, to the ones the gateway declares vision-capable), shuffled with the same
+draw as the rest of the group, and cached for 5 minutes (30 s after a failure).
+The documented defaults are therefore the constitution's text, verbatim:
+`openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text`.
+
+**Why.** Session 19 was right about the method — a chain is a claim about what
+exists, and `/v1/models` is the witness — and wrong about the conclusion: it
+removed the surfaces from the defaults because the parser *dropped* them. The
+measured reason it gave (gpt4free absent, one id too slow) has since changed:
+`gpt4free/auto` and `gpt4free/free` are served today and the ids it substituted
+are one provider each, which is exactly the concentration the constitution's
+`RANDOM[...]` was written to avoid. A dropped surface was not a decision, it was
+a parser that could not express the sentence.
+
+**Consequences.**
+
+- **The blacklist is per model, always.** A surface expands before health is
+  consulted, so one sick model benches itself and its provider keeps its other
+  ids. There is no code path that blacklists a surface.
+- **A provider-wide refusal is not a model's failure.** `401`/`402`/`403` are
+  about the account (key, credit), not about the id: such an answer rests the
+  *surface* for 120 s with the provider's own message, leaves every model's
+  health untouched, and appears in the panel as `surfaces resting`. This host
+  measures `ollama-cloud` at `402` for every one of its 23 ids: without this,
+  the shipped chain would spend one attempt of its twelve-a-minute budget per
+  request learning the same sentence.
+- **`synthetic/*` is never benched for long** — 60 s ceiling instead of 15 min:
+  it is the last word of the chain, and a world whose last model is benched has
+  no will at all.
+- **A third kind of question exists.** `LLM_CHAIN_VISION` + image content parts:
+  the image is the **isometric crop of the map** at the current zoom (never a
+  desktop screenshot), the chain is the primaries filtered by declared vision
+  capability, then `syn:small:vision`, then the caller's deterministic rule. No
+  vision call happens in the tick.
+- **Observability is the generated chain.** Every log line carries the ids
+  actually tried, in order, and the three silences are three different
+  sentences (no model in the chain / every model benched / no model answered):
+  an operator must never read "no model in the chain" while six ids are resting.
+- **Limits declared**: a per-model endpoint/key override applies to a model
+  *named explicitly* in a chain; a surface's models use the gateway-wide
+  endpoint and key. If a specific id behind a surface ever needs its own
+  endpoint, it must be named in the chain — the honest alternative to inventing
+  a second override layer for ids that only exist at request time.
+- **Embeddings: evaluated, not needed.** Memory is Chroma (vectors) plus SQLite
+  FTS5 (episodes, the Codex, the lexicon), so the game issues no embedding
+  request today. If a need appears it must be the gateway's `embedding-model`
+  and nothing else; no provider name may enter the tree.
+
+**Trade-offs / open.** Expansion is a network read, so the first request after a
+5-minute window costs a little more; a gateway that answers only `/models`
+yields no capability knowledge, so every id is treated as chat-capable and none
+as vision-capable (honest degradation: a text-only id on a vision question fails
+on its own and benches itself). The shuffle is uniform, so an unfamiliar id is
+tried as often as the one that answered a second ago — the health of the chain
+is learnt through the blacklist, which is the mechanism the constitution asks
+for; the metrics in the panel are where that learning is visible.
+
 ### 2026-11-12, session 21 — a copy is a hypothesis, an idea has a signature, and the world keeps an archive
 
 **Decision 1: transmission is a mechanism in the body layer, and a copy carries no

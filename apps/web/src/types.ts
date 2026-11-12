@@ -52,8 +52,10 @@ export interface LlmConfigView {
   jsonMode: boolean;
   chain: string[][];
   fastChain: string[][];
+  visionChain: string[][];
   chainSpec: string;
   fastChainSpec: string;
+  visionChainSpec: string;
   headers: Record<string, string>;
   models: LlmModelRow[];
 }
@@ -62,29 +64,49 @@ export interface LlmMetricsView {
   enabled: boolean;
   chain: string[][];
   fastChain: string[][];
+  visionChain: string[][];
+  /** Provider surfaces the chains ask the gateway catalogue to expand. */
+  surfaces: string[];
   calls: number;
   ok: number;
   failed: number;
   cacheHits: number;
-  skippedWildcards: number;
   budgetWindow: number;
   breaker: 'closed' | 'open' | 'half';
   breakerUntil: number;
   lastModel: string | null;
   lastError: string | null;
   models: Record<string, { failures: number; successes: number; blacklistedUntil: number; ttlMs: number; reason: string }>;
+  catalogue: { models: number; chat: number; vision: number; fetchedAt: number | null; error: string | null };
+  /** Surfaces resting because the provider refused everybody (credit or key). */
+  refusedSurfaces: { surface: string; until: number; reason: string }[];
+  defaults: { chain: string; fastChain: string; visionChain: string };
 }
 
 export interface LlmLogEntry {
   at: number;
   kind: 'ask' | 'probe';
-  chain: 'primary' | 'fast' | 'probe';
+  chain: 'primary' | 'fast' | 'vision' | 'probe';
   model: string | null;
+  /** The chain this request generated, in the order it was tried. */
+  tried: string[];
   ok: boolean;
   latencyMs: number;
   status: number | null;
   via: 'network' | 'cache' | 'none';
   reason: string | null;
+}
+
+/** The gateway's own answer about what it serves, and what each id can do. */
+export interface LlmCatalogue {
+  models: string[];
+  /** Chat-capable ids: a surface expands to these in the text chains. */
+  chat: string[];
+  /** Ids the gateway declares vision-capable: a surface expands to these in the vision chain. */
+  vision: string[];
+  error: string | null;
+  fetchedAt: number | null;
+  source: string;
 }
 
 export interface LlmProbeResult {

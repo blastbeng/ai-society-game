@@ -100,8 +100,9 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
 | `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
-| `LLM_CHAIN` | `groq/qwen/qwen3.8-27b\|openrouter/free,gpt4free/qwen-3.8-27b\|gpt4free/gemini-3.5-flash-lite,synthetic/syn:small:text` | the primary chain: groups `,` tried in order, `\|` shuffled per request. Every id is one the gateway's own `/v1/models` answers and that replied inside `LLM_TIMEOUT_MS` when measured (session 19); the panel warns about any id it does not serve |
-| `LLM_CHAIN_FAST` | `groq/qwen/qwen3.8-27b\|openrouter/free,synthetic/syn:small:text,gpt4free/qwen-3.8-27b\|gpt4free/gemini-3.5-flash-lite` | the one-to-one chat chain: primaries → small model → free providers |
+| `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | the primary chain, verbatim from the constitution: groups `,` tried in order, `\|` shuffled on every request. `provider/*` is a **surface** — every model the gateway catalogue serves behind that provider, chat-capable ones only, tried in random order; a failing model is benched alone, never its provider (session 23) |
+| `LLM_CHAIN_FAST` | `openrouter/free\|ollama-cloud/*\|groq/*,synthetic/syn:small:text,gpt4free/auto\|gpt4free/free` | the one-to-one chat chain: primaries → small model → free providers |
+| `LLM_CHAIN_VISION` | `openrouter/free\|ollama-cloud/*\|groq/*,synthetic/syn:small:vision` | the chain of a question that carries an **isometric crop of the map**: a surface contributes only the ids the gateway declares vision-capable, and `syn:small:vision` is the guaranteed fallback. If it fails too there is no answer and the caller's deterministic rule speaks |
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
 | `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway (also editable per row in the panel) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
@@ -440,6 +441,84 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 23 — the chain names the providers, and the catalogue names the models
+
+The constitution asks for three primaries chosen **dynamically by capability and
+health** and written as surfaces (`openrouter/free | ollama-cloud/* | groq/*`).
+Session 19 had removed them from the defaults and replaced them with one id per
+surface, because a surface entry was *dropped* by the parser: `groq/*` reached
+the gateway as nothing and the chain was silently shorter than what the file
+said. Two smaller holes came with it: there was no chain for a question that
+carries an image, and the panel refused `provider/*` as a typo.
+
+**What changed**
+
+- **A surface is expanded, not dropped.** `packages/llm/src/config.ts` keeps a
+  `surface/*` entry as a surface; `packages/llm/src/client.ts` resolves it at
+  request time from the gateway's own catalogue (`/models`, plus `/model/info`
+  for `mode` and `supports_vision`), keeps the chat-capable ids, shuffles them
+  with the same draw as the rest of the group, and caches the catalogue for
+  5 min (30 s after a failure). Embedding, image, audio and realtime models are
+  excluded by the gateway's declared `mode`; nothing is hardcoded per provider.
+- **The blacklist is per model, never per provider.** A model that fails twice
+  is benched by its own id; the surface keeps its other ids. A provider that
+  answers `401`/`402`/`403` — an account without credit or a bad key — rests the
+  *surface* for two minutes with the provider's own reason, and touches no
+  model's health at all: `ollama-cloud` answers `402` here for every id, and the
+  chain now costs one attempt per two minutes instead of one per request.
+- **`synthetic/*` is never benched for long**: its sentence is capped at 60 s,
+  because it is the chain's last word.
+- **The vision chain exists.** `LLM_CHAIN_VISION`, an image content part built by
+  `withImages`, a capability filter on surfaces, `syn:small:vision` as the floor,
+  and `probe` can send an image too. The crop is the isometric view of the map —
+  never a desktop screenshot — and no vision call happens in the tick.
+- **Observability names the chain that ran.** Every log line carries `tried`
+  (the ids actually attempted, in order), the catalogue counts (served / chat /
+  vision) and the refused surfaces; a chain that asks nothing any more says
+  *which* of the three silences it hit: no model, all benched, or all refused.
+- **The panel** (`apps/web/src/ui/Drawers.tsx`) now has: the three chains as
+  chips grouped by `|` and ordered by `,`, with benched ids struck through; a
+  *restore the documented chains* button; the documented legend of the syntax;
+  a blacklist table (state, failures, reason); the catalogue counts and a
+  filterable picker that adds to primary / fast / **vision**; and the refused
+  surfaces with their provider message. Every key exists in IT and EN (78 keys
+  used by the panel, verified programmatically).
+- Deployment defaults are the same text everywhere: `packages/llm/src/config.ts`,
+  `docker-compose.yml`, `.env.example`, `.env`.
+
+**Measured live against the running gateway on this host (2026-11-12, 20:05;
+no key, token or prompt printed).** Catalogue: **818 ids, 771 chat-capable, 320 vision-capable**;
+`groq/*` → 7 ids, `ollama-cloud/*` → 23. Three requests through the documented
+primary chain:
+
+| ask | answered by | ids tried, in order | wall |
+| --- | --- | --- | --- |
+| 1 | `groq/qwen/qwen3.8-27b` | `ollama-cloud/kimi-k2.6` (402) → `groq/qwen/qwen3.8-27b` | 3 732 ms |
+| 2 | `groq/openai/gpt-oss-20b` | `groq/meta-llama/llama-prompt-guard-2-86m` → `groq/openai/gpt-oss-20b` | 792 ms |
+| 3 | `groq/openai/gpt-oss-20b` | `groq/openai/gpt-oss-20b` | 243 ms |
+
+After ask 1: `refusedSurfaces: ollama-cloud (HTTP 402: the provider refused every
+model)`, and **no model benched** — the provider's credit is not a model's
+failure. Ask 2 shows the surface rested (no ollama attempt) and ask 3 shows the
+shuffle picking the id that had just answered. A vision question answered from
+`openrouter/free` on the first attempt, with the image in the content parts.
+
+**Tests.** `packages/llm`: 25 green, 6 of them new — surface expansion from the
+catalogue (with the surface never sent as a model id), a media/embedding id kept
+out of a text chain, a per-model bench that leaves the surface usable, the image
+content part travelling with every attempt of the vision chain, the
+vision-capability filter, the synthetic ceiling, the provider refusal + its
+expiry, and the `tried` chain in the log. Typecheck of `packages/llm`,
+`apps/server`, `apps/web` green; `vite build` green (840 kB, 261 kB gzip).
+
+**Deploy: postponed, declared.** The render layer was being rewritten by another
+task at the moment of this session (uncommitted `apps/web/src/render/*`,
+`packages/world/src/{biomes,body,chunk,params}.ts`), so the repository as a whole
+was not green: `apps/web/test/{boulder,flora}.test.ts` and the purity audit were
+red on that work, and restarting the containers would have deployed somebody
+else's half-done frame. The gateway change needs only a restart of
+`docker-compose@ai-society-game` once that work is committed.
 
 ### 2026-11-12, session 22 — a word is something a person says to another person
 
@@ -1577,6 +1656,19 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 23** (the chain) touched `packages/llm/src/{config,client}.ts`,
+`packages/llm/test/client.test.ts`, `apps/server/src/{app,llm-settings,deliberate}.ts`,
+`apps/web/src/{types,api,i18n,styles.css}`, `apps/web/src/ui/Drawers.tsx`,
+`docker-compose.yml`, `.env.example`, `.env`.
+
+| Audit (session 23) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/llm/src` → **1 hit**, the trapezius comment in `bodysprite.ts:589` (a muscle, not a progression). Zero added: a chain is configuration of the engine, the panel shows counters of a network, and nothing tells the player what to do. The idle path is untouched — with the gateway off the panel is the only difference and the world never asks |
+| Cap | `grep -rnE "\b(cap\|MAX_)\b\|\.slice\("` over the touched files → **14 hits, all string or window bounds**: `id.slice(0,-2)` (parsing `/*`), `maskSecret`'s four characters, the 200-line log window, `reason.slice(0,240/400)`, `answer.slice(0,400)`, the shuffled copy, `jsonFromText`'s substring, `journal.slice(-limit)` (a request's page), `sha256(...).slice(0,16)`, the probe's 12-model network bound, a water-label string. **No cap on the simulated state**: the catalogue is rendered whole (818 ids), the chain has no length limit, and a surface expands to every id the provider serves |
+| 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the four source trees → **0**. Nothing in this unit draws: the panel is a form in an existing drawer, and the vision chain *consumes* the isometric crop the renderer produces, it does not replace it |
+| Scale | no scale parameter moved (`TILE_PX`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` untouched). The new panel rows are 10–11 px text in a drawer, they cannot shrink a body, and the map keeps its people at every zoom |
+| Art | no new asset. The panel reuses the Night tokens: chips are the existing 10 % slate wash with a 1 px border, a surface is the same chip **dashed** and `#9fc3e8` (5.4:1 on the panel), a benched id is struck through in `#e0a0a0`, the blacklist row is the same 6 % slab with a 2 px left rule, 10–11 px type, no new icon or colour family. `docs/art/style-bible.md` palette unchanged; the panel is one column at 390 px and the footer buttons wrap. **No screenshot of the panel was taken**, for the same declared reason as session 22: the instance answers `401` without a session, no credential is available to this session, and a mock would be a false artifact — the layout was verified by typecheck, by the production build and by a programmatic check that all 78 keys the panel uses exist in both languages. Declared, not hidden |
+
 **Session 22** (the lexicon) ran the five audits on the files it touched:
 `packages/world/src/{lexicon,transmit,ontology,body,params,index,will}.ts`,
 `packages/world/test/{lexicon,transmit,ontology}.test.ts`,
@@ -1886,6 +1978,19 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-12, session 23 — the Pi, and no deploy.** `ssh ops@192.0.2.12`
+timed out again (8 s budget); nothing was woken. Typecheck of `packages/llm`,
+`apps/server` and `apps/web` ran on the Pi and is clean, `packages/llm`'s 25
+tests ran in 6 s, the web bundle built in 16 s, and the chain was measured live
+against the gateway on `127.0.0.1:4000`. **No image was built and no container
+restarted**: another task held uncommitted changes in the render layer and its
+tests were red (see §5, session 23), and the protocol forbids deploying a
+repository that is not green. The change is committed and needs only
+`sudo systemctl restart docker-compose@ai-society-game` when that work lands.
+The full `npm test` could not be used as the baseline for the same reason: it
+was stopped after 15 minutes with the world suite still running, so the
+verification is the scoped list above plus the audits of §6. Declared.
 
 **2026-11-12, session 21 — build host offline, everything on the Pi.**
 `ssh ops@192.0.2.12` timed out (`Connection timed out`, 8 s budget); no

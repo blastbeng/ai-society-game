@@ -3,7 +3,7 @@ import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, ChronicleEvent, ConceptView, FrameInfo, LlmLogEntry, LlmPayload, LlmProbeResult,
+  BodyView, ChronicleEvent, ConceptView, FrameInfo, LlmCatalogue, LlmLogEntry, LlmPayload, LlmProbeResult,
   PublicWorld, SessionUser,
 } from '../types';
 import { api } from '../api';
@@ -520,6 +520,7 @@ interface LlmFormState {
   jsonMode: boolean;
   chain: string;
   fastChain: string;
+  visionChain: string;
   headers: LlmHeaderEdit[];
   models: LlmModelEdit[];
 }
@@ -534,8 +535,9 @@ function llmFormFrom(payload: LlmPayload): LlmFormState {
     budgetPerMinute: String(config.budgetPerMinute),
     maxTokens: String(config.maxTokens),
     jsonMode: config.jsonMode,
-    chain: config.chainSpec,
-    fastChain: config.fastChainSpec,
+    chain: config.chainSpec ?? '',
+    fastChain: config.fastChainSpec ?? '',
+    visionChain: config.visionChainSpec ?? '',
     headers: Object.entries(config.headers)
       .filter(([name]) => name.toLowerCase() !== 'cache-control')
       .map(([name, value]) => ({ name, value })),
@@ -543,13 +545,77 @@ function llmFormFrom(payload: LlmPayload): LlmFormState {
   };
 }
 
+/** A chain spec as the admin reads it: groups in order, models inside a group. */
+function chainGroups(spec: string): string[][] {
+  return spec
+    .split(',')
+    .map((group) => group.split('|').map((id) => id.trim()).filter(Boolean))
+    .filter((group) => group.length > 0);
+}
+
+/** How long a benched model still has to serve, in seconds, or 0. */
+function secondsLeft(until: number): number {
+  return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
+}
+
+/**
+ * One chain, with the two things an operator needs beside the text area: what
+ * the chain *means* (groups and order) and which of its ids the gateway does not
+ * serve. A chain is a claim about what exists, so the panel must show the claim
+ * and its evidence in the same place.
+ */
+function ChainField({
+  label, value, onChange, hint, unknownLabel, unknown, benched,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  hint: string;
+  unknownLabel: string;
+  unknown: string[];
+  benched: Set<string>;
+}) {
+  return (
+    <div className="llm-chain">
+      <label className="field">
+        <span>{label}</span>
+        <textarea value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} rows={2} aria-label={label} />
+      </label>
+      <p className="sheet-hint">{hint}</p>
+      <div className="llm-chain-preview mono">
+        {chainGroups(value).map((group, index) => (
+          <span className="llm-group" key={`${group.join('|')}-${index}`}>
+            {index > 0 ? <span className="llm-arrow" aria-hidden="true">→</span> : null}
+            {group.map((id) => (
+              <span
+                className={`llm-chip${id.includes('*') ? ' surface' : ''}${benched.has(id) ? ' benched' : ''}`}
+                key={id}
+                title={benched.has(id) ? 'benched' : id.includes('*') ? 'provider surface' : id}
+              >
+                {id}
+              </span>
+            ))}
+          </span>
+        ))}
+      </div>
+      {unknown.length > 0 ? <p className="sheet-cause">{unknownLabel}: {unknown.join(', ')}</p> : null}
+    </div>
+  );
+}
+
 /**
  * The gateway, for the master admin only.
  *
  * It is not a world's property: the panel says so, the API enforces it, and the
  * key is write-only — typed once, stored encrypted, never returned. The model
- * list is read from the gateway's own OpenAI-compatible `/models`, never from a
- * file, so what the panel edits is what the deployment actually serves.
+ * list is read from the gateway's own OpenAI-compatible `/models` (and the
+ * capabilities from `/model/info`), never from a file, so what the panel edits
+ * is what the deployment actually serves.
+ *
+ * The panel is organised the way the configuration is: the connection, the three
+ * chains (world, chat, vision), the per-model overrides, the headers, then what
+ * the gateway answered and what it refused. Nothing here is decorative: every
+ * number is a fact the client produced.
  */
 function LlmPanel({ lang }: { lang: Lang }) {
   const t = dict(lang);
@@ -557,8 +623,10 @@ function LlmPanel({ lang }: { lang: Lang }) {
   const [form, setForm] = useState<LlmFormState | null>(null);
   const [logs, setLogs] = useState<LlmLogEntry[]>([]);
   const [probes, setProbes] = useState<LlmProbeResult[] | null>(null);
-  const [catalogue, setCatalogue] = useState<{ models: string[]; error: string | null; source: string } | null>(null);
+  const [catalogue, setCatalogue] = useState<LlmCatalogue | null>(null);
   const [pick, setPick] = useState('');
+  const [filter, setFilter] = useState('');
+  const [showCatalogue, setShowCatalogue] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -578,7 +646,7 @@ function LlmPanel({ lang }: { lang: Lang }) {
     Promise.all([
       api.llm.get(),
       api.llm.logs(30),
-      api.llm.catalogue().catch((err: Error) => ({ models: [], error: err.message, source: '' })),
+      api.llm.catalogue().catch((err: Error) => ({ models: [], chat: [], vision: [], error: err.message, fetchedAt: null, source: '' })),
     ])
       .then(([next, lines, list]) => {
         absorb(next);
@@ -610,6 +678,7 @@ function LlmPanel({ lang }: { lang: Lang }) {
       jsonMode: form.jsonMode,
       chain: form.chain.trim(),
       fastChain: form.fastChain.trim(),
+      visionChain: form.visionChain.trim(),
       headers: Object.fromEntries(form.headers.filter((h) => h.name.trim()).map((h) => [h.name.trim(), h.value])),
       models: form.models.filter((m) => m.id.trim()).map((m) => ({
         id: m.id.trim(),
@@ -635,28 +704,49 @@ function LlmPanel({ lang }: { lang: Lang }) {
 
   const loadCatalogue = (): void => {
     setBusy('catalogue');
-    api.llm.catalogue()
+    api.llm.catalogue(true)
       .then(setCatalogue)
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(null));
   };
 
-  const addToChain = (which: 'primary' | 'fast'): void => {
+  const addToChain = (which: 'primary' | 'fast' | 'vision'): void => {
     if (!form || !pick) return;
-    const current = which === 'primary' ? form.chain : form.fastChain;
+    const current = which === 'primary' ? form.chain : which === 'fast' ? form.fastChain : form.visionChain;
     const next = current.trim() ? `${current.trim()}|${pick}` : pick;
-    patch(which === 'primary' ? { chain: next } : { fastChain: next });
+    patch(which === 'primary' ? { chain: next } : which === 'fast' ? { fastChain: next } : { visionChain: next });
+  };
+
+  /** The documented chains, placed in the form: the admin still decides to save. */
+  const restoreDefaults = (): void => {
+    const defaults = payload?.metrics.defaults;
+    if (!defaults) return;
+    patch({
+      chain: defaults.chain,
+      fastChain: defaults.fastChain,
+      visionChain: defaults.visionChain,
+    });
+    setNotice(t.llmRestored);
   };
 
   // Every id the panel edits can be checked against what `/models` actually
   // answers. A model with its own endpoint is exempt: it is not in this
-  // catalogue by definition.
-  const known = catalogue && !catalogue.error ? new Set(catalogue.models) : null;
+  // catalogue by definition, and neither is a surface, which is checked by
+  // counting what it expands to instead.
+  const known = catalogue && !catalogue.error ? new Set(catalogue.models) : catalogue && catalogue.models.length ? new Set(catalogue.models) : null;
   const splitChain = (spec: string): string[] =>
     spec.split(',').flatMap((group) => group.split('|')).map((id) => id.trim()).filter(Boolean);
   const overridden = new Set(form?.models.filter((m) => m.baseUrl.trim()).map((m) => m.id.trim()) ?? []);
   const unknownIn = (spec: string): string[] =>
-    known ? [...new Set(splitChain(spec))].filter((id) => !known.has(id) && !overridden.has(id)) : [];
+    known ? [...new Set(splitChain(spec))].filter((id) => !id.includes('*') && !known.has(id) && !overridden.has(id)) : [];
+  const benched = new Set(
+    Object.entries(payload?.metrics.models ?? {})
+      .filter(([, health]) => secondsLeft(health.blacklistedUntil) > 0)
+      .map(([id]) => id),
+  );
+  const blacklist = Object.entries(payload?.metrics.models ?? {})
+    .filter(([, health]) => health.failures > 0)
+    .sort((a, b) => secondsLeft(b[1].blacklistedUntil) - secondsLeft(a[1].blacklistedUntil));
 
   if (!payload || !form) {
     return (
@@ -669,6 +759,11 @@ function LlmPanel({ lang }: { lang: Lang }) {
   }
 
   const metrics = payload.metrics;
+  // The panel and the server ship together, but a field the running server does
+  // not send yet must not blank the screen: an absent fact is shown as absent.
+  const catalogueStats = metrics.catalogue ?? { models: 0, chat: 0, vision: 0, fetchedAt: null, error: null };
+  const surfaces = metrics.surfaces ?? [];
+  const catalogueIds = (catalogue?.models ?? []).filter((id) => !filter.trim() || id.toLowerCase().includes(filter.trim().toLowerCase()));
   return (
     <div className="panel-block llm-panel">
       <div className="section-title">
@@ -685,9 +780,21 @@ function LlmPanel({ lang }: { lang: Lang }) {
         <Stat label={t.llmBudget} value={`${metrics.budgetWindow}/${payload.config.budgetPerMinute}`} />
         <Stat label={t.llmScope} value={String(payload.scope.worlds)} />
       </div>
+      <p className="sheet-hint mono">
+        {t.llmAnswer}: {metrics.lastModel ?? '—'}
+        {surfaces.length ? ` · ${t.llmSurfaces}: ${surfaces.join(', ')}` : ''}
+        {` · ${t.llmCatalogueStats}: ${catalogueStats.chat}/${catalogueStats.models}`}
+        {catalogueStats.vision ? ` (+${catalogueStats.vision} ${t.llmVisionModels})` : ''}
+      </p>
+      {(metrics.refusedSurfaces ?? []).map((refusal) => (
+        <p className="sheet-cause" key={refusal.surface}>
+          {refusal.surface}/* — {t.llmRefusedSurface} ({refusal.reason}, {Math.max(0, Math.ceil((refusal.until - Date.now()) / 1000))}s)
+        </p>
+      ))}
       {metrics.lastError ? <p className="sheet-cause">{t.willLastError}: {metrics.lastError}</p> : null}
-      {metrics.lastModel ? <p className="sheet-hint mono">{t.llmAnswer}: {metrics.lastModel}</p> : null}
+      {catalogueStats.error ? <p className="sheet-cause">{t.llmCatalogueError}: {catalogueStats.error}</p> : null}
 
+      <div className="section-title">{t.llmConnection}</div>
       <div className="field-grid">
         <label className="field">
           <span>{t.llmBaseUrl}</span>
@@ -729,27 +836,40 @@ function LlmPanel({ lang }: { lang: Lang }) {
         </button>
       ) : null}
 
-      <label className="field">
-        <span>{t.llmChain}</span>
-        <textarea value={form.chain} onChange={(e) => patch({ chain: e.target.value })} spellCheck={false} rows={2} />
-      </label>
-      <label className="field">
-        <span>{t.llmFastChain}</span>
-        <textarea value={form.fastChain} onChange={(e) => patch({ fastChain: e.target.value })} spellCheck={false} rows={2} />
-      </label>
-      <p className="sheet-hint">{t.llmChainHint}</p>
-      {unknownIn(form.chain).length > 0 ? (
-        <p className="sheet-cause">{t.llmUnknownModels}: {unknownIn(form.chain).join(', ')}</p>
-      ) : null}
-      {unknownIn(form.fastChain).length > 0 ? (
-        <p className="sheet-cause">{t.llmUnknownModels}: {unknownIn(form.fastChain).join(', ')}</p>
-      ) : null}
+      <div className="section-title">{t.llmChains}</div>
+      <p className="sheet-hint">{t.llmChainLegend}</p>
+      <p className="sheet-hint">{t.llmSurfaceLegend}</p>
+      <ChainField
+        label={t.llmChain}
+        value={form.chain}
+        onChange={(next) => patch({ chain: next })}
+        hint={t.llmChainHint}
+        unknownLabel={t.llmUnknownModels}
+        unknown={unknownIn(form.chain)}
+        benched={benched}
+      />
+      <ChainField
+        label={t.llmFastChain}
+        value={form.fastChain}
+        onChange={(next) => patch({ fastChain: next })}
+        hint={t.llmFastChainHint}
+        unknownLabel={t.llmUnknownModels}
+        unknown={unknownIn(form.fastChain)}
+        benched={benched}
+      />
+      <ChainField
+        label={t.llmVisionChain}
+        value={form.visionChain}
+        onChange={(next) => patch({ visionChain: next })}
+        hint={t.llmVisionChainHint}
+        unknownLabel={t.llmUnknownModels}
+        unknown={unknownIn(form.visionChain)}
+        benched={benched}
+      />
+      <button className="chip" onClick={restoreDefaults} disabled={!!busy}>{t.llmRestoreDefaults}</button>
 
       <div className="section-title">{t.llmModels}</div>
       <p className="sheet-hint">{t.llmModelsHint}</p>
-      {catalogue && !catalogue.error ? (
-        <p className="sheet-hint mono">{t.llmSource} {catalogue.source} — {catalogue.models.length} {t.llmModelsAvailable}</p>
-      ) : null}
       <datalist id="llm-model-options">
         {(catalogue?.models ?? []).map((id) => <option key={id} value={id} />)}
       </datalist>
@@ -791,7 +911,7 @@ function LlmPanel({ lang }: { lang: Lang }) {
             aria-label={t.llmKey}
             autoComplete="new-password"
           />
-          {known && model.id.trim() && !known.has(model.id.trim()) && !model.baseUrl.trim() ? (
+          {known && model.id.trim() && !model.id.trim().includes('*') && !known.has(model.id.trim()) && !model.baseUrl.trim() ? (
             <span className="llm-model-missing">{t.llmNotServed}</span>
           ) : null}
         </div>
@@ -799,6 +919,24 @@ function LlmPanel({ lang }: { lang: Lang }) {
       <button className="chip" onClick={() => patch({ models: [...form.models, { id: '', baseUrl: '', apiKey: '', hasKey: false }] })}>
         + {t.llmAddModel}
       </button>
+
+      <div className="section-title">{t.llmBlacklist}</div>
+      {blacklist.length === 0 ? (
+        <p className="sheet-hint">{t.llmBlacklistEmpty}</p>
+      ) : (
+        <div className="llm-blacklist">
+          {blacklist.map(([id, health]) => (
+            <div className="llm-blacklist-row" key={id}>
+              <span className="mono llm-blacklist-id">{id}</span>
+              <span className={`llm-blacklist-state${secondsLeft(health.blacklistedUntil) ? ' benched' : ''}`}>
+                {secondsLeft(health.blacklistedUntil) ? `${t.llmBenchedFor} ${secondsLeft(health.blacklistedUntil)}s` : t.llmHealthy}
+              </span>
+              <span className="mono">{health.failures} {t.llmFailures}</span>
+              {health.reason ? <span className="llm-blacklist-reason">{health.reason}</span> : null}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="section-title">{t.llmHeaders}</div>
       <div className="llm-fixed-header">
@@ -827,7 +965,7 @@ function LlmPanel({ lang }: { lang: Lang }) {
         <button className="wide-btn" onClick={save} disabled={!!busy}>{t.llmSave}</button>
         <button className="chip" onClick={load} disabled={!!busy}>{t.llmReload}</button>
         <button className="chip" onClick={() => probe()} disabled={!!busy}>{t.llmProbeAll}</button>
-        <button className="chip" onClick={loadCatalogue} disabled={!!busy}>{t.llmCatalogue}</button>
+        <button className="chip" onClick={loadCatalogue} disabled={!!busy}>{t.llmCatalogueRefresh}</button>
         <button
           className="chip"
           disabled={!!busy}
@@ -840,19 +978,45 @@ function LlmPanel({ lang }: { lang: Lang }) {
       {error ? <p className="sheet-cause">{error}</p> : null}
       {notice ? <p className="sheet-hint">{notice}</p> : null}
 
+      <div className="section-title">
+        {t.llmCatalogue}
+        <button className="chip" onClick={() => setShowCatalogue((open) => !open)} aria-expanded={showCatalogue}>
+          {showCatalogue ? t.llmCatalogueHide : t.llmCatalogueShow}
+        </button>
+      </div>
       {catalogue ? (
-        catalogue.error ? (
+        catalogue.error && !catalogue.models.length ? (
           <p className="sheet-cause">{t.llmCatalogueError}: {catalogue.error}</p>
         ) : (
-          <div className="llm-catalogue">
-            <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t.llmCataloguePick}>
-              <option value="">{t.llmCataloguePick} ({catalogue.models.length})</option>
-              {catalogue.models.map((id) => <option key={id} value={id}>{id}</option>)}
-            </select>
-            <button className="chip" onClick={() => addToChain('primary')} disabled={!pick}>{t.llmAddPrimary}</button>
-            <button className="chip" onClick={() => addToChain('fast')} disabled={!pick}>{t.llmAddFast}</button>
-            <span className="sheet-hint mono">{t.llmSource} {catalogue.source}</span>
-          </div>
+          <>
+            <p className="sheet-hint mono">
+              {t.llmSource} {catalogue.source} — {catalogue.models.length} {t.llmModelsAvailable}
+              {` · ${catalogue.chat.length} ${t.llmChatModels}`}
+              {` · ${catalogue.vision.length} ${t.llmVisionModels}`}
+            </p>
+            {showCatalogue ? (
+              <div className="llm-catalogue">
+                <input
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder={t.llmFilter}
+                  aria-label={t.llmFilter}
+                  spellCheck={false}
+                />
+                <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t.llmCataloguePick}>
+                  <option value="">{t.llmCataloguePick} ({catalogueIds.length})</option>
+                  {catalogueIds.map((id) => (
+                    <option key={id} value={id}>
+                      {id}{catalogue.vision.includes(id) ? ` · ${t.llmVisionModels}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <button className="chip" onClick={() => addToChain('primary')} disabled={!pick}>{t.llmAddPrimary}</button>
+                <button className="chip" onClick={() => addToChain('fast')} disabled={!pick}>{t.llmAddFast}</button>
+                <button className="chip" onClick={() => addToChain('vision')} disabled={!pick}>{t.llmAddVision}</button>
+              </div>
+            ) : null}
+          </>
         )
       ) : null}
 
@@ -876,10 +1040,13 @@ function LlmPanel({ lang }: { lang: Lang }) {
           {logs.map((entry, index) => (
             <div className="llm-log-row" key={`${entry.at}-${index}`}>
               <span className="mono">{new Date(entry.at).toLocaleTimeString()}</span>
-              <span className={`llm-log-kind ${entry.ok ? 'ok' : 'bad'}`}>{entry.kind}</span>
+              <span className={`llm-log-kind ${entry.ok ? 'ok' : 'bad'}`}>{entry.chain}</span>
               <span className="mono llm-log-model">{entry.model ?? '—'}</span>
               <span className="mono">{entry.latencyMs} ms</span>
-              <span className="llm-log-reason">{entry.reason ?? entry.status ?? entry.via}</span>
+              <span className="llm-log-reason">
+                {entry.tried.length > 1 ? <span className="mono llm-log-tried">{t.llmTried}: {entry.tried.join(' → ')} · </span> : null}
+                {entry.reason ?? entry.status ?? entry.via}
+              </span>
             </div>
           ))}
         </div>

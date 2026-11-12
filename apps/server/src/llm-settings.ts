@@ -98,8 +98,14 @@ export function saveLlmRuntime(store: Store, encKey: Buffer, overrides: LlmOverr
 }
 
 /** The chains are what makes the world speak: a typo is refused where it is typed. */
-export function validateOverrides(overrides: Pick<LlmOverrides, 'chain' | 'fastChain'>): string | null {
-  for (const [name, spec] of [['primary', overrides.chain], ['fast', overrides.fastChain]] as const) {
+export function validateOverrides(
+  overrides: Pick<LlmOverrides, 'chain' | 'fastChain' | 'visionChain'>,
+): string | null {
+  for (const [name, spec] of [
+    ['primary', overrides.chain],
+    ['fast', overrides.fastChain],
+    ['vision', overrides.visionChain],
+  ] as const) {
     const verdict = validateChain(spec);
     if (!verdict.ok) return `${name} chain: ${verdict.error}`;
   }

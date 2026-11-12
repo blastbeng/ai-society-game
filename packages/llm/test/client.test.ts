@@ -1,7 +1,10 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LlmClient, LlmUnavailable, jsonFromText } from '../src/client';
-import { DEFAULT_CHAIN, loadLlmConfig, parseChain, validateChain } from '../src/config';
+import {
+  DEFAULT_CHAIN, DEFAULT_FAST_CHAIN, DEFAULT_VISION_CHAIN,
+  loadLlmConfig, parseChain, parseChainDetailed, validateChain,
+} from '../src/config';
 
 interface Reply {
   status?: number;
@@ -24,14 +27,34 @@ interface Fake {
 
 const open: Fake[] = [];
 
-async function gateway(route: (model: string, n: number, body: Record<string, unknown>) => Reply): Promise<Fake> {
+interface GatewayOpts {
+  /** The ids `/v1/models` answers. */
+  models?: string[];
+  /** What `/model/info` declares about capability; absent means "not said". */
+  info?: { id: string; mode?: string; supports_vision?: boolean }[];
+}
+
+async function gateway(
+  route: (model: string, n: number, body: Record<string, unknown>) => Reply,
+  opts: GatewayOpts = {},
+): Promise<Fake> {
   const counts: Record<string, number> = {};
   const fake: Fake = { url: '', counts, jsonRequests: 0, headers: [], close: async () => undefined };
   const server: Server = createServer((req, res) => {
     fake.headers.push(Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])));
     if (req.method === 'GET' && (req.url || '').endsWith('/models')) {
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] }));
+      res.end(JSON.stringify({ data: (opts.models ?? ['model-a', 'model-b']).map((id) => ({ id })) }));
+      return;
+    }
+    if (req.method === 'GET' && (req.url || '').endsWith('/model/info')) {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({
+        data: (opts.info ?? []).map((entry) => ({
+          model_name: entry.id,
+          model_info: { mode: entry.mode ?? null, supports_vision: entry.supports_vision ?? null },
+        })),
+      }));
       return;
     }
     let raw = '';
@@ -74,6 +97,8 @@ function client(fake: Fake, overrides: Record<string, unknown> = {}, deps: Recor
       budgetPerMinute: 60,
       maxTokens: 64,
       chain: parseChain('model-a|model-b,model-c'),
+      fastChain: parseChain('model-a'),
+      visionChain: parseChain('model-a'),
       jsonMode: true,
       ...overrides,
     },
@@ -88,18 +113,24 @@ afterEach(async () => {
 });
 
 describe('the chain is configuration, not code', () => {
-  it('reads the documented chain and skips a provider surface as a model id', () => {
+  it('carries the constitution\'s chains as written, and a surface is a surface', () => {
     const cfg = loadLlmConfig({});
     expect(cfg.chain.length).toBeGreaterThanOrEqual(1);
     expect(cfg.baseUrl).toContain('http');
-    // The default names three groups; the wildcard groups are placeholders.
-    expect(DEFAULT_CHAIN.split(',')).toHaveLength(3);
+    // The documented defaults are the three the constitution names, group by group.
+    expect(DEFAULT_CHAIN).toBe('openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text');
+    expect(DEFAULT_FAST_CHAIN).toBe('openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:text,gpt4free/auto|gpt4free/free');
+    expect(DEFAULT_VISION_CHAIN).toBe('openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:vision');
+    // A surface is kept, flagged, and never confused with a model id.
     const parsed = parseChain('openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text');
     expect(parsed.map((g) => g.map((m) => m.id))).toEqual([
-      ['openrouter/free'],
+      ['openrouter/free', 'ollama-cloud/*', 'groq/*'],
       ['gpt4free/auto', 'gpt4free/free'],
       ['synthetic/syn:small:text'],
     ]);
+    expect(parsed[0][1]).toEqual({ id: 'ollama-cloud/*', surface: 'ollama-cloud' });
+    // The surfaces are reported to the panel, not silently dropped.
+    expect(parseChainDetailed(DEFAULT_CHAIN).surfaces).toEqual(['ollama-cloud', 'groq']);
   });
 
   it('reads the deployment environment, because that is where the key lives', () => {
@@ -295,15 +326,170 @@ describe('the gateway is configuration the deployment shares', () => {
     const cat = await c.catalogue();
     expect(cat.error).toBeNull();
     expect(cat.models).toEqual(['model-a', 'model-b']);
+    // Every id is chat-capable and none is vision-capable until the gateway says so.
+    expect(cat.chat).toEqual(['model-a', 'model-b']);
+    expect(cat.vision).toEqual([]);
     const summary = c.summary();
     expect(summary.apiKeySet).toBe(true);
     expect(summary.apiKeyMasked).not.toBe('test-key');
     expect(JSON.stringify(summary)).not.toContain('test-key');
   });
 
-  it('refuses a provider surface typed into the panel, and accepts a real chain', () => {
-    expect(validateChain('groq/*')).toMatchObject({ ok: false });
+  it('accepts a provider surface and a real chain, and refuses a nonsense wildcard', () => {
+    expect(validateChain('groq/*')).toEqual({ ok: true });
+    expect(validateChain('*')).toMatchObject({ ok: false });
+    expect(validateChain('gro*q/x')).toMatchObject({ ok: false });
     expect(validateChain('a,b|c')).toEqual({ ok: true });
     expect(validateChain('a,,b')).toMatchObject({ ok: false });
+  });
+});
+
+describe('a provider surface is every model behind it', () => {
+  it('expands `surface/*` from the gateway catalogue and never sends the surface as a model', async () => {
+    const fake = await gateway(
+      (model) => (model === 'surf/two' ? { status: 200, content: '{"ok":true}' } : { status: 500 }),
+      { models: ['surf/one', 'surf/two', 'surf/three'] },
+    );
+    // A fixed draw puts `surf/one` first, so the expansion is what is measured,
+    // not the luck of the shuffle.
+    const c = client(fake, { chain: parseChain('surf/*') }, { random: () => 0.9 });
+    const out = await ask(c) as { model: string; tried: string[] };
+    expect(out.model).toBe('surf/two');
+    expect(out.tried.length).toBeGreaterThanOrEqual(2);
+    expect(out.tried.every((id) => id.startsWith('surf/'))).toBe(true);
+    expect(fake.counts['surf/*']).toBeUndefined();
+    // The failures belong to the models that failed, not to the surface: the
+    // provider is still in the chain, and the id that answered is not benched.
+    const models = c.metrics().models;
+    expect(Object.keys(models)).toContain('surf/one');
+    expect(Object.keys(models)).not.toContain('surf/*');
+    expect(models['surf/two'].blacklistedUntil).toBe(0);
+    const again = await ask(c) as { model: string };
+    expect(again.model).toBe('surf/two');
+  });
+
+  it('keeps embedding and media models out of a text chain', async () => {
+    const fake = await gateway(
+      () => ({ status: 200, content: '{"ok":true}' }),
+      {
+        models: ['surf/chat', 'surf/embed', 'surf/picture'],
+        info: [{ id: 'surf/embed', mode: 'embedding' }, { id: 'surf/picture', mode: 'image_generation' }],
+      },
+    );
+    const c = client(fake, { chain: parseChain('surf/*') });
+    const out = await ask(c) as { model: string };
+    expect(out.model).toBe('surf/chat');
+    expect(fake.counts['surf/embed']).toBeUndefined();
+    expect(fake.counts['surf/picture']).toBeUndefined();
+  });
+
+  it('explains an unanswerable surface instead of pretending the chain was empty', async () => {
+    // No key means no catalogue: the surface cannot become ids, and the reason
+    // says exactly that rather than "no model in the chain".
+    const c = new LlmClient({ apiKey: '', chain: parseChain('surf/*') });
+    await expect(ask(c)).rejects.toThrow(/not configured/);
+  });
+});
+
+describe('a question that carries an image', () => {
+  it('travels as a content part, uses the vision chain, and falls back to the small vision model', async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fake = await gateway(
+      (model, _n, body) => {
+        sent.push(body);
+        return model === 'synthetic/syn:small:vision'
+          ? { status: 200, content: '{"water":true}' }
+          : { status: 404 };
+      },
+      {
+        models: ['vis/a', 'vis/b', 'text/c'],
+        info: [{ id: 'vis/a', supports_vision: true }, { id: 'vis/b', supports_vision: true }, { id: 'text/c' }],
+      },
+    );
+    const c = client(fake, { visionChain: parseChain('vis/*,synthetic/syn:small:vision') });
+    const out = await c.complete([{ role: 'user', content: 'what is in this crop?' }], {
+      chain: 'vision',
+      images: ['data:image/png;base64,AAAA'],
+    }) as { model: string; tried: string[] };
+    expect(out.model).toBe('synthetic/syn:small:vision');
+    // The surface was expanded by capability, and the chain that failed is visible.
+    expect(out.tried.slice(0, 2).sort()).toEqual(['vis/a', 'vis/b']);
+    expect(out.tried[out.tried.length - 1]).toBe('synthetic/syn:small:vision');
+    // The image went with every attempt: a vision question is not a text question.
+    for (const body of sent) {
+      const messages = body.messages as { role: string; content: unknown }[];
+      const user = messages[messages.length - 1];
+      expect(Array.isArray(user.content)).toBe(true);
+      const parts = user.content as { type: string; image_url?: { url: string } }[];
+      expect(parts.some((p) => p.type === 'image_url' && p.image_url?.url === 'data:image/png;base64,AAAA')).toBe(true);
+    }
+  });
+
+  it('expands a surface in the vision chain only to models the gateway calls vision-capable', async () => {
+    const fake = await gateway(
+      () => ({ status: 200, content: '{"ok":true}' }),
+      {
+        models: ['vis/eye', 'vis/text-only'],
+        info: [{ id: 'vis/eye', supports_vision: true }, { id: 'vis/text-only' }],
+      },
+    );
+    const c = client(fake, { visionChain: parseChain('vis/*') });
+    const out = await c.complete([{ role: 'user', content: 'look' }], { chain: 'vision', images: ['data:image/png;base64,AA'] }) as { model: string };
+    expect(out.model).toBe('vis/eye');
+    expect(fake.counts['vis/text-only']).toBeUndefined();
+  });
+
+  it('does not put an image into a question that has none', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fake = await gateway((_m, _n, body) => { bodies.push(body); return { status: 200, content: '{"ok":true}' }; });
+    const c = client(fake, { chain: parseChain('model-a') });
+    await c.complete([{ role: 'user', content: 'plain' }], { chain: 'primary' });
+    const messages = bodies[0].messages as { content: unknown }[];
+    expect(typeof messages[messages.length - 1].content).toBe('string');
+  });
+});
+
+describe('the last word of the chain is never benched for long', () => {
+  it('caps a synthetic model\'s blacklist and logs the chain each request generated', async () => {
+    const fake = await gateway(() => ({ status: 503 }));
+    let now = 1_000_000;
+    const c = client(fake, { chain: parseChain('synthetic/syn:small:text') }, { now: () => now, random: () => 0.99 });
+    for (let cycle = 0; cycle < 4; cycle++) {
+      await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+      now += 61_000;
+    }
+    const health = c.metrics().models['synthetic/syn:small:text'];
+    expect(health.ttlMs).toBeGreaterThan(0);
+    expect(health.ttlMs).toBeLessThanOrEqual(60_000);
+    // Every attempt is recorded with the chain that produced it; a request that
+    // never left the house says so instead of inventing a model.
+    const logs = c.recentLogs(20);
+    expect(logs.some((l) => l.tried.includes('synthetic/syn:small:text'))).toBe(true);
+    expect(logs[0].reason).toMatch(/blacklisted|no model answered|HTTP/);
+  });
+});
+
+describe('a provider that refuses everybody is rested, not blacklisted', () => {
+  it('sets a surface refusal from a 402 and leaves every model clean', async () => {
+    const fake = await gateway(() => ({ status: 402 }), { models: ['prov/a', 'prov/b'] });
+    let now = 1_000_000;
+    const c = client(fake, { chain: parseChain('prov/*') }, { now: () => now, random: () => 0.99 });
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    const refused = c.metrics().refusedSurfaces.find((entry) => entry.surface === 'prov');
+    expect(refused).toBeTruthy();
+    // The provider's credit is not the model's failure: no id is benched.
+    expect(c.metrics().models['prov/a']?.failures ?? 0).toBe(0);
+    expect(c.metrics().models['prov/b']?.failures ?? 0).toBe(0);
+
+    // While the surface is rested its ids are not asked at all.
+    const asked = Object.values(fake.counts).reduce((a, b) => a + b, 0);
+    now += 1_000;
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(Object.values(fake.counts).reduce((a, b) => a + b, 0)).toBe(asked);
+
+    // And after the rest the surface is given another chance.
+    now += 121_000;
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(Object.values(fake.counts).reduce((a, b) => a + b, 0)).toBeGreaterThan(asked);
   });
 });

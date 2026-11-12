@@ -870,3 +870,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .llm-header-row { grid-template-columns: 1fr 1fr auto; }
   .llm-catalogue { grid-template-columns: 1fr auto; }
 }
+
+/* The gateway panel: a chain is read, not decoded. Groups are chips, the order
+   is an arrow, a benched model is visibly benched, and a surface is a surface. */
+.llm-chain { margin-top: 10px; }
+.llm-chain-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.llm-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.llm-arrow { color: var(--faint); font-size: 11px; margin: 0 2px; }
+.llm-chip {
+  display: inline-block; padding: 2px 6px; border-radius: 6px;
+  background: rgba(148, 163, 184, .1); border: 1px solid rgba(148, 163, 184, .18);
+  font-size: 10px; color: var(--muted); max-width: 100%; overflow-wrap: anywhere;
+}
+.llm-chip.surface { border-style: dashed; color: #9fc3e8; }
+.llm-chip.benched { border-color: #e07a78; color: #e0a0a0; text-decoration: line-through; }
+.llm-blacklist { display: grid; gap: 4px; margin-top: 6px; }
+.llm-blacklist-row {
+  display: grid; grid-template-columns: minmax(0, 1.6fr) auto auto; gap: 6px; align-items: center;
+  padding: 5px 7px; border-radius: 7px; background: rgba(148, 163, 184, .06);
+  border-left: 2px solid rgba(143, 201, 160, .5); font-size: 11px;
+}
+.llm-blacklist-id { overflow-wrap: anywhere; }
+.llm-blacklist-state.benched { color: #e0b47a; }
+.llm-blacklist-reason { grid-column: 1 / -1; font-size: 10px; color: var(--faint); overflow-wrap: anywhere; }
+.llm-log-tried { color: var(--faint); }
+.llm-catalogue input { min-width: 0; }

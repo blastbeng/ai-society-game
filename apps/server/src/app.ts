@@ -79,6 +79,9 @@ const llmSaveSchema = z.object({
   jsonMode: z.boolean(),
   chain: z.string().min(1).max(4_000),
   fastChain: z.string().min(1).max(4_000),
+  // Optional so a panel built before the vision chain existed can still save;
+  // the chain it does not know about keeps the value the deployment has.
+  visionChain: z.string().min(1).max(4_000).optional(),
   // `Cache-Control` is required and always sent; these are the additional ones.
   headers: z.record(z.string().max(100), z.string().max(1_000)).optional(),
   models: z.array(z.object({
@@ -382,7 +385,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   const llmPayload = (): Record<string, unknown> => {
     const runtime = currentLlm;
     const config = llm.summary();
-    const modelIds = new Set([...config.chain.flat(), ...config.fastChain.flat()]);
+    const modelIds = new Set([...config.chain.flat(), ...config.fastChain.flat(), ...config.visionChain.flat()]);
     const models = [...modelIds].map((id) => ({
       id,
       baseUrl: runtime.overrides.models[id]?.baseUrl ?? null,
@@ -395,6 +398,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         ...config,
         chainSpec: runtime.overrides.chain,
         fastChainSpec: runtime.overrides.fastChain,
+        visionChainSpec: runtime.overrides.visionChain,
         headers: runtime.overrides.headers,
         models,
       },
@@ -546,8 +550,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       return reply.code(400).send({ error: 'INVALID_INPUT', details: parsed.error.issues.map((i) => i.path.join('.') + ': ' + i.message) });
     }
     const body = parsed.data;
-    if (validateOverrides({ chain: body.chain.trim(), fastChain: body.fastChain.trim() })) {
-      return reply.code(400).send({ error: 'INVALID_CHAIN', details: validateOverrides({ chain: body.chain.trim(), fastChain: body.fastChain.trim() }) });
+    const visionChain = (body.visionChain ?? currentLlm.overrides.visionChain).trim();
+    const chains = { chain: body.chain.trim(), fastChain: body.fastChain.trim(), visionChain };
+    if (validateOverrides(chains)) {
+      return reply.code(400).send({ error: 'INVALID_CHAIN', details: validateOverrides(chains) });
     }
 
     // The lists are the complete model table: a row that was removed loses its
@@ -584,8 +590,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       budgetPerMinute: body.budgetPerMinute,
       maxTokens: body.maxTokens,
       jsonMode: body.jsonMode,
-      chain: body.chain.trim(),
-      fastChain: body.fastChain.trim(),
+      chain: chains.chain,
+      fastChain: chains.fastChain,
+      visionChain: chains.visionChain,
       headers: extracted,
       models,
     };
@@ -597,6 +604,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       baseUrl: overrides.baseUrl,
       chain: overrides.chain,
       fastChain: overrides.fastChain,
+      visionChain: overrides.visionChain,
       models: Object.keys(models),
       keyChanged: body.apiKey !== undefined && body.apiKey.trim() !== '',
     });
@@ -610,7 +618,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    */
   app.get('/api/admin/llm/catalogue', async (req, reply) => {
     if (!requireMaster(req, reply)) return;
-    const result = await llm.catalogue();
+    // `refresh=1` is the button: a cached list is what a surface expansion wants,
+    // but the admin who has just added a model on the gateway wants to see it now.
+    const q = req.query as { refresh?: string };
+    const result = await llm.catalogue(q.refresh === '1');
     return { ...result, source: `${llm.summary().baseUrl}/models` };
   });
 
@@ -618,9 +629,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (!requireMaster(req, reply)) return;
     const parsed = llmProbeSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
-    const configured = [...llm.summary().chain.flat(), ...llm.summary().fastChain.flat()];
+    const summary = llm.summary();
+    const configured = [...summary.chain.flat(), ...summary.fastChain.flat(), ...summary.visionChain.flat()];
     const wanted = parsed.data.models?.length ? parsed.data.models : configured;
-    const models = [...new Set(wanted)].slice(0, 12);
+    // A surface is not a model: a probe of `groq/*` would be a probe of nothing.
+    const models = [...new Set(wanted)].filter((id) => !id.includes('*')).slice(0, 12);
     const results = await Promise.all(models.map((id) => llm.probe(id)));
     return { results };
   });

@@ -14,16 +14,24 @@
  * the deliberations) may take seconds; `fastChain` is the one-to-one chat and
  * puts the small model before the slow free providers.
  *
- * A group entry that still carries a `*` names a *provider surface* (every model
- * that provider exposes), not a model id: this client cannot enumerate them
- * without asking the gateway for its catalogue, so such an entry is a
- * deployment placeholder and is skipped with a metric rather than sent as a
- * nonsense model name. The deployment replaces it with the ids it wants.
+ * A group entry that still carries a `*` names a *provider surface* — every
+ * model that provider serves (`groq/*`, `ollama-cloud/*`). A surface is not a
+ * model id and is never sent to the gateway as one: the client asks the
+ * gateway's own catalogue which ids live behind the surface, keeps the ones
+ * that are chat-capable (and, for the vision chain, the ones the gateway
+ * declares vision-capable), and tries them in a randomized order on every
+ * request. A model that fails is blacklisted by its own id — never by the
+ * surface — so one sick model does not take its provider down with it.
  */
 
 export interface LlmModel {
-  /** Model id exactly as the gateway knows it. */
+  /** Model id exactly as the gateway knows it, or `surface/*`. */
   id: string;
+  /**
+   * Set when `id` is a provider surface: the prefix that `/models` ids are
+   * matched against. Never a model the client sends.
+   */
+  surface?: string;
   /** Overrides the client-wide base URL for this model. */
   baseUrl?: string;
   /** Overrides the client-wide key for this model. */
@@ -41,15 +49,16 @@ export interface LlmConfig {
   chain: LlmModel[][];
   /** The cheap chain of the one-to-one chat, tried in the same way. */
   fastChain: LlmModel[][];
+  /** The chain of a question that carries an image, tried in the same way. */
+  visionChain: LlmModel[][];
   /** The raw specs, kept so the admin can edit what was actually parsed. */
   chainSpec: string;
   fastChainSpec: string;
+  visionChainSpec: string;
   /** Extra request headers. `Cache-Control: cache` is always added on top. */
   headers: Record<string, string>;
   /** Ask for a JSON object; dropped for the process if a model rejects the field. */
   jsonMode: boolean;
-  /** Entries dropped from the specs because they named a provider surface. */
-  skippedWildcards: number;
 }
 
 /** What the deployment writes, and what the master admin edits. */
@@ -61,6 +70,7 @@ export interface LlmOverrides {
   jsonMode: boolean;
   chain: string;
   fastChain: string;
+  visionChain: string;
   headers: Record<string, string>;
   /** Per-model endpoints; keys are kept out of this shape and persisted apart. */
   models: Record<string, { baseUrl?: string }>;
@@ -76,23 +86,42 @@ export const REQUIRED_HEADERS: Readonly<Record<string, string>> = Object.freeze(
   'Cache-Control': 'cache',
 });
 
-/** The documented default chain. Overridable in full by `LLM_CHAIN`. */
 /**
- * The documented default chain.
+ * The documented default chain — the constitution's, verbatim. Overridable in
+ * full by `LLM_CHAIN`.
  *
- * Every id here is one that this deployment's `/v1/models` actually answers and
- * that replied inside `LLM_TIMEOUT_MS` when the defaults were last measured
- * (2026-11-12, session 19). The older defaults named `gpt4free/free`, which the
- * gateway does not serve at all, and `gemini/models/gemini-3.5-flash-lite`, which
- * had begun to hang past the timeout: a chain is a claim about what exists, and
- * a claim the catalogue contradicts is a bug, not a preference.
+ * Three groups, tried in this order: the free primaries (their order inside the
+ * group is shuffled on every request, so no provider is systematically first),
+ * then the gpt4free surface, then the small synthetic model as the last word.
+ * `groq/*` and `ollama-cloud/*` are *surfaces*: the ids behind them are read
+ * from the gateway's own catalogue at request time, so a model the provider
+ * retires cannot linger here as a dead id, and a model it adds is usable
+ * without a deployment.
+ *
+ * `syn:small:text` is the deterministic-shaped last resort: small, cheap,
+ * always present, and its job is to answer rather than to be clever.
  */
 export const DEFAULT_CHAIN =
-  'groq/qwen/qwen3.8-27b|openrouter/free,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite,synthetic/syn:small:text';
+  'openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text';
 
-/** The documented default fast chain. Overridable in full by `LLM_CHAIN_FAST`. */
+/**
+ * The documented default fast chain: the same primaries, but the small model
+ * comes before gpt4free, because a one-to-one line of dialogue is waited for by
+ * a human eye and gpt4free is the slowest surface of the three.
+ */
 export const DEFAULT_FAST_CHAIN =
-  'groq/qwen/qwen3.8-27b|openrouter/free,synthetic/syn:small:text,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite';
+  'openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:text,gpt4free/auto|gpt4free/free';
+
+/**
+ * The documented default vision chain. A question that carries an image can
+ * only be asked of a model the gateway declares vision-capable, so the
+ * primaries are kept but filtered by that capability, and `syn:small:vision` is
+ * the guaranteed fallback. If every model fails there is no answer at all and
+ * the caller's deterministic rule speaks instead — never a screenshot taken
+ * outside the isometric world.
+ */
+export const DEFAULT_VISION_CHAIN =
+  'openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:vision';
 
 function num(value: string | number | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number(value);
@@ -116,8 +145,10 @@ function modelOverrides(env: NodeJS.ProcessEnv): Record<string, { baseUrl?: stri
 }
 
 /**
- * Parse a chain spec. Wildcards are dropped — with the count kept, because a
- * silently shortened chain is a deployment accident that must be visible.
+ * Parse a chain spec. A `surface/*` entry is kept as a surface, not as a model:
+ * the client expands it from the gateway's catalogue at request time. Nothing is
+ * silently dropped — a chain that asks for something the catalogue cannot
+ * answer is visible in the metrics, not missing from them.
  */
 export function parseChain(
   spec: string,
@@ -126,33 +157,45 @@ export function parseChain(
   return parseChainDetailed(spec, overrides).groups;
 }
 
+/** `groq/*` → `groq`; `openrouter/free` → null (a model id may contain a slash). */
+export function surfaceOf(id: string): string | null {
+  if (!id.endsWith('/*')) return null;
+  const prefix = id.slice(0, -2);
+  if (!prefix || prefix.includes('*') || /\s/.test(prefix)) return null;
+  return prefix;
+}
+
 export function parseChainDetailed(
   spec: string,
   overrides: Record<string, { baseUrl?: string; apiKey?: string }> = {},
-): { groups: LlmModel[][]; skipped: string[] } {
+): { groups: LlmModel[][]; surfaces: string[] } {
   const groups: LlmModel[][] = [];
-  const skipped: string[] = [];
+  const surfaces: string[] = [];
   for (const group of spec.split(',')) {
     const models: LlmModel[] = [];
     for (const raw of group.split('|')) {
       const id = raw.trim();
       if (!id) continue;
-      // A provider surface, not a model id: the deployment supplies real ids.
-      if (id.includes('*')) {
-        skipped.push(id);
+      const surface = surfaceOf(id);
+      if (surface) {
+        if (!surfaces.includes(surface)) surfaces.push(surface);
+        // A per-model endpoint makes no sense for a surface: its ids are named
+        // by the catalogue, so the override map is consulted after expansion.
+        models.push({ id, surface });
         continue;
       }
       models.push({ id, ...(overrides[id] || {}) });
     }
     if (models.length) groups.push(models);
   }
-  return { groups, skipped };
+  return { groups, surfaces };
 }
 
 /**
  * Strict parser for the admin panel: a typo must be refused where it is typed,
- * not silently swallowed into a shorter chain. The environment keeps the lenient
- * parser above, because a deployment may legitimately carry a wildcard.
+ * not silently swallowed into a shorter chain. `provider/*` is accepted — it is
+ * the documented way to say "every model of that provider" — but nothing else
+ * with a `*` in it is.
  */
 export function validateChain(spec: string): { ok: true } | { ok: false; error: string } {
   const groups = spec.split(',');
@@ -163,7 +206,9 @@ export function validateChain(spec: string): { ok: true } | { ok: false; error: 
     if (!ids.length) return { ok: false, error: `group ${index + 1} is empty` };
     for (const id of ids) {
       if (/\s/.test(id)) return { ok: false, error: `model "${id}" contains whitespace` };
-      if (id.includes('*')) return { ok: false, error: `model "${id}" is a provider surface; name a real model id` };
+      if (id.includes('*') && !surfaceOf(id)) {
+        return { ok: false, error: `"${id}" is not a provider surface; write it as "provider/*"` };
+      }
       total++;
     }
   }
@@ -206,8 +251,10 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const overrides = modelOverrides(env);
   const chainSpec = env.LLM_CHAIN || DEFAULT_CHAIN;
   const fastChainSpec = env.LLM_CHAIN_FAST || DEFAULT_FAST_CHAIN;
+  const visionChainSpec = env.LLM_CHAIN_VISION || DEFAULT_VISION_CHAIN;
   const primary = parseChainDetailed(chainSpec, overrides);
   const fast = parseChainDetailed(fastChainSpec, overrides);
+  const vision = parseChainDetailed(visionChainSpec, overrides);
   return {
     baseUrl: (env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1').replace(/\/+$/, ''),
     apiKey: env.LITELLM_API_KEY || '',
@@ -216,11 +263,12 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
     maxTokens: num(env.LLM_MAX_TOKENS, 700, 32, 4_096),
     chain: primary.groups,
     fastChain: fast.groups,
+    visionChain: vision.groups,
     chainSpec,
     fastChainSpec,
+    visionChainSpec,
     headers: headerOverrides(env),
     jsonMode: env.LLM_JSON_MODE !== '0',
-    skippedWildcards: primary.skipped.length + fast.skipped.length,
   };
 }
 
@@ -243,6 +291,7 @@ export function composeLlmConfig(
   }
   const primary = parseChainDetailed(overrides.chain, modelConfig);
   const fast = parseChainDetailed(overrides.fastChain, modelConfig);
+  const vision = parseChainDetailed(overrides.visionChain || DEFAULT_VISION_CHAIN, modelConfig);
   return {
     baseUrl: (overrides.baseUrl || 'http://127.0.0.1:4000/v1').replace(/\/+$/, ''),
     apiKey,
@@ -251,11 +300,12 @@ export function composeLlmConfig(
     maxTokens: num(overrides.maxTokens, 700, 32, 4_096),
     chain: primary.groups,
     fastChain: fast.groups,
+    visionChain: vision.groups,
     chainSpec: overrides.chain,
     fastChainSpec: overrides.fastChain,
+    visionChainSpec: overrides.visionChain || DEFAULT_VISION_CHAIN,
     headers: overrides.headers || {},
     jsonMode: overrides.jsonMode !== false,
-    skippedWildcards: primary.skipped.length + fast.skipped.length,
   };
 }
 
@@ -274,6 +324,7 @@ export function overridesFromEnv(env: NodeJS.ProcessEnv = process.env): LlmOverr
     jsonMode: cfg.jsonMode,
     chain: cfg.chainSpec,
     fastChain: cfg.fastChainSpec,
+    visionChain: cfg.visionChainSpec,
     headers: cfg.headers,
     models,
   };
