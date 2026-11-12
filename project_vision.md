@@ -71,6 +71,60 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-12, session 18 — the model gateway is deployment configuration, and one account owns it
+
+**Decision.** The gateway is not a property of a world. Its configuration
+(endpoint, key, timeout, budget, answer ceiling, primary and fast chains,
+per-model endpoints and keys, additional headers) lives in the global `settings`
+table (`llm.config`, plus `llm.secret` encrypted with AES-256-GCM under
+`APP_SECRET`), is read at boot over the environment defaults, and is inherited by
+every world, present and future. `users.is_master` marks exactly one account
+(`MASTER_ADMIN_EMAIL`, default `owner@example.com`); the panel routes answer
+`403 MASTER_ONLY` to every other account, including an `admin` who runs a world.
+A world's own administration is reduced to what belongs to it: **rename** and
+**reset** (owner), while speed, diagnostics, the will and the snapshot stay with
+the site administrator.
+
+**Why.** The session's brief: LiteLLM had to be made actually usable through its
+OpenAI-compatible endpoint (key from the LiteLLM configuration), the requested
+models had to be shown to answer, the fallback chain of the constitution had to
+become executable, and the LLM configuration had to exist in the admin panel
+without leaking the key or becoming per-world. The previous state failed all
+four: the chain was an `.env` string read once at boot, a bad model was only a
+silent `lastError`, no account owned the configuration, and the panel could not
+even list the gateway's models.
+
+**Consequences.**
+
+- `Cache-Control: cache` is sent on **every** request (ask, probe, catalogue),
+  added after the configurable headers so it cannot be removed by an operator;
+  the panel shows it as a fixed, non-editable row. This is the LiteLLM cache
+  protocol of this deployment, not a per-world preference.
+- The model list is read from `<baseUrl>/models` — the OpenAI-compatible route —
+  and **never** from `config.yaml`: the panel edits what the deployment serves, so
+  a retired id cannot linger. The key is the only thing read from the deployment's
+  file, and only to seed `.env`/the panel.
+- Two chains, because there are two questions: the world's (`chain`) and the
+  one-to-one chat's (`fastChain`). The constitution's shape is kept (primary
+  group → free providers → `synthetic/syn:small:text`), but with real ids: this
+  gateway's `ollama-cloud/*` answers 402 and `gpt4free/auto` exceeds 25 s, so they
+  are not defaults. Measured numbers are in the README (session 18).
+- A live `reconfigure()` swaps the configuration without restarting the process
+  or pausing a world; the health map and the cache belong to the old endpoints
+  and are dropped. The log is a bounded, in-memory window (`200`) and never
+  contains a prompt; it is telemetry, not state.
+- A probe is a real request that reports latency and answer/status and **does not
+  blacklist**: a probe is a question about the network, not the world's verdict on
+  it. Blacklisting remains the business of `complete()` and its failure taxonomy.
+
+**Trade-offs / open.** No capability routing yet (text vs vision) — the
+constitution's `synthetic/syn:small:text|vision` is still a text-only path; the
+chains are text. The panel edits chains as text specs rather than a drag-and-drop
+builder; validation is strict (no wildcards, no empty group) because a typo must
+fail where it is typed. `openrouter/free` is a reasoning router: at 700 tokens it
+answers here, at 300 it may spend the whole budget on `reasoning_content`; the
+`LLM_MAX_TOKENS=700` floor is documented rather than hidden.
+
 ### 2026-11-12, session 15 — the will is an order, and the body may always refuse it
 
 **Decision (binding).** A deliberation never acts on the world. What the model

@@ -1,4 +1,6 @@
-import type { ChronicleEvent, PublicWorld, Session, WorldState } from './types';
+import type {
+  ChronicleEvent, LlmLogEntry, LlmPayload, LlmProbeResult, PublicWorld, Session, WorldState,
+} from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -41,6 +43,22 @@ export const api = {
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>
     request('/api/world/speed', { method: 'POST', body: JSON.stringify({ speed, paused }) }),
   resetWorld: (): Promise<PublicWorld> => request('/api/world/reset', { method: 'POST', body: '{}' }),
+  renameWorld: (name: string): Promise<PublicWorld> =>
+    request('/api/world/rename', { method: 'POST', body: JSON.stringify({ name }) }),
+
+  // The gateway belongs to the deployment, not to one world: these routes answer
+  // only to the master admin, and the key is never returned.
+  llm: {
+    get: (): Promise<LlmPayload> => request('/api/admin/llm'),
+    save: (body: Record<string, unknown>): Promise<LlmPayload> =>
+      request('/api/admin/llm', { method: 'PUT', body: JSON.stringify(body) }),
+    probe: (models?: string[]): Promise<{ results: LlmProbeResult[] }> =>
+      request('/api/admin/llm/probe', { method: 'POST', body: JSON.stringify({ models }) }),
+    resetHealth: (): Promise<LlmPayload> => request('/api/admin/llm/health/reset', { method: 'POST', body: '{}' }),
+    logs: (limit = 40): Promise<{ entries: LlmLogEntry[] }> => request(`/api/admin/llm/logs?limit=${limit}`),
+    catalogue: (): Promise<{ models: string[]; error: string | null; source: string }> =>
+      request('/api/admin/llm/catalogue'),
+  },
 };
 
 export function hashSeed(text: string): number {

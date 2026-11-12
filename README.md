@@ -88,12 +88,15 @@ Copy `.env.example` to `.env` (never commit it).
 | `USERS_SEED_FILE` | *(none)* | `scrypt$…` hashes for the two seed accounts, **outside the repo** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | server bind |
 | `LITELLM_BASE_URL` | `http://127.0.0.1:4000/v1` (`http://litellm:4000/v1` in compose) | the single exit point to the models |
-| `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical |
+| `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical. The panel stores an edited key encrypted with `APP_SECRET`, never returns it, and the environment stays the fallback |
 | `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
-| `LLM_MAX_TOKENS` | `300` | ceiling of one answer (the observation is small on purpose) |
-| `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | groups `,` tried in order, `\|` shuffled per request; a `*` names a provider surface and is skipped until the deployment supplies ids |
-| `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway |
+| `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
+| `LLM_CHAIN` | `groq/qwen/qwen3.8-27b\|openrouter/free\|gemini/models/gemini-3.5-flash-lite,gpt4free/qwen-3.8-27b\|gpt4free/gemini-3.5-flash-lite\|gpt4free/free,synthetic/syn:small:text` | the primary chain: groups `,` tried in order, `\|` shuffled per request. Like the constitution's three primaries, but with ids this gateway actually serves |
+| `LLM_CHAIN_FAST` | `groq/qwen/qwen3.8-27b\|openrouter/free\|gemini/models/gemini-3.5-flash-lite,synthetic/syn:small:text,gpt4free/qwen-3.8-27b\|gpt4free/free` | the one-to-one chat chain: primaries → small model → free providers |
+| `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
+| `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway (also editable per row in the panel) |
+| `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
 
 `data/` is owned by uid 1000 because the server container runs as `node`.
 
@@ -418,6 +421,74 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 18 — the gateway is configuration, and only one account owns it
+
+The will spoke, but nobody could see or change what it was speaking through: the
+chain lived in `.env`, a save meant a redeploy, a broken model looked like a
+silent world, and the panel could not tell a working gateway from an empty one.
+This session made the gateway an object of the game — owned by the deployment,
+visible to the master admin, editable while the world runs.
+
+**What the gateway is now**
+
+- **One OpenAI-compatible client, two chains.** `chain` is the world's
+  (primary → free providers → small model), `fastChain` is the one-to-one chat
+  (primaries → small model → free providers). `LLM_CHAIN` / `LLM_CHAIN_FAST`
+  seed them; the panel edits them.
+- **`Cache-Control: cache` on every request** — probe and catalogue included —
+  added *after* the configurable headers, so no operator can turn it off by
+  accident. Additional headers (`LLM_HEADERS` or the panel) are sent alongside.
+- **Live reconfiguration.** `LlmClient.reconfigure()` swaps the config, drops the
+  cache and the verdicts about the old endpoints; the ticker keeps using the
+  same client, so no restart is needed and no world is paused to change a model.
+- **Honest diagnostics.** A bounded in-memory log (`LLM_LOG_MAX = 200`, telemetry
+  only) records `ask`/`probe`, model, latency, status and reason — never a prompt.
+  `probe(model)` makes one real request, reports latency and answer/status, and
+  **never blacklists**: a probe is a question about the network, not the world's
+  verdict on it. The catalogue is read from `<baseUrl>/models` (OpenAI-compatible),
+  never from a configuration file.
+- **The key never comes back.** It is stored encrypted (AES-256-GCM under
+  `APP_SECRET`, the TOTP mechanism) in the global `settings` table, masked in
+  every response, and `.env` remains the fallback for a deployment that has never
+  opened the panel.
+
+**Who owns it.** `users.is_master` (migrated in place) marks exactly one account,
+named by `MASTER_ADMIN_EMAIL`. `GET/PUT /api/admin/llm`,
+`GET /api/admin/llm/catalogue`, `POST /api/admin/llm/probe`,
+`POST /api/admin/llm/health/reset` and `GET /api/admin/llm/logs` answer
+`403 MASTER_ONLY` to everybody else — including an `admin` who runs a world. The
+Admin drawer shows the panel only when `user.master`; a world administrator sees
+the will, the speed, the diagnostics, its name and its reset, and the chain is
+hidden even inside `/api/admin/will` for them.
+
+**Shared by every world, present and future.** The configuration lives in
+`settings` (`llm.config` + encrypted `llm.secret`), which has no `world` column:
+a world created tomorrow inherits it, and a restart reads it back. The panel says
+so and counts the worlds in the database (`scope.worlds`).
+
+**Measured on this host (2026-11-12, 700 tokens, 12 s timeout).**
+`groq/qwen/qwen3.8-27b` 1.2–5.8 s · `openrouter/free` 1.5–4.2 s ·
+`gemini/models/gemini-3.5-flash-lite` 3.9–5.0 s · `gpt4free/gemini-3.5-flash-lite`
+6.3 s · `gpt4free/free` 10.6 s · `synthetic/syn:small:text` 7.3 s. All answer
+valid JSON. `ollama-cloud/*` answers **402** (provider billing) and
+`gpt4free/auto` exceeds **25 s**, so neither is in the default chain — the
+constitution's provider *surfaces* are preserved as the shape, with ids this
+gateway serves. The full catalogue (811 ids) is read from `/v1/models`.
+
+**World administration.** A world owner (`canAdmin`) now sees the Admin drawer
+with **rename** and **reset** only; `POST /api/world/rename` refuses a mere member
+and audits the change. The site administrator keeps speed, diagnostics, the will
+and the snapshot export; the gateway remains the master's.
+
+**Tests.** `packages/llm` 17 green (adds: cache header forced, custom headers,
+fast chain, live reconfigure, probe + log, catalogue, strict chain validation);
+`apps/server/test/llm-admin.test.ts` 10 green (master-only for member and world
+admin, encrypted key at rest, configuration shared across worlds and across a
+second connection, real probe through a local OpenAI-compatible server with
+`Cache-Control: cache` and the bearer, catalogue from `/models`, chain refusal,
+rename permissions, chain hidden from a world admin). Full suite green on the
+remote host; see §6.
 
 ### 2026-11-12, session 17 — the world works something out, and the world decides what it is worth
 
@@ -1245,6 +1316,24 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 18** re-ran all five audits on the gateway (the files touched:
+`packages/llm`, `apps/server/src/{app,db,llm-settings}.ts`,
+`apps/web/src/{api,types,App}.tsx`, `Drawers.tsx`, `i18n.ts`, `styles.css`):
+
+| Audit (session 18) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **same 16 legitimate hits**: the *place* score of the spawn search (`types.ts`/`spawn.ts`/`App.tsx`) and comments containing "pretending"/"trapezius". The gateway panel adds **zero**: it edits a chain and prints latencies, it assigns nothing. No state machine ends the world and the idle run is untouched (`sim.test.ts`, 131 events and counting in the deployed world) |
+| Cap | new bounds are all properties of the **network or the input**, never of the state: `LOG_MAX = 200` (telemetry window), `probe` ≤ 12 models per admin request, zod ceilings on URL/timeout/budget/tokens/chain length/model rows (60), `BLACKLIST_MAX_MS`/`BREAKER_MAX_MS`/`CACHE_MAX` unchanged. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test. The world's journal, bodies and events are untouched by the panel |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols|WebGLRenderer"` over the four source trees → **0**; the only "tilt" is terrain shading and the only "three" is prose. This session draws one HTML form; no renderer, projection, y-sort, elevation or shadow changes |
+| Scale | no scale parameter moved: `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum; the panel is DOM inside the drawer and cannot shrink a body. `bodyScreenPx` tests untouched |
+| Art | no new asset: the panel uses the existing Night-theme tokens (2 px accent rule for status, 10–11 px labels, AA contrast, ≥ 44 px controls on mobile, one column below 620 px). `docs/art/style-bible.md` untouched; screenshots `docs/verification/s18-llm-*` |
+
+**Idle run, this session.** Unchanged and still green: the deterministic band
+lives on its reflexes with the gateway off (the client is only asked from
+`setImmediate`, after the tick), and the deployed world has grown its chronicle
+with nobody playing. The gateway can now be *observed* failing — which is what
+the log is for — but it is still never on the path of the tick.
+
 **Session 17** re-ran all five audits on the open ontology:
 
 | Audit (session 17) | Result |
@@ -1480,6 +1569,17 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-12, session 18 — build host online.** `192.0.2.12` answered; the
+session's verification was run there and the deploy was rebuilt on the Pi
+(`192.0.2.11`) from the same commit. The gateway probe against the real
+LiteLLM stack (`http://127.0.0.1:4000/v1`, master key from the stack's own
+configuration) returned valid JSON from `groq/qwen/qwen3.8-27b`,
+`openrouter/free`, `gemini/models/gemini-3.5-flash-lite`,
+`gpt4free/gemini-3.5-flash-lite`, `gpt4free/free` and
+`synthetic/syn:small:text`, and the OpenAI-compatible catalogue returned 811
+ids. Screenshots: `docs/verification/s18-llm-desktop.png` (master panel open)
+and `docs/verification/s18-llm-mobile.png` (390×844).
 
 **2026-11-12, session 17 — build host online: the suite and the bundles on the
 x86 host, the images and the deploy on the Pi.** `ssh ops@192.0.2.12`

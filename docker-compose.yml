@@ -30,8 +30,14 @@ services:
       LITELLM_API_KEY: ${LITELLM_API_KEY:-}
       LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-12000}
       LLM_BUDGET_PER_MINUTE: ${LLM_BUDGET_PER_MINUTE:-12}
-      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-300}
-      LLM_CHAIN: ${LLM_CHAIN:-openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-700}
+      LLM_CHAIN: ${LLM_CHAIN:-groq/qwen/qwen3.8-27b|openrouter/free|gemini/models/gemini-3.5-flash-lite,gpt4free/qwen-3.8-27b|gpt4free/gemini-3.5-flash-lite|gpt4free/free,synthetic/syn:small:text}
+      LLM_CHAIN_FAST: ${LLM_CHAIN_FAST:-groq/qwen/qwen3.8-27b|openrouter/free|gemini/models/gemini-3.5-flash-lite,synthetic/syn:small:text,gpt4free/qwen-3.8-27b|gpt4free/free}
+      # Extra request headers as JSON. `Cache-Control: cache` is added by the
+      # client on every request and cannot be removed here or from the panel.
+      LLM_HEADERS: ${LLM_HEADERS:-}
+      # The one account that owns the game's own configuration (master admin).
+      MASTER_ADMIN_EMAIL: ${MASTER_ADMIN_EMAIL:-owner@example.com}
     volumes:
       # The world lives here: SQLite WAL database and the app secret.
       - ./data:/data

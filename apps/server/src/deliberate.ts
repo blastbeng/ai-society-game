@@ -127,7 +127,7 @@ export class Deliberator {
       llm: this.client
         ? this.client.metrics()
         : {
-          enabled: false, chain: [], calls: 0, ok: 0, failed: 0, cacheHits: 0, skippedWildcards: 0,
+          enabled: false, chain: [], fastChain: [], calls: 0, ok: 0, failed: 0, cacheHits: 0, skippedWildcards: 0,
           budgetWindow: 0, breaker: 'closed', breakerUntil: 0, lastModel: null, lastError: null, models: {},
         },
     };

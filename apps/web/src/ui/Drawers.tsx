@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
-import type { BodyView, ChronicleEvent, ConceptView, FrameInfo, PublicWorld, SessionUser } from '../types';
+import type {
+  BodyView, ChronicleEvent, ConceptView, FrameInfo, LlmLogEntry, LlmPayload, LlmProbeResult,
+  PublicWorld, SessionUser,
+} from '../types';
+import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
 import { biomeLabel, dict, type Lang } from '../i18n';
@@ -22,7 +26,7 @@ interface Common {
 
 export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, selectedId, followingId,
-  onSpeed, onReset, onExport, onSelect, onFollow,
+  onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
@@ -35,6 +39,8 @@ export function Drawer({
   onExport: () => void;
   onSelect: (id: string | null) => void;
   onFollow: (id: string | null) => void;
+  onRename: (name: string) => void;
+  worldAdmin: boolean;
 }) {
   const t = dict(lang);
   const titles: Record<Exclude<DrawerKind, null>, string> = {
@@ -70,7 +76,7 @@ export function Drawer({
           />
         )}
         {kind === 'admin' && (
-          <AdminDrawer lang={lang} frame={frame} world={world} user={user} onSpeed={onSpeed} onReset={onReset} onExport={onExport} />
+          <AdminDrawer lang={lang} frame={frame} world={world} user={user} worldAdmin={worldAdmin} onSpeed={onSpeed} onReset={onReset} onExport={onExport} onRename={onRename} />
         )}
       </div>
     </aside>
@@ -465,24 +471,372 @@ function WillPanel({ lang }: { lang: Lang }) {
   );
 }
 
+interface LlmModelEdit { id: string; baseUrl: string; apiKey: string; hasKey: boolean }
+interface LlmHeaderEdit { name: string; value: string }
+interface LlmFormState {
+  baseUrl: string;
+  apiKey: string;
+  clearKey: boolean;
+  timeoutMs: string;
+  budgetPerMinute: string;
+  maxTokens: string;
+  jsonMode: boolean;
+  chain: string;
+  fastChain: string;
+  headers: LlmHeaderEdit[];
+  models: LlmModelEdit[];
+}
+
+function llmFormFrom(payload: LlmPayload): LlmFormState {
+  const config = payload.config;
+  return {
+    baseUrl: config.baseUrl,
+    apiKey: '',
+    clearKey: false,
+    timeoutMs: String(config.timeoutMs),
+    budgetPerMinute: String(config.budgetPerMinute),
+    maxTokens: String(config.maxTokens),
+    jsonMode: config.jsonMode,
+    chain: config.chainSpec,
+    fastChain: config.fastChainSpec,
+    headers: Object.entries(config.headers)
+      .filter(([name]) => name.toLowerCase() !== 'cache-control')
+      .map(([name, value]) => ({ name, value })),
+    models: config.models.map((model) => ({ id: model.id, baseUrl: model.baseUrl ?? '', apiKey: '', hasKey: model.hasKey })),
+  };
+}
+
+/**
+ * The gateway, for the master admin only.
+ *
+ * It is not a world's property: the panel says so, the API enforces it, and the
+ * key is write-only — typed once, stored encrypted, never returned. The model
+ * list is read from the gateway's own OpenAI-compatible `/models`, never from a
+ * file, so what the panel edits is what the deployment actually serves.
+ */
+function LlmPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [payload, setPayload] = useState<LlmPayload | null>(null);
+  const [form, setForm] = useState<LlmFormState | null>(null);
+  const [logs, setLogs] = useState<LlmLogEntry[]>([]);
+  const [probes, setProbes] = useState<LlmProbeResult[] | null>(null);
+  const [catalogue, setCatalogue] = useState<{ models: string[]; error: string | null; source: string } | null>(null);
+  const [pick, setPick] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const absorb = (next: LlmPayload): void => {
+    setPayload(next);
+    setForm(llmFormFrom(next));
+  };
+  const refreshLogs = (): void => {
+    api.llm.logs(30).then((r) => setLogs(r.entries)).catch(() => undefined);
+  };
+  const load = (): void => {
+    setBusy('load');
+    Promise.all([api.llm.get(), api.llm.logs(30)])
+      .then(([next, lines]) => { absorb(next); setLogs(lines.entries); setError(null); })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(null));
+  };
+  useEffect(load, []);
+
+  const patch = (part: Partial<LlmFormState>): void => setForm((f) => (f ? { ...f, ...part } : f));
+  const patchModel = (index: number, part: Partial<LlmModelEdit>): void =>
+    setForm((f) => (f ? { ...f, models: f.models.map((m, i) => (i === index ? { ...m, ...part } : m)) } : f));
+  const patchHeader = (index: number, part: Partial<LlmHeaderEdit>): void =>
+    setForm((f) => (f ? { ...f, headers: f.headers.map((h, i) => (i === index ? { ...h, ...part } : h)) } : f));
+
+  const save = (): void => {
+    if (!form) return;
+    setBusy('save');
+    setNotice(null);
+    setError(null);
+    const body = {
+      baseUrl: form.baseUrl.trim(),
+      timeoutMs: Number(form.timeoutMs),
+      budgetPerMinute: Number(form.budgetPerMinute),
+      maxTokens: Number(form.maxTokens),
+      jsonMode: form.jsonMode,
+      chain: form.chain.trim(),
+      fastChain: form.fastChain.trim(),
+      headers: Object.fromEntries(form.headers.filter((h) => h.name.trim()).map((h) => [h.name.trim(), h.value])),
+      models: form.models.filter((m) => m.id.trim()).map((m) => ({
+        id: m.id.trim(),
+        ...(m.baseUrl.trim() ? { baseUrl: m.baseUrl.trim() } : {}),
+        ...(m.apiKey ? { apiKey: m.apiKey } : {}),
+      })),
+      ...(form.apiKey ? { apiKey: form.apiKey } : form.clearKey ? { apiKey: '' } : {}),
+    };
+    api.llm.save(body)
+      .then((next) => { absorb(next); setNotice(t.llmSaved); refreshLogs(); })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(null));
+  };
+
+  const probe = (models?: string[]): void => {
+    setBusy('probe');
+    setProbes(null);
+    api.llm.probe(models)
+      .then((r) => { setProbes(r.results); refreshLogs(); })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(null));
+  };
+
+  const loadCatalogue = (): void => {
+    setBusy('catalogue');
+    api.llm.catalogue()
+      .then(setCatalogue)
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(null));
+  };
+
+  const addToChain = (which: 'primary' | 'fast'): void => {
+    if (!form || !pick) return;
+    const current = which === 'primary' ? form.chain : form.fastChain;
+    const next = current.trim() ? `${current.trim()}|${pick}` : pick;
+    patch(which === 'primary' ? { chain: next } : { fastChain: next });
+  };
+
+  if (!payload || !form) {
+    return (
+      <div className="panel-block">
+        <div className="section-title">{t.llmTitle}</div>
+        {error ? <p className="sheet-cause">{error}</p> : <p className="sheet-hint">{t.authenticating}</p>}
+        <button className="chip" onClick={load}>{t.llmReload}</button>
+      </div>
+    );
+  }
+
+  const metrics = payload.metrics;
+  return (
+    <div className="panel-block llm-panel">
+      <div className="section-title">
+        {t.llmTitle}
+        <span className="section-count">{t.llmMasterOnly}</span>
+      </div>
+      <p className="sheet-hint">{t.llmShared}</p>
+
+      <div className="stat-grid two mono">
+        <Stat label={t.llmState} value={metrics.enabled ? t.llmOn : t.llmOff} />
+        <Stat label={t.llmBreaker} value={metrics.breaker} />
+        <Stat label={t.llmOk} value={String(metrics.ok)} />
+        <Stat label={t.llmFailed} value={String(metrics.failed)} />
+        <Stat label={t.llmBudget} value={`${metrics.budgetWindow}/${payload.config.budgetPerMinute}`} />
+        <Stat label={t.llmScope} value={String(payload.scope.worlds)} />
+      </div>
+      {metrics.lastError ? <p className="sheet-cause">{t.willLastError}: {metrics.lastError}</p> : null}
+      {metrics.lastModel ? <p className="sheet-hint mono">{t.llmAnswer}: {metrics.lastModel}</p> : null}
+
+      <div className="field-grid">
+        <label className="field">
+          <span>{t.llmBaseUrl}</span>
+          <input value={form.baseUrl} onChange={(e) => patch({ baseUrl: e.target.value })} spellCheck={false} />
+        </label>
+        <label className="field">
+          <span>{t.llmKey}</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            placeholder={payload.config.apiKeySet ? `${payload.config.apiKeyMasked} — ${t.llmKeyKeep}` : t.llmNoKey}
+            value={form.apiKey}
+            onChange={(e) => patch({ apiKey: e.target.value, clearKey: false })}
+          />
+        </label>
+        <label className="field">
+          <span>{t.llmTimeout}</span>
+          <input type="number" min={500} max={120000} value={form.timeoutMs} onChange={(e) => patch({ timeoutMs: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>{t.llmBudgetField}</span>
+          <input type="number" min={1} max={600} value={form.budgetPerMinute} onChange={(e) => patch({ budgetPerMinute: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>{t.llmMaxTokens}</span>
+          <input type="number" min={32} max={4096} value={form.maxTokens} onChange={(e) => patch({ maxTokens: e.target.value })} />
+        </label>
+        <label className="field toggle-field">
+          <span>{t.llmJson}</span>
+          <input type="checkbox" checked={form.jsonMode} onChange={(e) => patch({ jsonMode: e.target.checked })} />
+        </label>
+      </div>
+      {payload.config.apiKeySet ? (
+        <button
+          className={`chip ${form.clearKey ? 'active' : ''}`}
+          onClick={() => patch({ clearKey: !form.clearKey, apiKey: '' })}
+        >
+          {t.llmClearKey}
+        </button>
+      ) : null}
+
+      <label className="field">
+        <span>{t.llmChain}</span>
+        <textarea value={form.chain} onChange={(e) => patch({ chain: e.target.value })} spellCheck={false} rows={2} />
+      </label>
+      <label className="field">
+        <span>{t.llmFastChain}</span>
+        <textarea value={form.fastChain} onChange={(e) => patch({ fastChain: e.target.value })} spellCheck={false} rows={2} />
+      </label>
+      <p className="sheet-hint">{t.llmChainHint}</p>
+
+      <div className="section-title">{t.llmModels}</div>
+      <p className="sheet-hint">{t.llmModelsHint}</p>
+      {form.models.map((model, index) => (
+        <div className="llm-model-row" key={`${model.id}-${index}`}>
+          <input
+            value={model.id}
+            onChange={(e) => patchModel(index, { id: e.target.value })}
+            placeholder={t.llmModelId}
+            aria-label={t.llmModelId}
+            spellCheck={false}
+          />
+          <input
+            value={model.baseUrl}
+            onChange={(e) => patchModel(index, { baseUrl: e.target.value })}
+            placeholder={t.llmEndpoint}
+            aria-label={t.llmEndpoint}
+            spellCheck={false}
+          />
+          <input
+            type="password"
+            value={model.apiKey}
+            onChange={(e) => patchModel(index, { apiKey: e.target.value })}
+            placeholder={model.hasKey ? t.llmKeySet : t.llmKey}
+            aria-label={t.llmKey}
+            autoComplete="new-password"
+          />
+          <button className="chip" onClick={() => probe([model.id.trim()])} disabled={!!busy || !model.id.trim()}>{t.llmTest}</button>
+          <button
+            className="icon-btn ghost"
+            aria-label={t.remove}
+            title={t.remove}
+            onClick={() => patch({ models: form.models.filter((_m, i) => i !== index) })}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <button className="chip" onClick={() => patch({ models: [...form.models, { id: '', baseUrl: '', apiKey: '', hasKey: false }] })}>
+        + {t.llmAddModel}
+      </button>
+
+      <div className="section-title">{t.llmHeaders}</div>
+      <div className="llm-fixed-header">
+        <code>Cache-Control: cache</code>
+        <span>{t.llmRequiredHeader}</span>
+      </div>
+      {form.headers.map((header, index) => (
+        <div className="llm-header-row" key={`${header.name}-${index}`}>
+          <input value={header.name} onChange={(e) => patchHeader(index, { name: e.target.value })} placeholder="Header" aria-label="Header" spellCheck={false} />
+          <input value={header.value} onChange={(e) => patchHeader(index, { value: e.target.value })} placeholder="value" aria-label="value" spellCheck={false} />
+          <button
+            className="icon-btn ghost"
+            aria-label={t.remove}
+            title={t.remove}
+            onClick={() => patch({ headers: form.headers.filter((_h, i) => i !== index) })}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <button className="chip" onClick={() => patch({ headers: [...form.headers, { name: '', value: '' }] })}>
+        + {t.llmAddHeader}
+      </button>
+
+      <div className="llm-actions">
+        <button className="wide-btn" onClick={save} disabled={!!busy}>{t.llmSave}</button>
+        <button className="chip" onClick={load} disabled={!!busy}>{t.llmReload}</button>
+        <button className="chip" onClick={() => probe()} disabled={!!busy}>{t.llmProbeAll}</button>
+        <button className="chip" onClick={loadCatalogue} disabled={!!busy}>{t.llmCatalogue}</button>
+        <button
+          className="chip"
+          disabled={!!busy}
+          onClick={() => { setBusy('reset'); api.llm.resetHealth().then(absorb).catch((err: Error) => setError(err.message)).finally(() => setBusy(null)); }}
+        >
+          {t.llmResetHealth}
+        </button>
+      </div>
+      <p className="sheet-hint">{t.llmProbeHint}</p>
+      {error ? <p className="sheet-cause">{error}</p> : null}
+      {notice ? <p className="sheet-hint">{notice}</p> : null}
+
+      {catalogue ? (
+        catalogue.error ? (
+          <p className="sheet-cause">{t.llmCatalogueError}: {catalogue.error}</p>
+        ) : (
+          <div className="llm-catalogue">
+            <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t.llmCataloguePick}>
+              <option value="">{t.llmCataloguePick} ({catalogue.models.length})</option>
+              {catalogue.models.map((id) => <option key={id} value={id}>{id}</option>)}
+            </select>
+            <button className="chip" onClick={() => addToChain('primary')} disabled={!pick}>{t.llmAddPrimary}</button>
+            <button className="chip" onClick={() => addToChain('fast')} disabled={!pick}>{t.llmAddFast}</button>
+            <span className="sheet-hint mono">{t.llmSource} {catalogue.source}</span>
+          </div>
+        )
+      ) : null}
+
+      {probes ? (
+        <div className="llm-probes">
+          {probes.map((result) => (
+            <div className={`llm-probe ${result.ok ? 'ok' : 'bad'}`} key={result.model}>
+              <span className="llm-probe-model mono">{result.model}</span>
+              <span className="llm-probe-latency mono">{result.latencyMs} ms</span>
+              <span className="llm-probe-text">{result.ok ? result.answer : `${result.status ?? ''} ${result.error ?? ''}`}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="section-title">{t.llmLlogs}</div>
+      {logs.length === 0 ? (
+        <p className="sheet-empty">{t.llmNoLogs}</p>
+      ) : (
+        <div className="llm-log">
+          {logs.map((entry, index) => (
+            <div className="llm-log-row" key={`${entry.at}-${index}`}>
+              <span className="mono">{new Date(entry.at).toLocaleTimeString()}</span>
+              <span className={`llm-log-kind ${entry.ok ? 'ok' : 'bad'}`}>{entry.kind}</span>
+              <span className="mono llm-log-model">{entry.model ?? '—'}</span>
+              <span className="mono">{entry.latencyMs} ms</span>
+              <span className="llm-log-reason">{entry.reason ?? entry.status ?? entry.via}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AdminDrawer({
-  lang, frame, world, user, onSpeed, onReset, onExport,
+  lang, frame, world, user, worldAdmin, onSpeed, onReset, onExport, onRename,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
   world: PublicWorld | null;
   user: SessionUser | null;
+  worldAdmin: boolean;
   onSpeed: (speed: number, paused: boolean) => void;
   onReset: () => void;
   onExport: () => void;
+  onRename: (name: string) => void;
 }) {
   const t = dict(lang);
   const [confirm, setConfirm] = useState(false);
-  if (user?.role !== 'admin') {
+  const [name, setName] = useState(world?.name ?? '');
+  useEffect(() => { setName(world?.name ?? ''); }, [world?.id, world?.name]);
+  // Two levels of administration. The owner of this world renames it and resets
+  // it; the site administrator keeps the observation tools and the will. The
+  // game's own configuration is neither: it belongs to the master alone.
+  const full = user?.role === 'admin';
+  if (!full && !worldAdmin) {
     return <div className="empty-state"><div className="empty-glyph">⛨</div><p>{t.adminOnly}</p></div>;
   }
   return (
     <>
+      {full ? (
+        <>
       <div className="panel-block">
         <div className="section-title">{t.speed}</div>
         <div className="admin-speed">
@@ -514,7 +868,36 @@ function AdminDrawer({
       </div>
 
       <WillPanel lang={lang} />
+        </>
+      ) : null}
 
+      {/* The gateway is the game's own configuration: only the master admin sees
+          it, and the API refuses everybody else. A world's administrator keeps
+          the controls of that world — its name, its reset. */}
+      {user?.master ? <LlmPanel lang={lang} /> : null}
+
+      <div className="panel-block">
+        <div className="section-title">{t.renameWorld}</div>
+        <div className="llm-header-row">
+          <input
+            value={name}
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+            aria-label={t.renameWorld}
+            placeholder={t.worldName}
+          />
+          <button
+            className="chip"
+            onClick={() => onRename(name.trim())}
+            disabled={!name.trim() || name.trim() === world?.name}
+          >
+            {t.rename}
+          </button>
+        </div>
+      </div>
+
+      {full ? (
+        <>
       <div className="panel-block">
         <div className="section-title">Scale</div>
         <div className="param-list">
@@ -529,6 +912,11 @@ function AdminDrawer({
       <div className="panel-block">
         <div className="section-title">{t.exportSnapshot}</div>
         <button className="wide-btn" onClick={onExport}>{t.exportSnapshot}</button>
+      </div>
+        </>
+      ) : null}
+
+      <div className="panel-block">
         <div className="section-title danger-title">{t.resetWorld}</div>
         {confirm ? (
           <div className="confirm-box">

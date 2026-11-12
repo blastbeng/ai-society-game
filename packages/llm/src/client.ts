@@ -1,5 +1,5 @@
 /**
- * The OpenAI-compatible client of the LiteLLM gateway.
+ * The OpenAI-compatible client of the model gateway.
  *
  * It exists outside the tick and it is allowed to fail: the world never waits on
  * a deliberation, and every caller has a deterministic fallback. What this file
@@ -16,9 +16,15 @@
  *    (30 s), doubling up to 15 min with a little jitter;
  *  - the blacklist is memory: it must never enter the snapshot, because it is a
  *    property of the network and not of the world.
+ *
+ * Every request carries `Cache-Control: cache` (plus whatever the master admin
+ * configured), so the gateway can answer a repeated question from its own cache.
  */
 
-import { loadLlmConfig, llmConfigured, type LlmConfig, type LlmModel } from './config';
+import {
+  headersFor, loadLlmConfig, llmConfigured, maskSecret,
+  type LlmConfig, type LlmModel,
+} from './config';
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -32,6 +38,8 @@ export interface Completion {
   /** `cache` when an identical request had already been answered in this process. */
   via: 'network' | 'cache';
 }
+
+export type ChainName = 'primary' | 'fast';
 
 export class LlmUnavailable extends Error {
   constructor(readonly reasons: string[]) {
@@ -48,9 +56,52 @@ export interface ModelHealth {
   reason: string;
 }
 
+/** One line of the observable history of the gateway. Never a prompt. */
+export interface LlmRequestLog {
+  at: number;
+  kind: 'ask' | 'probe';
+  chain: ChainName | 'probe';
+  model: string | null;
+  ok: boolean;
+  latencyMs: number;
+  status: number | null;
+  via: 'network' | 'cache' | 'none';
+  reason: string | null;
+}
+
+export interface LlmProbeResult {
+  model: string;
+  ok: boolean;
+  latencyMs: number;
+  answer: string | null;
+  error: string | null;
+  status: number | null;
+}
+
+export interface LlmModelView {
+  id: string;
+  baseUrl: string | null;
+  hasKey: boolean;
+}
+
+export interface LlmSummary {
+  baseUrl: string;
+  apiKeySet: boolean;
+  apiKeyMasked: string;
+  timeoutMs: number;
+  budgetPerMinute: number;
+  maxTokens: number;
+  jsonMode: boolean;
+  chain: string[][];
+  fastChain: string[][];
+  headers: Record<string, string>;
+  models: LlmModelView[];
+}
+
 export interface LlmMetrics {
   enabled: boolean;
   chain: string[][];
+  fastChain: string[][];
   calls: number;
   ok: number;
   failed: number;
@@ -86,6 +137,8 @@ const BREAKER_BASE_MS = 30_000;
 const BREAKER_MAX_MS = 600_000;
 const CACHE_MAX = 128;
 const BUDGET_WINDOW_MS = 60_000;
+/** Telemetry only: the log is a window on the network, never the state of a world. */
+const LOG_MAX = 200;
 
 /** HTTP statuses that say something about the *model*, not about the network. */
 function modelFault(status: number): boolean {
@@ -93,13 +146,15 @@ function modelFault(status: number): boolean {
 }
 
 export class LlmClient {
-  private readonly config: LlmConfig;
+  private config: LlmConfig;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly random: () => number;
+  private readonly env: NodeJS.ProcessEnv;
 
   private readonly health = new Map<string, ModelHealth>();
   private readonly cache = new Map<string, { content: string; model: string }>();
+  private logs: LlmRequestLog[] = [];
   private window: number[] = [];
   private breakerState: 'closed' | 'open' | 'half' = 'closed';
   private breakerFailures = 0;
@@ -111,7 +166,6 @@ export class LlmClient {
   private ok = 0;
   private failed = 0;
   private cacheHits = 0;
-  private skippedWildcards = 0;
   private lastModel: string | null = null;
   private lastError: string | null = null;
 
@@ -119,7 +173,8 @@ export class LlmClient {
     // The environment is where a deployment puts the key and the chain, so it is
     // what a client built with no arguments must read. `loadLlmConfig({})` would
     // quietly answer "no key" on every host, which is a will that never speaks.
-    const base = loadLlmConfig(deps.env ?? process.env);
+    this.env = deps.env ?? process.env;
+    const base = loadLlmConfig(this.env);
     this.config = { ...base, ...config };
     this.fetchImpl = deps.fetchImpl || ((...args) => fetch(...args));
     this.now = deps.now || (() => Date.now());
@@ -131,6 +186,60 @@ export class LlmClient {
     return llmConfigured(this.config);
   }
 
+  /**
+   * Replace the live configuration without rebuilding the process. This is how
+   * the master admin's save reaches a running world; the blacklist and the cache
+   * belong to the old endpoints, so they are dropped.
+   */
+  reconfigure(overrides: Partial<LlmConfig>, opts: { resetHealth?: boolean } = {}): void {
+    this.config = { ...this.config, ...overrides };
+    this.jsonMode = this.config.jsonMode;
+    if (opts.resetHealth !== false) this.clearHealth();
+  }
+
+  /** Forget every verdict about the network. The world is untouched. */
+  clearHealth(): void {
+    this.health.clear();
+    this.cache.clear();
+    this.breakerState = 'closed';
+    this.breakerFailures = 0;
+    this.breakerUntil = 0;
+    this.breakerSpanMs = BREAKER_BASE_MS;
+    this.window = [];
+  }
+
+  /** The configuration as it may be shown: the key is masked, the rest is exact. */
+  summary(): LlmSummary {
+    const models = new Map<string, LlmModelView>();
+    for (const group of [...this.config.chain, ...this.config.fastChain]) {
+      for (const model of group) {
+        models.set(model.id, {
+          id: model.id,
+          baseUrl: model.baseUrl ?? null,
+          hasKey: !!model.apiKey,
+        });
+      }
+    }
+    return {
+      baseUrl: this.config.baseUrl,
+      apiKeySet: !!this.config.apiKey,
+      apiKeyMasked: maskSecret(this.config.apiKey),
+      timeoutMs: this.config.timeoutMs,
+      budgetPerMinute: this.config.budgetPerMinute,
+      maxTokens: this.config.maxTokens,
+      jsonMode: this.config.jsonMode,
+      chain: this.config.chain.map((g) => g.map((m) => m.id)),
+      fastChain: this.config.fastChain.map((g) => g.map((m) => m.id)),
+      headers: headersFor(this.config.headers),
+      models: [...models.values()],
+    };
+  }
+
+  /** The newest first. A window on the network for the admin panel. */
+  recentLogs(limit = 50): LlmRequestLog[] {
+    return this.logs.slice(-Math.max(1, Math.min(LOG_MAX, limit))).reverse();
+  }
+
   metrics(): LlmMetrics {
     const models: Record<string, ModelHealth> = {};
     for (const [id, h] of this.health) models[id] = { ...h };
@@ -139,11 +248,12 @@ export class LlmClient {
     return {
       enabled: this.enabled,
       chain: this.config.chain.map((g) => g.map((m) => m.id)),
+      fastChain: this.config.fastChain.map((g) => g.map((m) => m.id)),
       calls: this.calls,
       ok: this.ok,
       failed: this.failed,
       cacheHits: this.cacheHits,
-      skippedWildcards: this.skippedWildcards,
+      skippedWildcards: this.config.skippedWildcards,
       budgetWindow: this.window.length,
       breaker: this.breakerState,
       breakerUntil: this.breakerUntil,
@@ -154,33 +264,48 @@ export class LlmClient {
   }
 
   /**
-   * Ask the chain for one answer. Throws `LlmUnavailable` when every model is
+   * Ask a chain for one answer. Throws `LlmUnavailable` when every model is
    * unavailable or refused; it never hangs past `timeoutMs` per attempt and
    * never retries more than once per model.
    */
-  async complete(messages: ChatMessage[], opts: { json?: boolean; maxTokens?: number } = {}): Promise<Completion> {
-    if (!this.enabled) throw new LlmUnavailable(['not configured: LITELLM_API_KEY is empty']);
+  async complete(
+    messages: ChatMessage[],
+    opts: { json?: boolean; maxTokens?: number; chain?: ChainName } = {},
+  ): Promise<Completion> {
+    const chainName: ChainName = opts.chain === 'fast' ? 'fast' : 'primary';
+    if (!this.enabled) {
+      this.log({ kind: 'ask', chain: chainName, model: null, ok: false, latencyMs: 0, status: null, via: 'none', reason: 'not configured' });
+      throw new LlmUnavailable(['not configured: LITELLM_API_KEY is empty']);
+    }
 
     // An answer already in hand costs nothing: it is not a model request, so it
     // does not spend the budget and it is not stopped by an open breaker.
-    const key = JSON.stringify([this.config.maxTokens, opts, messages]);
+    const key = JSON.stringify([chainName, this.config.maxTokens, opts, messages]);
     const hit = this.cache.get(key);
     if (hit) {
       this.cacheHits++;
+      this.log({ kind: 'ask', chain: chainName, model: hit.model, ok: true, latencyMs: 0, status: null, via: 'cache', reason: null });
       return { content: hit.content, model: hit.model, latencyMs: 0, via: 'cache' };
     }
 
     const now = this.now();
     this.window = this.window.filter((t) => now - t < BUDGET_WINDOW_MS);
-    if (this.window.length >= this.config.budgetPerMinute) throw new LlmUnavailable(['budget']);
+    if (this.window.length >= this.config.budgetPerMinute) {
+      this.log({ kind: 'ask', chain: chainName, model: null, ok: false, latencyMs: 0, status: null, via: 'none', reason: 'budget' });
+      throw new LlmUnavailable(['budget']);
+    }
 
     if (this.breakerState === 'open') {
-      if (now < this.breakerUntil) throw new LlmUnavailable(['breaker open']);
+      if (now < this.breakerUntil) {
+        this.log({ kind: 'ask', chain: chainName, model: null, ok: false, latencyMs: 0, status: null, via: 'none', reason: 'breaker open' });
+        throw new LlmUnavailable(['breaker open']);
+      }
       this.breakerState = 'half';
     }
 
     const reasons: string[] = [];
-    for (const group of this.config.chain) {
+    const groups = chainName === 'fast' ? this.config.fastChain : this.config.chain;
+    for (const group of groups) {
       for (const model of this.shuffled(group)) {
         if (!this.usable(model.id)) continue;
         try {
@@ -192,6 +317,7 @@ export class LlmClient {
           this.recordSuccess(model.id);
           this.closeBreaker();
           this.remember(key, out.content, model.id);
+          this.log({ kind: 'ask', chain: chainName, model: model.id, ok: true, latencyMs: out.latencyMs, status: 200, via: 'network', reason: null });
           return { content: out.content, model: model.id, latencyMs: out.latencyMs, via: 'network' };
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
@@ -200,13 +326,101 @@ export class LlmClient {
           this.window.push(this.now());
           this.calls++;
           this.failed++;
+          this.log({
+            kind: 'ask', chain: chainName, model: model.id, ok: false, latencyMs: 0,
+            status: (err as { status?: number } | null)?.status ?? null, via: 'none', reason: reason.slice(0, 240),
+          });
         }
       }
     }
     // The breaker counts *questions the chain could not answer*, not attempts:
     // one unreachable gateway is one outage, however many models it held.
     this.noteBreakerFailure();
+    this.log({ kind: 'ask', chain: chainName, model: null, ok: false, latencyMs: 0, status: null, via: 'none', reason: reasons.join('; ').slice(0, 400) || 'no model in the chain' });
     throw new LlmUnavailable(reasons.length ? reasons : ['no model in the chain']);
+  }
+
+  /**
+   * One honest request to one model, for the admin panel's "does this model
+   * answer?" button. It spends a request from the window and appears in the log,
+   * but it never blacklists: a probe is a question about the network, not the
+   * world's verdict on it.
+   */
+  async probe(modelId: string, opts: { maxTokens?: number } = {}): Promise<LlmProbeResult> {
+    if (!this.enabled) {
+      return { model: modelId, ok: false, latencyMs: 0, answer: null, error: 'not configured: LITELLM_API_KEY is empty', status: null };
+    }
+    const model = this.modelById(modelId);
+    const started = this.now();
+    this.window.push(started);
+    try {
+      const answer = await this.once(model, [
+        { role: 'system', content: 'You answer only with a JSON object, no prose.' },
+        { role: 'user', content: 'Reply with {"ok":true,"model":"your id"} and nothing else.' },
+      ], { json: true, maxTokens: opts.maxTokens ?? this.config.maxTokens });
+      const latencyMs = this.now() - started;
+      this.calls++;
+      this.ok++;
+      this.lastModel = model.id;
+      this.log({ kind: 'probe', chain: 'probe', model: model.id, ok: true, latencyMs, status: 200, via: 'network', reason: null });
+      return { model: model.id, ok: true, latencyMs, answer: answer.slice(0, 400), error: null, status: 200 };
+    } catch (err) {
+      const latencyMs = this.now() - started;
+      const status = (err as { status?: number } | null)?.status ?? null;
+      const reason = err instanceof Error ? err.message : String(err);
+      this.calls++;
+      this.failed++;
+      this.lastError = reason;
+      this.log({ kind: 'probe', chain: 'probe', model: model.id, ok: false, latencyMs, status, via: 'none', reason: reason.slice(0, 240) });
+      return { model: model.id, ok: false, latencyMs, answer: null, error: reason.slice(0, 400), status };
+    }
+  }
+
+  /**
+   * The ids the gateway says it serves, for the admin who has to type a chain.
+   * A network question like a probe, never part of the simulation.
+   */
+  async catalogue(): Promise<{ models: string[]; error: string | null }> {
+    if (!this.config.apiKey.trim()) return { models: [], error: 'not configured: LITELLM_API_KEY is empty' };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    try {
+      const res = await this.fetchImpl(`${this.config.baseUrl}/models`, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${this.config.apiKey}`,
+          ...headersFor(this.config.headers),
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) return { models: [], error: `HTTP ${res.status}` };
+      const payload = await res.json() as { data?: { id?: unknown }[] };
+      const models = (payload.data || [])
+        .map((m) => (typeof m.id === 'string' ? m.id : ''))
+        .filter(Boolean)
+        .sort();
+      return { models, error: null };
+    } catch (err) {
+      const reason = (err as Error).name === 'AbortError'
+        ? `timeout after ${this.config.timeoutMs} ms`
+        : (err instanceof Error ? err.message : String(err));
+      return { models: [], error: reason };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private modelById(id: string): LlmModel {
+    for (const group of [...this.config.chain, ...this.config.fastChain]) {
+      const found = group.find((m) => m.id === id);
+      if (found) return found;
+    }
+    return { id };
+  }
+
+  private log(entry: Omit<LlmRequestLog, 'at'>): void {
+    if (this.logs.length >= LOG_MAX) this.logs.shift();
+    this.logs.push({ at: this.now(), ...entry });
   }
 
   private shuffled(group: LlmModel[]): LlmModel[] {
@@ -244,15 +458,12 @@ export class LlmClient {
   }
 
   private recordFailure(id: string, err: unknown): void {
-    const status = (err as { status?: number } | null)?.status;
     // Only a failure the model can be blamed for costs it its place: an HTTP
     // status that names a model, a timeout, an empty body. A refused connection
     // or a 429 is the network's weather, and it is counted for the metrics only.
     const attributable = (err as { fault?: boolean } | null)?.fault === true;
     const health = this.health.get(id) || { failures: 0, successes: 0, blacklistedUntil: 0, ttlMs: 0, reason: '' };
     health.reason = err instanceof Error ? err.message : String(err);
-    // A 429 or a network error is the world's weather, not the model's: it is
-    // counted for the metrics and it does not cost the model its place.
     if (!attributable) {
       this.health.set(id, health);
       return;
@@ -325,9 +536,14 @@ export class LlmClient {
         max_tokens: opts.maxTokens ?? this.config.maxTokens,
       };
       if (opts.json && this.jsonMode) body.response_format = { type: 'json_object' };
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        authorization: `Bearer ${key}`,
+        ...headersFor(this.config.headers),
+      };
       let res = await this.fetchImpl(`${base}/chat/completions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        headers,
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -339,7 +555,7 @@ export class LlmClient {
         delete body.response_format;
         res = await this.fetchImpl(`${base}/chat/completions`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+          headers,
           body: JSON.stringify(body),
           signal: controller.signal,
         });

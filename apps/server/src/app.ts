@@ -6,9 +6,10 @@ import { z } from 'zod';
 import {
   WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
-import { LlmClient } from '@ais/llm';
+import { LlmClient, composeLlmConfig } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
 import { Deliberator } from './deliberate';
+import { loadLlmRuntime, saveLlmRuntime, validateOverrides, type LlmSecrets } from './llm-settings';
 import {
   checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
   hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
@@ -68,6 +69,26 @@ const loginSchema = z.object({ email: z.string().email().max(200), password: z.s
 const passwordSchema = z.object({ currentPassword: z.string().min(1).max(400), newPassword: z.string().min(1).max(400) });
 const totpCodeSchema = z.object({ code: z.string().min(4).max(12) });
 const speedSchema = z.object({ speed: z.number().min(0.25).max(WORLD.MAX_SPEED), paused: z.boolean() });
+const renameSchema = z.object({ name: z.string().trim().min(1).max(60) });
+/** The gateway is deployment-wide configuration: a typo is refused where it is typed. */
+const llmSaveSchema = z.object({
+  baseUrl: z.string().url().max(300),
+  timeoutMs: z.number().int().min(500).max(120_000),
+  budgetPerMinute: z.number().int().min(1).max(600),
+  maxTokens: z.number().int().min(32).max(4_096),
+  jsonMode: z.boolean(),
+  chain: z.string().min(1).max(4_000),
+  fastChain: z.string().min(1).max(4_000),
+  // `Cache-Control` is required and always sent; these are the additional ones.
+  headers: z.record(z.string().max(100), z.string().max(1_000)).optional(),
+  models: z.array(z.object({
+    id: z.string().min(1).max(200),
+    baseUrl: z.string().max(300).optional(),
+    apiKey: z.string().max(1_000).optional(),
+  })).max(60).optional(),
+  apiKey: z.string().max(1_000).optional(),
+});
+const llmProbeSchema = z.object({ models: z.array(z.string().min(1).max(200)).max(12).optional() });
 
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
@@ -101,8 +122,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   // and the breaker are properties of the network, not of a world, and they are
   // never written to a snapshot. Without a key the client is inert and the
   // reflex layer is the whole mind — the game is identical, as required.
-  const llm = new LlmClient();
+  //
+  // Its configuration is read from the deployment's `settings` (encrypted key),
+  // falling back to the environment: the gateway is shared by every world, so a
+  // world created tomorrow inherits it without copying anything.
+  const llmRuntime = loadLlmRuntime(store, encKey);
+  let currentLlm = llmRuntime;
+  const llm = new LlmClient(llmRuntime.config);
   const deliberator = new Deliberator({ client: llm });
+
+  /** The one account allowed to change the game's own configuration. */
+  const masterOf = (user: UserRow | null | undefined): boolean => !!user?.is_master;
 
   const initialWorld = (): WorldRow => {
     const row = store.getInitialWorld();
@@ -114,10 +144,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const row = initialWorld();
     const rt = runtimes.get(row.id)!;
     return {
-      user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role },
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.display_name,
+        role: user.role,
+        // The master admin owns the game above the worlds; the interface hides
+        // the gateway panel from everybody else, and the API enforces it again.
+        master: !!user.is_master,
+      },
       world: publicWorld(rt.row, rt.spawn),
       mustChangePassword: !!user.must_change_password,
       totpEnabled: !!user.totp_enabled,
+      // A world's own administration (its name, its reset) is the owner's; the
+      // game's configuration above the worlds belongs to the master alone.
+      canAdmin: user.role === 'admin' || rt.row.owner_id === user.id,
     };
   };
 
@@ -313,6 +354,51 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     return runtimes.get(row.id)!;
   };
 
+  /**
+   * Configuration of the game itself — the model gateway above all — belongs to
+   * the master admin, not to the administrator of a single world. The role is
+   * checked, the master flag decides, and the answer never says which check
+   * failed to a caller who should not see the panel anyway.
+   */
+  const requireMaster = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (!req.user || !masterOf(req.user)) {
+      reply.code(403).send({ error: 'MASTER_ONLY' });
+      return false;
+    }
+    return true;
+  };
+
+  /** The gateway as the panel may see it: no secret, ever. */
+  const llmPayload = (): Record<string, unknown> => {
+    const runtime = currentLlm;
+    const config = llm.summary();
+    const modelIds = new Set([...config.chain.flat(), ...config.fastChain.flat()]);
+    const models = [...modelIds].map((id) => ({
+      id,
+      baseUrl: runtime.overrides.models[id]?.baseUrl ?? null,
+      hasKey: !!runtime.secrets.models[id],
+      // A key typed in the panel is written once and then never returned.
+      keyMasked: runtime.secrets.models[id] ? '••••' : '',
+    }));
+    return {
+      config: {
+        ...config,
+        chainSpec: runtime.overrides.chain,
+        fastChainSpec: runtime.overrides.fastChain,
+        headers: runtime.overrides.headers,
+        models,
+      },
+      requiredHeaders: { 'Cache-Control': 'cache' },
+      metrics: llm.metrics(),
+      // The configuration is not per world: say so where the admin reads it, and
+      // count the worlds in the database, not only those already ticking.
+      scope: {
+        worlds: (store.db.prepare('SELECT COUNT(*) AS n FROM worlds').get() as unknown as { n: number }).n,
+        shared: true,
+      },
+    };
+  };
+
   app.get('/api/world/state', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
@@ -356,7 +442,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   app.post('/api/world/reset', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
-    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
+    // A world is reset by the person who owns it, or by the site administrator:
+    // it is a property of that world, not of the game.
+    if (rt.row.owner_id !== req.user!.id && req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
     store.resetWorld(rt.row.id);
     rt.row = store.getWorld(rt.row.id)!;
     rt.sim = freshSimState(rt.row.seed, rt.spawn, 0);
@@ -364,6 +452,19 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (first) store.insertEvent(rt.row.id, 0, first.kind, first.severity, first.data);
     store.audit(rt.row.id, req.user!.id, 'world.reset', {});
     broadcast({ type: 'reset' });
+    return publicWorld(rt.row, rt.spawn);
+  });
+
+  app.post('/api/world/rename', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = renameSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    if (rt.row.owner_id !== req.user!.id && req.user!.role !== 'admin') return reply.code(403).send({ error: 'OWNER_ONLY' });
+    store.renameWorld(rt.row.id, parsed.data.name);
+    rt.row = store.getWorld(rt.row.id)!;
+    store.audit(rt.row.id, req.user!.id, 'world.rename', { name: parsed.data.name });
+    broadcast({ type: 'world', world: publicWorld(rt.row, rt.spawn) });
     return publicWorld(rt.row, rt.spawn);
   });
 
@@ -403,7 +504,121 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // journal itself is state and is never truncated.
     const limit = Math.max(1, Math.min(50, Number((req.query as { limit?: string }).limit || 10) || 10));
     const entries = rt.sim.journal.slice(-limit).reverse();
-    return { status, entries };
+    // The chain is the gateway's configuration, not a world's business: an
+    // administrator of a world sees whether the will speaks, not what it dials.
+    const visible = masterOf(req.user)
+      ? status
+      : { ...status, llm: { ...status.llm, chain: [], fastChain: [], models: {} } };
+    return { status: visible, entries };
+  });
+
+  // -------------------------------------------------------------------------
+  // The gateway — master admin only, shared by every world
+  // -------------------------------------------------------------------------
+
+  app.get('/api/admin/llm', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    return llmPayload();
+  });
+
+  app.put('/api/admin/llm', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    const parsed = llmSaveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'INVALID_INPUT', details: parsed.error.issues.map((i) => i.path.join('.') + ': ' + i.message) });
+    }
+    const body = parsed.data;
+    if (validateOverrides({ chain: body.chain.trim(), fastChain: body.fastChain.trim() })) {
+      return reply.code(400).send({ error: 'INVALID_CHAIN', details: validateOverrides({ chain: body.chain.trim(), fastChain: body.fastChain.trim() }) });
+    }
+
+    // The lists are the complete model table: a row that was removed loses its
+    // endpoint and its key, a row left in place keeps whatever is not retyped.
+    const models: Record<string, { baseUrl?: string }> = {};
+    const secrets: LlmSecrets = {
+      apiKey: body.apiKey === undefined ? currentLlm.secrets.apiKey : body.apiKey.trim(),
+      models: {},
+    };
+    for (const row of body.models || []) {
+      const id = row.id.trim();
+      if (!id) continue;
+      const baseUrl = (row.baseUrl || '').trim();
+      models[id] = baseUrl ? { baseUrl } : {};
+      if (row.apiKey !== undefined) {
+        const key = row.apiKey.trim();
+        if (key) secrets.models[id] = key;
+      } else if (currentLlm.secrets.models[id]) {
+        // Not retyped means unchanged — including the key that came from `.env`.
+        secrets.models[id] = currentLlm.secrets.models[id];
+      }
+    }
+
+    const extracted: Record<string, string> = {};
+    for (const [key, value] of Object.entries(body.headers || {})) {
+      const name = key.trim();
+      if (!name || name.toLowerCase() === 'cache-control') continue;
+      extracted[name] = value;
+    }
+
+    const overrides = {
+      baseUrl: body.baseUrl.replace(/\/+$/, ''),
+      timeoutMs: body.timeoutMs,
+      budgetPerMinute: body.budgetPerMinute,
+      maxTokens: body.maxTokens,
+      jsonMode: body.jsonMode,
+      chain: body.chain.trim(),
+      fastChain: body.fastChain.trim(),
+      headers: extracted,
+      models,
+    };
+    const config = composeLlmConfig(overrides, secrets.apiKey, secrets.models);
+    saveLlmRuntime(store, encKey, overrides, secrets);
+    llm.reconfigure(config);
+    currentLlm = { overrides, secrets, config };
+    store.audit(initialWorld().id, req.user!.id, 'llm.config', {
+      baseUrl: overrides.baseUrl,
+      chain: overrides.chain,
+      fastChain: overrides.fastChain,
+      models: Object.keys(models),
+      keyChanged: body.apiKey !== undefined && body.apiKey.trim() !== '',
+    });
+    return llmPayload();
+  });
+
+  /**
+   * The catalogue is read from the gateway's own OpenAI-compatible `/v1/models`
+   * — never from a configuration file — so the panel edits what the deployment
+   * actually serves and a retired model cannot linger in the chain.
+   */
+  app.get('/api/admin/llm/catalogue', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    const result = await llm.catalogue();
+    return { ...result, source: `${llm.summary().baseUrl}/models` };
+  });
+
+  app.post('/api/admin/llm/probe', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    const parsed = llmProbeSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const configured = [...llm.summary().chain.flat(), ...llm.summary().fastChain.flat()];
+    const wanted = parsed.data.models?.length ? parsed.data.models : configured;
+    const models = [...new Set(wanted)].slice(0, 12);
+    const results = await Promise.all(models.map((id) => llm.probe(id)));
+    return { results };
+  });
+
+  app.post('/api/admin/llm/health/reset', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    llm.clearHealth();
+    store.audit(initialWorld().id, req.user!.id, 'llm.health.reset', {});
+    return llmPayload();
+  });
+
+  app.get('/api/admin/llm/logs', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    const q = req.query as { limit?: string };
+    const limit = Math.max(1, Math.min(200, Number(q.limit) || 50));
+    return { entries: llm.recentLogs(limit) };
   });
 
   app.get('/api/world/snapshot', async (req, reply) => {

@@ -30,6 +30,77 @@ export interface SessionUser {
   email: string;
   displayName: string;
   role: 'admin' | 'user';
+  /** The master admin owns the game's own configuration (the model gateway). */
+  master: boolean;
+}
+
+/** One model as the gateway panel sees it: never a key, only whether one exists. */
+export interface LlmModelRow {
+  id: string;
+  baseUrl: string | null;
+  hasKey: boolean;
+  keyMasked: string;
+}
+
+export interface LlmConfigView {
+  baseUrl: string;
+  apiKeySet: boolean;
+  apiKeyMasked: string;
+  timeoutMs: number;
+  budgetPerMinute: number;
+  maxTokens: number;
+  jsonMode: boolean;
+  chain: string[][];
+  fastChain: string[][];
+  chainSpec: string;
+  fastChainSpec: string;
+  headers: Record<string, string>;
+  models: LlmModelRow[];
+}
+
+export interface LlmMetricsView {
+  enabled: boolean;
+  chain: string[][];
+  fastChain: string[][];
+  calls: number;
+  ok: number;
+  failed: number;
+  cacheHits: number;
+  skippedWildcards: number;
+  budgetWindow: number;
+  breaker: 'closed' | 'open' | 'half';
+  breakerUntil: number;
+  lastModel: string | null;
+  lastError: string | null;
+  models: Record<string, { failures: number; successes: number; blacklistedUntil: number; ttlMs: number; reason: string }>;
+}
+
+export interface LlmLogEntry {
+  at: number;
+  kind: 'ask' | 'probe';
+  chain: 'primary' | 'fast' | 'probe';
+  model: string | null;
+  ok: boolean;
+  latencyMs: number;
+  status: number | null;
+  via: 'network' | 'cache' | 'none';
+  reason: string | null;
+}
+
+export interface LlmProbeResult {
+  model: string;
+  ok: boolean;
+  latencyMs: number;
+  answer: string | null;
+  error: string | null;
+  status: number | null;
+}
+
+export interface LlmPayload {
+  config: LlmConfigView;
+  requiredHeaders: Record<string, string>;
+  metrics: LlmMetricsView;
+  scope: { worlds: number; shared: boolean };
 }
 
 export interface Session {
@@ -37,6 +108,8 @@ export interface Session {
   world: PublicWorld;
   mustChangePassword: boolean;
   totpEnabled: boolean;
+  /** The owner of this world may rename it and reset it, and nothing more. */
+  canAdmin: boolean;
 }
 
 export interface ChronicleEvent {

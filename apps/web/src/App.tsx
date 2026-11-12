@@ -350,6 +350,17 @@ export default function App() {
     }
   }, [session, preview, lang]);
 
+  const renameWorld = useCallback(async (name: string) => {
+    if (!session || preview || !name) return;
+    try {
+      const w = await api.renameWorld(name);
+      setWorld(w);
+      setToast(lang === 'it' ? 'Mondo rinominato.' : 'World renamed.');
+    } catch {
+      setToast(lang === 'it' ? 'La rinomina è stata rifiutata.' : 'The rename was refused.');
+    }
+  }, [session, preview, lang]);
+
   const exportSnapshot = useCallback(() => {
     if (!session) {
       setToast(lang === 'it' ? 'Serve una sessione per esportare.' : 'Sign in to export a snapshot.');
@@ -395,7 +406,11 @@ export default function App() {
   }, [tutorial, dismissTutorial]);
 
   const inGame = authState === 'authenticated';
-  const user = session?.user ?? (preview ? { id: 'preview', email: '', displayName: 'preview', role: 'admin' as const } : null);
+  // The preview is the map before login: it may open the drawers, but it is not
+  // the master admin and never sees the gateway panel.
+  const user = session?.user ?? (preview ? { id: 'preview', email: '', displayName: 'preview', role: 'admin' as const, master: false } : null);
+  // A world's owner administers that world; the game's configuration is the master's.
+  const canAdmin = user?.role === 'admin' || !!session?.canAdmin;
   const ready = !!world && !!spawnPoint;
 
   const day = frame ? Math.max(0, Math.min(1, (frame.sun.altitude + 5) / 13)) : 0.6;
@@ -469,7 +484,7 @@ export default function App() {
             <RailButton label={t.chronicle} active={drawer === 'chronicle'} onClick={() => setDrawer(drawer === 'chronicle' ? null : 'chronicle')} icon={<ChronicleIcon />} />
             <RailButton label={t.codex} active={drawer === 'codex'} onClick={() => setDrawer(drawer === 'codex' ? null : 'codex')} icon={<CodexIcon />} />
             <RailButton label={t.inhabitants} active={drawer === 'inhabitants'} onClick={() => setDrawer(drawer === 'inhabitants' ? null : 'inhabitants')} icon={<InhabitantsIcon />} />
-            {user?.role === 'admin' && (
+            {canAdmin && (
               <RailButton label={t.admin} active={drawer === 'admin'} onClick={() => setDrawer(drawer === 'admin' ? null : 'admin')} icon={<AdminIcon />} />
             )}
           </nav>
@@ -492,6 +507,8 @@ export default function App() {
               onSpeed={changeSpeed}
               onReset={resetWorld}
               onExport={exportSnapshot}
+              onRename={renameWorld}
+              worldAdmin={canAdmin}
             />
           )}
 

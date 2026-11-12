@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LlmClient, LlmUnavailable, jsonFromText } from '../src/client';
-import { DEFAULT_CHAIN, loadLlmConfig, parseChain } from '../src/config';
+import { DEFAULT_CHAIN, loadLlmConfig, parseChain, validateChain } from '../src/config';
 
 interface Reply {
   status?: number;
@@ -18,14 +18,22 @@ interface Fake {
   close: () => Promise<void>;
   /** Requests that carried `response_format`. */
   jsonRequests: number;
+  /** The headers of every request, in order: the cache header must always be there. */
+  headers: Record<string, string>[];
 }
 
 const open: Fake[] = [];
 
 async function gateway(route: (model: string, n: number, body: Record<string, unknown>) => Reply): Promise<Fake> {
   const counts: Record<string, number> = {};
-  const fake: Fake = { url: '', counts, jsonRequests: 0, close: async () => undefined };
+  const fake: Fake = { url: '', counts, jsonRequests: 0, headers: [], close: async () => undefined };
   const server: Server = createServer((req, res) => {
+    fake.headers.push(Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])));
+    if (req.method === 'GET' && (req.url || '').endsWith('/models')) {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] }));
+      return;
+    }
     let raw = '';
     req.on('data', (chunk) => { raw += chunk; });
     req.on('end', () => {
@@ -232,5 +240,70 @@ describe('degradation is the normal condition', () => {
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
     expect(c.metrics().models['model-a'].failures).toBe(2);
     expect(c.metrics().models['model-a'].blacklistedUntil).toBeGreaterThan(0);
+  });
+});
+
+describe('the gateway is configuration the deployment shares', () => {
+  it('always sends Cache-Control: cache, plus the headers the admin configured', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }));
+    // A differently-cased attempt to turn the cache off is dropped: the header
+    // is part of the protocol of this deployment, not a preference.
+    const c = client(fake, { headers: { 'X-World': 'society', 'cache-control': 'no-store' } });
+    await ask(c);
+    expect(fake.headers[0]['cache-control']).toBe('cache');
+    expect(fake.headers[0]['x-world']).toBe('society');
+  });
+
+  it('uses the fast chain for the one-to-one chat', async () => {
+    const fake = await gateway((model) => ({ status: 200, content: `{"m":"${model}"}` }));
+    const c = client(fake, { chain: parseChain('primary-a'), fastChain: parseChain('fast-a') });
+    const out = await c.complete([{ role: 'user', content: 'hi' }], { chain: 'fast' }) as { model: string };
+    expect(out.model).toBe('fast-a');
+    expect(fake.counts['primary-a']).toBeUndefined();
+  });
+
+  it('reconfigures a live client and forgets the verdicts about the old endpoints', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }));
+    const c = client(fake, { chain: parseChain('old') });
+    await ask(c);
+    expect(c.metrics().models['old']).toBeDefined();
+    c.reconfigure({ chain: parseChain('new'), apiKey: 'another-key' });
+    const out = await ask(c) as { model: string };
+    expect(out.model).toBe('new');
+    expect(c.metrics().models['old']).toBeUndefined();
+  });
+
+  it('probes one model, reports its latency, and lands in the log', async () => {
+    const fake = await gateway((model) => (model === 'good' ? { status: 200, content: '{"ok":true}' } : { status: 404 }));
+    const c = client(fake, { chain: parseChain('good|bad') });
+    const good = await c.probe('good');
+    expect(good.ok).toBe(true);
+    expect(good.latencyMs).toBeGreaterThanOrEqual(0);
+    const bad = await c.probe('bad');
+    expect(bad.ok).toBe(false);
+    expect(bad.status).toBe(404);
+    const logs = c.recentLogs(10);
+    expect(logs[0].kind).toBe('probe');
+    expect(logs.some((l) => l.ok)).toBe(true);
+    // A probe never blacklists: it is a question about the network, not a verdict.
+    expect(c.metrics().models['bad']?.blacklistedUntil ?? 0).toBe(0);
+  });
+
+  it('reads the catalogue from the OpenAI-compatible /models route, never the key', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }));
+    const c = client(fake);
+    const cat = await c.catalogue();
+    expect(cat.error).toBeNull();
+    expect(cat.models).toEqual(['model-a', 'model-b']);
+    const summary = c.summary();
+    expect(summary.apiKeySet).toBe(true);
+    expect(summary.apiKeyMasked).not.toBe('test-key');
+    expect(JSON.stringify(summary)).not.toContain('test-key');
+  });
+
+  it('refuses a provider surface typed into the panel, and accepts a real chain', () => {
+    expect(validateChain('groq/*')).toMatchObject({ ok: false });
+    expect(validateChain('a,b|c')).toEqual({ ok: true });
+    expect(validateChain('a,,b')).toMatchObject({ ok: false });
   });
 });

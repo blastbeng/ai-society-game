@@ -28,6 +28,12 @@ export interface UserRow {
   totp_pending: string | null;
   recovery_codes: string | null;
   created_at: number;
+  /**
+   * The master admin: the one account that owns the game's own configuration —
+   * the model gateway above all — rather than one world. Kept in the database so
+   * a future deployment can move it without a code change.
+   */
+  is_master: number;
 }
 
 export interface WorldRow {
@@ -123,7 +129,13 @@ export class Store {
         totp_enabled INTEGER NOT NULL DEFAULT 0,
         totp_pending TEXT,
         recovery_codes TEXT,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        is_master INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS worlds (
         id TEXT PRIMARY KEY,
@@ -162,6 +174,12 @@ export class Store {
         created_at INTEGER NOT NULL
       );
     `);
+    // A database written before the master admin existed keeps its users: the
+    // column is added in place, never with a table rebuild.
+    const columns = this.db.prepare('PRAGMA table_info(users)').all() as unknown as { name: string }[];
+    if (!columns.some((c) => c.name === 'is_master')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN is_master INTEGER NOT NULL DEFAULT 0;');
+    }
   }
 
   private bootstrap(): void {
@@ -199,6 +217,28 @@ export class Store {
       .run(INITIAL_WORLD_ID, ownerId, 'owner');
     this.db.prepare('INSERT OR IGNORE INTO world_access (world_id, user_id, role) VALUES (?, ?, ?)')
       .run(INITIAL_WORLD_ID, memberId, 'member');
+
+    // Exactly one master admin, named by the deployment. Idempotent: running it
+    // twice changes nothing; it never touches a password and never duplicates an
+    // account. The default is the first historical account.
+    const masterEmail = (process.env.MASTER_ADMIN_EMAIL || SEED_ACCOUNTS[0].email).toLowerCase();
+    this.db.prepare('UPDATE users SET is_master = CASE WHEN lower(email) = ? THEN 1 ELSE 0 END').run(masterEmail);
+  }
+
+  getSetting(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as unknown as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  setSetting(key: string, value: string): void {
+    this.db.prepare(`
+      INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `).run(key, value, Date.now());
+  }
+
+  renameWorld(worldId: string, name: string): void {
+    this.db.prepare('UPDATE worlds SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), worldId);
   }
 
   getUserByEmail(email: string): UserRow | null {
