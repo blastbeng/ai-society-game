@@ -94,6 +94,36 @@ describe('the chain is configuration, not code', () => {
     ]);
   });
 
+  it('reads the deployment environment, because that is where the key lives', () => {
+    // The bug this pins: the constructor used to call `loadLlmConfig({})`, so a
+    // client built with no arguments — the one the server builds — answered "no
+    // key" on every host and the will could never speak, whatever `.env` said.
+    const deployed = new LlmClient({}, {
+      env: {
+        LITELLM_BASE_URL: 'http://litellm:4000/v1/',
+        LITELLM_API_KEY: 'sk-virtual-key',
+        LLM_CHAIN: 'openrouter/free|groq/qwen/qwen3.8-27b,synthetic/syn:small:text',
+        LLM_MAX_TOKENS: '300',
+      },
+    });
+    expect(deployed.enabled).toBe(true);
+    const metrics = deployed.metrics();
+    expect(metrics.chain).toEqual([
+      ['openrouter/free', 'groq/qwen/qwen3.8-27b'],
+      ['synthetic/syn:small:text'],
+    ]);
+    expect(metrics.enabled).toBe(true);
+
+    // An environment without a key is still a world without a will, not an error.
+    const bare = new LlmClient({}, { env: { LLM_CHAIN: 'openrouter/free' } });
+    expect(bare.enabled).toBe(false);
+
+    // An explicit argument still wins over the environment, which is what the
+    // tests of the failure paths rely on.
+    const overridden = new LlmClient({ apiKey: '' }, { env: { LITELLM_API_KEY: 'sk-virtual-key' } });
+    expect(overridden.enabled).toBe(false);
+  });
+
   it('lets a deployment override the endpoint and the key of one model', () => {
     const parsed = parseChain('a,b', { b: { baseUrl: 'http://other/v1', apiKey: 'k2' } });
     // A comma separates groups: `a` and then `b`, in that order.

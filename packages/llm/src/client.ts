@@ -70,6 +70,12 @@ export interface LlmDeps {
   now?: () => number;
   /** Random source for the shuffle and the jitter; injected for determinism in tests. */
   random?: () => number;
+  /**
+   * Where the configuration is read from. It defaults to `process.env`, which is
+   * what a deployment has; the tests inject their own so they never depend on
+   * the machine they run on.
+   */
+  env?: NodeJS.ProcessEnv;
 }
 
 const BLACKLIST_BASE_MS = 30_000;
@@ -110,7 +116,10 @@ export class LlmClient {
   private lastError: string | null = null;
 
   constructor(config: Partial<LlmConfig> = {}, deps: LlmDeps = {}) {
-    const base = loadLlmConfig({});
+    // The environment is where a deployment puts the key and the chain, so it is
+    // what a client built with no arguments must read. `loadLlmConfig({})` would
+    // quietly answer "no key" on every host, which is a will that never speaks.
+    const base = loadLlmConfig(deps.env ?? process.env);
     this.config = { ...base, ...config };
     this.fetchImpl = deps.fetchImpl || ((...args) => fetch(...args));
     this.now = deps.now || (() => Date.now());
