@@ -71,6 +71,91 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-12, session 22 — a word is a thing a person says, and an idea can have many names
+
+**Decision 1: a word is a record of its own, held by the mind that says it.**
+`Lexeme { id, signature, word, kind, origin, since, until }` lives in
+`Body.lexicon` (snapshot + digest). It names an **idea** (`ruleSignature`), not
+a record, and it is independent of the rule's numbers.
+
+*Why.* Keeping `label` inside `ConceptRecord` made the word a column of a
+knowledge table: it could only travel glued to the rule, it died with the last
+copy of the rule, a body could not be told the name of a trick it already knew,
+and two groups that worked out the same thing could never call it two different
+things — which is exactly the S3 gate. Naming an idea by signature is also what
+lets a word survive the drift of the rule it names: a group whose technique has
+drifted by 12 % still says the same word. `ConceptRecord.label` is **kept** as
+etymology — what the author called the idea at the instant it was written, never
+overwritten by a copy — and is not read as the word in use; the live word is
+always the lexeme.
+
+**Decision 2: a word must be said; a trick can be watched, a name cannot.**
+`transmissions` copies the rule for both modes, but copies the word only when
+the mode is `teaching`. A body that already holds the idea and lacks its name
+can receive the name **without a second record** (the chronicle says
+`kind: 'word'`).
+
+*Why.* A name is sound, not geometry: it has to be produced by somebody. This
+also gives imitation a coherent meaning — you can steal a technique by watching
+and you still cannot say what it is called, which is the beginning of two
+vocabularies inside one band.
+
+**Decision 3: drift is an edit on the string; the engine never generates a
+word.** A heard word may lose one sound: a character dropped, swapped with its
+neighbour, or doubled (`WORD_DRIFT_CHANCE` 0.25), drawn from `(learner, word,
+minute)`. The only source of a **new** word is a model's claim; the
+deterministic proposer names nothing.
+
+*Why.* A syllable generator would be a phoneme inventory written in code — the
+clearest possible Rule Zero violation, and the back door this project forbids.
+An edit is not invention, it is copying error, and it is the only thing that can
+happen to a word the world already has. `cleanWord` strips control characters,
+collapses spaces and bounds the length; it never transliterates or corrects.
+
+**Decision 4: a mind keeps one word per idea, and a copy is refused
+otherwise.** A body that already says something for an idea keeps its word; the
+teacher's word is not adopted.
+
+*Why.* Language is conservative, and this is the mechanism that makes two
+groups' vocabularies **stay** apart instead of collapsing into the loudest one.
+The cost is declared: a word cannot spread by prestige, only by being the first
+word a mind hears for that idea — prestige-weighted adoption is a policy
+question (S4/S5), not a copy rule.
+
+**Decision 5: a word is forgotten with the idea it names.**
+`forgetTechniques` closes the matching lexeme (`until`) and the body drops it;
+the chronicle says `kind: 'word', state: 'forgotten'`.
+
+*Why.* Nothing in this world speaks for the sake of speaking yet, so a name with
+nothing to call would be dead state. The lexeme carries `until` anyway, because
+when speech exists a word can outlive the technique.
+
+**Audit verdicts of this session** (kept / fixed / rewritten / deleted):
+
+- `copyTechnique` — **rewritten**: it no longer copies `label`/`kind` with a
+  10 % loss. The copy is the rule, unnamed; the word is copied by `copyWord`.
+- `TRANSMIT_LABEL_KEPT` — **deleted**, replaced by `WORD_KEPT` (the name is
+  heard) and `WORD_DRIFT_CHANCE` (it is heard wrong). One parameter for two
+  different physical chances was the old conflation.
+- `transmissions` — **rewritten**: the learner's signature check no longer skips
+  the pair (it was *also* skipping word-only lessons); the mode is decided once,
+  and a word-only change hands as `technique: null`.
+- `techniqueViews` — **fixed**: it now reads the word from the body's lexicon
+  (`wordFor`) instead of the record, and carries `namedBy`; the record's label is
+  the fallback for a snapshot written before lexemes existed.
+- `codexOf` — **fixed**: it folds the holders' words per idea (`words`), so one
+  concept with two names is visible; grouping by signature (session 21) is kept.
+- `ConceptView.words` / `lexiconOf` — **added**: the Codex's Lexicon section is
+  the world's words, not a placeholder.
+- `sim.settleCodex` — **fixed**: the archive's etymology reads `label`, then the
+  transmitted `word`; a transmission event carries no birth name.
+- `BodyView` — **fixed**: gained `wordCount` (the size of a mind's vocabulary).
+
+**Measured (60 lessons, deterministic seeds, gateway off):** 60 rules copied,
+**49 words said, 17 drifted, 11 lost**; two groups naming one idea `tara` and
+`gomo` fold to **1 concept, 2 holders, 2 words**; a band stepped for a simulated
+day invents **no word** (no mind answered) and keeps an empty lexicon.
+
 ### 2026-11-12, session 21 — a copy is a hypothesis, an idea has a signature, and the world keeps an archive
 
 **Decision 1: transmission is a mechanism in the body layer, and a copy carries no
@@ -1411,15 +1496,16 @@ would be the durable fix and is not done yet.
 
 ## 3. Open questions
 
-- **The lexicon (S3, opened 2026-11-12).** A record can now travel, but its
-  *words* only travel with it (`TRANSMIT_LABEL_KEPT`), and with the gateway off
-  there are no words at all: `label` stays empty and the sheet says *not named
-  yet*. A lexicon is not a name table — it is a shared set of words that drift,
-  split and are lost like any record. The design question is whether a word is
-  a `ConceptRecord` of another kind (the ontology already allows an invented
-  `kind`) or a separate map on the body, and it must be answered before the
-  first line of code: the wrong answer makes naming authored content by the back
-  door.
+- **The lexicon (S3, answered 2026-11-12 in session 22).** A word is a record of
+  its own on the body (`Lexeme` in `packages/world/src/lexicon.ts`), keyed by the
+  *idea's* signature and not by a record id: it is invented by a claim, said in
+  a lesson, copied with one sound lost, refused to a mind that already has one,
+  and forgotten with the technique. The open part is *what else can be named*: a
+  place, a person, a river have no record to hang a word on yet, and inventing
+  one must be a mechanism (an entity that can be pointed at), not a model
+  writing a list. **What is now closed**: a word is not a field of a rule, and
+  the engine has no vocabulary — the two ways of making naming authored content
+  by the back door.
 - **The S3 gate over generations (opened 2026-11-12).** Transmission is
   demonstrated inside one band in thirty days. The milestone's gate speaks of
   three *generations* — teachers dead, learners grown, the record still there —

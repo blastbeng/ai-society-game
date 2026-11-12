@@ -121,6 +121,18 @@ export function TechniqueCard({
           #{view.transmission.from} · {t.fidelity} {Math.round(view.transmission.fidelity * 100)}%
         </div>
       ) : null}
+      {view.namedBy ? (
+        <div className="technique-note">
+          {t.namedBy} #{view.namedBy.agent} · {viaText(t, view.namedBy.via)}
+        </div>
+      ) : null}
+      {'words' in view && view.words.length > 1 ? (
+        // Two words for one idea are two groups that named it separately: the
+        // Codex shows both instead of choosing one.
+        <div className="technique-note">
+          {t.lexicon}: {view.words.map((w) => w.word).join(' · ')}
+        </div>
+      ) : null}
       {origin ? (
         <div className="technique-note">
           #{origin.agent} · {viaText(t, origin.via)}

@@ -228,9 +228,16 @@ describe('the physical chronicle', () => {
       'bodies', 'codexHistory', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
     ]);
     expect(rt.sim.codexHistory).toEqual([]);
-    // The band is there, it is alive, it has nothing: no object, no word.
+    // The band is there, it is alive, it has nothing: no record, no word.
     expect(rt.sim.bodies.length).toBeGreaterThan(0);
     expect(rt.sim.bodies.every((b) => !b.cause)).toBe(true);
-    expect(JSON.stringify(rt.sim)).not.toMatch(/concept|rule|lexicon|myth|norm|institution|tool|fire/i);
+    // The container exists and is empty: no technique, no rule in force, no
+    // measurement, and no lexeme. A named field is not a concept — the discipline
+    // is that nothing is inside it.
+    expect(rt.sim.bodies.every((b) => b.techniques.length === 0)).toBe(true);
+    expect(rt.sim.bodies.every((b) => b.lexicon.length === 0)).toBe(true);
+    expect(rt.sim.bodies.every((b) => b.effects.length === 0)).toBe(true);
+    expect(rt.sim.bodies.every((b) => Object.keys(b.baselines).length === 0)).toBe(true);
+    expect(JSON.stringify(rt.sim)).not.toMatch(/"(conceptId|ruleId|signature|lexeme)"|"word":"[^"]+"/);
   });
 });

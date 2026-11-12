@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { interpretClaim, ruleSignature, type Technique } from '@ais/world';
-import { createRuntime, noteLost, noteProduced, prepareSave, stepRuntime, type WorldRuntime } from '../src/sim';
+import { codexOf, interpretClaim, nameIdea, ruleSignature, type Technique } from '@ais/world';
+import { createRuntime, noteLost, noteProduced, prepareSave, stateDigest, stepRuntime, type WorldRuntime } from '../src/sim';
 
 /**
  * The Codex's memory of what has existed, and what a *rediscovery* is.
@@ -95,6 +95,38 @@ describe('the world remembers what has existed', () => {
     delete old.codexHistory;
     const reloaded = createRuntime({ ...rt.row, sim_state: JSON.stringify(old) });
     expect(reloaded.sim.codexHistory).toEqual([]);
+  });
+});
+
+describe('a word is state, like everything else a mind carries', () => {
+  it('survives the snapshot, reaches the Codex, and changes the state hash', () => {
+    const rt = runtime();
+    const body = rt.sim.bodies[0];
+    const src = technique(`${body.id}:0`);
+    body.techniques.push(src);
+    const before = stateDigest(rt.row, rt.sim, 0);
+    const word = nameIdea(body, {
+      id: `${src.concept.id}:w`,
+      signature: ruleSignature(src.rule),
+      word: 'tara',
+      kind: 'gathering',
+      origin: { agent: body.id, tick: 0, place: { x: body.x, y: body.y }, via: 'model' },
+      tick: 0,
+    });
+    expect(word?.word).toBe('tara');
+    // A word is part of what the world is: a replay that lost it would be a
+    // different world, so the digest must see it.
+    expect(stateDigest(rt.row, rt.sim, 0)).not.toBe(before);
+    expect(codexOf(rt.sim.bodies)[0].words[0].word).toBe('tara');
+
+    const reloaded = createRuntime(prepareSave(rt));
+    expect(reloaded.sim.bodies[0].lexicon[0].word).toBe('tara');
+    expect(codexOf(reloaded.sim.bodies)[0].words[0].word).toBe('tara');
+    // A snapshot written before words had a life of their own carries none.
+    const old = structuredClone(rt.sim) as unknown as Record<string, unknown>;
+    delete (old.bodies as Array<Record<string, unknown>>)[0].lexicon;
+    const migrated = createRuntime({ ...rt.row, sim_state: JSON.stringify(old) });
+    expect(migrated.sim.bodies[0].lexicon).toEqual([]);
   });
 });
 

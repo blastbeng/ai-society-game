@@ -24,6 +24,7 @@ import {
   FACT_STEP, interpretClaim, ruleSignature,
   type Cost, type Effect, type Predicate, type Technique,
 } from './ontology';
+import { cleanWord, copyWord, wordFor, type CopiedWord, type Lexeme } from './lexicon';
 
 /** The part of a body transmission reads and writes. Structural on purpose:
  *  `transmit.ts` never imports the body layer, so the body can import it. */
@@ -34,6 +35,8 @@ export interface TransmitBody {
   cause: string | null;
   carriedBy: string | null;
   techniques: Technique[];
+  /** The words this body says for the ideas it holds (see `lexicon.ts`). */
+  lexicon: Lexeme[];
   /** Only the expectation that being near this one ends well is needed here. */
   bonds: Record<string, { trust: number }>;
   /** Who this body is paying attention to, and how far away they are. */
@@ -42,7 +45,7 @@ export interface TransmitBody {
 
 export type TransmissionMode = 'teaching' | 'imitation';
 
-/** One record that changed hands. */
+/** One thing that changed hands: a record, a word, or both. */
 export interface Transmission {
   mode: TransmissionMode;
   /** The body it came from. */
@@ -56,11 +59,17 @@ export interface Transmission {
    * may be better or worse, and only its own trials can say which.
    */
   fidelity: number;
-  /** The copy has no word for what it now holds, although the original had one. */
+  /**
+   * The copy has no word for what it now holds, although the one it came from
+   * had one. A name is not visible: it has to be said.
+   */
   labelLost: boolean;
   /** The idea both records are versions of. */
   signature: string;
-  technique: Technique;
+  /** The record the learner now holds, or null when only a word was said. */
+  technique: Technique | null;
+  /** The word the learner now says, or null when none was said. */
+  word: CopiedWord | null;
 }
 
 /**
@@ -110,21 +119,62 @@ export function transmissions(bodies: TransmitBody[], tick: number, dtMinutes: n
       const source = shownTechnique(teacher);
       if (!source) continue;
       const signature = ruleSignature(source.rule);
-      // Already held: a mind does not keep two copies of one idea.
-      if (learner.techniques.some((t) => ruleSignature(t.rule) === signature)) continue;
       const trust = teacher.bonds[learner.id]?.trust ?? 0;
       const rollTeach = hash4(hashId(learner.id), hashId(teacher.id), bucket, 0x7ea2);
       const rollImitate = hash4(hashId(learner.id), hashId(teacher.id), bucket, 0x1a17);
       const recent = tick - source.rule.lastUsed <= ONTOLOGY.IMITATE_WINDOW_MINUTES;
-      let mode: TransmissionMode | null = null;
-      if (perceived.distance <= ONTOLOGY.TEACH_REACH_TILES
+      const teaches = perceived.distance <= ONTOLOGY.TEACH_REACH_TILES
         && trust >= ONTOLOGY.TEACH_TRUST_MIN
-        && rollTeach < ONTOLOGY.TEACH_CHANCE) mode = 'teaching';
-      else if (recent && rollImitate < ONTOLOGY.IMITATE_CHANCE) mode = 'imitation';
+        && rollTeach < ONTOLOGY.TEACH_CHANCE;
+      const mode: TransmissionMode | null = teaches
+        ? 'teaching'
+        : recent && rollImitate < ONTOLOGY.IMITATE_CHANCE ? 'imitation' : null;
+
+      // The mind already holds the idea: what can still change hands is its
+      // name, and only if somebody says it. A word is what one person tells
+      // another; a trick can be copied by watching, a word cannot.
+      if (learner.techniques.some((t) => ruleSignature(t.rule) === signature)) {
+        if (!teaches) continue;
+        const said = nameOf(teacher, signature, source);
+        if (!said) continue;
+        const copied = copyWord(said, learner, {
+          id: `${learner.id}:${Math.floor(tick)}:w`,
+          tick,
+          place: { x: teacher.x, y: teacher.y },
+          via: 'teaching',
+        }, bucket);
+        if (!copied) continue;
+        out.push({
+          mode: 'teaching',
+          from: teacher.id,
+          to: learner.id,
+          tick,
+          fidelity: 1,
+          labelLost: false,
+          signature,
+          technique: null,
+          word: copied,
+        });
+        break;
+      }
+
       if (!mode) continue;
       const copy = copyTechnique(teacher, learner, source, mode, tick, bucket);
-      if (!copy) continue;
+      if (!copy?.technique) continue;
       learner.techniques.push(copy.technique);
+      // The name travels with a lesson and only with a lesson.
+      if (mode === 'teaching') {
+        const said = nameOf(teacher, signature, source);
+        if (said) {
+          copy.word = copyWord(said, learner, {
+            id: `${learner.id}:${Math.floor(tick)}:w`,
+            tick,
+            place: { x: teacher.x, y: teacher.y },
+            via: 'teaching',
+          }, bucket);
+        }
+      }
+      copy.labelLost = copy.word == null && nameOf(teacher, signature, source) != null;
       out.push(copy);
       // One record per learner per cadence: knowledge spreads at the pace of a
       // life, not of an algorithm.
@@ -132,6 +182,26 @@ export function transmissions(bodies: TransmitBody[], tick: number, dtMinutes: n
     }
   }
   return out;
+}
+
+/**
+ * What this body calls an idea: its own word, or — for a record written before
+ * words had a life of their own — the name its author gave it at birth.
+ */
+function nameOf(body: TransmitBody, signature: string, source: Technique): Lexeme | null {
+  const held = wordFor(body, signature);
+  if (held) return held;
+  const word = cleanWord(source.concept.label);
+  if (!word) return null;
+  return {
+    id: `${source.concept.id}:w`,
+    signature,
+    word,
+    kind: cleanWord(source.concept.kind),
+    origin: { ...source.concept.origin },
+    since: source.concept.since,
+    until: null,
+  };
 }
 
 /**
@@ -164,10 +234,13 @@ export function copyTechnique(
   });
   const cost: Cost[] = source.rule.cost.map((c) => ({ ...c }));
 
-  const wordsKept = draw(21) < ONTOLOGY.TRANSMIT_LABEL_KEPT;
+  // The copy is the *rule*, not the name: a name is a word somebody says, and
+  // it travels through `copyWord` (see `transmissions`). The copy's own record
+  // therefore starts unnamed — the learner may know the trick without a word
+  // for it, which is the honest state of a mind that only watched.
   const claim = {
-    kind: wordsKept ? source.concept.kind : '',
-    label: wordsKept ? source.concept.label : '',
+    kind: '',
+    label: '',
     props: {},
     when,
     then,
@@ -200,9 +273,12 @@ export function copyTechnique(
     to: learner.id,
     tick,
     fidelity,
-    labelLost: !wordsKept && (source.concept.label !== '' || source.concept.kind !== ''),
+    // Filled in by `transmissions`: whether the teacher had a name that the
+    // learner did not receive.
+    labelLost: false,
     signature: ruleSignature(verdict.technique.rule),
     technique: verdict.technique,
+    word: null,
   };
 }
 

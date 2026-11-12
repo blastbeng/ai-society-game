@@ -61,6 +61,7 @@ function holder(id: string, techniques: Technique[], over: Partial<TransmitBody>
     cause: null,
     carriedBy: null,
     techniques,
+    lexicon: [],
     bonds: {},
     aware: [],
     ...over,
@@ -75,6 +76,7 @@ function learner(id: string, over: Partial<TransmitBody> = {}): TransmitBody {
     cause: null,
     carriedBy: null,
     techniques: [],
+    lexicon: [],
     bonds: {},
     aware: [],
     ...over,
@@ -108,21 +110,26 @@ describe('a record that changes hands', () => {
     const copies = untilCopy(teacher, pupil);
     expect(copies.length).toBe(1);
     const copy = copies[0];
+    const record = copy.technique;
+    if (!record) throw new Error('a teaching should have carried the rule');
     expect(copy.mode).toBe('teaching');
     expect(copy.from).toBe('b-1');
     expect(copy.to).toBe('b-2');
     // A copy is a record of the learner.
-    expect(copy.technique.rule.id).not.toBe(src.rule.id);
-    expect(pupil.techniques).toContain(copy.technique);
+    expect(record.rule.id).not.toBe(src.rule.id);
+    expect(pupil.techniques).toContain(record);
     // And it carries no proof: what the teacher measured is not what it measured.
-    expect(copy.technique.concept.evidence).toEqual([]);
-    expect(copy.technique.rule.adoption).toEqual({ state: 'trial', realisations: 0, wins: 0, losses: 0 });
+    expect(record.concept.evidence).toEqual([]);
+    expect(record.rule.adoption).toEqual({ state: 'trial', realisations: 0, wins: 0, losses: 0 });
     // Provenance is where it came from and how, never who wrote it.
-    expect(copy.technique.rule.origin.via).toBe('teaching');
-    expect(copy.technique.rule.origin.agent).toBe('b-1');
-    expect(copy.technique.rule.transmission?.from).toBe('b-1');
+    expect(record.rule.origin.via).toBe('teaching');
+    expect(record.rule.origin.agent).toBe('b-1');
+    expect(record.rule.transmission?.from).toBe('b-1');
     // The same thought, at the resolution at which a thought has an identity.
     expect(copy.signature).toBe(ruleSignature(src.rule));
+    // A lesson that had a name says it: the word is its own record now.
+    expect(copy.word?.lexeme.word).toBe('two hands');
+    expect(pupil.lexicon[0].word).toBe(copy.word?.lexeme.word);
   });
 
   it('refuses to show a record the body has never realised', () => {
@@ -186,7 +193,7 @@ describe('a record that changes hands', () => {
 describe('a copy is never the thing itself', () => {
   /** Every pair of distinct ids, so that the draws that drift are all exercised. */
   function allPairs(count = 24) {
-    const out: Array<{ fidelity: number; labelLost: boolean; technique: Technique }> = [];
+    const out: Array<{ fidelity: number; labelLost: boolean; technique: Technique | null }> = [];
     for (let i = 0; i < count; i++) {
       const src = technique(`s-${i}:0`);
       const teacher = holder(`s-${i}`, [src]);
@@ -199,14 +206,14 @@ describe('a copy is never the thing itself', () => {
     return out;
   }
 
-  it('drifts the numbers and can lose the words, inside the closed vocabulary', () => {
+  it('drifts the numbers inside the closed vocabulary, and carries no word of its own', () => {
     const copies = allPairs();
     expect(copies.length).toBeGreaterThan(20);
     // Something survived exactly, something did not: both are the mechanism.
     expect(copies.some((c) => c.fidelity === 1)).toBe(true);
     expect(copies.some((c) => c.fidelity < 0.99)).toBe(true);
-    expect(copies.some((c) => c.labelLost)).toBe(true);
     for (const copy of copies) {
+      if (!copy.technique) throw new Error('a copy lost its rule');
       const effect = copy.technique.rule.then[0];
       if (effect.op !== 'modifier') throw new Error('a copy lost its modifier');
       expect(effect.factor).toBeGreaterThanOrEqual(ONTOLOGY.FACTOR_MIN);
@@ -214,8 +221,43 @@ describe('a copy is never the thing itself', () => {
       expect(copy.technique.rule.cost[0].amount).toBe(40);
       expect(copy.fidelity).toBeGreaterThan(0);
       expect(copy.fidelity).toBeLessThanOrEqual(1);
-      // A lost word leaves a record the world has not named yet, not a wrong name.
-      if (copy.labelLost) expect(copy.technique.concept.label).toBe('');
+      // The rule travels unnamed: the copy's record has no birth name, because a
+      // name is something somebody says and not something a record contains.
+      expect(copy.technique.concept.label).toBe('');
+      expect(copy.technique.concept.kind).toBe('');
+    }
+    // With a teacher who says the name, some copies carry a word and some lose
+    // it — and a copy that drifted is never an empty name.
+    const named: Array<{ fidelity: number; labelLost: boolean; technique: Technique | null }> = [];
+    for (let i = 0; i < 24; i++) {
+      const src = technique(`w-${i}:0`);
+      const teacher = holder(`w-${i}`, [src]);
+      teacher.lexicon.push({
+        id: `${src.concept.id}:w`, signature: ruleSignature(src.rule), word: 'two hands', kind: 'gathering',
+        origin: src.concept.origin, since: 0, until: null,
+      });
+      const pupil = learner(`wl-${i}`);
+      teacher.bonds[pupil.id] = { trust: 0.8 };
+      pupil.bonds[teacher.id] = { trust: 0.8 };
+      pupil.aware = sees(teacher.id, 0.5);
+      for (let bucket = 1; bucket <= 40; bucket++) {
+        const tick = ONTOLOGY.TRANSMIT_CHECK_MINUTES * bucket;
+        const said = transmissions([teacher, pupil], tick, 1);
+        if (said.length) {
+          named.push(...said);
+          break;
+        }
+      }
+    }
+    expect(named.length).toBeGreaterThan(2);
+    expect(named.some((t) => t.word != null)).toBe(true);
+    expect(named.some((t) => t.labelLost)).toBe(true);
+    for (const t of named) {
+      if (t.word) {
+        expect(t.word.lexeme.word.length).toBeGreaterThan(0);
+        expect(t.word.fidelity).toBeGreaterThan(0);
+        expect(t.word.fidelity).toBeLessThanOrEqual(1);
+      }
     }
   });
 
@@ -260,6 +302,7 @@ describe('three generations', () => {
     const cd = untilCopy(c, d);
     expect(cd.length).toBe(1);
 
+    if (!cd[0].technique) throw new Error('the third generation learned no rule');
     expect(cd[0].technique.rule.transmission?.from).toBe('c');
     expect(cd[0].technique.rule.origin.agent).toBe('c');
     // The idea is the same one, three minds later: this is what the Codex groups.
@@ -267,6 +310,9 @@ describe('three generations', () => {
     const codex = codexOf([a, b, c, d]);
     expect(codex.length).toBe(1);
     expect(codex[0].holders).toBe(4);
+    // The name travelled with the lessons, so the Codex shows one word for it.
+    expect(codex[0].words.length).toBe(1);
+    expect(codex[0].words[0].word).toBe('two hands');
     // And no record inherited anybody else's proof.
     expect(cd[0].technique.concept.evidence).toEqual([]);
   });

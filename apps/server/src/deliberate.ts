@@ -18,7 +18,7 @@
  * hash covers it (the journal lives in `SimState`).
  */
 
-import { BODY, ONTOLOGY, factsOfBody, proposeFromHistory, ruleSignature, type Technique } from '@ais/world';
+import { BODY, ONTOLOGY, factsOfBody, nameIdea, proposeFromHistory, ruleSignature, type Lexeme, type Technique } from '@ais/world';
 // The will lives behind its own entry point so that the browser bundle never
 // carries the validator (zod) for a decision that is made on the server.
 import {
@@ -254,6 +254,7 @@ export class Deliberator {
     let via: 'network' | 'cache' | 'outcome' = 'outcome';
     let latencyMs = 0;
     let technique: Technique | null = null;
+    let lexeme: Lexeme | null = null;
     let reason: string | null = null;
 
     if (this.client?.enabled) {
@@ -276,6 +277,7 @@ export class Deliberator {
           known: body.techniques.map((t) => t.concept.id),
         });
         technique = verdict.technique;
+        lexeme = verdict.lexeme;
         reason = verdict.reason;
         this.lastError = null;
       } catch (err) {
@@ -316,12 +318,25 @@ export class Deliberator {
     // once, and if the same idea had been lost, its return is a rediscovery and
     // not a first invention.
     const signature = ruleSignature(technique.rule);
+    // A mind that named the idea leaves a word behind, and the word is a record
+    // of its own: it can be said to somebody who already knows the trick, and it
+    // drifts when it is repeated.
+    if (lexeme) {
+      nameIdea(current, {
+        id: lexeme.id,
+        signature,
+        word: lexeme.word,
+        kind: lexeme.kind,
+        origin: lexeme.origin,
+        tick,
+      });
+    }
     const lostAt = rt.sim.codexHistory.find((e) => e.signature === signature)?.until ?? null;
     const rediscovered = noteProduced(rt, {
       signature,
       conceptId: technique.concept.id,
-      kind: technique.concept.kind,
-      label: technique.concept.label,
+      kind: lexeme?.kind || technique.concept.kind,
+      label: lexeme?.word || technique.concept.label,
     }, tick, bodyId);
     this.emit?.({
       kind: 'technique',
@@ -332,8 +347,9 @@ export class Deliberator {
         ruleId: technique.rule.id,
         conceptId: technique.concept.id,
         signature,
-        kind: technique.concept.kind,
-        label: technique.concept.label,
+        word: lexeme?.word ?? '',
+        kind: lexeme?.kind || technique.concept.kind,
+        label: lexeme?.word || technique.concept.label,
         via,
         x: Math.round(technique.rule.origin.place.x * 10) / 10,
         y: Math.round(technique.rule.origin.place.y * 10) / 10,

@@ -172,6 +172,7 @@ const eventKey: Record<string, string> = {
   injury: 'eventInjury',
   birth: 'eventBirth',
   technique: 'eventTechnique',
+  word: 'eventWord',
 };
 
 function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[] }) {
@@ -234,7 +235,21 @@ function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[
  */
 function CodexDrawer({ lang, codex }: { lang: Lang; codex: ConceptView[] }) {
   const t = dict(lang);
-  const sections = [t.lexicon, t.institutions, t.places];
+  // The lexicon is folded out of the words the bodies actually say; there is no
+  // separate list and nothing is filled in by hand. A word nobody says does not
+  // exist, and one idea can have as many words as there are groups that named it.
+  const words = new Map<string, { word: string; kind: string; holders: number }>();
+  for (const record of codex) {
+    for (const entry of record.words) {
+      const held = words.get(entry.word);
+      if (held) held.holders += entry.holders;
+      else words.set(entry.word, { word: entry.word, kind: entry.kind, holders: entry.holders });
+    }
+  }
+  const vocabulary = [...words.values()].sort((a, b) => b.holders - a.holders || (a.word < b.word ? -1 : 1));
+  // Sections that have no mechanism yet say so instead of pretending to be a
+  // list. The lexicon is not one of them any more.
+  const silentSections = [t.institutions, t.places];
   return (
     <>
       {codex.length === 0 ? (
@@ -256,7 +271,29 @@ function CodexDrawer({ lang, codex }: { lang: Lang; codex: ConceptView[] }) {
           <p className="sheet-hint">{t.inventedHint}</p>
         </>
       )}
-      {sections.map((s) => (
+      <details className="codex-section" open={vocabulary.length > 0}>
+        <summary>
+          <ChevronIcon width={14} height={14} />
+          <span>{t.lexicon}</span>
+          <span className="count-pill">{vocabulary.length}</span>
+        </summary>
+        {vocabulary.length === 0 ? (
+          <div className="codex-empty">{t.notYet}</div>
+        ) : (
+          <ul className="word-list">
+            {vocabulary.map((entry) => (
+              <li className="word" key={entry.word}>
+                <span className="word-name">{entry.word}</span>
+                {entry.kind ? <span className="word-kind">{entry.kind}</span> : null}
+                <span className="word-holders">
+                  {entry.holders} {entry.holders === 1 ? t.holdersOne : t.holdersMany}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+      {silentSections.map((s) => (
         <details className="codex-section" key={s}>
           <summary>
             <ChevronIcon width={14} height={14} />

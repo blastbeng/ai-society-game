@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BodyWorld, ONTOLOGY, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, interpretClaim,
-  modifierFactor, noteOutcome, proposeFromHistory, settleTechniques, spawnBand, stepBodies, techniqueViews,
+  modifierFactor, noteOutcome, proposeFromHistory, ruleSignature, settleTechniques, spawnBand, stepBodies, techniqueViews,
   type ClaimContext, type FactSheet, type RuleHost, type Technique,
 } from '../src';
 
@@ -122,6 +122,14 @@ describe('a rule is data and the interpreter is its only meaning', () => {
     expect(verdict.technique!.concept.label).toBe('');
     // A record with no word is a valid record: the world has not named it yet.
     expect(verdict.technique!.concept.kind).toBe('');
+    // And an unnamed claim leaves no word behind: a name is a possession of a
+    // mind, and this mind named nothing.
+    expect(verdict.lexeme).toBeNull();
+
+    const named = interpretClaim(claim(), ctx());
+    expect(named.lexeme?.word).toBe('two hands');
+    expect(named.lexeme?.kind).toBe('gathering');
+    expect(named.lexeme?.signature).toBe(ruleSignature(named.technique!.rule));
   });
 });
 

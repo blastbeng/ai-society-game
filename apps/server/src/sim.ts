@@ -414,11 +414,16 @@ function settleCodex(rt: WorldRuntime, events: SimEvent[], tick: number): void {
     const signature = typeof data.signature === 'string' ? data.signature : null;
     const conceptId = typeof data.conceptId === 'string' ? data.conceptId : null;
     if (!signature || !conceptId) continue;
+    // The archive keeps the name the idea was born with. A transmission event
+    // carries the word that was actually said (`word`) and no birth name; a
+    // fabrication carries both. The first non-empty one is the etymology.
     const record = {
       signature,
       conceptId,
       kind: typeof data.kind === 'string' ? data.kind : '',
-      label: typeof data.label === 'string' ? data.label : '',
+      label: typeof data.label === 'string' && data.label
+        ? data.label
+        : typeof data.word === 'string' ? data.word : '',
     };
     if (data.state === 'forgotten') {
       noteLost(rt, record, tick);

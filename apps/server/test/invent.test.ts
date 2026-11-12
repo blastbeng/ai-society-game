@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stepBodies } from '@ais/world';
+import { ruleSignature, stepBodies } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
@@ -73,6 +73,11 @@ describe('a claim becomes a record only through the interpreter', () => {
     const record = body.techniques[0];
     expect(record.concept.label).toBe('two hands');
     expect(record.concept.kind).toBe('gathering');
+    // The mind that named the idea left a word behind, and the word is carried
+    // by the body: it is what it will say to somebody else.
+    expect(body.lexicon).toHaveLength(1);
+    expect(body.lexicon[0].word).toBe('two hands');
+    expect(body.lexicon[0].signature).toBe(ruleSignature(record.rule));
     expect(record.rule.origin.via).toBe('model');
     expect(record.rule.origin.agent).toBe(body.id);
     expect(record.rule.adoption.state).toBe('trial');

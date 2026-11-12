@@ -11,11 +11,15 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S3 — learning and transmission, unit 1: transmission** (2026-11-12;
-  S2 is closed behind it: the will and the open ontology). A record now outlives
-  the body that worked it out — shown to somebody it trusts or copied by
-  watching, with its numbers drifting, its words sometimes lost, its proof never
-  inherited — and the Codex counts one concept with many holders. **S2 — will and the open ontology** (closed 2026-11-12, in two units:
+- Status: **S3 — learning and transmission, units 1–2: transmission and the
+  lexicon** (2026-11-12; S2 is closed behind it: the will and the open ontology).
+  A record outlives the body that worked it out — shown to somebody it trusts or
+  copied by watching, with its numbers drifting and its proof never inherited —
+  and **a word is a thing a mind owns**: invented by a model's claim, said in a
+  lesson (never visible to a bystander), copied with one sound lost, forgotten
+  with the idea it names. The Codex counts one concept with many holders and
+  shows every word the holders use for it, so two groups that name the same idea
+  differently are visible as *one idea, two words*. **S2 — will and the open ontology** (closed 2026-11-12, in two units:
   the **will** — a deliberation asked outside the tick whose validated answer
   becomes an *intention* on one body and an entry in the **decision journal**,
   with the reflex layer as the body that may always refuse it — and the **open
@@ -35,7 +39,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
-| S3 — learning and transmission | **in progress (session 21: transmission)** | a record is copied between bodies by showing or by watching, with drift, lost words and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. Still open: the lexicon, transmission decided by the policy (S5), and the S3 gate measured over generations |
+| S3 — learning and transmission | **in progress (session 21: transmission; session 22: the lexicon)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Still open: transmission decided by the policy (S5), and the S3 gate measured over generations (hundreds of days, one loss and one rediscovery end to end) |
 | S4 — the collective | not started | institutions as open records |
 | S5 — individuals that learn | not started | `packages/policy` |
 | S6 — widening world | not started | migration, settlements, conflict |
@@ -320,7 +324,8 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `TRANSMIT_MIN_REALISATIONS` | `1` | a record must have been realised this many times before it can be shown |
 | `TRANSMIT_FACTOR_DRIFT` | `0.12` | largest relative distortion of a modifier's factor in one copy |
 | `TRANSMIT_THRESHOLD_DRIFT` | `0.25` | chance that one threshold of the condition moves by its own resolution |
-| `TRANSMIT_LABEL_KEPT` | `0.9` | chance that the words of a record survive the copy |
+| `WORD_KEPT` | `0.9` | chance that a name said by a teacher reaches the learner at all |
+| `WORD_DRIFT_CHANCE` | `0.25` | chance that a heard word comes out one sound different (drop / swap / double) |
 
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
@@ -435,6 +440,72 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 22 — a word is something a person says to another person
+
+The world could hand over a trick and could not hand over a name: `label` was a
+field *inside* the record, so a word could only travel glued to the rule, it
+died with the last copy of the rule, and two groups that worked out the same
+thing could never call it two different things. Language is not a column of a
+knowledge table; it is what people say to each other.
+
+**What changed**
+
+- **A lexeme is a record of its own** (`packages/world/src/lexicon.ts`):
+  `{ id, signature, word, kind, origin, since, until }`, held on the body
+  (`Body.lexicon`, in the snapshot and in the digest). It names an *idea*
+  (`ruleSignature`), not a version of it, so one mind can keep the word while
+  its rule drifts, and a body can be told the name of a trick it already knows.
+- **A word is invented, never generated.** There is no syllable table, no
+  phoneme inventory, no vocabulary in the engine: `interpretClaim` carries the
+  word a model wrote into a `lexeme`, and the deterministic proposer — the mind
+  of last resort — invents no word, so a world without a model has no words.
+  `cleanWord` only strips control characters, collapses spaces and bounds the
+  length; nothing is transliterated or corrected.
+- **Said, not seen.** A word travels in a *lesson*: `transmissions` copies the
+  rule and, when the teacher has named it, the word (`WORD_KEPT` 0.9). A body
+  that only *watches* gets the trick and no name — a name is not visible. A
+  body that already holds the idea but not its name can be told the name in the
+  same cadence, **without a second record**: the chronicle says which of the two
+  changed hands (`kind: 'word'`).
+- **Drift is an edit, not an invention.** A heard word may come out one sound
+  different (`WORD_DRIFT_CHANCE` 0.25): a sound dropped, swapped with its
+  neighbour, or doubled, drawn deterministically from (learner, word, minute).
+  It never becomes empty — a word that cannot be heard is *lost*, and the body
+  keeps saying nothing, not a wrong name. `fidelity` is the fraction of the
+  original string that survived.
+- **A mind keeps one word per idea.** A copy to a body that already has a word
+  is refused, which is what lets two groups' vocabularies stay apart instead of
+  collapsing into one. Forgetting the technique forgets the word with it: a name
+  with nothing to call is not kept.
+- **The Codex shows the vocabulary** (`ConceptView.words`, `lexiconOf`): one
+  entry per idea with every word its holders say and how many say each. The
+  drawer's Lexicon section stopped being a placeholder and is now the world's
+  words, folded out of the bodies — a word nobody says does not exist. The card
+  prints *named by #id* when the name came from another mind, and lists both
+  words when an idea has two.
+
+**Verified**
+
+| What | How | Result |
+| --- | --- | --- |
+| a word exists only because a mind made one | `packages/world/test/lexicon.test.ts` | an unnamed claim ⇒ `lexeme: null`; an empty name is refused; the first word a body gave an idea is kept |
+| the engine has no vocabulary | same file | `cleanWord('ɬákʷa')` unchanged, length bounded at `LABEL_MAX`; a band stepped for a day keeps `lexicon: []` |
+| said, not seen | same file | 120 cadences of pure imitation: the rule arrives, `word: null`, the lexicon stays empty |
+| heard, heard wrong, not heard | same file (40 pairs) | all three outcomes observed; no empty word; `fidelity` in (0, 1] |
+| a name without a second record | same file | a body holding the idea but no word receives the word only: `technique: null`, `techniques.length` unchanged |
+| two groups, two names | same file | two records of one shape named `tara`/`gomo` ⇒ `codexOf` = **1 concept, 2 holders, 2 words**; `lexiconOf` = 1 idea, 2 words |
+| a word is not replaced | same file | a body that says `gomo` keeps it after 120 cadences beside a teacher saying `tara` |
+| determinism | same file | same learner, word and minute ⇒ same word, same fidelity |
+| the word is state | `apps/server/test/transmission.test.ts` | the digest moves when a word is added; the lexeme survives `prepareSave`/`createRuntime`; an old snapshot reloads with `lexicon: []` |
+| the naming path | `apps/server/test/invent.test.ts` | a model claim with a label leaves `body.lexicon[0].word` = that label, with the record's signature |
+| the whole suite | `npm test` (remote host, 16 cores) | **see §6 of this session** |
+
+**Not this unit**: *whether to teach* and *whether to imitate* as decisions of
+the learned policy (S5); a lexicon that grows new words for things nobody has
+worked out (naming a place, a person, a colour) — the mechanism is per-idea
+today because that is what the world holds; and the S3 gate as a whole
+(hundreds of days, one loss and one rediscovery end to end).
 
 ### 2026-11-12, session 21 — a record outlives the body that worked it out
 
@@ -1506,6 +1577,29 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 22** (the lexicon) ran the five audits on the files it touched:
+`packages/world/src/{lexicon,transmit,ontology,body,params,index,will}.ts`,
+`packages/world/test/{lexicon,transmit,ontology}.test.ts`,
+`apps/server/src/{deliberate,sim}.ts`,
+`apps/server/test/{transmission,invent,sim}.test.ts`,
+`apps/web/src/ui/{Drawers,Technique}.tsx`, `apps/web/src/{i18n.ts,styles.css}`.
+
+| Audit (session 22) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged from sessions 13–21**: 15 are the *place* score of the spawn search (`spawn.ts`, `types.ts`, `App.tsx`) and one is the trapezius comment in `bodysprite.ts:533`. This unit adds **zero**. Nothing assigns anything to the player: the Lexicon section is a list of words with a count, it has no progress, no target, no reward; a name is a fact about a mind. No state machine ends the world; the idle run is untouched (`sim.test.ts` green) and the lexicon test steps a band for a day with nobody playing |
+| Cap | `grep -rnE "\b(cap\|MAX_)\b\|\.slice\("` over the touched files: `cleanWord`'s `slice(0, LABEL_MAX)` and the three `driftWord` string slices (edits on a word, not on the state), `evidence.slice(-6)` (six most recent realisations a card shows), `plainProps`' key/value slices (a string a model wrote), `lastError.slice(0, 240)` (a log line). **No cap on the simulated state**: `Body.lexicon` grows with the words a mind holds and is forgotten only by the mechanism; it is in the snapshot and in `stateDigest`. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them |
+| 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the four source trees → **0**. This unit draws one DOM list inside the existing Codex drawer and one note line on an existing card; no renderer, projection, sprite, y-sort, elevation or shadow file was touched |
+| Scale | no scale parameter moved (`HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, 128 px at 2×). A word is text in a drawer and cannot shrink a body; the map behind the drawer still shows people at the default zoom |
+| Art | no new asset: the word rows reuse the Night-theme tokens — `.word-name` on `--text`, `.word-kind`/`.word-holders` on `--muted` (**7.09:1** on the panel, AA), the row background is the same 6 % slate wash the technique cards use, 12 px names and 10 px counts, no new colour or icon. `docs/art/style-bible.md` untouched (palette unchanged); the list is one column at any width and has no fixed height. Both languages have the new keys (`namedBy`, `eventWord`, Lexicon section) |
+
+**Idle run, this session.** Two runs with no model and no player:
+`apps/server/test/sim.test.ts` (the physical chronicle) and the lexicon test's
+band, stepped through a simulated day, which invents **no word** — the honest
+state of a world whose minds are not answering — and loses none of the words it
+does not have. The mechanism itself was measured on 60 lessons: **49 words
+said, 17 of them drifted, 11 lost**, and two groups naming one idea `tara` and
+`gomo` folded to **1 concept, 2 holders, 2 words**.
+
 **Session 21** (transmission) ran all five audits on the files it touched:
 `packages/world/src/{transmit,ontology,body,params,noise,will,index}.ts`,
 `packages/world/test/transmit.test.ts`, `apps/server/src/{sim,deliberate,app}.ts`,
@@ -2030,10 +2124,28 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   recorded.** A learner whose copy fails validation silently learns nothing —
   there is no `reason` in the chronicle, so a run that transmits a lot is not
   auditable from the events alone. Cheap to add; not done.
-- **A word only travels with the record, and only sometimes.** `label`/`kind`
-  survive a copy with probability 0.9 and are lost together. There is no lexicon
-  yet: a body does not know a word for a thing it has not been shown, and two
-  bands cannot name the same idea differently. That is S3's next unit.
+- **Words come only from a mind, so a world with no model has none
+  (2026-11-12).** The lexicon exists and is state (`Body.lexicon`), but the only
+  proposer that invents a word is a model's claim: the deterministic proposer
+  names nothing. With the gateway off the world therefore has rules and no
+  vocabulary, the sheet says *not named yet*, and the Lexicon section says *not
+  yet*. That is the honest state of a world without language, not a missing
+  feature — but it means the S3 gate's *two groups with distinguishable
+  lexicons* cannot be observed on a deployment whose chain is silent.
+- **A word names an idea, and only an idea (2026-11-12).** Places, people,
+  weather and the body have no names because the world has no record of them to
+  hang a word on. Naming a river or a person is a different mechanism (an entity
+  that exists and can be pointed at) and a later unit; it must not be faked by
+  letting a model write a list.
+- **A word is forgotten with its technique (2026-11-12).** A lexeme whose idea
+  the body forgot is closed, because nothing in this world speaks for its own
+  sake yet. When speech exists (a chat, a cry with words), a word can outlive
+  the technique it named; the lexeme already carries `until` for that.
+- **The copy of a word is one edit, drawn once (2026-11-12).** No phonology, no
+  regular sound change, no repair: a word drifts by a dropped, swapped or
+  doubled character with probability 0.25 when heard. Over many generations that
+  is a random walk on a string, not a language history — declared, and enough
+  for words to diverge, not enough to look like historical linguistics.
 
 - **The will speaks, and it costs money (2026-11-12).** The blocker recorded in
   the previous revision of this section was *two* blockers, and the second was in
@@ -2067,11 +2179,11 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   hunger, and the event `kind: 'technique'` in the `events` table is the place to
   look.
 - **Records have names only when a mind is available.** The deterministic
-  proposer invents no word, so with the gateway off every record is `label: ''`
-  and the sheet says *not named yet*. That is the honest state of a world
-  without language, not a missing feature: naming is S3's lexicon and needs a
-  model that answers, which the production gateway still does not (see the first
-  bullet of this section).
+  proposer invents no word, so with the gateway off every record has no lexeme
+  and the sheet says *not named yet*. The word is now a **record of its own**
+  (session 22): a model's claim names the idea, a lesson says the name to
+  somebody, and the name drifts. With no model answering there is no word at all
+  — the honest state of a world without language, not a missing feature.
 - **No vision, no embeddings and no fast chain yet.** `packages/llm` has one
   text path with the primary chain; the vision crop, the embedding model and the
   one-to-one chat chain of §"Models" are later units and are not half-implemented

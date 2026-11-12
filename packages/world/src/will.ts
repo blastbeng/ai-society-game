@@ -294,7 +294,7 @@ export const ConceptClaimSchema = z.object({
  */
 export function parseConceptClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
   const parsed = ConceptClaimSchema.safeParse(raw);
-  if (!parsed.success) return { technique: null, reason: 'schema' };
+  if (!parsed.success) return { technique: null, lexeme: null, reason: 'schema' };
   const verdict = interpretClaim(parsed.data, ctx);
   return verdict;
 }

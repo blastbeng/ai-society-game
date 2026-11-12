@@ -24,6 +24,7 @@
 
 import { ONTOLOGY, WORLD } from './params';
 import { clamp, hash4, hashId } from './noise';
+import { cleanWord, wordFor, type Lexeme } from './lexicon';
 
 /* -------------------------------------------------------------------------- */
 /* The closed vocabulary                                                       */
@@ -541,6 +542,13 @@ export interface ClaimContext {
 
 export interface ClaimVerdict {
   technique: Technique | null;
+  /**
+   * The word the mind invented for the idea, when it invented one. A word is a
+   * record of its own (see `lexicon.ts`): it is carried by the body that says
+   * it, it can be shown to somebody else, and it can drift without the rule
+   * changing. Null is the honest state of a claim that named nothing.
+   */
+  lexeme: Lexeme | null;
   reason: string | null;
 }
 
@@ -554,35 +562,35 @@ export interface ClaimVerdict {
  * the record untouched, because their meaning is the world's business.
  */
 export function interpretClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
-  if (!isRecord(raw)) return { technique: null, reason: 'schema' };
+  if (!isRecord(raw)) return { technique: null, lexeme: null, reason: 'schema' };
 
   const kind = typeof raw.kind === 'string' ? sanitize(raw.kind) : '';
   const label = typeof raw.label === 'string' ? sanitize(raw.label) : '';
-  if (label.length > ONTOLOGY.LABEL_MAX) return { technique: null, reason: 'label-length' };
+  if (label.length > ONTOLOGY.LABEL_MAX) return { technique: null, lexeme: null, reason: 'label-length' };
 
   const when = parsePredicate(raw.when);
-  if (!when) return { technique: null, reason: 'predicate' };
-  if (termsOf(when) === 0) return { technique: null, reason: 'empty-condition' };
-  if (termsOf(when) > ONTOLOGY.PREDICATE_MAX_TERMS) return { technique: null, reason: 'too-many-terms' };
+  if (!when) return { technique: null, lexeme: null, reason: 'predicate' };
+  if (termsOf(when) === 0) return { technique: null, lexeme: null, reason: 'empty-condition' };
+  if (termsOf(when) > ONTOLOGY.PREDICATE_MAX_TERMS) return { technique: null, lexeme: null, reason: 'too-many-terms' };
 
-  if (!Array.isArray(raw.then) || raw.then.length === 0) return { technique: null, reason: 'no-effect' };
+  if (!Array.isArray(raw.then) || raw.then.length === 0) return { technique: null, lexeme: null, reason: 'no-effect' };
   const then: Effect[] = [];
   for (const item of raw.then) {
     const effect = parseEffect(item);
-    if (!effect) return { technique: null, reason: 'effect' };
+    if (!effect) return { technique: null, lexeme: null, reason: 'effect' };
     then.push(effect);
   }
-  if (!then.some((e) => e.op === 'modifier')) return { technique: null, reason: 'no-effect' };
+  if (!then.some((e) => e.op === 'modifier')) return { technique: null, lexeme: null, reason: 'no-effect' };
 
   const cost: Cost[] = [];
   if (raw.cost != null) {
-    if (!Array.isArray(raw.cost)) return { technique: null, reason: 'cost' };
+    if (!Array.isArray(raw.cost)) return { technique: null, lexeme: null, reason: 'cost' };
     for (const item of raw.cost) {
-      if (!isRecord(item)) return { technique: null, reason: 'cost' };
+      if (!isRecord(item)) return { technique: null, lexeme: null, reason: 'cost' };
       const target = RESOURCES.find((r) => r === item.target);
-      if (!target) return { technique: null, reason: 'unknown-cost' };
+      if (!target) return { technique: null, lexeme: null, reason: 'unknown-cost' };
       const amount = num(item.amount);
-      if (amount == null || amount < 0 || amount > ONTOLOGY.COST_MAX) return { technique: null, reason: 'cost-range' };
+      if (amount == null || amount < 0 || amount > ONTOLOGY.COST_MAX) return { technique: null, lexeme: null, reason: 'cost-range' };
       cost.push({ target, amount });
     }
   }
@@ -592,14 +600,14 @@ export function interpretClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
   for (const effect of then) {
     if (effect.op !== 'modifier') continue;
     const unit = COST_UNITS[effect.outcome];
-    for (const c of cost) if (c.target !== unit) return { technique: null, reason: 'cost-unit' };
+    for (const c of cost) if (c.target !== unit) return { technique: null, lexeme: null, reason: 'cost-unit' };
   }
 
   const parents: string[] = [];
   if (raw.parents != null) {
-    if (!Array.isArray(raw.parents)) return { technique: null, reason: 'parents' };
+    if (!Array.isArray(raw.parents)) return { technique: null, lexeme: null, reason: 'parents' };
     for (const p of raw.parents) {
-      if (typeof p !== 'string' || !ctx.known.includes(p)) return { technique: null, reason: 'unknown-parent' };
+      if (typeof p !== 'string' || !ctx.known.includes(p)) return { technique: null, lexeme: null, reason: 'unknown-parent' };
       parents.push(p);
     }
   }
@@ -627,7 +635,21 @@ export function interpretClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
     cooldownUntil: ctx.tick,
     lastUsed: ctx.tick,
   };
-  return { technique: { concept, rule }, reason: null };
+  // The word, when the mind invented one, is a record of its own: it can be
+  // shown to somebody who already knows the trick, it can drift without the rule
+  // changing, and it can be lost while the technique survives.
+  const lexeme: Lexeme | null = label
+    ? {
+      id: `${ctx.id}:w`,
+      signature: ruleSignature(rule),
+      word: label,
+      kind,
+      origin: { ...concept.origin },
+      since: ctx.tick,
+      until: null,
+    }
+    : null;
+  return { technique: { concept, rule }, lexeme, reason: null };
 }
 
 function parsePredicate(raw: unknown, depth = 0): Predicate | null {
@@ -691,14 +713,14 @@ function parseEffect(raw: unknown): Effect | null {
  */
 export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: number): ClaimVerdict {
   const baseline = baselineOf(host, 'forage.kcal');
-  if (!baseline || baseline.n < ONTOLOGY.PROPOSE_MIN_REALISATIONS) return { technique: null, reason: 'no-experience' };
+  if (!baseline || baseline.n < ONTOLOGY.PROPOSE_MIN_REALISATIONS) return { technique: null, lexeme: null, reason: 'no-experience' };
   // One idea at a time: a body that is already trying something new finishes
   // the trial before it invents another.
   if (host.techniques.some((t) => t.rule.adoption.state === 'trial' && (t.rule.until == null || t.rule.until > tick))) {
-    return { technique: null, reason: 'already-trying' };
+    return { technique: null, lexeme: null, reason: 'already-trying' };
   }
   const roll = hash4(hashId(host.id), Math.floor(tick), 0x51ee, 3);
-  if (roll > ONTOLOGY.PROPOSE_CHANCE) return { technique: null, reason: 'not-now' };
+  if (roll > ONTOLOGY.PROPOSE_CHANCE) return { technique: null, lexeme: null, reason: 'not-now' };
 
   const fact = FACT_KEYS[Math.floor(hash4(hashId(host.id), Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
   const step = FACT_STEP[fact];
@@ -780,6 +802,8 @@ export interface TechniqueView {
   id: string;
   kind: string;
   label: string;
+  /** Who named it, when the word in use came from a mind other than its author. */
+  namedBy: { agent: string; via: Origin['via']; since: number } | null;
   since: number;
   until: number | null;
   state: RuleRecord['adoption']['state'];
@@ -797,26 +821,47 @@ export interface TechniqueView {
   evidence: Evidence[];
 }
 
-/** What the inhabitant sheet shows of a body's knowledge. */
-export function techniqueViews(host: { techniques: Technique[] }): TechniqueView[] {
-  return host.techniques.map((t) => ({
-    id: t.rule.id,
-    kind: t.concept.kind,
-    label: t.concept.label,
-    since: t.concept.since,
-    until: t.concept.until,
-    state: t.rule.adoption.state,
-    realisations: t.rule.adoption.realisations,
-    wins: t.rule.adoption.wins,
-    losses: t.rule.adoption.losses,
-    via: t.rule.origin.via,
-    transmission: t.rule.transmission ?? null,
-    signature: ruleSignature(t.rule),
-    conditions: conditionsOf(t.rule.when),
-    effects: t.rule.then,
-    cost: t.rule.cost,
-    evidence: t.concept.evidence.slice(-6),
-  }));
+/**
+ * What the inhabitant sheet shows of a body's knowledge.
+ *
+ * The word comes from the body's own lexicon, not from the record: a body that
+ * learned the trick by watching has the rule and no name for it, and a body that
+ * was told the name of an idea it already held has the name without a new rule.
+ * The record's own `label` is what its author called it at the moment it was
+ * written — etymology, kept for the archive, never overwritten by a copy.
+ */
+export function techniqueViews(host: { techniques: Technique[]; lexicon: Lexeme[] }): TechniqueView[] {
+  return host.techniques.map((t) => {
+    const signature = ruleSignature(t.rule);
+    const word = wordFor(host, signature);
+    return {
+      id: t.rule.id,
+      kind: word ? word.kind || t.concept.kind : t.concept.kind,
+      label: word ? word.word : t.concept.label,
+      namedBy: word ? { agent: word.origin.agent, via: word.origin.via, since: word.since } : null,
+      since: t.concept.since,
+      until: t.concept.until,
+      state: t.rule.adoption.state,
+      realisations: t.rule.adoption.realisations,
+      wins: t.rule.adoption.wins,
+      losses: t.rule.adoption.losses,
+      via: t.rule.origin.via,
+      transmission: t.rule.transmission ?? null,
+      signature,
+      conditions: conditionsOf(t.rule.when),
+      effects: t.rule.then,
+      cost: t.rule.cost,
+      evidence: t.concept.evidence.slice(-6),
+    };
+  });
+}
+
+/** One word, as the Codex shows it: how many minds say it, and since when. */
+export interface ConceptWord {
+  word: string;
+  kind: string;
+  holders: number;
+  since: number;
 }
 
 /** One record of the world's model of itself, as the Codex renders it. */
@@ -824,16 +869,22 @@ export interface ConceptView extends TechniqueView {
   /** How many living or dead bodies hold this record. */
   holders: number;
   origin: Origin;
+  /**
+   * Every word the holders use for this idea. One entry is a shared name; two
+   * entries are two groups that worked out the same thing and called it
+   * differently, which is a divergence and not a defect.
+   */
+  words: ConceptWord[];
 }
 
 /**
  * The world's ontology, folded out of the bodies that hold it. There is no
  * separate table and no separate truth: a concept exists because somebody
  * carries it, and a record held by twenty people is one concept with twenty
- * holders. Transmission will copy them (S3); until then a copy is what
- * knowledge is.
+ * holders. The words are folded with it, because a name is a thing people say
+ * to each other and not a property of the rule.
  */
-export function codexOf(bodies: Array<{ techniques: Technique[] }>): ConceptView[] {
+export function codexOf(bodies: Array<{ techniques: Technique[]; lexicon: Lexeme[] }>): ConceptView[] {
   // One entry per *idea*, not per record: two bodies that hold the same
   // signature hold the same thought, whether one showed it to the other or both
   // worked it out. The earliest record is the one the Codex shows, because a
@@ -844,6 +895,7 @@ export function codexOf(bodies: Array<{ techniques: Technique[] }>): ConceptView
       const held = bySignature.get(view.signature);
       if (held) {
         held.holders += 1;
+        countWord(held.words, view);
         if (view.since < held.since) {
           const technique = body.techniques.find((t) => t.rule.id === view.id)!;
           held.since = view.since;
@@ -853,10 +905,24 @@ export function codexOf(bodies: Array<{ techniques: Technique[] }>): ConceptView
         continue;
       }
       const technique = body.techniques.find((t) => t.rule.id === view.id)!;
-      bySignature.set(view.signature, { ...view, holders: 1, origin: technique.rule.origin });
+      const words: ConceptWord[] = [];
+      countWord(words, view);
+      bySignature.set(view.signature, { ...view, holders: 1, origin: technique.rule.origin, words });
     }
   }
   return [...bySignature.values()].sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+}
+
+/** Add one holder's word to the list of words the idea is called by. */
+function countWord(words: ConceptWord[], view: TechniqueView): void {
+  if (!view.label) return;
+  const held = words.find((w) => w.word === view.label);
+  if (held) {
+    held.holders += 1;
+    if (view.namedBy && view.namedBy.since < held.since) held.since = view.namedBy.since;
+    return;
+  }
+  words.push({ word: view.label, kind: view.kind, holders: 1, since: view.namedBy?.since ?? view.since });
 }
 
 /* -------------------------------------------------------------------------- */

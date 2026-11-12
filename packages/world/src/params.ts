@@ -713,8 +713,15 @@ export const ONTOLOGY = {
   TRANSMIT_FACTOR_DRIFT: 0.12,
   /** Chance that one threshold of the condition moves by its own resolution. */
   TRANSMIT_THRESHOLD_DRIFT: 0.25,
-  /** Chance that the words of a record survive the copy at all. */
-  TRANSMIT_LABEL_KEPT: 0.9,
+  /*
+   * The lexicon (S3): what happens to a word when it is said to somebody. A name
+   * is not a property of an idea, it is a possession of a mind; these are the
+   * physical chances of hearing it, hearing it wrong, and keeping it.
+   */
+  /** Chance that a name said by a teacher reaches the learner at all. */
+  WORD_KEPT: 0.9,
+  /** Chance that a name that was heard comes out one sound different. */
+  WORD_DRIFT_CHANCE: 0.25,
 } as const;
 
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */

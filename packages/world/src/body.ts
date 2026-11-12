@@ -17,6 +17,7 @@ import {
   factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, ruleSignature, settleTechniques, techniqueViews,
   type ActiveEffect, type Baseline, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
+import { forgetWord, type Lexeme } from './lexicon';
 
 /**
  * The body of a human being with empty hands.
@@ -144,6 +145,13 @@ export interface Body {
    * this body carries it, and it is forgotten when it is not used.
    */
   techniques: Technique[];
+  /**
+   * The words this body says for the ideas it holds (S3's lexicon). A word is
+   * not a field of the record: it is a possession of a mind, it can be shown to
+   * somebody who already knows the trick, and it is forgotten with the idea it
+   * names.
+   */
+  lexicon: Lexeme[];
   /** The rules in force on this body right now, with the trial they are paying for. */
   effects: ActiveEffect[];
   /** The body's own running mean of what an outcome gives it, per outcome. */
@@ -241,6 +249,8 @@ export interface BodyView {
   techniques: TechniqueView[];
   /** How many records this body holds in all (the list is complete today). */
   techniqueCount: number;
+  /** How many words this body says: the size of the lexicon it carries. */
+  wordCount: number;
 }
 
 /** One body as another one perceived it: the geometry of the encounter. */
@@ -259,7 +269,7 @@ export interface BodyAwareness {
 }
 
 export interface BodyEvent {
-  kind: 'death' | 'injury' | 'birth' | 'technique';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -1607,25 +1617,49 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // `transmit.ts` — and it is the only way knowledge outlives the body that
   // worked it out.
   for (const learned of transmissions(bodies, tick, dtMinutes)) {
-    events.push({
-      kind: 'technique',
-      bodyId: learned.to,
-      severity: 0.28,
-      data: {
-        state: 'learned',
-        mode: learned.mode,
-        from: learned.from,
-        ruleId: learned.technique.rule.id,
-        conceptId: learned.technique.concept.id,
-        signature: learned.signature,
-        label: learned.technique.concept.label,
-        kind: learned.technique.concept.kind,
-        fidelity: round(learned.fidelity, 3),
-        labelLost: learned.labelLost,
-        x: round(learned.technique.rule.origin.place.x, 1),
-        y: round(learned.technique.rule.origin.place.y, 1),
-      },
-    });
+    // A rule and a word are two different things that can change hands, and the
+    // chronicle says which one did: a lesson can give somebody the trick, the
+    // name, or both.
+    if (learned.technique) {
+      events.push({
+        kind: 'technique',
+        bodyId: learned.to,
+        severity: 0.28,
+        data: {
+          state: 'learned',
+          mode: learned.mode,
+          from: learned.from,
+          ruleId: learned.technique.rule.id,
+          conceptId: learned.technique.concept.id,
+          signature: learned.signature,
+          word: learned.word?.lexeme.word ?? '',
+          kind: learned.word?.lexeme.kind ?? '',
+          fidelity: round(learned.fidelity, 3),
+          wordFidelity: learned.word ? round(learned.word.fidelity, 3) : 0,
+          labelLost: learned.labelLost,
+          x: round(learned.technique.rule.origin.place.x, 1),
+          y: round(learned.technique.rule.origin.place.y, 1),
+        },
+      });
+    }
+    if (learned.word) {
+      events.push({
+        kind: 'word',
+        bodyId: learned.to,
+        severity: 0.2,
+        data: {
+          state: 'learned',
+          word: learned.word.lexeme.word,
+          kind: learned.word.lexeme.kind,
+          signature: learned.signature,
+          from: learned.from,
+          mode: learned.mode,
+          fidelity: round(learned.word.fidelity, 3),
+          x: round(learned.word.lexeme.origin.place.x, 1),
+          y: round(learned.word.lexeme.origin.place.y, 1),
+        },
+      });
+    }
   }
   for (const body of bodies) {
     if (body.cause) continue;
@@ -1695,6 +1729,10 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     // Knowledge that is not used is lost. Forgetting is the mechanism that keeps
     // a record proportional to the life that renews it, never a cap on the world.
     for (const gone of forgetTechniques(body, tick)) {
+      const signature = ruleSignature(gone.rule);
+      // A word is forgotten with the idea it names: nothing in this world speaks
+      // for the sake of speaking, so a name with nothing to call is not kept.
+      const word = forgetWord(body, signature, tick);
       events.push({
         kind: 'technique',
         bodyId: body.id,
@@ -1703,13 +1741,29 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           ruleId: gone.rule.id,
           conceptId: gone.concept.id,
           state: 'forgotten',
-          signature: ruleSignature(gone.rule),
-          label: gone.concept.label,
-          kind: gone.concept.kind,
+          signature,
+          // The name the body actually used, which is the lexeme's word.
+          word: word?.word ?? gone.concept.label,
+          kind: word?.kind ?? gone.concept.kind,
           x: round(body.x, 1),
           y: round(body.y, 1),
         },
       });
+      if (word) {
+        events.push({
+          kind: 'word',
+          bodyId: body.id,
+          severity: 0.18,
+          data: {
+            state: 'forgotten',
+            word: word.word,
+            kind: word.kind,
+            signature,
+            x: round(body.x, 1),
+            y: round(body.y, 1),
+          },
+        });
+      }
     }
 
     // A body that cannot walk does not decide and does not wander: it is in the
@@ -2103,6 +2157,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     // Nothing is inherited but a body: what a mind works out is not in the
     // blood, and this one has worked nothing out yet.
     techniques: [],
+    lexicon: [],
     effects: [],
     baselines: {},
     action: 'idle',
@@ -2344,8 +2399,10 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     fear: 0,
     intent: null,
     // The open ontology is empty at t=0: nobody has worked anything out, no
-    // rule is in force, and nothing has been measured yet.
+    // rule is in force, and nothing has been measured yet — and nobody has a
+    // word for anything.
     techniques: [],
+    lexicon: [],
     effects: [],
     baselines: {},
     action: 'idle',
@@ -2420,6 +2477,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     knows: Object.keys(body.bonds).length,
     techniques: techniqueViews(body),
     techniqueCount: body.techniques.length,
+    wordCount: body.lexicon.length,
   };
 }
 
@@ -2469,6 +2527,10 @@ export function normalizeBody(body: Body, tick: number): Body {
   // force and no measurement of its own. The past is not invented: a body
   // starts knowing nothing and learns from the next hour it lives.
   if (!Array.isArray(body.techniques)) body.techniques = [];
+  // A snapshot written before words had a life of their own carries the name in
+  // the record itself. The past is not invented: the body keeps saying that word
+  // through the record, and only a lesson will give it a lexeme of its own.
+  if (!Array.isArray(body.lexicon)) body.lexicon = [];
   if (!Array.isArray(body.effects)) body.effects = [];
   if (!body.baselines || typeof body.baselines !== 'object' || Array.isArray(body.baselines)) body.baselines = {};
   return body;
