@@ -67,8 +67,8 @@ so there is never a second copy of the world.
 
 | Command | What it proves |
 | --- | --- |
-| `npm run typecheck` | all three workspaces typecheck |
-| `npm test` | 174 tests, ~255 s on the RPi5, ~60 s on the x86 host (18 files, threaded) |
+| `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
+| `npm test` | 277 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
 
@@ -1427,6 +1427,31 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-12, session 17 — build host online: the suite and the bundles on the
+x86 host, the images and the deploy on the Pi.** `ssh ops@192.0.2.12`
+answered. The commit was pushed to the bare clone `/home/ops/ai-society-game.git`
+(git, never rsync), the verification clone was reset to it, and there:
+`npm install` green, **`npm run typecheck` green on four workspaces**, **277 tests
+in 27 files green in 113 s** (`vitest run`), **`npm run build` green** (533 modules,
+`dist/assets/index-Dxo9Uan1.js` 809.86 kB / 251.45 kB gzip, and the server bundle
+`apps/server/dist/server.cjs`). On the Pi: both images rebuilt `linux/arm64` and
+`sudo systemctl restart docker-compose@ai-society-game`.
+
+The screenshot of this session, `docs/verification/s17-codex-empty.png`, was taken
+on `192.0.2.12` with **`playwright-core` driving the system `google-chrome`
+(ANGLE/Vulkan)** over ssh — not through an MCP browser — against a dev stack on
+that host: `apps/server/dist/server.cjs` on port 18081 with `DATA_DIR=/tmp/ais-shot`
+(a temporary database, never the production one) and `vite apps/web --port 5175`,
+so `?preview=1` opens the world without a session. The scratch script and the dev
+stack were removed afterwards.
+
+*Declared:* the same suite was also started on the Pi and **did not finish** — the
+machine was at load 12.5 with 265 MB free (other, unrelated tasks running
+Chromium/MCP processes), and the run stopped after every file it reached had
+passed. That is a fact about a loaded 8 GB board, not a verdict on the code: the
+authoritative run of this session is the x86 one above, and `npm test` on the Pi
+is documented as needing the machine to itself.
 
 **2026-11-12, session 16 — build host offline again, everything on the Pi.**
 `ssh ops@192.0.2.12` answered `No route to host` and the host was not woken.
