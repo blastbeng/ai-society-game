@@ -478,7 +478,12 @@ green**; the full local suite **294 tests in 28 files green in 1102 s**;
 `npm run build` green (825.72 kB / 257.20 kB gzip); both images rebuilt
 `linux/arm64` and `sudo systemctl restart docker-compose@ai-society-game`, then
 `/api/health` `{ok:true,worlds:1}` and `/api/status` answering with the world at
-tick 85 006, 137 events, rain 10.9 °C.
+tick 85 833, 137 events, rain 10.9 °C. With the corrected chain in the running
+container (`LLM_CHAIN` printed from `printenv`), the will's counters three
+minutes after the restart read **`asked: 2, accepted: 2`** — against `asked: 21,
+accepted: 6` measured under the old defaults — which is the point of the change:
+a chain that names models that answer stops spending the world's questions on
+404s and timeouts.
 
 The two screenshots were taken on the **Pi itself** with `playwright-core`
 driving the system Chromium (ANGLE/SwiftShader, software — declared, not claimed
