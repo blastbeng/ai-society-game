@@ -26,6 +26,12 @@ services:
       WORLD_SEED: ${WORLD_SEED:-society}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
       APP_SECRET: ${APP_SECRET:-}
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://litellm:4000/v1}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-12000}
+      LLM_BUDGET_PER_MINUTE: ${LLM_BUDGET_PER_MINUTE:-12}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-300}
+      LLM_CHAIN: ${LLM_CHAIN:-openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text}
     volumes:
       # The world lives here: SQLite WAL database and the app secret.
       - ./data:/data

@@ -169,6 +169,48 @@ export default function App() {
     typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches
   ), []);
 
+  // On a phone the inhabitant sheet covers the lower part of the screen. The
+  // camera reserves exactly that much, so a followed body stays in the free part
+  // of the frame instead of behind the panel that describes it. The sheet grows
+  // and shrinks with the body (wounds, needs, actions), so the strip is observed
+  // rather than measured once.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    let observer: ResizeObserver | null = null;
+    let watched: Element | null = null;
+    let frame = 0;
+
+    // The wrapper is the box the player sees; `.body-sheet` inside it is the
+    // panel's own content, which is taller than the scroll box that clips it.
+    const sheetNow = (): Element | null => (
+      narrowScreen() && selectedId ? document.querySelector('.map-body-sheet') : null
+    );
+
+    const apply = (): void => {
+      const sheet = sheetNow();
+      if (sheet !== watched) {
+        observer?.disconnect();
+        watched = sheet;
+        if (sheet) {
+          observer = observer ?? new ResizeObserver(() => apply());
+          observer.observe(sheet);
+        }
+      }
+      // The camera works in CSS pixels, the panel reports its own height.
+      engine.setViewInset(sheet ? sheet.getBoundingClientRect().height : 0);
+    };
+
+    frame = window.requestAnimationFrame(apply);
+    window.addEventListener('resize', apply);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', apply);
+      observer?.disconnect();
+      engine.setViewInset(0);
+    };
+  }, [narrowScreen, selectedId]);
+
   const onSelectFromMap = useCallback((id: string | null) => {
     setSelectedId(id);
     if (id && narrowScreen()) setDrawer(null);

@@ -71,6 +71,59 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-12, session 15 — the will is an order, and the body may always refuse it
+
+**Decision (binding).** A deliberation never acts on the world. What the model
+returns is a *claim*; the world validates it into an **intention**, and an
+intention is nothing more than an order to perform one of the body layer's own
+primitive verbs (`idle`, `wander`, `drink`, `forage`, `sleep`, `shelter`, `nurse`)
+for at most `BODY.INTENT_MINUTES`. It is consulted in `decide()` **after**
+thirst, a cry, cold and sleep debt and before planning a meal, so:
+
+1. **the reflexes are the body and have the last word.** A thirsty body given an
+   order to wander drinks. A body that is not lactating cannot be ordered to
+   nurse. A place the legs cannot use is refused. The will is a preference of a
+   body that is not failing, never a hand that moves it;
+2. **an order cannot invent a verb.** The vocabulary of the will is the
+   vocabulary of the reflexes, and a test asserts that a word outside it is
+   refused by schema. When S2's ontology adds a verb (a technique), it will be
+   because the interpreter can express it with the closed core operations, not
+   because a prompt asked for it;
+3. **the will is not a goal machine.** No order is written into the sheet as an
+   objective, nothing is rewarded, and completing one changes nothing but the
+   body's position and its next decision.
+
+**The journal is state.** Every *answered* deliberation is appended to
+`SimState.journal` — the normalized observation the model was given, the raw
+answer, the validated intention, and why it was accepted or refused. It is in the
+snapshot and in the digest, so `same seed + same journal ⇒ same state hash`, which
+is the replay contract the constitution asks for. An unanswered deliberation
+writes nothing, because nothing happened: that asymmetry is deliberate, since a
+journal entry for an answer that was never used would make a replay depend on a
+network.
+
+**Configuration, not code.** The model chain lives in `LLM_CHAIN` (groups tried in
+order, shuffled inside a group); `packages/llm` names no provider. Per-model
+endpoints and keys are already expressible (`LLM_MODEL_CONFIG`) because the
+administrator must be able to add a non-LiteLLM, OpenAI-compatible endpoint later
+without touching the engine. The blacklist, breaker, budget and cache are
+properties of the *process*, never of a world: they must not enter a snapshot.
+
+**The gateway is an external blocker today, and the fallback is the point.**
+LiteLLM on this host answers `400 no_db_connection` to every chat request (no
+master key, no database), so `will.enabled` is false in production and no model is
+asked. This is exactly the condition the constitution calls "gateway off": the
+game is identical, and the mechanism is verified against a real HTTP server in
+`packages/llm/test/client.test.ts` and `apps/server/test/will.test.ts`. No second
+LLM path is added to work around it — that would be a second source of truth
+about who decides, and the rule is one exit point.
+
+**Verdicts of the audit.** `packages/llm` — **added**. `packages/world/src/will.ts`
+— **added** (pure: types, validation, observation, prompt). `decide()` — **extended**
+(a branch after the survival layers; the ladder itself untouched). `Body` —
+**extended** (`intent`, migrated in `normalizeBody`, in the snapshot/digest/sheet).
+`Admin → HUMAN_HEIGHT_PX` — **fixed** (printed 72 while the parameter is 64).
+
 ### 2026-11-12, session 14 — the clock's tick is not allowed to decide whether a body can walk
 
 **The defect, found on the deployed world.** Fourteen of the eighteen people
@@ -956,13 +1009,55 @@ kilobytes; the number is honest, and the cohort layer is where it stops being.
    a time constant, grief, and three effects on the map. What S2's will will read
    is now a real record of the people a body has lived with.
 
-**Next admissible unit: S2 — will and the open ontology.** The body is closed
-enough to be given a will: an LLM deliberation outside the tick, validated
-intentions delivered to the same layer that applies the reflexes, the decision
-journal in the snapshot, and the first concept/rule records with the interpreter
-that makes them executable. The gate is not "at least N concepts" added by hand —
-it is that the world produces its first concept and a technique that measurably
-changes behaviour, with zero cultural nouns in the engine source.
+**Unit 1 of S2 — the will — closed 2026-11-12, session 15** (this entry): a
+deliberation outside the tick, validated intentions over the body's own verbs,
+the decision journal in the snapshot, and the game identical with the gateway
+off.
+
+### 2026-11-12, session 16 — a camera is a function of time, a panel may not hide what it describes
+
+**Decision (binding).** Anything that moves on its own — a camera, an ease, a
+follow lock, a fade — is a function of **elapsed milliseconds**, never of a count
+of frames. `applyFollow()` used to close a fixed fraction of the distance per
+frame, which is a correct camera at 60 fps and a broken one at 5; on this host,
+drawing at about 1 fps, it did not move at all while the body walked away. The
+pursuit is now `apps/web/src/render/follow.ts`: `k = 1 − e^(−dt/τ)` with
+`FOLLOW_TAU_MS` 120 ms and `FOLLOW_DEAD_ZONE` 0.7 tiles, a pure function with its
+own test file, so the property "the same camera on every machine" is asserted
+rather than assumed. The rule generalises: **the tick already hands every system
+its delta; a system that ignores it is a defect**, and the only exceptions are the
+discrete sprite animations that are meant to step (water frames, walk cycles),
+which are counted in frames on purpose because they are drawing, not physics.
+
+**A panel is a viewport fact, and the frame wins.** The camera may reserve the
+bottom of the screen for the inhabitant sheet, but the reserve is capped at 65 %
+of the viewport and it is measured on the box the player actually sees
+(`.map-body-sheet`), observed rather than sampled once. Writing this down because
+the failure is subtle and repeats: the first version measured the panel's *content*
+(a scroll box is 338 px tall and its content 1 024 px), so the camera reserved a
+strip larger than the phone and parked the followed body exactly where the panel
+began. §"Scale, legibility and following an NPC" is a gate, so the box that is
+measured is part of the contract, not an implementation detail.
+
+**The verification harness is part of the honesty.** Headless Chromium here
+renders at ~1 fps (SwiftShader), so a screenshot cannot show a smoothing that
+needs 400 ms of frames. The capture script now steps the engine's own ticker at
+60 fps and renders once — the same code path, driven explicitly. Recorded so no
+later session reads the harness's frame rate as a property of the product.
+
+**Next admissible unit: S2, unit 2 — the open ontology and its interpreter.**
+`Concept { id, kind, label, props, parents, origin, evidence, since, until? }` and
+`Rule { id, when, then, origin, adoption, cost }` in `packages/world`, with
+`kind` an invented string, `when` a predicate over the core state and `then` a
+composition of the closed core operations (add/subtract a quantity, apply a
+modifier, create/bind a record, move, transform, consume, destroy) — an
+**interpreter, never an `eval`**. Life cycle: hypothesis → validation (zod,
+numeric limits, existing references, conservation) → limited trial → adoption or
+rejection measured on outcomes → persistence and diffusion → forgetting and
+rediscovery. The gate is unchanged: the world produces its first concept and a
+technique that measurably changes behaviour, with zero cultural nouns in the
+engine source. The first consumer must be real (a rule that changes what a body
+does), not a library with no caller.
 
 ## 3. Open questions
 

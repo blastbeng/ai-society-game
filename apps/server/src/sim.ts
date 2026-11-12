@@ -4,6 +4,7 @@ import {
 } from '@ais/world';
 import { createHash } from 'node:crypto';
 import type { Store, WorldRow } from './db';
+import type { JournalEntry } from './deliberate';
 
 export interface SimState {
   prevCategory: WeatherCategory;
@@ -25,6 +26,14 @@ export interface SimState {
   bodies: Body[];
   /** Simulated minute of the last physiology step of the band. */
   lastBodyTick: number;
+  /**
+   * Every deliberation whose answer was used, in order: the normalized input
+   * the model was given, the answer, the intention it produced. It is state —
+   * it is in the snapshot and in the digest — because a replay reads this
+   * instead of a network, and the same seed plus the same journal is the same
+   * world. Empty when no model ever answered, which is a valid world.
+   */
+  journal: JournalEntry[];
 }
 
 export interface SimEvent {
@@ -65,6 +74,7 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     lastEventAt: {},
     bodies: spawnBand(seed, spawn, tick, bodyWorld),
     lastBodyTick: tick,
+    journal: [],
   };
 }
 
@@ -92,6 +102,7 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         bodies: (Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld))
           .map((b) => normalizeBody(b, row.tick)),
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
+        journal: Array.isArray(parsed.journal) ? parsed.journal : [],
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);

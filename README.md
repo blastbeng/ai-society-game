@@ -11,11 +11,11 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S1 — the naked human** (unit 4 closed 2026-11-12: relations and
-  affect — trust, fear, attachment, resentment and debt between two bodies, moved
-  by measured outcomes and forgotten when nothing renews them, on top of unit 3's
-  perception, unit 2's reproduction and unit 1's bodies; see the milestone table
-  below)
+- Status: **S2 — will and the open ontology** (unit 1 closed 2026-11-12: the
+  **will** — a deliberation asked outside the tick, over LiteLLM, whose validated
+  answer becomes an *intention* on one body and an entry in the **decision
+  journal**, with the reflex layer as the body that may always refuse it, and the
+  game identical when the gateway is off; S1 is closed behind it)
 - Live: <http://192.0.2.11:18090> (systemd unit `docker-compose@ai-society-game`)
 
 ---
@@ -25,8 +25,8 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **in progress (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
-| S2 — will and open ontology | not started | LLM deliberation outside the tick |
+| **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
+| **S2 — will and open ontology** | **in progress (session 15: unit 1 closed — the will)** | a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it; the gateway off leaves the game identical. **Not yet**: the concept/rule records and their interpreter (unit 2), which is what will let the world invent its first technique |
 | S3 — learning and transmission | not started | memory, teaching, rediscovery |
 | S4 — the collective | not started | institutions as open records |
 | S5 — individuals that learn | not started | `packages/policy` |
@@ -83,7 +83,13 @@ Copy `.env.example` to `.env` (never commit it).
 | `DB_FILE` | `$DATA_DIR/world.db` | explicit database path |
 | `USERS_SEED_FILE` | *(none)* | `scrypt$…` hashes for the two seed accounts, **outside the repo** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | server bind |
-| `LITELLM_BASE_URL`, `LITELLM_API_KEY`, `LLM_TIMEOUT_MS`, `LLM_BUDGET_PER_MINUTE` | *(unused in S0)* | reserved for S2; no LLM call exists in the tick |
+| `LITELLM_BASE_URL` | `http://127.0.0.1:4000/v1` (`http://litellm:4000/v1` in compose) | the single exit point to the models |
+| `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical |
+| `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure |
+| `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
+| `LLM_MAX_TOKENS` | `300` | ceiling of one answer (the observation is small on purpose) |
+| `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | groups `,` tried in order, `\|` shuffled per request; a `*` names a provider surface and is skipped until the deployment supplies ids |
+| `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway |
 
 `data/` is owned by uid 1000 because the server container runs as `node`.
 
@@ -266,6 +272,15 @@ it covers, never on a coarse grid):
 | `ROCK_SHADOW_STRETCH` | `0.55` | shadow growth per unit of shadow length |
 | `ROCK_SHADOW_FLATTEN` | `0.9` | extra flattening of the baked footprint |
 
+Follow camera (`apps/web/src/render/follow.ts` and `setViewInset` in
+`apps/web/src/render/world.ts`):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `FOLLOW_DEAD_ZONE` | `0.7` tiles | below this the camera does not move: a body shuffling in place does not twitch the frame |
+| `FOLLOW_TAU_MS` | `120` | time constant of the pursuit: 63 % of the remaining distance per 120 ms, whatever the frame rate |
+| `VIEW_INSET_MAX` | `65 %` of the viewport | the strip a bottom panel may reserve before the frame it describes would be swallowed |
+
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
 generator worker and one arrived chunk built per frame** (8 in the arrival
@@ -379,6 +394,117 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-12, session 16 — the camera chases the body in milliseconds, and the phone keeps its people
+
+**Two defects, both found by looking at a screenshot instead of trusting the code.**
+
+**1. The follow camera counted frames, not time.** `applyFollow()` closed 16 % (or
+55 % beyond twelve tiles) of the remaining distance *per frame*. That is the same
+camera at 60 fps on a desktop and a crawl on a phone drawing five frames a second,
+where the body walks out of the frame while the camera is still arriving. On this
+host — whose headless Chromium renders at about **1 fps** under SwiftShader — the
+effect was measured, not argued: `following: "1b0nyyt-0"`, camera pinned 22 tiles
+away, the followed body at y = 877 on an 844 px screen. The pursuit is now a pure
+function, `apps/web/src/render/follow.ts`: a **time constant** (`FOLLOW_TAU_MS`
+120 ms, `k = 1 − e^(−dt/τ)`) over a documented dead zone (`FOLLOW_DEAD_ZONE` 0.7
+tiles), called once per tick with the tick's own delta. Same camera at 12, 60 and
+144 fps, no overshoot, and it arrives at 2 fps. Seven tests
+(`apps/web/test/follow.test.ts`) assert it, including arrival time at 120 fps vs
+12 fps. The dead `followAnchor` field (declared, reset, never read) was deleted.
+
+**2. The phone's inset measured the wrong box.** The camera reserves the bottom of
+the screen for the inhabitant sheet, but `App.tsx` measured `.body-sheet` — the
+panel's *content*, 1 024 px tall inside a 338 px scroll box — so the reserve hit its
+ceiling and the followed body ended up at the sheet's top edge. It now measures the
+wrapper the player sees (`.map-body-sheet`), keeps it in step with a
+`ResizeObserver` (the sheet grows and shrinks with the body's wounds and needs), and
+`setViewInset` caps the reserve at **65 % of the viewport**: a panel may never
+swallow the frame it is describing. At 390×844 the followed adult stands at y = 281
+in a free strip ending at 410.
+
+**Verified through the interface, not through the engine.** Both follow shots
+re-taken by selecting a body on the map and clicking **Follow**: desktop 1600×1000 at
+2× → body at (796, 529), the centre of the frame, sheet reading *Release the camera*,
+134 px tall (`docs/verification/s15-follow-2x-1600.png`); mobile 390×844 at 2× → body
+at (179, 281), above the 338 px sheet, 134 px tall
+(`docs/verification/s15-follow-mobile-390.png`). Suite **251 tests in 25 files**,
+typecheck green on four workspaces, build 804.74 kB (251.23 kB gzip).
+
+**Audit verdicts of this session.**
+
+| Area | Verdict | Reason |
+| --- | --- | --- |
+| `applyFollow` | **rewritten** | per-frame smoothing is a different camera on every machine, and on a slow one it never arrives; a time constant is testable and the test exists |
+| inset effect (`App.tsx`) | **rewritten** | measured the clipped inner element and never re-measured; now the visible wrapper, observed |
+| `setViewInset` | **fixed** | the ceiling was a magic 600 px, larger than the phone's whole frame; it is 65 % of the viewport |
+| `followAnchor` | **deleted** | declared, reset, never read: a field that promised a mechanism that did not exist |
+
+### 2026-11-12, session 15 — the will is an order, and the world does not wait for it
+
+**The unit (S2, unit 1).** The body layer had no will: `decide()` was a reflex
+ladder and nothing could order a body to do anything it was not already driven
+to do. The will is now a real path, end to end: `packages/llm` asks the LiteLLM
+gateway outside the tick for one body at a time; `packages/world/src/will.ts`
+compresses that body's state into a small deterministic observation, asks for one
+JSON object, and **validates** it into an `Intention` over the body's own
+primitive verbs; the server stamps it on the body and appends the answered
+deliberation to `SimState.journal` — the normalized input, the raw answer, the
+intention and why it was accepted or refused.
+
+**What an intention is allowed to be.** An order to perform one of the verbs the
+reflex layer already has (`idle`, `wander`, `drink`, `forage`, `sleep`, `shelter`,
+`nurse`) — never a goal, never a narration, never a new action. It is consulted
+in `decide()` *after* thirst, a cry, cold and sleep debt, and before planning a
+meal: **the reflexes are the body and always have the last word**. A place the
+legs cannot use, an action the body cannot perform (a body that is not lactating
+cannot nurse) or an order past `INTENT_MINUTES` falls through to the reflex ladder
+instead of being obeyed. There is no code path in which the will can kill a body
+by making it stand still while it is thirsty.
+
+**The chain and its degradation, measured, not asserted.** `packages/llm` is a
+small OpenAI-compatible client: chain groups shuffled per request (the order is
+configuration, no provider name in code), one timeout per attempt, one retry per
+model, a per-model blacklist (two attributable failures, TTL 30 s doubling to
+15 min with jitter, soft half-open), a global breaker, a per-minute budget and an
+exact-match cache, with metrics for all of it. **A 429 or a refused connection is
+not the model's fault**: it is counted and it does not cost the model its place.
+Ten tests run against a real local HTTP server (`packages/llm/test/client.test.ts`),
+including a model that rejects `response_format` and a gateway that never answers.
+
+**The journal is state, and that is the replay contract.** Every *answered*
+deliberation enters `SimState.journal`, which is in the snapshot, in the state
+digest and therefore in replay: the same seed plus the same journal is the same
+world. A deliberation that never got an answer writes nothing — no state changed,
+so there is nothing to replay — and the body simply keeps living on its reflexes.
+This is why the game is identical with the gateway off, which two tests assert
+(`maybe()` returns null, the journal stays empty, the state JSON is unchanged).
+
+**External blocker, declared.** The LiteLLM gateway on this host is up
+(`/health/readiness` → healthy) but **cannot authenticate any key**: it is
+configured without a master key and without a database, so
+`POST /v1/chat/completions` answers `400 {"type":"no_db_connection"}` for every
+request, keyed or not. Nothing in this repository can fix that (it is another
+stack's configuration), and the constitution forbids a second LLM path. The
+consequence is honest and visible: in the deployed world `will.enabled` is
+`false`, `LITELLM_API_KEY` is empty in compose, and no model is asked. The
+mechanism is complete and tested against a real HTTP server; it will start asking
+the day the gateway accepts a key, without a line of code changing.
+
+**Audit verdicts of this session.**
+
+| Area | Verdict | Reason |
+| --- | --- | --- |
+| `Admin → HUMAN_HEIGHT_PX` | **fixed** | the panel printed `72 px` while the parameter is `64`: a stale claim about the scale, which is a gate |
+| `Body` record | **extended** | `intent` (an order in force); migrated by `normalizeBody`, in the snapshot, in the digest and in the sheet |
+| `decide()` | **extended**, not rewritten | the reflex ladder is the body; the will is a branch after the survival layers, so no existing survival behaviour changed (214 tests green before and after) |
+| `packages/llm` | **added** | the only exit to the models; no `fetch` and no model name exists anywhere in `packages/world` (asserted by a test that reads the source) |
+
+**Measured.** `observe()` (one JSON-ready observation from state, including the
+perception the body already holds) costs **0.05 ms** per call on the Pi; it is
+called outside the tick, once per 30 simulated minutes, and the tick's own cost is
+unchanged (0.65 ms per tick at the last measurement). Suite: **244 tests in 24
+files** (see §7 for the run of this session).
 
 ### 2026-11-12, session 14 — the band was walking in place, and fourteen people died of thirst beside water
 
@@ -1016,6 +1142,32 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 16** re-ran all five audits on the follow camera and the mobile frame:
+
+| Audit (session 16) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged**: 14 are the *place* score of the spawn search (`spawn.ts`, `types.ts`, `App.tsx`) and 1 is a comment in `bodysprite.ts` about a trapezius. This session adds **zero**: a camera chases a body, a panel reserves a strip. No state machine ends the world, no UI element asks the player for a goal, the idle run is untouched |
+| Cap | no new bound. `setViewInset`'s ceiling is **65 % of the viewport**, a fact about a screen, not about the simulated state; `MAX_INFLIGHT`/`MAX_ARRIVED`/`MIN_CHUNK_CACHE` remain render budgets; `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them. Nothing is sliced: the camera reads one body's position |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0**, and `grep -c THREE apps/web/dist/assets/*.js` → **0, 0**: the runtime bundle carries no 3D renderer. This session changes *where the camera is*, never what is drawn: elevation levels still come from the tile state, y-sort, per-object shadows and the fixed 2:1 projection are untouched |
+| Scale | `HUMAN_HEIGHT_PX` 64 unchanged; `bodyScreenPx` over `ZOOM_LEVELS` → **28 / 28 / 32 / 48 / 64 / 96 / 128 px** (floor 28 at the minimum, 36 at the default, 120–144 at follow). Measured in the screenshots: **134 px** at 2× on both hosts' viewports. Population unchanged; nothing shrinks to fit a crowd |
+| Art | the sheet, the selection ring and the rain are the same tokens; the shot shows the followed body alone in the frame at 2× with its per-object shadow and the meadow's grass and flowers readable. `docs/art/style-bible.md` untouched; no new asset |
+
+**Session 15** re-ran all five audits on the will:
+
+| Audit (session 15) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` **and the new `packages/llm/src`** → **16 hits, unchanged from session 14** (13 `score` + 1 `types.ts` are the *place* score of the spawn search, 1 in `App.tsx` the same number, 1 `ending` a comment in `bodysprite.ts` about a trapezius). The new files add **zero**: an intention is one of the body's own verbs, the journal is an input/output record, the admin panel prints counts. No state machine ends the world; no UI element asks the player for a goal. Idle run unchanged (`sim.test.ts`) |
+| Cap | new occurrences annotated: `INTENT_MAX_TILES` is a *semantic* limit of an order (a place 120 tiles away is not an order a body can carry out), `INTENT_MINUTES` the life of an intention, `will.ts`'s `others.slice(0, ATTENTION_MAX)` the attention a mind holds (the full set is untouched in `Perception.all`), `LLM_BLACKLIST_MAX_MS` / `BREAKER_MAX_MS` / `CACHE_MAX` are budgets of the *network*, `maxTokens` a ceiling of one answer. **Nothing truncates the simulated state**: the journal stores the whole answer and the whole normalized input (the 1 024-character cut of the first draft was removed for exactly this reason), and the snapshot carries it |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0**. This session touches no pixel of the map: an intention changes where a body *is* and what it does, which the existing sprite, y-sort, per-object shadow and projection already draw |
+| Scale | no scale parameter moved: `HUMAN_HEIGHT_PX` is still 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, and `bodyScreenPx` is unchanged. The admin panel now *prints* `HUMAN_HEIGHT_PX` from the parameter instead of the stale `72` |
+| Art | the sheet gains one quiet line ("Will: Forage — because …") in the existing tokens; the admin gains a Will block in the existing Night-theme typography. Screenshots: §6 below and `docs/verification/s15-*` |
+
+**Idle run, this session.** `simulateDays` and `body` tests still pass untouched: with
+`LITELLM_API_KEY` empty the ticker calls `deliberator.maybe()` which returns
+`null` immediately; the band lives, forages, reproduces and dies on its reflexes,
+and the chronicle grows with nobody playing. A world with no model is not a
+worse world, it is the same world with a different mind.
+
 **Session 14** re-ran all five audits on the movement repair:
 
 | Audit (session 14) | Result |
@@ -1207,6 +1359,42 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-12, session 16 — build host offline again, everything on the Pi.**
+`ssh ops@192.0.2.12` answered `No route to host` and the host was not woken.
+On the Pi: typecheck green on four workspaces, **251 tests in 25 files** green
+(746 s; `reproduction.test.ts` alone is 760 s of the wall clock), `npm run build`
+green, both images rebuilt `linux/arm64`, `sudo systemctl restart
+docker-compose@ai-society-game`, `/api/health` `{"ok":true}`. Screenshots were
+produced by the **local gateway `playwright`** against the dev bundle with a
+temporary database in `/tmp/ais-shot` — never the production database.
+
+**A harness fact, declared.** Headless Chromium on this machine renders through
+SwiftShader at about **one frame per second** (`requestAnimationFrame`: 2 calls in
+1.3 s). No smoothing can be observed at that rate, so the capture script drives the
+engine's own ticker at 60 fps (`app.ticker.update(t0 + i·16.7)`) and renders once
+before the shot. That is the same code path the browser runs; no frame-rate claim
+for the Pi is made anywhere in this document, and none is needed: the fix is that
+the camera is now a function of *time*, so the number of frames stops mattering.
+
+**2026-11-12, session 15 — build host offline, everything on the Pi.** `ssh ops@192.0.2.12`
+answered `No route to host` at the start of the session and was not woken. On the
+Pi: typecheck green on **four** workspaces (world, llm, web, server), the suite
+green (**244 tests in 24 files** — the new `packages/llm` file and the will tests),
+`npm run build` green, both images rebuilt `linux/arm64`,
+`sudo systemctl restart docker-compose@ai-society-game`, `/api/health` and
+`/api/status` answering, and the deployed world still ticking. No frame-rate claim
+is made for the Pi (headless Chromium here has no GPU). Screenshots of this
+session were produced by the **local gateway `playwright`** against a dev bundle
+with a temporary database in `/tmp`, never the production database.
+
+**External blocker of this session.** The LiteLLM gateway is healthy but
+unusable for chat from any client: `POST /v1/chat/completions` answers
+`400 no_db_connection` with a key and `401 No api key passed in` without one,
+because the stack has neither a master key nor a database. Nothing in this
+repository can change that; the engine therefore runs with the will disabled, as
+the constitution's "gateway off" case requires. The date is recorded here so a
+future session does not read `will.enabled: false` as a regression.
+
 | Host | Role | State (2026-11-10) |
 | --- | --- | --- |
 | `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
@@ -1320,6 +1508,27 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **The will cannot speak in production until the gateway accepts a key
+  (2026-11-12).** LiteLLM on this host requires a virtual key, validates it
+  against a database that is not configured, and answers `400 no_db_connection`
+  to every chat request. `LITELLM_API_KEY` is therefore empty in compose and
+  `will.enabled` is false: the mechanism is complete and tested against a real
+  HTTP server, but no body in the deployed world has ever been ordered by a
+  model. This is declared, not hidden: `Admin → Will` says it in one line.
+- **The will has no concepts to invent with.** It can order the seven verbs the
+  body layer already has. The open ontology (concepts, rules, the interpreter of
+  the closed core operations) is S2 unit 2; until it exists there is nothing for a
+  body to invent, and no `Concept` record exists at t=0.
+- **No vision, no embeddings and no fast chain yet.** `packages/llm` has one
+  text path with the primary chain; the vision crop, the embedding model and the
+  one-to-one chat chain of §"Models" are later units and are not half-implemented
+  here.
+- **The deliberation cadence is one body per 30 simulated minutes.** With a band
+  of twenty that is one order per body per ten simulated hours — enough to be
+  visible, far below what the budget allows. The cadence is a parameter of the
+  engine (`BODY.WILL_TICK_MINUTES`), not a claim about how often a mind should
+  think.
 
 - **A stone's shadow is drawn under the ground of the tile in front of it.** The
   shadow is depth-sorted with the tiles (`depth + 9`), so when the sun is very low

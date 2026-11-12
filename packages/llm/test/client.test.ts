@@ -1,0 +1,206 @@
+import { createServer, type Server } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { LlmClient, LlmUnavailable, jsonFromText } from '../src/client';
+import { DEFAULT_CHAIN, loadLlmConfig, parseChain } from '../src/config';
+
+interface Reply {
+  status?: number;
+  /** The `choices[0].message.content` of a 200. */
+  content?: string;
+  delayMs?: number;
+  /** Raw body for a non-200, to exercise a provider's error shape. */
+  raw?: unknown;
+}
+
+interface Fake {
+  url: string;
+  counts: Record<string, number>;
+  close: () => Promise<void>;
+  /** Requests that carried `response_format`. */
+  jsonRequests: number;
+}
+
+const open: Fake[] = [];
+
+async function gateway(route: (model: string, n: number, body: Record<string, unknown>) => Reply): Promise<Fake> {
+  const counts: Record<string, number> = {};
+  const fake: Fake = { url: '', counts, jsonRequests: 0, close: async () => undefined };
+  const server: Server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}') as Record<string, unknown> & { model?: string };
+      const model = String(body.model || '');
+      counts[model] = (counts[model] || 0) + 1;
+      if (body.response_format) fake.jsonRequests++;
+      const reply = route(model, counts[model], body);
+      const send = (): void => {
+        const status = reply.status ?? 200;
+        res.statusCode = status;
+        res.setHeader('content-type', 'application/json');
+        if (status === 200) {
+          res.end(JSON.stringify({ choices: [{ message: { content: reply.content ?? '' } }] }));
+        } else {
+          res.end(JSON.stringify(reply.raw ?? { error: { message: `status ${status}` } }));
+        }
+      };
+      if (reply.delayMs) setTimeout(send, reply.delayMs);
+      else send();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  fake.url = `http://127.0.0.1:${port}/v1`;
+  fake.close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  open.push(fake);
+  return fake;
+}
+
+function client(fake: Fake, overrides: Record<string, unknown> = {}, deps: Record<string, unknown> = {}): LlmClient {
+  return new LlmClient(
+    {
+      baseUrl: fake.url,
+      apiKey: 'test-key',
+      timeoutMs: 2_000,
+      budgetPerMinute: 60,
+      maxTokens: 64,
+      chain: parseChain('model-a|model-b,model-c'),
+      jsonMode: true,
+      ...overrides,
+    },
+    deps,
+  );
+}
+
+const ask = (c: LlmClient): Promise<unknown> => c.complete([{ role: 'user', content: 'what next' }], { json: true });
+
+afterEach(async () => {
+  while (open.length) await open.pop()!.close();
+});
+
+describe('the chain is configuration, not code', () => {
+  it('reads the documented chain and skips a provider surface as a model id', () => {
+    const cfg = loadLlmConfig({});
+    expect(cfg.chain.length).toBeGreaterThanOrEqual(1);
+    expect(cfg.baseUrl).toContain('http');
+    // The default names three groups; the wildcard groups are placeholders.
+    expect(DEFAULT_CHAIN.split(',')).toHaveLength(3);
+    const parsed = parseChain('openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text');
+    expect(parsed.map((g) => g.map((m) => m.id))).toEqual([
+      ['openrouter/free'],
+      ['gpt4free/auto', 'gpt4free/free'],
+      ['synthetic/syn:small:text'],
+    ]);
+  });
+
+  it('lets a deployment override the endpoint and the key of one model', () => {
+    const parsed = parseChain('a,b', { b: { baseUrl: 'http://other/v1', apiKey: 'k2' } });
+    // A comma separates groups: `a` and then `b`, in that order.
+    expect(parsed).toEqual([[{ id: 'a' }], [{ id: 'b', baseUrl: 'http://other/v1', apiKey: 'k2' }]]);
+  });
+});
+
+describe('degradation is the normal condition', () => {
+  it('falls through the chain to the model that answers', async () => {
+    const fake = await gateway((model) => (model === 'model-a' ? { status: 500 } : { content: '{"action":"idle"}' }));
+    // Two groups, so the order is fixed: the first model fails, the second answers.
+    const c = client(fake, { chain: parseChain('model-a,model-b') });
+    const out = await ask(c) as { content: string; model: string };
+    expect(out.model).toBe('model-b');
+    expect(out.content).toContain('idle');
+    const m = c.metrics();
+    expect(m.ok).toBe(1);
+    expect(m.failed).toBeGreaterThan(0);
+  });
+
+  it('retries a model once and then blacklists it for a TTL that doubles', async () => {
+    const fake = await gateway(() => ({ status: 503 }));
+    let now = 1_000_000;
+    const c = client(fake, { chain: parseChain('model-a') }, { now: () => now, random: () => 0.99 });
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    // One request, one retry: the specification's two attempts per model.
+    expect(fake.counts['model-a']).toBe(2);
+    const health = c.metrics().models['model-a'];
+    expect(health.failures).toBe(2);
+    expect(health.blacklistedUntil).toBeGreaterThan(now);
+
+    // While the sentence lasts the model is not even called.
+    now += 1_000;
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(fake.counts['model-a']).toBe(2);
+  });
+
+  it('does not blacklist a model for a 429 or for a refused connection', async () => {
+    const fake = await gateway(() => ({ status: 429 }));
+    const c = client(fake, { chain: parseChain('model-a') }, { random: () => 0.99 });
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(c.metrics().models['model-a'].blacklistedUntil).toBe(0);
+
+    const dead = new LlmClient({
+      baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', timeoutMs: 400, chain: parseChain('model-a'), budgetPerMinute: 60,
+    });
+    await expect(ask(dead)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(dead.metrics().models['model-a'].blacklistedUntil).toBe(0);
+  });
+
+  it('treats a timeout as the model\'s fault and opens the breaker after repeated failures', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"action":"idle"}', delayMs: 250 }));
+    let now = 0;
+    const c = client(fake, { timeoutMs: 40, chain: parseChain('model-a') }, { now: () => now, random: () => 0.99 });
+    for (let i = 0; i < 6; i++) {
+      now += 10_000;
+      await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    }
+    const metrics = c.metrics();
+    expect(metrics.models['model-a'].failures).toBeGreaterThanOrEqual(2);
+    expect(metrics.breaker).toBe('open');
+    // The breaker answers without touching the network.
+    const before = fake.counts['model-a'];
+    now += 1_000;
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(fake.counts['model-a']).toBe(before);
+  });
+
+  it('stops at the budget, and an identical question is answered from the cache', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"action":"idle"}' }));
+    const c = client(fake, { budgetPerMinute: 2, chain: parseChain('model-a') });
+    const first = await ask(c) as { via: string };
+    expect(first.via).toBe('network');
+    const second = await ask(c) as { via: string };
+    expect(second.via).toBe('cache');
+    expect(fake.counts['model-a']).toBe(1);
+    // A different question is a different request; the budget is a real ceiling.
+    await c.complete([{ role: 'user', content: 'another' }]);
+    await expect(c.complete([{ role: 'user', content: 'a third' }])).rejects.toBeInstanceOf(LlmUnavailable);
+  });
+
+  it('drops response_format for a model that rejects it, and keeps the answer', async () => {
+    let seen = 0;
+    const fake = await gateway((_model, _n, body) => {
+      if (body.response_format) { seen++; return { status: 400 }; }
+      return { status: 200, content: '{"action":"forage","x":1,"y":2,"minutes":5}' };
+    });
+    const c = client(fake, { chain: parseChain('model-a') });
+    const out = await ask(c) as { content: string };
+    expect(seen).toBe(1);
+    expect(jsonFromText(out.content)).toMatchObject({ action: 'forage' });
+  });
+
+  it('refuses to ask at all without a key, and says why', async () => {
+    const c = new LlmClient({ apiKey: '', chain: parseChain('model-a') });
+    expect(c.enabled).toBe(false);
+    await expect(ask(c)).rejects.toThrow(/not configured/);
+  });
+
+  it('counts an empty answer as a failure, because an empty answer is not one', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '   ' }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    // One attempt: an empty answer is not retried, it is a failure to move on from.
+    expect(c.metrics().models['model-a'].failures).toBe(1);
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(c.metrics().models['model-a'].failures).toBe(2);
+    expect(c.metrics().models['model-a'].blacklistedUntil).toBeGreaterThan(0);
+  });
+});

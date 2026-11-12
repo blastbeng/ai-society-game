@@ -630,6 +630,20 @@ export const BODY = {
    */
   SENSE_CELL_TILES: 8,
 
+  /**
+   * The will (S2). A deliberation is asked outside the tick and its answer is
+   * an *intention*: an order to perform one of the body's own primitive actions,
+   * never a command that overrides the body. It stops binding after this many
+   * simulated minutes, and a place further than `INTENT_MAX_TILES` is refused as
+   * meaningless (a body does not walk a hundred tiles to stand still).
+   */
+  INTENT_MINUTES: 20,
+  INTENT_MAX_TILES: 120,
+  /** How often the server asks one body, in simulated minutes. A cadence of the
+   *  engine, chosen to stay inside `LLM_BUDGET_PER_MINUTE`; it is not a cap on
+   *  anything the world can do. */
+  WILL_TICK_MINUTES: 30,
+
   /** Evictable caches, never caps on the world. */
   TILE_CACHE: 24000,
   WEATHER_CACHE: 4096,

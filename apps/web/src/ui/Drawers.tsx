@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type { BodyView, ChronicleEvent, FrameInfo, PublicWorld, SessionUser } from '../types';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
 import { biomeLabel, dict, type Lang } from '../i18n';
-import { ZOOM_LEVELS } from '../render/iso';
+import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon } from './Icons';
 
@@ -357,6 +357,87 @@ function TargetIconMini() {
   );
 }
 
+interface WillEntry {
+  tick: number;
+  bodyId: string;
+  model: string;
+  latencyMs: number;
+  accepted: boolean;
+  reason: string | null;
+  intention: { action: string; minutes: number } | null;
+}
+
+interface WillPayload {
+  status: {
+    enabled: boolean;
+    asked: number;
+    accepted: number;
+    refused: number;
+    journal: number;
+    cadenceMinutes: number;
+    lastError: string | null;
+    llm: { chain: string[][]; calls: number; ok: number; failed: number; breaker: string; lastModel: string | null };
+  };
+  entries: WillEntry[];
+}
+
+/**
+ * The will of the world, as the administrator sees it: whether the engine is
+ * allowed to ask, what it asked, what the bodies were ordered to do, and why an
+ * answer was refused. No goal is written here — an order is a primitive action
+ * of the body layer, never a task.
+ */
+function WillPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [state, setState] = useState<WillPayload | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = (): void => {
+    fetch('/api/admin/will?limit=5', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => { setState(data as WillPayload); setProblem(null); })
+      .catch((err: Error) => setProblem(err.message));
+  };
+  useEffect(() => { load(); }, []);
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.will}</div>
+      {state ? (
+        <>
+          <p className="sheet-hint">{state.status.enabled ? t.willOn : t.willOff}</p>
+          <div className="stat-grid two mono">
+            <Stat label={t.willAsked} value={String(state.status.asked)} />
+            <Stat label={t.willAccepted} value={String(state.status.accepted)} />
+            <Stat label={t.willRefused} value={String(state.status.refused)} />
+            <Stat label={t.willJournal} value={String(state.status.journal)} />
+          </div>
+          {state.status.llm.chain.length ? (
+            <p className="sheet-hint mono">{t.willChain}: {state.status.llm.chain.map((g) => g.join(' | ')).join(' → ')}</p>
+          ) : null}
+          {state.status.lastError ? <p className="sheet-cause">{t.willLastError}: {state.status.lastError}</p> : null}
+          <div className="section-title">{t.willLast}</div>
+          {state.entries.length === 0 ? (
+            <p className="sheet-empty">{t.willEmpty}</p>
+          ) : (
+            <ul className="aware-list">
+              {state.entries.map((entry) => (
+                <li key={`${entry.tick}-${entry.bodyId}`} className="aware-row">
+                  <span className="mono">#{entry.bodyId}</span>
+                  <span>{entry.intention ? actionLabel(lang, entry.intention.action) : entry.reason ?? '—'}</span>
+                  <span className="mono aware-note">{entry.model}</span>
+                  <span className="mono aware-distance">{Math.round(entry.tick)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : problem ? (
+        <p className="sheet-cause">{problem}</p>
+      ) : null}
+      <button className="chip" onClick={load}>{t.willRefresh}</button>
+    </div>
+  );
+}
+
 function AdminDrawer({
   lang, frame, world, user, onSpeed, onReset, onExport,
 }: {
@@ -405,12 +486,14 @@ function AdminDrawer({
         </div>
       </div>
 
+      <WillPanel lang={lang} />
+
       <div className="panel-block">
         <div className="section-title">Scale</div>
         <div className="param-list">
           <div><span>TILE_PX</span><code>64 × 32</code></div>
           <div><span>LEVEL_PX</span><code>{WORLD.LEVEL_PX} px</code></div>
-          <div><span>HUMAN_HEIGHT_PX</span><code>72 px</code></div>
+          <div><span>HUMAN_HEIGHT_PX</span><code>{HUMAN_HEIGHT_PX} px</code></div>
           <div><span>ZOOM_LEVELS</span><code>{ZOOM_LEVELS.join(' / ')}</code></div>
           <div><span>CHUNK_TILES</span><code>{WORLD.CHUNK_TILES}</code></div>
         </div>

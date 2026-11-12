@@ -216,11 +216,12 @@ describe('the physical chronicle', () => {
   it('keeps the ontology empty at t=0: no invented concept, no culture, no tool', () => {
     const rt = createRuntime(worldRow(1));
     const keys = Object.keys(rt.sim).sort();
-    // Only physical state: weather memory, the water in the soil, and the
-    // bodies of a band with empty hands. No concept, no culture, no tool — the
-    // ontology has not been born yet.
+    // Only physical state: weather memory, the water in the soil, the bodies of a
+    // band with empty hands, and the journal of deliberations (empty: no model
+    // has answered). No concept, no culture, no tool — the ontology has not been
+    // born yet.
     expect(keys).toEqual([
-      'bodies', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
+      'bodies', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
     ]);
     // The band is there, it is alive, it has nothing: no object, no word.
     expect(rt.sim.bodies.length).toBeGreaterThan(0);

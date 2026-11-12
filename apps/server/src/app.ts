@@ -6,7 +6,9 @@ import { z } from 'zod';
 import {
   WORLD, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
+import { LlmClient } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
+import { Deliberator } from './deliberate';
 import {
   checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
   hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
@@ -95,6 +97,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     runtimes.set(row.id, createRuntime(row));
   }
 
+  // The will of the world. One client for the process: the budget, the blacklist
+  // and the breaker are properties of the network, not of a world, and they are
+  // never written to a snapshot. Without a key the client is inert and the
+  // reflex layer is the whole mind — the game is identical, as required.
+  const llm = new LlmClient();
+  const deliberator = new Deliberator({ client: llm });
+
   const initialWorld = (): WorldRow => {
     const row = store.getInitialWorld();
     if (!row) throw new Error('initial world is missing');
@@ -178,6 +187,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       events: store.countEvents(row.id),
       weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
       digest: stateDigest(row, rt.sim, store.countEvents(row.id)),
+      will: (() => {
+        const status = deliberator.status(rt.sim.journal.length);
+        return { enabled: status.enabled, asked: status.asked, accepted: status.accepted, refused: status.refused, journal: status.journal };
+      })(),
     };
   });
 
@@ -377,6 +390,18 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     return { events };
   });
 
+  app.get('/api/admin/will', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
+    const status = deliberator.status(rt.sim.journal.length);
+    // The last deliberations, newest first: the payload is paginated, the
+    // journal itself is state and is never truncated.
+    const limit = Math.max(1, Math.min(50, Number((req.query as { limit?: string }).limit || 10) || 10));
+    const entries = rt.sim.journal.slice(-limit).reverse();
+    return { status, entries };
+  });
+
   app.get('/api/world/snapshot', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
@@ -447,6 +472,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
           });
         }
       }
+      // The will is asked *after* the tick has completed, in its own turn of the
+      // event loop, and never awaited: no model call happens inside the stepping
+      // of the world, and the world never waits on one. The answer, if it ever
+      // comes, lands on a body and in the journal between two ticks.
+      setImmediate(() => {
+        for (const rt of runtimes.values()) void deliberator.maybe(rt);
+      });
       if (counter % 4 === 0) {
         for (const rt of runtimes.values()) {
           broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused, bodies: bodiesView(rt) });

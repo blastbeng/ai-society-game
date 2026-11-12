@@ -763,3 +763,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .map-body-sheet { right: 8px; left: 8px; width: auto; top: auto; bottom: 96px; max-height: 40vh; }
   .need-row { grid-template-columns: 78px 1fr 34px; }
 }
+
+/* The will in force on a body: an order of the body's own primitive action,
+   never a goal. Readable at a glance, quiet when there is none. */
+.sheet-will { margin: 6px 0 0; font-size: 12px; line-height: 1.55; color: var(--text); }
+.sheet-will .will-action { font-weight: 600; color: var(--accent); }
+.sheet-will .will-because { color: var(--muted); }

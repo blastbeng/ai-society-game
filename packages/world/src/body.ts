@@ -7,6 +7,7 @@ import { weatherAt, type Weather } from './weather';
 import { BIOMES } from './biomes';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
+import type { Intention } from './will';
 import {
   bondViews, blocked, decayBonds, fearOf, grieved, knows, nursed, normalizeBond, roomBetween, sharedWarmth,
   updateAffect, warmthPreference, type Bond, type BondView,
@@ -124,6 +125,13 @@ export interface Body {
    */
   distress: number;
   fear: number;
+  /**
+   * The will (S2): the last validated intention delivered from outside the tick,
+   * or null. It orders one of the body's own primitive actions and stops
+   * binding after `BODY.INTENT_MINUTES`; the reflexes above it are the body and
+   * always have the last word when the body is failing.
+   */
+  intent: Intention | null;
 
   action: BodyAction;
   /** True once the body has reached the spot where the action happens. */
@@ -199,6 +207,8 @@ export interface BodyView {
   distress: number;
   /** How much harm it expects from what it can see, 0..1. */
   fear: number;
+  /** The will in force on this body, as the sheet shows it: an order, not a goal. */
+  intent: { action: BodyAction; until: number; because: string } | null;
   /**
    * What this body has learned about the people it has met, strongest first.
    * The list is cut for the payload (`BOND_VIEW_MAX`) and `knows` says how many
@@ -1043,6 +1053,99 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     return true;
   };
 
+  /**
+   * 3b. The will (S2).
+   *
+   * A deliberation asked outside the tick has left an intention on this body.
+   * It is an order to perform one of the body's *own* primitive actions, and it
+   * is obeyed only here — after thirst, a cry, cold and sleep debt have already
+   * had their say — because the reflexes are the body and the will is what the
+   * body does when it is not failing.
+   *
+   * A place the legs cannot use, an action the body cannot perform (a body that
+   * is not lactating cannot nurse) and an order that has expired are all
+   * refused by falling through to the reflexes below: the will is never allowed
+   * to make a body do something the body cannot do.
+   */
+  const pursueIntent = (): boolean => {
+    const intent = body.intent;
+    if (!intent) return false;
+    if (tick > intent.until) {
+      body.intent = null;
+      return false;
+    }
+    const order = (action: BodyAction, gx: number | null, gy: number | null, minutes: number): boolean => {
+      body.action = action;
+      body.goalX = gx;
+      body.goalY = gy;
+      body.actionUntil = tick + Math.min(minutes, BODY.DECISION_MINUTES);
+      return true;
+    };
+    // Where the will pointed, if it pointed anywhere and the ground there is
+    // ground a body can stand on and use.
+    const pointed = intent.x != null && intent.y != null
+      ? { x: intent.x, y: intent.y, sense: world.local(Math.round(intent.x), Math.round(intent.y)) }
+      : null;
+    switch (intent.action) {
+      case 'idle':
+        return order('idle', null, null, intent.minutes);
+      case 'drink': {
+        const path = world.waterPath(body.x, body.y);
+        if (path && path.length) {
+          const end = path[path.length - 1];
+          world.setRoute(body.id, `${end.x},${end.y}`, path.slice());
+          return order('drink', end.x, end.y, intent.minutes);
+        }
+        const aim = world.towardWater(body.x, body.y) ?? world.downhill(body.x, body.y);
+        if (!aim) return false;
+        world.setRoute(body.id, `${aim.x},${aim.y}`, null);
+        return order('drink', aim.x, aim.y, BODY.TRAVEL_LIMIT_MINUTES);
+      }
+      case 'forage': {
+        const spot = pointed && pointed.sense.walkable && pointed.sense.food > 0.16
+          ? { x: pointed.x, y: pointed.y }
+          : scan(world, body, (sense) => sense.walkable && sense.food > 0.16);
+        if (!spot) return false;
+        return order('forage', spot.x, spot.y, intent.minutes);
+      }
+      case 'shelter':
+        if (pointed && pointed.sense.walkable && !pointed.sense.water) {
+          return order('shelter', pointed.x, pointed.y, intent.minutes);
+        }
+        return seekShelter('shelter');
+      case 'sleep': {
+        if (pointed && pointed.sense.walkable && !pointed.sense.water) {
+          return order('sleep', pointed.x, pointed.y, intent.minutes);
+        }
+        const spot = scan(world, body, (sense) => sense.shelter > 0.28 && !sense.water, body.homeX, body.homeY);
+        return order('sleep', spot ? spot.x : body.homeX, spot ? spot.y : body.homeY, intent.minutes);
+      }
+      case 'wander': {
+        let gx = intent.x;
+        let gy = intent.y;
+        if (gx == null || gy == null) {
+          // No place named: the body walks out on its own bearing, so that the
+          // same order never sends two different people to the same spot.
+          const roll = hash2(world.seed ^ 0x9e37, Math.round(body.x * 3), Math.round(tick / BODY.DECISION_MINUTES));
+          const angle = body.bearing + roll * Math.PI * 2;
+          const r = 3 + roll * 6;
+          gx = body.homeX + Math.cos(angle) * r;
+          gy = body.homeY + Math.sin(angle) * r;
+        }
+        return order('wander', gx, gy, intent.minutes);
+      }
+      case 'nurse': {
+        if (!(body.nursingUntil != null && body.nursingUntil > tick)) return false;
+        const child = band.find((other) => other.motherId === body.id && !other.carriedBy && !other.cause);
+        const target = pointed ? { x: pointed.x, y: pointed.y } : child ? { x: child.x, y: child.y } : null;
+        if (!target) return false;
+        return order('nurse', target.x, target.y, intent.minutes);
+      }
+      default:
+        return false;
+    }
+  };
+
   // 1. Thirst. Water has no substitute.
   if (water < BODY.THIRST_BELOW) {
     // Drink from the bank: a body walks to the edge and drinks there, it does
@@ -1114,6 +1217,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     body.actionUntil = tick + BODY.DECISION_MINUTES;
     return;
   }
+
+  // 3b. An order from the will, if one is in force and the body is not failing.
+  if (pursueIntent()) return;
 
   // 4. Fuel. Hunger is the glycogen store, not the fat reserve: a body eats
   //    before it burns fat, and plans while it is still comfortable. Shivering
@@ -1868,6 +1974,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     bonds: {},
     distress: 0,
     fear: 0,
+    intent: null,
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -2105,6 +2212,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     bonds: {},
     distress: 0,
     fear: 0,
+    intent: null,
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -2170,6 +2278,9 @@ export function bodyView(body: Body, tick: number): BodyView {
     })),
     distress: round(body.distress, 2),
     fear: round(body.fear, 2),
+    intent: body.intent
+      ? { action: body.intent.action, until: round(body.intent.until, 1), because: body.intent.because }
+      : null,
     bonds: bondViews(body),
     knows: Object.keys(body.bonds).length,
   };
@@ -2214,6 +2325,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before motion was carried has nothing owed to it: the
   // body starts its next step with the distance that step buys, and no more.
   if (typeof body.stepCarry !== 'number' || !Number.isFinite(body.stepCarry)) body.stepCarry = 0;
+  // A snapshot written before the will existed has no order in force: the body
+  // is given none, and its reflexes speak for it until a deliberation arrives.
+  if (body.intent === undefined) body.intent = null;
   return body;
 }
 

@@ -10,6 +10,7 @@ import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
 import { rockShadowPose } from './boulder';
+import { followStep } from './follow';
 import { bodyFrame, bodyKey, bodyShadowScale, paintBody, poseFor, type BodyLook, type BodyPose } from './bodysprite';
 import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
@@ -220,6 +221,8 @@ export interface BodyView {
   }>;
   /** How many bonds it holds in all: the list above is cut for the payload. */
   knows: number;
+  /** The intention in force on this body, or null: an order, never a goal. */
+  intent: { action: string; until: number; because: string } | null;
 }
 
 export interface EngineOptions {
@@ -367,6 +370,13 @@ export class WorldEngine {
   private followId: string | null = null;
   /** Smoothing of the follow camera: the screen never snaps between bodies. */
   private followAnchor: { x: number; y: number } | null = null;
+  /**
+   * Screen height covered by a panel at the bottom of the viewport (the
+   * inhabitant sheet on a phone). The camera centres in the *free* part of the
+   * screen, so following a body never parks it behind the sheet that describes
+   * it. It is a viewport fact, not a world fact.
+   */
+  private viewInsetBottom = 0;
   private bodyTimer = 0;
   private showClouds = true;
   private showShadows = true;
@@ -456,7 +466,8 @@ export class WorldEngine {
     const h = this.app.screen.height;
     this.worldLayer.scale.set(this.zoom);
     this.worldLayer.x = Math.round(w / 2 - isoX(this.camX, this.camY) * this.zoom);
-    this.worldLayer.y = Math.round(h / 2 - (isoY(this.camX, this.camY, this.camLevel) + TILE_H / 2) * this.zoom);
+    const freeH = Math.max(120, h - this.viewInsetBottom);
+    this.worldLayer.y = Math.round(freeH / 2 - (isoY(this.camX, this.camY, this.camLevel) + TILE_H / 2) * this.zoom);
     this.cloudShadowLayer.scale.set(this.zoom);
     this.cloudShadowLayer.x = this.worldLayer.x;
     this.cloudShadowLayer.y = this.worldLayer.y;
@@ -726,6 +737,22 @@ export class WorldEngine {
     this.refreshMarkers();
   }
 
+  /**
+   * Reserve the bottom of the screen for a panel, and re-centre the camera.
+   *
+   * The reserve is capped at 65 % of the viewport: a panel may never swallow the
+   * frame, because the free strip has to stay big enough to show the body the
+   * panel is describing. The ceiling is a viewport fact, not a world cap.
+   */
+  setViewInset(bottomPx: number): void {
+    const ceiling = Math.max(120, Math.round(this.app.screen.height * 0.65));
+    const value = Math.max(0, Math.min(ceiling, Math.round(bottomPx)));
+    if (value === this.viewInsetBottom) return;
+    this.viewInsetBottom = value;
+    this.applyCamera();
+    this.updateVisible(false);
+  }
+
   isFollowing(): string | null {
     return this.followId;
   }
@@ -748,18 +775,16 @@ export class WorldEngine {
    * with every step of the body it is holding, and the body stays centred over
    * long distances, across biomes and up and down the terraces.
    */
-  private applyFollow(): void {
+  private applyFollow(dt: number): void {
     if (!this.followId) return;
     const item = this.bodies.get(this.followId);
     if (!item) return;
     const v = item.view;
-    const dx = v.x - this.camX;
-    const dy = v.y - this.camY;
-    const gap = Math.hypot(dx, dy);
-    if (gap < 0.7) return;
-    const k = gap > 12 ? 0.55 : 0.16;
-    this.camX += dx * k;
-    this.camY += dy * k;
+    const step = followStep(this.camX, this.camY, v, dt);
+    if (!step) return;
+    const gap = Math.hypot(v.x - this.camX, v.y - this.camY);
+    this.camX = step.x;
+    this.camY = step.y;
     this.camLevel = v.level;
     this.applyCamera();
     if (gap > 5) this.updateVisible(false);
@@ -1762,7 +1787,7 @@ export class WorldEngine {
         item.sprite.position.set(item.renderX, item.renderY);
         item.marker.position.set(item.renderX, item.renderY);
       }
-      this.applyFollow();
+      this.applyFollow(dt);
     }
 
     this.statusTimer += dt;

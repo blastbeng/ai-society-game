@@ -132,6 +132,16 @@ export function BodySheet({
       <Bar label={t.fatigue} value={1 - body.fatigue} tone="good" />
       {body.injury > 0.02 ? <Bar label={t.injury} value={1 - body.injury} tone={tone(1 - body.injury)} /> : null}
 
+      <div className="section-title">{t.will}</div>
+      {body.intent ? (
+        <p className="sheet-will">
+          <span className="will-action">{actionLabel(lang, body.intent.action)}</span>
+          {body.intent.because ? <span className="will-because"> — {t.willBecause} {body.intent.because}</span> : null}
+        </p>
+      ) : (
+        <p className="sheet-empty">{t.willNone}</p>
+      )}
+
       <div className="section-title">{t.feels}</div>
       <Bar label={t.distress} value={1 - body.distress} tone={tone(1 - body.distress)} />
       <Bar label={t.fearAffect} value={1 - body.fear} tone={tone(1 - body.fear)} />
