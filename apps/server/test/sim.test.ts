@@ -124,11 +124,20 @@ describe('the physical chronicle', () => {
     expect((BODY.WALK_MPS * simSeconds) / WORLD.TILE_METRES).toBeCloseTo(3.375, 6);
     expect(BODY.WALK_MPS * simSeconds).toBeCloseTo(BODY.WALK_MPS_REAL * realSeconds, 6);
 
-    // The calendar rolls on the boundary of a simulated day, whatever the pace.
-    const dusk = 100 * WORLD.MINUTES_PER_DAY - WORLD.EPOCH_MINUTES - 1 / 120;
+    // The calendar rolls on the boundary of a simulated day, whatever the pace,
+    // and it counts the days of *this* world: tick 0 is year 1, day 1, while the
+    // planet's orbital position keeps its own epoch (what the season reads).
+    // A civil day ends at the planet's own midnight, which is offset from the
+    // epoch by the six hours of the genesis morning.
+    const dusk = 100 * WORLD.MINUTES_PER_DAY - (WORLD.EPOCH_MINUTES % WORLD.MINUTES_PER_DAY) - 1 / 120;
     const beforeMidnight = worldTime(dusk);
     const afterMidnight = worldTime(dusk + 1 / 60);
-    expect(afterMidnight.dayOfYear).toBe(beforeMidnight.dayOfYear + 1);
+    expect(beforeMidnight.dayOfYear).toBe(100);
+    expect(afterMidnight.dayOfYear).toBe(101);
+    // The planet's clock never jumps: the two readings are the same minutes,
+    // counted in two ways.
+    expect(afterMidnight.hour).toBe(0);
+    expect(beforeMidnight.hour).toBe(23);
     expect(afterMidnight.totalMinutes - beforeMidnight.totalMinutes).toBeCloseTo(1 / 60, 9);
   });
 

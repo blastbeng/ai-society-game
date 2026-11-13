@@ -41,9 +41,14 @@ export function worldTime(totalMinutes: number): WorldClock {
   // the first instant of it), and the world's age is what is left above that
   // epoch: the two readings move together, one day apiece, from tick 0.
   const planet = Math.max(0, totalMinutes + WORLD.EPOCH_MINUTES);
-  const age = planet - WORLD.EPOCH_MINUTES;
-  const year = 1 + Math.floor(age / WORLD.MINUTES_PER_YEAR);
-  const dayOfYear = 1 + Math.floor((age % WORLD.MINUTES_PER_YEAR) / WORLD.MINUTES_PER_DAY);
+  // The civil days are counted between two midnights, as a calendar is: the day
+  // of the birth of a world is the day that contains its first tick (a short
+  // one when the world is born at six in the morning), and every following day
+  // begins when the planet's own clock passes midnight — the same instant the
+  // hour in the header goes back to 00:00, so the two readings never disagree.
+  const day = Math.floor(planet / WORLD.MINUTES_PER_DAY) - Math.floor(WORLD.EPOCH_MINUTES / WORLD.MINUTES_PER_DAY);
+  const year = 1 + Math.floor(day / WORLD.DAYS_PER_YEAR);
+  const dayOfYear = 1 + (day % WORLD.DAYS_PER_YEAR);
   const orbitalDay = 1 + Math.floor((planet % WORLD.MINUTES_PER_YEAR) / WORLD.MINUTES_PER_DAY);
   const minutesOfDay = planet % WORLD.MINUTES_PER_DAY;
   const hour = Math.floor(minutesOfDay / 60);

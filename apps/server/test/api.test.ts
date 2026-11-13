@@ -169,6 +169,15 @@ describe('registration and world creation are switched off, as decided', () => {
     const afterDrawn = (await get('/api/world/state', cookie)).json();
     expect(afterDrawn.bodies.length).toBeGreaterThan(0);
     expect(afterDrawn.digest).not.toBe(before.digest);
+    // The date is reset with the world: a world that has lived nothing reads
+    // year 1, day 1, six in the morning — the calendar of this world, not the
+    // planet's orbital day, which is what the season and the sun read (and
+    // which keeps the world starting in summer).
+    expect(afterDrawn.clock.year).toBe(1);
+    expect(afterDrawn.clock.dayOfYear).toBe(1);
+    expect(afterDrawn.clock.orbitalDay).toBeGreaterThan(1);
+    expect(afterDrawn.clock.hour).toBe(6);
+    expect(afterDrawn.clock.season).toBe('summer');
 
     // A seed the administrator asks for is the seed that is used, and the same
     // seed is the same world: same spawn, same band, same digest. This is what
