@@ -22,7 +22,7 @@
  * adopted or rejected by the result. A body forgets what it does not use.
  */
 
-import { ONTOLOGY, WORLD } from './params';
+import { BODY, ONTOLOGY, WORLD } from './params';
 import { clamp, hash4, hashId } from './noise';
 import { cleanWord, wordFor, type Lexeme } from './lexicon';
 
@@ -702,36 +702,100 @@ function parseEffect(raw: unknown): Effect | null {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * The needs a body can work something out *about*, with the level at which each
+ * of them stops being comfortable and the direction a healthy body is in.
+ *
+ * A hypothesis is about what is failing. A body short of water works out
+ * something about water, not about the wind, and this is the only place where
+ * the choice is made. The thresholds are the body layer's own (a physiological
+ * limit, never a cultural one) and the facts are the same numbers the
+ * interpreter already reads: this table adds no vocabulary to the world.
+ *
+ * `healthy` is the direction the body must be in for the rule to apply, which
+ * is also the direction in which it can act at all: a fed body experiments
+ * (`fireTechniques` runs only above hunger), a tired, hurt or overheated one
+ * stops. A condition placed on the unhealthy side of a store would be a
+ * sentence the body can never be in the state to try.
+ */
+const FAILING_NEEDS: ReadonlyArray<{ fact: FactKey; healthy: Comparator; threshold: number }> = [
+  { fact: 'body.energy', healthy: 'gte', threshold: BODY.HUNGER_BELOW },
+  { fact: 'body.water', healthy: 'gte', threshold: BODY.THIRST_BELOW },
+  { fact: 'body.coreC', healthy: 'gte', threshold: BODY.COLD_SEEK_BELOW_C },
+  { fact: 'body.fatigue', healthy: 'lte', threshold: BODY.SLEEP_ABOVE },
+  { fact: 'body.coreC', healthy: 'lte', threshold: BODY.HOT_SEEK_ABOVE_C },
+  { fact: 'body.injury', healthy: 'lte', threshold: BODY.INJURY_FAILS_ABOVE },
+];
+
+/**
+ * The need that is failing hardest, measured in resolution steps of its own
+ * fact, or null when the body is comfortable in every one of them.
+ */
+function mostFailing(facts: FactSheet): { fact: FactKey; healthy: Comparator } | null {
+  let worst: { fact: FactKey; healthy: Comparator } | null = null;
+  let depth = 0;
+  for (const need of FAILING_NEEDS) {
+    const value = facts[need.fact];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const past = need.healthy === 'gte' ? need.threshold - value : value - need.threshold;
+    const severity = past > 0 ? past / FACT_STEP[need.fact] : 0;
+    if (severity > depth) {
+      depth = severity;
+      worst = { fact: need.fact, healthy: need.healthy };
+    }
+  }
+  return worst;
+}
+
+/**
  * A hypothesis drawn from a body's own measured history.
  *
  * This is the proposer that exists when no mind is available: it does not know
  * what anything is called and it invents no word. It looks at the outcome the
- * body has actually measured, conditions the rule on one of its own facts at
- * the resolution of that fact, and tries a factor and a price drawn from a small
- * documented grid. Whether the idea is any good is not decided here: it is
- * decided by the trials that follow, exactly as it is for a claim a model made.
+ * body has actually measured, conditions the rule on the need that is failing
+ * (or on a fact drawn over the vocabulary when nothing is), at the resolution of
+ * that fact, and tries a factor and a price from a small documented grid.
  */
 export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: number): ClaimVerdict {
   const baseline = baselineOf(host, 'forage.kcal');
   if (!baseline || baseline.n < ONTOLOGY.PROPOSE_MIN_REALISATIONS) return { technique: null, lexeme: null, reason: 'no-experience' };
-  // One idea at a time: a body that is already trying something new finishes
-  // the trial before it invents another.
-  if (host.techniques.some((t) => t.rule.adoption.state === 'trial' && (t.rule.until == null || t.rule.until > tick))) {
+  // One idea at a time: a body that is already testing a hypothesis finishes the
+  // trial before it works out another. The trial that counts is **its own**
+  // (`origin.agent` is this body): a record a body *learned* from somebody else
+  // is not an experiment it designed, and letting a copy block the mind that
+  // holds it made knowledge suppress invention. Measured before this rule
+  // (seed 1234, band of 18, 40 days): 5 ideas in 960 asks, because 103 copied
+  // trials were sitting on the band and a copy lives until it is forgotten
+  // (`FORGET_DAYS`). One idea at a time means one *experiment* at a time.
+  if (host.techniques.some((t) => t.rule.adoption.state === 'trial'
+    && t.rule.origin.agent === host.id
+    && (t.rule.until == null || t.rule.until > tick))) {
     return { technique: null, lexeme: null, reason: 'already-trying' };
   }
   const roll = hash4(hashId(host.id), Math.floor(tick), 0x51ee, 3);
   if (roll > ONTOLOGY.PROPOSE_CHANCE) return { technique: null, lexeme: null, reason: 'not-now' };
 
-  const fact = FACT_KEYS[Math.floor(hash4(hashId(host.id), Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
+  // What is failing decides the subject of the idea. Because that choice follows
+  // from the body's state instead of from a draw over the whole vocabulary, the
+  // same problem can produce the same idea again in another life — which is the
+  // only way the world can *rediscover* something it has lost (S3).
+  //
+  // A comfortable body has no problem to solve, so it explores instead: the
+  // subject is drawn over the whole vocabulary as it always was. Idle curiosity
+  // is what keeps a band's ideas from collapsing onto its hungers.
+  const failing = mostFailing(facts);
+  const fact = failing?.fact
+    ?? FACT_KEYS[Math.floor(hash4(hashId(host.id), Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
   const step = FACT_STEP[fact];
   const current = facts[fact];
-  // The condition is drawn so that it is true now, so that the idea is tried
-  // while the body is in the state that made it: a rule nobody can reach is
-  // not a hypothesis, it is a sentence about nothing.
-  const up = hash4(hashId(host.id), Math.floor(tick), 2, 9) < 0.5;
+  // The threshold sits one resolution past the body's own value, on the healthy
+  // side: the rule applies as soon as the body is a little closer to well than
+  // it was when it measured the outcome, which is when it is able to act on it.
+  const healthy: Comparator = failing
+    ? failing.healthy
+    : hash4(hashId(host.id), Math.floor(tick), 2, 9) < 0.5 ? 'gte' : 'lte';
   const raise = hash4(hashId(host.id), Math.floor(tick), 3, 11);
-  const value = up ? current + step * (0.5 + raise) : current - step * (0.5 + raise);
-  const op: Comparator = up ? 'gte' : 'lte';
+  const value = healthy === 'gte' ? current + step * (0.5 + raise) : current - step * (0.5 + raise);
+  const op: Comparator = healthy;
   const factors = [1.15, 1.25, 1.35, 1.5, 1.7];
   const factor = factors[Math.floor(hash4(hashId(host.id), Math.floor(tick), 4, 13) * factors.length) % factors.length];
   const prices = [0.08, 0.15, 0.25, 0.4];

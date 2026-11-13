@@ -365,4 +365,87 @@ describe('a hypothesis drawn from experience is deterministic and needs experien
       expect(proposeFromHistory(h, facts(), tick).reason).toBe('already-trying');
     }
   });
+
+  it('does not let a learned record stop the mind that holds it from an idea of its own', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    let learned: Technique | null = null;
+    for (let tick = 0; tick < 4000 && !learned; tick += 30) learned = proposeFromHistory(h, facts(), tick).technique;
+    expect(learned).not.toBeNull();
+    // The same record, but it came from somebody else: a body that was *shown*
+    // something is not thereby busy with an experiment of its own.
+    learned!.rule.origin = { ...learned!.rule.origin, agent: 'b-9', via: 'teaching' };
+    h.techniques.push(learned!);
+    let own = 0;
+    for (let tick = 5000; tick < 9000; tick += 30) {
+      if (proposeFromHistory(h, facts(), tick).technique) own++;
+    }
+    expect(own).toBeGreaterThan(0);
+
+    // Its own trial, instead, is one experiment at a time.
+    let mine: Technique | null = null;
+    for (let tick = 9100; tick < 13000 && !mine; tick += 30) mine = proposeFromHistory(h, facts(), tick).technique;
+    expect(mine).not.toBeNull();
+    h.techniques.push(mine!);
+    for (let tick = 14000; tick < 18000; tick += 30) {
+      expect(proposeFromHistory(h, facts(), tick).reason).toBe('already-trying');
+    }
+  });
+
+  it('works out something about the need that is failing, not about the weather', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    // One state per run: everything comfortable but the one need named. The
+    // idea is about that need, in the direction in which the body can act.
+    const cases = [
+      { over: { 'body.water': 0.2 }, fact: 'body.water', op: 'gte' },
+      { over: { 'body.energy': 0.2 }, fact: 'body.energy', op: 'gte' },
+      { over: { 'body.coreC': 35.6 }, fact: 'body.coreC', op: 'gte' },
+      { over: { 'body.fatigue': 0.98 }, fact: 'body.fatigue', op: 'lte' },
+      { over: { 'body.injury': 0.9 }, fact: 'body.injury', op: 'lte' },
+    ];
+    for (const { over, fact, op } of cases) {
+      const state = facts({
+        'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 37, 'body.injury': 0,
+        ...over,
+      });
+      let made = 0;
+      for (let tick = 0; tick < 4000; tick += 30) {
+        const verdict = proposeFromHistory(h, state, tick);
+        if (!verdict.technique) continue;
+        made++;
+        const when = verdict.technique.rule.when as { fact: string; op: string };
+        expect(when.fact).toBe(fact);
+        expect(when.op).toBe(op);
+      }
+      expect(made).toBeGreaterThan(0);
+    }
+  });
+
+  it('can work out the same idea twice, which is how a lost idea comes back', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    const thirsty = facts({ 'body.water': 0.2, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 37, 'body.injury': 0 });
+    const shapes: string[] = [];
+    for (let tick = 0; tick < 4000; tick += 30) {
+      const verdict = proposeFromHistory(h, thirsty, tick);
+      if (verdict.technique) shapes.push(ruleSignature(verdict.technique.rule));
+    }
+    expect(shapes.length).toBeGreaterThan(1);
+    // The variety left in a hypothesis is its factor and its duration, drawn
+    // from the documented grid; the subject follows from the body's state. So a
+    // mind that solves the same problem again reaches the *same idea*, which is
+    // what makes a rediscovery observable at all.
+    expect(new Set(shapes).size).toBeLessThan(shapes.length);
+  });
+
+  it('explores when nothing is failing, so a band at ease does not think only of one thing', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    const atEase = facts({
+      'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 37, 'body.injury': 0,
+    });
+    const subjects = new Set<string>();
+    for (let tick = 0; tick < 6000; tick += 30) {
+      const verdict = proposeFromHistory(h, atEase, tick);
+      if (verdict.technique) subjects.add((verdict.technique.rule.when as { fact: string }).fact);
+    }
+    expect(subjects.size).toBeGreaterThan(1);
+  });
 });

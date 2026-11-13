@@ -19,7 +19,12 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
   lesson (never visible to a bystander), copied with one sound lost, forgotten
   with the idea it names. The Codex counts one concept with many holders and
   shows every word the holders use for it, so two groups that name the same idea
-  differently are visible as *one idea, two words*. **S2 — will and the open ontology** (closed 2026-11-12, in two units:
+  differently are visible as *one idea, two words*. Unit 3 (2026-11-13, session
+  26): **an idea the world has lost comes back** — a hypothesis is now about the
+  need that is failing, so the same problem reaches the same shape again, and a
+  copy no longer stops the mind that holds it from inventing (measured over 200
+  simulated days on two seeds: 63 and 75 ideas, 611 and 603 holders, 4 and 2
+  rediscoveries). **S2 — will and the open ontology** (closed 2026-11-12, in two units:
   the **will** — a deliberation asked outside the tick whose validated answer
   becomes an *intention* on one body and an entry in the **decision journal**,
   with the reflex layer as the body that may always refuse it — and the **open
@@ -39,7 +44,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
-| S3 — learning and transmission | **in progress (session 21: transmission; session 22: the lexicon)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Still open: transmission decided by the policy (S5), and the S3 gate measured over generations (hundreds of days, one loss and one rediscovery end to end) |
+| S3 — learning and transmission | **in progress (session 21: transmission; session 22: the lexicon; session 26: loss and rediscovery)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Still open: transmission decided by the policy (S5), named concepts (need a model), and the gate's **three generations** clause (≈20 000 simulated days, a threaded run on the x86 host) |
 | S4 — the collective | not started | institutions as open records |
 | S5 — individuals that learn | not started | `packages/policy` |
 | S6 — widening world | not started | migration, settlements, conflict |
@@ -78,6 +83,7 @@ so there is never a second copy of the world.
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
 | `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
+| `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
 
 ## 3. Environment
@@ -328,6 +334,18 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `WORD_KEPT` | `0.9` | chance that a name said by a teacher reaches the learner at all |
 | `WORD_DRIFT_CHANCE` | `0.25` | chance that a heard word comes out one sound different (drop / swap / double) |
 
+| `WORD_DRIFT_CHANCE` | `0.25` | chance that a heard word comes out one sound different (drop / swap / double) |
+
+**The subject of a hypothesis is not a parameter, it is the body's state**
+(2026-11-13, session 26). `proposeFromHistory` conditions a rule on the most
+acute need past its physiological threshold — `FAILING_NEEDS` in
+`packages/world/src/ontology.ts`, read from `BODY.HUNGER_BELOW`,
+`BODY.THIRST_BELOW`, `BODY.COLD_SEEK_BELOW_C` / `BODY.HOT_SEEK_ABOVE_C`,
+`BODY.SLEEP_ABOVE` and `BODY.INJURY_FAILS_ABOVE` — so it reuses the body layer's
+own numbers instead of adding a second set. A body with nothing failing explores
+(the subject is drawn over the whole vocabulary, as before), and the factor and
+duration of the effect are still drawn from the documented grids above.
+
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
 generator worker and one arrived chunk built per frame** (8 in the arrival
@@ -441,6 +459,82 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-13, session 26 — a hypothesis is about what is failing, and knowledge does not stop invention
+
+Two defects of the world's own mind, both found by **measuring** instead of by
+reading (`npx tsx scripts/measure-ideas.ts`, gateway off, band of 18, the same
+seed twice producing the same line).
+
+**1. A hypothesis was about anything at all.** The proposer of last resort — the
+fallback that invents when no model answers, i.e. the whole mind of the
+deployment when the chain is silent — drew the *fact* of its condition from a
+hash over the whole 17-fact vocabulary and its direction from a coin. A starving
+body was as likely to work out something about the wind as about its hunger; and
+because `ruleSignature` identifies an idea by the *shape* of its record, a random
+subject made the archive's rediscovery path unreachable in principle: the same
+problem could not produce the same idea twice.
+
+- `proposeFromHistory` takes its subject from the body's own state: the most
+  acute need past its physiological threshold (`FAILING_NEEDS` — energy against
+  `HUNGER_BELOW`, water against `THIRST_BELOW`, core temperature against
+  `COLD_SEEK_BELOW_C` / `HOT_SEEK_ABOVE_C`, fatigue against `SLEEP_ABOVE`,
+  injury against `INJURY_FAILS_ABOVE`), measured in resolution steps of its own
+  fact. No new vocabulary: those are the body layer's numbers.
+- the direction is the **healthy** one (`gte` for a store that is short, `lte` for
+  a quantity that is too high), because that is the direction in which the body
+  can act at all: `fireTechniques` runs only above hunger, so a condition on the
+  unhealthy side is a sentence the body can never be in a state to try.
+- a comfortable body still **explores** — with nothing failing the subject is
+  drawn over the whole vocabulary as before, so a band at ease does not collapse
+  the ontology onto its hungers.
+- factor and duration are still drawn from the documented grids: what is left of a
+  hypothesis is how much it changes and for how long, i.e. 12 shapes per failing
+  need, which is what makes the same idea reachable again.
+
+**2. Knowledge suppressed invention.** "One idea at a time" was tested against
+*any* record in trial — including a copy the body had just been shown. Measured
+(seed 1234, 40 days): **5 ideas in 960 asks**, 945 refusals, because 103 copied
+trials were sitting on the band and a copy lives until it is forgotten
+(`FORGET_DAYS`). The more successfully a band transmitted, the less it invented.
+
+- the wait is now only for a trial whose `origin.agent` is the body itself: a
+  record somebody showed you is not an experiment you designed.
+- measured after: **32 ideas in the same 40 days** (304 copies, 128 adopted).
+
+| seed | days | ideas | copies | adopted | forgotten | alive | holders | archive | lost now | **rediscovered** |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 200 | 63 | 677 | 360 | 84 | 35 | 611 | 44 | 9 | **4** |
+| 7 | 200 | 75 | 630 | 339 | 102 | 35 | 603 | 42 | 7 | **2** |
+| 1234 | 5 (0.05-min steps) | 10 | 99 | 5 | 0 | 10 | 109 | 10 | 0 | 0 |
+
+So **S3's "lost and rediscovered" clause is observed, not merely possible**: an
+idea nobody holds any more has come back as the same shape in another mind, and
+the chronicle says `state: 'rediscovered'` with `lostAt` and `rediscoveredFrom`
+(proved end to end in `apps/server/test/invent.test.ts`). At the deployment's own
+tick size (0.05 simulated minutes) the mechanism still invents — 10 ideas in 5
+days — so it is not an artefact of the coarse slice; two runs of the same seed
+produce the same line. The **three-generations** clause of the gate is still open:
+it needs ~20 000 simulated days at the measured 1 s/day, i.e. a multithreaded
+scripted run on the x86 host (§8), and is not claimed here.
+
+**Verdicts of the audit** (kept / fixed / rewritten / deleted, with why):
+
+- `proposeFromHistory` condition selection — **rewritten**: a draw over the whole
+  vocabulary cannot be about what is failing and makes a rediscovery impossible.
+- `proposeFromHistory` "already-trying" test — **fixed**: it treated a learned
+  copy as the body's own experiment and cost the world 87 % of its ideas.
+- `FAILING_NEEDS` / `mostFailing` — **added**, as a table of the body layer's own
+  thresholds; nothing cultural, no new fact, no new parameter.
+- `proposeFromHistory`'s factor, price and duration grids — **kept**: they are the
+  documented variety a hypothesis has left, and cutting them would collapse the
+  Codex to one idea per need.
+- `readme §8`'s "a stone's shadow is drawn under the ground of the tile in front"
+  — **deleted as stale**: since session 24 the map has three bands (ground,
+  shade, objects), so every shadow is drawn after every ground tile of every
+  chunk. The debt was declared before that rewrite and never retired.
+- `scripts/measure-ideas.ts` — **added**: the S3 gate is a measurement, not an
+  assertion, and a future session must be able to re-run it.
 
 ### 2026-11-13, session 25 — a panel that fails is a panel, a reset is a new world, and a face has two eyes
 
@@ -1826,6 +1920,20 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 26** (a hypothesis about what is failing; a copy does not block the
+mind that holds it) touched `packages/world/src/ontology.ts`,
+`packages/world/test/ontology.test.ts`, `apps/server/test/invent.test.ts` and
+added `scripts/measure-ideas.ts`.
+
+| Audit (session 26) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged**: 13 are the *place* score of the spawn search (`spawn.ts`), one in `types.ts:15` and one in `App.tsx` (the same field crossing the wire) and one `ending` in the trapezius comment of `bodysprite.ts`. This unit adds **zero**. Nothing grades anybody: the measurement script prints counts, not verdicts; a rediscovery is an event in the world's chronicle, never a reward. No state machine ends the world; the idle run is untouched (`sim.test.ts` green) and the new 200-day runs are the idle run with nobody playing |
+| Cap | `grep -nE "\b(cap\|MAX_\|populationCap\|MAX_ENTITIES)\b\|\.slice\(\|\.limit\("` over the touched files → **4 hits, all pre-existing**: `evidence.slice(-6)` (the window of a card), `plainProps`' `slice(0, 32)` / `slice(0, 48)` (a string a model wrote). **No new bound.** `FAILING_NEEDS` is a table of six physiological thresholds, not a cap: the number of ideas a world can produce is unbounded (`codexHistory` is never pruned), the number of holders of an idea is the population, and the measurement harness only *counts*. The 20 000-tick scan in `ideaAt` is a test helper's search window, not a bound on the simulation |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **0**. No renderer, atlas, elevation or shadow file is in the diff; the unit is in the mind of a body and the map is untouched |
+| Scale | no scale parameter moved (`git status`: no file under `apps/web`). `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` untouched; `iso.test.ts` / `follow.test.ts` green |
+| Art | no new asset and no new UI: the unit is invisible on the map by design (an idea is a record on a body). The one surface that changes is the Codex card, which already prints a record's condition — subjects are now the body's needs instead of a random fact, and no layout, colour or type changed. No screenshot re-made, and that is declared rather than pretended |
+| Purity / determinism | `packages/world/test/purity.test.ts` green (the new code names no cultural noun, calls no `eval`, has no `Math.random`, no wall clock, no 3D import). The same seed run twice through `scripts/measure-ideas.ts` produced the same line, `cpuSeconds` aside |
+
 **Session 25** (the panel, the reset, the face) touched
 `apps/server/src/{app,db}.ts`, `apps/server/test/{api,will,invent,llm-admin}.test.ts`,
 `apps/web/src/{App.tsx,api.ts,i18n.ts,main.tsx,styles.css}`,
@@ -1908,8 +2016,6 @@ said, 17 of them drifted, 11 lost**, and two groups naming one idea `tara` and
 `sim.test.ts` (the physical chronicle still grows untouched) and the 30-day
 measurement above, in which a band that was given nothing but its own bodies
 copied one body's record to 17 others and adopted 15 of them by measurement.
-
-## 6. Audits of this session
 
 **Session 19** re-ran the audits on the files it touched (`packages/llm/src/config.ts`,
 `apps/web/src/ui/Drawers.tsx`, `apps/web/src/i18n.ts`, `apps/web/src/styles.css`,
@@ -2176,6 +2282,19 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-13, session 26 — the x86 host offline, so everything on the Pi, and
+deployed.** `ssh ops@192.0.2.12` → `No route to host`; nothing was woken.
+The baseline (356 tests, 33 files, 896 s) and the verification (360 tests, 33
+files) both ran on the Pi, `npm run build` took 8 s for the web bundle, both
+arm64 images were rebuilt locally and `sudo systemctl restart
+docker-compose@ai-society-game` was run because the tree was quiet and green (the
+previous session left the deployment one unit behind for the opposite reason).
+After the restart: `/api/health` `{ok, db: ok, worlds: 1}`, `/api/status` with the
+world at speed 1, 146 chronicle events, weather `rain` 14.4 °C, the will enabled;
+90 s later the tick had advanced (7 491 → 7 509) and the weather had turned
+`clear` with nobody playing — the idle run of §"It is a sandbox", on the
+deployment.
 
 **2026-11-12, session 23 — the Pi, and no deploy.** `ssh ops@192.0.2.12`
 timed out again (8 s budget); nothing was woken. Typecheck of `packages/llm`,
@@ -2521,12 +2640,28 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   engine (`BODY.WILL_TICK_MINUTES`), not a claim about how often a mind should
   think.
 
-- **A stone's shadow is drawn under the ground of the tile in front of it.** The
-  shadow is depth-sorted with the tiles (`depth + 9`), so when the sun is very low
-  and the shadow reaches across the neighbour's diamond, that diamond paints over
-  its far end. The fix is a shadow pass drawn after all ground tiles and before
-  the objects of a chunk — a whole-layer change, scheduled with the S1 body
-  shadows rather than bolted on for one sprite kind.
+- **The S3 gate's "three generations" clause is measured only in prospect
+  (2026-11-13).** Loss and rediscovery are now observed (200 days, two seeds: 4
+  and 2 rediscoveries), but a *generational* turnover of teachers, learners and
+  their children needs roughly 20 000 simulated days — about 6 hours of CPU per
+  seed at the measured 1 s/day — which is a threaded scripted run on the x86 host
+  (`npx tsx scripts/measure-ideas.ts --days 20000`), not something this host
+  finishes in a session. Declared, scheduled, not claimed.
+- **A world invents far less often than it could (2026-11-13).** 200 simulated
+  days of a band of eighteen produced 63-75 ideas against ~4 800 asks: most asks
+  are `not-now` (`PROPOSE_CHANCE` 0.18) or blocked by the body's own open trial.
+  The rate is a parameter of a mechanism, not a defect found today, but it is the
+  number to watch: if the ontology curve flattens it is the first suspect.
+- **A copy counts as a holder (2026-11-13).** Measured: 611 records alive over 35
+  ideas, i.e. ~17 holders per idea, because transmission copies a record to almost
+  every adult. The Codex therefore says *35 ideas, 611 holders*; whether a copy is
+  worth counting as a holder at all is a question about what a culture *is*, and
+  it is not decided here.
+- **The measurement harness steps the band at 2 simulated minutes by default.**
+  The deployment ticks at 0.05 (`--step 0.05`), which is 40× the CPU for the same
+  simulated time; the coarse slice was checked against the deployment's pace on a
+  5-day run (10 ideas, 99 copies) so that the numbers above are not an artefact of
+  the slicing.
 - **A tap is a press that does not travel** (`TAP_SLOP_PX` 8). On a very jittery
   touchscreen a slow tap may be read as a 9 px drag and then not count as a tap;
   the double tap needs 320 ms and 24 px between the two taps.

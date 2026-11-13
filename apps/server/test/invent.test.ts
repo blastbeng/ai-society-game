@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ruleSignature, stepBodies } from '@ais/world';
+import { factsOfBody, proposeFromHistory, ruleSignature, stepBodies, type Body, type FactSheet } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator, type JournalEntry } from '../src/deliberate';
-import { createRuntime, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
+import { createRuntime, noteLost, noteProduced, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
 
 /**
  * The invention asked outside the tick.
@@ -28,6 +28,20 @@ function experienced(rt: WorldRuntime) {
   const body = rt.sim.bodies[0];
   body.baselines['forage.kcal'] = { mean: 80, n: 10 };
   return body;
+}
+
+/**
+ * The first tick at which this body works out an idea — or, when a signature is
+ * given, the first tick at which it works out *that* idea again.
+ */
+function ideaAt(body: Body, facts: FactSheet, from: number, signature?: string) {
+  for (let tick = from; tick < from + 20_000; tick += 30) {
+    const technique = proposeFromHistory(body, facts, tick).technique;
+    if (!technique) continue;
+    if (signature && ruleSignature(technique.rule) !== signature) continue;
+    return { tick, technique };
+  }
+  return null;
 }
 
 function client(reply: () => { status?: number; content?: string; reject?: boolean }): LlmClient {
@@ -220,4 +234,69 @@ describe('the world works things out on its own, with no model and no content', 
     }
     expect(rt.sim.journal.some((e) => e.kind === 'concept' && e.accepted)).toBe(true);
   }, 120_000);
+});
+
+describe('an idea the world has lost can be worked out again', () => {
+  it('calls its return a rediscovery, and says when it was lost', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    // One need failing and everything else well: the subject of a hypothesis
+    // follows from that state, so the same problem can reach the same idea
+    // twice in a world that has forgotten the first one.
+    body.waterL = 0.4;
+    body.energyKcal = 1900;
+    body.coreC = 37;
+    body.fatigue = 0.1;
+    body.injury = 0;
+
+    const facts = factsOfBody(rt.bodyWorld, body, 0);
+    const first = ideaAt(body, facts, 0);
+    expect(first).not.toBeNull();
+    const signature = ruleSignature(first!.technique.rule);
+    const record = {
+      signature,
+      conceptId: first!.technique.concept.id,
+      kind: first!.technique.concept.kind,
+      label: first!.technique.concept.label,
+    };
+
+    // The body works it out, and the world remembers that the idea exists.
+    body.techniques.push(first!.technique);
+    expect(noteProduced(rt, record, first!.tick)).toBeNull();
+    expect(rt.sim.codexHistory).toHaveLength(1);
+    expect(rt.sim.codexHistory[0].until).toBeNull();
+
+    // Then nobody holds it any more: the archive closes the idea, and keeps it
+    // as history. This is the state a rediscovery is measured against.
+    body.techniques = [];
+    const lostAt = first!.tick + 500;
+    expect(noteLost(rt, record, lostAt)?.until).toBe(lostAt);
+
+    // Later, with the same problem in front of it, the body works out the same
+    // idea again — and it is the *same* idea, because the subject came from its
+    // state and not from a draw over the whole vocabulary.
+    const again = ideaAt(body, facts, first!.tick + 30, signature);
+    expect(again).not.toBeNull();
+
+    const events: Array<{ kind: string; data: Record<string, unknown> }> = [];
+    const deliberator = new Deliberator({
+      client: null,
+      inventMinutes: 30,
+      emit: (event) => { events.push({ kind: event.kind, data: event.data }); },
+    });
+    rt.row.tick = again!.tick;
+    const pending = deliberator.maybeInvent(rt);
+    expect(pending).not.toBeNull();
+    await pending;
+
+    expect(body.techniques).toHaveLength(1);
+    expect(ruleSignature(body.techniques[0].rule)).toBe(signature);
+    const said = events.find((e) => e.kind === 'technique');
+    expect(said).toBeTruthy();
+    expect(said!.data.state).toBe('rediscovered');
+    expect(said!.data.lostAt).toBe(lostAt);
+    expect(said!.data.rediscoveredFrom).toBe(record.conceptId);
+    expect(rt.sim.codexHistory[0].rediscoveries).toBe(1);
+    expect(rt.sim.codexHistory[0].until).toBeNull();
+  });
 });

@@ -71,6 +71,79 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 26 — a hypothesis is about what is failing, and a copy is not an experiment
+
+**Decision 1 (binding): the subject of a hypothesis comes from the body's state,
+never from a draw over the vocabulary.** `proposeFromHistory` conditions its rule
+on the most acute need past a physiological threshold — `FAILING_NEEDS` in
+`packages/world/src/ontology.ts`, read from `BODY.HUNGER_BELOW`,
+`BODY.THIRST_BELOW`, `BODY.COLD_SEEK_BELOW_C` / `BODY.HOT_SEEK_ABOVE_C`,
+`BODY.SLEEP_ABOVE`, `BODY.INJURY_FAILS_ABOVE` — and takes the **healthy**
+direction of that fact (`gte` for a store that is short, `lte` for a quantity
+that is too high). Metered in resolution steps of the fact itself; no new
+threshold, no new fact, no new word.
+
+*Why.* Two things were wrong with the draw it replaces. First, a starving body was
+as likely to work out something about the wind as about its hunger — a hypothesis
+that is not about the problem is noise wearing the name of invention. Second, and
+structurally: `ruleSignature` says two records are the same idea when they share
+the *shape* of their condition and effect, so a subject drawn uniformly over
+seventeen facts made the same problem produce a different idea nearly every time,
+and **a rediscovery was impossible in principle** — the S3 gate could not be met
+by any run length. With the subject following from state, what remains drawn is
+the factor band and the duration band (12 shapes per failing need), which is
+exactly the variation a hypothesis should have.
+
+The direction must be the healthy one for a physical reason and not for symmetry:
+`fireTechniques` runs only above hunger, so a condition placed on the unhealthy
+side of the energy store is a sentence the body can never be in a state to try.
+
+*Consequences.* The Codex's subjects are now the body's needs; a comfortable body
+still explores (the whole vocabulary, as before), so the ontology does not
+collapse onto hunger. Measured (seed 1234, 200 days, gateway off): 63 ideas, 44
+archive entries, 9 ideas lost and **4 rediscoveries**; seed 7: 75, 42, 7 and 2.
+
+**Decision 2 (binding): "one idea at a time" means one *experiment* at a time.**
+The proposer waits for a trial whose `origin.agent` is the body itself; a record
+learned from somebody else never blocks the mind that holds it.
+
+*Why.* Measured, not argued: with the old test — any record in trial, copies
+included — a band of eighteen produced **5 ideas in 40 simulated days and 960
+asks**, because 103 copied trials sat on the band and a copy survives until it is
+forgotten (`FORGET_DAYS` 60). The consequence was perverse: the more successfully
+a band transmitted, the less it invented, i.e. culture suppressed invention
+exactly where the constitution expects it to accelerate it. After the change the
+same 40 days produce **32 ideas**, and 200 days produce the numbers above.
+
+**Decision 3: the gate is a measurement, and the measurement is in the
+repository.** `scripts/measure-ideas.ts` steps a real band exactly as the server
+does (gateway off, the deterministic proposer thus the whole mind), counts ideas
+conceived, copied, adopted, rejected, forgotten, lost and rediscovered, and runs
+at the deployment's tick on request (`--step 0.05`). It writes nothing and is
+deterministic: the same seed twice produces the same line.
+
+*Why.* S3's gate is a claim about a long run, and until this session the only
+evidence for it was a test that could not reach it. A number printed by a
+re-runnable harness is the difference between "the mechanism exists" and "the
+world did it".
+
+**Verdicts of the audit** (kept / fixed / rewritten / deleted, with why):
+`proposeFromHistory`'s subject selection — **rewritten** (a draw cannot be about
+what is failing and makes rediscovery unreachable); its "already-trying" test —
+**fixed** (a learned copy counted as the body's own experiment; cost 87 % of the
+world's ideas); `FAILING_NEEDS` / `mostFailing` — **added**, a table over the body
+layer's own numbers; its factor / price / duration grids — **kept** (the variety a
+hypothesis has left; removing them collapses the Codex); README §8's stone-shadow
+entry — **deleted as stale** (since session 24 the map draws ground, shade and
+objects in three bands, so no ground paints over any shadow; the debt had been
+declared before that rewrite).
+
+**Trade-offs / open.** The three-generations clause of the gate still needs
+~20 000 simulated days (a threaded run on the x86 host, ~6 h per seed); a copy
+counts as a holder, so 35 ideas are held by 611 records; the invention rate
+(~0.3-0.4 ideas per simulated day for a band of eighteen) is the first suspect if
+the ontology curve ever flattens.
+
 ### 2026-11-12, session 22 — a word is a thing a person says, and an idea can have many names
 
 **Decision 1: a word is a record of its own, held by the mind that says it.**
@@ -1676,13 +1749,14 @@ a `*` that is not a surface (`groq*`), not a surface itself.
   writing a list. **What is now closed**: a word is not a field of a rule, and
   the engine has no vocabulary — the two ways of making naming authored content
   by the back door.
-- **The S3 gate over generations (opened 2026-11-12).** Transmission is
-  demonstrated inside one band in thirty days. The milestone's gate speaks of
-  three *generations* — teachers dead, learners grown, the record still there —
-  and of a loss and a rediscovery measured end to end. That needs runs of
-  hundreds of days, which cost ~3 s of CPU per simulated day on the RPi5, so the
-  observation has to be a scripted measurement (many seeds, threaded on the x86
-  host) and not a test in the suite.
+- **The S3 gate over generations (half closed 2026-11-13).** Transmission is
+  demonstrated inside one band in thirty days, and **loss and rediscovery are now
+  measured end to end** (200 simulated days, seeds 1234 and 7: 9 and 7 ideas lost,
+  4 and 2 rediscoveries with `lostAt` and `rediscoveredFrom`) by
+  `scripts/measure-ideas.ts`. What remains open is the *generational* half —
+  teachers dead, learners grown, the record still there — which needs ~20 000
+  simulated days (≈ 6 h of CPU per seed at the measured 1 s/day, or a threaded
+  run of `--days 20000` on the x86 host) and is therefore not claimed.
 - **Regional chronicle.** S0 watches the spawn point. From S1 the watchers are
   the inhabitants; until then, should the chronicle sample a deterministic set of
   reference sites (coast, mountain, wetland) so a cold spell is recorded somewhere
