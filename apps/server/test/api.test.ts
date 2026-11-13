@@ -147,13 +147,52 @@ describe('registration and world creation are switched off, as decided', () => {
     expect([403, 404]).toContain(res.statusCode);
   });
 
-  it('refuses new worlds but allows resetting one own world', async () => {
+  it('refuses new worlds, but a reset is a new world under the same name', async () => {
     const { cookie } = await login(OWNER, NEW_PASSWORD);
     const create = await server.app.inject({ method: 'POST', url: '/api/worlds', cookies: { ais_session: cookie }, payload: {} });
     expect(create.statusCode).toBe(403);
-    const reset = await server.app.inject({ method: 'POST', url: '/api/world/reset', cookies: { ais_session: cookie }, payload: {} });
-    expect(reset.statusCode).toBe(200);
-    expect(reset.json().tick).toBe(0);
+
+    const before = (await get('/api/world/state', cookie)).json();
+    const reset = async (payload: unknown) =>
+      server.app.inject({ method: 'POST', url: '/api/world/reset', cookies: { ais_session: cookie }, payload });
+
+    // No seed asked for: the server draws one, and the world it returns is a
+    // different world — other seed, other spawn, clock at its first tick.
+    const drawn = await reset({});
+    expect(drawn.statusCode).toBe(200);
+    const fresh = drawn.json();
+    expect(fresh.tick).toBe(0);
+    expect(fresh.speed).toBe(1);
+    expect(fresh.paused).toBe(false);
+    expect(fresh.seed).not.toBe(before.world.seed);
+    expect(fresh.spawn).toBeTruthy();
+    const afterDrawn = (await get('/api/world/state', cookie)).json();
+    expect(afterDrawn.bodies.length).toBeGreaterThan(0);
+    expect(afterDrawn.digest).not.toBe(before.digest);
+
+    // A seed the administrator asks for is the seed that is used, and the same
+    // seed is the same world: same spawn, same band, same digest. This is what
+    // makes a reset reproducible instead of a dice roll.
+    const chosen = 424242;
+    const one = await reset({ seed: chosen });
+    expect(one.json().seed).toBe(chosen);
+    const stateOne = (await get('/api/world/state', cookie)).json();
+    const two = await reset({ seed: chosen });
+    expect(two.json().seed).toBe(chosen);
+    const stateTwo = (await get('/api/world/state', cookie)).json();
+    expect(stateTwo.digest).toBe(stateOne.digest);
+    expect(stateTwo.world.spawn).toEqual(stateOne.world.spawn);
+
+    // A seed typed as text is a seed (a form sends text), and one this build
+    // cannot take is refused instead of being silently replaced.
+    const text = await reset({ seed: '77' });
+    expect(text.statusCode).toBe(200);
+    expect(text.json().seed).toBe(77);
+    const bad = await reset({ seed: 'not-a-seed' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toBe('INVALID_SEED');
+    const huge = await reset({ seed: 2 ** 33 });
+    expect(huge.statusCode).toBe(400);
   });
 });
 

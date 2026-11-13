@@ -42,7 +42,9 @@ export const api = {
     request(`/api/chronicle?limit=${limit}`),
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>
     request('/api/world/speed', { method: 'POST', body: JSON.stringify({ speed, paused }) }),
-  resetWorld: (): Promise<PublicWorld> => request('/api/world/reset', { method: 'POST', body: '{}' }),
+  /** A reset is a new world: no seed means the engine picks one. */
+  resetWorld: (seed?: number): Promise<PublicWorld> =>
+    request('/api/world/reset', { method: 'POST', body: JSON.stringify(seed === undefined ? {} : { seed }) }),
   renameWorld: (name: string): Promise<PublicWorld> =>
     request('/api/world/rename', { method: 'POST', body: JSON.stringify({ name }) }),
 

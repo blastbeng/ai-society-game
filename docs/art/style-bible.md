@@ -333,3 +333,32 @@ future asset has to respect them.
    (lit upper-left, dark lower-right) and dense two-size dabs inside it; three
    flat discs with clean arcs between them is a wedding cake, not a canopy.
    Roots are a flare under the stem (3.1 trunk-widths), never a crossbar.
+
+## 12. A small face has two eyes (2026-11-13, session 25)
+
+A rule about details at the floor, and the defect that produced it.
+
+1. **A detail smaller than its own negative space is a smudge, not a detail.** At
+   `HUMAN_HEIGHT_PX = 64` the skull is about ten pixels wide. Two eye marks closer
+   than a pixel fuse into one, and a brow one pixel above its own eye paints a
+   single dark band across the face: the inhabitants read as **cyclopes**. So at
+   that size each eye is **exactly one dark pixel** (`#150d09`), the pair is a
+   whole number of pixels apart (`max(2, round(r * 0.5))`, i.e. ±2 px at `r ≈ 5`),
+   and **no brow is drawn at all** below `r = 9`. Above that size the face keeps
+   its brows, irises and the turned-eye foreshortening.
+
+2. **A front face has no far side.** A face looking straight at the camera has
+   `turn === 0`; computing the far eye as `fx - turn * d` and the near eye as
+   `fx + turn * d` puts **both on the same pixel** — one eye drawn twice, which is
+   exactly what a cyclops is. The pair is symmetric when nothing turns
+   (`fx ± eyeDX`) and foreshortened when the head turns
+   (`fx - turn * eyeDX * 0.78`). The same rule holds for anything mirrored around
+   a centre in this painter: an expression that collapses to the centre at zero is
+   a bug, not a special case.
+
+3. **A profile keeps its single eye.** Eight directions, and only the two front
+   diagonals show a pair. A test sheet of 8 directions × 5 looks at the map's own
+   72 px is the check (`docs/verification/faces-8dir.png`): two eyes on `d2`/`d3`,
+   a turned pair on `d1`/`d4`, one eye on `d0`/`d5`, the back of a head on
+   `d6`/`d7`. Anything that shows a single centred eye on a front view is the
+   defect returning.

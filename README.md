@@ -442,6 +442,101 @@ sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
 
+### 2026-11-13, session 25 — a panel that fails is a panel, a reset is a new world, and a face has two eyes
+
+Three defects reported from the running game, all three reproduced before being
+touched.
+
+**1. The admin panel went black.** One exception inside a drawer unmounted the
+whole React tree: the map, the header and the tick stream went with it, so a
+payload whose shape the deployed build no longer matched looked like the world
+had died. The failure is now **contained where it happens**:
+
+- `apps/web/src/ui/ErrorBoundary.tsx` (new) is a class boundary that keeps the
+  stack in the console and shows one sentence, the failing message and a *try
+  again* button in place of the panel; `<App/>` sits in a second one in
+  `main.tsx` (wording from `ais.lang` or the browser's language), whose action is
+  a reload.
+- The drawer body is wrapped in it (`key={kind}`), so opening Admin can never
+  take the map down; a panel that does throw leaves the simulation running and a
+  readable message behind.
+- The panels themselves were hardened against the payload they actually receive:
+  `WillPanel` reads `status?.enabled`, `status?.llm?.chain ?? []`,
+  `entries ?? []`, and `LlmPanel` reads `metrics?.models ?? {}` and
+  `metrics?.defaults`. An absent section is an empty section, not a crash.
+
+**2. Reset was a rollback, not a new world.** `/api/world/reset` only zeroed the
+tick and the speed: the seed, the spawn and the band belonged to the old world,
+so a "reset" left the same planet and the same people on it.
+
+- `Store.resetWorld(worldId, seed)` now writes the **new seed** along with
+  `tick = 0`, `speed = 1`, `paused = 0`, `sim_state = '{}'` and deletes that
+  world's chronicle.
+- `parseSeed()` draws **`randomInt(0, 2**32)` when the field is empty** and
+  refuses anything that is not a whole number in `0 … 4294967295`
+  (`400 INVALID_SEED`); the accepted seed is returned by the endpoint and audited
+  as `world.reset { seed }`.
+- The handler rebuilds everything derived from the seed — `spawnFor(seed)`,
+  `new BodyWorld(seed)`, `freshSimState(seed, spawn, 0)` — so the running
+  simulation never reads a tile, a cache or a body of the world that no longer
+  exists, then broadcasts `{ type: 'reset', world }`.
+- The panel (`AdminDrawer`) asks for the seed in its confirmation box
+  (`Seed (optional)`, numeric, `aria-invalid` on a bad value): empty is the
+  normal case, the toast then names the drawn seed — a reset is never anonymous.
+- On the client, `applyNewWorld()` clears the band, the chronicle, the codex, the
+  selection and the follow target and bumps the map version, so the camera
+  returns to the new spawn instead of keeping coordinates of a world that is gone.
+
+Measured on the dev instance: same seed twice (world paused) ⇒
+`digest df1288f911c76126` both times, identical spawn `(-4200, 1056)`; empty
+field ⇒ `seed 1615535200`, meadow with a river 9 tiles away; `4242` ⇒ forest with
+the sea 10 tiles away, 18 people, `tick 0.05`, 0 chronicle events.
+
+**3. Some inhabitants were cyclopes.** For a face looking straight at the camera
+`turn === 0`, and both eyes were computed as `fx + 0`: one eye painted twice on
+the same pixel. Three changes in `paintBody`:
+
+- the far eye is `fx - eyeDX` and the near one `fx + eyeDX` when nothing turns,
+  foreshortened as before when it does;
+- at the map's own head size (≈10 px of skull) the eyes are a whole number of
+  pixels apart (`max(2, round(r * 0.5))`) and each is **one dark pixel**, so the
+  pair cannot fuse across the pixel between them (a 2 px mark used to do it);
+- the brow is a large-face detail: below `r = 9` it was one pixel above its own
+  eye and painted a single dark band — it is not drawn at all there.
+
+Verified on an 8-direction × 5-look sheet at the map's 72 px
+(`node scripts/body-preview.mjs --faces`, `docs/verification/faces-8dir.png`): `d2`/`d3` show two eyes and a mouth, `d6`
+shows the back of a head, and a profile keeps its single eye — which is what a
+profile is.
+
+**Also fixed in this session (pre-existing red tests, found by the baseline).**
+`llm-admin.test.ts` asserted that `groq/*` is refused: since session 23 a
+provider surface is legitimate configuration (it is expanded from the gateway's
+catalogue) and what is refused is a `*` that is not a surface (`groq*`); the test
+now asserts both halves. `will.test.ts` and `invent.test.ts` raced the transport
+(`TypeError: release is not a function`): the fake fetch parks every request on a
+resolver queue and the test waits for the request to arrive
+(`(await nextRequest())()`), instead of assuming the microtask had run.
+
+**Verification of this session**
+
+- `npm run typecheck` — clean (world, llm, web, server).
+- `npx vitest run` — **355 tests, 33 files: 354 green, 1 red at the baseline**
+  (`purity.test.ts` flagged the word "three" in a flower comment I had written;
+  reworded, then green). Targeted after the change: `api/will/invent/llm-admin`
+  + `purity` = **45 passed**; `apps/web/test` = **83 passed**.
+- Browser (Chromium/SwiftShader, Vite dev 5175 → API 18083, a real session):
+  the Admin drawer opened **twice**, canvas alive, `2711` characters of panel
+  (Speed, Diagnostics, Will, Model gateway, Scale), **zero page errors**; reset
+  through the panel with `4242`, then with an empty field, both applied and both
+  visible in the header and the chronicle count.
+- Screenshots: `docs/verification/admin-panel.png` (drawer open over a live map),
+  `docs/verification/new-world-day-one.png` (the world after a reset),
+  `docs/verification/faces-8dir.png` (the face sheet). Declared: local
+  SwiftShader on the RPi5, **not** the GPU host, and not the deployed instance.
+  A full-page capture on this machine takes 35–115 s (0.3 fps in software), which
+  is why the probes use a 120 s screenshot timeout.
+
 ### 2026-11-13, session 24 — the wood is a population, the bank is grass, the shadow has a shape
 
 Three things were still wrong on the map, and all three were art that had been
@@ -1730,6 +1825,20 @@ event, spawn search validates solid ground around the feet, and the deployment
 (Dockerfiles, nginx, compose, build/deploy scripts) is back in the repository.
 
 ## 6. Audits of this session
+
+**Session 25** (the panel, the reset, the face) touched
+`apps/server/src/{app,db}.ts`, `apps/server/test/{api,will,invent,llm-admin}.test.ts`,
+`apps/web/src/{App.tsx,api.ts,i18n.ts,main.tsx,styles.css}`,
+`apps/web/src/render/{bodysprite,textures}.ts`,
+`apps/web/src/ui/{Drawers,ErrorBoundary}.tsx`.
+
+| Audit (session 25) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/policy/src` → **16 hits, unchanged from sessions 13–24**: 13 are the *place* score of the spawn search (`packages/world/src/spawn.ts`), one `score` in `apps/web/src/types.ts:15`, one in `App.tsx:320` (the same field crossing the wire) and one `ending` in the trapezius comment (`bodysprite.ts:741`). This unit adds **zero**. The reset panel gained a **seed field**, not a goal: no level, no progress, no reward, no "you unlocked a world". The `ErrorBoundary` shows a failure, never a verdict on the player, and the idle run is untouched (`apps/server/test/sim.test.ts` green: the world makes its own chronicle with nobody playing) |
+| Cap | `grep -nE "\b(cap\|MAX_\|populationCap\|MAX_ENTITIES)\b\|\.slice\(\|\.limit\("` over the touched files → **13 hits, all of them strings, garments or request windows**: the journal page (`journal.slice(-limit)`), the 12-model network bound of a probe, `sha256(...).slice(0,16)`, `hex.slice(1)`, the `cap`/`brim`/`cone` head garments of the body painter (×7) and a `charAt(0).toUpperCase() + slice(1)` on a water label. **No cap on the simulated state.** A reset is the opposite of a cap: it replaces the whole world with a new one, and the seed range `0 … 2**32-1` is the seed's own domain, not a truncation |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src`, `apps/server/src`, `packages/world/src` (purity test excluded) → **0**. This unit touched no renderer, projection, atlas, elevation or shadow file. The reset is *drawn* by the same WebGL2 tile pipeline from the new seed's generation parameters — `applyNewWorld` bumps the map version, and the drawn world is rebuilt deterministically (same seed ⇒ same spawn `(-4200, 1056)` ⇒ same tiles) |
+| Scale | no scale parameter moved: `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM 1` all untouched (`apps/web/src/render/iso.ts` is not in the diff). The new seed field is a 34 px control inside the drawer; the face change is inside the head, never its size — the sheet proves the same 72 px body at 1× and the ≥ 36 px / ≥ 28 px floors are untouched (`bodies-36px.png`, `iso.test.ts`, `follow.test.ts` green) |
+| Art | three screenshots read against `docs/art/style-bible.md`: `admin-panel.png` (the drawer over a live night map — Night tokens, the new seed field is the same 34 px input the panel already uses, 8 px radius, `rgba(12,18,30,.55)` fill, AA text), `new-world-day-one.png` (the world after a reset: same palette, same risers, no seam), `faces-8dir.png` (eight directions × five looks at the map's 72 px: two eyes on every front face, one on a profile, none on the back of a head). New style rule §12 (*a small face has two eyes*) added to the bible. Declared: the face sheet is a painter harness (`scripts/body-preview.mjs --faces`), **not** a crop of the running map — it draws the same function at the same size the map uses |
 
 **Session 24** (the wood, the bank, the shadow) touched
 `apps/web/src/render/{textures,world,flora,boulder,bodysprite}.ts`,

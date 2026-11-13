@@ -1604,6 +1604,66 @@ does it in the right order and is the supported path; the trap is written in the
 README so a manual build does not repeat it. Making the Dockerfile build inside
 would be the durable fix and is not done yet.
 
+### 2026-11-13, session 25 — a panel is a panel, a reset is a world, and a face is two eyes
+
+Four decisions, each taken because the alternative was a lie on the screen.
+
+**1. A failing panel must not unmount the world (decision).** The drawer body is
+rendered inside an `ErrorBoundary` keyed by the drawer kind, and `<App/>` sits in
+a second boundary whose action is a reload. The reasoning is architectural, not
+cosmetic: the simulation runs on the server and the map is a WebGL2 canvas that
+does not depend on React's tree, so a render error in a *panel* must cost
+**only that panel**. The alternative — the previous behaviour — turned a shape
+mismatch in one drawer into a black screen that read as "the game died", which is
+the worst possible failure mode for an observation-only game. The boundary shows
+the message, keeps the stack in the console and offers a retry. The panels were
+also made to treat an absent section as an empty one (`status?.llm?.chain ?? []`):
+a boundary is the net, not the design.
+
+**2. A reset is a new world, not a rollback (decision, supersedes the previous
+semantics).** `POST /api/world/reset` draws or accepts a seed, writes it to the
+`worlds` row together with `tick = 0`, `speed = 1`, `paused = 0` and
+`sim_state = '{}'`, deletes that world's chronicle, and rebuilds every derived
+object from the new seed before the next tick can run (`spawnFor`,
+`new BodyWorld`, `freshSimState`). Two consequences are deliberate:
+
+- **The people are new.** The band is a function of the seed, so a reset
+  regenerates it; the count at t=0 is the founding band of that world (18), not
+  the survivors of the old one. Nothing of the old world survives inside the
+  simulation, which is what makes the audit of the reset meaningful.
+- **The seed domain is the seed's own**: `0 … 2**32-1`, refused outside it with
+  `400 INVALID_SEED`. An empty field means *the engine draws one*
+  (`randomInt(0, 2**32)`), and the drawn seed is returned, audited and named in
+  the toast. A reset that does not say which world it produced is not
+  reproducible, and reproducibility is the contract.
+
+The clock starts at `tick = 0`, which is **day 172 of year 1** by the documented
+epoch (`WORLD.EPOCH_MINUTES = 171 days + 6 h`, chosen so a world begins in
+summer, when the green spawn is hospitable). "Day one" therefore means the first
+tick of the world, not `dayOfYear = 1`; changing the epoch to satisfy the phrase
+would start every world in winter. Recorded here so no future session reads the
+header and thinks the reset failed.
+
+**3. The eye is a pixel at the map's size (decision + style rule).** At
+`HUMAN_HEIGHT_PX = 64` the skull is about ten pixels; two marks separated by less
+than a pixel fuse into one. So below `r = 9` the painter draws **one dark pixel
+per eye**, placed a whole number of pixels apart, and draws **no brow** (at that
+size it sat one pixel above its own eye and painted a single band). The general
+rule is now in the style bible (§12): *a detail that is smaller than its own
+negative space is not a detail, it is a smudge*. The bug itself was
+`turn === 0` producing `fx + 0` for both eyes — a front face has no far side, and
+the symmetric branch is the fix.
+
+**4. A test that races the transport is a broken test (decision).** The two
+cadence tests (`will`, `invent`) asserted that the request had reached the
+transport by assuming the microtask had run; on a loaded machine it had not, and
+the suite went red on `release is not a function`. The fake transport now parks
+every request on a resolver queue and the test awaits the arrival
+(`(await nextRequest())()`). The rule: **a test waits for the event it asserts on,
+never for the scheduler**. The same session corrected `llm-admin`: since session
+23 a provider surface is legitimate configuration, so the refusal being tested is
+a `*` that is not a surface (`groq*`), not a surface itself.
+
 ## 3. Open questions
 
 - **The lexicon (S3, answered 2026-11-12 in session 22).** A word is a record of

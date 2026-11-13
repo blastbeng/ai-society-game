@@ -201,16 +201,31 @@ describe('the master admin owns the gateway', () => {
     expect(JSON.stringify(entries)).not.toContain('sk-live-test-key');
   });
 
-  it('refuses a chain that names a provider surface', async () => {
-    const res = await server.app.inject({
+  it('keeps a provider surface as a surface, and refuses a wildcard that is not one', async () => {
+    // A surface is legitimate configuration — it is expanded from the gateway's
+    // own catalogue at request time (session 23) — so the panel must be able to
+    // save one and get it back verbatim, unexpanded and unresolved.
+    const ok = await server.app.inject({
       method: 'PUT', url: '/api/admin/llm', cookies: { ais_session: ownerCookie },
       payload: {
         baseUrl: fake.url, timeoutMs: 1000, budgetPerMinute: 1, maxTokens: 64, jsonMode: true,
         chain: 'groq/*', fastChain: 'second-model',
       },
     });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error).toBe('INVALID_CHAIN');
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().config.chainSpec).toContain('groq/*');
+
+    // What is refused is a wildcard that is not a surface at all: a `*` glued to
+    // a name would reach the gateway as nothing and shorten the chain silently.
+    const bad = await server.app.inject({
+      method: 'PUT', url: '/api/admin/llm', cookies: { ais_session: ownerCookie },
+      payload: {
+        baseUrl: fake.url, timeoutMs: 1000, budgetPerMinute: 1, maxTokens: 64, jsonMode: true,
+        chain: 'groq*', fastChain: 'second-model',
+      },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toBe('INVALID_CHAIN');
   });
 });
 

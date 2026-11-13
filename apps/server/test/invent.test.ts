@@ -121,14 +121,22 @@ describe('a claim becomes a record only through the interpreter', () => {
   it('asks one body per cadence and never twice while a question is in flight', async () => {
     const rt = runtime();
     experienced(rt);
-    let release: (() => void) | null = null;
+    // Every request parks in the transport until the test lets it through: the
+    // assertions are about the cadence, not about a race with the socket.
+    const waiting: Array<() => void> = [];
+    const nextRequest = async (): Promise<() => void> => {
+      for (let i = 0; i < 250 && waiting.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+      const release = waiting.shift();
+      if (!release) throw new Error('the request never reached the transport');
+      return release;
+    };
     const slow = new LlmClient(
       { baseUrl: 'http://gateway.invalid/v1', apiKey: 'k', timeoutMs: 5_000, budgetPerMinute: 100, chain: [[{ id: 'fake-model' }]] },
       {
         random: () => 0.99,
         now: () => 1_000_000,
         fetchImpl: (async () => {
-          await new Promise<void>((resolve) => { release = resolve; });
+          await new Promise<void>((resolve) => { waiting.push(resolve); });
           return new Response(JSON.stringify({ choices: [{ message: { content: VALID } }] }), { status: 200 });
         }) as unknown as typeof fetch,
       },
@@ -137,7 +145,7 @@ describe('a claim becomes a record only through the interpreter', () => {
     const first = deliberator.maybeInvent(rt);
     expect(first).not.toBeNull();
     expect(deliberator.maybeInvent(rt)).toBeNull();
-    release!();
+    (await nextRequest())();
     await first;
     expect(rt.sim.journal).toHaveLength(1);
     rt.row.tick += 5;

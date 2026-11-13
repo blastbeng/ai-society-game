@@ -297,10 +297,16 @@ export class Store {
     `).run(world.tick, world.speed, world.paused ? 1 : 0, world.sim_state, Date.now(), world.id);
   }
 
-  resetWorld(worldId: string): void {
+  /**
+   * A reset is a *new world under the same name*: the seed goes, and with it the
+   * band, the terrain, the weather history and the chronicle. Keeping the seed
+   * and clearing the state — what this did before — was a rewind of the same
+   * people to their first day, not a new world.
+   */
+  resetWorld(worldId: string, seed: number): void {
     this.db.prepare('DELETE FROM events WHERE world_id = ?').run(worldId);
-    this.db.prepare('UPDATE worlds SET tick = 0, speed = 1, paused = 0, sim_state = \'{}\', updated_at = ? WHERE id = ?')
-      .run(Date.now(), worldId);
+    this.db.prepare('UPDATE worlds SET seed = ?, tick = 0, speed = 1, paused = 0, sim_state = \'{}\', updated_at = ? WHERE id = ?')
+      .run(seed, Date.now(), worldId);
   }
 
   insertEvent(worldId: string, tick: number, kind: string, severity: number, data: unknown): EventRow {

@@ -2,9 +2,10 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import QRCode from 'qrcode';
+import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import {
-  WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  BodyWorld, WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -70,6 +71,19 @@ const passwordSchema = z.object({ currentPassword: z.string().min(1).max(400), n
 const totpCodeSchema = z.object({ code: z.string().min(4).max(12) });
 const speedSchema = z.object({ speed: z.number().min(0.25).max(WORLD.MAX_SPEED), paused: z.boolean() });
 const renameSchema = z.object({ name: z.string().trim().min(1).max(60) });
+// A reset may be asked for with a seed the player chose, or with none: an empty
+// one is a new world the engine picks for itself.
+const resetSchema = z.object({ seed: z.union([z.number(), z.string().max(20)]).optional() });
+
+/** A seed is a 32-bit unsigned integer; `null` is a seed this build cannot take. */
+function parseSeed(raw: number | string | undefined): number | null {
+  if (raw === undefined || raw === '') return randomInt(0, 2 ** 32);
+  const n = typeof raw === 'number' ? raw : Number(raw.trim());
+  if (!Number.isFinite(n)) return null;
+  const seed = Math.trunc(n);
+  if (seed < 0 || seed > 0xffffffff) return null;
+  return seed;
+}
 /** The gateway is deployment-wide configuration: a typo is refused where it is typed. */
 const llmSaveSchema = z.object({
   baseUrl: z.string().url().max(300),
@@ -467,14 +481,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // A world is reset by the person who owns it, or by the site administrator:
     // it is a property of that world, not of the game.
     if (rt.row.owner_id !== req.user!.id && req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
-    store.resetWorld(rt.row.id);
+    const parsed = resetSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const seed = parseSeed(parsed.data.seed);
+    if (seed === null) return reply.code(400).send({ error: 'INVALID_SEED' });
+    // A reset is a new world: new seed, therefore a new spawn and a new band,
+    // the clock back to its first tick, speed back to real time, and the old
+    // chronicle gone with the world that produced it. Everything derived from
+    // the old seed — the spawn, the tile and weather caches of the band — is
+    // rebuilt here, so the running simulation never reads a tile of the world
+    // that no longer exists.
+    store.resetWorld(rt.row.id, seed);
     rt.row = store.getWorld(rt.row.id)!;
-    rt.sim = freshSimState(rt.row.seed, rt.spawn, 0);
-    const first = detectEvent(rt.row.seed, rt.spawn, rt.sim, 0);
+    rt.spawn = spawnFor(seed);
+    rt.bodyWorld = new BodyWorld(seed);
+    rt.sim = freshSimState(seed, rt.spawn, 0);
+    const first = detectEvent(seed, rt.spawn, rt.sim, 0);
     if (first) store.insertEvent(rt.row.id, 0, first.kind, first.severity, first.data);
-    store.audit(rt.row.id, req.user!.id, 'world.reset', {});
-    broadcast({ type: 'reset' });
-    return publicWorld(rt.row, rt.spawn);
+    store.audit(rt.row.id, req.user!.id, 'world.reset', { seed });
+    const world = publicWorld(rt.row, rt.spawn);
+    broadcast({ type: 'reset', world });
+    return world;
   });
 
   app.post('/api/world/rename', async (req, reply) => {

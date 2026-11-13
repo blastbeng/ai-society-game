@@ -117,6 +117,26 @@ export default function App() {
 
   // Authoritative tick stream. If it never arrives, the engine keeps its own
   // deterministic clock between snapshots, so the world never stops.
+  /**
+   * Everything a new world touches, in one place: the seed reaches the map
+   * through `world`, the band and the chronicle start empty, and the camera
+   * returns to the new spawn because the old coordinates belong to a world that
+   * no longer exists.
+   */
+  const applyNewWorld = useCallback((w: PublicWorld) => {
+    setWorld(w);
+    setSimMinutes(w.tick);
+    setSpeed(w.speed);
+    setPaused(w.paused);
+    setBodies([]);
+    setChronicle([]);
+    setCodex([]);
+    setSelectedId(null);
+    setFollowingId(null);
+    setFrame(null);
+    setMapVersion((v) => v + 1);
+  }, []);
+
   useEffect(() => {
     if (!session || preview || !serverOk) return;
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -130,7 +150,14 @@ export default function App() {
       try {
         const m = JSON.parse(String(ev.data)) as {
           type?: string; tick?: number; speed?: number; paused?: boolean; bodies?: BodyView[];
+          world?: PublicWorld;
         };
+        if (m.type === 'reset' && m.world) {
+          // Somebody reset this world (its owner in another tab, an admin from
+          // the panel): this screen follows instead of keeping a dead seed.
+          applyNewWorld(m.world);
+          return;
+        }
         if (m.type === 'tick' && typeof m.tick === 'number') {
           setSimMinutes(m.tick);
           setSpeed(m.speed ?? 1);
@@ -142,7 +169,7 @@ export default function App() {
       } catch { /* ignore malformed frame */ }
     };
     return () => { ws?.close(); };
-  }, [session, preview, serverOk]);
+  }, [session, preview, serverOk, applyNewWorld]);
 
   useEffect(() => {
     engineRef.current?.setLayers({ weather: layers.weather, clouds: layers.clouds, shadows: layers.shadows });
@@ -326,7 +353,13 @@ export default function App() {
     }
   }, [session, preview, lang]);
 
-  const resetWorld = useCallback(async () => {
+  /**
+   * A reset is a *new world* under the same name: a new seed (the one the
+   * administrator typed, or one the server draws), therefore a new spawn, a new
+   * band, the clock at its first tick and the chronicle emptied. The map is
+   * keyed by the seed, so it is rebuilt from nothing rather than reloaded.
+   */
+  const resetWorld = useCallback(async (seed?: number) => {
     setDrawer(null);
     if (!session || preview) {
       setMapVersion((v) => v + 1);
@@ -336,19 +369,17 @@ export default function App() {
       return;
     }
     try {
-      const w = await api.resetWorld();
-      setWorld(w);
-      setSimMinutes(w.tick);
-      setSpeed(w.speed);
-      setPaused(w.paused);
-      setChronicle([]);
-      setFrame(null);
-      setMapVersion((v) => v + 1);
-      setToast(lang === 'it' ? 'Mondo rigenerato dallo stesso seed.' : 'World regenerated from the same seed.');
-    } catch {
-      setToast(lang === 'it' ? 'La rigenerazione è stata rifiutata.' : 'The reset was refused.');
+      const w = await api.resetWorld(seed);
+      applyNewWorld(w);
+      setToast(lang === 'it' ? `Nuovo mondo, seed ${w.seed}.` : `New world, seed ${w.seed}.`);
+    } catch (err) {
+      const refused = String((err as Error)?.message ?? '');
+      setToast(lang === 'it'
+        ? `La rigenerazione è stata rifiutata${refused ? ` (${refused})` : ''}.`
+        : `The reset was refused${refused ? ` (${refused})` : ''}.`);
     }
   }, [session, preview, lang]);
+
 
   const renameWorld = useCallback(async (name: string) => {
     if (!session || preview || !name) return;

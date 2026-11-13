@@ -1210,7 +1210,7 @@ function drawFlower(ctx: CanvasRenderingContext2D, variant: number): void {
       ctx.fillStyle = '#5d76b8';
       ctx.fillRect(x, stemTop, 1, 1);
       break;
-    case 7: // pale umbel: three tiny heads on their own pedicels
+    case 7: // pale umbel: a row of tiny heads on their own pedicels
       ctx.fillStyle = '#eef0dc';
       for (let i = -1; i <= 1; i++) ctx.fillRect(x + i * 2, stemTop + Math.abs(i) - 1, 1, 2);
       break;

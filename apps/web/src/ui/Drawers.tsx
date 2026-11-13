@@ -13,6 +13,7 @@ import { biomeLabel, dict, type Lang } from '../i18n';
 import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon } from './Icons';
+import { ErrorBoundary } from './ErrorBoundary';
 
 export type DrawerKind = 'world' | 'chronicle' | 'codex' | 'inhabitants' | 'admin' | null;
 
@@ -35,7 +36,7 @@ export function Drawer({
   selectedId: string | null;
   followingId: string | null;
   onSpeed: (speed: number, paused: boolean) => void;
-  onReset: () => void;
+  onReset: (seed?: number) => void;
   onExport: () => void;
   onSelect: (id: string | null) => void;
   onFollow: (id: string | null) => void;
@@ -62,6 +63,14 @@ export function Drawer({
         </button>
       </div>
       <div className="drawer-body">
+        {/* One section at a time, and a section that throws is contained: the
+            map behind it keeps running instead of the whole screen going black. */}
+        <ErrorBoundary
+          key={kind}
+          title={t.panelFailed}
+          hint={t.panelFailedHint}
+          retry={t.panelRetry}
+        >
         {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
         {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} />}
@@ -78,6 +87,7 @@ export function Drawer({
         {kind === 'admin' && (
           <AdminDrawer lang={lang} frame={frame} world={world} user={user} worldAdmin={worldAdmin} onSpeed={onSpeed} onReset={onReset} onExport={onExport} onRename={onRename} />
         )}
+        </ErrorBoundary>
       </div>
     </aside>
   );
@@ -473,23 +483,23 @@ function WillPanel({ lang }: { lang: Lang }) {
       <div className="section-title">{t.will}</div>
       {state ? (
         <>
-          <p className="sheet-hint">{state.status.enabled ? t.willOn : t.willOff}</p>
+          <p className="sheet-hint">{state.status?.enabled ? t.willOn : t.willOff}</p>
           <div className="stat-grid two mono">
-            <Stat label={t.willAsked} value={String(state.status.asked)} />
-            <Stat label={t.willAccepted} value={String(state.status.accepted)} />
-            <Stat label={t.willRefused} value={String(state.status.refused)} />
-            <Stat label={t.willJournal} value={String(state.status.journal)} />
+            <Stat label={t.willAsked} value={String(state.status?.asked ?? 0)} />
+            <Stat label={t.willAccepted} value={String(state.status?.accepted ?? 0)} />
+            <Stat label={t.willRefused} value={String(state.status?.refused ?? 0)} />
+            <Stat label={t.willJournal} value={String(state.status?.journal ?? 0)} />
           </div>
-          {state.status.llm.chain.length ? (
-            <p className="sheet-hint mono">{t.willChain}: {state.status.llm.chain.map((g) => g.join(' | ')).join(' → ')}</p>
+          {(state.status?.llm?.chain ?? []).length ? (
+            <p className="sheet-hint mono">{t.willChain}: {(state.status?.llm?.chain ?? []).map((g) => g.join(' | ')).join(' → ')}</p>
           ) : null}
-          {state.status.lastError ? <p className="sheet-cause">{t.willLastError}: {state.status.lastError}</p> : null}
+          {state.status?.lastError ? <p className="sheet-cause">{t.willLastError}: {state.status.lastError}</p> : null}
           <div className="section-title">{t.willLast}</div>
-          {state.entries.length === 0 ? (
+          {(state.entries ?? []).length === 0 ? (
             <p className="sheet-empty">{t.willEmpty}</p>
           ) : (
             <ul className="aware-list">
-              {state.entries.map((entry) => (
+              {(state.entries ?? []).map((entry) => (
                 <li key={`${entry.tick}-${entry.bodyId}`} className="aware-row">
                   <span className="mono">#{entry.bodyId}</span>
                   <span>{entry.intention ? actionLabel(lang, entry.intention.action) : entry.reason ?? '—'}</span>
@@ -719,7 +729,7 @@ function LlmPanel({ lang }: { lang: Lang }) {
 
   /** The documented chains, placed in the form: the admin still decides to save. */
   const restoreDefaults = (): void => {
-    const defaults = payload?.metrics.defaults;
+    const defaults = payload?.metrics?.defaults;
     if (!defaults) return;
     patch({
       chain: defaults.chain,
@@ -740,11 +750,11 @@ function LlmPanel({ lang }: { lang: Lang }) {
   const unknownIn = (spec: string): string[] =>
     known ? [...new Set(splitChain(spec))].filter((id) => !id.includes('*') && !known.has(id) && !overridden.has(id)) : [];
   const benched = new Set(
-    Object.entries(payload?.metrics.models ?? {})
+    Object.entries(payload?.metrics?.models ?? {})
       .filter(([, health]) => secondsLeft(health.blacklistedUntil) > 0)
       .map(([id]) => id),
   );
-  const blacklist = Object.entries(payload?.metrics.models ?? {})
+  const blacklist = Object.entries(payload?.metrics?.models ?? {})
     .filter(([, health]) => health.failures > 0)
     .sort((a, b) => secondsLeft(b[1].blacklistedUntil) - secondsLeft(a[1].blacklistedUntil));
 
@@ -1064,12 +1074,14 @@ function AdminDrawer({
   user: SessionUser | null;
   worldAdmin: boolean;
   onSpeed: (speed: number, paused: boolean) => void;
-  onReset: () => void;
+  onReset: (seed?: number) => void;
   onExport: () => void;
   onRename: (name: string) => void;
 }) {
   const t = dict(lang);
   const [confirm, setConfirm] = useState(false);
+  const [seedText, setSeedText] = useState('');
+  const [seedBad, setSeedBad] = useState(false);
   const [name, setName] = useState(world?.name ?? '');
   useEffect(() => { setName(world?.name ?? ''); }, [world?.id, world?.name]);
   // Two levels of administration. The owner of this world renames it and resets
@@ -1167,8 +1179,34 @@ function AdminDrawer({
         {confirm ? (
           <div className="confirm-box">
             <p>{t.resetWarning}</p>
+            {/* A reset is a new world, so it may be asked for by its seed. An
+                empty field is the normal case: the server draws one and the
+                confirmation names it, so a reset is never anonymous. */}
+            <label className="seed-field">
+              <span>{t.resetSeed}</span>
+              <input
+                value={seedText}
+                inputMode="numeric"
+                maxLength={10}
+                placeholder={world ? String(world.seed) : ''}
+                aria-invalid={seedBad}
+                onChange={(e) => { setSeedText(e.target.value); setSeedBad(false); }}
+              />
+            </label>
+            <p className="sheet-hint">{seedBad ? t.resetSeedInvalid : t.resetSeedHint}</p>
             <div className="confirm-actions">
-              <button className="danger-btn" onClick={() => { setConfirm(false); onReset(); }}>{t.confirmReset}</button>
+              <button
+                className="danger-btn"
+                onClick={() => {
+                  const raw = seedText.trim();
+                  if (!raw) { setConfirm(false); onReset(); return; }
+                  if (!/^\d+$/.test(raw) || Number(raw) > 0xffffffff) { setSeedBad(true); return; }
+                  setConfirm(false);
+                  onReset(Number(raw));
+                }}
+              >
+                {t.confirmReset}
+              </button>
               <button className="wide-btn ghost" onClick={() => setConfirm(false)}>{t.cancel}</button>
             </div>
           </div>

@@ -98,14 +98,22 @@ describe('a deliberation is asked outside the tick and journaled', () => {
 
   it('asks one body per cadence, and nothing while an answer is in flight', async () => {
     const rt = runtime();
-    let release: (() => void) | null = null;
+    // Every request parks in the transport until the test lets it through: the
+    // assertions are about the cadence, not about a race with the socket.
+    const waiting: Array<() => void> = [];
+    const nextRequest = async (): Promise<() => void> => {
+      for (let i = 0; i < 250 && waiting.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+      const release = waiting.shift();
+      if (!release) throw new Error('the request never reached the transport');
+      return release;
+    };
     const slow = new LlmClient(
       { baseUrl: 'http://gateway.invalid/v1', apiKey: 'k', timeoutMs: 5_000, budgetPerMinute: 100, chain: [[{ id: 'fake-model' }]] },
       {
         random: () => 0.99,
         now: () => 1_000_000,
         fetchImpl: (async () => {
-          await new Promise<void>((resolve) => { release = resolve; });
+          await new Promise<void>((resolve) => { waiting.push(resolve); });
           return new Response(JSON.stringify({ choices: [{ message: { content: '{"action":"idle"}' } }] }), { status: 200 });
         }) as unknown as typeof fetch,
       },
@@ -116,7 +124,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
     // A second question while the first is unanswered is not asked at all.
     expect(deliberator.maybe(rt)).toBeNull();
     expect(deliberator.status(0).inFlight).toBe(true);
-    release!();
+    (await nextRequest())();
     await first;
     expect(rt.sim.journal).toHaveLength(1);
     // Inside the cadence the world is not asked again.
@@ -125,7 +133,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
     rt.row.tick += 30;
     const again = deliberator.maybe(rt);
     expect(again).not.toBeNull();
-    release!();
+    (await nextRequest())();
     await again;
     expect(rt.sim.journal).toHaveLength(2);
   });

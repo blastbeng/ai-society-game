@@ -3,9 +3,15 @@
 // before anything reaches the map.
 //
 //   node scripts/body-preview.mjs            (needs a Vite dev server, see URL)
+//   node scripts/body-preview.mjs --faces    (the face sheet: 8 directions x 5 looks)
 //
-// The sheet is written to docs/verification/bodies-sheet.png.
+// The sheet is written to docs/verification/bodies-sheet.png, the face sheet to
+// docs/verification/faces-8dir.png. The dev server is `AIS_WEB_URL`, default
+// http://127.0.0.1:5173/.
 import { chromium } from 'playwright-core';
+
+const url = process.env.AIS_WEB_URL || 'http://127.0.0.1:5173/';
+const facesOnly = process.argv.includes('--faces');
 
 const browser = await chromium.launch({
   executablePath: '/usr/bin/chromium',
@@ -14,7 +20,57 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 await page.route('**/src/main.tsx*', (route) => route.fulfill({ status: 200, contentType: 'module/javascript', body: '' }));
-await page.goto('http://127.0.0.1:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto(url, { waitUntil: 'domcontentloaded' });
+
+/**
+ * The face sheet. A face is the smallest thing the painter draws and the easiest
+ * place for a defect to hide: two eyes that fuse into one are a cyclops at the
+ * map's own size and nobody sees it at 3x. This draws the eight directions of
+ * five people at exactly the size the map uses (72 px at 1x) and magnifies the
+ * PNG by four so a human can judge it.
+ */
+if (facesOnly) {
+  const shot = await page.evaluate(async () => {
+    const mod = await import('/src/render/bodysprite.ts');
+    const looks = [
+      { sex: 'male', skin: 0, hair: 0, hairStyle: 0, build: 1, heightM: 1.82, muscle: 0.7, fat: 0.3 },
+      { sex: 'female', skin: 1, hair: 1, hairStyle: 1, build: 0.92, heightM: 1.64, muscle: 0.4, fat: 0.5 },
+      { sex: 'male', skin: 2, hair: 2, hairStyle: 0, build: 1.14, heightM: 1.9, muscle: 0.85, fat: 0.3 },
+      { sex: 'female', skin: 3, hair: 0, hairStyle: 2, build: 1, heightM: 1.7, muscle: 0.5, fat: 0.6 },
+      { sex: 'male', skin: 1, hair: 3, hairStyle: 1, build: 0.85, heightM: 1.25, muscle: 0.3, fat: 0.3 },
+    ];
+    const dirs = [2, 1, 0, 7, 6, 5, 4, 3];
+    const cellW = 90, cellH = 96;
+    const cv = document.createElement('canvas');
+    cv.width = cellW * dirs.length;
+    cv.height = cellH * looks.length;
+    cv.id = 'faces';
+    document.body.innerHTML = '';
+    document.body.style.margin = '0';
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#cfd8cf';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    looks.forEach((look, row) => {
+      dirs.forEach((dir, col) => {
+        const frame = mod.bodyFrame(1.75, false, 1);
+        const pose = { dir, frame: 0, lying: false, dead: false, moving: false };
+        ctx.save();
+        ctx.translate(col * cellW + (cellW - frame.w) / 2, row * cellH + 8);
+        mod.paintBody(ctx, frame.w, frame.h, { ...look, id: 'face', alive: true }, pose, false, 1);
+        ctx.restore();
+        ctx.fillStyle = '#223';
+        ctx.font = '11px monospace';
+        ctx.fillText('d' + dir, col * cellW + 4, row * cellH + 14);
+      });
+    });
+    return { w: cv.width, h: cv.height };
+  });
+  await page.locator('#faces').screenshot({ path: 'docs/verification/faces-8dir.png' });
+  console.log('faces', shot.w, 'x', shot.h, '-> docs/verification/faces-8dir.png');
+  await browser.close();
+  process.exit(0);
+}
 
 const res = await page.evaluate(async () => {
   const mod = await import('/src/render/bodysprite.ts');

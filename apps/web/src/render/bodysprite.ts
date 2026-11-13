@@ -1389,14 +1389,24 @@ export function paintBody(
       // the last thing a face can lose when the sprite drops to the 36 px floor.
       const fx = hx + f.turn * r * 0.16;
       const eyeY = cy + r * 0.1;
-      const eyeDX = Math.min(r * 0.52, Math.max(1.9, r * 0.44));
+      // How far apart the eyes sit. At the map's own size the head is about ten
+      // pixels wide, and two marks closer than this fused into one: the faces
+      // read as cyclopes. The separation is a whole number there, so the pair
+      // lands on two distinct pixels instead of one spread across them.
+      const eyeDX = r >= 9 ? Math.min(r * 0.52, Math.max(1.9, r * 0.44)) : Math.max(2, Math.round(r * 0.5));
       const big = r >= 9;
       const drawBrow = (ex: number, narrow = 1): void => {
+        // A brow is a detail of a large face. At ten pixels of skull it sat in
+        // the shadow of the hairline, one pixel above its own eye, and the pair
+        // of them painted a single dark band across the face — the cyclops was
+        // two brows and two eyes merging. Below the large size the eye alone
+        // says where the face is looking.
+        if (!big) return;
         const bw = r * 0.34 * narrow;
         const by = eyeY - r * (0.42 + browV * 0.1);
         ctx.strokeStyle = hair.ink;
         ctx.globalAlpha = 0.8;
-        ctx.lineWidth = Math.max(1, r * (big ? 0.055 : 0.09));
+        ctx.lineWidth = Math.max(1, r * 0.055);
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(ex - bw * 0.5, by + r * 0.03);
@@ -1436,13 +1446,18 @@ export function paintBody(
           ctx.stroke();
           ctx.globalAlpha = 1;
         } else {
-          // Small: one dark mark per eye, in the darkest value the body gets.
-          const ew = Math.max(r >= 4 ? 2 : 1.3, r * 0.26 * narrow);
-          const eh = Math.max(1, r * 0.17);
+          // Small: one pixel of the darkest value the body gets, per eye. A
+          // two-pixel mark — what was drawn before — covered the half-pixel of
+          // face between the two and the head went back to being a cyclops as
+          // soon as the sprite was scaled to the floor.
           ctx.fillStyle = '#150d09';
-          ctx.beginPath();
-          ctx.ellipse(Math.round(ex), Math.round(eyeY), ew / 2, eh / 2, 0, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillRect(Math.round(ex), Math.round(eyeY), 1, 1);
+          if (narrow < 0.7) {
+            // The far eye of a turned head keeps a hint of its own width, so it
+            // is a foreshortened eye and not a speck.
+            ctx.fillStyle = 'rgba(21,13,9,0.55)';
+            ctx.fillRect(Math.round(ex) + 1, Math.round(eyeY), 1, 1);
+          }
         }
       };
       if (profile) {
@@ -1501,8 +1516,13 @@ export function paintBody(
       } else {
         // A three-quarter view is a face turned, not shifted: the far eye is
         // foreshortened and pulls toward the edge, every feature leans with it.
-        const farEx = fx - f.turn * eyeDX * 0.78;
-        const nearEx = fx + f.turn * eyeDX;
+        //
+        // A face looking straight at the camera has no far side, and `turn` is
+        // zero for it: both eyes used to be computed as `fx + 0`, i.e. one eye
+        // drawn twice on the same pixel — the cyclops. The pair is symmetric
+        // when nothing turns and foreshortened when it does.
+        const farEx = f.turn === 0 ? fx - eyeDX : fx - f.turn * eyeDX * 0.78;
+        const nearEx = f.turn === 0 ? fx + eyeDX : fx + f.turn * eyeDX;
         drawBrow(farEx, f.turn === 0 ? 1 : 0.7);
         drawEye(farEx, f.turn === 0 ? 1 : 0.62);
         drawBrow(nearEx, 1);
