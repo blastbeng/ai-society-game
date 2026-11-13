@@ -2355,6 +2355,10 @@ function lookOf(v: BodyView): BodyLook {
     hair: v.hair,
     hairStyle: v.hairStyle,
     build: v.build,
+    // The age is state, and a beard is what an age does to a man: without this
+    // the painter cannot tell a boy from a grown man, and it drew hair on the
+    // jaw of whoever it liked.
+    ageYears: v.ageYears,
     frame: v.frame,
     muscle: v.muscle,
     legRatio: v.legRatio,

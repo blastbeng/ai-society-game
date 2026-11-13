@@ -32,12 +32,27 @@ await page.goto(url, { waitUntil: 'domcontentloaded' });
 if (facesOnly) {
   const shot = await page.evaluate(async () => {
     const mod = await import('/src/render/bodysprite.ts');
+    // The cast is chosen to prove the two rules a player can see: a woman of
+    // any age has no facial hair, a man grows one with the years, a boy has
+    // none. Ages are in the look because the painter reads them (see
+    // `facialHairOf` in bodysprite.ts), and the two men are found by asking the
+    // rule itself for a full beard and for a bare face — the sheet shows the
+    // range of what a body can be, not one lucky identity.
+    const withId = (base, like) => {
+      for (let i = 0; i < 80; i++) {
+        const id = `${base}-${i}`;
+        const look = { ...like, id };
+        const g = mod.facialHairOf(look);
+        if (base.startsWith('beard') ? g >= 0.8 : g === 0) return look;
+      }
+      return { ...like, id: base };
+    };
     const looks = [
-      { sex: 'male', skin: 0, hair: 0, hairStyle: 0, build: 1, heightM: 1.82, muscle: 0.7, fat: 0.3 },
-      { sex: 'female', skin: 1, hair: 1, hairStyle: 1, build: 0.92, heightM: 1.64, muscle: 0.4, fat: 0.5 },
-      { sex: 'male', skin: 2, hair: 2, hairStyle: 0, build: 1.14, heightM: 1.9, muscle: 0.85, fat: 0.3 },
-      { sex: 'female', skin: 3, hair: 0, hairStyle: 2, build: 1, heightM: 1.7, muscle: 0.5, fat: 0.6 },
-      { sex: 'male', skin: 1, hair: 3, hairStyle: 1, build: 0.85, heightM: 1.25, muscle: 0.3, fat: 0.3 },
+      withId('beard-man', { sex: 'male', skin: 0, hair: 0, hairStyle: 0, build: 1, heightM: 1.82, muscle: 0.7, ageYears: 50 }),
+      withId('bare-man', { sex: 'male', skin: 2, hair: 2, hairStyle: 0, build: 1.14, heightM: 1.9, muscle: 0.85, ageYears: 50 }),
+      { id: 'woman-28', sex: 'female', skin: 1, hair: 1, hairStyle: 1, build: 0.92, heightM: 1.64, muscle: 0.4, ageYears: 28 },
+      { id: 'woman-70', sex: 'female', skin: 3, hair: 0, hairStyle: 2, build: 1, heightM: 1.7, muscle: 0.5, ageYears: 70 },
+      { id: 'boy-12', sex: 'male', skin: 1, hair: 3, hairStyle: 1, build: 0.85, heightM: 1.45, muscle: 0.3, ageYears: 12 },
     ];
     const dirs = [2, 1, 0, 7, 6, 5, 4, 3];
     const cellW = 90, cellH = 96;
@@ -64,12 +79,98 @@ if (facesOnly) {
         ctx.fillText('d' + dir, col * cellW + 4, row * cellH + 14);
       });
     });
-    return { w: cv.width, h: cv.height };
+    // The age sheet is the proof a player can also make by eye: the same body
+    // at twenty and at sixty. On a woman the two drawings must be *identical
+    // pixel for pixel* (a beard is a man's, and age draws nothing else on a
+    // face); on a bearded man they must differ, or the rule is not in the
+    // drawing at all.
+    const differs = (look) => {
+      const paint = (ageYears) => {
+        const frame = mod.bodyFrame(look.heightM, false, 1);
+        const c = document.createElement('canvas');
+        c.width = frame.w;
+        c.height = frame.h;
+        const g = c.getContext('2d');
+        mod.paintBody(g, frame.w, frame.h, { ...look, ageYears, alive: true },
+          { dir: 2, frame: 0, lying: false, dead: false, moving: false }, false, 1);
+        return g.getImageData(0, 0, frame.w, frame.h).data;
+      };
+      const young = paint(20);
+      const old = paint(60);
+      let n = 0;
+      for (let i = 0; i < young.length; i += 4) {
+        if (young[i] !== old[i] || young[i + 1] !== old[i + 1] || young[i + 2] !== old[i + 2] || young[i + 3] !== old[i + 3]) n++;
+      }
+      return n;
+    };
+    /**
+     * The jaw test: hair that hangs long must not land on a face.
+     *
+     * The defect a player reported (2026-11-13) was a curtain of long hair
+     * painted behind the skull but as wide as the forehead, so at the map's own
+     * size it showed all round the chin: every long-haired body wore a beard.
+     * The proof that it is gone is exact and cheap — paint the same body with a
+     * long fall and with short hair, and compare the box where the mouth and
+     * the chin are. A hair style may change the head; it may not change the jaw.
+     */
+    const jawDiff = (look) => {
+      const paint = (hairStyle) => {
+        const frame = mod.bodyFrame(look.heightM, false, 1);
+        const c = document.createElement('canvas');
+        c.width = frame.w;
+        c.height = frame.h;
+        const g = c.getContext('2d');
+        mod.paintBody(g, frame.w, frame.h, { ...look, hairStyle, alive: true },
+          { dir: 2, frame: 0, lying: false, dead: false, moving: false }, false, 1);
+        return { data: g.getImageData(0, 0, frame.w, frame.h).data, w: frame.w, h: frame.h };
+      };
+      const long = paint(1);
+      const short = paint(0);
+      const px = Math.max(18, Math.round(look.heightM * mod.BODY_PX_PER_M));
+      const r = px * 0.07;
+      const cx = Math.round(long.w / 2);
+      // The crown is the topmost opaque row; a front head is 1.14 radii tall
+      // above its centre, so the jaw sits a little under it.
+      let top = 0;
+      for (let y = 0; y < long.h; y++) {
+        const i = (y * long.w + cx) * 4;
+        if (long.data[i + 3] > 40) { top = y; break; }
+      }
+      const cy = top + r * 1.14;
+      let n = 0;
+      // The centre of the lower face, not its corners: hair legitimately hangs
+      // beside a jaw, and only the mouth and the chin are the face's own.
+      for (let y = Math.round(cy + r * 0.55); y <= Math.round(cy + r * 0.9); y++) {
+        for (let x = Math.round(cx - r * 0.26); x <= Math.round(cx + r * 0.26); x++) {
+          const i = (y * long.w + x) * 4;
+          // Only opaque pixels count: the fringe of a 4-px chin is antialiasing,
+          // and a beard painted on a face would be opaque over a whole patch.
+          if (Math.min(long.data[i + 3], short.data[i + 3]) < 200) continue;
+          if (long.data[i] !== short.data[i] || long.data[i + 1] !== short.data[i + 1]
+            || long.data[i + 2] !== short.data[i + 2] || long.data[i + 3] !== short.data[i + 3]) n++;
+        }
+      }
+      return n;
+    };
+    const measured = looks.map((l) => ({
+      id: l.id,
+      sex: l.sex,
+      beard: mod.facialHairOf(l),
+      differingPixels: differs(l),
+      jawFromHair: jawDiff(l),
+    }));
+    return { w: cv.width, h: cv.height, measured };
   });
   await page.locator('#faces').screenshot({ path: 'docs/verification/faces-8dir.png' });
   console.log('faces', shot.w, 'x', shot.h, '-> docs/verification/faces-8dir.png');
+  let failed = false;
+  for (const row of shot.measured) {
+    console.log(`  ${row.id.padEnd(12)} ${row.sex.padEnd(6)} beard ${row.beard.toFixed(2)}  20y vs 60y: ${row.differingPixels} px differ  jaw from hair: ${row.jawFromHair} px`);
+    if (row.jawFromHair !== 0) failed = true;
+  }
+  if (failed) console.log('  FAIL: a long fall of hair changes the jaw — hair is on a face again.');
   await browser.close();
-  process.exit(0);
+  process.exit(failed ? 1 : 0);
 }
 
 const res = await page.evaluate(async () => {

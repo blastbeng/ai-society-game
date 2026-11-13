@@ -75,6 +75,14 @@ export interface BodyLook {
   hairStyle: number;
   build: number;
   /**
+   * Years this body has lived, from the world's own clock. It is what turns a
+   * boy into a man: facial hair is a secondary character of a grown male body
+   * and of nothing else (see `facialHairOf`). Absent, the body is read as an
+   * adult of unknown age and grows no beard — a caller that does not know the
+   * age must never invent one.
+   */
+  ageYears?: number;
+  /**
    * Flesh, lean mass, leg length and stoop, from the state. They are what makes
    * two people of the same height different silhouettes; absent values fall back
    * to an average body, so a caller without them still draws a person.
@@ -342,6 +350,44 @@ export function bodyFrame(heightM: number, lying = false, scale = 1): { w: numbe
   return { w: Math.round(px * 0.62) + 10, h: px + Math.max(4, Math.round(px * 0.08)) };
 }
 
+/**
+ * Facial hair, from the body alone: who has a beard, and how much of one.
+ *
+ * A beard is a secondary sexual character and it belongs to biology, not to
+ * character design: it appears on men, with the years, and never on a woman or
+ * a child at any age. It also varies from one man to the next — some grow a
+ * full one early, some keep a shadow of one, some are clean-shaven all their
+ * lives — and that variety comes from the body's own identity, not from a
+ * catalogue of faces.
+ *
+ * This is the single answer to "does this body have facial hair", and the
+ * painter reads nothing else. Drawing hair on the lower face by any other route
+ * (a lock of hair that hangs past the jaw, a shadow that happens to sit there)
+ * is what put beards on women, and it is a bug with the same weight as a
+ * simulation one: it makes the state on screen disagree with the body.
+ *
+ *   female, any age .......... 0
+ *   male under 24 ............ 0   (a boy is not a small bearded man)
+ *   male 24 → 36 ............. 0 → his own growth, then it holds
+ */
+export const BEARD_MIN_AGE_YEARS = 24;
+/** Age at which a man's beard has finished coming in. */
+export const BEARD_FULL_AGE_YEARS = 36;
+
+export function facialHairOf(look: BodyLook): number {
+  if (look.sex !== 'male') return 0;
+  const age = look.ageYears;
+  if (age == null || !Number.isFinite(age) || age < BEARD_MIN_AGE_YEARS) return 0;
+  // Identity: one man in six never grows one at all, and the rest grow between
+  // a shadow and a full beard. It is stable for the person, because it is drawn
+  // from the same identity that decides the face.
+  const roll = (hashOf(`${look.id}|beard`) % 1000) / 1000;
+  if (roll < 0.17) return 0;
+  const spread = 0.5 + 0.5 * roll;
+  const years = (Math.min(age, BEARD_FULL_AGE_YEARS) - BEARD_MIN_AGE_YEARS) / (BEARD_FULL_AGE_YEARS - BEARD_MIN_AGE_YEARS);
+  return Math.max(0, Math.min(1, years * spread));
+}
+
 /** Cache key of a painted body: the body's look and its pose. */
 export function bodyKey(look: BodyLook, pose: BodyPose): string {
   return [
@@ -354,6 +400,9 @@ export function bodyKey(look: BodyLook, pose: BodyPose): string {
     // A belly grows by the month, so the drawing is keyed by the month: eight
     // repaints over a pregnancy instead of one per frame.
     Math.round((look.pregnant ?? 0) * 8),
+    // The beard comes in over years, so the drawing is keyed by a growth band:
+    // the map repaints a face a handful of times in a life, never per frame.
+    Math.round(facialHairOf(look) * 3),
     paletteKey(look), pose.dir, pose.frame, pose.lying ? 1 : 0, pose.moving ? 1 : 0,
   ].join('|');
 }
@@ -1046,25 +1095,58 @@ export function paintBody(
         ctx.ellipse(hx - (profile ? r * 0.1 : 0), cy - r * 0.06, r * 0.98 * hairVol, r * 1.02 * hairVol, 0, 0, Math.PI * 2);
       }, silhouette ? inkColor : hair.dark);
     }
-    // A fall of long hair hangs *behind* the head and the shoulders: drawn
-    // before the skull it frames the face, drawn after it bandaged it.
+    // A fall of long hair hangs *behind* the head, beside the neck and over the
+    // shoulders — never across a face.
+    //
+    // It used to be one curtain from temple to temple, filled in the tone of
+    // the hair *behind* the skull. A skull narrows to a jaw and ends at a chin
+    // a hair above the shoulders, while the curtain stayed as wide as the
+    // forehead all the way down: at the map's own size the hair showed all
+    // round the lower face, and every long-haired body — women and boys
+    // included — wore a beard (reported 2026-11-13). Hair is behind a face, the
+    // face and the neck are skin, and from behind there is no face to keep
+    // clear, so there the fall is still one broad mass over the nape.
     if (g.head === 'hair' || g.head === 'cap' || g.head === 'brim') {
       if (look.hairStyle === 1) {
-        shape(() => {
-          // A curtain of hair hangs behind a head. Seen from the side it must
-          // stop at the jaw, or it wraps the face and the profile reads as a
-          // beard: the front of the skull is the face, and hair is not on it.
-          const front = profile ? 0.16 : 0.9;
-          const frontOut = profile ? 0.3 : 1.18;
-          const frontSide = profile ? 0.06 : 0.4;
-          ctx.moveTo(hx - r * 1.02, cy - r * 0.2);
-          ctx.quadraticCurveTo(hx - r * 1.18 * hairVol, cy + r * 0.8, hx - r * 0.9, f.shoulderY + bob + px * 0.02);
-          ctx.quadraticCurveTo(hx - r * 0.4, f.shoulderY + bob + px * 0.05, hx, f.shoulderY + bob + px * 0.045);
-          ctx.quadraticCurveTo(hx + r * frontSide, f.shoulderY + bob + px * 0.05, hx + r * front, f.shoulderY + bob + px * 0.02);
-          ctx.quadraticCurveTo(hx + r * frontOut, cy + r * 0.8, hx + r * (profile ? 0.5 : 1.02), cy - r * 0.2);
-          ctx.quadraticCurveTo(hx, cy - r * 0.5, hx - r * 0.9, cy - r * 0.2);
-          ctx.closePath();
-        }, silhouette ? inkColor : hair.dark);
+        const sy = f.shoulderY + bob + px * 0.02;
+        if (back) {
+          shape(() => {
+            ctx.moveTo(hx - r * 1.02, cy - r * 0.2);
+            ctx.quadraticCurveTo(hx - r * 1.18 * hairVol, cy + r * 0.8, hx - r * 0.9, sy);
+            ctx.quadraticCurveTo(hx - r * 0.4, sy + px * 0.03, hx, sy + px * 0.025);
+            ctx.quadraticCurveTo(hx + r * 0.4, sy + px * 0.03, hx + r * 0.9, sy);
+            ctx.quadraticCurveTo(hx + r * 1.18 * hairVol, cy + r * 0.8, hx + r * 1.02, cy - r * 0.2);
+            ctx.quadraticCurveTo(hx, cy - r * 0.5, hx - r * 0.9, cy - r * 0.2);
+            ctx.closePath();
+          }, silhouette ? inkColor : hair.dark);
+        } else if (profile) {
+          // From the side the fall is the back of the head and the nape, from
+          // behind the ear to the shoulder: the face, the chin and the throat
+          // in front of it stay bare, which is what says the head is turned.
+          shape(() => {
+            ctx.moveTo(hx - r * 0.88, cy - r * 0.3);
+            ctx.quadraticCurveTo(hx - r * 1.34 * hairVol, cy + r * 0.6, hx - r * 1.12, sy);
+            ctx.quadraticCurveTo(hx - r * 0.8, sy + px * 0.03, hx - r * 0.34, sy);
+            ctx.lineTo(hx - r * 0.34, cy + r * 0.92);
+            ctx.quadraticCurveTo(hx - r * 0.82, cy + r * 0.2, hx - r * 0.88, cy - r * 0.3);
+            ctx.closePath();
+          }, silhouette ? inkColor : hair.dark);
+        } else {
+          // Front and three-quarter: two falls, one down each side, whose inner
+          // edge follows the jaw. The chin, the mouth and the neck are outside
+          // them by construction, so no tone of hair can land on a face.
+          const jaw = r * (f.female ? 0.5 : 0.56) * (0.88 + jawV * 0.28);
+          for (const side of [-1, 1] as const) {
+            shape(() => {
+              ctx.moveTo(hx + side * r * 0.92, cy - r * 0.2);
+              ctx.quadraticCurveTo(hx + side * r * 1.24 * hairVol, cy + r * 0.6, hx + side * r * 1.04, sy);
+              ctx.quadraticCurveTo(hx + side * r * 0.86, sy + px * 0.03, hx + side * r * 0.56, sy);
+              ctx.lineTo(hx + side * (jaw + r * 0.06), cy + r * 0.8);
+              ctx.quadraticCurveTo(hx + side * r * 0.9, cy + r * 0.12, hx + side * r * 0.92, cy - r * 0.2);
+              ctx.closePath();
+            }, silhouette ? inkColor : hair.dark);
+          }
+        }
       } else if (look.hairStyle === 2) {
         shape(() => {
           ctx.ellipse(hx, cy - r * 1.0, r * 0.52 * hairVol, r * 0.42, 0, 0, Math.PI * 2);
@@ -1589,19 +1671,90 @@ export function paintBody(
       if (!profile && f.turn !== 0) {
         // The far temple on a three-quarter head is hair, not face: that side
         // of the skull is turned away, and the hair is what shows on it.
+        //
+        // It stops at the ear. It used to run down to `cy + 0.52 r`, below the
+        // jawline, in the tone of the hair — which on any head, and above all on
+        // a woman's, is a *beard*: a hair-coloured mass down the lower face.
+        // That is the defect a player reported (2026-11-13). Hair belongs to the
+        // skull; the jaw belongs to the skin, and to the beard rule below.
         shape(() => {
           const side = -f.turn;
           ctx.moveTo(hx + side * r * 0.3, cy - r * 0.96);
           ctx.quadraticCurveTo(
-            hx + side * r * 1.06, cy - r * 0.5,
-            hx + side * r * 0.88, cy + r * 0.52,
+            hx + side * r * 1.02, cy - r * 0.5,
+            hx + side * r * 0.86, cy + r * 0.06,
           );
           ctx.quadraticCurveTo(
-            hx + side * r * 0.6, cy - r * 0.12,
+            hx + side * r * 0.58, cy - r * 0.16,
             hx + side * r * 0.3, cy - r * 0.96,
           );
           ctx.closePath();
         }, silhouette ? inkColor : hair.base);
+      }
+
+      // ---- facial hair ----------------------------------------------------
+      // A beard is a grown man's, and only his: `facialHairOf` answers 0 for
+      // every woman and every boy, so nothing is drawn there whatever the light
+      // or the tone. Everything about the shape comes from the body — the
+      // growth from age and identity, the colour from the hair, the chin from
+      // the same measurement the skull uses — and it is clipped to the head, so
+      // it can never spill onto the neck or past the jaw.
+      const beard = silhouette ? 0 : facialHairOf(look);
+      if (beard > 0.02) {
+        const fill = beard > 0.66 ? hair.base : hair.dark;
+        const a = 0.24 + 0.44 * beard;
+        ctx.save();
+        ctx.beginPath();
+        headPath();
+        ctx.clip();
+        ctx.fillStyle = fill;
+        ctx.globalAlpha = a;
+        if (profile) {
+          // From the side: along the underside of the jaw, from the ear to the
+          // point of the chin, plus a moustache on the face plane.
+          ctx.beginPath();
+          ctx.ellipse(hx + r * 0.42, cy + r * 0.68, r * 0.52, r * 0.26, 0.14, 0, Math.PI * 2);
+          ctx.fill();
+          if (beard > 0.5) {
+            ctx.beginPath();
+            ctx.ellipse(hx + r * 0.62, cy + r * 0.5, r * 0.2, r * 0.1, 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          // Front and three-quarter: the jaw and the chin are one mass, the
+          // moustache sits under the nose, and a full beard climbs the cheeks.
+          ctx.beginPath();
+          ctx.ellipse(fx + f.turn * r * 0.02, cy + r * (0.82 + chinV * 0.04), r * 0.54, r * 0.3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (beard > 0.45) {
+            ctx.beginPath();
+            ctx.ellipse(fx + f.turn * r * 0.03, cy + r * 0.56, r * 0.3, r * 0.08, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (beard > 0.72) {
+            ctx.globalAlpha = a * 0.9;
+            for (const s of [-1, 1] as const) {
+              ctx.beginPath();
+              ctx.ellipse(fx + s * r * 0.7, cy + r * 0.32, r * 0.1, r * 0.3, s * 0.1, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+        // A few strands, only where a strand is a pixel wide: at the map's own
+        // 36 px a beard is a tint under the mouth, not a texture.
+        if (big) {
+          ctx.globalAlpha = a * 0.85;
+          ctx.strokeStyle = hair.ink;
+          ctx.lineWidth = Math.max(1, r * 0.03);
+          ctx.lineCap = 'round';
+          for (const k of [-0.34, -0.1, 0.16, 0.4] as const) {
+            ctx.beginPath();
+            ctx.moveTo(fx + r * k, cy + r * 0.66);
+            ctx.lineTo(fx + r * (k * 0.9), cy + r * 0.92);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
       }
     }
 

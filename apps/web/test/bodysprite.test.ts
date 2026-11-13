@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY_PX_PER_M, GAIT_SECONDS, GAIT_SIM_SECONDS, bodyFrame, bodyKey, bodyShadowScale, facingOf, garmentOf, lyingExtent, poseFor, screenDir,
+  BEARD_FULL_AGE_YEARS, BEARD_MIN_AGE_YEARS, BODY_PX_PER_M, GAIT_SECONDS, GAIT_SIM_SECONDS,
+  bodyFrame, bodyKey, bodyShadowScale, facingOf, facialHairOf, garmentOf, lyingExtent, poseFor, screenDir,
   type BodyLook,
 } from '../src/render/bodysprite';
 import { HUMAN_HEIGHT_PX, MIN_HUMAN_PX, ZOOM_LEVELS, bodyScreenPx } from '../src/render/iso';
@@ -183,5 +184,64 @@ describe('day 0 is a body in its underwear, not a dressed character', () => {
       expect(child.head).toBe('hair');
       expect(child.cut).toBe('tunic');
     }
+  });
+});
+
+/**
+ * A beard is a grown man's.
+ *
+ * The map drew hair down the side of the jaw on every body — a lock of the far
+ * temple that ran past the chin in the tone of the hair — and a player reported
+ * women with beards (2026-11-13). The rule is now in one place, `facialHairOf`,
+ * and it answers 0 for every woman and every child at every age.
+ */
+describe('facial hair belongs to grown men, and only to them', () => {
+  it('never grows a beard on a woman, at any age or hairstyle', () => {
+    for (const ageYears of [3, 9, 16, 22, 28, 37, 51, 68, 92]) {
+      for (const hairStyle of [0, 1, 2]) {
+        for (const id of ['a-1', 'w-2', 'z-9']) {
+          expect(facialHairOf(look({ id, sex: 'female', hairStyle, ageYears }))).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('never grows one on a boy, and grows it in with the years', () => {
+    const men = Array.from({ length: 80 }, (_, i) => look({ id: `m-${i}`, sex: 'male' }));
+    for (const man of men) {
+      expect(facialHairOf({ ...man, ageYears: BEARD_MIN_AGE_YEARS - 0.5 })).toBe(0);
+      expect(facialHairOf({ ...man, ageYears: 11 })).toBe(0);
+      expect(facialHairOf({ ...man })).toBe(0);
+    }
+    // Nobody regresses with age; a man either grows one or is clean-shaven for
+    // life, and most men grow one.
+    let bearded = 0;
+    for (const man of men) {
+      let last = 0;
+      for (const age of [BEARD_MIN_AGE_YEARS, 27, 31, BEARD_FULL_AGE_YEARS, 55, 80]) {
+        const now = facialHairOf({ ...man, ageYears: age });
+        expect(now).toBeGreaterThanOrEqual(last - 1e-9);
+        expect(now).toBeLessThanOrEqual(1);
+        last = now;
+      }
+      if (last > 0) bearded++;
+    }
+    expect(bearded).toBeGreaterThan(men.length * 0.6);
+  });
+
+  it('is not a mask: some men are clean-shaven and the rest differ', () => {
+    const grown = Array.from({ length: 200 }, (_, i) => facialHairOf(look({ id: `g-${i}`, sex: 'male', ageYears: 60 })));
+    expect(grown.some((v) => v === 0)).toBe(true);
+    expect(grown.some((v) => v > 0.5)).toBe(true);
+    expect(new Set(grown.map((v) => Math.round(v * 10))).size).toBeGreaterThan(3);
+  });
+
+  it('is part of the drawing, so a face is repainted when the beard comes in', () => {
+    const man = look({ id: 'm-7', sex: 'male' });
+    const pose = poseFor(man, 2, false, 0);
+    expect(bodyKey({ ...man, ageYears: 20 }, pose)).not.toBe(bodyKey({ ...man, ageYears: 40 }, pose));
+    // And two women of different ages are the same face, because they have none.
+    const woman = look({ id: 'w-7', sex: 'female' });
+    expect(bodyKey({ ...woman, ageYears: 20 }, pose)).toBe(bodyKey({ ...woman, ageYears: 60 }, pose));
   });
 });
