@@ -96,10 +96,12 @@ class AtlasBuilder {
 function drawGround(ctx: CanvasRenderingContext2D, def: BiomeDef, variant: number, seed: number): void {
   const rnd = mulberry32(seed);
   const tone = (variant - 4.5) * 0.012;
-  // Two of the ten variants are sun-dried: mixing a straw tone into a stand of
-  // grass is what stops a meadow from reading as one flat hue. The variant comes
-  // from a low-frequency field, so this makes patches, never a checkerboard.
-  const dry = variant >= 8 ? 0.14 : 0;
+  // The last variants are sun-dried, and only where there is grass to dry: mixing
+  // a straw tone into a stand of grass stops a meadow reading as one flat hue,
+  // while straw on sand, rock or snow would only stain it. The mix climbs in
+  // small steps instead of switching on at one variant, because a hard edge
+  // between a green tile and a straw one is a stripe across the field.
+  const dry = def.cover === 'dry' ? 0 : variant >= 8 ? 0.14 : 0;
   const straw = '#b9a86e';
   const base = mix(shade(def.ground[0], tone), straw, dry);
   const light = mix(shade(def.ground[1], tone), straw, dry * 0.6);
@@ -326,11 +328,19 @@ function drawWater(
 
 type WallGroup = 'green' | 'dry' | 'snow' | 'rock';
 
-const WALL_GROUPS: Record<WallGroup, { rock: [string, string, string]; top: string; moss: string; snow?: boolean }> = {
-  green: { rock: ['#6f5a40', '#55432d', '#897050'], top: '#6f9f49', moss: '#557a3e' },
-  dry: { rock: ['#b08a63', '#8a6746', '#c8a379'], top: '#a89c63', moss: '#7f7749' },
-  snow: { rock: ['#88949d', '#66737d', '#a8b6bf'], top: '#e7f0f1', moss: '#c7d7dd', snow: true },
-  rock: { rock: ['#726c62', '#534e47', '#8b8477'], top: '#777265', moss: '#5e6a50' },
+const WALL_GROUPS: Record<
+  WallGroup,
+  { rock: [string, string, string]; top: string; moss: string; bank: string; snow?: boolean }
+> = {
+  // `top` is the *lit* colour of the palette, which is right for the grass lip
+  // hanging over a cliff. It is too bright for the riser of a one-level step:
+  // that face covers a contour line and must read as the ground itself. `bank` is
+  // therefore the colour the ground actually renders at, sampled from the map, so
+  // a rolling meadow has no pale ribbon following every contour it crosses.
+  green: { rock: ['#6f5a40', '#55432d', '#897050'], top: '#6f9f49', moss: '#557a3e', bank: '#3f7531' },
+  dry: { rock: ['#b08a63', '#8a6746', '#c8a379'], top: '#a89c63', moss: '#7f7749', bank: '#c8aa73' },
+  snow: { rock: ['#88949d', '#66737d', '#a8b6bf'], top: '#e7f0f1', moss: '#c7d7dd', bank: '#dfe8ea', snow: true },
+  rock: { rock: ['#726c62', '#534e47', '#8b8477'], top: '#777265', moss: '#5e6a50', bank: '#78736a' },
 };
 
 export function wallGroupFor(biome: BiomeId): WallGroup {
@@ -385,7 +395,7 @@ function drawWall(
   // dithers around a tone about a seventh below it, so a face keyed to `top`
   // came out as a pale stripe following every contour of the meadow.
   const stops: [number, number][] = levels <= 1
-    ? [[0, -0.11], [1, -0.16]]
+    ? [[0, 0.04], [0.28, -0.03], [1, -0.09]]
     : [[0, 0.1], [0.5, 0], [1, -0.34]];
 
   // The face is painted two pixels past the mask on both sides: the mask keeps a
@@ -394,7 +404,7 @@ function drawWall(
   for (let x = 0; x < W; x++) {
     const yTop = topAt(x);
     const g = ctx.createLinearGradient(0, yTop - 2, 0, yTop + H + 2);
-    for (const [t, v] of stops) g.addColorStop(t, shade(levels <= 1 ? def.top : def.rock[0], v));
+    for (const [t, v] of stops) g.addColorStop(t, shade(levels <= 1 ? def.bank : def.rock[0], v));
     ctx.fillStyle = g;
     ctx.fillRect(x, yTop - 2, 1, H + 4);
   }
