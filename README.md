@@ -11,6 +11,21 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-13, session 29): **a band survives its winters and stops
+  spending its fertility.** Three mechanisms of the body were wrong, and the
+  world was dying of them: the **fat reserve could only fall** (nothing ever laid
+  fat down, so a woman's reserve ratcheted to zero and with it her fertility —
+  measured on seed 1234: the mean reserve of the women 0.79 → **0.00** by day
+  8 200, and **not one body in 8 200 days ever gained a gram**); **appetite did
+  not follow the reserve** (a body that had spent its fat ate as if it had not);
+  and **a huddle did not cover** (conduction between two bodies at rest is
+  worth 0.2 K, so a naked band froze on its first winter — seeds 13 and 5 were
+  extinct at day 384 and day 739). A thirsty body also drank only from the
+  *waypoint* it aimed at and could stand 1.9 tiles from a lake with its water at
+  zero until it died; it now drinks from the bank under its feet. After: six
+  seeds, 3 000 simulated days each — **alive at the end on all six** (13–38
+  people), mean reserve 0.83–1.00, births continuing (`npx tsx
+  scripts/measure-demography.ts --days 3000 --sample 200 --step 8`).
 - Added (2026-11-13, session 28, unit 2): **the flora of every biome.** Eleven
   life forms (was five), each with its own painter and shadow: a **cactus** and an
   **agave** in the hot desert and the badlands, an **acacia** on the savanna, a
@@ -113,6 +128,7 @@ so there is never a second copy of the world.
 | `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
+| `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
 
 ## 3. Environment
@@ -212,6 +228,9 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `CARRY_UNTIL_DAYS` / `CARRY_OFFSET_TILES` / `CARRIED_EXPOSURE` | `365` / `0.35` / `0.2` | a body that cannot walk is in its mother's arms: where she stands, out of wind and sun, losing heat through 20 % of its skin |
 | `INHERIT_REGRESSION` / `INHERIT_HEIGHT_SPREAD_M` / `INHERIT_MASS_SPREAD_KG` / `INHERIT_TRAIT_SPREAD` | `0.45` / `0.045` / `5` / `0.16` | heredity pulls toward the mean and draws the rest |
 | `HUDDLE_W` / `HUDDLE_MAX` / `HUDDLE_DRIVE_K` | `110` / `330` / `6` | warmth from neighbours, area-scaled, flowing only while the body's skin is colder than theirs |
+| `HUDDLE_COVER` | `0.35` | the share of its skin a body in a full huddle does not lose heat through: the skin that touches another body is not exposed to the air. This, not the conduction above, is what keeps a naked band alive through a cold night (session 29) |
+| `FAT_FROM_SURPLUS` | `0.85` | the share of a meal that does not fit in the glycogen store and is laid down as fat — the only way a fat reserve ever grows |
+| `APPETITE_RESERVE_FULL` / `APPETITE_MAX_BELOW` | `0.75` / `0.97` | appetite follows the reserve: at or above `APPETITE_RESERVE_FULL` a body eats under `FORAGE_PLAN_BELOW` only, and a body with no reserve eats while its store is still under `APPETITE_MAX_BELOW` |
 | `INJURY_FAILS_ABOVE` | `0.45` | above this injury health drains; below it the body carries the bruise and heals |
 | `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
 | `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.05 min at 1×) |
@@ -2132,6 +2151,24 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 29** (a band survives its winters and stops spending its fertility)
+touched `packages/world/src/body.ts`, `packages/world/src/params.ts`,
+`packages/world/test/body.test.ts`, adds `packages/world/test/reserve.test.ts`
+and `scripts/measure-demography.ts` — no renderer, no UI component, no schema,
+no API. It is a **fix of a declared bug** (the die-out of open question §3),
+not a new milestone: S4 stays where session 27 left it.
+
+| Audit (session 29) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged, all pre-existing**: 13 are the *place* score of the spawn search (`spawn.ts`), one the same field on the wire (`types.ts`), one in `App.tsx`, one `ending` in the trapezius comment of `bodysprite.ts`. **Zero added.** Physiology assigns nothing to anybody: a reserve is fat, a huddle is warm, and no body is rewarded for either. No state machine ends the world (a body can die; the world does not stop), and the idle run is untouched and green (`apps/server/test/sim.test.ts`) |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 new bounds on state**. The only new token is `APPETITE_MAX_BELOW`, and it is a *floor of a threshold* (the store fraction below which a hungry body eats), not a ceiling on anything the world holds: nothing is truncated, a body's reserve is in the snapshot and in `stateDigest`. `Math.min(fatCapacity, …)` is a body's anatomy, not a cap on the population |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**; no file under `apps/web/src/render` is in the diff. The frame a fatter or thinner body draws is the existing `frameFraction` read by the existing sprite painter: elevation, y-sort, per-object shadow, north-up and the camera are untouched |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`). Nothing here changes how tall a person is: `bodysprite.test.ts`, `follow.test.ts` green |
+| Art | no asset, no layout, no drawer: the only visible consequence is that a body the world fed is drawn with more reserve (the existing `frameFraction` bands) and a band that survives has more people on the map. No screenshot is claimed for this session and none is needed |
+| Determinism | every new number is a pure function of the body and the step: `npx vitest run packages/world/test/determinism.test.ts` green, `api.test.ts`'s replay of one seed still produces the same digest, and the new tests are pure physiology (`metabolize`, `stepBodies`) |
+| Purity | `packages/world/test/purity.test.ts` green (no wall clock, no unseeded draw, no network, no 3D). **`npm test` on the x86 host, in a worktree of `993b841` + these files: 381 tests, 35 files** — the 379 of the baseline plus the 6 new reserve tests and 2 new body tests, minus the two assertions this session had to rewrite (a huddle that *covers* is no longer identical to standing alone in the sun) |
+| Deep time | six seeds, 3 000 simulated days each (`measure-demography.ts`): **alive at the end on all six**, 13–38 people, mean reserve 0.83–1.00, births continuing, and **bodies gaining fat** (0–16 per sample) where the old world gained none in 8 200 days |
+
 **Session 28, unit 2** (the flora of every biome) touched
 `packages/world/src/biomes.ts`, `apps/web/src/render/{textures,flora,world}.ts`,
 `packages/world/test/flora.test.ts`, `apps/web/test/flora.test.ts`, adds
@@ -2867,21 +2904,44 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   the largest single cost of opening the game on the weakest host. If it grows
   further the answer is fewer specimens per species in the small bands (a tuft
   does not need three shapes at 18 px), never fewer species.
-- **A band grows, and then it is gone: the world loses its people between day
-  3 000 and day 20 000 (found 2026-11-13, session 27 — the next unit).** The
-  generational run of the S3 gate measured a curve nobody had looked at that far:
-  seed 1234, sampled every 100 days, alive **18 at the start, 23 from day 400, 28 by
-  day 1 500, 29 by day 1 800, 34 at day 2 500, 24 at day 3 000**, with 16 births
-  and 34 bodies ever; but the same seed at
-  **day 20 000 has nobody alive** (and seed 7 has one). So the band is healthy for
-  at least eight years of simulated time and dies out somewhere inside the next
-  fifty. This is a defect of the world, not of the measurement: mortality, ageing,
-  reproduction, foraging and the climate cycle all have a mechanism, and one of
-  them does not hold over decades. Finding it is a 1 000-day-granularity run on
-  the 16-core host (`scripts/measure-ideas.ts` already prints `people`; the curve
-  needs a sampler), then the mechanism it accuses. Not fixed in this session
-  because the unit was the collective and a blind change to mortality would have
-  been tuning by taste.
+- **The band no longer dies out, but its thirst is not closed (2026-11-13,
+  session 29).** *Found 2026-11-13 (session 27), fixed here.* The measured cause
+  was three mechanisms of the body, not a bug in mortality:
+  - **the fat reserve could only fall.** Nothing in the world laid fat down; a
+    body spent its reserve on cold, work, pregnancy and milk and never got it
+    back. Measured before the fix (`scripts/measure-demography.ts`, 6 seeds):
+    the mean reserve of the women fell 0.79 → **0.00** on seed 1234 by day 8 200,
+    0.81 → 0.43 by day 2 800 on seed 99, and **`reserveUp` was 0 in every sample
+    of every seed** — not one body in 8 200 days ever gained a gram. Since
+    conception needs `CONCEPTION_MIN_RESERVE` 0.22, fertility was spent once.
+  - **a huddle did not cover.** Conduction between two bodies at rest is worth
+    0.2 K; what a huddle really does is keep the touched skin out of the air.
+    Seeds 13 and 5 were **extinct at day 384 and day 739**, killed by
+    hypothermia in children of one to four years.
+  - **a thirsty body drank only at the waypoint it aimed at**, so a body that
+    stopped a step short of its aim drank nothing and stood at the lake with its
+    water at zero until it died (seed 42, day 146, two bodies 1.9 tiles from the
+    bank, action `drink` unchanged for hours). It now drinks from the bank under
+    its feet as well.
+  After the fix, six seeds × 3 000 simulated days: **alive on all six** (13–38
+  people), mean reserve 0.83–1.00, births continuing, fat being laid down.
+  **Still open**: 7–8 bodies per 2 800 days still die of thirst on seeds 42 and
+  7 — the feet rule closes the case of a body that stopped within reach of a
+  bank, not the case where the flood's next step cannot be stepped (a terrace
+  between the body and the water, or a goal inside water too deep to wade). That
+  is the next unit, and it wants the walk *to* water to be read from the flood at
+  the pace of the body (the mechanism `nextWaterStep` already has) rather than
+  from a path remembered at the decision.
+- **A body loses about 7 % of its mass on its first step (found 2026-11-13,
+  session 29).** `makeBody`/`makeChild` apply `build` to the mass they draw;
+  `stepBodies` then recomputes `massKg` from height alone, so the `build`
+  multiplier is dropped at the first step. It is small, it is *not* a cap, and it
+  changes nothing about what a body is (height is what matters for the sprite);
+  it does move BMR and the store capacities by that 7 %. It was found by the
+  clamp bug this session fixed (a meal used to shave a store that no longer fitted
+  the new capacity); it is declared here rather than fixed, because fixing it
+  moves every body's energy budget and belongs with the same measurement run as
+  the thirst unit.
 - **The Codex's new section has no screenshot (2026-11-13).** The first artefact
   the next session must produce is a logged-in shot of **Codex → Decisions taken
   together** (empty and non-empty). `?preview=1` renders the ambient login map
@@ -3136,14 +3196,17 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   simulated day on the Pi with twenty bodies (0.13 ms per tick at 1×). The grid
   and the sight-line memo keep it from being worse; a city needs the cohort layer
   of S7, which is the documented answer to every O(n) cost of a band.
-- **Mortality is now on the benign side.** Over 400 simulated days a band in the
-  spawn biome had five births and **no** death: cold, thirst, starvation, injury
-  and age all have a mechanism, but a competent reflex layer in a hospitable
-  biome avoids them. That is a balance question (mortality should exist without
-  bugs), recorded here rather than tuned blind in this session. The 0.036
-  L/kg/day water loss empties the exchangeable reserve in about a day and a half,
-  which is why the band must drink constantly; whether the reserve is the right
-  size is part of the same tuning.
+- **Mortality over a decade, measured (2026-11-13, session 29 — supersedes the
+  "benign side" note of session 13).** A band in the spawn biome now lives
+  through the seasons: over 2 800 simulated days on six seeds it lost 0–8 bodies
+  (thirst and injury after the fix, one hypothermia), kept its reserves at
+  0.83–1.00 and had 20–35 births. The remaining mortality is not a balance knob
+  but a defect with a name: bodies still die of thirst on seeds 42 and 7 (§8), so
+  the number that should be tuned is not "how deadly is the world" but "why can a
+  body not get to the bank". The 0.036 L/kg/day water loss empties the
+  exchangeable reserve in about a day and a half, which is why the band must
+  drink constantly; whether the reserve is the right size is part of the same
+  question.
 - **A pregnancy has only been checked in the offline sprite sheet**, not yet on
   the deployed map: `window.__ais.showPregnancy(bodyId, days)` is the hook, and a
   screenshot of a real pregnant body in the running world is the first visual

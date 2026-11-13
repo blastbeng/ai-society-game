@@ -755,6 +755,20 @@ export function reserveFraction(body: Body): number {
 }
 
 /**
+ * The glycogen fraction below which a body stops what it is doing to eat.
+ *
+ * A body with a full reserve eats when its store is under `FORAGE_PLAN_BELOW`;
+ * a body whose fat has been spent eats while there is still room in it,
+ * because hunger is the body's account of a deficit and not only of the last
+ * meal. The loop has a resting point (`APPETITE_RESERVE_FULL`), so appetite is
+ * a homeostat and never a ratchet.
+ */
+export function appetiteBelow(body: Body): number {
+  const thin = clamp(1 - reserveFraction(body) / BODY.APPETITE_RESERVE_FULL, 0, 1);
+  return BODY.FORAGE_PLAN_BELOW + (BODY.APPETITE_MAX_BELOW - BODY.FORAGE_PLAN_BELOW) * thin;
+}
+
+/**
  * How heavy the body *looks*, 0..1, read from its fat reserve.
  *
  * There is no "body type" in the state and there must not be: a body is as fat
@@ -929,7 +943,11 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   // body's own defence: the same air costs it far less than a skin held at core.
   const coldStress = clamp((BODY.TARGET_CORE_C - body.coreC) / BODY.VASOCONSTRICTION_RANGE_C, 0, 1);
   const skin = body.coreC - BODY.SKIN_DELTA_C - BODY.VASOCONSTRICTION_C * coldStress;
-  const dry = BODY.DRY_LOSS_W_PER_K * area * exposed * (skin - env.airC) * wind * wet;
+  // The skin that touches another body is not losing heat to the air: a body in
+  // a huddle is covered by the bodies of its own, and that cover is what the
+  // band has instead of clothes or fire (see `BODY.HUDDLE_COVER`).
+  const covered = area * exposed * (1 - BODY.HUDDLE_COVER * body.crowding);
+  const dry = BODY.DRY_LOSS_W_PER_K * covered * (skin - env.airC) * wind * wet;
   const solar = BODY.SOLAR_GAIN_W * area * exposed
     * env.daylight
     * (1 - BODY.CANOPY_SOLAR_CUT * env.shade)
@@ -1447,7 +1465,12 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   // 4. Fuel. Hunger is the glycogen store, not the fat reserve: a body eats
   //    before it burns fat, and plans while it is still comfortable. Shivering
   //    burns fuel, so a cold body needs food as much as it needs a windbreak.
-  const wantFood = energy < (night ? BODY.HUNGER_BELOW : BODY.FORAGE_PLAN_BELOW);
+  // Hunger is the store *and* the reserve: a body that has spent its fat eats
+  // while there is still room in it (see `appetiteBelow`). At night the plain
+  // threshold is higher, and a thin body eats at night too.
+  const wantFood = energy < (night
+    ? BODY.HUNGER_BELOW + (appetiteBelow(body) - BODY.FORAGE_PLAN_BELOW)
+    : appetiteBelow(body));
   if (wantFood) {
     // A group that agreed on where to eat walks there together, while that
     // ground still has food on it.
@@ -1713,8 +1736,18 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
     // Drinking is a physical act at a physical place: water has to be at hand.
     // A body that walked to an aim point and found dry ground has not drunk,
     // and must keep looking.
+    //
+    // The ground *under the feet* is asked first, because a thirsty body stops
+    // where it can already drink. It used to ask only the waypoint, and a body
+    // that halted a step short of its aim — which is what arriving within
+    // `REACH_TILES` is — drank nothing, asked again, and stood at the edge of a
+    // lake with its water at zero until it died (measured 2026-11-13, seed 42:
+    // two bodies dead of dehydration 1.9 tiles from the bank, action `drink`,
+    // goal unchanged for hours).
+    const atFeet = world.local(Math.round(body.x), Math.round(body.y));
     const sense = world.local(gx, gy);
-    if (sense.waterNear || (sense.water && sense.waterDepth <= BODY.DRINK_DEPTH_M)) {
+    const canDrink = (s: LocalSense): boolean => s.waterNear || (s.water && s.waterDepth <= BODY.DRINK_DEPTH_M);
+    if (canDrink(atFeet) || canDrink(sense)) {
       body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.DRINK_L);
     }
   } else if (body.action === 'forage') {
@@ -1727,7 +1760,22 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
     // Digging, gathering and carrying it back is work: more than walking.
     noteEffort(body, tick, BODY.FORAGE_LOAD_TILES);
     const gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
-    body.energyKcal = Math.min(glycogenCapacity(body), body.energyKcal + gained);
+    // A meal fills the store the body carries through the day; what does not fit
+    // is not thrown away, it is laid down as fat, at the cost of turning it into
+    // a reserve. This is the only way a reserve ever grows, and a reserve that
+    // can only fall is a body that spends its fertility once (see
+    // `BODY.FAT_FROM_SURPLUS`).
+    const room = Math.max(0, glycogenCapacity(body) - body.energyKcal);
+    const eaten = Math.min(gained, room);
+    body.energyKcal += eaten;
+    const surplus = gained - eaten;
+    if (surplus > 0) {
+      // Only what fits is added: a reserve that is already above the capacity of
+      // *this* body is never clamped down by a meal (mass follows age, so the
+      // capacity moves under the store), because eating never makes a body thinner.
+      const spare = Math.max(0, fatCapacity(body) - body.fatKcal);
+      body.fatKcal += Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
+    }
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
     noteOutcome(body, 'forage.kcal', gained, tick);
   }

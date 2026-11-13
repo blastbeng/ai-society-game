@@ -71,6 +71,80 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 29 — a reserve is a store, a huddle covers, and the feet are the bank
+
+The die-out declared as the first open question (session 27, "the band dies out
+between day 3 000 and day 20 000") was measured before being touched, with a new
+sampler (`scripts/measure-demography.ts`: alive, ages, births and deaths by cause,
+who could conceive, and **which way each fat reserve moved**) on six seeds. The
+answer was three mechanisms of the body, and the five decisions that hold for
+whatever comes next:
+
+**1. The fat reserve is a store, not a countdown (binding).** `fatKcal` was only
+ever spent — cold, work, pregnancy, milk — and nothing in the world ever laid fat
+down, so a body's reserve ratcheted toward zero and with it every woman's
+fertility (`CONCEPTION_MIN_RESERVE` 0.22). Measured: the mean reserve of the women
+0.79 → **0.00** by day 8 200 on seed 1234, 0.81 → 0.43 on seed 99, and
+`reserveUp` = 0 in **every** sample of every seed. A meal that does not fit the
+glycogen store is now laid down as fat at `FAT_FROM_SURPLUS` 0.85. The test that
+guards it is blunt: within three weeks of ordinary life at least one body of a
+band must have a *higher* reserve than it started with, which the old world could
+never satisfy. Consequence for the future: any mechanism that spends fat
+(starvation, pregnancy, lactation, a winter) is now survivable, and any unit that
+adds a cost in fat must keep this path open.
+
+**2. Appetite follows the reserve (binding).** Hunger was a single threshold on
+the glycogen store, so a body that had spent its fat ate exactly as if it had not.
+`appetiteBelow()` adds the missing reserve to the threshold, linearly, up to
+`APPETITE_MAX_BELOW` 0.97 and vanishing at `APPETITE_RESERVE_FULL` 0.75. The loop
+is a homeostat with a resting point, not a ratchet: a thin body eats while there
+is room in it, lays fat down, and its appetite falls back to `FORAGE_PLAN_BELOW`.
+A parameter that raises appetite without a resting point would tip the world into
+foraging every waking hour; the pair is what keeps it bounded.
+
+**3. A huddle covers (binding).** The conduction term between two bodies at rest
+is worth 0.2 K: two skins that differ by less than a degree exchange almost
+nothing. What a huddle actually does is keep the touched skin **out of the air**,
+and that is now `HUDDLE_COVER` 0.35 of the body's surface, scaled by `crowding`.
+Measured: a naked adult asleep in the open on a wet 2 °C night lost 7 K of core
+before (hypothermia by midnight) and holds 36.5 with a huddle; seeds 13 and 5 used
+to be extinct at day 384 and day 739, killed by hypothermia in children of one to
+four years. The generality is the point: before clothes, fire or walls exist, the
+band's own bodies are the only shelter it has, so this is the mechanism that makes
+a naked human band survivable in a temperate winter — and a *social* one, because
+it only works in company.
+
+**4. A body drinks where it stands (binding).** `completeAction` asked the
+*waypoint* whether there was water at it. A body that arrived within
+`REACH_TILES` of its aim — which is what arriving is — stood on a bank, drank
+nothing, re-decided into the same goal and died of thirst at the edge of the lake
+(seed 42, day 146: two bodies, water 0, action `drink`, 1.9 tiles from the bank,
+the same goal for hours). The ground under the feet is now asked first, the same
+predicate `atWork` already used. **This is not the whole of the thirst bug** — a
+body separated from the water by a terrace still dies (7–8 such deaths per 2 800
+days on seeds 42 and 7), and closing it is the next unit: the walk *to* water must
+be read from the flood at the pace of the body (`nextWaterStep` already does this)
+instead of from a path remembered at the decision.
+
+**5. A measurement tool is part of the session, not an afterthought (process).**
+`scripts/measure-demography.ts` was written *before* the fix, it writes no file,
+it steps the band exactly as the server does, and it prints one JSON line per
+sample so a long run can be watched and stopped when the curve has answered. The
+number that made the diagnosis — `reserveUp` — is in it permanently. Consequence:
+no future session may claim "the band survives" without this script's output.
+
+**The verdicts of this session's audit** (kept / fixed / rewritten / deleted):
+`metabolize`'s heat balance — **fixed** (the huddle covers); `completeAction`'s
+forage — **fixed** (fat from the surplus, and never a store clamped down by a
+meal); `completeAction`'s drink — **fixed** (feet before waypoint); `decide`'s
+fuel threshold — **rewritten** as `appetiteBelow()`; `body.test.ts` — **one
+assertion rewritten** (a huddle that covers is no longer identical to standing
+alone in the sun) and **one test repaired** (the "no water where there is none"
+test was standing on the spawn, which *is* beside water); the fat stores, the
+huddle conduction term, the water reach flood and the movement layer — **kept**
+(nothing wrong found, and the flood's `canStep` is the right idea; the thirst unit
+will use it better).
+
 ### 2026-11-13, session 28, unit 2 — a species is a life form, and the ground follows the water balance
 
 The flora was five silhouettes for twenty biomes: a desert grew a snag, a savanna
@@ -1863,16 +1937,20 @@ a `*` that is not a surface (`groq*`), not a surface itself.
 
 ## 3. Open questions
 
-- **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13, the
-  first thing to solve).** Measured on seed 1234, sampled every hundred days: 18
-  alive at the start, 23 from day 400, 28 by day 1 500, 29 by day 1 800, 34 at day
-  2 500 and 24 at day 3 000 — with 16 births and 34 bodies ever — and **nobody**
-  at day 20 000 (seed 7: one). The world
-  therefore has a long-run failure in one of the mechanisms it already has
-  (ageing, mortality, reproduction, foraging, or a climate cycle whose period is
-  longer than the 400 days measured so far). Not a question of content: a
-  mechanism is wrong, and the answer is to find which one with a 1 000-day curve
-  and fix it, never to give the band a helping hand.
+- **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
+  answered 2026-11-13 in session 29).** The cause was measured, not guessed: the
+  fat reserve could only fall (no body gained a gram in 8 200 days, so every
+  woman's reserve fell under the conception threshold and the band aged out), a
+  huddle did not cover (a naked body lost 7 K of core on a wet winter night, and
+  children of one to four years died of it — seeds 13 and 5 extinct at day 384
+  and 739), and a thirsty body drank only at its waypoint. All three mechanisms
+  are fixed and the shared decision is in §2 (session 29). Six seeds × 3 000
+  simulated days are alive at the end with reserves at 0.83–1.00; the 20 000-day
+  confirmation on the x86 host is the verification of the next unit.
+  **What remains of it**: 7–8 bodies per 2 800 days still die of thirst on seeds
+  42 and 7, because a body separated from the bank by a terrace still follows a
+  path it cannot step. That is the next unit (the walk to water read from the
+  flood at the pace of the body), not a new question.
 - **A group has no way to grow (opened 2026-11-13).** `REACH_TILES` 6 and
   `MIN_MEMBERS` 3 define a group as bodies in sight of each other; a settlement
   will be many groups deciding in parallel about their own place, with nothing

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, WORLD, advanceEffort, bodyView, energyFraction, environmentFor, fatCapacity,
-  findSpawn, frameFraction, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies, waterFraction,
+  findSpawn, frameFraction, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies, waterCapacity, waterFraction,
   type Body,
 } from '../src/index';
 
@@ -177,6 +177,33 @@ describe('weather acts on bodies with measurable effects', () => {
     // The same air, the same body: out of the wind it holds measurably more heat.
     expect(b).toBeGreaterThan(a + 0.02);
   }, 60_000);
+
+  /**
+   * The cover of a huddle is what a band has instead of clothes.
+   *
+   * Measured before it existed: a naked adult asleep in the open at 6 °C lost
+   * seven kelvin of core in one night, and a band could not live through its
+   * first winter (seed 5: extinct by day 739). A body in a crowd survives the
+   * same night; a body on its own does not.
+   */
+  it('holds a body through a cold night that kills it alone', () => {
+    const spawn = findSpawn(11);
+    const world = new BodyWorld(11);
+    const template = spawnBand(11, spawn, 0, world)[0];
+    const alone: Body = { ...template, coreC: BODY.TARGET_CORE_C, crowding: 0, action: 'sleep', fatigue: 0.9 };
+    const crowded: Body = { ...template, coreC: BODY.TARGET_CORE_C, crowding: 1, action: 'sleep', fatigue: 0.9 };
+    // A wet winter night in the open: 2 °C, wind and rain, no windbreak.
+    const coldNight = { airC: 2, windSpeed: 2, wetness: 0.6, daylight: 0, sunAltitude: 0, shade: 0, shelter: 0, wading: false, waterDepth: 0 };
+    for (let i = 0; i < 8 * 60; i++) {
+      metabolize(alone, coldNight, 1);
+      metabolize(crowded, coldNight, 1);
+    }
+    // The body of a band holds its core; the body on its own is at the edge of
+    // hypothermia after one night, and would be through it in a colder one.
+    expect(crowded.coreC).toBeGreaterThan(BODY.HYPOTHERMIA_C + 1);
+    expect(alone.coreC).toBeLessThan(BODY.HYPOTHERMIA_C + 1);
+    expect(crowded.coreC - alone.coreC).toBeGreaterThan(0.5);
+  }, 60_000);
 });
 
 describe('drinking is a physical act', () => {
@@ -185,7 +212,23 @@ describe('drinking is a physical act', () => {
     const world = new BodyWorld(42);
     const bodies = spawnBand(42, spawn, 0, world);
     const b = bodies[0];
-    // Far from any bank, with no drink in hand: a body cannot gain water.
+    // Far from any bank — dry ground, no water within a step — with no drink in
+    // hand: a body cannot gain water. (The spawn has water *within reach*, so a
+    // body left there would be drinking correctly; this one is put on dry ground.)
+    let dry: { x: number; y: number } | null = null;
+    for (let r = 4; r < 80 && !dry; r += 2) {
+      for (let dy = -r; dy <= r && !dry; dy += 2) {
+        for (let dx = -r; dx <= r; dx += 2) {
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          const s = world.local(x, y);
+          if (!s.water && !s.waterNear && s.walkable) { dry = { x, y }; break; }
+        }
+      }
+    }
+    expect(dry).not.toBeNull();
+    b.x = dry!.x + 0.5;
+    b.y = dry!.y + 0.5;
     b.waterL = 1;
     b.action = 'drink';
     b.engaged = true;
@@ -206,6 +249,47 @@ describe('drinking is a physical act', () => {
       expect(world.waterPath(b.x, b.y)).not.toBeNull();
     }
   }, 60_000);
+
+  /**
+   * A body drinks where it stands, not where it aimed.
+   *
+   * Arriving within `REACH_TILES` of the aim is arriving; a bank is a bank. A
+   * thirsty body that halted a step short of its waypoint and asked the
+   * *waypoint* whether there was water there drank nothing, asked again, and
+   * stood at the edge of a lake with its water at zero until it died (seed 42,
+   * day 146, two bodies 1.9 tiles from the bank).
+   */
+  it('drinks from the bank under its feet, not only from the waypoint', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const body = spawnBand(42, spawn, 0, world)[0];
+    // A bank: dry ground beside water a body can drink.
+    let bank: { x: number; y: number } | null = null;
+    for (let r = 1; r < 60 && !bank; r++) {
+      for (let dy = -r; dy <= r && !bank; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          if (world.local(x, y).waterNear) { bank = { x, y }; break; }
+        }
+      }
+    }
+    expect(bank).not.toBeNull();
+    body.x = bank!.x + 0.5;
+    body.y = bank!.y + 0.5;
+    body.waterL = waterCapacity(body) * 0.1;
+    body.action = 'drink';
+    body.engaged = true;
+    // The waypoint is dry ground a step short of the water, as it is when the
+    // body stops within reach of an aim it cannot step onto.
+    body.goalX = bank!.x + 1;
+    body.goalY = bank!.y;
+    body.actionUntil = 0;
+    const before = body.waterL;
+    stepBodies(world, [body], 0, 0.05);
+    expect(body.waterL).toBeGreaterThan(before);
+    expect(waterFraction(body)).toBeGreaterThan(0.1);
+  }, 120_000);
 });
 
 describe('a huddle is an exchange with neighbours, not a stove', () => {
@@ -225,11 +309,17 @@ describe('a huddle is an exchange with neighbours, not a stove', () => {
     alone.crowding = 0;
     crowded.crowding = 1;
     // A warm afternoon: skin at rest, neighbours at rest, nothing to exchange.
+    // The two differ only by the *cover* of the huddle (see `HUDDLE_COVER`): the
+    // skin that touches another body is not losing heat to the air, so a crowded
+    // body holds a little more of its own heat. That is cover, not a stove: one
+    // is a small difference of a tenth of a kelvin in half an hour, the other
+    // would be a body cooked by its neighbours.
     for (let i = 0; i < 30; i++) {
       metabolize(alone, air(27), 1);
       metabolize(crowded, air(27), 1);
     }
-    expect(crowded.coreC).toBeCloseTo(alone.coreC, 9);
+    expect(crowded.coreC).toBeGreaterThanOrEqual(alone.coreC - 1e-9);
+    expect(crowded.coreC - alone.coreC).toBeLessThan(0.25);
     // And the newborn does not die of it: a crowded band in the sun is survivable.
     expect(crowded.coreC).toBeLessThan(BODY.HYPERTHERMIA_C);
   }, 60_000);

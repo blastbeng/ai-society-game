@@ -335,6 +335,20 @@ export const BODY = {
   /** Huddling with another body adds this much, up to `HUDDLE_MAX`. */
   HUDDLE_W: 110,
   HUDDLE_MAX: 330,
+  /**
+   * The share of its skin a body does not lose heat through when it is pressed
+   * into a huddle: the skin that touches another body is not exposed to the air.
+   *
+   * Conduction alone (the `HUDDLE_W` term) is not what keeps a band alive
+   * through a cold night, because two bodies at rest differ by less than a
+   * degree and heat flows only down that difference. What a huddle really does
+   * is *cover*: a body in a crowd of `crowding` has this share of its surface
+   * out of the wind and out of the sky, and it is why the band's own bodies are
+   * the only shelter it has before it invents one. Measured 2026-11-13: without
+   * it a naked adult sleeping in the open lost 7 K of core in a winter night and
+   * the band was extinct by day 739 on seed 5; the huddle was worth 0.2 K.
+   */
+  HUDDLE_COVER: 0.35,
   /** Skin deficit (K) at which the huddle term saturates; neighbours sit at resting skin. */
   HUDDLE_DRIVE_K: 6,
   HUDDLE_RADIUS_TILES: 2.6,
@@ -400,6 +414,21 @@ export const BODY = {
   THIRST_BELOW: 0.7,
   HUNGER_BELOW: 0.45,
   FORAGE_PLAN_BELOW: 0.7,
+  /**
+   * Appetite follows the reserve (2026-11-13).
+   *
+   * `FORAGE_PLAN_BELOW` is the store fraction below which a body with a full
+   * fat reserve stops what it is doing to eat. Hunger is not only the last
+   * meal, though: a body with an empty reserve eats while there is still room
+   * in it, because a deficit that has been carried for weeks is felt before the
+   * stomach is empty. The extra hunger is linear in the missing reserve and it
+   * is gone at `APPETITE_RESERVE_FULL`, so the loop has a resting point instead
+   * of a ratchet: a thin body eats more, lays down fat, and its appetite falls
+   * back to `FORAGE_PLAN_BELOW` as the reserve returns. A body never forages to
+   * the brim at `APPETITE_MAX_BELOW`: a full store leaves no room for a meal.
+   */
+  APPETITE_RESERVE_FULL: 0.75,
+  APPETITE_MAX_BELOW: 0.97,
   COLD_SEEK_BELOW_C: 36.2,
   /** Below this fraction of body water an action is interrupted, not finished. */
   EMERGENCY_WATER_BELOW: 0.32,
@@ -490,6 +519,19 @@ export const BODY = {
   FORAGE_KCAL_PER_PRODUCTIVITY: 1400,
   /** The share of a plant's water that counts as drunk while foraging. */
   FORAGE_WATER_L: 0.08,
+  /**
+   * Lipogenesis: the share of a meal that a body cannot hold in its glycogen
+   * store which is laid down as fat. The rest is the cost of digesting and
+   * converting it.
+   *
+   * This is the only way a fat store ever grows, and without it the reserve is
+   * a one-way quantity: it falls with every cold night, every pregnancy and
+   * every day of work and never comes back, so a band's fertility is spent once
+   * and the band is extinct by its third generation even while it eats
+   * (measured 2026-11-13: the mean reserve of the women fell 0.79 → 0.31 in
+   * 1 900 days, and nobody was alive at day 20 000).
+   */
+  FAT_FROM_SURPLUS: 0.85,
 
   /** A body that has not moved this long is stuck, and breaks out by reflex. */
   STUCK_MINUTES: 12,
