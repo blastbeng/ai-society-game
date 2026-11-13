@@ -39,7 +39,7 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
   const annual = sampleTerrain(seed, x, y).temperature;
 
   const seasonalAmp = 3 + 15 * polar;
-  const seasonal = seasonalAmp * Math.cos((2 * Math.PI * (c.dayOfYear - 200)) / WORLD.DAYS_PER_YEAR) * (lat < 0 ? -1 : 1);
+  const seasonal = seasonalAmp * Math.cos((2 * Math.PI * (c.orbitalDay - 200)) / WORLD.DAYS_PER_YEAR) * (lat < 0 ? -1 : 1);
   const hours = (totalMinutes + WORLD.EPOCH_MINUTES) / 60;
 
   // Wind: a slowly turning direction and a speed field. Direction is where the

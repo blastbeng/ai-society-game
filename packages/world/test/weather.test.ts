@@ -6,20 +6,35 @@ import {
 
 describe('the clock is open time, with no wall clock in it', () => {
   it('counts minutes into days, years and seasons', () => {
-    // The world begins at its documented epoch (a warm season, so that a band
-    // of naked bodies meets summer first), not at an arbitrary midnight.
+    // Two clocks. The world's **calendar** starts at year 1, day 1 — a world
+    // reset is a world born again, so its date starts again — while the
+    // **planet** keeps its documented orbital epoch (a warm season, so that a
+    // band of naked bodies meets summer first) and its hour of day.
     const c = worldTime(0);
     expect(c.year).toBe(1);
-    expect(c.dayOfYear).toBe(WORLD.EPOCH_DAY_OF_YEAR);
+    expect(c.dayOfYear).toBe(1);
+    expect(c.orbitalDay).toBe(WORLD.EPOCH_DAY_OF_YEAR);
     expect(c.hour).toBe(WORLD.EPOCH_MINUTES / 60 - (WORLD.EPOCH_DAY_OF_YEAR - 1) * 24);
     expect(c.minute).toBe(0);
     expect(c.season).toBe('summer');
     const later = worldTime(WORLD.MINUTES_PER_YEAR * 3);
     expect(later.year).toBe(4);
-    expect(later.dayOfYear).toBe(WORLD.EPOCH_DAY_OF_YEAR);
+    expect(later.dayOfYear).toBe(1);
+    expect(later.orbitalDay).toBe(WORLD.EPOCH_DAY_OF_YEAR);
     // A year is a year: the clock never stops and never wraps into a cap.
     const nextDay = worldTime(WORLD.MINUTES_PER_YEAR * 3 + WORLD.MINUTES_PER_DAY);
-    expect(nextDay.dayOfYear).toBe(WORLD.EPOCH_DAY_OF_YEAR + 1);
+    expect(nextDay.dayOfYear).toBe(2);
+    expect(nextDay.orbitalDay).toBe(WORLD.EPOCH_DAY_OF_YEAR + 1);
+    // The calendar advances one day per day at every hour of the first day, and
+    // the season follows the planet, not the calendar.
+    expect(worldTime(WORLD.MINUTES_PER_DAY).dayOfYear).toBe(2);
+    // A hundred days after genesis the civil calendar reads day 101 while the
+    // planet, started at `EPOCH_DAY_OF_YEAR`, is already in autumn: the season
+    // follows the orbit, never the label.
+    const hundredDays = worldTime(WORLD.MINUTES_PER_DAY * 100);
+    expect(hundredDays.dayOfYear).toBe(101);
+    expect(hundredDays.orbitalDay).toBe(WORLD.EPOCH_DAY_OF_YEAR + 100);
+    expect(hundredDays.season).toBe('autumn');
   });
 
   it('has no end of time: 64-bit deep time keeps counting', () => {

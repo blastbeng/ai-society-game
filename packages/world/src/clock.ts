@@ -1,7 +1,15 @@
 import { WORLD } from './params';
 
 export interface WorldClock {
+  /** Planet minutes since the world's own epoch (tick 0 plus `WORLD.EPOCH_MINUTES`). */
   totalMinutes: number;
+  /**
+   * The world's own calendar, counted from its genesis: the first tick of a world
+   * is **year 1, day 1**, whatever season the planet happens to be in. A world
+   * reset is a world born again, so the date it shows starts again from the
+   * beginning — which is the only reading of "reset" that does not leave a
+   * thirty-week-old number on a world that has lived nothing.
+   */
   year: number;
   dayOfYear: number;
   hour: number;
@@ -9,21 +17,40 @@ export interface WorldClock {
   season: 'spring' | 'summer' | 'autumn' | 'winter';
   /** 0 at midnight, 0.5 at noon. */
   dayFraction: number;
+  /**
+   * The planet's own day of its orbital year (1-based, from `EPOCH_DAY_OF_YEAR`):
+   * what the sun, the moon and the seasonal temperature cycle read. The calendar
+   * of a world and the position of the planet in its orbit are two different
+   * things, and confusing them made a freshly reset world say "day 172".
+   */
+  orbitalDay: number;
 }
 
 const DEG = Math.PI / 180;
 
 export function worldTime(totalMinutes: number): WorldClock {
-  const m = Math.max(0, totalMinutes + WORLD.EPOCH_MINUTES);
-  const minutesOfYear = m % WORLD.MINUTES_PER_YEAR;
-  const year = 1 + Math.floor(m / WORLD.MINUTES_PER_YEAR);
-  const dayOfYear = 1 + Math.floor(minutesOfYear / WORLD.MINUTES_PER_DAY);
-  const minutesOfDay = minutesOfYear % WORLD.MINUTES_PER_DAY;
+  // Two clocks, both deterministic in the same number:
+  //  • the *civil* one is the age of this world — it starts at year 1, day 1 and
+  //    advances one day per `MINUTES_PER_DAY` of simulated time;
+  //  • the *physical* one is where the planet is on its orbit and at what hour.
+  //    It keeps the epoch (`EPOCH_DAY_OF_YEAR`, `EPOCH_MINUTES`), because a world
+  //    that starts at midnight in winter kills a band of naked bodies before it
+  //    has a season to learn anything, and because the sun, the moon, the seasons
+  //    and the weather are functions of the planet's position, never of a label.
+  // The planet's clock is clamped at its epoch (time before the world began is
+  // the first instant of it), and the world's age is what is left above that
+  // epoch: the two readings move together, one day apiece, from tick 0.
+  const planet = Math.max(0, totalMinutes + WORLD.EPOCH_MINUTES);
+  const age = planet - WORLD.EPOCH_MINUTES;
+  const year = 1 + Math.floor(age / WORLD.MINUTES_PER_YEAR);
+  const dayOfYear = 1 + Math.floor((age % WORLD.MINUTES_PER_YEAR) / WORLD.MINUTES_PER_DAY);
+  const orbitalDay = 1 + Math.floor((planet % WORLD.MINUTES_PER_YEAR) / WORLD.MINUTES_PER_DAY);
+  const minutesOfDay = planet % WORLD.MINUTES_PER_DAY;
   const hour = Math.floor(minutesOfDay / 60);
   const minute = Math.floor(minutesOfDay % 60);
   const dayFraction = minutesOfDay / WORLD.MINUTES_PER_DAY;
-  const season = dayOfYear < 79 || dayOfYear >= 355 ? 'winter' : dayOfYear < 172 ? 'spring' : dayOfYear < 265 ? 'summer' : 'autumn';
-  return { totalMinutes: m, year, dayOfYear, hour, minute, season, dayFraction };
+  const season = orbitalDay < 79 || orbitalDay >= 355 ? 'winter' : orbitalDay < 172 ? 'spring' : orbitalDay < 265 ? 'summer' : 'autumn';
+  return { totalMinutes: planet, year, dayOfYear, hour, minute, season, dayFraction, orbitalDay };
 }
 
 /** Local solar time drifts with longitude (x). Moving east makes the day later. */
@@ -53,7 +80,7 @@ function horizontal(latitudeDeg: number, declinationDeg: number, hourAngleDeg: n
 
 export function sunEphemeris(totalMinutes: number, latitudeDeg: number): Ephemeris {
   const c = worldTime(totalMinutes);
-  const decl = -23.44 * Math.cos((2 * Math.PI * (c.dayOfYear + 10)) / WORLD.DAYS_PER_YEAR);
+  const decl = -23.44 * Math.cos((2 * Math.PI * (c.orbitalDay + 10)) / WORLD.DAYS_PER_YEAR);
   // The hour is continuous, not the integer minute: the sun and the shadows must
   // move smoothly at every tick rate, including a 0.2-minute-per-second day.
   const hm = (c.totalMinutes % WORLD.MINUTES_PER_DAY) / 60;
@@ -75,7 +102,7 @@ export function moonIllumination(totalMinutes: number): number {
 export function moonEphemeris(totalMinutes: number, latitudeDeg: number): Ephemeris {
   const c = worldTime(totalMinutes);
   const phase = moonPhase(totalMinutes);
-  const decl = -23.44 * Math.cos((2 * Math.PI * (c.dayOfYear + 10)) / WORLD.DAYS_PER_YEAR + 0.35) * 0.85
+  const decl = -23.44 * Math.cos((2 * Math.PI * (c.orbitalDay + 10)) / WORLD.DAYS_PER_YEAR + 0.35) * 0.85
     + 5.1 * Math.sin((2 * Math.PI * (totalMinutes + WORLD.EPOCH_MINUTES)) / (27.32 * WORLD.MINUTES_PER_DAY));
   const hm = (c.totalMinutes % WORLD.MINUTES_PER_DAY) / 60;
   const hourAngle = (hm - 12) * 15 - 360 * phase;
