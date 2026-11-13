@@ -71,6 +71,50 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 28, unit 2 — a species is a life form, and the ground follows the water balance
+
+The flora was five silhouettes for twenty biomes: a desert grew a snag, a savanna
+grew a broadleaf, and every green biome grew the same two trees. Six life forms
+are added (cactus, agave, acacia, birch, juniper, mangrove) and every biome's mix
+is rebuilt. The decisions that hold for whatever comes next:
+
+**Decision 1 (binding): a species is a physical life form, not content.** The
+union `TreeSpecies` names shape families — conifer, broadleaf, thorn tree, rosette,
+columnar succulent, mangrove, shrub, snag — and each is selected by the same
+climate and water balance that selects the biome. Adding a species is adding a
+capability of the world (a shape a plant can take), never a piece of authored
+content: no species carries a name a culture would use, a use, a price or a story.
+The test that guards it is mechanical: every biome only grows the species its
+`trees` list names, and the weights of that list add up to one.
+
+**Decision 2 (binding): the palette of the ground cover is a property of the
+biome, never a per-tile dice.** `BIOMES[...].cover = 'dry'` (absent means `lush`)
+selects straw-and-sage art for the same eight tufts and three scrub forms in the
+eight biomes with a water deficit. A per-tile draw would put a green tuft beside a
+yellow one in the same square metre, which reads as a bug; a *second species* of
+grass would be content where the difference is only water.
+
+**Decision 3 (binding): a species owns its silhouette, its floor and its shadow.**
+Each one has its own painter, its own `TREE_ASPECT`/`TREE_FIT` (the frame it needs
+and the squeeze back to its true width), its own `LEGIBLE_MIN_PX` floor and its own
+baked shadow footprint — a line for a column, a wide disc for an umbrella, a star
+of lobes for a rosette. `WIDE_SPECIES` documents the three that are legitimately
+wider than tall, so the scale test reads the fact instead of assuming a tower.
+
+**Decision 4 (binding): the art gate for flora is a contact sheet, and it is read
+before the merge.** `scripts/flora-sheet.mjs` draws every species at three ages and
+three specimens at the size the map draws it, plus the arid flora at 3×
+(`docs/verification/flora-sheet.png`, `flora-desert.png`). This session's first
+draft failed there — an agave that read as a spider, a cactus that read as a
+hairline — and was redrawn. A species that only reads when magnified is not done.
+
+**Open question for the next unit that touches the biosphere**: should a species
+become a runtime record with its own climate envelope (the open ontology can hold
+one, with provenance and diffusion), instead of a row in `BIOMES[...].trees`? And
+**fauna does not exist at all** — no grazer, pollinator, predator or bird — which
+is a body with its own needs and perception, not a sprite, and is a milestone of
+its own.
+
 ### 2026-11-13, session 28 — a world has a calendar of its own, and the planet has a position
 
 **Decision (binding): the age of a world and the position of the planet are two

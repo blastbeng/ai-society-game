@@ -42,7 +42,17 @@ export const VEGETATION_DRAWN_SCALE = 0.3;
 const LEGIBLE_MIN_PX: Record<TreeSpecies, number> = {
   pine: 44,
   broadleaf: 40,
+  birch: 40,
   palm: 40,
+  acacia: 40,
+  juniper: 18,
+  mangrove: 36,
+  // A cactus is a stem with arms: under thirty pixels it is a hairline, and its
+  // arms are the whole point of the silhouette.
+  cactus: 30,
+  // A rosette is low by nature, but under eighteen pixels it is a scatter of
+  // texels on the ground rather than a plant.
+  agave: 18,
   dead: 28,
   shrub: 14,
 };
@@ -59,13 +69,10 @@ function range(species: TreeSpecies): [number, number] {
   return [Math.max(LEGIBLE_MIN_PX[species], Math.round(drawnPx(lo))), Math.round(drawnPx(hi))];
 }
 
-export const TREE_DRAWN_PX: Record<TreeSpecies, [number, number]> = {
-  pine: range('pine'),
-  broadleaf: range('broadleaf'),
-  palm: range('palm'),
-  dead: range('dead'),
-  shrub: range('shrub'),
-};
+export const TREE_DRAWN_PX = Object.fromEntries(
+  (['pine', 'broadleaf', 'birch', 'palm', 'acacia', 'juniper', 'mangrove', 'cactus', 'agave', 'dead', 'shrub'] as TreeSpecies[])
+    .map((species) => [species, range(species)]),
+) as Record<TreeSpecies, [number, number]>;
 
 /**
  * Width of a silhouette as a fraction of its height, per species.
@@ -79,7 +86,21 @@ export const TREE_DRAWN_PX: Record<TreeSpecies, [number, number]> = {
 const TREE_ASPECT: Record<TreeSpecies, number> = {
   pine: 0.8,
   broadleaf: 1.16,
+  // A birch is narrow even by broadleaf standards: a pale stem with a light
+  // crown that never reaches as wide as an oak's.
+  birch: 0.82,
   palm: 0.94,
+  // An umbrella thorn is the one tree of the world that is wider than it is
+  // tall — that flat crown over open grass is what a savanna reads as.
+  acacia: 1.7,
+  // A juniper is a flame: narrow at the foot, pointed at the top.
+  juniper: 0.7,
+  // Mangroves spread their stilts: wider than a broadleaf of the same height.
+  mangrove: 1.08,
+  // A columnar cactus is a stem with arms, never a crown.
+  cactus: 0.62,
+  // The rosette lies on the ground: wider than tall by design.
+  agave: 1.7,
   dead: 0.88,
   shrub: 1.36,
 };
@@ -160,9 +181,38 @@ export const TREE_SPECIMENS = 3;
 export const TREE_FIT: Record<TreeSpecies, number> = {
   pine: 0.9,
   broadleaf: 0.72,
+  birch: 0.88,
   palm: 0.88,
+  // The umbrella spans its whole frame; the fit is what makes it read as a
+  // crown 1.25× its height instead of a cut-off rectangle of foliage.
+  acacia: 0.74,
+  juniper: 0.9,
+  mangrove: 0.8,
+  // A cactus uses the width of its frame for its arms: anything more squeezed
+  // and the elbows touch the column.
+  cactus: 1,
+  agave: 0.8,
   dead: 0.86,
   shrub: 0.84,
+};
+
+/**
+ * The species whose silhouette is wider than it is tall — after the painter's
+ * fit, not before. It is a fact about the plant (a rosette and an umbrella lie
+ * low), and the scale test reads it instead of assuming every plant is a tower.
+ */
+export const WIDE_SPECIES: Record<TreeSpecies, boolean> = {
+  pine: false,
+  broadleaf: false,
+  birch: false,
+  palm: false,
+  acacia: true,
+  juniper: false,
+  mangrove: false,
+  cactus: false,
+  agave: true,
+  dead: false,
+  shrub: true,
 };
 
 /** The silhouette a frame actually draws: its width after the painter's fit. */

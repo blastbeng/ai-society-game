@@ -362,3 +362,57 @@ A rule about details at the floor, and the defect that produced it.
    a turned pair on `d1`/`d4`, one eye on `d0`/`d5`, the back of a head on
    `d6`/`d7`. Anything that shows a single centred eye on a front view is the
    defect returning.
+
+## 13. Every biome grows its own flora (2026-11-13, session 28)
+
+The world had five silhouettes — pine, broadleaf, palm, dead, shrub — and the
+arid biomes grew a snag and a rock. A hot desert without a cactus is not a
+desert: it is a beach with dry grass. The flora is therefore a set of **life
+forms**, each one a fact about a climate, each one drawn by its own painter and
+checked on the contact sheet before merge.
+
+| species | where it grows | silhouette | palette | drawn height at 1× |
+| --- | --- | --- | --- | --- |
+| `pine` | taiga, alpine, temperate forest | stacked skirts on a straight trunk | `#2f4a37`–`#5c7a4e` | 44–264 px |
+| `broadleaf` | forest, wetland, meadow, grassland | lobed crown, trunk forks high | `#3d7a3b`–`#82b86a` | 40–220 px |
+| `birch` | taiga, forest, meadow, steppe | pale trunk with dark lenticels, airy crown, often two stems | bark `#d9d7c9`, leaf `#8fb85e` | 55–198 px |
+| `palm` | beach, rainforest, savanna | leaning stem, fronds, coconuts | `#2c6b35`–`#3c8642` | 40–165 px |
+| `acacia` | savanna, prairie, steppe | **flat umbrella crown** over forking limbs | `#3f5029`–`#8b9a52` | 40–176 px, wider than tall |
+| `juniper` | alpine, taiga, steppe, cold desert | flame of dark overlapping lobes, frosted berries | `#2c4736`–`#547a4f` | 18–99 px |
+| `mangrove` | wetland, beach, rainforest | trunk on arching stilts, glossy small-leaf crown | `#264c31`–`#4d8a55` | 36–143 px |
+| `cactus` | hot desert, badlands, volcanic | ribbed column with arms, spines on both edges, flower crown; or a clump of barrels | `#2c4a2c`–`#7ea263` | 30–77 px |
+| `agave` | hot and cold desert, badlands | rosette of thick blades, pale horny edge, pale spine; one specimen in bloom | `#5b7552`–`#93ac84` | 18–33 px |
+| `dead` | desert, badlands, cold desert, savanna | snag: straight, leaning or snapped | `#5b5041`–`#6f6453` | 28–143 px |
+| `shrub` | every biome with a deficit of water | dome, grassy clump, twiggy rest shape — in **two palettes** | lush `#3d7a3b`…, dry `#5f6b3e`… | 14–45 px |
+
+1. **A species is a life form, not a decoration.** It is selected by the biome
+   (see `BIOMES[...].trees` in `packages/world/src/biomes.ts`) from the same
+   climate and water balance that decide the ground, and its stature comes from
+   `TREE_SIZES` in metres. Nothing names a place or a culture.
+
+2. **The arid palette is not green.** The ground cover of a biome with a water
+   deficit is drawn from the `dry` palette (`BIOMES[...].cover = 'dry'`): straw
+   and sage tufts, grey-green scrub, bleached lichen instead of moss. Painting a
+   lush lawn in a desert is the same class of bug as a palm in a tundra.
+
+3. **A shape must survive its floor.** `LEGIBLE_MIN_PX` keeps a rosette at 18 px
+   and a cactus at 30 px: below that a succulent is a scatter of texels and a
+   column is a hairline. Between the floor and the species' own ceiling the eight
+   bands are spaced **geometrically** (`treeFrame`), so a young plant is drawn
+   from young art and never a giant scaled down.
+
+4. **Silhouettes that lie down are allowed to be wider than tall.** `WIDE_SPECIES`
+   (`acacia`, `agave`, `shrub`) is the documented exception to "a plant is taller
+   than it is wide": an umbrella and a rosette lie low, and a test reads that
+   table instead of assuming a tower.
+
+5. **Every species has its own shadow.** A cactus throws a line, an umbrella
+   throws a wide flat disc, a rosette throws a star of thin lobes: the baked
+   footprint follows the species and never falls back to one ellipse for all.
+
+6. **The check is `scripts/flora-sheet.mjs`** (with `npm run dev --workspace
+   @ais/web`): `docs/verification/flora-sheet.png` shows every species at three
+   ages × three specimens at the size the map draws them, plus the ground cover
+   in both palettes; `docs/verification/flora-desert.png` shows the arid flora at
+   3× on desert ground. A new species is merged only after both sheets read
+   correctly, and a species that only reads at 3× is a species that is not done.

@@ -19,6 +19,15 @@ import {
 
 /** Frame of a baked crown footprint. Square, centred on the trunk. */
 export const SHADOW_FRAME = 64;
+
+/**
+ * The species whose crowns are baked twice, once with snow on them.
+ *
+ * It is a fact about the plant — the evergreens and the broadleaves keep a
+ * surface that snow can lie on — not a biome table: a pine in a warm valley
+ * still has its snowy frame baked, it simply never asks for it.
+ */
+const SNOWY_SPECIES: readonly TreeSpecies[] = ['pine', 'broadleaf', 'birch', 'juniper', 'mangrove'];
 /** Radius of the baked footprint inside its frame, in texels. */
 export const SHADOW_RADIUS = 27;
 
@@ -529,8 +538,13 @@ function trunkShell(ctx: CanvasRenderingContext2D, cx: number, h: number, top: n
   ctx.fillRect(cx - half * 1.1, floor - root * 2, half * 2.2, Math.max(1, Math.round(root * 0.8)));
 }
 
-/** Which painter draws a species. Species are physical, not a label of content. */
-function drawTree(
+/**
+ * Which painter draws a species. Species are physical, not a label of content.
+ *
+ * Exported for the contact sheet (`scripts/flora-sheet.mjs`): the art gate has to
+ * be able to see every life form at the size the map draws it, without a world.
+ */
+export function drawTree(
   ctx: CanvasRenderingContext2D,
   species: TreeSpecies,
   variant: number,
@@ -538,6 +552,7 @@ function drawTree(
   w: number,
   h: number,
   specimen = 0,
+  cover: 'lush' | 'dry' = 'lush',
 ): void {
   // A crown that outgrows its frame is cut by a straight edge — a rectangle
   // sliced out of a canopy, which is what a player sees as a broken sprite.
@@ -555,9 +570,15 @@ function drawTree(
   switch (species) {
     case 'pine': drawPine(ctx, variant, snowy, w, h, specimen); break;
     case 'broadleaf': drawBroadleaf(ctx, variant, snowy, w, h, specimen); break;
+    case 'birch': drawBirch(ctx, variant, snowy, w, h, specimen); break;
     case 'palm': drawPalm(ctx, variant, w, h, specimen); break;
+    case 'acacia': drawAcacia(ctx, variant, w, h, specimen); break;
+    case 'juniper': drawJuniper(ctx, variant, snowy, w, h, specimen); break;
+    case 'mangrove': drawMangrove(ctx, variant, w, h, specimen); break;
+    case 'cactus': drawCactus(ctx, variant, w, h, specimen); break;
+    case 'agave': drawAgave(ctx, variant, w, h, specimen); break;
     case 'dead': drawDeadTree(ctx, variant, w, h, specimen); break;
-    default: drawShrub(ctx, variant, w, h, specimen); break;
+    default: drawShrub(ctx, variant, w, h, specimen, cover); break;
   }
   ctx.restore();
 }
@@ -911,25 +932,44 @@ function drawDeadTree(ctx: CanvasRenderingContext2D, variant: number, w: number,
   }
 }
 
-function drawShrub(ctx: CanvasRenderingContext2D, variant: number, w: number, h: number, specimen: number): void {
+/**
+ * Low scrub: a dome of leaves, a grassy clump, or a twiggy rest shape.
+ *
+ * The same three shapes grow in a meadow and in a steppe, so the painter is told
+ * which palette it is painting: green leaves under a water surplus, sage and
+ * straw under a deficit. That is the whole difference between the scrub of a
+ * grassland and the scrub of a desert — not a different plant.
+ */
+function drawShrub(
+  ctx: CanvasRenderingContext2D,
+  variant: number,
+  w: number,
+  h: number,
+  specimen: number,
+  cover: 'lush' | 'dry' = 'lush',
+): void {
   const rnd = mulberry32(49979687 + variant * 53);
   const cx = w / 2;
   const ground = h - 1;
+  const dry = cover === 'dry';
+  const dome = dry ? ['#5f6b3e', '#727c48', '#889060'] : ['#3d7a3b', '#4d8f45', '#5ba24f'];
+  const blades = dry ? ['#a89a5e', '#bcae72', '#cbbd85'] : ['#4d7a35', '#639347', '#7da85a'];
+  const pad = dry ? ['#77815a', '#657049'] : ['#4d8f45', '#3d7a3b'];
   if (specimen === 1) {
     // The grassy clump: blades fanning out of one root, no bush at all. A
     // heath is not only domes.
     ctx.globalAlpha = 0.55;
-    ctx.fillStyle = '#3a5f2c';
+    ctx.fillStyle = dry ? '#7b7148' : '#3a5f2c';
     ctx.beginPath();
     ctx.ellipse(cx, ground, w * 0.4, h * 0.1, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
-    const blades = 11 + (variant % 4);
-    for (let i = 0; i < blades; i++) {
+    const clumpBlades = 11 + (variant % 4);
+    for (let i = 0; i < clumpBlades; i++) {
       const x = cx + (rnd() - 0.5) * w * 0.62;
       const len = h * (0.4 + rnd() * 0.52);
       const leanX = (rnd() - 0.5) * w * 0.3;
-      ctx.strokeStyle = ['#4d7a35', '#639347', '#7da85a'][i % 3];
+      ctx.strokeStyle = blades[i % 3];
       ctx.lineWidth = Math.max(1, w * 0.035);
       ctx.beginPath();
       ctx.moveTo(x, ground);
@@ -952,7 +992,7 @@ function drawShrub(ctx: CanvasRenderingContext2D, variant: number, w: number, h:
       ctx.moveTo(x, ground);
       ctx.quadraticCurveTo((x + tipX) / 2, (ground + tipY) / 2, tipX, tipY);
       ctx.stroke();
-      leafyBlob(ctx, tipX, tipY, w * (0.1 + rnd() * 0.08), h * (0.1 + rnd() * 0.1), rnd, i % 3 === 0 ? '#4d8f45' : '#3d7a3b');
+      leafyBlob(ctx, tipX, tipY, w * (0.1 + rnd() * 0.08), h * (0.1 + rnd() * 0.1), rnd, pad[i % 2]);
     }
     return;
   }
@@ -960,12 +1000,435 @@ function drawShrub(ctx: CanvasRenderingContext2D, variant: number, w: number, h:
   for (let i = 0; i < blobs; i++) {
     const x = cx + (rnd() - 0.5) * w * 0.7;
     const y = ground - h * (0.15 + rnd() * 0.5);
-    leafyBlob(ctx, x, y, h * (0.16 + rnd() * 0.2), h * (0.13 + rnd() * 0.16), rnd, ['#3d7a3b', '#4d8f45', '#5ba24f'][i % 3]);
+    leafyBlob(ctx, x, y, h * (0.16 + rnd() * 0.2), h * (0.13 + rnd() * 0.16), rnd, dome[i % 3]);
   }
   ctx.globalAlpha = 0.5;
   for (let i = 0; i < Math.round(10 + w * 0.3); i++) {
-    ctx.fillStyle = rnd() < 0.5 ? '#82b86a' : '#28572c';
+    ctx.fillStyle = dry ? (rnd() < 0.5 ? '#a8a678' : '#4a5134') : (rnd() < 0.5 ? '#82b86a' : '#28572c');
     ctx.fillRect(w * 0.1 + rnd() * w * 0.8, h * (0.2 + rnd() * 0.5), 1, 1);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * A columnar cactus: a ribbed stem with arms, or a clump of low barrels.
+ *
+ * The desert's tree has no leaves at all, so it is drawn as what it is: a
+ * column with vertical ribs, a lit flank and a shaded one, spines along both
+ * silhouettes, and — on the tallest — the pale crown of flowers a saguaro keeps
+ * for a few weeks of the year. Specimen 0 is a single stem, 1 an adult with two
+ * arms, 2 a clump of young barrels: a desert floor is a population of ages, not
+ * ten copies of one plant.
+ */
+function drawCactus(ctx: CanvasRenderingContext2D, variant: number, w: number, h: number, specimen: number): void {
+  const rnd = mulberry32(15485863 + variant * 137);
+  const cx = w * 0.5;
+  const ground = h - 1;
+  const skin = '#4a7440';
+  const lite = '#7ea263';
+  const dark = '#2c4a2c';
+  const spine = '#d9d6a4';
+
+  const column = (x: number, top: number, half: number): void => {
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.moveTo(x - half, ground);
+    ctx.lineTo(x - half, top + half);
+    ctx.quadraticCurveTo(x - half, top - half * 0.6, x, top - half * 0.6);
+    ctx.quadraticCurveTo(x + half, top - half * 0.6, x + half, top + half);
+    ctx.lineTo(x + half, ground);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = lite;
+    ctx.fillRect(Math.round(x - half), Math.round(top + half), Math.max(1, Math.round(half * 0.45)), Math.round(ground - top - half));
+    const dw = Math.max(1, Math.round(half * 0.4));
+    ctx.fillStyle = dark;
+    ctx.fillRect(Math.round(x + half - dw), Math.round(top + half), dw, Math.round(ground - top - half));
+    // Ribs: the vertical folds a cactus reads by — faint enough to stay skin.
+    ctx.strokeStyle = dark;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1;
+    for (let i = -1; i <= 1; i++) {
+      const rx = Math.round(x + i * half * 0.5) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(rx, top + half * 1.1);
+      ctx.lineTo(rx, ground);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Spines: one pale texel every few pixels down both edges.
+    const step = Math.max(2, Math.round(h * 0.035));
+    for (let y = top + half; y < ground - 2; y += step) {
+      ctx.fillStyle = spine;
+      ctx.fillRect(Math.round(x - half) - 1, Math.round(y), 1, 1);
+      ctx.fillRect(Math.round(x + half), Math.round(y + 1), 1, 1);
+    }
+  };
+
+  if (specimen === 2) {
+    // A clump of barrels: three ribbed pads of different ages, each carrying its
+    // own ring of flowers — how a young stand begins.
+    const pads: Array<[number, number, number, number]> = [
+      [cx - w * 0.17, ground - h * 0.16, w * 0.19, h * 0.17],
+      [cx + w * 0.15, ground - h * 0.13, w * 0.16, h * 0.14],
+      [cx - w * 0.01, ground - h * 0.24, w * 0.13, h * 0.2],
+    ];
+    for (const [px, py, rx, ry] of pads) {
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, Math.PI, 0);
+      ctx.clip();
+      ctx.strokeStyle = dark;
+      ctx.globalAlpha = 0.4;
+      ctx.lineWidth = 1;
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(px + i * rx * 0.32, py);
+        ctx.lineTo(px + i * rx * 0.32, py - ry);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = lite;
+      ctx.beginPath();
+      ctx.ellipse(px - rx * 0.35, py - ry * 0.5, rx * 0.3, ry * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#e8d477';
+      ctx.fillRect(Math.round(px - 1), Math.round(py - ry - 1), 2, 2);
+    }
+    return;
+  }
+
+  const half = Math.max(2, w * 0.13);
+  const top = h * (specimen === 1 ? 0.05 : 0.1);
+  if (specimen === 1) {
+    // Two arms: out, then up — the elbows of an adult saguaro.
+    const arm = (dir: 1 | -1, y: number, length: number, rise: number): void => {
+      const ax = cx + dir * (half + length);
+      ctx.strokeStyle = skin;
+      ctx.lineWidth = half * 1.45;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + dir * half * 0.5, y);
+      ctx.quadraticCurveTo(cx + dir * (half + length * 0.75), y + half * 0.3, ax, y - rise * 0.4);
+      ctx.lineTo(ax, y - rise);
+      ctx.stroke();
+      ctx.strokeStyle = lite;
+      ctx.lineWidth = Math.max(1, half * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(ax - dir * half * 0.32, y - rise + half * 0.9);
+      ctx.lineTo(ax - dir * half * 0.32, y - rise * 0.55);
+      ctx.stroke();
+      ctx.fillStyle = spine;
+      for (let k = 0; k < 3; k++) {
+        ctx.fillRect(Math.round(ax - dir * half * 0.75), Math.round(y - rise + half * 0.7 + k * half * 0.8), 1, 1);
+      }
+    };
+    arm(-1, h * 0.62, w * 0.17, h * 0.26);
+    arm(1, h * 0.52, w * 0.14, h * 0.2);
+  }
+  column(cx, top, half);
+  // The crown of flowers, at the tip of the tallest stem.
+  ctx.fillStyle = '#efe19a';
+  for (let i = 0; i < 3; i++) {
+    ctx.fillRect(Math.round(cx - half * 0.5 + i * half * 0.5), Math.round(top - half * 0.78), 1, 2);
+  }
+  // A young offset at the foot: the new stem a cactus sends up beside itself.
+  if (variant % 3 === 0) column(cx + w * 0.2, ground - h * 0.22 - rnd() * h * 0.08, Math.max(1, half * 0.6));
+}
+
+/**
+ * A rosette succulent: thick leaves fanning from one point on the ground, a pale
+ * horny edge and a dark spine at every tip, and — in one specimen — the tall
+ * stalk of its flowering year, which is the tallest a rosette ever gets.
+ */
+function drawAgave(ctx: CanvasRenderingContext2D, variant: number, w: number, h: number, specimen: number): void {
+  const rnd = mulberry32(49979687 + variant * 211);
+  const cx = w / 2;
+  const ground = h - 1;
+  const leaves = 6 + (variant % 3);
+  const tall = h * (specimen === 1 ? 0.62 : 0.82);
+  const spread = w * 0.4;
+  const skin = ['#6f8a63', '#829c73', '#5b7552'];
+  // A rosette is read as a *mass* of thick blades fanning out of one root, not as
+  // a wheel of spokes: each blade is a broad wedge, widest at the root, and the
+  // blades overlap so the plant has a solid heart.
+  for (let i = 0; i < leaves; i++) {
+    const t = (i / Math.max(1, leaves - 1)) * 2 - 1;
+    const ang = t * 1.15;
+    const centre = 1 - Math.abs(t);
+    const len = tall * (0.6 + 0.4 * centre);
+    const tipX = cx + Math.sin(ang) * spread * (0.6 + 0.4 * Math.abs(t));
+    const tipY = ground - len * Math.cos(ang * 0.42);
+    const base = Math.max(2, w * 0.13);
+    ctx.fillStyle = i % 2 ? skin[0] : skin[1];
+    ctx.beginPath();
+    ctx.moveTo(cx - base, ground);
+    ctx.quadraticCurveTo(cx + (tipX - cx) * 0.25, ground - len * 0.72, tipX, tipY);
+    ctx.quadraticCurveTo(cx + (tipX - cx) * 0.25 + base * 0.5, ground - len * 0.45, cx + base, ground);
+    ctx.closePath();
+    ctx.fill();
+    // The horny edge along the upper side of the blade, and the pale spine that
+    // ends it: a rosette's leaves are edged, not outlined.
+    ctx.strokeStyle = '#c2cfa8';
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(cx, ground - 1);
+    ctx.quadraticCurveTo(cx + (tipX - cx) * 0.28, ground - len * 0.74, tipX, tipY);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#e6ead2';
+    ctx.fillRect(Math.round(tipX), Math.round(tipY), 1, 1);
+  }
+  // The heart of the rosette: the youngest leaves, standing up out of the mass.
+  ctx.fillStyle = skin[2];
+  ctx.beginPath();
+  ctx.ellipse(cx, ground - tall * 0.3, Math.max(1.5, w * 0.1), Math.max(1.5, h * 0.16), 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (specimen === 2) {
+    // The bloom: one stalk out of the middle of the rosette, with the candelabra
+    // of flowers that ends the plant's life.
+    const stalkTop = h * 0.06 + rnd() * h * 0.06;
+    stroke(ctx, [[cx, ground - tall * 0.5], [cx + w * 0.02, stalkTop]], '#7d7d4a', Math.max(1, w * 0.028), 1);
+    for (let i = 0; i < 6; i++) {
+      const y = stalkTop + h * 0.035 + i * h * 0.03;
+      const dir = i % 2 ? 1 : -1;
+      const len = w * 0.1;
+      stroke(ctx, [[cx + w * 0.02, y], [cx + w * 0.02 + dir * len, y - h * 0.025]], '#93935a', 1, 0.9);
+      ctx.fillStyle = '#e3d47a';
+      ctx.fillRect(Math.round(cx + w * 0.02 + dir * len) - 1, Math.round(y - h * 0.025) - 1, 2, 2);
+    }
+  }
+}
+
+/**
+ * The umbrella thorn: a low forking trunk carrying one flat crown of fine
+ * leaves — the silhouette that makes a savanna a savanna.
+ */
+function drawAcacia(ctx: CanvasRenderingContext2D, variant: number, w: number, h: number, specimen: number): void {
+  const rnd = mulberry32(32452843 + variant * 191);
+  const cx = w / 2;
+  const ground = h - 1;
+  const bark = '#59452f';
+  const barkLite = '#7b6242';
+  const canopyY = h * (specimen === 1 ? 0.32 : 0.28);
+  const forkY = h * (0.58 + (variant % 3) * 0.03);
+  const reach = specimen === 2 ? 1.35 : 1;
+  // A thorn tree forks at knee height into a candelabra of limbs, not a pole:
+  // the limb is thick at the fork and thins as it reaches the crown.
+  const limbs = 3 + (variant % 2);
+  for (let i = 0; i < limbs; i++) {
+    const t = limbs === 1 ? 0 : i / (limbs - 1);
+    const dir = t * 2 - 1;
+    const ex = cx + dir * w * (0.14 + rnd() * 0.09) * reach;
+    const ey = canopyY + h * (0.1 + rnd() * 0.05);
+    ctx.strokeStyle = i % 2 ? bark : barkLite;
+    ctx.lineWidth = Math.max(1.6, w * (0.045 - Math.abs(dir) * 0.01));
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx + (rnd() - 0.5) * w * 0.06, ground);
+    ctx.quadraticCurveTo(cx + dir * w * 0.07 * reach, forkY, ex, ey);
+    ctx.stroke();
+    // A second, thinner branch off each limb: the crown is carried by a bundle.
+    if (i % 2 === 0) {
+      ctx.lineWidth = Math.max(1, w * 0.022);
+      ctx.beginPath();
+      ctx.moveTo(cx + dir * w * 0.06, forkY - h * 0.06);
+      ctx.quadraticCurveTo(cx + dir * w * 0.18, canopyY + h * 0.14, cx + dir * w * 0.24 * reach, canopyY + h * 0.08);
+      ctx.stroke();
+    }
+  }
+  // The crown: a domed disc, thickest in the middle, its underside in shade —
+  // the umbrella a savanna is read by. Two masses, because one flat slab reads
+  // as a table and a canopy does not.
+  const tiers = specimen === 1 ? 2 : 1;
+  for (let tier = 0; tier < tiers; tier++) {
+    const ty = canopyY + tier * h * 0.06;
+    const rx = w * (0.36 - tier * 0.07) * (specimen === 2 ? 1.08 : 1);
+    const ry = h * (0.115 - tier * 0.025);
+    const ox = (specimen === 2 ? w * 0.05 : 0) + (rnd() - 0.5) * w * 0.03;
+    // Underside: the shadow the crown lays on its own limbs.
+    ctx.fillStyle = '#3f5029';
+    ctx.beginPath();
+    ctx.ellipse(cx + ox, ty + ry * 0.55, rx * 0.96, ry * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#5d7038';
+    ctx.beginPath();
+    ctx.ellipse(cx + ox, ty + ry * 0.12, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // The lit dome on top, a little off-centre to the light (west).
+    ctx.fillStyle = '#71843f';
+    ctx.beginPath();
+    ctx.ellipse(cx + ox - rx * 0.14, ty - ry * 0.28, rx * 0.8, ry * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#8b9a52';
+    ctx.beginPath();
+    ctx.ellipse(cx + ox - rx * 0.26, ty - ry * 0.5, rx * 0.46, ry * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // The crown is ten thousand pinnate leaves, not a green cloud: speckle, and
+    // a broken rim where the twigs end.
+    const dots = 24 + (variant % 10);
+    for (let i = 0; i < dots; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = 0.75 + Math.sqrt(rnd()) * 0.35;
+      ctx.fillStyle = rnd() < 0.5 ? '#9aa85f' : '#3d4d26';
+      ctx.fillRect(Math.round(cx + ox + Math.cos(a) * rr * rx), Math.round(ty + Math.sin(a) * rr * ry), 1, 1);
+    }
+  }
+}
+
+/**
+ * A birch: a pale slender stem with dark lenticels and an airy crown of small
+ * leaf clusters. It is the light tree of the cold and the disturbed ground, and
+ * it stands in twos more often than alone.
+ */
+function drawBirch(ctx: CanvasRenderingContext2D, variant: number, snowy: boolean, w: number, h: number, specimen: number): void {
+  const rnd = mulberry32(86028121 + variant * 173);
+  const cx = w / 2;
+  const ground = h - 1;
+  const bark = '#d9d7c9';
+  const barkDark = '#8e8c7c';
+  const crownTop = h * (0.08 + (variant % 3) * 0.03);
+  const stems = specimen === 1 ? 2 : 1;
+  for (let s = 0; s < stems; s++) {
+    const lean = s === 0 ? 0 : (rnd() < 0.5 ? -1 : 1) * w * (0.1 + rnd() * 0.08);
+    const top = crownTop + (s === 1 ? h * 0.14 : 0);
+    const half = Math.max(1, w * (s === 1 ? 0.02 : 0.028));
+    ctx.fillStyle = bark;
+    ctx.beginPath();
+    ctx.moveTo(cx - half + lean * 0.12, ground);
+    ctx.quadraticCurveTo(cx - half + lean * 0.5, h * 0.55, cx - half + lean, top);
+    ctx.lineTo(cx + half + lean, top);
+    ctx.quadraticCurveTo(cx + half + lean * 0.5, h * 0.55, cx + half + lean * 0.12, ground);
+    ctx.closePath();
+    ctx.fill();
+    // The shaded east flank, then the lenticels that make a birch a birch.
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = barkDark;
+    ctx.fillRect(Math.round(cx - half * 0.1 + lean * 0.7), Math.round(top + h * 0.06), Math.max(1, Math.round(half * 1.1)), Math.round(h * 0.38));
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 6 + (variant % 4); i++) {
+      const y = top + h * 0.07 + rnd() * h * 0.38;
+      const x = cx - half + lean * ((y - top) / h) + rnd() * half * 1.4;
+      ctx.fillStyle = '#413f36';
+      ctx.fillRect(Math.round(x), Math.round(y), 1 + Math.round(rnd()), 1);
+    }
+  }
+  // Small light clusters with air between them: a birch is never a solid mass.
+  const leaf = snowy ? ['#93a06e', '#a7b183', '#7d8a5c'] : ['#8fb85e', '#a3c877', '#6f9a4a'];
+  const clusters = 14 + (variant % 4);
+  for (let i = 0; i < clusters; i++) {
+    const a = (i / clusters) * Math.PI * 2 + rnd() * 0.7;
+    const rr = 0.25 + rnd() * 0.75;
+    const px = cx + Math.cos(a) * w * 0.34 * rr;
+    const py = crownTop + h * 0.14 + Math.sin(a) * h * 0.34 * rr;
+    leafyBlob(ctx, px, py, w * (0.1 + rnd() * 0.07), h * (0.06 + rnd() * 0.04), rnd, leaf[i % 3]);
+  }
+  // A few leaf clusters hang below the crown on their own twigs: a birch's
+  // crown is airy and ragged at the bottom, not a ball on a stick.
+  for (let i = 0; i < 3; i++) {
+    const dir = i % 2 ? 1 : -1;
+    const bx = cx + dir * w * (0.12 + rnd() * 0.12);
+    const by = crownTop + h * (0.42 + rnd() * 0.1);
+    stroke(ctx, [[cx + dir * w * 0.04, crownTop + h * 0.32], [bx, by]], '#b9b7a6', 1, 0.8);
+    leafyBlob(ctx, bx, by, w * 0.08, h * 0.05, rnd, leaf[i % 3]);
+  }
+  if (snowy) {
+    ctx.fillStyle = '#eef4f6';
+    ctx.globalAlpha = 0.75;
+    for (let i = 0; i < 12; i++) {
+      ctx.fillRect(Math.round(cx + (rnd() - 0.5) * w * 0.6), Math.round(crownTop + rnd() * h * 0.28), 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/**
+ * A juniper: a flame of overlapping dark lobes, blue-green and dense, with the
+ * berries that colour it in autumn. The prostrate specimen is the mat a juniper
+ * becomes where the wind is stronger than its trunk.
+ */
+function drawJuniper(ctx: CanvasRenderingContext2D, variant: number, snowy: boolean, w: number, h: number, specimen: number): void {
+  const rnd = mulberry32(32416190071 + variant * 149);
+  const cx = w / 2;
+  const ground = h - 1;
+  const lobes = snowy ? ['#3b5540', '#4c6a4c', '#5f7f59'] : ['#2c4736', '#3f5f43', '#547a4f'];
+  const prostrate = specimen === 2;
+  const topY = prostrate ? h * 0.48 : h * 0.05 + (variant % 3) * h * 0.03;
+  const spreadW = prostrate ? w * 0.46 : w * (0.38 + (variant % 3) * 0.04);
+  const count = 9 + (variant % 4);
+  // A cone, layer by layer: narrow at the tip, wide at the foot. A juniper is
+  // read by that taper, so the lobes grow with the height of the layer and never
+  // the other way round.
+  for (let i = 0; i < count; i++) {
+    const t = i / Math.max(1, count - 1);
+    const y = topY + Math.pow(t, 0.85) * (h * 0.94 - topY);
+    const rx = spreadW * (prostrate ? 0.5 + t * 0.5 : 0.16 + t * 0.84) * (0.75 + rnd() * 0.35);
+    const ry = (h - topY) * (0.11 + rnd() * 0.06);
+    leafyBlob(ctx, cx + (rnd() - 0.5) * rx * 0.5, y, rx, ry, rnd, lobes[(i + variant) % 3]);
+  }
+  // The lit western flank: the light comes from the west in this projection, so
+  // the left of a crown is the side that is lighter.
+  ctx.fillStyle = snowy ? '#e4ecec' : '#7d9a6a';
+  ctx.globalAlpha = 0.45;
+  for (let i = 0; i < 14 + (variant % 6); i++) {
+    const t = rnd();
+    ctx.fillRect(Math.round(cx - spreadW * (0.2 + t * 0.7) + (rnd() - 0.5) * 2), Math.round(topY + t * (h * 0.9 - topY)), 1, 1);
+  }
+  ctx.globalAlpha = 1;
+  // Berries: the frosted dots a juniper can be told by.
+  ctx.fillStyle = snowy ? '#c4d0d8' : '#8fa2b4';
+  for (let i = 0; i < 6 + (variant % 4); i++) {
+    ctx.fillRect(Math.round(cx + (rnd() - 0.5) * spreadW * 1.1), Math.round(topY + rnd() * (h * 0.85 - topY)), 1, 1);
+  }
+}
+
+/**
+ * A mangrove: a crown of small glossy leaves carried on a trunk that stands on
+ * the arching stilts of its own roots, out of the water it grows in.
+ */
+function drawMangrove(ctx: CanvasRenderingContext2D, variant: number, w: number, h: number, specimen: number): void {
+  const rnd = mulberry32(2038074743 + variant * 97);
+  const cx = w / 2;
+  const ground = h - 1;
+  const trunkBase = h * (specimen === 1 ? 0.54 : 0.62);
+  // The stilts: props arching from the trunk out and down into the mud. The gap
+  // between the root and the trunk is what a mangrove reads as.
+  const roots = 4 + (variant % 3);
+  for (let i = 0; i < roots; i++) {
+    const dir = i % 2 ? 1 : -1;
+    const spread = w * (0.1 + rnd() * 0.24);
+    const footX = cx + dir * spread;
+    stroke(ctx, [
+      [cx + (rnd() - 0.5) * w * 0.08, trunkBase],
+      [cx + dir * spread * 0.55, trunkBase + (ground - trunkBase) * 0.4],
+      [footX, ground],
+    ], i % 2 ? '#5c4a36' : '#6f5a42', Math.max(1.2, w * 0.026), 0.95);
+  }
+  // The trunk above the water line, then the crown.
+  stroke(ctx, [[cx, trunkBase + 2], [cx + (specimen === 2 ? w * 0.06 : 0), h * 0.3]], '#5c4a36', Math.max(1.5, w * 0.045), 1);
+  const crownY = h * 0.22;
+  const leaf = ['#2f5e3a', '#3f7448', '#264c31', '#4d8a55'];
+  const clusters = 12 + (variant % 5);
+  for (let i = 0; i < clusters; i++) {
+    const a = (i / clusters) * Math.PI * 2 + rnd() * 0.5;
+    const rr = 0.3 + rnd() * 0.75;
+    const px = cx + Math.cos(a) * w * 0.32 * rr;
+    const py = crownY + Math.sin(a) * h * 0.16 * rr;
+    leafyBlob(ctx, px, py, w * (0.07 + rnd() * 0.06), h * (0.05 + rnd() * 0.045), rnd, leaf[i % 4]);
+  }
+  // The wet sheen: a few pale texels along the top of the crown.
+  ctx.fillStyle = '#9dc48f';
+  ctx.globalAlpha = 0.6;
+  for (let i = 0; i < 10; i++) {
+    ctx.fillRect(Math.round(cx + (rnd() - 0.5) * w * 0.5), Math.round(crownY - h * 0.12 + rnd() * h * 0.1), 1, 1);
   }
   ctx.globalAlpha = 1;
 }
@@ -1084,14 +1547,15 @@ function drawRockShadow(ctx: CanvasRenderingContext2D, variant: number): void {
  */
 export const GROUND_VARIANTS = 8;
 
-function drawTuft(ctx: CanvasRenderingContext2D, variant: number): void {
+export function drawTuft(ctx: CanvasRenderingContext2D, variant: number, cover: 'lush' | 'dry' = 'lush'): void {
   const v = variant % 8;
   const rnd = mulberry32(86028121 + v * 31);
-  const colors = ['#5c8a3c', '#6f9d46', '#82af55'];
+  const dry = cover === 'dry';
+  const colors = dry ? ['#a89a5e', '#bcae72', '#cbbd85'] : ['#5c8a3c', '#6f9d46', '#82af55'];
   const floor = 12;
   // Base clump — the shade its own blades throw on the ground.
   ctx.globalAlpha = 0.5;
-  ctx.fillStyle = '#3f6a30';
+  ctx.fillStyle = dry ? '#7b7148' : '#3f6a30';
   ctx.beginPath();
   ctx.ellipse(8, floor + 0.5, 5 + (v % 3), 1.8, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -1107,11 +1571,11 @@ function drawTuft(ctx: CanvasRenderingContext2D, variant: number): void {
   }
   if (v === 3) {
     // A broad-leafed weed: a few rounded leaves on one short stem.
-    stroke(ctx, [[8, floor], [8 + (rnd() - 0.5) * 2, 6]], '#4a7a34', 1, 1);
+    stroke(ctx, [[8, floor], [8 + (rnd() - 0.5) * 2, 6]], dry ? '#7d7442' : '#4a7a34', 1, 1);
     for (let i = 0; i < 4; i++) {
       const y = 5.5 + i * 1.6;
       const side = i % 2 ? 1 : -1;
-      ctx.fillStyle = i % 2 ? '#6f9d46' : '#5c8a3c';
+      ctx.fillStyle = dry ? (i % 2 ? '#9c9360' : '#877f4e') : (i % 2 ? '#6f9d46' : '#5c8a3c');
       ctx.beginPath();
       ctx.ellipse(8 + side * (2 + rnd()), y, 2.4, 1.3, side * 0.5, 0, Math.PI * 2);
       ctx.fill();
@@ -1119,23 +1583,25 @@ function drawTuft(ctx: CanvasRenderingContext2D, variant: number): void {
     return;
   }
   if (v === 4) {
-    // A fern frond: one curved rachis with paired pinnae.
-    stroke(ctx, [[8, floor], [8 + (rnd() - 0.5) * 2, 6], [8 + (rnd() - 0.5) * 3, 3]], '#3f6a30', 1, 1);
+    // A fern frond: one curved rachis with paired pinnae. In a dry biome it is
+    // the bleached frond of a xerophytic fern, not a rainforest one.
+    stroke(ctx, [[8, floor], [8 + (rnd() - 0.5) * 2, 6], [8 + (rnd() - 0.5) * 3, 3]], dry ? '#7a7444' : '#3f6a30', 1, 1);
     for (let i = 0; i < 5; i++) {
       const y = 4 + i * 1.7;
       const spread = 1.5 + i * 0.55;
-      stroke(ctx, [[8, y], [8 - spread, y - 1.2]], '#52843a', 1, 0.9);
-      stroke(ctx, [[8, y], [8 + spread, y - 1.2]], '#679a45', 1, 0.9);
+      stroke(ctx, [[8, y], [8 - spread, y - 1.2]], dry ? '#8f8852' : '#52843a', 1, 0.9);
+      stroke(ctx, [[8, y], [8 + spread, y - 1.2]], dry ? '#a29a5e' : '#679a45', 1, 0.9);
     }
     return;
   }
   if (v === 5) {
-    // Dark moss: a flat low cushion, no blades at all.
-    ctx.fillStyle = '#3c6130';
+    // Dark moss: a flat low cushion, no blades at all. In the dry palette it is
+    // the grey lichen crust of open rock.
+    ctx.fillStyle = dry ? '#8b8763' : '#3c6130';
     ctx.beginPath();
     ctx.ellipse(8, floor - 1, 5.5, 2.6, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#4e7a3a';
+    ctx.fillStyle = dry ? '#a3a07a' : '#4e7a3a';
     for (let i = 0; i < 7; i++) ctx.fillRect(4 + rnd() * 8, floor - 2 - rnd() * 1.6, 1, 1);
     return;
   }
@@ -1145,7 +1611,7 @@ function drawTuft(ctx: CanvasRenderingContext2D, variant: number): void {
     for (let i = 0; i < 6; i++) {
       const x = 3.5 + rnd() * 9;
       const top = floor - 6 - rnd() * 6;
-      stroke(ctx, [[x, floor], [x + (rnd() - 0.5) * 2, top]], '#7c9b4e', 1, 0.9);
+      stroke(ctx, [[x, floor], [x + (rnd() - 0.5) * 2, top]], dry ? '#b0a468' : '#7c9b4e', 1, 0.9);
       ctx.fillStyle = '#8f7d45';
       ctx.fillRect(Math.round(x + (rnd() - 0.5) * 2) - 1, Math.round(top) - 1, 1, 2);
     }
@@ -1157,7 +1623,7 @@ function drawTuft(ctx: CanvasRenderingContext2D, variant: number): void {
       const x = 3 + rnd() * 10;
       stroke(ctx, [[x, floor], [x + (rnd() - 0.5) * 3, floor - 3 - rnd() * 4]], colors[i % colors.length], 1, 0.95);
     }
-    ctx.fillStyle = '#f7f1dc';
+    ctx.fillStyle = dry ? '#f2ecd2' : '#f7f1dc';
     for (let i = 0; i < 3; i++) ctx.fillRect(Math.round(4 + rnd() * 8), Math.round(floor - 4 - rnd() * 3), 1, 1);
     return;
   }
@@ -1268,6 +1734,39 @@ function drawShadow(ctx: CanvasRenderingContext2D, species: TreeSpecies): void {
     }
   } else if (species === 'dead') {
     ctx.ellipse(c, c, SHADOW_RADIUS * 0.34, SHADOW_RADIUS * 0.2, 0, 0, Math.PI * 2);
+  } else if (species === 'acacia') {
+    // An umbrella throws an umbrella: one wide, very flat disc, a shade darker
+    // at its middle where the crown is thickest.
+    ctx.ellipse(c, c, SHADOW_RADIUS * 0.9, SHADOW_RADIUS * 0.38, 0, 0, Math.PI * 2);
+    ctx.ellipse(c, c, SHADOW_RADIUS * 0.52, SHADOW_RADIUS * 0.22, 0, 0, Math.PI * 2);
+  } else if (species === 'cactus') {
+    // A column casts a line: two narrow lobes, one for the stem and one for the
+    // arms, never a crown the plant does not have.
+    ctx.ellipse(c, c, SHADOW_RADIUS * 0.14, SHADOW_RADIUS * 0.3, 0, 0, Math.PI * 2);
+    ctx.ellipse(c - SHADOW_RADIUS * 0.2, c - SHADOW_RADIUS * 0.06, SHADOW_RADIUS * 0.1, SHADOW_RADIUS * 0.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(c + SHADOW_RADIUS * 0.18, c + SHADOW_RADIUS * 0.04, SHADOW_RADIUS * 0.09, SHADOW_RADIUS * 0.09, 0, 0, Math.PI * 2);
+  } else if (species === 'agave') {
+    // A rosette presses its leaves on the ground: a small star of thin lobes.
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ctx.ellipse(c + Math.cos(a) * SHADOW_RADIUS * 0.3, c + Math.sin(a) * SHADOW_RADIUS * 0.16,
+        SHADOW_RADIUS * 0.3, SHADOW_RADIUS * 0.08, a * 0.6, 0, Math.PI * 2);
+    }
+  } else if (species === 'juniper') {
+    // A flame's shade is a narrow tongue.
+    ctx.ellipse(c, c, SHADOW_RADIUS * 0.3, SHADOW_RADIUS * 0.22, 0, 0, Math.PI * 2);
+  } else if (species === 'mangrove') {
+    // Crown plus the stilts: a lobed disc with four thin spokes reaching out.
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      ctx.ellipse(c + Math.cos(a) * SHADOW_RADIUS * 0.16, c + Math.sin(a) * SHADOW_RADIUS * 0.1,
+        SHADOW_RADIUS * (0.4 + rnd() * 0.12), SHADOW_RADIUS * (0.26 + rnd() * 0.08), 0, 0, Math.PI * 2);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      ctx.ellipse(c + Math.cos(a) * SHADOW_RADIUS * 0.5, c + Math.sin(a) * SHADOW_RADIUS * 0.28,
+        SHADOW_RADIUS * 0.16, SHADOW_RADIUS * 0.05, a, 0, Math.PI * 2);
+    }
   } else {
     // A broadleaf crown sheds one mass of shade, lobed around the trunk: the
     // lobes stay inside the crown's own circle instead of wandering off it.
@@ -1616,16 +2115,28 @@ export function buildTextures(): TextureAsset {
     }
   }
 
-  const treeSpecies: TreeSpecies[] = ['pine', 'broadleaf', 'palm', 'dead', 'shrub'];
+  const treeSpecies: TreeSpecies[] = [
+    'pine', 'broadleaf', 'birch', 'palm', 'acacia', 'juniper', 'mangrove', 'cactus', 'agave', 'dead', 'shrub',
+  ];
   for (const species of treeSpecies) {
     for (let v = 0; v < TREE_VARIANTS; v++) {
       const frame = treeFrame(species, v);
       // Every size band is baked in its shape specimens too (see flora.ts): a
       // wood is a population of individuals, not eight stamps of one tree.
       for (let s = 0; s < TREE_SPECIMENS; s++) {
+        // Low scrub grows in both palettes, and the biome says which one is on
+        // the ground: the same three shapes, green under a water surplus and
+        // sage under a deficit (see `drawShrub`). Its frames are keyed by the
+        // palette, so it has no palette-free bake.
+        if (species === 'shrub') {
+          for (const cover of ['lush', 'dry'] as const) {
+            atlas.add(`tree:shrub:${cover}:${v}:${s}`, frame.w, frame.h, (ctx) =>
+              drawTree(ctx, species, v, false, frame.w, frame.h, s, cover));
+          }
+          continue;
+        }
         atlas.add(`tree:${species}:${v}:${s}:0`, frame.w, frame.h, (ctx) => drawTree(ctx, species, v, false, frame.w, frame.h, s));
-        // Snow lies on the crowns of the species that keep their leaves in winter.
-        if (species === 'pine' || species === 'broadleaf') {
+        if (SNOWY_SPECIES.includes(species)) {
           atlas.add(`tree:${species}:${v}:${s}:1`, frame.w, frame.h, (ctx) => drawTree(ctx, species, v, true, frame.w, frame.h, s));
         }
       }
@@ -1648,7 +2159,11 @@ export function buildTextures(): TextureAsset {
   // tuft per tile, four shapes put the identical sprite two tiles apart and the
   // meadow reads as wallpaper (see `drawTuft`).
   for (let v = 0; v < GROUND_VARIANTS; v++) {
-    atlas.add(`tuft:${v}`, 16, 14, (ctx) => drawTuft(ctx, v));
+    // The sward of a meadow and the straw of a steppe are the same tufts under a
+    // different water balance: two palettes, one set of shapes.
+    for (const cover of ['lush', 'dry'] as const) {
+      atlas.add(`tuft:${cover}:${v}`, 16, 14, (ctx) => drawTuft(ctx, v, cover));
+    }
     atlas.add(`flower:${v}`, 12, 12, (ctx) => drawFlower(ctx, v));
   }
   for (let v = 0; v < 4; v++) atlas.add(`reed:${v}`, 20, 30, (ctx) => drawReed(ctx, v));
@@ -1749,11 +2264,17 @@ export class Art {
     return this.tex(`foam:${edge}:${frame % 4}`);
   }
 
-  tree(species: TreeSpecies, variant: number, snowy: boolean, specimen = 0): Texture {
+  tree(
+    species: TreeSpecies,
+    variant: number,
+    snowy: boolean,
+    specimen = 0,
+    cover: 'lush' | 'dry' = 'lush',
+  ): Texture {
     const s = specimen % TREE_SPECIMENS;
-    if (species === 'shrub') return this.tex(`tree:shrub:${variant % TREE_VARIANTS}:${s}:0`);
-    if (species === 'palm' || species === 'dead') return this.tex(`tree:${species}:${variant % TREE_VARIANTS}:${s}:0`);
-    return this.tex(`tree:${species}:${variant % TREE_VARIANTS}:${s}:${snowy ? 1 : 0}`);
+    if (species === 'shrub') return this.tex(`tree:shrub:${cover}:${variant % TREE_VARIANTS}:${s}`);
+    const snow = snowy && SNOWY_SPECIES.includes(species) ? 1 : 0;
+    return this.tex(`tree:${species}:${variant % TREE_VARIANTS}:${s}:${snow}`);
   }
 
   shadow(species: TreeSpecies): Texture {
@@ -1773,8 +2294,8 @@ export class Art {
     return this.tex(`pebble:${variant % ROCK_VARIANTS}`);
   }
 
-  tuft(variant: number): Texture {
-    return this.tex(`tuft:${variant % GROUND_VARIANTS}`);
+  tuft(variant: number, cover: 'lush' | 'dry' = 'lush'): Texture {
+    return this.tex(`tuft:${cover}:${variant % GROUND_VARIANTS}`);
   }
 
   flower(variant: number): Texture {

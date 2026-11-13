@@ -29,7 +29,27 @@ export type BiomeId =
   | 'badlands'
   | 'volcanic';
 
-export type TreeSpecies = 'pine' | 'broadleaf' | 'palm' | 'shrub' | 'dead';
+/**
+ * The life forms the world grows, as a *physical* classification: a conifer, a
+ * broadleaf, a mangrove, a thorn tree, a succulent, a rosette, a shrub, a snag.
+ * These are not content and not culture: they are the shapes a plant takes in a
+ * climate, and each one is drawn from its own art (see `apps/web/src/render`).
+ *
+ * The list is deliberately the flora of the planet and not a decoration set: a
+ * desert without a cactus was not a desert, it was a beach with a rock.
+ */
+export type TreeSpecies =
+  | 'pine'
+  | 'broadleaf'
+  | 'birch'
+  | 'palm'
+  | 'acacia'
+  | 'juniper'
+  | 'mangrove'
+  | 'cactus'
+  | 'agave'
+  | 'shrub'
+  | 'dead';
 
 /**
  * The stature each species reaches, in metres: the biological spread of a stand,
@@ -40,7 +60,23 @@ export type TreeSpecies = 'pine' | 'broadleaf' | 'palm' | 'shrub' | 'dead';
 export const TREE_SIZES: Record<TreeSpecies, [number, number]> = {
   pine: [4, 24],
   broadleaf: [3, 20],
+  // A birch is a slender tree of the cold and the temperate edge: shorter-lived
+  // than the conifer beside it, and never a giant.
+  birch: [5, 18],
   palm: [3, 15],
+  // A flat-topped thorn tree: the umbrella of a savanna is wider than it is tall
+  // and rarely a forest giant.
+  acacia: [3, 16],
+  // A juniper is a shrub that becomes a small tree: the alpine and steppe edge
+  // of the conifers.
+  juniper: [1.0, 9],
+  // A mangrove stands on its own stilts above the water it grows out of.
+  mangrove: [3, 13],
+  // The tallest columnar cactus is a tree of the desert; the youngest is a stem.
+  cactus: [0.8, 7],
+  // A rosette succulent never becomes a tree: it is the ground's own succulent,
+  // and its tallest form is the flowering one.
+  agave: [0.5, 3],
   dead: [1.5, 13],
   shrub: [0.3, 2.6],
 };
@@ -83,6 +119,13 @@ export interface BiomeDef {
   /** cliff base, shadow, highlight */
   wall: [string, string, string];
   trees: { species: TreeSpecies; weight: number }[];
+  /**
+   * The palette of the ground cover — tufts, low scrub — not of the trees.
+   * A steppe's grass is bleached straw, a meadow's is green: the same life forms
+   * in a different water balance, so the painter is told which one it is drawing
+   * instead of painting a lawn in a desert. Absent means `lush`.
+   */
+  cover?: 'dry';
   treeChance: number;
   shrubChance: number;
   rockChance: number;
@@ -114,56 +157,71 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     id: 'beach', label: 'Shore',
     ground: ['#e3cd97', '#efdda9', '#c7ad76'], accent: ['#f5e8c4', '#b89a63', '#fff4d8'],
     wall: ['#bda16d', '#8f7649', '#d8c08a'],
-    trees: [{ species: 'palm', weight: 0.35 }], treeChance: 0.035, shrubChance: 0.05, rockChance: 0.035, tuftChance: 0.1, flowerChance: 0.02,
-    snow: 0, wet: 0.25, minimap: '#e6d19a',
+    trees: [{ species: 'palm', weight: 0.85 }, { species: 'mangrove', weight: 0.15 }],
+    treeChance: 0.04, shrubChance: 0.05, rockChance: 0.035, tuftChance: 0.12, flowerChance: 0.02,
+    cover: 'dry', snow: 0, wet: 0.25, minimap: '#e6d19a',
   },
   wetland: {
     id: 'wetland', label: 'Wetland',
     ground: ['#5e7f4b', '#76995c', '#47633a'], accent: ['#8ea86a', '#6d5b39', '#d9e6b8'],
     wall: ['#5d5a44', '#43412f', '#77735a'],
-    trees: [{ species: 'broadleaf', weight: 0.7 }, { species: 'shrub', weight: 0.3 }], treeChance: 0.12, shrubChance: 0.22, rockChance: 0.01, tuftChance: 0.32, flowerChance: 0.06,
+    // The flooded wood: broadleaves on the drier hummocks, mangroves where the
+    // water stands, scrub between them.
+    trees: [{ species: 'broadleaf', weight: 0.45 }, { species: 'mangrove', weight: 0.35 }, { species: 'shrub', weight: 0.2 }],
+    treeChance: 0.14, shrubChance: 0.24, rockChance: 0.01, tuftChance: 0.34, flowerChance: 0.06,
     snow: 0, wet: 0.95, minimap: '#6d8b57',
   },
   grassland: {
     id: 'grassland', label: 'Grassland',
     ground: ['#6fae46', '#83c154', '#578f38'], accent: ['#a5d96c', '#e8d786', '#f2f0dc'],
     wall: ['#7a6b58', '#574b3c', '#9a8a73'],
-    trees: [{ species: 'broadleaf', weight: 0.78 }, { species: 'pine', weight: 0.22 }], treeChance: 0.075, shrubChance: 0.08, rockChance: 0.03, tuftChance: 0.32, flowerChance: 0.16,
+    trees: [{ species: 'broadleaf', weight: 0.7 }, { species: 'birch', weight: 0.15 }, { species: 'pine', weight: 0.15 }],
+    treeChance: 0.075, shrubChance: 0.08, rockChance: 0.03, tuftChance: 0.32, flowerChance: 0.16,
     snow: 0, wet: 0.2, minimap: '#7cbc4f',
   },
   meadow: {
     id: 'meadow', label: 'Meadow',
     ground: ['#76b34a', '#8bc657', '#5d963d'], accent: ['#f3d766', '#f0f0df', '#d9a7c0', '#a5d96c'],
     wall: ['#7c6d59', '#5a4e3e', '#9c8c74'],
-    trees: [{ species: 'broadleaf', weight: 0.85 }, { species: 'pine', weight: 0.15 }], treeChance: 0.06, shrubChance: 0.09, rockChance: 0.02, tuftChance: 0.38, flowerChance: 0.34,
+    trees: [{ species: 'broadleaf', weight: 0.65 }, { species: 'birch', weight: 0.2 }, { species: 'juniper', weight: 0.15 }],
+    treeChance: 0.06, shrubChance: 0.09, rockChance: 0.02, tuftChance: 0.38, flowerChance: 0.34,
     snow: 0, wet: 0.3, minimap: '#86c757',
   },
   forest: {
     id: 'forest', label: 'Temperate forest',
     ground: ['#588c40', '#6a9f4c', '#426f32'], accent: ['#7f9a4a', '#6b5a36', '#d8cda4'],
     wall: ['#6e6252', '#4e4538', '#8b8069'],
-    trees: [{ species: 'broadleaf', weight: 0.62 }, { species: 'pine', weight: 0.38 }], treeChance: 0.28, shrubChance: 0.16, rockChance: 0.025, tuftChance: 0.24, flowerChance: 0.06,
+    // A temperate wood is a mix of crowns: broad and airy over the young, dark
+    // conifers through the old stands, birches on the disturbed ground.
+    trees: [{ species: 'broadleaf', weight: 0.45 }, { species: 'birch', weight: 0.2 }, { species: 'pine', weight: 0.35 }],
+    treeChance: 0.28, shrubChance: 0.16, rockChance: 0.025, tuftChance: 0.24, flowerChance: 0.06,
     snow: 0, wet: 0.4, minimap: '#5f9845',
   },
   rainforest: {
     id: 'rainforest', label: 'Rainforest',
     ground: ['#437f38', '#589a48', '#306129'], accent: ['#6fae5a', '#3f5d2e', '#c9c17a'],
     wall: ['#615a48', '#44402f', '#7c735c'],
-    trees: [{ species: 'palm', weight: 0.4 }, { species: 'broadleaf', weight: 0.6 }], treeChance: 0.48, shrubChance: 0.28, rockChance: 0.01, tuftChance: 0.2, flowerChance: 0.1,
+    trees: [{ species: 'broadleaf', weight: 0.5 }, { species: 'palm', weight: 0.35 }, { species: 'mangrove', weight: 0.15 }],
+    treeChance: 0.48, shrubChance: 0.28, rockChance: 0.01, tuftChance: 0.2, flowerChance: 0.1,
     snow: 0, wet: 0.85, minimap: '#3f8438',
   },
   taiga: {
     id: 'taiga', label: 'Taiga',
     ground: ['#557c48', '#688f56', '#3f6036'], accent: ['#7e945e', '#5a4a31', '#cfd8c2'],
     wall: ['#66604f', '#48443a', '#807a66'],
-    trees: [{ species: 'pine', weight: 0.9 }, { species: 'broadleaf', weight: 0.1 }], treeChance: 0.32, shrubChance: 0.13, rockChance: 0.03, tuftChance: 0.2, flowerChance: 0.03,
+    // A boreal forest is conifers with the birch that follows fire and clearing,
+    // and juniper in the gaps.
+    trees: [{ species: 'pine', weight: 0.55 }, { species: 'birch', weight: 0.25 }, { species: 'juniper', weight: 0.15 }, { species: 'broadleaf', weight: 0.05 }],
+    treeChance: 0.32, shrubChance: 0.13, rockChance: 0.03, tuftChance: 0.2, flowerChance: 0.03,
     snow: 0.08, wet: 0.45, minimap: '#567d49',
   },
   tundra: {
     id: 'tundra', label: 'Tundra',
     ground: ['#84936c', '#98a47f', '#69785a'], accent: ['#a8b58e', '#7e8c66', '#d7d5bf'],
     wall: ['#6e6a5b', '#514e42', '#8b8774'],
-    trees: [{ species: 'shrub', weight: 0.7 }, { species: 'pine', weight: 0.3 }], treeChance: 0.055, shrubChance: 0.2, rockChance: 0.07, tuftChance: 0.24, flowerChance: 0.025,
+    // Above the treeline: creeping scrub, prostrate juniper, and no forest.
+    trees: [{ species: 'shrub', weight: 0.6 }, { species: 'juniper', weight: 0.4 }],
+    treeChance: 0.06, shrubChance: 0.22, rockChance: 0.07, tuftChance: 0.24, flowerChance: 0.025,
     snow: 0.24, wet: 0.3, minimap: '#8a9971',
   },
   glacier: {
@@ -177,7 +235,9 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     id: 'alpine', label: 'Alpine rock',
     ground: ['#847c6e', '#9a9283', '#696257'], accent: ['#b8afa0', '#6d7f57', '#d8e2e3'],
     wall: ['#7a7265', '#5a544a', '#948b7c'],
-    trees: [{ species: 'pine', weight: 0.8 }, { species: 'shrub', weight: 0.2 }], treeChance: 0.05, shrubChance: 0.08, rockChance: 0.16, tuftChance: 0.07, flowerChance: 0.01,
+    // The last trees before the rock: juniper and pine, twisted and low.
+    trees: [{ species: 'pine', weight: 0.45 }, { species: 'juniper', weight: 0.45 }, { species: 'shrub', weight: 0.1 }],
+    treeChance: 0.06, shrubChance: 0.09, rockChance: 0.16, tuftChance: 0.07, flowerChance: 0.01,
     snow: 0.2, wet: 0.2, minimap: '#8a8275',
   },
   snow: {
@@ -191,50 +251,69 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     id: 'savanna', label: 'Savanna',
     ground: ['#aaa251', '#beb564', '#8c8541'], accent: ['#d8cb7c', '#7c6a3e', '#c6b985'],
     wall: ['#9a7f5c', '#776042', '#b59a72'],
-    trees: [{ species: 'broadleaf', weight: 0.55 }, { species: 'palm', weight: 0.25 }, { species: 'dead', weight: 0.2 }], treeChance: 0.08, shrubChance: 0.07, rockChance: 0.045, tuftChance: 0.3, flowerChance: 0.05,
-    snow: 0, wet: 0.15, minimap: '#b0a757',
+    // The savanna is the thorn tree's country: an umbrella of acacia over dry
+    // grass, a few palms along the drainage, snags where the wood has burned.
+    trees: [{ species: 'acacia', weight: 0.6 }, { species: 'palm', weight: 0.15 }, { species: 'dead', weight: 0.15 }, { species: 'shrub', weight: 0.1 }],
+    treeChance: 0.09, shrubChance: 0.08, rockChance: 0.045, tuftChance: 0.3, flowerChance: 0.05,
+    cover: 'dry', snow: 0, wet: 0.15, minimap: '#b0a757',
   },
   prairie: {
     id: 'prairie', label: 'Prairie',
     ground: ['#9bae5c', '#b1c26d', '#7d8f48'], accent: ['#cbd886', '#d9c47d', '#f0edcf'],
     wall: ['#8b7c61', '#675b44', '#a79879'],
-    trees: [{ species: 'broadleaf', weight: 0.7 }, { species: 'pine', weight: 0.3 }], treeChance: 0.045, shrubChance: 0.06, rockChance: 0.03, tuftChance: 0.34, flowerChance: 0.14,
-    snow: 0, wet: 0.15, minimap: '#a3b55f',
+    // Tall-grass country: the trees are scattered and the grass is the biome.
+    trees: [{ species: 'broadleaf', weight: 0.5 }, { species: 'acacia', weight: 0.2 }, { species: 'shrub', weight: 0.3 }],
+    treeChance: 0.05, shrubChance: 0.07, rockChance: 0.03, tuftChance: 0.36, flowerChance: 0.14,
+    cover: 'dry', snow: 0, wet: 0.15, minimap: '#a3b55f',
   },
   steppe: {
     id: 'steppe', label: 'Steppe',
     ground: ['#a09f68', '#b5b37a', '#84824f'], accent: ['#cbc78d', '#8a7a4e', '#dcd7b4'],
     wall: ['#8f8068', '#6b604d', '#a99a7e'],
-    trees: [{ species: 'broadleaf', weight: 0.5 }, { species: 'shrub', weight: 0.5 }], treeChance: 0.025, shrubChance: 0.07, rockChance: 0.05, tuftChance: 0.28, flowerChance: 0.06,
-    snow: 0, wet: 0.1, minimap: '#a6a46d',
+    // Short-grass steppe: scrub, juniper, a thorn tree in the shelter of a draw,
+    // a birch along the runoff.
+    trees: [{ species: 'shrub', weight: 0.35 }, { species: 'birch', weight: 0.25 }, { species: 'juniper', weight: 0.2 }, { species: 'acacia', weight: 0.2 }],
+    treeChance: 0.03, shrubChance: 0.08, rockChance: 0.05, tuftChance: 0.3, flowerChance: 0.06,
+    cover: 'dry', snow: 0, wet: 0.1, minimap: '#a6a46d',
   },
   desert: {
     id: 'desert', label: 'Hot desert',
     ground: ['#dbbd83', '#e9d29c', '#bd9c61'], accent: ['#f2e0b6', '#b48a55', '#d7a96e'],
     wall: ['#c79a6a', '#a3764c', '#ddb483'],
-    trees: [{ species: 'dead', weight: 1 }], treeChance: 0.008, shrubChance: 0.025, rockChance: 0.075, tuftChance: 0.05, flowerChance: 0.005,
-    snow: 0, wet: 0, minimap: '#e0c489',
+    // A hot desert is not empty: a columnar cactus is its tree, a rosette its
+    // ground succulent, a bleached snag the one that died of the drought.
+    trees: [{ species: 'cactus', weight: 0.55 }, { species: 'agave', weight: 0.3 }, { species: 'dead', weight: 0.15 }],
+    treeChance: 0.09, shrubChance: 0.03, rockChance: 0.075, tuftChance: 0.07, flowerChance: 0.005,
+    cover: 'dry', snow: 0, wet: 0, minimap: '#e0c489',
   },
   colddesert: {
     id: 'colddesert', label: 'Cold desert',
     ground: ['#b3ab8f', '#c7bfa2', '#938b72'], accent: ['#d8d1b5', '#857b62', '#c2b48f'],
     wall: ['#8f8874', '#6b6555', '#a9a28c'],
-    trees: [{ species: 'dead', weight: 0.7 }, { species: 'shrub', weight: 0.3 }], treeChance: 0.01, shrubChance: 0.04, rockChance: 0.09, tuftChance: 0.08, flowerChance: 0.005,
-    snow: 0.06, wet: 0.05, minimap: '#b8b092',
+    // The cold desert keeps what the hot one cannot: sagebrush, a hardy rosette,
+    // a juniper in the lee of the rock, and the snags of the rest.
+    trees: [{ species: 'shrub', weight: 0.4 }, { species: 'agave', weight: 0.25 }, { species: 'dead', weight: 0.2 }, { species: 'juniper', weight: 0.15 }],
+    treeChance: 0.035, shrubChance: 0.05, rockChance: 0.09, tuftChance: 0.1, flowerChance: 0.005,
+    cover: 'dry', snow: 0.06, wet: 0.05, minimap: '#b8b092',
   },
   badlands: {
     id: 'badlands', label: 'Badlands',
     ground: ['#b97655', '#c98a65', '#94573f'], accent: ['#d9a27d', '#7c4634', '#c7a06d'],
     wall: ['#a85f45', '#7c412e', '#c47b5c'],
-    trees: [{ species: 'dead', weight: 1 }], treeChance: 0.005, shrubChance: 0.03, rockChance: 0.12, tuftChance: 0.05, flowerChance: 0.005,
-    snow: 0, wet: 0, minimap: '#bb7a58',
+    // Eroded country: the same arid flora as the desert, thinning to scrub and
+    // snags on the slopes it cannot hold.
+    trees: [{ species: 'cactus', weight: 0.35 }, { species: 'juniper', weight: 0.25 }, { species: 'dead', weight: 0.25 }, { species: 'agave', weight: 0.15 }],
+    treeChance: 0.025, shrubChance: 0.04, rockChance: 0.12, tuftChance: 0.06, flowerChance: 0.005,
+    cover: 'dry', snow: 0, wet: 0, minimap: '#bb7a58',
   },
   volcanic: {
     id: 'volcanic', label: 'Volcanic rock',
     ground: ['#57504c', '#6b625d', '#403a37'], accent: ['#8a7e75', '#a5502f', '#2e2a28'],
     wall: ['#4d4744', '#332f2d', '#655d58'],
-    trees: [], treeChance: 0, shrubChance: 0.01, rockChance: 0.18, tuftChance: 0.02, flowerChance: 0,
-    snow: 0, wet: 0.1, minimap: '#59524e',
+    // Life on new rock: the first colonisers are a succulent and a hardy scrub.
+    trees: [{ species: 'cactus', weight: 0.45 }, { species: 'shrub', weight: 0.55 }],
+    treeChance: 0.012, shrubChance: 0.02, rockChance: 0.18, tuftChance: 0.03, flowerChance: 0,
+    cover: 'dry', snow: 0, wet: 0.1, minimap: '#59524e',
   },
 };
 

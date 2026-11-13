@@ -1150,6 +1150,10 @@ export class WorldEngine {
       const surface = tile.water ? tile.waterLevel : tile.level;
       const sySurface = isoY(tile.x, tile.y, surface);
       const depth = (tile.x + tile.y) * DEPTH_PER_TILE;
+      // Which palette the ground cover of this tile is drawn in: the biome's own
+      // water balance, never a per-tile dice (a lawn in the desert is a bug, and
+      // a green tuft beside a straw one would read as one).
+      const cover = BIOMES[tile.biome].cover ?? 'lush';
 
       // Ground
       const ground = new Sprite(this.art.ground(tile.biome, tile.paint));
@@ -1202,7 +1206,7 @@ export class WorldEngine {
         if (tile.shrub) {
           // The eight shrub silhouettes are eight sizes of bush: a heath is a
           // patch of low scrub, not a carpet of identical blobs.
-          const shrub = new Sprite(this.art.tree('shrub', tile.shrub, false));
+          const shrub = new Sprite(this.art.tree('shrub', tile.shrub, false, 0, cover));
           shrub.anchor.set(0.5, 1);
           shrub.position.set(detailX, detailY + 4);
           shrub.scale.set(0.92 + (tile.seed % 1) * 0.18);
@@ -1211,7 +1215,7 @@ export class WorldEngine {
           view.detail.push(shrub);
         }
         if (tile.tuft) {
-          const tuft = new Sprite(this.art.tuft(tile.tuft + Math.floor(seedAt(tile.seed, 40) * GROUND_VARIANTS)));
+          const tuft = new Sprite(this.art.tuft(tile.tuft + Math.floor(seedAt(tile.seed, 40) * GROUND_VARIANTS), cover));
           tuft.anchor.set(0.5, 1);
           tuft.position.set(detailX + (tile.seed - 0.5) * 12, detailY);
           const size = 0.7 + seedAt(tile.seed, 41) * 0.6;
@@ -1300,7 +1304,7 @@ export class WorldEngine {
         // wood is the same wood on every client.
         const undergrowth = undergrowthCount(tile.seed);
         for (let k = 0; k < undergrowth; k++) {
-          const tuft = new Sprite(this.art.tuft(1 + Math.floor(seedAt(tile.seed, 12 + k) * 4)));
+          const tuft = new Sprite(this.art.tuft(1 + Math.floor(seedAt(tile.seed, 12 + k) * 4), cover));
           tuft.anchor.set(0.5, 1);
           const ang = seedAt(tile.seed, 16 + k) * Math.PI * 2;
           const rr = 4 + seedAt(tile.seed, 20 + k) * frame.w * sc * crown * 0.3;

@@ -11,6 +11,14 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-13, session 28, unit 2): **the flora of every biome.** Eleven
+  life forms (was five), each with its own painter and shadow: a **cactus** and an
+  **agave** in the hot desert and the badlands, an **acacia** on the savanna, a
+  **birch** in the taiga and the temperate wood, a **juniper** above the treeline,
+  a **mangrove** in the wetlands — and a rebuilt mix for every biome, plus a
+  **dry palette** for the ground cover of the eight biomes with a water deficit.
+  Sheets: `docs/verification/flora-sheet.png`, `docs/verification/flora-desert.png`
+  (`scripts/flora-sheet.mjs`). Style-bible §13.
 - Fixed (2026-11-13, session 28): **a reset now resets the date.** The world's
   calendar was being counted from the planet's orbital epoch, so a world that had
   lived nothing read "year 1, day 172". `dayOfYear`/`year` are now the age of
@@ -491,6 +499,64 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-13, session 28, unit 2 — the desert grows a cactus, and every biome grows its own flora
+
+The world had **five** silhouettes — pine, broadleaf, palm, dead, shrub — and the
+arid biomes grew a snag and a rock. A hot desert with no cactus is not a desert,
+it is a beach with dry grass; and the green biomes all grew the same two trees.
+
+**Six life forms are added, and they are physical, not content.** Each one is a
+shape a plant takes in a climate, selected by the same climate and water balance
+that decides the ground: a **cactus** (hot desert, badlands, volcanic rock), an
+**agave** (hot and cold desert, badlands), an **acacia** (savanna, prairie,
+steppe), a **birch** (taiga, temperate forest, meadow, steppe), a **juniper**
+(alpine, taiga, tundra, steppe, cold desert) and a **mangrove** (wetland, beach,
+rainforest). Eleven species in all, each with its own painter, its own shadow
+footprint, its own stature range in metres and its own place in
+`BIOMES[...].trees`.
+
+- **The mixes are rebuilt for every biome, not just the desert.** A temperate wood
+  is now broadleaf + birch + pine (was 62/38 broadleaf/pine), a taiga is pine +
+  birch + juniper + a little broadleaf, a rainforest is broadleaf + palm +
+  mangrove, a wetland is broadleaf + mangrove + scrub, an alpine is pine +
+  juniper, a tundra is creeping scrub and prostrate juniper with no tree at all.
+  Measured on seed 7, one chunk each: taiga `pine 23, birch 12, juniper 1`;
+  forest `pine 7, broadleaf 6, birch 4`; savanna `acacia 15, dead 5, shrub 4,
+  palm 4`; desert `cactus 5, agave 4, dead 1`.
+- **A desert floor is not a green lawn.** `BIOMES[...].cover = 'dry'` (beach,
+  savanna, prairie, steppe, desert, cold desert, badlands, volcanic) rewrites the
+  palette of the ground cover — straw tufts, grey-green scrub, bleached lichen
+  instead of moss — while the *shapes* stay the same eight tufts and three scrub
+  forms. A lush tuft beside a dry one would read as one of them being wrong, so
+  the palette is a property of the biome and never a per-tile dice.
+- **Each painter is written at the size the map draws it.** A cactus is a ribbed
+  column with arms, spines on both silhouettes and a flower crown; an agave is a
+  mass of thick blades with a pale horny edge and a spine at every tip, one
+  specimen in bloom; an acacia is a flat umbrella over forking limbs; a birch is
+  a pale trunk with dark lenticels under an airy crown, often two stems; a juniper
+  is a cone of dark lobes with frosted berries; a mangrove stands on the arching
+  stilts of its own roots. Each has its own baked shadow shape (a line for the
+  cactus, a wide disc for the umbrella, a star of lobes for the rosette).
+- **Legibility floors, not shrinking**: `LEGIBLE_MIN_PX` keeps a cactus at 30 px
+  and a rosette at 18 px; `WIDE_SPECIES` documents the three that are legitimately
+  wider than tall. The eight bands per species are still spaced geometrically, so
+  a young plant is drawn from young art.
+- **The selection is unchanged and deterministic**: one draw per tile from the
+  biome's weighted list, the same seed, the same plant.
+
+**Art gate**: `scripts/flora-sheet.mjs` (needs the Vite dev server) writes
+`docs/verification/flora-sheet.png` — every species, three ages × three
+specimens, at the size the map draws them, plus the ground cover in both palettes
+— and `docs/verification/flora-desert.png` — the arid flora at 3× on desert
+ground. Both were read against §13 of the style bible before the merge; the
+first draft of the agave was rejected there (a wheel of spokes, not a succulent)
+and redrawn as filled blades, and the first cactus was a hairline at its floor.
+
+**Cost, measured**: the atlas grew from **930 to 1 184** baked frames
+(`[art] … sprite frames painted into one atlas`), no overflow, and the bake takes
+8.6 s in headless Chromium on the Pi (an offline, one-off cost at load; the
+world does not wait for it and nothing in the tick reads it).
 
 ### 2026-11-13, session 28 — the calendar of a world is its own, and a reset is a birth
 
@@ -2066,6 +2132,21 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 28, unit 2** (the flora of every biome) touched
+`packages/world/src/biomes.ts`, `apps/web/src/render/{textures,flora,world}.ts`,
+`packages/world/test/flora.test.ts`, `apps/web/test/flora.test.ts`, adds
+`scripts/flora-sheet.mjs` and the two sheets under `docs/verification/`.
+
+| Audit (session 28, unit 2) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **17 hits, unchanged, all pre-existing and legitimate** (the spawn search's *place* score and one `ending` in a bodysprite comment). **Zero added.** A species is a life form selected by the climate, not a reward: nothing is unlocked, nothing is graded, no biome "gives" anything to the player. The contact sheets are diagnostic, not a progression screen |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 new**. The number of species is not capped by the renderer: `TREE_SPECIMENS` (3 shapes) and `TREE_VARIANTS` (8 age bands) are art resolution, not a limit on the world, and the atlas is built from the species list rather than a fixed slot count. `LEGIBLE_MIN_PX` is a *floor*, not a ceiling |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**. Everything new is a 2D canvas painter baked into the one atlas and drawn by the PixiJS sprite batch; elevation, y-sorting, per-object shadows, north-up and the camera are untouched (`iso.test.ts`, `follow.test.ts`, `sky.test.ts` green) |
+| Scale | `HUMAN_HEIGHT_PX 64`, `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` unchanged. Every new species enters the existing metrical ladder (`PIXELS_PER_METRE × VEGETATION_DRAWN_SCALE`, eight geometric bands, `TREE_SCALE_RANGE` ±17 %): a cactus at its floor is 30 px against a 64 px human, a birch can reach 198 px — three people — and the test asserts the monotonic ladder, the geometric spacing and the wide/tall rule for all eleven species (`apps/web/test/flora.test.ts`) |
+| Art | two sheets produced and read: `flora-sheet.png` (all species at map size) and `flora-desert.png` (arid flora at 3×). The **first draft was rejected on the sheet** — an agave drawn as a wheel of thin spokes read as a spider, and the smallest cactus bands read as hairlines — and both were redrawn (filled blades with a pale horny edge, a cactus floor of 30 px and a wider stem) before the merge. Style-bible §13 is new and documents every species, its biome, its palette and its floor |
+| Determinism | the species draw is the existing `hash2` over the tile, unchanged; `packages/world/test/flora.test.ts` asserts the same chunk is the same forest on every load and that every biome only grows the species it names |
+| Purity | `packages/world/test/purity.test.ts` green: no wall clock, no unseeded randomness, no network, no 3D. `npm test` on the x86 host: **379 tests, 35 files, green** (the two new tests are the world-level flora test and its render-side sibling) |
+
 **Session 28** (the world's own calendar) touched `packages/world/src/clock.ts`,
 `packages/world/src/weather.ts`, `packages/world/test/weather.test.ts`,
 `apps/server/test/sim.test.ts` and `apps/server/test/api.test.ts` — five files, no
@@ -2745,6 +2826,28 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **The flora is now eleven life forms, not the flora of a planet (2026-11-13,
+  session 28).** Every biome that can grow a plant has a believable mix and the
+  arid ones have their succulents, but the set is still one species per *life
+  form*: there is no distinction between a spruce and a fir, no grass species,
+  no fern in the rainforest understory (the tuft art stands in for it), no
+  flowering season, no succession after fire, and a tree never dies of age and is
+  replaced. The next unit that touches the biosphere should decide whether a
+  species becomes a record with its own climate envelope (the open ontology
+  already knows how to hold one) instead of a line in a table.
+- **No animal exists yet (declared 2026-11-13, session 28).** The world has
+  climate, hydrology, terrain, flora and people; it has no fauna at all — no
+  grazer, no pollinator, no predator, no bird. The constitution asks for fauna
+  consistent with the biome, and that is a milestone of its own (a body that is
+  not a human, with its own needs and perception). Nothing in this session's
+  unit pretends otherwise.
+- **The atlas is 1 184 baked frames and takes 8.6 s to build on the Pi
+  (measured 2026-11-13, session 28, headless Chromium with the software canvas).**
+  The bake is offline from the tick's point of view — it happens once at load,
+  behind the loading screen, and nothing in the simulation reads it — but it is
+  the largest single cost of opening the game on the weakest host. If it grows
+  further the answer is fewer specimens per species in the small bands (a tuft
+  does not need three shapes at 18 px), never fewer species.
 - **A band grows, and then it is gone: the world loses its people between day
   3 000 and day 20 000 (found 2026-11-13, session 27 — the next unit).** The
   generational run of the S3 gate measured a curve nobody had looked at that far:

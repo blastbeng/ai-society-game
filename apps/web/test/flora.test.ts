@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TREE_SIZES, TREE_VARIANTS, type TreeSpecies } from '@ais/world';
 import {
-  PIXELS_PER_METRE, TREE_DRAWN_PX, TREE_SCALE_RANGE, TREE_SPECIMENS, VEGETATION_DRAWN_SCALE,
+  PIXELS_PER_METRE, TREE_DRAWN_PX, TREE_SCALE_RANGE, TREE_SPECIMENS, VEGETATION_DRAWN_SCALE, WIDE_SPECIES,
   bandMetres, bandPx, seedAt, treeDrawnPx, treeDrawnWidth, treeFrame, treeScale, treeSpecimen, undergrowthCount,
 } from '../src/render/flora';
 import { HUMAN_HEIGHT_PX } from '../src/render/iso';
@@ -15,7 +15,7 @@ import { HUMAN_HEIGHT_PX } from '../src/render/iso';
  * giant.
  */
 
-const SPECIES: TreeSpecies[] = ['pine', 'broadleaf', 'palm', 'dead', 'shrub'];
+const SPECIES = Object.keys(TREE_SIZES) as TreeSpecies[];
 
 describe('vegetation is drawn at its own size', () => {
   it('spaces the eight silhouettes geometrically across the species range', () => {
@@ -76,7 +76,10 @@ describe('vegetation is drawn at its own size', () => {
         // the painter's fit, which is the silhouette the player actually sees
         // (the frame itself is wider so that no crown is cut by its own edge).
         const aspect = treeDrawnWidth(species, band) / frame.h;
-        if (species === 'shrub') expect(aspect).toBeGreaterThan(1);
+        // The low life forms lie wider than tall — a rosette, an umbrella, a
+        // bush — and everything that stands up is taller than wide (see
+        // `WIDE_SPECIES`).
+        if (WIDE_SPECIES[species]) expect(aspect).toBeGreaterThan(1);
         else expect(aspect).toBeLessThan(1);
       }
     }

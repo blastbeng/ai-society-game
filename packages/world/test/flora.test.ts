@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BIOMES, ROCK_VARIANTS, TREE_SIZES, TREE_VARIANTS, WORLD, findSpawn, generateChunk, treeBand,
+  BIOMES, BIOME_LIST, ROCK_VARIANTS, TREE_SIZES, TREE_VARIANTS, WORLD, findSpawn, generateChunk, treeBand,
   treeBandMetres, type BiomeId, type Chunk, type TreeSpecies,
 } from '../src/index';
 
@@ -43,6 +43,41 @@ function treesIn(chunks: Chunk[], biome?: BiomeId): Array<{ metres: number; crow
   return out;
 }
 
+describe('every biome names its own flora', () => {
+  it('gives a complete mix to every biome that can grow plants, and a succulent to the arid ones', () => {
+    for (const def of BIOME_LIST) {
+      if (def.treeChance === 0) {
+        expect(def.trees).toEqual([]);
+        continue;
+      }
+      expect(def.trees.length).toBeGreaterThan(0);
+      // Weights are shares of the draws on a tile, so they add up to one: a
+      // species with weight 0.2 is a fifth of the stems, not a fifth of a chance.
+      expect(def.trees.reduce((n, t) => n + t.weight, 0)).toBeCloseTo(1, 5);
+      for (const t of def.trees) expect(t.weight).toBeGreaterThan(0);
+    }
+    // The arid biomes are the ones that were growing a beach with a rock: a hot
+    // desert has a columnar cactus, a cold one a rosette and sage, the badlands
+    // both — never a palm and never a temperate broadleaf.
+    expect(BIOMES.desert.trees.map((t) => t.species)).toContain('cactus');
+    expect(BIOMES.desert.trees.map((t) => t.species)).not.toContain('broadleaf');
+    expect(BIOMES.colddesert.trees.map((t) => t.species)).toContain('agave');
+    expect(BIOMES.badlands.trees.map((t) => t.species)).toContain('cactus');
+    expect(BIOMES.savanna.trees.map((t) => t.species)).toContain('acacia');
+    expect(BIOMES.taiga.trees.map((t) => t.species)).toContain('birch');
+    expect(BIOMES.wetland.trees.map((t) => t.species)).toContain('mangrove');
+    // The cover palette follows the water balance, not the painter's mood.
+    for (const def of BIOME_LIST) {
+      const dry = ['desert', 'colddesert', 'badlands', 'steppe', 'savanna', 'prairie', 'beach', 'volcanic'];
+      if (dry.includes(def.id)) {
+        expect(def.cover).toBe('dry');
+      } else {
+        expect(def.cover).toBeUndefined();
+      }
+    }
+  });
+});
+
 describe('flora is varied, physical and deterministic', () => {
   it('puts every tree inside its species range, with saplings and giants together', () => {
     const trees = treesIn(survey(7, 3));
@@ -76,11 +111,10 @@ describe('flora is varied, physical and deterministic', () => {
     expect(new Set(trees.map((t) => t.flip)).size).toBe(2);
     const crowns = trees.map((t) => t.crown);
     expect(Math.max(...crowns) - Math.min(...crowns)).toBeGreaterThan(0.25);
-    // Two trees of the same species are rarely the same tree: metres or crown
-    // must differ.
-    const pines = trees.filter((t) => t.species === 'pine');
-    const sameSize = pines.filter((t) => Math.abs(t.metres - pines[0].metres) < 1e-9 && t.crown === pines[0].crown);
-    expect(sameSize.length).toBeLessThan(pines.length * 0.02);
+    // Two trees are rarely the same tree: species, stature and crown together
+    // identify one, and almost every one of them is its own.
+    const distinct = new Set(trees.map((t) => `${t.species}:${t.metres.toFixed(4)}:${t.crown.toFixed(4)}`));
+    expect(distinct.size).toBeGreaterThan(trees.length * 0.95);
   });
 
   it('varies stones from pebbles to boulders, and mirrors them', () => {
@@ -126,6 +160,37 @@ describe('flora is varied, physical and deterministic', () => {
       const allowed = new Set(BIOMES[biome].trees.map((t) => t.species));
       for (const s of species) expect(allowed.has(s)).toBe(true);
     }
+  });
+
+  it('grows the flora of the biome it is standing in — a cactus is a desert tree', () => {
+    const size = WORLD.CHUNK_TILES;
+    const chunkAt = (seed: number, x: number, y: number): Chunk =>
+      generateChunk(seed, Math.floor(x / size), Math.floor(y / size));
+    const speciesOn = (chunk: Chunk, biome: BiomeId): TreeSpecies[] =>
+      chunk.tiles.filter((t) => t.biome === biome && t.tree).map((t) => t.tree!.species);
+
+    // Coordinates are not content: they are where the climate model puts these
+    // biomes on seed 7, and the generator is deterministic. If the terrain ever
+    // moves them, this test says so instead of passing on an empty list.
+    const desert = speciesOn(chunkAt(7, -6600, -1800), 'desert');
+    expect(desert.length).toBeGreaterThan(3);
+    expect(desert).toContain('cactus');
+    expect(desert).toContain('agave');
+    expect(desert.every((s) => BIOMES.desert.trees.some((t) => t.species === s))).toBe(true);
+
+    const savanna = speciesOn(chunkAt(7, -7600, -1000), 'savanna');
+    expect(savanna.length).toBeGreaterThan(10);
+    expect(savanna).toContain('acacia');
+
+    // The cold forest is conifers with the birch that follows fire, and juniper
+    // in the gaps: three life forms in one stand, not one species stamped out.
+    const taiga = speciesOn(chunkAt(7, -8000, -3000), 'taiga');
+    expect(new Set(taiga).size).toBeGreaterThanOrEqual(3);
+    expect(taiga).toContain('birch');
+
+    const forest = speciesOn(chunkAt(7, -5800, -2200), 'forest');
+    expect(new Set(forest).size).toBeGreaterThanOrEqual(3);
+    expect(forest).toContain('birch');
   });
 
   it('is the same forest at every load: the seed owns the variety', () => {
