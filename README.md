@@ -2321,6 +2321,7 @@ screenshots ran on the RPi5.
 | The bar, measured | 390 × 844: `.time-weather` ends at x = 154 and `.top-actions` starts at x = 162 — **no overlap**, pause visible, dropdown lists `1× 2× 4× 8× 16× 32× 64× 128× 256× 512× 1024× 2048× 4096× 8192×` and picking `8192×` sets the value. Before: the middle block was squeezed to 73 px for 156 px of content and its text painted over the pause button |
 | Determinism | painter and UI only: no clock, no draw, no state. `packages/world/test/determinism.test.ts` green and the replay digest in `apps/server/test/api.test.ts` unchanged |
 | Purity | `packages/world/test/purity.test.ts` green. Full suite on the RPi5 (x86 host offline): **401 tests / 37 files, all green** |
+| Deploy | bundles rebuilt (`npm run build`), both images rebuilt (slim, dist-only), unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 21:07 on 2026-11-13; `GET /api/health` → `{"ok":true,"db":"ok","worlds":1}` and the served client is the new bundle (`index-DRnYnVMh.js`, the hash `npm run build` printed) |
 
 **Session 30** (a place is reached on foot, not near it) touched
 `packages/world/src/body.ts`, `packages/world/src/params.ts`,
