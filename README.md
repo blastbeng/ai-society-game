@@ -11,6 +11,22 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-13, session 30): **a plant stands only where its climate lets
+  it, and a one-level terrace is the ground rolling.** A tile at the water's edge
+  is reclassified to shore *after* its plant was chosen, so a birch stood on
+  tropical sand and a palm on arctic sand — the one incoherence the flora of
+  session 28 left behind. Every species now carries a **climate envelope**
+  (`SPECIES_CLIMATE`: mean annual air temperature and soil moisture) and a shore
+  re-draws its stand from its own mix plus the mix of the land behind it, through
+  that envelope: palms and mangrove on a warm coast, a driftwood snag and a
+  prostrate juniper on an arctic one, the conifers down to the waterline in the
+  taiga. The arid biomes also stop reading as a beach with a rock (dry scrub and
+  straw between the cacti, less scree). On the drawing side, the riser of a
+  one-level step was painted from the wall palette's *lit* grass and drew a pale
+  ribbon along every contour of a meadow; it now takes the colour the ground
+  actually renders at. Artefacts: `docs/verification/desert-map-1600.png`,
+  `docs/verification/shore-warm-1600.png`.
+
 - Fixed (2026-11-13, session 29): **a band survives its winters and stops
   spending its fertility.** Three mechanisms of the body were wrong, and the
   world was dying of them: the **fat reserve could only fall** (nothing ever laid
@@ -518,6 +534,81 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-13, session 30 — a shore grows its own climate, and a terrace is the ground rolling
+
+The desert of session 28 grew a cactus, and the shot taken to prove it
+(`docs/verification/desert-map-1600.png`) exposed two things that were not flora
+at all.
+
+**1. A shore kept the plants of the land it was cut from.** `beach` is a
+*reclassification*: the tile is generated as grassland or taiga, its plant is
+drawn from that biome's mix, and only afterwards does the water beside it turn it
+to sand. So the flora of a shore was the flora of the inland — measured on seed 7
+over 80 x 80 chunks: **32 % of the beach plants were temperate broadleaf, 1 %
+birch, and a palm stood on a shore whose air was at -15.7 °C**.
+
+- `SPECIES_CLIMATE` in `packages/world/src/biomes.ts`: for every life form, the
+  mean annual temperature band and the soil moisture band it can hold. Wide on
+  purpose (boreal conifer -38…26 °C, palm 12…40 °C and no frost, mangrove 16…40 °C
+  and moisture ≥ 0.45, cactus 2…45 °C and moisture ≤ 0.55, snag and scrub
+  everywhere) — it excludes a climate, not a bad season.
+- `pickSpecies(mix, r, temperature, moisture)` draws from a mix, removes the
+  species the climate rules out and renormalises the rest; the draw is the
+  caller's, so the same seed still grows the same tree.
+- `shoreFlora()` re-draws a reclassified shore from `BIOMES.beach.trees` **plus
+  the mix of the inland** (`SHORE_INLAND`), through the envelope, keeping the
+  density the tile already had and the stature hash it already had.
+- The shore's own mix gained the cold half: palm .72, mangrove .12, snag .10,
+  juniper .06 — the tropical shore and the arctic one are one list read through
+  one envelope.
+- The arid biomes got ground cover: a hot desert now carries dry scrub (3 % → 5 %)
+  and straw (7 % → 12 %) and a little less scree (7.5 % → 5.5 %); the cold desert
+  and the badlands a little more too.
+
+Measured after: no tree anywhere on the sampled planet is outside its envelope
+(0 of 6 459 in two climates, asserted by the new test); a tropical coast is
+**palm 57 %, broadleaf 15 %, mangrove 12 %, snag 7 %** with the same plant density
+as before (2.35 % of shore tiles), and an arctic coast (chunk -600,-150, air
+-15.9…-14.7 °C) is **snag 11, juniper 1, no palm and no mangrove**.
+
+**2. Every contour of a meadow carried a pale ribbon.** The riser of a one-level
+step covers the gap between two tiles twenty pixels apart, and it was painted
+from the wall palette's `top` — the *lit* grass, which is exactly right for the
+lip hanging over a cliff and far too bright for a face that only covers a contour
+line. On screen it was a pale band stepping across the whole meadow (and a pale
+band across the sand of the dune).
+
+- `WALL_GROUPS` gained `bank`, the colour the ground actually renders at, sampled
+  from the map (green `#3f7531`, dry `#c8aa73`, snow `#dfe8ea`, rock `#78736a`),
+  and the one-level gradient now runs +0.04 → -0.03 → -0.09 of it: a lit lip, a
+  body at the grass's own tone, a base barely darker.
+- The sun-dried straw of the ground variants is mixed only where there is grass
+  to dry: sand, rock and snow are not stained.
+
+**Verification of this session**
+
+- `npx tsc -p packages/world --noEmit` and `npx tsc -p apps/web --noEmit` —
+  clean.
+- `npx vitest run packages/world/test/flora.test.ts apps/web/test/flora.test.ts`
+  — **20 tests green** (103 s), including the four new ones: the envelopes are
+  complete and coherent, `pickSpecies` renormalises and returns `null` rather than
+  a plant from the wrong climate, no tree in two climates is outside its envelope,
+  and a warm shore is palms while an arctic one is snags.
+- Screenshots through the real renderer (Vite dev + Chromium/SwiftShader, preview
+  world, seed `hashSeed('society')`): `docs/verification/desert-map-1600.png`
+  (hot desert, `-8160,-1440`: cacti, agave, dry scrub, tufts, a snag, noon day 1)
+  and `docs/verification/shore-warm-1600.png` (warm coast `-3920,-496`: palms on
+  the sand, terraces no longer ribboned). Before/after of the same crop was
+  compared pixel by pixel to confirm the ribbons were the one-level risers and
+  not the tonal field: removing those faces turned the ribbons into holes in the
+  terrain, which is what they were covering.
+- **Declared:** this session was run while another task (`44cda75e`) was building
+  in the same working tree. It committed on its own (`9b386d9`) and the tree is
+  clean at `843af37`; the full suite and the deploy were **not** run from this
+  session, because a build in a tree another task is editing cannot be attributed
+  or trusted. `/api/health` and `/api/status` of the deployed instance answer, and
+  the deployed image already carries the desert flora of session 28.
 
 ### 2026-11-13, session 28, unit 2 — the desert grows a cactus, and every biome grows its own flora
 

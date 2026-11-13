@@ -1935,6 +1935,51 @@ never for the scheduler**. The same session corrected `llm-admin`: since session
 23 a provider surface is legitimate configuration, so the refusal being tested is
 a `*` that is not a surface (`groq*`), not a surface itself.
 
+### 2026-11-13, session 30 — a plant stands where its climate lets it, and a terrace is the ground rolling
+
+**Decision (binding).** A life form is not defined only by the biome it belongs
+to. It declares the **climate envelope** it can occupy — mean annual air
+temperature and soil moisture, in `SPECIES_CLIMATE` — and every draw from a
+biome's mix is filtered through it (`pickSpecies`). Consequences:
+
+- a tile's own climate can overrule its biome's mix, which is what lets **one**
+  shore list serve a tropical coast (palm, mangrove) and an arctic one (snag,
+  prostrate juniper) without a second table and without a `switch` on latitude;
+- the shore keeps the mix of the inland it was cut from (`SHORE_INLAND`) —
+  physics, not a special case: a lake shore in the taiga is conifers down to the
+  water, and that is where they come from;
+- a species with no fit leaves the tile bare rather than growing a plant from the
+  wrong climate: **bare is a legitimate answer**, and the test asserts the
+  invariant rather than a list of exceptions.
+
+The envelope is *biology*, not content: it says where a cactus can live, never
+what a cactus means. Envelopes are wide (they exclude a climate, not a bad
+season) and they are the shape the species will take when, in a later session, a
+species becomes an ontology **record** with a climate envelope as data — this
+decision is the mechanical half of that record, and the open question below is
+narrowed, not closed.
+
+**Decision (drawing).** The riser of a **one-level step** is the ground rolling,
+not a wall: it takes `WALL_GROUPS[group].bank`, the colour the ground renders at,
+and the palette's lit `top` is reserved for the lip over a cliff of two levels or
+more. The failure it fixes is measured: the lit tone on a bank drew a pale ribbon
+along every contour line of a meadow and of a dune, and it was invisible in code
+review and obvious in one screenshot.
+
+**Trade-off accepted.** The envelope is evaluated per tile, so a mix can now
+produce *no* plant where it used to produce one; the density of a shore is
+therefore kept from the tile's own draw and only the species is redrawn, so the
+fix changes *what* grows there, never *how much*. The alternative — a special
+table of shores per latitude band — was rejected: it would have been a second
+classification of the world, and the constitution forbids two.
+
+**Measured, not asserted.** Before: 32 % of the shore plants of a warm region
+were temperate broadleaf and a palm stood on a shore at -15.7 °C. After: 0 trees
+outside their envelope in two sampled climates, a tropical coast at palm 57 % /
+mangrove 12 % / snag 7 % with the same plant density, an arctic coast at snag 11
+/ juniper 1 and no palm. Artefacts: `docs/verification/desert-map-1600.png`,
+`docs/verification/shore-warm-1600.png`.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

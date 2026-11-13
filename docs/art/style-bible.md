@@ -416,3 +416,41 @@ checked on the contact sheet before merge.
    in both palettes; `docs/verification/flora-desert.png` shows the arid flora at
    3× on desert ground. A new species is merged only after both sheets read
    correctly, and a species that only reads at 3× is a species that is not done.
+
+## 14. A plant stands where its climate lets it, and a terrace is the ground rolling (2026-11-13, session 30)
+
+Two rules that the flora of §13 needed and did not have.
+
+1. **A species has a climate envelope, and the shore is read through it.** Every
+   life form declares the mean annual air temperature and the soil moisture it
+   can hold (`SPECIES_CLIMATE` in `packages/world/src/biomes.ts`). A biome names
+   the *community* that may stand on it; the envelope removes the members the
+   climate of that particular tile rules out and renormalises the rest
+   (`pickSpecies`). A shore is therefore not one list of plants: it is the mix of
+   the water's edge plus the mix of the land behind it, filtered — palms and
+   mangrove on a warm coast, a driftwood snag and a prostrate juniper on an arctic
+   one, the conifers down to the waterline in the taiga. The floors of §13 still
+   apply to whatever survives the filter. A palm on a shore at -15 °C is a bug of
+   the same class as a lawn in a desert.
+
+2. **A one-level step is a colour, not a wall.** The riser of a step of one level
+   (`LEVEL_PX` = 20 px) covers the gap between two tiles; it is not a cliff. It is
+   painted from `WALL_GROUPS[group].bank` — the colour the ground actually renders
+   at, sampled from a screenshot, `green #3f7531`, `dry #c8aa73`, `snow #dfe8ea`,
+   `rock #78736a` — with a lit lip (+0.04), a body at the grass's own tone
+   (-0.03) and a base barely darker (-0.09). The lit `top` of the wall palette is
+   reserved for the grass lip that hangs over a **real** cliff (levels ≥ 2): used
+   on a bank it draws a pale ribbon along every contour of the meadow, which is
+   the stripe the eye follows across the whole screen.
+
+3. **Sun-dried straw only where there is grass to dry.** The two sun-dried ground
+   variants mix straw (`#b9a86e`) into the biome's palette; sand, rock and snow
+   keep their own colour (`def.cover === 'dry'` ⇒ no straw).
+
+4. **The check is the map, not the sheet.** `docs/verification/desert-map-1600.png`
+   (hot desert at `-8160,-1440`, noon) and `docs/verification/shore-warm-1600.png`
+   (warm coast at `-3920,-496`) are read before merge: cacti and scrub on the
+   sand, palms on the sand of a warm coast, and **no pale contour ribbon** across
+   a meadow. `scripts/capture.mjs` with `?preview=1` produces them from the real
+   renderer; the tonal field was ruled out as the cause by removing the one-level
+   faces and watching the ribbon become a hole in the terrain.
