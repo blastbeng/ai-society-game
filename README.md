@@ -2542,6 +2542,21 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-13, session 28, unit 2 — the flora verified on the x86 host and
+deployed from the Pi.** The x86 host answered; the tree was synchronised with
+**git** (push to the bare mirror, then `git fetch` and `git checkout --detach
+origin/main` in its own checkout, because a fresh worktree has no `node_modules`
+and an old one resolves the workspace symlinks to the old code). There, at
+`7298df6`: `tsc` clean on all four projects and **379 tests in 35 files green in
+136 s**. The two contact sheets were rendered locally by `scripts/flora-sheet.mjs`
+against a Vite dev server on the Pi (headless Chromium, software canvas), and the
+atlas was measured there: **1 184 frames**, no `atlas overflow`, 8.6 s to bake.
+The Pi's own suite ran green inside `./scripts/deploy.sh` (`npm test` before the
+images; the body and spawn suites are the slow ones — 200 s and 15 s alone), both
+`linux/arm64` images were rebuilt and the unit restarted with
+`sudo systemctl restart docker-compose@ai-society-game`; `/api/health`
+`{ok, db: ok, worlds: 1}` and `/api/status` at speed 1 read back afterwards.
+
 **2026-11-13, session 28 — the x86 host online, the fix verified there, deployed
 from the Pi.** `ssh ops@192.0.2.12` answered; the tree was synchronised with
 **git** (push to the bare mirror `/home/ops/ai-society-game.git`, then
@@ -2834,7 +2849,11 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   flowering season, no succession after fire, and a tree never dies of age and is
   replaced. The next unit that touches the biosphere should decide whether a
   species becomes a record with its own climate envelope (the open ontology
-  already knows how to hold one) instead of a line in a table.
+  already knows how to hold one) instead of a line in a table. The two flora
+  sheets are drawn **by the painters**, not cropped from the running map: the
+  login preview renders the ambient map at spawn and cannot be walked to a desert,
+  so a screenshot of a desert floor and a savanna *in the game* is still owed
+  (same blocker as the Codex drawer below).
 - **No animal exists yet (declared 2026-11-13, session 28).** The world has
   climate, hydrology, terrain, flora and people; it has no fauna at all — no
   grazer, no pollinator, no predator, no bird. The constitution asks for fauna
