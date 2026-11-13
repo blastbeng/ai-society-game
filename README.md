@@ -334,7 +334,18 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `WORD_KEPT` | `0.9` | chance that a name said by a teacher reaches the learner at all |
 | `WORD_DRIFT_CHANCE` | `0.25` | chance that a heard word comes out one sound different (drop / swap / double) |
 
-| `WORD_DRIFT_CHANCE` | `0.25` | chance that a heard word comes out one sound different (drop / swap / double) |
+A decision taken together (`COLLECTIVE` in `packages/world/src/params.ts`, S4).
+The physical quantities of people acting as a group — never an institution, a
+role or a procedure:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `REACH_TILES` | `6` | bodies must stand within this many tiles of each other to be one group (24 m) |
+| `MIN_MEMBERS` | `3` | fewer than this is a person, not a group |
+| `CADENCE_MINUTES` | `120` | how often the world looks for a group that must decide (simulated minutes) |
+| `INTENT_MINUTES` | `30` | how long the agreement binds the minds that took it |
+| `QUESTION_MEMBERS` | `8` | members described in full in the question a model is asked — a request budget, never a limit on who takes part |
+| `TRIGGER_DEPTH` | `1` | how far past the body layer's own threshold a need must be, in resolution steps of its own fact, before its group is worth asking |
 
 **The subject of a hypothesis is not a parameter, it is the body's state**
 (2026-11-13, session 26). `proposeFromHistory` conditions a rule on the most

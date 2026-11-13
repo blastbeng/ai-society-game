@@ -451,6 +451,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // the bodies that hold it. Empty at t=0, and empty in a world whose people
       // have not yet worked anything out — which is a state, not a gap.
       codex: codexOf(rt.sim.bodies),
+      // Decisions taken together (S4), as the chronicle recorded them: the last
+      // page, with who took them and what was at stake. The rows stay in the
+      // chronicle — this is a view of history, not a copy of the state.
+      collectives: store.listEventsOfKind(rt.row.id, 'collective', 12).map((e) => ({
+        tick: e.tick,
+        severity: e.severity,
+        ...(safeJson(e.data) as Record<string, unknown>),
+      })),
     };
   });
 
@@ -753,6 +761,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
           // tick. With the gateway off it is the body's own measured history
           // that answers, through the same validator.
           void deliberator.maybeInvent(rt);
+          // The third question — "what should we do, we who are in this
+          // together" — asked of the group the world is standing in, on its own
+          // rarer cadence and equally outside the tick. With no model the group
+          // agrees on what most of its own bodies were about to do.
+          void deliberator.maybeConvene(rt);
         }
       });
       if (counter % 4 === 0) {

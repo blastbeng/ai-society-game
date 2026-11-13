@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
-import type { BodyView, ChronicleEvent, ConceptView, PublicWorld, Session } from './types';
+import type { BodyView, ChronicleEvent, CollectiveView, ConceptView, PublicWorld, Session } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
 import { MapCanvas } from './ui/MapCanvas';
@@ -59,6 +59,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [bodies, setBodies] = useState<BodyView[]>([]);
   const [codex, setCodex] = useState<ConceptView[]>([]);
+  const [collectives, setCollectives] = useState<CollectiveView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
 
@@ -273,6 +274,7 @@ export default function App() {
           if (!alive) return;
           if (Array.isArray(st.bodies)) setBodies(st.bodies);
           if (Array.isArray(st.codex)) setCodex(st.codex);
+          if (Array.isArray(st.collectives)) setCollectives(st.collectives);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };
@@ -531,6 +533,7 @@ export default function App() {
               chronicle={chronicle}
               bodies={bodies}
               codex={codex}
+              collectives={collectives}
               selectedId={selectedId}
               followingId={followingId}
               onSelect={selectBody}

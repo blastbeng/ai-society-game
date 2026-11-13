@@ -253,7 +253,7 @@ export interface BodyView {
   /** How much harm it expects from what it can see, 0..1. */
   fear: number;
   /** The will in force on this body, as the sheet shows it: an order, not a goal. */
-  intent: { action: BodyAction; until: number; because: string } | null;
+  intent: { action: BodyAction; until: number; because: string; sharedBy: number } | null;
   /**
    * What this body has learned about the people it has met, strongest first.
    * The list is cut for the payload (`BOND_VIEW_MAX`) and `knows` says how many
@@ -1167,7 +1167,43 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     x: other.x - Math.cos(other.bearing) * BODY.PERSONAL_SPACE_TILES,
     y: other.y - Math.sin(other.bearing) * BODY.PERSONAL_SPACE_TILES,
   });
+  /**
+   * The place a decision taken together named, when it named the action this
+   * body is about to take anyway (S4).
+   *
+   * An agreement is not an order to want something: thirst and cold are more
+   * urgent than any company, and an intention never overrules them. What people
+   * who are thirsty together *can* agree on is **where**: one pool, one bank,
+   * one windbreak, reached by the ones who can walk there. So a shared
+   * intention is read here, at the moment the reflex has already chosen the
+   * verb, and it is used only if the ground is walkable and a way exists from
+   * where the body stands. Otherwise nothing is used and the body goes where it
+   * would have gone alone.
+   */
+  const sharedSpot = (action: BodyAction): { x: number; y: number; path: Array<{ x: number; y: number }> } | null => {
+    const intent = body.intent;
+    if (!intent || !intent.sharedBy || intent.action !== action) return null;
+    if (intent.x == null || intent.y == null) return null;
+    if (tick > intent.until) return null;
+    const gx = Math.round(intent.x);
+    const gy = Math.round(intent.y);
+    if (!world.local(gx, gy).walkable) return null;
+    const path = world.route(Math.round(body.x), Math.round(body.y), gx, gy);
+    if (!path) return null;
+    return { x: gx, y: gy, path };
+  };
   const seekShelter = (action: 'shelter' | 'sleep'): boolean => {
+    // A place the group agreed on, if it is a windbreak the body could use:
+    // people who are cold together get out of the wind in the same lee.
+    const agreed = sharedSpot(action);
+    if (agreed && !world.local(agreed.x, agreed.y).water && world.local(agreed.x, agreed.y).shelter > 0.28) {
+      world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
+      body.action = action;
+      body.goalX = agreed.x;
+      body.goalY = agreed.y;
+      body.actionUntil = tick + (action === 'shelter' ? BODY.SHELTER_MINUTES : BODY.DECISION_MINUTES);
+      return true;
+    }
     // A body that is already cold does not go looking for scenery: heat is
     // shared, so the first thing it does is join the nearest of its own —
     // unless it is raining, because huddling with the soaked keeps nobody dry.
@@ -1303,6 +1339,19 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     // Drink from the bank: a body walks to the edge and drinks there, it does
     // not wade into the current. If the nearest water is across a cliff, the
     // walk is the one it can actually make.
+    //
+    // A group that agreed on one bank drinks there together, if the way is
+    // walkable from where this body stands: an agreement changes the place,
+    // never the thirst.
+    const agreed = sharedSpot('drink');
+    if (agreed) {
+      world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
+      body.action = 'drink';
+      body.goalX = agreed.x;
+      body.goalY = agreed.y;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+      return;
+    }
     const path = world.waterPath(body.x, body.y);
     if (path && path.length) {
       const end = path[path.length - 1];
@@ -1359,6 +1408,16 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   // 3. Sleep: at night, or when the debt is too large to carry. The windbreak
   //    doubles as the sleeping place, which is how a band keeps its warmth.
   if ((night && body.fatigue > BODY.SLEEP_AT_NIGHT_ABOVE) || body.fatigue > BODY.SLEEP_ABOVE) {
+    // A group that agreed on where to lie down sleeps in the same lee.
+    const agreed = sharedSpot('sleep');
+    if (agreed && !world.local(agreed.x, agreed.y).water) {
+      world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
+      body.action = 'sleep';
+      body.goalX = agreed.x;
+      body.goalY = agreed.y;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+      return;
+    }
     const spot = scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
     // Sleeping in the open under rain is a way to die; without a windbreak the
     // body keeps looking for one instead of lying down in the water.
@@ -1390,6 +1449,17 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   //    burns fuel, so a cold body needs food as much as it needs a windbreak.
   const wantFood = energy < (night ? BODY.HUNGER_BELOW : BODY.FORAGE_PLAN_BELOW);
   if (wantFood) {
+    // A group that agreed on where to eat walks there together, while that
+    // ground still has food on it.
+    const agreed = sharedSpot('forage');
+    if (agreed && world.local(agreed.x, agreed.y).food > 0.16) {
+      world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
+      body.action = 'forage';
+      body.goalX = agreed.x;
+      body.goalY = agreed.y;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+      return;
+    }
     const spot = scan(world, body, (s) => s.walkable && s.food > 0.16);
     if (spot) {
       body.action = 'forage';
@@ -2601,7 +2671,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     distress: round(body.distress, 2),
     fear: round(body.fear, 2),
     intent: body.intent
-      ? { action: body.intent.action, until: round(body.intent.until, 1), because: body.intent.because }
+      ? { action: body.intent.action, until: round(body.intent.until, 1), because: body.intent.because, sharedBy: body.intent.sharedBy ?? 0 }
       : null,
     bonds: bondViews(body),
     knows: Object.keys(body.bonds).length,

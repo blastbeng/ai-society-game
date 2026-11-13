@@ -323,6 +323,18 @@ export class Store {
     `).all(worldId, Math.max(1, Math.min(500, limit))) as unknown as EventRow[];
   }
 
+  /**
+   * The last events of one kind: a page of a view, never a deletion of rows.
+   * A decision taken together (S4) lives in the chronicle, because it is history
+   * and not a quantity the simulation reads back; the page is how the Codex shows
+   * the latest of them without touching the state.
+   */
+  listEventsOfKind(worldId: string, kind: string, limit = 20): EventRow[] {
+    return this.db.prepare(`
+      SELECT * FROM events WHERE world_id = ? AND kind = ? ORDER BY id DESC LIMIT ?
+    `).all(worldId, kind, Math.max(1, Math.min(200, limit))) as unknown as EventRow[];
+  }
+
   countEvents(worldId: string): number {
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM events WHERE world_id = ?').get(worldId) as unknown as { n: number };
     return row?.n ?? 0;

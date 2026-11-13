@@ -142,11 +142,33 @@ export interface ChronicleEvent {
   data: Record<string, unknown>;
 }
 
+/**
+ * A decision taken together (S4), as the chronicle recorded it: what the group
+ * had in common, what it decided, who decided, and whether a mind or the
+ * group's own bodies agreed on it. It is history, not a task.
+ */
+export interface CollectiveView {
+  tick: number;
+  severity?: number;
+  need?: string;
+  depth?: number;
+  action?: string;
+  x?: number | null;
+  y?: number | null;
+  size?: number;
+  members?: string[];
+  diverged?: number;
+  via?: 'model' | 'outcome';
+  because?: string;
+}
+
 export interface WorldState {
   world: PublicWorld;
   bodies: BodyView[];
   /** Everything the world has worked out, folded out of the bodies that hold it. */
   codex: ConceptView[];
+  /** The last decisions taken together, a page of the chronicle. */
+  collectives?: CollectiveView[];
   events: number;
   digest: string;
 }

@@ -754,5 +754,37 @@ export const ONTOLOGY = {
   WORD_DRIFT_CHANCE: 0.25,
 } as const;
 
+/**
+ * A decision taken together (S4).
+ *
+ * These are the physical quantities of people acting as a group: how far apart
+ * they can stand and still be one group, how many of them make a group, how
+ * often the world looks for one, and how long an agreement binds those who hold
+ * it. Nothing here names an institution, a role or a procedure — those are the
+ * world's to invent, and it will do it out of the same body layer.
+ */
+export const COLLECTIVE = {
+  /** Bodies must stand within this many tiles of each other to decide together. */
+  REACH_TILES: 6,
+  /** A group smaller than this is a person, not a group. */
+  MIN_MEMBERS: 3,
+  /** How often the world looks for a group that must decide (simulated minutes). */
+  CADENCE_MINUTES: 120,
+  /** How long an agreement binds those who took it (simulated minutes). */
+  INTENT_MINUTES: 30,
+  /**
+   * Members described in full in the question a model is asked. A context
+   * budget of one request, never a limit on who takes part: the decision binds
+   * every member, and the observation says how many were left out.
+   */
+  QUESTION_MEMBERS: 8,
+  /**
+   * How far past the failing threshold a body's need must be before the group
+   * it is in is worth asking: one resolution step of that fact. Below this the
+   * body is merely wanting, and a group of people merely wanting is not news.
+   */
+  TRIGGER_DEPTH: 1,
+} as const;
+
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */
 export const LEVEL_PX = WORLD.LEVEL_PX;

@@ -12,7 +12,8 @@
  */
 
 import { z } from 'zod';
-import { BODY, ONTOLOGY, WORLD } from './params';
+import { BODY, COLLECTIVE, ONTOLOGY, WORLD } from './params';
+import type { CollectiveCluster } from './collective';
 import {
   COST_UNITS, FACT_KEYS, OUTCOMES, interpretClaim, techniqueViews,
   type ClaimContext, type ClaimVerdict,
@@ -40,6 +41,13 @@ export interface Intention {
   /** Simulated minute the intention was issued, and the minute it stops binding. */
   issuedAt: number;
   until: number;
+  /**
+   * How many minds took this decision together (S4), or absent when it was one
+   * body's own order. The body layer lets a shared intention choose the place of
+   * an action the reflex is taking anyway — that is all an agreement can change
+   * in a body that is already failing — and the sheet shows it as such.
+   */
+  sharedBy?: number;
 }
 
 export const IntentionSchema = z.object({
@@ -213,6 +221,95 @@ const SYSTEM = [
 /** The two messages a deliberation is given: instructions and the observation. */
 export function willPrompt(obs: Observation): { system: string; user: string } {
   return { system: SYSTEM, user: JSON.stringify(obs) };
+}
+
+/* -------------------------------------------------------------------------- */
+/* The question asked of a group (S4)                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A group of bodies with the same need failing, as one question.
+ *
+ * The observation is the seed member's own — the same fields, from the same
+ * builder, because a group is made of bodies and not of a second vocabulary —
+ * plus the group: what it has in common, how many minds are in it, how far apart
+ * they stand, and what each of the first few is doing. The members past
+ * `QUESTION_MEMBERS` are not described: that is the budget of one request, and
+ * the observation says how many were left out, so the answer never pretends to
+ * be about a group smaller than the one it binds.
+ */
+export interface CollectiveObservation extends Observation {
+  group: {
+    size: number;
+    /** The need in common, in the body layer's own name for it (`body.water`, …). */
+    need: string;
+    depth: number;
+    spreadTiles: number;
+    x: number;
+    y: number;
+    omitted: number;
+    members: Array<{
+      id: string;
+      ageYears: number;
+      action: string;
+      water: number;
+      energy: number;
+      warmth: number;
+      coreC: number;
+      fatigue: number;
+      injury: number;
+      distress: number;
+      carrying: string | null;
+      nursing: boolean;
+    }>;
+  };
+}
+
+export function observeCollective(world: BodyWorld, cluster: CollectiveCluster, tick: number): CollectiveObservation {
+  const base = observe(world, cluster.seed, tick);
+  const members = cluster.members.slice(0, COLLECTIVE.QUESTION_MEMBERS).map((body) => ({
+    id: body.id,
+    ageYears: round(ageYearsAt(body, tick), 1),
+    action: body.action,
+    water: round(waterFraction(body), 3),
+    energy: round(energyFraction(body), 3),
+    warmth: round(warmthFraction(body), 3),
+    coreC: round(body.coreC, 2),
+    fatigue: round(body.fatigue, 3),
+    injury: round(body.injury, 3),
+    distress: round(body.distress, 3),
+    carrying: body.carriedBy,
+    nursing: body.nursingUntil != null && body.nursingUntil > tick,
+  }));
+  return {
+    ...base,
+    group: {
+      size: cluster.members.length,
+      need: cluster.need.fact,
+      depth: round(cluster.need.depth, 2),
+      spreadTiles: round(cluster.spreadTiles, 2),
+      x: round(cluster.x, 2),
+      y: round(cluster.y, 2),
+      omitted: Math.max(0, cluster.members.length - members.length),
+      members,
+    },
+  };
+}
+
+function collectiveSystem(): string {
+  return [
+    'You are the will of a group of human bodies standing together in a simulated world. You are not a narrator and you do not speak to anyone.',
+    'Every member of the group has the same need failing (the group block says which one, and how far past its threshold it is). Their reflexes already handle a failing need on their own; you choose what the group does about it together.',
+    'Choose exactly one action from this closed list: idle, wander, drink, forage, sleep, shelter, nurse. The choice binds every member of the group.',
+    'Reply with one JSON object and nothing else, with exactly these keys:',
+    '{"action":"<one of the list>","x":<tile coordinate or null>,"y":<tile coordinate or null>,"minutes":<1-20>,"because":"<a short physical reason>"}',
+    'Rules: x and y are the place to walk to, if the action needs one; give both or neither; they are world tile coordinates, near the group. A place you name is where the whole group goes, so name a place the group can actually reach from where it stands.',
+    'Use only what the observation says. Do not invent food, water, people or places. Survival is the first consideration, comfort the last.',
+  ].join('\n');
+}
+
+export function collectivePrompt(obs: CollectiveObservation): { system: string; user: string } {
+  return { system: collectiveSystem(), user: JSON.stringify(obs) };
 }
 
 /* -------------------------------------------------------------------------- */

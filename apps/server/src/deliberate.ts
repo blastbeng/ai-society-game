@@ -18,11 +18,16 @@
  * hash covers it (the journal lives in `SimState`).
  */
 
-import { BODY, ONTOLOGY, factsOfBody, nameIdea, proposeFromHistory, ruleSignature, type Lexeme, type Technique } from '@ais/world';
+import {
+  BODY, COLLECTIVE, ONTOLOGY, agreedDecision, applyCollective, collectiveCandidate, factsOfBody,
+  nameIdea, proposeFromHistory, reflexChoices, ruleSignature,
+  type CollectiveCluster, type Lexeme, type ReflexChoice, type Technique,
+} from '@ais/world';
 // The will lives behind its own entry point so that the browser bundle never
 // carries the validator (zod) for a decision that is made on the server.
 import {
-  inventionPrompt, observe, observeForInvention, parseConceptClaim, parseIntention, willPrompt,
+  collectivePrompt, inventionPrompt, observe, observeCollective, observeForInvention,
+  parseConceptClaim, parseIntention, willPrompt,
   type Intention,
 } from '@ais/world/will';
 import { LlmClient, jsonFromText, type LlmMetrics } from '@ais/llm';
@@ -33,11 +38,21 @@ export interface JournalEntry {
   tick: number;
   bodyId: string;
   /**
-   * What was asked: an order for the next step (`intention`) or an idea about
-   * one of the body's own outcomes (`concept`). Absent in a snapshot written
-   * before the open ontology existed, where every entry was an intention.
+   * What was asked: an order for the next step (`intention`), an idea about one
+   * of the body's own outcomes (`concept`) or what a group of bodies should do
+   * together (`collective`). Absent in a snapshot written before the open
+   * ontology existed, where every entry was an intention.
    */
-  kind?: 'intention' | 'concept';
+  kind?: 'intention' | 'concept' | 'collective';
+  /**
+   * The minds a collective answer bound, when the question was asked of a group:
+   * the seed body's own id is `bodyId`, the rest are here. Kept because replay
+   * must know *who* decided together without re-deriving the group from a state
+   * that has since moved.
+   */
+  members?: string[];
+  /** The need the group had in common, in the body layer's own name for it. */
+  need?: string;
   model: string | null;
   latencyMs: number;
   via: 'network' | 'cache' | 'outcome';
@@ -71,6 +86,13 @@ export interface WillStatus {
   invented: number;
   refusedClaims: number;
   lastInventTick: number | null;
+  /** How often the world looks for a group that must decide, in simulated minutes. */
+  conveneMinutes: number;
+  /** Groups that decided together, and the last minute one did. */
+  convened: number;
+  lastConveneTick: number | null;
+  /** Answers a model gave for a group that the validator refused. */
+  conveneRefused: number;
   llm: LlmMetrics;
 }
 
@@ -78,6 +100,8 @@ export interface DeliberatorOptions {
   client?: LlmClient | null;
   cadenceMinutes?: number;
   inventMinutes?: number;
+  /** How often the world asks a group what to do (simulated minutes). */
+  conveneMinutes?: number;
   /**
    * Where an idea that arrived from outside the tick goes into the chronicle.
    * The ticker owns the event store; the will must not reach into it, and the
@@ -91,11 +115,14 @@ export class Deliberator {
   private readonly client: LlmClient | null;
   private readonly cadence: number;
   private readonly inventCadence: number;
+  private readonly conveneCadence: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
   private lastAskTick: number | null = null;
   private lastInventTick: number | null = null;
+  private lastConveneTick: number | null = null;
   private inFlight = false;
   private inventInFlight = false;
+  private conveneInFlight = false;
   private cursor = 0;
   private inventCursor = 0;
   private asked = 0;
@@ -103,6 +130,8 @@ export class Deliberator {
   private refused = 0;
   private invented = 0;
   private refusedClaims = 0;
+  private convened = 0;
+  private conveneRefused = 0;
   private lastError: string | null = null;
 
   constructor(opts: DeliberatorOptions = {}) {
@@ -111,6 +140,10 @@ export class Deliberator {
     // Ideas are rarer than decisions: an invention is an experiment, and an
     // experiment needs an hour of the body's life to mean anything.
     this.inventCadence = opts.inventMinutes ?? BODY.WILL_TICK_MINUTES * 2;
+    // A group decides less often than a body: an agreement is about a place
+    // several people walk to, and one every two simulated hours is already a
+    // world in which people keep meeting.
+    this.conveneCadence = opts.conveneMinutes ?? COLLECTIVE.CADENCE_MINUTES;
     this.emit = opts.emit ?? null;
   }
 
@@ -133,6 +166,10 @@ export class Deliberator {
       invented: this.invented,
       refusedClaims: this.refusedClaims,
       lastInventTick: this.lastInventTick,
+      conveneMinutes: this.conveneCadence,
+      convened: this.convened,
+      lastConveneTick: this.lastConveneTick,
+      conveneRefused: this.conveneRefused,
       llm: this.client
         ? this.client.metrics()
         : {
@@ -165,6 +202,131 @@ export class Deliberator {
     // The caller is the ticker and it does not await this: the world keeps
     // going whether or not a model ever answers.
     return this.ask(rt, body.id, tick).finally(() => { this.inFlight = false; });
+  }
+
+  /**
+   * Ask a group what to do together, if it is time and there is a group (S4).
+   *
+   * This is the third question the world asks, and the first that is not about
+   * one body: several bodies stand within reach of each other with the same need
+   * failing, and the answer binds all of them — a place they all walk to, for
+   * the action they were going to take anyway. It is asked outside the tick like
+   * the others, and with the gateway off the group still decides: it does what
+   * most of its own bodies were about to do. The world never waits.
+   */
+  maybeConvene(rt: WorldRuntime): Promise<void> | null {
+    if (this.conveneInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastConveneTick != null && tick - this.lastConveneTick < this.conveneCadence) return null;
+    const cluster = collectiveCandidate(rt.bodyWorld, rt.sim.bodies, tick);
+    if (!cluster) return null;
+    this.lastConveneTick = tick;
+    this.conveneInFlight = true;
+    return this.convene(rt, cluster, tick).finally(() => { this.conveneInFlight = false; });
+  }
+
+  private async convene(rt: WorldRuntime, cluster: CollectiveCluster, tick: number): Promise<void> {
+    // What each member's own body was about to do: the agreement that needs no
+    // language, and the yardstick a model's answer is measured against.
+    const choices: ReflexChoice[] = reflexChoices(rt.bodyWorld, cluster, tick, rt.sim.bodies);
+    const agreed = agreedDecision(choices, cluster);
+    let decision = agreed;
+    let via: 'model' | 'outcome' = 'outcome';
+    let journalVia: 'network' | 'cache' | 'outcome' = 'outcome';
+    let model: string | null = null;
+    let answer = '';
+    let latencyMs = 0;
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const input = observeCollective(rt.bodyWorld, cluster, tick);
+        const prompt = collectivePrompt(input);
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true },
+        );
+        model = completion.model;
+        answer = completion.content;
+        latencyMs = completion.latencyMs;
+        journalVia = completion.via;
+        const verdict = parseIntention(jsonFromText(completion.content), { tick, x: cluster.x, y: cluster.y });
+        if (verdict.intention) {
+          decision = {
+            action: verdict.intention.action,
+            x: verdict.intention.x,
+            y: verdict.intention.y,
+            minutes: verdict.intention.minutes,
+            because: verdict.intention.because,
+          };
+          via = 'model';
+        } else {
+          reason = verdict.reason;
+          this.conveneRefused++;
+        }
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+      }
+    }
+
+    if (!decision) return;
+    // The world may have moved while the model was thinking: a member that died
+    // is not a participant any more, and a group that is no longer a group does
+    // not decide.
+    const alive = cluster.members
+      .map((member) => rt.sim.bodies.find((b) => b.id === member.id))
+      .filter((b): b is (typeof rt.sim.bodies)[number] => !!b && !b.cause);
+    if (alive.length < COLLECTIVE.MIN_MEMBERS) return;
+
+    const given = applyCollective(alive, decision, tick);
+    this.convened++;
+    const diverged = choices.filter((c) => given.includes(c.id) && c.action !== decision.action).length;
+    // An answer that came from a model is journaled: it is state, replay reads
+    // it instead of a network, and a refusal is part of what happened. The
+    // agreement with no model is a pure function of the state, so it needs no
+    // journal — recomputing it on replay gives the same group and the same deed.
+    if (model != null || reason != null) {
+      rt.sim.journal.push({
+        tick,
+        bodyId: cluster.seed.id,
+        kind: 'collective',
+        members: given,
+        need: cluster.need.fact,
+        model,
+        latencyMs,
+        via: journalVia,
+        input: { need: cluster.need.fact, depth: cluster.need.depth, members: given },
+        answer,
+        intention: decision === agreed
+          ? null
+          : { ...decision, issuedAt: tick, until: tick + COLLECTIVE.INTENT_MINUTES, sharedBy: given.length },
+        accepted: via === 'model',
+        reason,
+      });
+    }
+    // The chronicle says so only when it is news: a group that was all going to
+    // do the same thing anyway is not an event, and a decision taken with a
+    // model always is.
+    if (via === 'model' || diverged > 0) {
+      this.emit?.({
+        kind: 'collective',
+        severity: 0.3,
+        data: {
+          state: 'decided',
+          need: cluster.need.fact,
+          depth: Math.round(cluster.need.depth * 100) / 100,
+          action: decision.action,
+          x: decision.x == null ? null : Math.round(decision.x * 10) / 10,
+          y: decision.y == null ? null : Math.round(decision.y * 10) / 10,
+          size: given.length,
+          members: given,
+          diverged,
+          via,
+          because: decision.because,
+        },
+      }, rt);
+    }
   }
 
   private async ask(rt: WorldRuntime, bodyId: string, tick: number): Promise<void> {

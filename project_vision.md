@@ -71,6 +71,55 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 27 — a group decides about a place, and never about what a body wants
+
+**Decision 1 (binding): a group is a fact about bodies, not an institution.**
+The world now has a third question to ask, and it is the first that is not about
+one body: when several bodies stand within `COLLECTIVE.REACH_TILES` of each other
+with **the same** need failing — the same fact, past the body layer's own
+threshold by at least one resolution step of that fact — they are a group, and
+they decide one thing together. Nothing in `packages/world/src/collective.ts`
+names a role, a rank, a procedure, a vote, a chief or a custom: there is a shared
+need, a reach, and an answer. The alternatives were rejected for the reasons the
+constitution gives: a table of "forms of assembly" is authored content, and a
+weighted vote would need weights the world does not have yet — they will be born
+from bonds and debts (S5/S6), not written today.
+
+**Decision 2 (binding): an agreement changes *where*, never *whether*.**
+A shared intention is read by the reflex layer only at the moment the reflex has
+already chosen the verb: thirsty bodies that agreed on one bank walk to that
+bank, cold bodies that agreed on one lee get out of the wind in the same lee, and
+a body about to do something else is not moved at all. The rule that the will may
+always be refused stays intact — thirst outranks company. This is the smallest
+mechanism that makes a decision *observable in the world*: a group converges on a
+place, and the convergence is measured (`scripts/measure-collective.ts`
+reports how far the agreed place was from each member's own choice).
+
+**Decision 3: the agreement that needs no language is the plurality of the
+bodies' own reflexes.** With no model the group does what most of its members'
+own bodies were about to do, computed by running the reflex layer (`decide`) on a
+*marked copy* of each member — never by a second formula for what a body wants.
+Ties are settled by the alphabetical order of the verbs, i.e. a total order, so
+two machines and two replays agree. With the gateway off the world therefore
+still has groups, decisions and a chronicle of them; that is what makes the
+gateway optional in fact and not only in principle.
+
+**Decision 4: one table of failing needs, not two.** `mostFailing` in
+`ontology.ts` became the exported `failingNeedOf`, which now also returns the
+depth of the deficit in steps of the fact's own resolution. The hypothesis
+proposer and the group trigger read the same table: a second set of thresholds
+for "people who decide together" would have been a second world to keep in step.
+
+**Decision 5: the decision is history, the intention is state.** The record of a
+decision taken together (who, what need, what verb, what place, how many minds,
+how many of them wanted something else) is written to the **chronicle**, and the
+Codex shows the last page of it; only the intention it produced lives in the
+snapshot, with `sharedBy` = the number of minds that took it. A group decision is
+not a quantity the simulation reads back, so putting an ever-growing list of them
+in the snapshot would have been a state that grows without being state. What is
+journaled is a **model's** answer, with the minds it bound — replay reads it
+instead of a network, exactly like the other two questions.
+
 ### 2026-11-13, session 26 — a hypothesis is about what is failing, and a copy is not an experiment
 
 **Decision 1 (binding): the subject of a hypothesis comes from the body's state,

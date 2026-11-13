@@ -3,8 +3,8 @@ import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, ChronicleEvent, ConceptView, FrameInfo, LlmCatalogue, LlmLogEntry, LlmPayload, LlmProbeResult,
-  PublicWorld, SessionUser,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo, LlmCatalogue, LlmLogEntry, LlmPayload,
+  LlmProbeResult, PublicWorld, SessionUser,
 } from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
@@ -26,13 +26,14 @@ interface Common {
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, chronicle, bodies, codex, selectedId, followingId,
+  kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
   bodies: BodyView[];
   codex: ConceptView[];
+  collectives: CollectiveView[];
   selectedId: string | null;
   followingId: string | null;
   onSpeed: (speed: number, paused: boolean) => void;
@@ -73,7 +74,7 @@ export function Drawer({
         >
         {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
-        {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} />}
+        {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} collectives={collectives} />}
         {kind === 'inhabitants' && (
           <InhabitantsDrawer
             lang={lang}
@@ -243,7 +244,7 @@ function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[
  * the body that proposed it. The sections that have no mechanism yet say so
  * instead of pretending to be a list.
  */
-function CodexDrawer({ lang, codex }: { lang: Lang; codex: ConceptView[] }) {
+function CodexDrawer({ lang, codex, collectives }: { lang: Lang; codex: ConceptView[]; collectives: CollectiveView[] }) {
   const t = dict(lang);
   // The lexicon is folded out of the words the bodies actually say; there is no
   // separate list and nothing is filled in by hand. A word nobody says does not
@@ -301,6 +302,39 @@ function CodexDrawer({ lang, codex }: { lang: Lang; codex: ConceptView[] }) {
               </li>
             ))}
           </ul>
+        )}
+      </details>
+      {/*
+        Decisions taken together (S4): what a group of bodies with the same need
+        failing decided for all of them, as the chronicle recorded it. It is a
+        page of history — the rows live in the chronicle — and it is not a task,
+        a rule or a role: the world assigns nothing to anybody here.
+      */}
+      <details className="codex-section" open={collectives.length > 0}>
+        <summary>
+          <ChevronIcon width={14} height={14} />
+          <span>{t.decisions}</span>
+          <span className="count-pill">{collectives.length}</span>
+        </summary>
+        {collectives.length === 0 ? (
+          <div className="codex-empty">{t.decisionsEmpty}</div>
+        ) : (
+          <>
+            <ul className="word-list">
+              {collectives.map((entry, i) => (
+                <li className="word" key={`${entry.tick}-${i}`}>
+                  <span className="word-name">{entry.action ?? '—'}</span>
+                  {entry.need ? <span className="word-kind">{entry.need}</span> : null}
+                  <span className="word-holders">
+                    {entry.size ?? 0} {t.decisionsMinds}
+                    {entry.diverged ? ` · ${entry.diverged} ${t.decisionsDiverged}` : ''}
+                    {` · ${entry.via === 'model' ? t.decisionsByModel : t.decisionsByOutcome}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="sheet-hint">{t.decisionsHint}</p>
+          </>
         )}
       </details>
       {silentSections.map((s) => (

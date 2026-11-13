@@ -728,10 +728,16 @@ const FAILING_NEEDS: ReadonlyArray<{ fact: FactKey; healthy: Comparator; thresho
 
 /**
  * The need that is failing hardest, measured in resolution steps of its own
- * fact, or null when the body is comfortable in every one of them.
+ * fact, or null when the body is comfortable in every one of them. `depth` is
+ * how far past the body layer's own threshold the need is, in those steps —
+ * the one quantity that says how urgent it is, in the unit of the fact itself.
+ *
+ * It is exported because a group is a group *of the same failing need* (S4):
+ * the alternative was a second table of thresholds for people who decide
+ * together, and a second table is a second world.
  */
-function mostFailing(facts: FactSheet): { fact: FactKey; healthy: Comparator } | null {
-  let worst: { fact: FactKey; healthy: Comparator } | null = null;
+export function failingNeedOf(facts: FactSheet): { fact: FactKey; healthy: Comparator; depth: number } | null {
+  let worst: { fact: FactKey; healthy: Comparator; depth: number } | null = null;
   let depth = 0;
   for (const need of FAILING_NEEDS) {
     const value = facts[need.fact];
@@ -740,7 +746,7 @@ function mostFailing(facts: FactSheet): { fact: FactKey; healthy: Comparator } |
     const severity = past > 0 ? past / FACT_STEP[need.fact] : 0;
     if (severity > depth) {
       depth = severity;
-      worst = { fact: need.fact, healthy: need.healthy };
+      worst = { fact: need.fact, healthy: need.healthy, depth: severity };
     }
   }
   return worst;
@@ -782,7 +788,7 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
   // A comfortable body has no problem to solve, so it explores instead: the
   // subject is drawn over the whole vocabulary as it always was. Idle curiosity
   // is what keeps a band's ideas from collapsing onto its hungers.
-  const failing = mostFailing(facts);
+  const failing = failingNeedOf(facts);
   const fact = failing?.fact
     ?? FACT_KEYS[Math.floor(hash4(hashId(host.id), Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
   const step = FACT_STEP[fact];
