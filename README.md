@@ -11,6 +11,40 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-13, session 31): **a beard is a grown man's, and long hair is
+  not one.** A player reported women with beards. The cause was not the beard
+  rule but the *hair*: the fall of long hair was painted as one curtain from
+  temple to temple, filled behind the skull. A skull narrows to a jaw and ends at
+  a chin, the curtain did not, and at the map's own size (a head is ~10 px) the
+  hair showed all round the lower face — on every long-haired body, women and
+  boys included. The fall is now **two falls whose inner edge follows the jaw**
+  (front and three-quarter), one fall behind the ear (profile) and one mass over
+  the nape (back): hair hangs behind a face, and the chin is skin by
+  construction. `facialHairOf(look)` is the one answer to "does this body have
+  facial hair" (0 for every woman and every body under `BEARD_MIN_AGE_YEARS` 24,
+  growing to a full beard by 36, one man in six clean-shaven for life), and the
+  painter reads nothing else; `BodyLook.ageYears` carries the age the rule needs.
+  Verified by pixels, not by eye: `node scripts/body-preview.mjs --faces` paints
+  each body with a long fall and with short hair and asserts **0 opaque pixels
+  differ in the mouth-and-chin box** (2 antialias fringe pixels are the only
+  difference at 59 px before the alpha cut). The same script reports 20 y vs 60 y:
+  **17 px differ on a bearded man, 0 on both women**, and the sheet
+  (`docs/verification/faces-8dir.png`) shows the eight directions.
+- Added (2026-11-13, session 31): **the whole speed ladder in one themed
+  dropdown, and a pause that is never hidden.** The header printed four buttons
+  and dropped half of them under 620 px, so the world could not be asked for the
+  time it can actually simulate. `WORLD.SPEED_PRESETS` is now **1, 2, 4 … 8192×**
+  (14 rungs, doubling; `MAX_SPEED` 8192, API accepts 0.25 … `MAX_SPEED`), shown
+  by `SpeedMenu` as a keyboard listbox in the UI's own theme (arrows, Home/End,
+  Escape, one row per rung). Pause/resume stands beside it as its own control at
+  every width. On a phone the bar was also **letting its middle block shrink
+  below its own content**, so the clock and the temperature painted over the
+  pause button: at 390 px the block was 73 px wide for 156 px of content. The
+  narrow bar now keeps the hour, the season and the temperature (the full date
+  moves to the clock's title and the World drawer) and every control keeps its
+  width — measured at 390 px: middle block ends at 154 px, controls start at 162.
+  Screenshots: `docs/verification/header-1600.png`,
+  `docs/verification/header-mobile-390.png`.
 - Added (2026-11-13, session 30): **a plant stands only where its climate lets
   it, and a one-level terrace is the ground rolling.** A tile at the water's edge
   is reclassified to shore *after* its plant was chosen, so a birch stood on
@@ -212,7 +246,7 @@ World (`packages/world/src/params.ts`):
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
-| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8` / `16` | the observation multipliers, read by the UI and by the API schema |
+| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 8192` / `8192` | the observation ladder (14 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
 | `SIM_MINUTES_PER_REAL_SECOND` | `0.2` | pace of the clock at 1× (`1440 / 7200`), the tick derives its fraction from it |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
 | `SYNODIC_MONTH_DAYS` | `29.530 588` | moon phase |
@@ -1941,9 +1975,14 @@ two real hours at 1×.
   from its identity (`hashOf(id) % 4`), so a camp is not a row of fish.
   `bodyFrame`/`lyingExtent` still build the texture from the `LYING` box plus a
   margin, so painter and texture cannot disagree about how long a sleeper is.
-- `WORLD.SPEED_PRESETS` (1 / 2 / 4 / 8) and `WORLD.MAX_SPEED` (16) are
-  parameters now and the API schema reads them, so the ladder in `TopBar`, in the
-  Admin drawer and in the request validator cannot drift apart.
+- `WORLD.SPEED_PRESETS` (1 / 2 / 4 / 8 … 8192, fourteen doublings) and
+  `WORLD.MAX_SPEED` (8192) are parameters, and the API schema reads them, so the
+  ladder in `SpeedMenu` (header), in the Admin drawer and in the request
+  validator cannot drift apart. The framework that decides determinism is
+  untouched: a multiplier asks for *more two-minute physiology slices per tick*,
+  it never changes what a slice is (`apps/web/test/speed.test.ts` asserts the
+  ladder is whole: first rung 1, last `MAX_SPEED`, every rung twice the one
+  below).
 
 Measured (dev server on the Pi; geometry and pace, not fps — headless Chromium
 here throttles `requestAnimationFrame` to ~1 Hz, so the on-screen speed is
@@ -2256,6 +2295,32 @@ event, spawn search validates solid ground around the feet, and the deployment
 (Dockerfiles, nginx, compose, build/deploy scripts) is back in the repository.
 
 ## 6. Audits of this session
+
+**Session 31** (a beard is a grown man's, and the ladder is whole) touched
+`apps/web/src/render/bodysprite.ts` (the fall of long hair, `facialHairOf`,
+`BodyLook.ageYears`), `apps/web/src/render/world.ts` (the age on the look),
+`apps/web/src/ui/SpeedMenu.tsx` (new), `apps/web/src/ui/TopBar.tsx`,
+`apps/web/src/ui/Drawers.tsx` (admin drawer uses the same dropdown),
+`apps/web/src/App.tsx` (a visitor's pause says why it refuses),
+`apps/web/src/styles.css`, `apps/web/test/bodysprite.test.ts`,
+`apps/web/test/speed.test.ts` (new), `packages/world/src/params.ts`,
+`apps/server/src/app.ts` (the schema reads `MAX_SPEED`) and
+`scripts/body-preview.mjs` (the jaw test). No simulation rule, no state, no
+schema of the world changed. **The x86 host was offline all session**
+(`ssh ops@192.0.2.12` → no answer at 18:39 on 2026-11-13): build, tests and
+screenshots ran on the RPi5.
+
+| Audit (session 31) | Result |
+| --- | --- |
+| Sandbox | same grep as session 30 over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged**; `git diff` of the added lines matches **none** of the tokens. No objective, no reward, no progress of the player: the header gained a control for *looking faster*, not a goal |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → 36 matches, all pre-existing; the only cap-shaped token **added** is `MAX_SPEED: 8192`, a documented ceiling on how much time a client may ask for, not a bound on the simulated state |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched render files → **0**. The change is 2D canvas paths inside the existing sprite painter; elevation, y-sorting, per-object shadows, north-up camera and the sprite pipeline untouched |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): a body is as tall as it was and no sprite was shrunk to fit the new control |
+| Art | `docs/verification/faces-8dir.png` (eight directions × five bodies, regenerated), `docs/verification/bodies-sheet.png` (regenerated), `docs/verification/header-1600.png` and `docs/verification/header-mobile-390.png` (the themed dropdown open, desktop and 390 × 844) |
+| The beard, measured | `node scripts/body-preview.mjs --faces` paints every body twice (long fall / short hair) and asserts **0 opaque pixels differ in the mouth-and-chin box**: `woman-28 0`, `woman-70 0`, `boy-12 0`, `bare-man 0`, `beard-man 0` (a beard is in both styles — it is not hair). 20 y vs 60 y: **17 px differ on the bearded man, 0 on both women, 14 on the boy** (he is 20 and beardless, 60 and bearded). The script exits non-zero when a hair style changes a jaw |
+| The bar, measured | 390 × 844: `.time-weather` ends at x = 154 and `.top-actions` starts at x = 162 — **no overlap**, pause visible, dropdown lists `1× 2× 4× 8× 16× 32× 64× 128× 256× 512× 1024× 2048× 4096× 8192×` and picking `8192×` sets the value. Before: the middle block was squeezed to 73 px for 156 px of content and its text painted over the pause button |
+| Determinism | painter and UI only: no clock, no draw, no state. `packages/world/test/determinism.test.ts` green and the replay digest in `apps/server/test/api.test.ts` unchanged |
+| Purity | `packages/world/test/purity.test.ts` green. Full suite on the RPi5 (x86 host offline): **401 tests / 37 files, all green** |
 
 **Session 30** (a place is reached on foot, not near it) touched
 `packages/world/src/body.ts`, `packages/world/src/params.ts`,

@@ -71,6 +71,52 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 31 — a beard is a grown man's, and the ladder is whole
+
+**1. The face is the body's, and the hair is behind it (binding).** A player
+reported women with beards. The cause was not the beard rule but the **fall of
+long hair**: it was painted as one curtain from temple to temple, filled in the
+hair tone *behind* the skull. A skull narrows to a jaw and ends at a chin a hair
+above the shoulders; the curtain kept the width of the forehead all the way down,
+so at the map's own size (a head is ~10 px, a jaw ~4 px) the hair was visible
+around the whole lower face — which is exactly what a beard is. The rule now: **a
+fall of hair hangs behind the head, beside the neck and over the shoulders, and
+its inner edge follows the jaw**; two falls in front and three-quarter views, one
+behind the ear in profile, one broad mass over the nape from behind (where no face
+needs protecting). A future hair style is a shape drawn *outside* the skull's
+silhouette, never a wash over the face.
+
+**2. Facial hair has one answer, and it is a function of the body (binding).**
+`facialHairOf(look)` is the only place that decides whether a body has a beard:
+0 for every woman at every age, 0 below `BEARD_MIN_AGE_YEARS` (24), growing to
+the man's own growth by `BEARD_FULL_AGE_YEARS` (36), and one man in six is
+clean-shaven for life — the variation comes from the identity hash, not from a
+catalogue of faces. The painter reads it and nothing else, and it is clipped to
+the head so it cannot spill onto the neck. `BodyLook.ageYears` is the state the
+rule needs; a caller that does not know an age gets no beard, because inventing
+one is how a boy becomes a bearded man. Consequence: a face is repainted when the
+beard comes in (`bodyKey` keys the growth in three bands, so a life costs a
+handful of repaints, not one per frame).
+
+**3. The observation ladder is the whole ladder, in one control.** The header
+printed four buttons and hid half of them below 620 px, which was a lie about what
+the world can be asked for. `WORLD.SPEED_PRESETS` is now 1 × 2⁰ … 1 × 2¹³
+(1 … 8192, `MAX_SPEED`), and `SpeedMenu` shows all of it as a themed listbox
+(arrow keys, Home/End, Escape, one row per rung). A multiplier is a **request for
+time**, not a change of physics: the world advances by as many two-minute
+physiology slices as the host can afford, and determinism is independent of the
+speed because the slice never changes. The API accepts `0.25 … MAX_SPEED`, so a
+client that wants to look slower than real time is allowed to.
+
+**4. A control that is covered by text is hidden (binding for every breakpoint).**
+Pause/resume is never removed at any width, and a bar may not let a middle block
+shrink below its own content: at 390 px the clock block was 73 px wide for 156 px
+of content and its text painted over the pause button. The narrow bar now keeps
+the hour, the season and the temperature and drops the year/day/phase (the full
+date moves to the clock's `title` and to the World drawer); every control keeps
+the width it needs. Any future header item must be checked at 390 × 844 for
+overlap, not only for presence.
+
 ### 2026-11-13, session 30 — a place is reached on foot, not near it
 
 Session 29 closed the die-out but left the thirst declared open, with the wrong
