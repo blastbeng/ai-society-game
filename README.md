@@ -11,6 +11,14 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-13, session 28): **a reset now resets the date.** The world's
+  calendar was being counted from the planet's orbital epoch, so a world that had
+  lived nothing read "year 1, day 172". `dayOfYear`/`year` are now the age of
+  *this* world (year 1, day 1, 06:00 at tick 0, days ending at the planet's
+  midnight) and `orbitalDay` is the planet's own position, which is what the sun,
+  the moon and the seasons read — so a reset starts on day one and still starts in
+  summer. Proved on the endpoint (`apps/server/test/api.test.ts`) and in the clock
+  (`packages/world/test/weather.test.ts`).
 - Status: **S4 — the collective, unit 1: a decision taken together**
   (2026-11-13, session 27; S1–S3 are closed behind it, with the three debts
   declared in §8). Bodies that stand within reach of each other with the same need
@@ -483,6 +491,51 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-13, session 28 — the calendar of a world is its own, and a reset is a birth
+
+A reset cleared the tick but the header still read **"Anno 1 · Giorno 172"**: the
+date was not being reset, and the reason was that the world had never had a
+calendar of its own.
+
+**Two readings of time, one number.** `worldTime` derived everything from one
+offset: the *planet's* epoch (`EPOCH_DAY_OF_YEAR = 172`, the summer solstice,
+`EPOCH_MINUTES`, 06:00 — chosen so that a band of naked bodies meets a warm season
+first, and so that the first screen is daylight). That offset was also used to
+count the **days of the world**, so tick 0 was day 172 — a world that had lived
+nothing wore thirty weeks of somebody else's summer. The two readings are now
+separate and both deterministic in the same tick:
+
+- `dayOfYear` / `year` are **the age of this world**: year 1, day 1 at tick 0, and
+  a civil day ends at the planet's own **midnight** (the same instant the hour in
+  the header goes back to `00:00`). The first day of a world is the short day that
+  contains its first tick, as the first day of a calendar is.
+- `orbitalDay` is **where the planet is on its orbit**, which is what the sun's
+  declination, the moon's, the seasonal term of the temperature and the season
+  label read. A world still starts in summer at 06:00.
+
+**What changed for the player.** A reset now reads year 1, day 1, 06:00 — and it
+still starts in a warm season with the sun up, because the planet's position was
+never the thing being reset. A world that has been running reads the number of
+days it has actually lived (previously that number carried the epoch's 171 days on
+top of it), so an existing world's label jumps backwards once on the deploy and
+then counts honestly.
+
+**The reset endpoint itself was already right** (`Store.resetWorld` writes the new
+seed with `tick = 0`, `speed = 1`, `sim_state = '{}'`, deletes the chronicle, and
+rebuilds the spawn, the tile/weather caches of the band and the body world), and the
+tick, speed, chronicle, Codex, bodies and selection are cleared on every open tab by
+the `{type:'reset'}` broadcast. What was missing was the date, and the date was a
+formula, not a stored field: nothing else had to be touched.
+
+**Files**: `packages/world/src/clock.ts` (`orbitalDay`, the civil day counted
+between midnights), `packages/world/src/weather.ts` (the seasonal term reads
+`orbitalDay`), `packages/world/test/weather.test.ts` (the two clocks, the season
+following the orbit, the day following the calendar), `apps/server/test/sim.test.ts`
+(the calendar rolling at midnight, not at the genesis hour) and
+`apps/server/test/api.test.ts` (**after a real `POST /api/world/reset` through the
+API: `clock.year === 1`, `dayOfYear === 1`, `hour === 6`, `season === 'summer'`** —
+the exact line the player was looking at).
 
 ### 2026-11-13, session 27 — a group decides about a place, and never about what a body wants
 
@@ -2013,6 +2066,21 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 28** (the world's own calendar) touched `packages/world/src/clock.ts`,
+`packages/world/src/weather.ts`, `packages/world/test/weather.test.ts`,
+`apps/server/test/sim.test.ts` and `apps/server/test/api.test.ts` — five files, no
+renderer, no UI component, no simulation mechanism.
+
+| Audit (session 28) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **17 hits, unchanged, all pre-existing and legitimate**: the *place* score of the spawn search (`spawn.ts` 15, `types.ts`, `App.tsx`) and `ending` in the trapezius comment of `bodysprite.ts`. **Zero added.** A date is a reading of the clock; it grades nothing, ends nothing and assigns nothing. The idle run is untouched and green (`apps/server/test/sim.test.ts`: the world makes its own chronicle with nobody playing) |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 new**. Time is unbounded in both readings: `day` is a division of `totalMinutes`, `year` divides by `DAYS_PER_YEAR`, and nothing wraps into a "last year" (the deep-time test at `1e9` days is unchanged and green) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**; no file under `apps/web/src/render` is in the diff. The header's day label is the only visible change: the drawn world, elevation, y-sorting, per-object shadows and north-up are untouched (`iso.test.ts`, `follow.test.ts`, `sky.test.ts` green) |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): `bodysprite.test.ts` and `follow.test.ts` green |
+| Art | no asset and no layout changed: the label prints `Anno 1 · Giorno 1` in the same `.date-year` span, same tokens, same type. No new screenshot was needed and none is claimed |
+| Determinism | `worldTime` is a pure function of one integer; the clock is in the digest's inputs as before. The reset test replays the same seed twice and gets the same digest (`api.test.ts`) |
+| Purity | `npm test` on the x86 host at `2396d32`: **377 tests, 35 files, green in 136 s**, `tsc` clean on all four projects |
+
 **Session 27** (a decision taken together) touched
 `packages/world/src/{collective,body,will,ontology,params,index}.ts`,
 `apps/server/src/{deliberate,app,db}.ts`,
@@ -2392,6 +2460,19 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-13, session 28 — the x86 host online, the fix verified there, deployed
+from the Pi.** `ssh ops@192.0.2.12` answered; the tree was synchronised with
+**git** (push to the bare mirror `/home/ops/ai-society-game.git`, then
+`git fetch`), and — the mirror of last session's trap — the run happened in the
+host's own checkout moved to `origin/main` with `git checkout --detach`
+(`git worktree add` into a fresh directory has no `node_modules`, and the
+workspace symlinks of an old checkout resolve to the old code). On the x86 at
+`2396d32`: `tsc` of `packages/world`, `apps/server`, `apps/web` clean and **377
+tests in 35 files green in 136 s** (`npx vitest run`). On the Pi at the same
+commit: `npm run typecheck`, `npm run build`, both `linux/arm64` images rebuilt
+locally, then `sudo systemctl restart docker-compose@ai-society-game` (never
+`docker compose up -d`), `/api/health` and `/api/status` read back.
 
 **2026-11-13, session 27 — the x86 host online (16 cores), everything verified
 there, and the measurements were the point.** `ssh ops@192.0.2.12` answered,

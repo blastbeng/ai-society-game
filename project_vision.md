@@ -71,6 +71,37 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 28 — a world has a calendar of its own, and the planet has a position
+
+**Decision (binding): the age of a world and the position of the planet are two
+different readings of the same tick, and the player is shown the first.**
+
+A reset sets `tick = 0`, and the header read "year 1, day 172": `worldTime`
+derived the civil date from the planet's orbital epoch (`EPOCH_DAY_OF_YEAR`,
+the summer solstice; `EPOCH_MINUTES`, 06:00 — both chosen so a band of naked
+bodies meets a warm season and a lit first frame). That epoch is a property of
+the *planet's orbit*, and using it to count the days of the world made a newborn
+world wear the planet's calendar instead of its own. The two readings are now
+explicit and both are pure functions of `totalMinutes`:
+
+- `year` / `dayOfYear` — **the age of this world**, `1` / `1` at tick 0. A civil
+  day ends at the planet's own **midnight**, the same instant the hour goes back
+  to `00:00`; the day of birth is the short day that contains the first tick.
+- `orbitalDay` — **the planet's day of its orbital year**, which is what the sun's
+  declination, the moon's, the seasonal term of `weatherAt` and the `season` label
+  read. It is *not* reset by a world reset, because the planet is not what a reset
+  replaces: a new world is still born in summer at six in the morning.
+
+Consequences accepted: (a) the label of an existing world loses the extra 171
+days once, when this deploy lands, and then counts the days it has truly lived;
+(b) a world born at 06:00 has an 18-hour first civil day — a calendar starts on the
+day it starts, and pretending otherwise would put the day boundary at a random hour
+of the morning; (c) nothing else is derived from `dayOfYear` — the sun, the moon,
+the seasons, the weather and the will's observation of the day all read the planet,
+so no physical quantity changed with this fix. What a reset clears is the world
+(`seed`, `tick`, `speed`, `sim_state`, the chronicle, the spawn and the caches of the
+band); the audit log of the *site* is not world history and survives, by design.
+
 ### 2026-11-13, session 27 — a group decides about a place, and never about what a body wants
 
 **Decision 1 (binding): a group is a fact about bodies, not an institution.**
