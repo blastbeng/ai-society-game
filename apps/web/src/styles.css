@@ -219,19 +219,57 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .pop-number { font-family: var(--font-display); font-size: 17px; color: var(--gold); }
 .pop-label { font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.12em; }
 
-.speed-group { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 11px; border: 1px solid var(--border); background: rgba(14, 26, 44, 0.52); }
-.speed-btn {
-  border: 0; background: transparent; color: var(--faint);
-  font-size: 10.5px; padding: 6px 7px; border-radius: 8px; letter-spacing: 0.02em;
-  min-width: 30px;
+/*
+ * Time. Pause/resume is a control of its own and is never hidden at any width:
+ * it is the one command that has to be reachable with a thumb. Next to it the
+ * multiplier is one dropdown holding the whole ladder (1× … 8192×), because four
+ * printed buttons could never hold fourteen and the narrow widths used to drop
+ * half of them.
+ */
+.time-controls { display: flex; align-items: center; gap: 4px; }
+.time-btn.paused { color: var(--gold); border-color: rgba(232, 192, 120, 0.45); background: rgba(232, 192, 120, 0.1); }
+.time-btn.locked { opacity: 0.62; }
+.time-btn.locked:hover { opacity: 0.85; }
+
+.speed-select { position: relative; }
+.speed-select-btn {
+  display: flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 10px;
+  border-radius: 10px; border: 1px solid var(--border);
+  background: rgba(14, 26, 44, 0.52); color: #dfe9ee;
+  font-size: 12px; letter-spacing: 0.02em;
+  transition: background 160ms ease, border-color 160ms ease;
 }
-.speed-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
-.speed-btn.active { color: #0a1422; background: var(--accent); font-weight: 700; }
-/* A visitor reads the pace; the controls belong to an administrator. */
-.speed-group.speed-readonly { padding: 6px 10px; gap: 6px; cursor: default; }
-.speed-readonly .speed-label { font-size: 10.5px; letter-spacing: 0.04em; color: var(--muted); }
-.speed-readonly .speed-label-icon { display: grid; place-items: center; color: var(--faint); }
-.speed-readonly .speed-label-icon svg { width: 13px; height: 13px; }
+.speed-select-btn:hover, .speed-select.open .speed-select-btn { background: rgba(30, 50, 76, 0.7); border-color: var(--border-strong); }
+.speed-select-btn.dim .speed-value { color: var(--muted); }
+.speed-value { font-family: var(--font-display); font-size: 13px; min-width: 34px; text-align: right; }
+.speed-caret { width: 10px; height: 6px; color: var(--faint); transition: transform 160ms ease; }
+.speed-select.open .speed-caret { transform: rotate(180deg); }
+.speed-chip {
+  display: inline-flex; align-items: center; height: 38px; padding: 0 12px;
+  border-radius: 10px; border: 1px solid var(--border); background: rgba(14, 26, 44, 0.42);
+  font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
+}
+
+.speed-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60;
+  display: grid; grid-template-columns: repeat(2, minmax(74px, 1fr)); gap: 2px;
+  max-height: min(58vh, 420px); overflow-y: auto; padding: 6px;
+  border-radius: 14px; border: 1px solid var(--border-strong);
+  background: linear-gradient(180deg, rgba(20, 34, 55, 0.98), rgba(13, 24, 40, 0.98));
+  box-shadow: 0 18px 44px rgba(4, 10, 20, 0.55), inset 0 1px 0 rgba(255,255,255,0.04);
+  animation: speed-in 130ms ease-out;
+}
+@keyframes speed-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.speed-item {
+  border: 0; background: transparent; color: #c7d6e2;
+  font-size: 12px; letter-spacing: 0.02em;
+  min-height: 38px; padding: 0 10px; border-radius: 9px;
+  text-align: left; font-family: var(--font-display);
+}
+.speed-item:hover { background: rgba(255, 255, 255, 0.06); color: #f2f8f8; }
+.speed-item.active { color: #0a1422; background: var(--accent); font-weight: 700; }
+.speed-item:focus-visible { outline: 2px solid rgba(87, 199, 184, 0.75); outline-offset: -2px; }
 
 .sun-moon-pill { display: flex; gap: 4px; align-items: center; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--border); background: rgba(14, 26, 44, 0.42); }
 .lum { color: #637388; display: grid; place-items: center; }
@@ -590,7 +628,6 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .help-line { display: none; }
   .map-bottom-left { left: 80px; }
   .pop-pill { display: none; }
-  .speed-btn { min-width: 26px; }
 }
 
 @media (max-width: 760px) {
@@ -605,7 +642,6 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .weather-line span { display: none; }
   .user-name { display: none; }
   .user-btn { padding: 0 9px; }
-  .speed-group .speed-btn:nth-of-type(n+3) { display: none; }
   .top-actions { gap: 5px; }
 
   .rail {
@@ -642,9 +678,33 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
      "Day 1Winter". */
   .clock-date .phase, .clock-date .sep { display: none; }
   .clock-date .season { margin-left: 4px; }
-  .clock-block { min-width: 62px; }
+  .clock-block { min-width: 0; }
   .weather-block { border-left: 0; padding-left: 0; }
-  .speed-group { display: none; }
+  /*
+   * Header under 480 px: the hour, the season, the temperature and the time
+   * controls — and nothing overlapping. The bar used to let its middle block
+   * shrink below its own content, so the clock and the temperature painted over
+   * the pause button: a control that is "always visible" in the markup but
+   * covered by text is hidden in fact. Here the middle gives up its width (the
+   * year and the phase live in the clock's title and in the World drawer), and
+   * every control keeps the width it needs.
+   */
+  .topbar { padding: 0 10px; gap: 8px; }
+  .time-weather { gap: 10px; margin-left: 4px; }
+  .clock-date { font-size: 9px; }
+  .clock-date .date-year { display: none; }
+  .weather-icon { display: none; }
+  .weather-block { gap: 0; }
+  .weather-line strong { font-size: 14px; }
+  .top-actions { gap: 3px; }
+  .lang-btn { width: 34px; padding: 0; }
+  .icon-btn { width: 34px; height: 34px; }
+  /* Pause/resume is never hidden; on a narrow screen it is smaller, not gone. */
+  .time-btn { width: 38px; height: 38px; }
+  .speed-select-btn, .speed-chip { height: 34px; padding: 0 6px; }
+  .speed-value { font-size: 12px; min-width: 26px; }
+  .speed-menu { grid-template-columns: repeat(2, minmax(66px, 1fr)); max-height: 46vh; position: fixed; left: 8px; right: 8px; top: 62px; }
+  .speed-item { min-height: 40px; }
   .login-title { font-size: 21px; }
 }
 

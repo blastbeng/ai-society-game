@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { WORLD } from '@ais/world';
 
 /**
@@ -42,7 +42,7 @@ export function SpeedMenu(props: {
   }, [open]);
 
   /** Arrow keys walk the ladder the way a list walks: one step, then the ends. */
-  const onKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     const rows = [...(box.current?.querySelectorAll<HTMLButtonElement>('.speed-item') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
     const go = (i: number): void => {

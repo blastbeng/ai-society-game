@@ -506,7 +506,12 @@ export default function App() {
             live={serverOk && !!session}
             population={aliveCount}
             onToggleLang={() => setLang(lang === 'en' ? 'it' : 'en')}
-            onPause={() => changeSpeed(speed, !paused)}
+            onPause={() => (user?.role === 'admin'
+              ? changeSpeed(speed, !paused)
+              // The command is always visible; for a visitor it is the world's
+              // to refuse, and the refusal is said out loud instead of a dead
+              // button that does nothing.
+              : setToast(t.speedAdminOnly))}
             onSpeed={(s) => changeSpeed(s, false)}
             onSettings={() => setSettingsOpen(true)}
             onLogout={logout}

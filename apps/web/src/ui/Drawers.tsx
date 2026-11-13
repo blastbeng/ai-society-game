@@ -13,6 +13,7 @@ import { biomeLabel, dict, type Lang } from '../i18n';
 import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon } from './Icons';
+import { SpeedMenu } from './SpeedMenu';
 import { ErrorBoundary } from './ErrorBoundary';
 
 export type DrawerKind = 'world' | 'chronicle' | 'codex' | 'inhabitants' | 'admin' | null;
@@ -1132,16 +1133,15 @@ function AdminDrawer({
       <div className="panel-block">
         <div className="section-title">{t.speed}</div>
         <div className="admin-speed">
-          <button className="chip" onClick={() => onSpeed(world?.speed ?? 1, true)}>{t.pause}</button>
-          {WORLD.SPEED_PRESETS.map((s) => (
-            <button
-              className={`chip ${world?.speed === s && !world.paused ? 'active' : ''}`}
-              key={s}
-              onClick={() => onSpeed(s, false)}
-            >
-              {s}×
-            </button>
-          ))}
+          <button className="chip" onClick={() => onSpeed(world?.speed ?? 1, !world?.paused)}>
+            {world?.paused ? t.play : t.pause}
+          </button>
+          <SpeedMenu
+            speed={world?.speed ?? 1}
+            paused={!!world?.paused}
+            label={t.speed}
+            onChange={(s) => onSpeed(s, false)}
+          />
         </div>
       </div>
 

@@ -69,6 +69,9 @@ export interface ServerContext {
 const loginSchema = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(400), code: z.string().max(12).optional() });
 const passwordSchema = z.object({ currentPassword: z.string().min(1).max(400), newPassword: z.string().min(1).max(400) });
 const totpCodeSchema = z.object({ code: z.string().min(4).max(12) });
+// The ladder the header offers runs 1× … 8192× in doublings; the API accepts
+// anything between a quarter of real time and `WORLD.MAX_SPEED`, because a
+// client is not the only possible caller and a slower look is a legitimate one.
 const speedSchema = z.object({ speed: z.number().min(0.25).max(WORLD.MAX_SPEED), paused: z.boolean() });
 const renameSchema = z.object({ name: z.string().trim().min(1).max(60) });
 // A reset may be asked for with a seed the player chose, or with none: an empty

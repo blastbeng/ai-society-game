@@ -90,11 +90,17 @@ export const WORLD = {
   /**
    * The observation multipliers offered to the player, and the fastest one
    * accepted from the API. They change how fast the world is lived, never what
-   * it is: at 1× a person crosses the screen at the pace of a person, at 8× the
-   * same walk is a time-lapse.
+   * it is: at 1× a person crosses the screen at the pace of a person, at 8192×
+   * the same walk is a blur and a year of the world passes in minutes.
+   *
+   * The ladder doubles at every step and nothing in it is a special case: a
+   * multiplier is a request for time, and the world advances by as many
+   * two-minute physiology slices (`BODY.MAX_STEP_MINUTES`) as the host can
+   * afford. That is why determinism survives the ladder — the slice never
+   * changes with the speed, only how many slices a tick contains.
    */
-  SPEED_PRESETS: [1, 2, 4, 8] as const,
-  MAX_SPEED: 16,
+  SPEED_PRESETS: [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192] as const,
+  MAX_SPEED: 8192,
 
   /** Time. One tick is one simulated minute of engine time. */
   MINUTES_PER_HOUR: 60,

@@ -1,6 +1,7 @@
-import { WORLD, weatherCategory, windCompass } from '@ais/world';
+import { weatherCategory, windCompass } from '@ais/world';
 import type { FrameInfo, SessionUser } from '../types';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
+import { SpeedMenu } from './SpeedMenu';
 import { LogoMark, MoonIcon, PauseIcon, PlayIcon, SettingsIcon, SunIcon, UserIcon } from './Icons';
 import { dict, type Lang } from '../i18n';
 
@@ -65,7 +66,9 @@ export function TopBar(props: Props) {
       </div>
 
       <div className="time-weather">
-        <div className="clock-block">
+        {/* The full date is always in the title: on a narrow screen the bar
+            keeps the hour and the season, and this is where the rest is. */}
+        <div className="clock-block" title={clock ? `${t.year} ${clock.year} · ${t.today} ${clock.dayOfYear} · ${season} · ${phase}` : undefined}>
           <div className="clock-time">{hh}:{mm}</div>
           <div className="clock-date">
             <span className="date-year">{clock ? `${t.year} ${clock.year} · ${t.today} ${clock.dayOfYear}` : '—'}</span>
@@ -96,30 +99,29 @@ export function TopBar(props: Props) {
           <span className="pop-number">{props.population}</span>
           <span className="pop-label">{t.population}</span>
         </div>
-        {props.canSpeed ? (
-          <div className="speed-group" role="group" aria-label={t.speed}>
-            <button className="icon-btn" onClick={props.onPause} title={props.paused ? t.play : t.pause} aria-label={props.paused ? t.play : t.pause}>
-              {props.paused ? <PlayIcon /> : <PauseIcon />}
-            </button>
-            {WORLD.SPEED_PRESETS.map((s) => (
-              <button
-                key={s}
-                className={`speed-btn ${props.speed === s && !props.paused ? 'active' : ''}`}
-                onClick={() => props.onSpeed(s)}
-                title={`${t.speed} ${s}×`}
-              >
-                {s}×
-              </button>
-            ))}
-          </div>
-        ) : (
-          // The pace is still readable, because it tells the visitor what the
-          // world is doing; it is simply not theirs to move.
-          <div className="speed-group speed-readonly" title={t.speedAdminOnly} aria-label={t.speedAdminOnly}>
-            <span className="speed-label speed-label-icon" aria-hidden="true">{props.paused ? <PauseIcon /> : null}</span>
-            <span className="speed-label">{props.paused ? t.paused : `${props.speed}×`}</span>
-          </div>
-        )}
+        {/*
+          Pause and resume stand on their own and are never hidden: they are the
+          one control that has to be reachable at every width, in every drawer,
+          by a thumb. The speed is one dropdown next to them (the whole ladder,
+          `WORLD.SPEED_PRESETS`), and for a visitor who may not move time it is a
+          readable chip — the button is still there, and says why it refuses.
+        */}
+        <div className="time-controls">
+          <button
+            className={`icon-btn time-btn ${props.paused ? 'paused' : ''} ${props.canSpeed ? '' : 'locked'}`}
+            onClick={props.onPause}
+            title={props.canSpeed ? (props.paused ? t.play : t.pause) : t.speedAdminOnly}
+            aria-label={props.paused ? t.play : t.pause}
+            aria-disabled={props.canSpeed ? undefined : true}
+          >
+            {props.paused ? <PlayIcon /> : <PauseIcon />}
+          </button>
+          {props.canSpeed ? (
+            <SpeedMenu speed={props.speed} paused={props.paused} label={t.speed} onChange={props.onSpeed} />
+          ) : (
+            <span className="speed-chip" title={t.speedAdminOnly}>{props.paused ? t.paused : `${props.speed}×`}</span>
+          )}
+        </div>
         <div className="sun-moon-pill" title={`${t.sun} / ${t.moon}`}>
           <span className={f && f.sun.altitude > 0 ? 'lum on' : 'lum'}><SunIcon width={15} height={15} /></span>
           <span className={f && f.moon.altitude > 0 ? 'lum on' : 'lum'}><MoonIcon width={15} height={15} /></span>
