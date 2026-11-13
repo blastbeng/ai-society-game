@@ -31,6 +31,48 @@ export type BiomeId =
 
 export type TreeSpecies = 'pine' | 'broadleaf' | 'palm' | 'shrub' | 'dead';
 
+/**
+ * The stature each species reaches, in metres: the biological spread of a stand,
+ * from the youngest stem that can stand on its own to the oldest giant. A forest
+ * is a population of ages and not a row of clones — that is what these ranges
+ * are for. They are a fact about the plants, not a label the renderer invents.
+ */
+export const TREE_SIZES: Record<TreeSpecies, [number, number]> = {
+  pine: [4, 24],
+  broadleaf: [3, 20],
+  palm: [3, 15],
+  dead: [1.5, 13],
+  shrub: [0.3, 2.6],
+};
+
+/** How many silhouettes are baked per species: eight sizes, three shapes each. */
+export const TREE_VARIANTS = 8;
+/** How many stone outlines are baked: eight shapes, three palettes. */
+export const ROCK_VARIANTS = 8;
+
+/**
+ * Which baked silhouette a plant of this stature uses.
+ *
+ * The eight silhouettes of a species are spaced geometrically between the
+ * species' shortest and tallest form, so every band stands for the same
+ * *relative* step of growth and a plant is always drawn from art of its own
+ * size — never one small tree blown up into a giant. The renderer corrects the
+ * remaining distance inside the band by scaling, which stays within ±17 %.
+ */
+export function treeBand(species: TreeSpecies, metres: number): number {
+  const [lo, hi] = TREE_SIZES[species];
+  const t = Math.min(hi, Math.max(lo, metres));
+  const step = Math.log(t / lo) / Math.log(hi / lo);
+  return Math.max(0, Math.min(TREE_VARIANTS - 1, Math.round(step * (TREE_VARIANTS - 1))));
+}
+
+/** Metres a band stands for: the geometric centre of its slice of the range. */
+export function treeBandMetres(species: TreeSpecies, band: number): number {
+  const [lo, hi] = TREE_SIZES[species];
+  const t = Math.max(0, Math.min(TREE_VARIANTS - 1, band)) / (TREE_VARIANTS - 1);
+  return lo * Math.pow(hi / lo, t);
+}
+
 export interface BiomeDef {
   id: BiomeId;
   label: string;

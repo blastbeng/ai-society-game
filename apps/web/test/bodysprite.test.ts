@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY_PX_PER_M, GAIT_SECONDS, GAIT_SIM_SECONDS, bodyFrame, bodyKey, bodyShadowScale, garmentOf, lyingExtent, poseFor, screenDir,
+  BODY_PX_PER_M, GAIT_SECONDS, GAIT_SIM_SECONDS, bodyFrame, bodyKey, bodyShadowScale, facingOf, garmentOf, lyingExtent, poseFor, screenDir,
   type BodyLook,
 } from '../src/render/bodysprite';
 import { HUMAN_HEIGHT_PX, MIN_HUMAN_PX, ZOOM_LEVELS, bodyScreenPx } from '../src/render/iso';
@@ -11,6 +11,30 @@ function look(over: Partial<BodyLook> = {}): BodyLook {
     injury: 0, alive: true, action: 'wander', ...over,
   };
 }
+
+describe('a body that walks away shows its back', () => {
+  it('reads the camera side of all eight directions', () => {
+    // East and west are profiles; the three southern directions show the front,
+    // the three northern ones the back. A person walking north is not a face
+    // with no eyes.
+    expect(facingOf(0)).toBe('profile');
+    expect(facingOf(4)).toBe('profile');
+    expect(facingOf(2)).toBe('front');
+    expect(facingOf(1)).toBe('front');
+    expect(facingOf(3)).toBe('front');
+    expect(facingOf(6)).toBe('back');
+    expect(facingOf(5)).toBe('back');
+    expect(facingOf(7)).toBe('back');
+    // Wrapped and negative facings land on the same eight answers.
+    expect(facingOf(8)).toBe(facingOf(0));
+    expect(facingOf(-2)).toBe(facingOf(6));
+  });
+
+  it('is a different drawing per direction, and the back is not the front', () => {
+    const keys = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((d) => bodyKey(look(), { ...poseFor(look(), 0, false, 0), dir: d })));
+    expect(keys.size).toBe(8);
+  });
+});
 
 describe('a body is drawn as a body, at a legible size', () => {
   it('paints an adult at the documented pixel height', () => {
@@ -116,8 +140,14 @@ describe('a body asleep lies on the grass as a body, not as a bundle', () => {
     const gait = (m: number) => poseFor(look(), 2, true, m).frame;
     expect(GAIT_SIM_SECONDS).toBeCloseTo(GAIT_SECONDS * 12, 9);
     expect(gait(0)).not.toBe(gait(GAIT_SIM_SECONDS / 60));
-    expect(gait(0)).toBe(gait((10 * GAIT_SIM_SECONDS) / 60));
+    // Four frames per stride now: contact, passing, contact, passing.
+    const frames = new Set([0, 1, 2, 3].map((i) => gait((i * GAIT_SIM_SECONDS) / 60)));
+    expect(frames.size).toBe(4);
+    expect(gait(0)).toBe(gait((4 * GAIT_SIM_SECONDS) / 60));
+    // Standing still, the body still breathes: two frames, never a statue.
     expect(poseFor(look(), 2, false, 12.7).frame).toBe(0);
+    const breath = new Set([0, 1, 2, 3, 4].map((i) => poseFor(look(), 2, false, i * (GAIT_SIM_SECONDS * 7) / 60).frame));
+    expect(breath.size).toBe(2);
   });
 });
 

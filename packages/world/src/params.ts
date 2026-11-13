@@ -257,6 +257,36 @@ export const BODY = {
   FAT_KCAL_PER_KG: 950,
   /** Water: 0.052 L per kg (≈ 3.6 L for 70 kg). */
   WATER_CAPACITY_L_PER_KG: 0.052,
+  /**
+   * How the body *looks* follows from what it has lived, and these are the
+   * bands that turn state into a silhouette. Fatness is the fat reserve read
+   * between `gaunt` and `heavy` (below the first the body is gaunt); it is not a
+   * stored "body type". `lean` is the reserve below which a body is in low
+   * energy availability and cannot hold its lean mass: a thin body is a thin
+   * body, and the same person can be light one year and heavy the next.
+   */
+  FRAME_RESERVE: { gaunt: 0.12, lean: 0.55, heavy: 0.95 },
+  /**
+   * Lean mass: a body shows the work it has done over roughly this many days.
+   * A labourer is muscular because they have been working, and a body that stops
+   * loses it again on the same time constant.
+   */
+  MUSCLE_TAU_DAYS: 12,
+  /**
+   * The load of a full day of hard walking, in tiles walked per day: the unit in
+   * which `Body.activity` is measured. It is a *reference*, not a cap — a body
+   * that walks twice as far simply reads as trained as a body can be.
+   *
+   * Tuned on the world it has to describe: the distance an adult of a seeded
+   * band actually walks, summed body by body over eighteen simulated days on
+   * four seeds (measured 2026-11-12, 38 adults) — p10 750 tiles a day, median
+   * 875, p90 975, maximum 1016. With 900 as the reference a forager reads as a
+   * trained body, which is what it is; the separation between a labourer and a
+   * body that hardly moves grows as the world invents work that is not walking.
+   */
+  LOAD_REF_TILES_PER_DAY: 900,
+  /** A completed forage is work beyond the walk that reached it, in tiles-equivalent. */
+  FORAGE_LOAD_TILES: 60,
   /** Insensible loss: 0.036 L per kg per day, before sweat and heat. */
   WATER_LOSS_L_PER_KG_DAY: 0.036,
   /** One drink at a water tile. */

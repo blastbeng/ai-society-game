@@ -27,17 +27,37 @@ export const BOULDER_FRAME = { w: 52, h: 44 } as const;
 export const PEBBLE_SCALE = 0.22;
 export const PEBBLE_FRAME = { w: 14, h: 10 } as const;
 
+/**
+ * The stoneshape of a variant: a keystone stands, a slab lies, and a few lean
+ * the way a stone half out of the ground does.
+ *
+ * The ratios are deterministic in the variant index — a stone is the same
+ * stone on every client — and they stay inside the margins the atlas frame is
+ * tested against (the widest stone never spills its frame, the tallest never
+ * climbs out of its top). Modest on purpose: the irregularity of the outline
+ * itself does the rest.
+ */
+function stoneShape(variant: number): { ax: number; ay: number; dx: number } {
+  const rnd = mulberry32(511 + variant * 3487);
+  return {
+    ax: 0.88 + rnd() * 0.1,
+    ay: 0.52 + rnd() * 0.95,
+    dx: (rnd() - 0.5) * 2.4,
+  };
+}
+
 /** The outline of a stone: `scale` 1 for a boulder, ~0.22 for a pebble. */
 export function boulderOutline(variant: number, scale = 1): Array<[number, number]> {
   const rnd = mulberry32(67867967 + variant * 89);
+  const { ax, ay, dx } = stoneShape(variant);
   const pts: Array<[number, number]> = [];
   const n = 11;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const r = (BOULDER_W / 2) * (0.68 + rnd() * 0.34);
     pts.push([
-      (BOULDER_CX + Math.cos(a) * r) * scale,
-      (BOULDER_CY + Math.sin(a) * r * 0.48) * scale,
+      (BOULDER_CX + dx + Math.cos(a) * r * ax) * scale,
+      (BOULDER_CY + Math.sin(a) * r * 0.48 * ay) * scale,
     ]);
   }
   return pts;
@@ -79,7 +99,7 @@ export const ROCK_SHADOW_FRAME = { w: 60, h: 28 } as const;
  * isometric). */
 export const ROCK_SHADOW_FLATTEN = 0.9;
 
-export interface RockShadowPose {
+export interface ShadowPose {
   x: number;
   y: number;
   /** Radians, along the ground direction the shadow falls. */
@@ -88,16 +108,45 @@ export interface RockShadowPose {
   scaleY: number;
 }
 
+/** How much a crown's shade stretches per unit of shadow length. */
+export const TREE_SHADOW_STRETCH = 1.15;
+/** How flat a crown footprint is drawn on the 2:1 ground plane. */
+export const TREE_SHADOW_FLATTEN = 0.62;
+
 /**
- * Where a stone's shadow goes, and how big, for a given light.
+ * Where any object's shadow goes, and how big, for a given light.
  *
- * The sprite is the stone's footprint, centred on the point the stone stands
- * on. It *grows from* that point: the centre moves by half the growth along the
- * direction of the shadow, so the near edge stays on the feet while the far
- * edge reaches out as the source drops. Sliding a fixed blob along the ground —
- * what the map did before — detaches it from the rock entirely, and the stone
- * reads as floating.
+ * One formula for a stone, a tree and a person: the sprite is the object's
+ * footprint, centred on the point it stands on, and it *grows from* that point.
+ * The centre travels half the growth along the shadow, so the near edge stays on
+ * the feet while the far edge reaches out as the source drops. Sliding a fixed
+ * blob along the ground — what the map did before — detaches it from the object,
+ * and a shadow that spins around the thing that casts it is what made stones and
+ * trees look like they were floating and corpses look like they were moving.
  */
+export function objectShadowPose(
+  footX: number,
+  footY: number,
+  radius: number,
+  base: number,
+  length: number,
+  angle: number,
+  stretch = ROCK_SHADOW_STRETCH,
+  flatten = ROCK_SHADOW_FLATTEN,
+  minLength = 0.5,
+): ShadowPose {
+  const grow = 1 + Math.max(0, length - minLength) * stretch;
+  const travel = radius * (grow - 1);
+  return {
+    x: footX + Math.cos(angle) * travel,
+    y: footY + Math.sin(angle) * travel,
+    rotation: angle,
+    scaleX: base * grow,
+    scaleY: base * flatten,
+  };
+}
+
+/** Where a stone's shadow goes: its own footprint, grown from the foot. */
 export function rockShadowPose(
   footX: number,
   footY: number,
@@ -105,14 +154,11 @@ export function rockShadowPose(
   length: number,
   angle: number,
   minLength = 0.5,
-): RockShadowPose {
-  const stretch = 1 + Math.max(0, length - minLength) * ROCK_SHADOW_STRETCH;
-  const grow = BOULDER_FOOT_RADIUS * (stretch - 1);
-  return {
-    x: footX + Math.cos(angle) * grow,
-    y: footY + Math.sin(angle) * grow,
-    rotation: angle,
-    scaleX: scale * stretch,
-    scaleY: scale * ROCK_SHADOW_FLATTEN,
-  };
+): ShadowPose {
+  return objectShadowPose(
+    // The footprint that travels is the stone's own: a pebble's shade is drawn
+    // from a pebble's footprint, so it must not reach like a boulder's.
+    footX, footY, BOULDER_FOOT_RADIUS * scale, scale, length, angle,
+    ROCK_SHADOW_STRETCH, ROCK_SHADOW_FLATTEN, minLength,
+  );
 }

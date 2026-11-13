@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, bodyView, energyFraction, environmentFor, findSpawn, metabolize, spawnBand,
-  stepBodies, waterFraction, type Body,
+  BODY, BodyWorld, WORLD, advanceEffort, bodyView, energyFraction, environmentFor, fatCapacity,
+  findSpawn, frameFraction, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies, waterFraction,
+  type Body,
 } from '../src/index';
 
 /** A body hash: the same seed and the same days must give the same bodies. */
@@ -279,3 +280,99 @@ describe('a bruise is not a death sentence', () => {
     expect(b.health).toBeLessThan(health0);
   }, 60_000);
 });
+
+describe('the dead stay where they fell', () => {
+  it('never moves a corpse, however long the world runs', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const bodies = spawnBand(42, spawn, 0, world);
+    const doomed = bodies[3];
+    // A body with no fuel left and no health left: it dies of starvation in the
+    // first minute, which is the only way a body dies here — nothing sets a flag.
+    doomed.health = 0;
+    doomed.fatKcal = 0;
+    doomed.energyKcal = 0;
+    stepBodies(world, bodies, 3, 3);
+    expect(doomed.cause).not.toBeNull();
+    const resting = { x: doomed.x, y: doomed.y, level: doomed.level };
+    // Two days of band life around it: the others walk, sleep, huddle and are
+    // pushed apart, and none of it may drag the body on the ground.
+    for (let t = 6; t < 2 * 1440; t += 3) stepBodies(world, bodies, t, 3);
+    expect(doomed.x).toBe(resting.x);
+    expect(doomed.y).toBe(resting.y);
+    expect(doomed.level).toBe(resting.level);
+    expect(doomed.cause).not.toBeNull();
+    // And no other corpse in the band moved either.
+    for (const body of bodies) {
+      if (!body.cause || body === doomed) continue;
+      const view = bodyView(body, 3);
+      expect(view.alive).toBe(false);
+    }
+  }, 120_000);
+
+  it('keeps a dead body out of every motion of the band', () => {
+    const spawn = findSpawn(7);
+    const world = new BodyWorld(7);
+    const bodies = spawnBand(7, spawn, 0, world);
+    const doomed = bodies[5];
+    doomed.health = 0;
+    doomed.fatKcal = 0;
+    doomed.energyKcal = 0;
+    stepBodies(world, bodies, 3, 3);
+    const at = { x: doomed.x, y: doomed.y };
+    // Put a living body exactly on top of the corpse: spacing separates the
+    // living, and the dead one is not a body that can be pushed.
+    bodies[6].x = doomed.x;
+    bodies[6].y = doomed.y;
+    for (let t = 6; t < 240; t += 3) stepBodies(world, bodies, t, 3);
+    expect(doomed.x).toBe(at.x);
+    expect(doomed.y).toBe(at.y);
+  }, 60_000);
+});
+
+describe('the shape of a body is what its life made of it', () => {
+  it('reads fatness from the fat reserve, so starvation shows before death', () => {
+    const spawn = findSpawn(11);
+    const world = new BodyWorld(11);
+    const body = spawnBand(11, spawn, 0, world)[0];
+    body.fatKcal = fatCapacity(body);
+    const fed = frameFraction(body);
+    body.fatKcal = fatCapacity(body) * 0.2;
+    const thin = frameFraction(body);
+    expect(fed).toBeGreaterThan(thin + 0.3);
+    expect(thin).toBeGreaterThanOrEqual(0.05);
+    expect(fed).toBeLessThanOrEqual(1);
+    // And it is on the wire: the map draws what the sheet says.
+    expect(bodyView(body, 0).frame).toBeCloseTo(thin, 3);
+  });
+
+  it('builds lean mass from work and loses it again when the work stops', () => {
+    const spawn = findSpawn(19);
+    const world = new BodyWorld(19);
+    const body = spawnBand(19, spawn, 0, world)[1];
+    body.activity = 0;
+    body.walked = 0;
+    body.walkDay = 0;
+    const unfit = muscleFraction(body);
+    // Twelve days of walking the reference load: the load settles once per day,
+    // so the body arrives at it in days rather than in an afternoon.
+    for (let day = 0; day < 12; day++) noteEffort(body, day * 1440 + 720, BODY.LOAD_REF_TILES_PER_DAY);
+    expect(body.activity).toBeGreaterThan(0.55);
+    expect(muscleFraction(body)).toBeGreaterThan(unfit + 0.2);
+    // The load is state and it is on the wire: the map draws what the sheet says.
+    expect(bodyView(body, 0).muscle).toBeCloseTo(muscleFraction(body), 3);
+    // Work that stops fades on the documented constant: a fortnight of rest days
+    // leaves a third of it.
+    advanceEffort(body, 12 * 1440);
+    const worked = body.activity;
+    for (let day = 13; day < 27; day++) advanceEffort(body, day * 1440 + 720);
+    expect(body.activity / worked).toBeCloseTo(Math.exp(-14 / BODY.MUSCLE_TAU_DAYS), 2);
+    expect(body.activity).toBeLessThan(0.3);
+    // And a starving body cannot hold the lean mass it earned.
+    body.activity = worked;
+    body.fatKcal = 0;
+    expect(muscleFraction(body)).toBeLessThan(unfit + 0.2);
+  }, 60_000);
+
+});
+

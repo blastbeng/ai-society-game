@@ -1,13 +1,27 @@
 import { BODY, WORLD } from './params';
 import { hash2, valueNoise } from './noise';
 import { sampleTerrain, levelOfHeight, vegetationNoise } from './terrain';
-import { classifyBiome, BIOMES, type BiomeId, type TreeSpecies, type WaterSample } from './biomes';
+import {
+  classifyBiome, BIOMES, ROCK_VARIANTS, TREE_SIZES, TREE_VARIANTS, treeBand,
+  type BiomeId, type TreeSpecies, type WaterSample,
+} from './biomes';
 import { waterAt } from './hydrology';
 
 export interface Tree {
   species: TreeSpecies;
   variant: number;
+  /**
+   * How much canopy this stem closes over the ground, in multiples of a mature
+   * tree of its species. It is what shelter is made of (see `body.ts`), and it
+   * is *not* the stature: a thin sapling shades nobody.
+   */
   scale: number;
+  /** The plant's own height, metres. The drawing is derived from this. */
+  metres: number;
+  /** Crown aspect: 1 is the species' own shape, more is a broader tree. */
+  crown: number;
+  /** Mirror of the baked silhouette — a free second shape, not a new species. */
+  flip: boolean;
   phase: number;
   /** 0..1 sway amplitude multiplier (young trees move more than old ones). */
   sway: number;
@@ -16,6 +30,8 @@ export interface Tree {
 export interface Rock {
   variant: number;
   scale: number;
+  /** Mirror of the baked outline: the same stone seen from another side. */
+  flip: boolean;
   phase: number;
 }
 
@@ -146,20 +162,36 @@ function makeTile(seed: number, x: number, y: number): Tile {
         }
         pick -= option.weight;
       }
+      // A stand is a population of ages: most stems are young and a few are
+      // giants. The draw is skewed towards the young end (a forest is not a
+      // plantation of equal trunks) but never excludes the oldest, so a walk
+      // through a wood crosses saplings, poles and crowns that hide the sky.
+      const [young, old] = TREE_SIZES[species];
+      const stature = Math.pow(hash2(seed ^ 0x9e17, x, y), 1.7);
+      const metres = young + (old - young) * stature;
       tree = {
         species,
-        variant: Math.floor(hash2(seed ^ 0x9e11, x, y) * 1000) % 5,
+        // The silhouette is the one baked for this stature: a sapling is drawn
+        // from sapling art, a giant from giant art (see `treeBand`).
+        variant: treeBand(species, metres),
+        // Shelter is read by the body, so this formula is untouched by the art:
+        // a change here would change who survives a cold night.
         scale: 0.82 + hash2(seed ^ 0x9e12, x, y) * 0.42,
+        metres,
+        crown: 0.85 + hash2(seed ^ 0x9e15, x, y) * 0.35,
+        flip: hash2(seed ^ 0x9e16, x, y) < 0.5,
         phase: hash2(seed ^ 0x9e13, x, y) * Math.PI * 2,
         sway: 0.6 + hash2(seed ^ 0x9e14, x, y) * 0.6,
       };
     }
     if (!tree) {
-      if (hash2(seed ^ 0x5a11, x, y) < def.shrubChance) shrub = 1 + (Math.floor(hash2(seed ^ 0x5a12, x, y) * 3) % 3);
+      if (hash2(seed ^ 0x5a11, x, y) < def.shrubChance) shrub = 1 + (Math.floor(hash2(seed ^ 0x5a12, x, y) * 1000) % TREE_VARIANTS);
       if (hash2(seed ^ 0x5a13, x, y) < def.rockChance * (0.6 + Math.min(5, t.slope) * 0.35)) {
         rock = {
-          variant: Math.floor(hash2(seed ^ 0x5a14, x, y) * 1000) % 4,
-          scale: 0.7 + hash2(seed ^ 0x5a15, x, y) * 0.75,
+          variant: Math.floor(hash2(seed ^ 0x5a14, x, y) * 1000) % ROCK_VARIANTS,
+          // From a stone half a metre across to a boulder taller than a person.
+          scale: 0.45 + Math.pow(hash2(seed ^ 0x5a15, x, y), 1.5) * 1.15,
+          flip: hash2(seed ^ 0x5a17, x, y) < 0.5,
           phase: hash2(seed ^ 0x5a16, x, y) * 6.28,
         };
       }

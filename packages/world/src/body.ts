@@ -52,6 +52,22 @@ export interface Body {
   lifespan: number;
   /** Stature this body reached or will reach as an adult, metres. Heritable. */
   adultHeightM: number;
+  /**
+   * How much physical work the body has done lately, 0..1, with a time constant
+   * of days. It is *not* strength: it is the load the body has been under, and
+   * the lean mass a body shows is what that load built. A body that stops
+   * working loses it again, which is why "muscular" is something a person *is
+   * doing*, never something a mind declares.
+   */
+  activity: number;
+  /** Tiles walked on `walkDay`: the load of the day the body is living through. */
+  walked: number;
+  /** The simulated day (integer) that `walked` belongs to. */
+  walkDay: number;
+  /** Leg length as a fraction of stature, ~0.44..0.55. Heritable. */
+  legRatio: number;
+  /** How far the body stoops, 0..1: it rises with age and with what it carries. */
+  posture: number;
   /** Mass it reached or will reach as an adult, kg. Heritable. */
   adultMassKg: number;
   /** Current stature and mass: both follow the age of the body, every step. */
@@ -198,6 +214,11 @@ export interface BodyView {
   hair: number;
   hairStyle: number;
   build: number;
+  /** Flesh, lean mass, leg length and stoop: the shape of the person. */
+  frame: number;
+  muscle: number;
+  legRatio: number;
+  posture: number;
   facing: number;
   action: BodyAction;
   alive: boolean;
@@ -731,6 +752,78 @@ export function energyFraction(body: Body): number {
 
 export function reserveFraction(body: Body): number {
   return clamp(body.fatKcal / fatCapacity(body), 0, 1);
+}
+
+/**
+ * How heavy the body *looks*, 0..1, read from its fat reserve.
+ *
+ * There is no "body type" in the state and there must not be: a body is as fat
+ * as its reserve says. A body that eats well fills out, a body that starves goes
+ * gaunt before it dies, and the same person looks different in a good year and a
+ * bad one. The drawing reads this number; nothing in the world sets it.
+ */
+export function frameFraction(body: Body): number {
+  const { gaunt, heavy } = BODY.FRAME_RESERVE;
+  return clamp(0.05 + ((reserveFraction(body) - gaunt) / (heavy - gaunt)) * 0.95, 0.05, 1);
+}
+
+/**
+ * How much lean mass the body shows, 0..1, read from the work it has done.
+ *
+ * Muscle is not a trait and not a decision: it is the record of a load carried
+ * over days (see `noteEffort` and `advanceEffort`). A body that stops working loses
+ * it again, which is the whole reason it is state. Starvation eats it too: a
+ * body with no reserve cannot hold lean mass, so the same labourer looks hard
+ * and thin in a famine and full in a good year.
+ */
+export function muscleFraction(body: Body): number {
+  const fed = clamp(reserveFraction(body) / BODY.FRAME_RESERVE.lean, 0.2, 1);
+  return clamp(0.22 + body.activity * 0.62 * fed + (body.build - 1) * 0.12, 0.05, 1);
+}
+
+/**
+ * The load the body has been under, as a fraction of a hard day's walking.
+ *
+ * A body does not walk at a constant speed, so an average of the *instantaneous*
+ * pace is meaningless: twenty minutes of walking and twenty hours of sitting
+ * would average to the twenty minutes. What a body actually carries is the
+ * distance of a day, so the state keeps the day's walk and settles it once per
+ * simulated day, on `BODY.MUSCLE_TAU_DAYS`. A body that works hard for weeks
+ * becomes a body that looks like it works; a single busy afternoon does not.
+ */
+export function noteEffort(body: Body, tick: number, tiles: number): void {
+  rollEffortDays(body, dayOf(tick));
+  body.walked += Math.abs(tiles);
+}
+
+/**
+ * Close every day the body has lived since its walk was last settled. Called
+ * once per step for every living body, so a day spent sitting still is a day of
+ * rest and not a day nobody counted.
+ */
+export function advanceEffort(body: Body, tick: number): void {
+  rollEffortDays(body, dayOf(tick));
+}
+
+function dayOf(tick: number): number {
+  return Math.floor(tick / WORLD.MINUTES_PER_DAY);
+}
+
+function rollEffortDays(body: Body, day: number): void {
+  if (!Number.isFinite(body.walkDay)) body.walkDay = day;
+  if (!Number.isFinite(body.walked)) body.walked = 0;
+  if (day <= body.walkDay) return;
+  // The days that passed without a single step are rest days, and they settle on
+  // the same constant: a body that stops working loses the load on its own time.
+  const alpha = 1 - Math.exp(-(day - body.walkDay) / BODY.MUSCLE_TAU_DAYS);
+  const perDay = body.walked / (day - body.walkDay);
+  body.activity = clamp(
+    body.activity + (perDay / BODY.LOAD_REF_TILES_PER_DAY - body.activity) * alpha,
+    0,
+    1,
+  );
+  body.walked = 0;
+  body.walkDay = day;
 }
 
 export function waterFraction(body: Body): number {
@@ -1506,6 +1599,9 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
     }
     remaining -= step;
     movedAny = true;
+    // Every tile walked is a load the body carried: this is the only thing that
+    // makes a person look like someone who works, and it fades when they stop.
+    noteEffort(body, tick, step);
   }
 
   // What is left of the step is owed to the body, up to one tile: it walks it
@@ -1558,6 +1654,8 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
     // yield is then *measured*: it is what makes the next candidate rule
     // decidable, and what a trial is judged on.
     const factor = modifierFactor(body, 'forage.kcal', tick);
+    // Digging, gathering and carrying it back is work: more than walking.
+    noteEffort(body, tick, BODY.FORAGE_LOAD_TILES);
     const gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
     body.energyKcal = Math.min(glycogenCapacity(body), body.energyKcal + gained);
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
@@ -1669,6 +1767,9 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     const age = ageYearsAt(body, tick);
     body.heightM = heightForAge(body.sex, age, body.adultHeightM);
     body.massKg = massForHeight(body.heightM, body.adultHeightM, body.adultMassKg);
+    // The back bends with the years: the same person at twenty and at seventy
+    // does not stand the same way, and the map draws what the state says.
+    body.posture = Math.max(0, Math.min(0.85, (age - 34) / 46));
     // Age is a state, not a script: a body dies when its own clock runs out.
     if (tick - body.bornAt > body.lifespan) {
       body.cause = 'age';
@@ -1701,6 +1802,11 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     // The mood of a body is its own state and it is stepped like its physiology:
     // towards what its needs say, and down to nothing when nothing renews it.
     updateAffect(body, waterFraction(body), energyFraction(body), dtMinutes);
+    // Recent work fades on its own time constant: a body that has stopped
+    // labouring is not muscular for ever, and a starving body loses the load it
+    // can no longer carry. This is why the shape on the map is a record of a
+    // life and not a label on a body.
+    advanceEffort(body, tick);
     // Forgetting: a bond nobody renewed fades, and what is left of nothing is
     // dropped. This is a mechanism of memory, not a limit on the world.
     decayBonds(body, tick, dtMinutes);
@@ -2111,6 +2217,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
   const meanMass = (midMass + massShift) * (1 - BODY.INHERIT_REGRESSION) + BODY.ADULT_MASS_KG[sex] * BODY.INHERIT_REGRESSION;
   const adultMassKg = Math.max(28, meanMass + (r(3) - 0.5) * 2 * BODY.INHERIT_MASS_SPREAD_KG);
   const build = clamp((mother.build + (father ? father.build : mother.build)) / 2 + (r(4) - 0.5) * 0.16, 0.82, 1.2);
+  const midLegs = (mother.legRatio + (father ? father.legRatio : mother.legRatio)) / 2;
   const tone = r(5) < 0.5 ? mother : father ?? mother;
   const lifespan = (BODY.LIFESPAN_YEARS.min + r(6) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
   return {
@@ -2141,6 +2248,14 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     hair: inheritTone(tone.hair, r(8)),
     hairStyle: r(9) < 0.5 ? tone.hairStyle : Math.floor(r(10) * 3),
     build,
+    // A child inherits its parents' skeleton and is not a copy of either: the
+    // spread is wide enough that siblings grow into visibly different adults.
+    // Its fat and its muscle it will earn.
+    activity: 0.2,
+    walked: 0,
+    walkDay: Math.floor(tick / WORLD.MINUTES_PER_DAY),
+    legRatio: clamp(midLegs + (r(26) - 0.5) * 0.06, 0.42, 0.56),
+    posture: 0,
     // Temperament is inherited in part and drawn in part: two siblings in the
     // same band are recognisable as siblings and never as the same person.
     caution: clamp((mother.caution + (father ? father.caution : mother.caution)) / 2 + (r(11) - 0.5) * 2 * BODY.INHERIT_TRAIT_SPREAD, 0, 1),
@@ -2352,6 +2467,10 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
   const adultHeight = BODY.ADULT_HEIGHT_M[sex] + (r(3) - 0.5) * 2 * BODY.ADULT_HEIGHT_SPREAD_M;
   const heightM = heightForAge(sex, ageYears, adultHeight);
   const build = 0.86 + r(4) * 0.28;
+  // What a body looks like is not drawn from a table of types: fatness is its fat
+  // reserve and muscle is the work it has done (see `frameFraction` and
+  // `muscleFraction`). Only the skeleton and the leg length are inherited.
+  const legRatio = 0.44 + r(22) * 0.11;
   const adultMass = BODY.ADULT_MASS_KG[sex] + (r(5) - 0.5) * 2 * BODY.ADULT_MASS_SPREAD_KG;
   const massKg = massForHeight(heightM, adultHeight, adultMass) * build;
   const angle = r(6) * Math.PI * 2;
@@ -2387,6 +2506,13 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     hair: Math.floor(r(13) * 4),
     hairStyle: Math.floor(r(14) * 3),
     build,
+    // The band has lived a few hours: nobody is a labourer yet.
+    activity: 0.25 + r(20) * 0.3,
+    walked: 0,
+    walkDay: Math.floor(tick / WORLD.MINUTES_PER_DAY),
+    legRatio,
+    // A body standing straight is a body that has not been bent by years yet.
+    posture: Math.max(0, Math.min(0.85, (ageYears - 34) / 46)) * (0.6 + r(23) * 0.7),
     caution: r(15),
     endurance: r(16),
     bearing: r(17) * Math.PI * 2,
@@ -2442,6 +2568,10 @@ export function bodyView(body: Body, tick: number): BodyView {
     hair: body.hair,
     hairStyle: body.hairStyle,
     build: round(body.build, 3),
+    frame: round(frameFraction(body), 3),
+    muscle: round(muscleFraction(body), 3),
+    legRatio: round(body.legRatio, 3),
+    posture: round(body.posture, 3),
     facing: body.facing,
     action: body.action,
     alive: !body.cause,
@@ -2491,6 +2621,21 @@ export function bodyView(body: Body, tick: number): BodyView {
  * leaves a woman not pregnant, which is the only honest reading of "unknown".
  */
 export function normalizeBody(body: Body, tick: number): Body {
+  // A body saved before the shape of a person was state has no frame, no lean
+  // mass, no leg ratio and no stoop. They are derived from the identity, not
+  // invented: the same saved body comes back looking the same way every reload.
+  const h = hashId(body.id);
+  // A body saved before work was state has no activity record. Its fat reserve
+  // already says how well it has been eating; work it has not recorded starts at
+  // the level of a body that walks and forages every day.
+  if (typeof body.activity !== 'number') body.activity = 0.45;
+  if (typeof body.walked !== 'number') body.walked = 0;
+  if (typeof body.walkDay !== 'number') body.walkDay = dayOf(tick);
+  if (typeof body.legRatio !== 'number') body.legRatio = 0.44 + ((h >>> 19) % 1000) / 1000 * 0.11;
+  if (typeof body.posture !== 'number') {
+    const age = Math.max(0, (tick - body.bornAt) / WORLD.MINUTES_PER_YEAR);
+    body.posture = Math.max(0, Math.min(0.85, (age - 34) / 46));
+  }
   if (typeof body.adultHeightM !== 'number' || !(body.adultHeightM > 0)) {
     const age = Math.max(0, (tick - body.bornAt) / WORLD.MINUTES_PER_YEAR);
     // heightForAge is linear in the adult height, so the stature the body must

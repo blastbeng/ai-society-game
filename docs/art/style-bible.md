@@ -296,3 +296,40 @@ it. Two consequences, and both are bugs when broken:
 4. The three bands: the same place at 50 %, 25 % and 10 % — same colours, same
    hills, no black speck at a chunk junction, no coastline staircase.
 5. Update this file and `docs/art/scale-chart.png` if a constant changed.
+
+## 11. What a step, a crown and a shadow are made of (2026-11-13, session 24)
+
+Four rules came out of three defects that were visible on screen, and every
+future asset has to respect them.
+
+1. **A riser of one level is grass.** `LEVEL_PX = 20`, so the contours of a
+   rolling field are all risers. A one-level face takes the **tone of the ground
+   tile it rises from** (`groundTone`, the same `g` the ground sprite is tinted
+   with), carries a gradient of only 0.012 → −0.03, and has **no detail at all**:
+   no lit lip, no dark base, no contact shadow, no tufts. Anything drawn on it
+   becomes a dotted line running across the whole map. A riser of two levels or
+   more is a cliff and keeps the full face: strata, cracks, moss, snow, contact
+   shadow, and its own per-tile tonal step.
+
+2. **The frame is the painter's, the aspect is the species'.** A crown must never
+   be cut by the edge of its own atlas frame — a straight vertical or horizontal
+   line sliced out of a canopy is the art equivalent of a hole in the terrain.
+   `TREE_ASPECT` (flora.ts) sizes the frame to the widest painter, `TREE_FIT`
+   squeezes the painter about its trunk by the measured margin, and the
+   silhouette the player sees is `TREE_ASPECT × TREE_FIT` — trees taller than
+   wide, bushes wider than tall.
+
+3. **A shadow is a path filled twice.** Never a single blur: a blurred fill is a
+   stain with no shape. Build the footprint as one path and fill it as a
+   penumbra (3.2 px blur, alpha 0.24) over a core (0.8 px blur, alpha 0.42) —
+   the core carries the silhouette, the halo softens its rim. One tint for every
+   shadow in the world (`0x0a1824`); direction and length come from `skyState`
+   and from nothing else.
+
+4. **Ground cover and crowns are populations, not stamps.** Eight silhouettes per
+   kind of ground cover, each instance mirrored and scaled 0.7–1.3 from its own
+   tile seed, laid down by a seven-tile patch dice so cover thins and thickens
+   instead of tiling. A broadleaf crown carries a ragged rim of leaf clusters
+   (lit upper-left, dark lower-right) and dense two-size dabs inside it; three
+   flat discs with clean arcs between them is a wedding cake, not a canopy.
+   Roots are a flare under the stem (3.1 trunk-widths), never a crossbar.

@@ -10,8 +10,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:18081',
-      '/ws': { target: 'ws://127.0.0.1:18081', ws: true },
+      // The dev UI can be pointed at another server (a scratch world, the build
+      // host) without editing this file: AIS_API=http://127.0.0.1:18083.
+      '/api': process.env.AIS_API ?? 'http://127.0.0.1:18081',
+      '/ws': { target: (process.env.AIS_API ?? 'http://127.0.0.1:18081').replace(/^http/, 'ws'), ws: true },
     },
   },
   optimizeDeps: {

@@ -11,11 +11,9 @@ import { HUMAN_HEIGHT_PX } from './iso';
  * at the waist, legs with a thigh, a knee and a calf, arms that hang from the
  * shoulder instead of floating beside it.
  *
- * The outline is painted as a single union: every part is emitted twice, first
- * in ink (so all the parts fuse into one silhouette) and then in colour (so the
- * ink that is left is only the outer edge). This is what stops the old
- * "assembled tubes" look, where each limb carried its own border and the figure
- * read as a doll taken apart.
+ * The outline is painted as ribbons and tapered shapes with the darkest value
+ * reserved for the eyes and the brows: the figure reads as one fused drawing,
+ * not as a set of outlined tubes, and the face survives the smallest zoom.
  *
  * What is *not* here: a name, a role, a profession, a character. Everything the
  * figure is, is drawn from the body's own numbers (height, build, skin, hair,
@@ -76,6 +74,15 @@ export interface BodyLook {
   hair: number;
   hairStyle: number;
   build: number;
+  /**
+   * Flesh, lean mass, leg length and stoop, from the state. They are what makes
+   * two people of the same height different silhouettes; absent values fall back
+   * to an average body, so a caller without them still draws a person.
+   */
+  frame?: number;
+  muscle?: number;
+  legRatio?: number;
+  posture?: number;
   heightM: number;
   injury: number;
   alive: boolean;
@@ -97,11 +104,20 @@ export interface BodyLook {
 export interface BodyPose {
   /** Sprite direction, 0..7 clockwise from east, in screen space. */
   dir: number;
-  /** Walk cycle frame. */
-  frame: 0 | 1;
+  /**
+   * Frame of the cycle. A walk has four of them (contact, passing, contact,
+   * passing); standing still it breathes through two, so nobody is a statue.
+   */
+  frame: number;
   /** Lying down: asleep, or dead. */
   lying: boolean;
   dead: boolean;
+  /**
+   * In the gait: the painter bends a knee only for a body that is going
+   * somewhere. Without it, the two breathing frames would lift a knee of
+   * every person who stands still.
+   */
+  moving: boolean;
 }
 
 /** A colour and the two tones the flat shading uses. */
@@ -218,6 +234,25 @@ export function garmentOf(look: BodyLook): Garment {
  * facings map to eight sprite directions; the west half is the east half
  * mirrored, which is honest about what the eye can tell at 64 px.
  */
+/**
+ * Which side of a body the camera is looking at, from the sprite direction.
+ *
+ * Eight directions, three views: east and west are profiles, the three southern
+ * ones show the front and the three northern ones the back. A body walking away
+ * must be drawn from behind — that is the difference between a person and a mask
+ * — so the diagonals are decided by which half of the compass they fall in, and
+ * the near-diagonal front view carries the shading that says which way the face
+ * is turned.
+ */
+export function facingOf(dir: number): 'profile' | 'front' | 'back' {
+  const d = ((Math.round(dir) % 8) + 8) % 8;
+  if (d === 0 || d === 4) return 'profile';
+  if (d === 2) return 'front';
+  if (d === 6) return 'back';
+  if (d === 1 || d === 3) return 'front';
+  return 'back';
+}
+
 export function screenDir(facing: number): number {
   // facing 0 = east (+x), 2 = south (+y, toward the camera), 4 = west, 6 = north.
   const f = ((Math.round(facing) % 8) + 8) % 8;
@@ -242,10 +277,15 @@ const SIM_SECONDS_PER_REAL = 86_400 / WORLD.REAL_SECONDS_PER_DAY;
 export const GAIT_SIM_SECONDS = GAIT_SECONDS * SIM_SECONDS_PER_REAL;
 
 export function poseFor(look: BodyLook, facing: number, moving: boolean, minutes: number): BodyPose {
-  if (!look.alive) return { dir: screenDir(facing), frame: 0, lying: true, dead: true };
+  if (!look.alive) return { dir: screenDir(facing), frame: 0, lying: true, dead: true, moving: false };
   const lying = look.action === 'sleep';
-  const frame = moving ? ((Math.floor((minutes * 60) / GAIT_SIM_SECONDS) % 2) as 0 | 1) : 0;
-  return { dir: screenDir(facing), frame, lying, dead: false };
+  // Four frames per stride: the near leg forward, passing, the far leg forward,
+  // passing. Two frames read as a limp at every speed.
+  const step = Math.floor((minutes * 60) / GAIT_SIM_SECONDS);
+  // Standing: a slow breath, two frames over about four real seconds. The body
+  // is never a still image, and a resting person is not a paused one.
+  const frame = moving ? ((step % 4) + 4) % 4 : ((Math.floor((minutes * 60) / (GAIT_SIM_SECONDS * 7)) % 2) * 2);
+  return { dir: screenDir(facing), frame, lying, dead: false, moving };
 }
 
 
@@ -306,11 +346,15 @@ export function bodyFrame(heightM: number, lying = false, scale = 1): { w: numbe
 export function bodyKey(look: BodyLook, pose: BodyPose): string {
   return [
     look.id, look.sex, look.skin, look.hair, look.hairStyle, Math.round(look.build * 20),
+    // The shape of the person is in the key: a body that has filled out or built
+    // up is a different drawing, and the map must not keep the old one.
+    Math.round((look.frame ?? 0.5) * 12), Math.round((look.muscle ?? 0.4) * 12),
+    Math.round((look.legRatio ?? 0.487) * 40), Math.round((look.posture ?? 0) * 12),
     Math.round(look.heightM * 100), Math.round(look.injury * 10), look.alive ? 1 : 0,
     // A belly grows by the month, so the drawing is keyed by the month: eight
     // repaints over a pregnancy instead of one per frame.
     Math.round((look.pregnant ?? 0) * 8),
-    paletteKey(look), pose.dir, pose.frame, pose.lying ? 1 : 0,
+    paletteKey(look), pose.dir, pose.frame, pose.lying ? 1 : 0, pose.moving ? 1 : 0,
   ].join('|');
 }
 
@@ -362,11 +406,17 @@ interface Figure {
   kneeHalf: number;
   ankleHalf: number;
   armHalf: number;
-  bob: number;
-  /** Lateral offset of the feet along the walk cycle. */
-  stride: number;
   /** How far the body leans when it limps. */
   injury: number;
+  /**
+   * Which way a three-quarter view turns, -1, 0 or +1.
+   *
+   * Eight facings are not three: a body walking south-east must not be the
+   * identical sprite of one walking south, or the figure never visibly turns.
+   * The diagonals shift the face, the hair and the near shoulder by this much,
+   * and the cardinals are 0.
+   */
+  turn: number;
 }
 
 function measure(look: BodyLook, pose: BodyPose, px: number, floor: number, hatH: number): Figure {
@@ -377,25 +427,40 @@ function measure(look: BodyLook, pose: BodyPose, px: number, floor: number, hatH
   // width is carried in front (see the belly in `draw`): a pregnancy is anatomy,
   // not an accessory pinned to the figure.
   const belly = Math.max(0, Math.min(1, look.pregnant ?? 0));
+  // The shape of the person: flesh (a spare frame or a heavy one), lean mass
+  // (shoulders and arms that have worked), leg length and a back bent by years.
+  const flesh = Math.max(0, Math.min(1, look.frame ?? 0.5));
+  const lean = Math.max(0, Math.min(1, look.muscle ?? 0.45));
+  const legs = Math.max(0.4, Math.min(0.58, look.legRatio ?? 0.487));
+  const stoop = Math.max(0, Math.min(1, look.posture ?? 0));
+  const waistLift = (legs - 0.487) * 1.6;
   // A child carries a bigger skull on a shorter body: that single ratio is what
   // makes a child read as a child at follow zoom.
-  const headR = px * (child ? 0.082 : 0.070);
-  const headTop = floor - px + hatH;
+  const headR = px * (child ? 0.082 : 0.070) * (1 + (flesh - 0.5) * 0.08);
+  const headTop = floor - px + hatH + px * stoop * 0.03;
   const headCy = headTop + headR;
   const chinY = headCy + headR;
   const shoulderY = chinY + px * 0.038;
-  const waistY = floor - px * 0.548;
+  const waistY = floor - px * (0.548 + waistLift);
   const chestY = shoulderY + (waistY - shoulderY) * 0.44;
-  const hipY = floor - px * 0.487;
+  const hipY = floor - px * (0.487 + waistLift);
   const profile = pose.dir === 0 || pose.dir === 4;
-  const strideMag = profile ? 0.03 : 0.014;
+  // Screen side a diagonal faces: south-east and north-east turn right, their
+  // mirrors left. The cardinals do not turn.
+  const turn = pose.dir === 1 || pose.dir === 7 ? 1 : pose.dir === 3 || pose.dir === 5 ? -1 : 0;
+  // Seen from the side a chest is deep, not wide, and the limbs overlap into
+  // one mass each: a profile drawn with the front widths reads as a plank
+  // turned edge-on.
+  const depth = profile ? 1 : 0;
   return {
     px,
     floor,
     female,
     build,
     headR,
-    headX: profile ? headR * 0.26 : 0,
+    // A stooping body carries its head forward of its shoulders, which is the
+    // whole difference between twenty years old and seventy at this size.
+    headX: (profile ? headR * 0.26 : 0) + px * stoop * 0.052,
     headCy,
     chinY,
     shoulderY,
@@ -404,17 +469,20 @@ function measure(look: BodyLook, pose: BodyPose, px: number, floor: number, hatH
     hipY,
     kneeY: floor - px * 0.258,
     ankleY: floor - px * 0.052,
-    shoulderHalf: px * (female ? 0.142 : 0.163) * build,
-    chestHalf: px * (female ? 0.132 : 0.150) * build,
-    waistHalf: px * (female ? 0.088 : 0.104) * build * (1 + 0.22 * Math.pow(belly, 1.45)),
-    hipHalf: px * (female ? 0.116 : 0.102) * build * (1 + 0.1 * Math.pow(belly, 1.45)),
-    thighHalf: px * 0.054 * build,
-    kneeHalf: px * 0.04 * build,
+    shoulderHalf: px * (female ? 0.142 : 0.163) * build * (0.9 + lean * 0.26) * (1 - depth * 0.28),
+    chestHalf: px * (female ? 0.132 : 0.150) * build * (0.9 + lean * 0.24 + flesh * 0.12) * (1 - depth * 0.4),
+    // A heavy body is wider at the waist and the hips and a spare one is narrow:
+    // that is the difference a silhouette can show at forty pixels.
+    waistHalf: px * (female ? 0.088 : 0.104) * build * (0.8 + flesh * 0.55) * (1 + 0.22 * Math.pow(belly, 1.45)) * (1 - depth * 0.38),
+    hipHalf: px * (female ? 0.116 : 0.102) * build * (0.86 + flesh * 0.4) * (1 + 0.1 * Math.pow(belly, 1.45)) * (1 - depth * 0.34),
+    thighHalf: px * 0.054 * build * (0.78 + flesh * 0.6 + lean * 0.18) * (1 - depth * 0.15),
+    kneeHalf: px * 0.04 * build * (0.9 + flesh * 0.3) * (1 - depth * 0.1),
     ankleHalf: px * 0.031 * build,
-    armHalf: px * 0.033 * build,
-    bob: pose.frame === 0 ? 0 : px * 0.006,
-    stride: px * strideMag * (pose.frame === 0 ? 1 : -1),
+    armHalf: px * 0.033 * build * (0.85 + lean * 0.45 + flesh * 0.15) * (1 - depth * 0.08),
+    // The gait itself lives in the painter, where the phase can bend a knee
+    // and lift a heel — no field here can carry that.
     injury: Math.min(1, Math.max(0, look.injury)),
+    turn,
   };
 }
 
@@ -460,9 +528,13 @@ export function paintBody(
   const clothed = g.cut !== 'wrap';
   const inkColor = silhouette ? '#0b1a26' : 'rgba(26,15,10,0.82)';
   const lineW = Math.max(1, px * 0.019);
-  const edge = lineW * 1.05;
-  const profile = pose.dir === 0 || pose.dir === 4;
-  const back = pose.dir === 6 || pose.dir === 7;
+  // 0 E, 1 SE, 2 S (toward the camera), 3 SW, 4 W, 5 NW, 6 N, 7 NE (away). A body
+  // walking away is seen from behind: the north half of the compass, not one
+  // direction of it. Before, only two of the eight showed a back — the rest
+  // walked away with a face on the back of their head.
+  const view = facingOf(pose.dir);
+  const profile = view === 'profile';
+  const back = view === 'back';
   const mirror = pose.dir === 3 || pose.dir === 4 || pose.dir === 5;
 
   /** The standing figure, drawn around the origin between its feet. */
@@ -470,121 +542,361 @@ export function paintBody(
   ctx.save();
   if (mirror) ctx.scale(-1, 1);
 
-  const farFootX = -f.hipHalf * 0.5 - f.stride;
-  const nearFootX = f.hipHalf * 0.5 + f.stride;
+  // ---- the person this is -----------------------------------------------
+  // Jaw width, chin length, brow height, nose size, lip fullness, hairline and
+  // hair volume all come out of the body's own identity, so a face is stable
+  // for that person on every client — and two people of the same age in the
+  // same place do not share a face. No randomness anywhere: the body is the seed.
+  const vh = hashOf(`${look.id}|face`);
+  const vb = (shift: number): number => ((vh >>> shift) & 15) / 15;
+  const jawV = vb(0);
+  const chinV = vb(4);
+  const browV = vb(8);
+  const noseV = vb(12);
+  const lipV = vb(16);
+  const lineV = vb(20);
+  const volV = vb(24);
+  const hairVol = 1 + (volV - 0.25) * 0.16;
+  const r = f.headR;
+  const hx = f.headX;
+  const lipC = mix(SKIN[look.skin % SKIN.length], [141, 58, 52], f.female ? 0.5 : 0.32);
 
-  /** A closed path: filled and outlined in ink, filled in colour. */
+  // ---- the gait ----------------------------------------------------------
+  // Four frames a stride: the near leg forward, passing, the far leg forward,
+  // passing. `swing` is ±1 on the contacts and 0 on the passing frames — which
+  // are also the two frames a standing body breathes through, so a person at
+  // rest never holds a scissored stance. The swinging leg lifts and bends its
+  // knee between the contacts, the arms counter-swing, and the body settles a
+  // little onto the support leg.
+  const phase = (pose.frame / 4) * Math.PI * 2;
+  const swing = Math.sin(phase);
+  // The lift rides on the *passing* frames: cos is 1 on the frames where the
+  // leg swings forward under the body, 0 on the contacts — and the two
+  // breathing frames only ever carry it for a body that is actually walking.
+  const liftN = pose.moving ? Math.max(0, Math.cos(phase)) : 0;
+  const liftF = pose.moving ? Math.max(0, -Math.cos(phase)) : 0;
+  // The body vaults over the support leg as the free foot passes: it is highest
+  // mid-stride and settles a little onto the contacts.
+  const bob = -Math.max(liftN, liftF) * px * 0.004 + (pose.moving ? Math.abs(swing) * px * 0.002 : 0);
+  // The gait is the body's own: long-striders and shufflers, loose arms and
+  // arms held close, all drawn from the identity so a walker is recognisable
+  // by how they walk before their face can be told apart.
+  const gaitH = hashOf(`${look.id}|gait`);
+  const gaitV = ((gaitH >>> 2) & 15) / 15;
+  const armAmp = 0.7 + (((gaitH >>> 8) & 15) / 15) * 0.6;
+  const strideX = (profile ? px * 0.064 : px * 0.023) * (0.8 + gaitV * 0.4);
+  const liftPx = (profile ? px * 0.048 : px * 0.038) * (0.75 + gaitV * 0.5);
+  const cy = f.headCy + bob;
+
+  /** A closed path: filled in colour, or in the shadow's own ink. */
   const shape = (path: () => void, fill: string | CanvasGradient): void => {
     ctx.beginPath();
     path();
-    if (silhouette) {
-      ctx.fillStyle = inkColor;
-      ctx.fill();
-      return;
-    }
-    ctx.fillStyle = fill;
+    ctx.fillStyle = silhouette ? inkColor : fill;
     ctx.fill();
   };
 
-  /** A limb: a round-capped segment, thick in ink so the union stays closed. */
-  const limb = (x0: number, y0: number, x1: number, y1: number, wd: number, fill: string): void => {
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = silhouette ? inkColor : fill;
-    ctx.lineWidth = silhouette ? wd + edge * 2 : wd;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
+  /**
+   * A limb as a ribbon through its joints: [x, y, half width] at the root, the
+   * joints and the tip, the width tapering between them. The taper is what
+   * makes an upper arm, an elbow and a forearm read instead of a tube — and a
+   * thigh, a knee and a calf instead of a longer tube.
+   */
+  const limb = (pts: ReadonlyArray<[number, number, number]>, fill: string): void => {
+    const n = pts.length;
+    const left: Array<[number, number]> = [];
+    const right: Array<[number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const [x, y, hw] = pts[i];
+      const p0 = i === 0 ? pts[0] : pts[i - 1];
+      const p1 = i === n - 1 ? pts[n - 1] : pts[i + 1];
+      let dx = p1[0] - p0[0];
+      let dy = p1[1] - p0[1];
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      left.push([x - dy * hw, y + dx * hw]);
+      right.push([x + dy * hw, y - dx * hw]);
+    }
+    shape(() => {
+      ctx.moveTo(left[0][0], left[0][1]);
+      for (let i = 1; i < n; i++) ctx.lineTo(left[i][0], left[i][1]);
+      // Soft caps over the tip and the root.
+      ctx.quadraticCurveTo(pts[n - 1][0], pts[n - 1][1], right[n - 1][0], right[n - 1][1]);
+      for (let i = n - 2; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+      ctx.quadraticCurveTo(pts[0][0], pts[0][1], left[0][0], left[0][1]);
+      ctx.closePath();
+    }, fill);
   };
 
   const headPath = (): void => {
-    const r = f.headR;
-    ctx.moveTo(f.headX - r * 0.88, f.headCy - r * 0.2);
+    if (profile) {
+      // A head from the side is not the front seen thinner: the skull mass sits
+      // at the back, the forehead slopes forward, and the brow, the nose, the
+      // lips and the chin are part of the *outline*. That outline is what tells
+      // the eye the figure has turned; one eye on a front-shaped oval reads as
+      // a face missing an eye, which is exactly how it looked.
+      const tipX = hx + r * (1.0 + noseV * 0.16);
+      const tipY = cy + r * (0.05 + noseV * 0.06);
+      const lipOut = hx + r * (0.58 + lipV * 0.12);
+      ctx.moveTo(hx + r * 0.55, cy - r * 0.9);
+      ctx.bezierCurveTo(
+        hx - r * 0.18, cy - r * 1.16,
+        hx - r * 0.98, cy - r * 0.7,
+        hx - r * 1.02 * hairVol, cy + r * 0.1,
+      );
+      ctx.bezierCurveTo(
+        hx - r * 1.06 * hairVol, cy + r * 0.62,
+        hx - r * 0.6, cy + r * 1.0,
+        hx - r * 0.16, cy + r * 1.02,
+      );
+      // Under the jaw, forward to the chin.
+      ctx.bezierCurveTo(
+        hx + r * 0.3, cy + r * 1.04,
+        hx + r * 0.6, cy + r * 0.88,
+        hx + r * 0.68, cy + r * (0.62 + chinV * 0.12),
+      );
+      // Chin front, lips, philtrum.
+      ctx.bezierCurveTo(
+        hx + r * 0.72, cy + r * (0.56 + chinV * 0.1),
+        hx + r * 0.6, cy + r * 0.56,
+        hx + r * 0.62, cy + r * 0.52,
+      );
+      ctx.bezierCurveTo(
+        lipOut - r * 0.04, cy + r * 0.51,
+        lipOut, cy + r * 0.47,
+        hx + r * 0.62, cy + r * 0.44,
+      );
+      // Under the nose, out to the tip, back up the bridge to the brow.
+      ctx.bezierCurveTo(
+        hx + r * 0.68, cy + r * 0.38,
+        hx + r * 0.7, cy + r * 0.34,
+        tipX - r * 0.22, tipY + r * 0.05,
+      );
+      ctx.bezierCurveTo(
+        tipX, tipY,
+        hx + r * 0.78, cy - r * 0.08,
+        hx + r * 0.74, cy - r * 0.18,
+      );
+      ctx.bezierCurveTo(
+        hx + r * 0.77, cy - r * 0.38,
+        hx + r * 0.72, cy - r * 0.7,
+        hx + r * 0.55, cy - r * 0.9,
+      );
+      ctx.closePath();
+      return;
+    }
+    // Front and three-quarter: a skull with a real jaw, not an egg. The jaw
+    // width and the chin length are the body's own — the two most readable
+    // signs of one face not being another.
+    const jw = r * (f.female ? 0.5 : 0.56) * (0.88 + jawV * 0.28);
+    const cd = r * (1.0 + (chinV - 0.35) * 0.14);
+    ctx.moveTo(hx - r * 0.92, cy - r * 0.28);
     ctx.bezierCurveTo(
-      f.headX - r * 0.98, f.headCy - r * 1.12,
-      f.headX + r * 0.98, f.headCy - r * 1.12,
-      f.headX + r * 0.88, f.headCy - r * 0.2,
+      hx - r * 1.0 * hairVol, cy - r * 1.14 * hairVol,
+      hx + r * 1.0 * hairVol, cy - r * 1.14 * hairVol,
+      hx + r * 0.92, cy - r * 0.28,
     );
-    ctx.bezierCurveTo(
-      f.headX + r * 0.92, f.headCy + r * 0.72,
-      f.headX + r * 0.46, f.headCy + r * 1.02,
-      f.headX, f.headCy + r * 1.02,
-    );
-    ctx.bezierCurveTo(
-      f.headX - r * 0.46, f.headCy + r * 1.02,
-      f.headX - r * 0.92, f.headCy + r * 0.72,
-      f.headX - r * 0.88, f.headCy - r * 0.2,
-    );
+    ctx.quadraticCurveTo(hx + r * 0.97, cy + r * 0.14, hx + jw, cy + r * 0.66);
+    ctx.quadraticCurveTo(hx + jw * 0.62, cy + cd, hx, cy + cd);
+    ctx.quadraticCurveTo(hx - jw * 0.62, cy + cd, hx - jw, cy + r * 0.66);
+    ctx.quadraticCurveTo(hx - r * 0.97, cy + r * 0.14, hx - r * 0.92, cy - r * 0.28);
     ctx.closePath();
   };
 
   const torsoPath = (): void => {
     const hunch = f.injury * px * 0.012;
-    const top = f.shoulderY + f.bob + hunch;
+    const top = f.shoulderY + bob + hunch;
     const drop = f.injury * px * 0.02;
-    ctx.moveTo(-f.shoulderHalf, top + drop);
-    ctx.quadraticCurveTo(-f.chestHalf * 1.02, top + (f.chestY - top) * 0.5, -f.chestHalf, f.chestY);
-    ctx.quadraticCurveTo(-f.waistHalf * 1.04, (f.chestY + f.waistY) * 0.5, -f.waistHalf, f.waistY);
-    ctx.quadraticCurveTo(-f.hipHalf * 1.04, (f.waistY + f.hipY) * 0.5, -f.hipHalf, f.hipY);
-    ctx.quadraticCurveTo(0, f.hipY + px * 0.008, f.hipHalf, f.hipY);
+    if (profile) {
+      // From the side a torso is a chest and a back, a belly and a buttock —
+      // not a front view squashed thin.
+      ctx.moveTo(-f.shoulderHalf * 0.9, top + drop);
+      ctx.quadraticCurveTo(-f.chestHalf * 0.95, top + (f.chestY - top) * 0.5, -f.chestHalf * 0.98, f.chestY);
+      ctx.quadraticCurveTo(-f.waistHalf * 1.0, (f.chestY + f.waistY) * 0.5, -f.waistHalf * 1.02, f.waistY);
+      ctx.quadraticCurveTo(-f.hipHalf * 1.1, (f.waistY + f.hipY) * 0.5, -f.hipHalf * 1.18, f.hipY);
+      ctx.quadraticCurveTo(0, f.hipY + px * 0.009, f.hipHalf * 1.02, f.hipY);
+      ctx.quadraticCurveTo(f.hipHalf * 1.05, (f.waistY + f.hipY) * 0.5, f.waistHalf * 0.98, f.waistY);
+      ctx.quadraticCurveTo(f.chestHalf * 1.02, (f.chestY + f.waistY) * 0.5, f.chestHalf * 1.04, f.chestY);
+      ctx.quadraticCurveTo(f.chestHalf * 1.0, top + (f.chestY - top) * 0.5, f.shoulderHalf * 0.92, top + drop);
+      // The trapezius runs to the neck root, forward of the spine.
+      ctx.quadraticCurveTo(f.chestHalf * 0.2, top - px * 0.007, hx - r * 0.3, top - px * 0.002);
+      ctx.quadraticCurveTo(-f.shoulderHalf * 0.7, top - px * 0.005, -f.shoulderHalf * 0.9, top + drop);
+      ctx.closePath();
+      return;
+    }
+    // A turned body is not the front view again: its far side is foreshortened
+    // and its near shoulder sits a touch lower, which at this size is the whole
+    // of what "turned" means.
+    const farW = f.turn !== 0 ? 0.84 : 1;
+    const sld = f.turn !== 0 ? px * 0.003 : 0;
+    ctx.moveTo(-f.shoulderHalf * farW, top + drop - sld);
+    ctx.quadraticCurveTo(-f.chestHalf * 1.02 * farW, top + (f.chestY - top) * 0.5, -f.chestHalf * farW, f.chestY);
+    ctx.quadraticCurveTo(-f.waistHalf * 1.04 * farW, (f.chestY + f.waistY) * 0.5, -f.waistHalf * farW, f.waistY);
+    ctx.quadraticCurveTo(-f.hipHalf * 1.04 * farW, (f.waistY + f.hipY) * 0.5, -f.hipHalf * farW, f.hipY);
+    ctx.quadraticCurveTo(0, f.hipY + px * 0.009, f.hipHalf, f.hipY);
     ctx.quadraticCurveTo(f.hipHalf * 1.04, (f.waistY + f.hipY) * 0.5, f.waistHalf, f.waistY);
     ctx.quadraticCurveTo(f.waistHalf * 1.04, (f.chestY + f.waistY) * 0.5, f.chestHalf, f.chestY);
-    ctx.quadraticCurveTo(f.chestHalf * 1.02, top + (f.chestY - top) * 0.5, f.shoulderHalf, top + drop);
+    ctx.quadraticCurveTo(f.chestHalf * 1.02, top + (f.chestY - top) * 0.5, f.shoulderHalf, top + drop + sld);
     // The trapezius: the shoulders rise into the neck instead of ending flat.
     ctx.quadraticCurveTo(f.chestHalf * 0.4, top - px * 0.006, 0, top - px * 0.004);
-    ctx.quadraticCurveTo(-f.chestHalf * 0.4, top - px * 0.006, -f.shoulderHalf, top + drop);
+    ctx.quadraticCurveTo(-f.chestHalf * 0.4, top - px * 0.006, -f.shoulderHalf * farW, top + drop - sld);
     ctx.closePath();
   };
 
   /** A soft vertical ramp: light on the far side, base in the middle, shade near. */
-  const clothFill = (r: Ramp, half: number): CanvasGradient => {
+  const clothFill = (r2: Ramp, half: number): CanvasGradient => {
     const grad = ctx.createLinearGradient(-half, 0, half, 0);
-    grad.addColorStop(0, r.light);
-    grad.addColorStop(0.42, r.base);
-    grad.addColorStop(1, r.dark);
+    grad.addColorStop(0, r2.light);
+    grad.addColorStop(0.42, r2.base);
+    grad.addColorStop(1, r2.dark);
     return grad;
   };
 
-  // The order of the colour pass is the order in which a body is looked at: the
-  // far arm, the legs, the torso over them, the cloth over the torso, the near
-  // arm in front, then the neck and the head.
-  const armFrom = (side: number, shade: string, light: string, hand: string): void => {
-    const sx = side * f.shoulderHalf * 0.88;
-    const sy = f.shoulderY + f.bob + px * 0.035;
-    const ex = side * (f.shoulderHalf + f.armHalf * 0.5) + f.stride * 0.6;
-    const ey = (f.shoulderY + f.hipY) * 0.5 + px * 0.02;
-    const wx = side * (f.chestHalf + f.armHalf * 0.7) + f.stride;
-    const wy = f.hipY + px * 0.03;
-    limb(sx, sy, ex, ey, f.armHalf * 2.1, shade);
-    limb(ex, ey, wx, wy, f.armHalf * 1.75, light);
-    // The hand: a loose fist, not a dot on the end of a stick.
-    if (!silhouette) {
-      ctx.fillStyle = hand;
+  /**
+   * A foot: a heel under the ankle and an instep out to a toe box, landing on
+   * the ground line under the body — never a dot, never floating. From behind
+   * it is the heel and the line of the sole; a lifted foot hangs from the ankle.
+   */
+  const foot = (ax: number, ay: number, lift: number, fill: string, far: boolean): void => {
+    const groundY = ay + px * 0.052;
+    const footH = px * 0.02;
+    if (!silhouette && lift < px * 0.008) {
+      // The sole shadow: a body stands on the ground, it never floats above it.
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = '#241a12';
       ctx.beginPath();
-      ctx.ellipse(wx, wy + f.armHalf * 0.4, f.armHalf * 0.95, f.armHalf * 1.05, 0, 0, Math.PI * 2);
+      ctx.ellipse(ax + (profile ? px * 0.01 : 0), f.floor + px * 0.001, px * (back ? 0.028 : 0.042), px * 0.005, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    if (back) {
+      limb([
+        [ax, ay - px * 0.008, f.ankleHalf * 0.95],
+        [ax, groundY - footH * 0.9, px * 0.014],
+      ], fill);
+      shape(() => {
+        ctx.ellipse(ax, groundY - footH * 0.6, px * 0.019, footH * 0.65, 0, 0, Math.PI * 2);
+      }, fill);
+      if (!silhouette) {
+        // From behind the sole is the line under the heel.
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = '#241a12';
+        ctx.lineWidth = Math.max(1, px * 0.005);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ax - px * 0.017, groundY - px * 0.001);
+        ctx.lineTo(ax + px * 0.017, groundY - px * 0.001);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      return;
+    }
+    // Feet point the way the body looks, and splay outward when they face us:
+    // a flat wedge of heel and instep and toe box, never a ball under the leg.
+    const dir = profile ? 1 : far ? -0.42 : 0.42;
+    const len = px * (profile ? 0.098 : 0.058);
+    const heelX = ax - dir * len * 0.3;
+    const toeX = ax + dir * len * 0.72;
+    shape(() => {
+      ctx.ellipse(heelX, groundY - footH * 0.6, footH * 1.0, footH * 0.72, 0, 0, Math.PI * 2);
+    }, fill);
+    limb([
+      [heelX, groundY - footH * 0.62, footH * 0.72],
+      [(heelX + toeX) * 0.5, groundY - footH * 0.5, footH * 0.58],
+      [toeX, groundY - footH * 0.42, footH * 0.42],
+    ], fill);
+    if (!silhouette) {
+      // The sole line: a foot has a bottom and that bottom sits on the ground.
+      ctx.globalAlpha = 0.3;
+      ctx.strokeStyle = '#241a12';
+      ctx.lineWidth = Math.max(1, px * 0.005);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(heelX - footH * 0.7, groundY - px * 0.001);
+      ctx.lineTo(toeX + dir * footH * 0.4, groundY - px * 0.001);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   };
 
-  const legFrom = (x: number, shade: string, light: string, foot: string, far: boolean): void => {
-    const hipX = x * 0.55;
-    const kneeX = x + f.stride * 0.35;
-    const ankleX = x + f.stride * 0.6;
-    const footY = f.ankleY + (far ? -px * 0.006 : 0);
-    // A leg is a thigh and a calf that meet at a knee, not one straight tube.
-    limb(hipX, f.hipY - px * 0.01, kneeX, f.kneeY, f.thighHalf * 2, shade);
-    limb(kneeX, f.kneeY, ankleX, footY, f.kneeHalf * 1.9, light);
-    // The foot points the way the body looks.
-    const footDir = profile ? 1 : 0.2;
-    if (!silhouette) {
-      ctx.fillStyle = foot;
-      ctx.beginPath();
+  /**
+   * A hand: tapered from the wrist to the fingertips, a thumb that hangs on the
+   * inside of the palm, fingers suggested by the shape of the whole — never a
+   * circle at the end of a tube, and never a fist typed with lines at this size.
+   */
+  const handAt = (wx: number, wy: number, dx: number, dy: number, fill: string, side: number): void => {
+    const len = px * 0.034;
+    const tx = wx + dx * len;
+    const ty = wy + dy * len;
+    limb([
+      [wx, wy, f.armHalf * 0.78],
+      [wx + dx * len * 0.55, wy + dy * len * 0.55, f.armHalf * 0.88],
+      [tx, ty, f.armHalf * 0.5],
+    ], fill);
+    shape(() => {
       ctx.ellipse(
-        ankleX + px * 0.022 * footDir, footY + px * 0.012,
-        px * (far ? 0.038 : 0.042), px * 0.019, 0, 0, Math.PI * 2,
+        wx + dx * len * 0.42 + (profile ? f.armHalf * 0.55 : -side * f.armHalf * 0.55),
+        wy + dy * len * 0.42 + f.armHalf * 0.12,
+        f.armHalf * 0.52, f.armHalf * 0.44, 0, 0, Math.PI * 2,
       );
-      ctx.fill();
+    }, fill);
+    if (!silhouette && px >= 120) {
+      // Two grooves at the tip, only where a pixel can carry them.
+      ctx.globalAlpha = 0.22;
+      ctx.strokeStyle = '#2a1d16';
+      ctx.lineWidth = Math.max(1, px * 0.004);
+      ctx.lineCap = 'round';
+      for (const k of [0.78, 0.9]) {
+        ctx.beginPath();
+        ctx.moveTo(wx + dx * len * k - dy * f.armHalf * 0.28, wy + dy * len * k + dx * f.armHalf * 0.28);
+        ctx.lineTo(wx + dx * len * k + dy * f.armHalf * 0.28, wy + dy * len * k - dx * f.armHalf * 0.28);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
+  };
+
+  // The order of the colour pass is the order a body is looked at in: the far
+  // arm, the legs, the torso over the hips, the cloth over the torso, the near
+  // arm in front, then the neck and the head.
+  const armFrom = (side: number, tones: { up: string; lo: string; hand: string }, far: boolean): void => {
+    // Arms counter-swing the same-side leg, with the body's own looseness.
+    const os = (far ? 1 : -1) * swing * armAmp;
+    const jx = side * f.shoulderHalf * 0.9;
+    const jy = f.shoulderY + bob + px * 0.033;
+    const ex = side * (f.shoulderHalf * 0.92 + f.armHalf * 0.9) + os * strideX * 0.4 + (profile ? -px * 0.006 : 0);
+    const ey = jy + px * 0.152;
+    const wx = side * (f.chestHalf + f.armHalf * 1.3) + os * strideX * 0.85 + (profile ? px * 0.004 : 0);
+    const wy = f.hipY + px * 0.026 + bob;
+    // A shoulder that is a cap, then the upper arm, the elbow, the forearm.
+    shape(() => {
+      ctx.ellipse(jx, jy + px * 0.004, f.armHalf * 1.32, f.armHalf * 1.12, 0, 0, Math.PI * 2);
+    }, tones.up);
+    limb([[jx, jy + px * 0.002, f.armHalf * 1.14], [ex, ey, f.armHalf * 0.95]], tones.up);
+    limb([[ex, ey, f.armHalf * 0.9], [wx, wy, f.armHalf * 0.62]], tones.lo);
+    const dx = wx - ex;
+    const dy = wy - ey;
+    const dl = Math.hypot(dx, dy) || 1;
+    handAt(wx, wy, dx / dl, dy / dl, tones.hand, side);
+  };
+
+  const legFrom = (side: number, tones: { thigh: string; calf: string; foot: string }, far: boolean): void => {
+    const os = (far ? -1 : 1) * swing;
+    const lift = (far ? liftF : liftN) * liftPx;
+    const jx = side * f.hipHalf * 0.5;
+    const jy = f.hipY + px * 0.008;
+    const ax = jx + os * strideX;
+    // The lifted foot kicks up only in a side view; facing the camera it steps
+    // *toward* the viewer instead — down the screen, not up it.
+    const ay = f.ankleY - lift * (profile ? 1 : -0.35) + (profile ? 0 : os * px * 0.01);
+    const kx = (jx + ax) * 0.5 + (profile ? px * 0.014 + lift * 0.35 : far ? -px * 0.004 : px * 0.004);
+    const ky = f.kneeY - lift * 0.55;
+    // A thigh, a knee, a calf: two ribbons that meet at the joint, and the
+    // swinging leg lifts its knee and its foot clear of the ground.
+    limb([[jx, jy, f.thighHalf], [kx, ky, f.kneeHalf]], tones.thigh);
+    limb([[kx - (profile ? px * 0.003 : 0), ky - px * 0.001, f.kneeHalf * 0.92], [ax, ay, f.ankleHalf]], tones.calf);
+    foot(ax, ay, lift, tones.foot, far);
   };
 
   const draw = (): void => {
@@ -592,81 +904,118 @@ export function paintBody(
     const bodyTone = clothed ? clothFill(g.cloth, f.chestHalf) : skinTone;
 
     // Far arm, behind the torso.
-    armFrom(-1, skin.mid, skin.mid, skin.mid);
+    armFrom(-1, { up: skin.mid, lo: skin.mid, hand: skin.mid }, true);
 
     // Legs.
-    legFrom(farFootX, clothed ? g.boots.mid : skin.mid, clothed ? g.boots.mid : skin.mid, clothed ? g.boots.base : skin.mid, true);
-    legFrom(nearFootX, clothed ? g.boots.dark : skin.dark, clothed ? g.boots.base : skin.base, clothed ? g.boots.base : skin.base, false);
+    legFrom(-1, { thigh: clothed ? g.boots.mid : skin.mid, calf: clothed ? g.boots.mid : skin.mid, foot: clothed ? g.boots.base : skin.mid }, true);
+    legFrom(1, { thigh: clothed ? g.boots.base : skin.base, calf: clothed ? g.boots.base : skin.base, foot: clothed ? g.boots.base : skin.base }, false);
 
-    // The neck, before the torso so the torso covers its root.
+    // The neck, before the torso so the torso covers its root: a column that
+    // widens into the trapezius slope, forward of the spine on a profile.
     shape(() => {
-      const nw = f.headR * 0.42;
-      ctx.moveTo(f.headX - nw, f.chinY - px * 0.005);
-      ctx.lineTo(f.headX + nw, f.chinY - px * 0.005);
-      ctx.lineTo(f.headX + nw * 1.25, f.shoulderY + px * 0.01);
-      ctx.lineTo(f.headX - nw * 1.25, f.shoulderY + px * 0.01);
+      if (profile) {
+        ctx.moveTo(hx - r * 0.5, f.chinY + bob - px * 0.002);
+        ctx.lineTo(hx + r * 0.34, f.chinY + bob - px * 0.006);
+        ctx.lineTo(hx + r * 0.52, f.shoulderY + bob + px * 0.012);
+        ctx.lineTo(hx - r * 0.72, f.shoulderY + bob + px * 0.012);
+      } else {
+        const nw = r * 0.42;
+        ctx.moveTo(hx - nw, f.chinY + bob - px * 0.004);
+        ctx.lineTo(hx + nw, f.chinY + bob - px * 0.004);
+        ctx.lineTo(hx + nw * 1.3, f.shoulderY + bob + px * 0.012);
+        ctx.lineTo(hx - nw * 1.3, f.shoulderY + bob + px * 0.012);
+      }
       ctx.closePath();
     }, silhouette ? inkColor : skin.dark);
 
     // The torso.
     shape(torsoPath, bodyTone);
 
-    // The cloth at the hips: a wrap at day 0, a skirt once cloth exists.
-    //
-    // The wrap is not a cylinder: it is a hide wound twice around the hips and
-    // knotted on one side, so the far edge rides high, the near hem hangs low,
-    // and the front is a flap that overlaps the rest. A straight top edge and a
-    // level hem is what made the first version read as a diaper.
-    const skirtTop = f.waistY - px * 0.006;
-    const skirtBottom = g.cut === 'wrap'
-      ? f.floor - px * 0.405
-      : g.cut === 'tunic'
-        ? f.floor - px * 0.27
-        : f.floor - px * 0.05;
-    const skirtTopHalf = f.waistHalf * 1.03;
-    const skirtBottomHalf = (g.cut === 'robe' || g.cut === 'cloak' ? f.hipHalf * 1.55 : g.cut === 'wrap' ? f.hipHalf * 1.1 : f.hipHalf * 1.2) * f.build;
-    const farTop = skirtTop - px * (g.cut === 'wrap' ? 0.012 : 0);
-    const nearTop = skirtTop + px * (g.cut === 'wrap' ? 0.008 : 0);
-    const farHem = skirtBottom + (g.cut === 'wrap' ? px * 0.028 : 0);
-    const nearHem = skirtBottom - (g.cut === 'wrap' ? px * 0.018 : px * 0.004);
-    shape(() => {
-      ctx.moveTo(-skirtTopHalf, farTop);
-      ctx.quadraticCurveTo(-skirtBottomHalf * 1.0, (farTop + farHem) * 0.54, -skirtBottomHalf, farHem + f.stride * 0.25);
-      ctx.quadraticCurveTo(0, (farHem + nearHem) * 0.5 + px * 0.012, skirtBottomHalf, nearHem + f.stride * 0.25);
-      ctx.quadraticCurveTo(skirtBottomHalf * 1.02, (nearTop + nearHem) * 0.54, skirtTopHalf, nearTop);
-      // The belly: the top edge follows the body instead of cutting it.
-      ctx.quadraticCurveTo(0, nearTop - px * 0.012, -skirtTopHalf, farTop);
-      ctx.closePath();
-    }, silhouette ? inkColor : clothFill(g.cloth, skirtBottomHalf));
+    // A turned body shades the side away from the camera: the same torso reads
+    // as a box from the front and as a volume from three-quarters.
+    if (!silhouette && f.turn !== 0) {
+      ctx.save();
+      ctx.beginPath();
+      torsoPath();
+      ctx.clip();
+      ctx.globalAlpha = 0.13;
+      ctx.fillStyle = '#1a120c';
+      ctx.fillRect(
+        -f.turn * f.shoulderHalf - (f.turn > 0 ? 0 : f.chestHalf * 0.55),
+        f.shoulderY,
+        f.chestHalf * 0.55,
+        f.hipY - f.shoulderY + px * 0.02,
+      );
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
 
-    // Day 0: the band a woman wraps around her chest. It follows the chest, so
-    // it reads as cloth and not as a strap laid across the figure.
+    // ---- the wrap (day 0), or the skirt the world invents later -----------
+    // A hide wound twice around the hips and knotted on one side: the far edge
+    // rides high, the near hem hangs low, a flap overlaps the front and the
+    // folds converge on the knot. A level band on a straight top edge and a
+    // hem that rides up the thigh reads as a diaper; a belt line that follows
+    // the hips, a drape point between the thighs and a knot on the near hip
+    // read as a garment.
+    const beltHalf = f.waistHalf * 1.06;
+    const hemHalf = (g.cut === 'robe' || g.cut === 'cloak' ? f.hipHalf * 1.6 : g.cut === 'wrap' ? f.hipHalf * 1.18 : f.hipHalf * 1.24) * f.build;
+    const beltYF = f.waistY - px * 0.002;
+    const beltYN = beltYF + px * (g.cut === 'wrap' ? 0.009 : 0.002);
+    const hemYF = g.cut === 'wrap' ? f.floor - px * 0.382 : g.cut === 'tunic' ? f.floor - px * 0.27 : f.floor - px * 0.05;
+    const hemYN = hemYF + px * (g.cut === 'wrap' ? (profile ? -0.014 : 0.03) : 0.004);
+    const sway = swing * px * 0.005;
+    shape(() => {
+      ctx.moveTo(-beltHalf, beltYF);
+      ctx.quadraticCurveTo(-hemHalf * 1.02, (beltYF + hemYF) * 0.5, -hemHalf + sway, hemYF);
+      ctx.quadraticCurveTo(-hemHalf * 0.36 + sway * 0.5, hemYF + px * 0.008, sway * 0.4, (hemYF + hemYN) * 0.5 + px * 0.016);
+      ctx.quadraticCurveTo(hemHalf * 0.4 + sway * 0.6, hemYN + px * 0.008, hemHalf + sway, hemYN);
+      ctx.quadraticCurveTo(hemHalf * 1.02, (beltYN + hemYN) * 0.5, beltHalf, beltYN);
+      // The top edge follows the hips — and the child the body carries.
+      ctx.quadraticCurveTo(0, beltYN - px * (0.014 + (belly > 0 ? 0.01 : 0)), -beltHalf, beltYF);
+      ctx.closePath();
+    }, silhouette ? inkColor : clothFill(g.cloth, hemHalf));
+
+    if (g.cut === 'wrap') {
+      // The flap of the second turn of the hide: a broad tongue from the knot
+      // across the front, in the shade the overlap throws.
+      shape(() => {
+        ctx.moveTo(beltHalf * 0.95, beltYN + px * 0.002);
+        ctx.quadraticCurveTo(hemHalf * 0.5, (beltYN + hemYN) * 0.55, hemHalf * 0.14 + sway * 0.5, hemYN - px * 0.002);
+        ctx.quadraticCurveTo(-hemHalf * 0.05, (hemYN + beltYN) * 0.6, -beltHalf * 0.52, beltYF + px * 0.006);
+        ctx.quadraticCurveTo(0, beltYN - px * 0.012, beltHalf * 0.95, beltYN + px * 0.002);
+        ctx.closePath();
+      }, silhouette ? inkColor : g.cloth.mid);
+    }
+
+    // Day 0: the band a woman wraps around her chest. It follows the chest and
+    // slants the way the wrap does, so it reads as cloth and not as a strap
+    // laid across the figure.
     if (!clothed && f.female) {
       const bandTop = f.chestY - px * 0.035;
       const bandBottom = f.chestY + px * 0.03;
       shape(() => {
-        ctx.moveTo(-f.chestHalf * 1.02, bandTop);
-        ctx.quadraticCurveTo(0, bandTop - px * 0.012, f.chestHalf * 1.02, bandTop);
-        ctx.lineTo(f.chestHalf * 0.96, bandBottom);
-        ctx.quadraticCurveTo(0, bandBottom + px * 0.012, -f.chestHalf * 0.96, bandBottom);
+        ctx.moveTo(-f.chestHalf * 1.02, bandTop - px * 0.004);
+        ctx.quadraticCurveTo(0, bandTop - px * 0.012, f.chestHalf * 1.02, bandTop + px * 0.004);
+        ctx.lineTo(f.chestHalf * 0.96, bandBottom + px * 0.005);
+        ctx.quadraticCurveTo(0, bandBottom + px * 0.012, -f.chestHalf * 0.96, bandBottom - px * 0.005);
         ctx.closePath();
       }, silhouette ? inkColor : clothFill(g.cloth, f.chestHalf));
     }
 
     // The child the body carries comes *forward over the cloth*: at eight months
     // a wrap sits below the bump, not on top of it. It is painted last among the
-    // masses so it is part of the same silhouette (ink first, then colour), and
-    // it is anatomy, not a badge pinned to the figure.
-    if (belly > 0.2) {
+    // masses so it is part of the same silhouette, and it is anatomy, not a
+    // badge pinned to the figure.
+    if (belly > 0.2 && !back) {
       // The bump is round but not a ball: it grows faster in the last months
       // than in the first (a four-month body carries a curve, not a sphere), and
       // it sits between the waist and the top of the wrap.
       const grown = Math.pow(belly, 1.45);
-      const r = px * (0.05 + 0.062 * grown);
-      const cy = f.waistY + px * (0.062 + 0.008 * grown);
+      const br = px * (0.05 + 0.062 * grown);
+      const bcy = f.waistY + px * (0.062 + 0.008 * grown);
       const cxBelly = profile ? px * 0.012 * grown : 0;
       shape(() => {
-        ctx.ellipse(cxBelly, cy, r * (profile ? 1.05 : 0.9), r * 1.12, 0, 0, Math.PI * 2);
+        ctx.ellipse(cxBelly, bcy, br * (profile ? 1.05 : 0.9), br * 1.12, 0, 0, Math.PI * 2);
       }, silhouette ? inkColor : bodyTone);
       if (!silhouette) {
         // The crease under the bump and the shade of its far side: without them
@@ -675,24 +1024,26 @@ export function paintBody(
         ctx.strokeStyle = skin.dark;
         ctx.lineWidth = Math.max(1, px * 0.011);
         ctx.beginPath();
-        ctx.ellipse(cxBelly, cy, r * (profile ? 1.05 : 0.9), r * 1.12, 0, Math.PI * 0.12, Math.PI * 0.88);
+        ctx.ellipse(cxBelly, bcy, br * (profile ? 1.05 : 0.9), br * 1.12, 0, Math.PI * 0.12, Math.PI * 0.88);
         ctx.stroke();
         ctx.globalAlpha = 0.18;
         ctx.strokeStyle = skin.light;
         ctx.beginPath();
-        ctx.ellipse(cxBelly - r * 0.2, cy - r * 0.15, r * 0.6, r * 0.76, 0, Math.PI * 1.05, Math.PI * 1.5);
+        ctx.ellipse(cxBelly - br * 0.2, bcy - br * 0.15, br * 0.6, br * 0.76, 0, Math.PI * 1.05, Math.PI * 1.5);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
     }
 
     // Near arm, in front of the torso.
-    armFrom(1, skin.base, skin.light, skin.base);
+    armFrom(1, { up: skin.base, lo: skin.base, hand: skin.base }, false);
 
-    // The head, hair and whatever covers it.
+    // ---- the head --------------------------------------------------------
+    // Dark under-mass first: it seals the crown into the silhouette wherever
+    // hair or a hat sits.
     if (g.head === 'hair' || g.head === 'cap' || g.head === 'brim') {
       shape(() => {
-        ctx.ellipse(f.headX - (profile ? f.headR * 0.1 : 0), f.headCy - f.headR * 0.06, f.headR * 0.98, f.headR * 1.02, 0, 0, Math.PI * 2);
+        ctx.ellipse(hx - (profile ? r * 0.1 : 0), cy - r * 0.06, r * 0.98 * hairVol, r * 1.02 * hairVol, 0, 0, Math.PI * 2);
       }, silhouette ? inkColor : hair.dark);
     }
     // A fall of long hair hangs *behind* the head and the shoulders: drawn
@@ -700,92 +1051,197 @@ export function paintBody(
     if (g.head === 'hair' || g.head === 'cap' || g.head === 'brim') {
       if (look.hairStyle === 1) {
         shape(() => {
-          const r = f.headR;
-          ctx.moveTo(f.headX - r * 1.02, f.headCy - r * 0.2);
-          ctx.quadraticCurveTo(f.headX - r * 1.18, f.headCy + r * 0.8, f.headX - r * 0.9, f.shoulderY + px * 0.02);
-          ctx.quadraticCurveTo(f.headX - r * 0.4, f.shoulderY + px * 0.05, f.headX, f.shoulderY + px * 0.045);
-          ctx.quadraticCurveTo(f.headX + r * 0.4, f.shoulderY + px * 0.05, f.headX + r * 0.9, f.shoulderY + px * 0.02);
-          ctx.quadraticCurveTo(f.headX + r * 1.18, f.headCy + r * 0.8, f.headX + r * 1.02, f.headCy - r * 0.2);
-          ctx.quadraticCurveTo(f.headX, f.headCy - r * 0.5, f.headX - r * 0.9, f.headCy - r * 0.2);
+          // A curtain of hair hangs behind a head. Seen from the side it must
+          // stop at the jaw, or it wraps the face and the profile reads as a
+          // beard: the front of the skull is the face, and hair is not on it.
+          const front = profile ? 0.16 : 0.9;
+          const frontOut = profile ? 0.3 : 1.18;
+          const frontSide = profile ? 0.06 : 0.4;
+          ctx.moveTo(hx - r * 1.02, cy - r * 0.2);
+          ctx.quadraticCurveTo(hx - r * 1.18 * hairVol, cy + r * 0.8, hx - r * 0.9, f.shoulderY + bob + px * 0.02);
+          ctx.quadraticCurveTo(hx - r * 0.4, f.shoulderY + bob + px * 0.05, hx, f.shoulderY + bob + px * 0.045);
+          ctx.quadraticCurveTo(hx + r * frontSide, f.shoulderY + bob + px * 0.05, hx + r * front, f.shoulderY + bob + px * 0.02);
+          ctx.quadraticCurveTo(hx + r * frontOut, cy + r * 0.8, hx + r * (profile ? 0.5 : 1.02), cy - r * 0.2);
+          ctx.quadraticCurveTo(hx, cy - r * 0.5, hx - r * 0.9, cy - r * 0.2);
           ctx.closePath();
         }, silhouette ? inkColor : hair.dark);
       } else if (look.hairStyle === 2) {
         shape(() => {
-          ctx.ellipse(f.headX, f.headCy - f.headR * 1.0, f.headR * 0.52, f.headR * 0.42, 0, 0, Math.PI * 2);
+          ctx.ellipse(hx, cy - r * 1.0, r * 0.52 * hairVol, r * 0.42, 0, 0, Math.PI * 2);
         }, silhouette ? inkColor : hair.dark);
       }
     }
     shape(headPath, skinTone);
 
-    // Ears: two small masses at the sides of the skull, half hidden by the hair.
-    if (!silhouette) {
-      for (const side of [-1, 1] as const) {
-        ctx.fillStyle = skin.mid;
-        ctx.beginPath();
-        ctx.ellipse(
-          f.headX + side * f.headR * 0.86, f.headCy + f.headR * 0.1,
-          f.headR * 0.15, f.headR * 0.2, 0, 0, Math.PI * 2,
-        );
-        ctx.fill();
+    // Seen from behind, a head is hair and a nape: the skull is covered, there
+    // is no face to read, and the back of a person is a shape of its own. This
+    // is the cue that the figure has turned, and it is drawn from the same hair
+    // the front uses.
+    if (back && !silhouette) {
+      ctx.fillStyle = hair.base;
+      ctx.beginPath();
+      ctx.ellipse(
+        hx - f.turn * r * 0.05, cy + r * 0.02,
+        r * 1.02 * hairVol, r * 1.12 * hairVol, 0, 0, Math.PI * 2,
+      );
+      ctx.fill();
+      // The parting, and the shadow the neck makes on the nape.
+      ctx.globalAlpha = 0.26;
+      ctx.fillStyle = hair.dark;
+      ctx.fillRect(
+        Math.round(hx), Math.round(cy - r * 0.86),
+        1, Math.max(2, Math.round(r * 0.72)),
+      );
+      ctx.fillRect(
+        Math.round(hx - r * 0.56), Math.round(cy + r * 0.72),
+        Math.max(2, Math.round(r * 1.12)), Math.max(1, Math.round(r * 0.16)),
+      );
+      // The crown catches the light in a soft vertical band, off centre.
+      ctx.globalAlpha = 0.2;
+      ctx.fillStyle = hair.light;
+      ctx.beginPath();
+      ctx.ellipse(hx - r * 0.34, cy - r * 0.3, r * 0.28, r * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // A three-quarter back view is not the back: the near cheek and the edge of
+    // the jaw show past the hair. Without it directions 5, 6 and 7 are the same
+    // sprite, and the figure never visibly turns. Kept soft: a hard dot here
+    // reads as an eye on the back of the head.
+    if (back && !silhouette && f.turn !== 0) {
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = skin.mid;
+      ctx.beginPath();
+      ctx.ellipse(
+        hx + f.turn * r * 0.95, cy + r * 0.22,
+        r * 0.15, r * 0.28, f.turn * 0.22, 0, Math.PI * 2,
+      );
+      ctx.fill();
+      // The line of the jaw where the face goes round the corner.
+      ctx.globalAlpha = 0.18;
+      ctx.strokeStyle = '#2a1d16';
+      ctx.lineWidth = Math.max(1, Math.round(lineW * 0.6));
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hx + f.turn * r * 0.96, cy - r * 0.1);
+      ctx.quadraticCurveTo(
+        hx + f.turn * r * 1.0, cy + r * 0.6,
+        hx + f.turn * r * 0.72, cy + r * 0.86,
+      );
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Ears: small masses at the sides of the skull, drawn before the front hair
+    // so its edge covers their tops. Never on the back of a head — two skin
+    // dots on a dark skull read as a pair of eyes — and never under a long
+    // fall of hair, which covers them anyway.
+    if (!back && look.hairStyle !== 1) {
+      if (profile) {
+        shape(() => {
+          ctx.ellipse(hx - r * 0.3, cy + r * 0.06, r * 0.12, r * 0.17, -0.12, 0, Math.PI * 2);
+        }, silhouette ? inkColor : skin.mid);
+        if (!silhouette && r >= 9) {
+          ctx.globalAlpha = 0.3;
+          ctx.strokeStyle = '#2a1d16';
+          ctx.lineWidth = Math.max(1, r * 0.04);
+          ctx.beginPath();
+          ctx.arc(hx - r * 0.31, cy + r * 0.06, r * 0.07, -1.2, 1.2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      } else {
+        for (const side of [-1, 1] as const) {
+          shape(() => {
+            ctx.ellipse(hx + side * r * 0.88, cy + r * 0.04, r * 0.11, r * 0.16, side * 0.08, 0, Math.PI * 2);
+          }, silhouette ? inkColor : skin.mid);
+        }
       }
     }
 
     if (g.head === 'hood') {
       shape(() => {
-        ctx.moveTo(f.headX - f.headR * 1.22, f.headCy + f.headR * 0.35);
+        ctx.moveTo(hx - r * 1.22, cy + r * 0.35);
         ctx.bezierCurveTo(
-          f.headX - f.headR * 1.25, f.headCy - f.headR * 1.25,
-          f.headX + f.headR * 1.25, f.headCy - f.headR * 1.25,
-          f.headX + f.headR * 1.22, f.headCy + f.headR * 0.35,
+          hx - r * 1.25, cy - r * 1.25,
+          hx + r * 1.25, cy - r * 1.25,
+          hx + r * 1.22, cy + r * 0.35,
         );
-        ctx.lineTo(f.headX + f.headR * 1.0, f.headCy + f.headR * 0.95);
-        ctx.lineTo(f.headX, f.headCy + f.headR * 0.72);
-        ctx.lineTo(f.headX - f.headR * 1.0, f.headCy + f.headR * 0.95);
+        ctx.lineTo(hx + r * 1.0, cy + r * 0.95);
+        ctx.lineTo(hx, cy + r * 0.72);
+        ctx.lineTo(hx - r * 1.0, cy + r * 0.95);
         ctx.closePath();
-      }, silhouette ? inkColor : clothFill(g.cloak, f.headR * 1.2));
+      }, silhouette ? inkColor : clothFill(g.cloak, r * 1.2));
     } else if (g.head === 'cap' || g.head === 'brim' || g.head === 'cone') {
-      const hh = hatHeight(g.head, f.headR);
+      const hh = hatHeight(g.head, r);
       shape(() => {
         if (g.head === 'cone') {
-          ctx.moveTo(f.headX - f.headR * 1.15, f.headCy - f.headR * 0.42);
-          ctx.lineTo(f.headX + f.headR * 1.15, f.headCy - f.headR * 0.42);
-          ctx.lineTo(f.headX, f.headCy - f.headR - hh);
+          ctx.moveTo(hx - r * 1.15, cy - r * 0.42);
+          ctx.lineTo(hx + r * 1.15, cy - r * 0.42);
+          ctx.lineTo(hx, cy - r - hh);
         } else {
-          ctx.ellipse(f.headX, f.headCy - f.headR * 0.34, f.headR * 1.06, f.headR * 0.9, 0, Math.PI, Math.PI * 2);
+          ctx.ellipse(hx, cy - r * 0.34, r * 1.06, r * 0.9, 0, Math.PI, Math.PI * 2);
         }
         ctx.closePath();
-      }, silhouette ? inkColor : clothFill(g.cloak, f.headR));
+      }, silhouette ? inkColor : clothFill(g.cloak, r));
       if (g.head === 'brim') {
         shape(() => {
-          ctx.ellipse(f.headX, f.headCy - f.headR * 0.38, f.headR * 1.7, f.headR * 0.36, 0, 0, Math.PI * 2);
-        }, silhouette ? inkColor : clothFill(g.cloak, f.headR * 1.7));
+          ctx.ellipse(hx, cy - r * 0.38, r * 1.7, r * 0.36, 0, 0, Math.PI * 2);
+        }, silhouette ? inkColor : clothFill(g.cloak, r * 1.7));
       }
     } else {
-      // Hair that follows the skull and leaves the forehead: a cap, never a
-      // helmet over the face.
-      const capY = f.headCy - f.headR * 0.24;
-      shape(() => {
-        ctx.moveTo(f.headX - f.headR * 0.9, capY + f.headR * 0.1);
-        ctx.quadraticCurveTo(f.headX - f.headR * 1.02, capY - f.headR * 0.95, f.headX, capY - f.headR * 0.95);
-        ctx.quadraticCurveTo(f.headX + f.headR * 1.02, capY - f.headR * 0.95, f.headX + f.headR * 0.9, capY + f.headR * 0.1);
-        ctx.quadraticCurveTo(f.headX + f.headR * 0.5, capY - f.headR * 0.22, f.headX - f.headR * 0.2, capY - f.headR * 0.16);
-        ctx.closePath();
-      }, silhouette ? inkColor : hair.base);
-      if (!silhouette) {
-        // Two strands and a hairline: enough to read hair and not a cap.
-        ctx.globalAlpha = 0.5;
-        ctx.strokeStyle = hair.ink;
-        ctx.lineWidth = Math.max(1, lineW * 0.7);
-        for (const k of [-0.42, 0.1]) {
-          ctx.beginPath();
-          ctx.moveTo(f.headX + f.headR * k, capY - f.headR * 0.86);
-          ctx.quadraticCurveTo(
-            f.headX + f.headR * (k + 0.22), capY - f.headR * 0.5,
-            f.headX + f.headR * (k + 0.12), capY - f.headR * 0.14,
+      // Hair that follows the skull and stops at its own hairline. The line sits
+      // above the brows at the person's own height: the goggle band of the first
+      // version was this edge dropped onto the eyebrows.
+      const lineY = cy - r * (0.42 + lineV * 0.14);
+      if (profile) {
+        // From the side the hair fills the crown and the back of the skull and
+        // stops at the forehead: the face is left bare, which is half of what
+        // makes the head read as turned.
+        shape(() => {
+          ctx.moveTo(hx + r * 0.62, cy - r * 0.8);
+          ctx.bezierCurveTo(
+            hx - r * 0.1, cy - r * 1.14 * hairVol,
+            hx - r * 0.92, cy - r * 0.74,
+            hx - r * 1.0 * hairVol, cy - r * 0.02,
           );
-          ctx.stroke();
+          ctx.bezierCurveTo(
+            hx - r * 1.12 * hairVol, cy + r * 0.46,
+            hx - r * 1.0, cy + r * 0.84,
+            hx - r * 0.68, cy + r * 0.98,
+          );
+          ctx.quadraticCurveTo(hx - r * 0.66, cy + r * 0.16, hx - r * 0.46, cy - r * 0.32);
+          ctx.quadraticCurveTo(hx - r * 0.08, cy - r * 0.62, hx + r * 0.62, cy - r * 0.8);
+          ctx.closePath();
+        }, silhouette ? inkColor : hair.base);
+      } else {
+        shape(() => {
+          ctx.moveTo(hx - r * 0.98 * hairVol, cy - r * 0.12);
+          ctx.quadraticCurveTo(hx - r * 1.07 * hairVol, cy - r * 1.18 * hairVol, hx + f.turn * r * 0.06, cy - r * 1.16 * hairVol);
+          ctx.quadraticCurveTo(hx + r * 1.07 * hairVol, cy - r * 1.14 * hairVol, hx + r * 0.98 * hairVol, cy - r * 0.12);
+          ctx.quadraticCurveTo(hx + r * 0.9, cy - r * 0.05, hx + r * 0.68, lineY);
+          ctx.quadraticCurveTo(hx + f.turn * r * 0.08, lineY - r * 0.16, hx - r * 0.68, lineY + r * 0.02);
+          ctx.quadraticCurveTo(hx - r * 0.9, cy - r * 0.05, hx - r * 0.98 * hairVol, cy - r * 0.12);
+          ctx.closePath();
+        }, silhouette ? inkColor : hair.base);
+        if (!silhouette) {
+          // Two strands and a parting: enough to read hair and not a cap.
+          ctx.globalAlpha = 0.45;
+          ctx.strokeStyle = hair.ink;
+          ctx.lineWidth = Math.max(1, lineW * 0.7);
+          ctx.lineCap = 'round';
+          for (const k of [-0.4, 0.14]) {
+            ctx.beginPath();
+            ctx.moveTo(hx + r * k, cy - r * 1.02 * hairVol);
+            ctx.quadraticCurveTo(
+              hx + r * (k + 0.18), cy - r * 0.68,
+              hx + r * (k + 0.1), lineY - r * 0.06,
+            );
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
         }
-        ctx.globalAlpha = 1;
       }
     }
 
@@ -796,6 +1252,7 @@ export function paintBody(
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       path();
       ctx.stroke();
@@ -805,20 +1262,50 @@ export function paintBody(
     // The crease between the torso and the far arm, and between the legs: the
     // only interior lines a figure needs.
     detail('rgba(24,14,10,0.28)', 1, Math.max(1, lineW * 0.9), () => {
-      ctx.moveTo(-f.shoulderHalf * 0.72, f.shoulderY + px * 0.07);
+      ctx.moveTo(-f.shoulderHalf * 0.72, f.shoulderY + bob + px * 0.07);
       ctx.quadraticCurveTo(-f.waistHalf * 0.9, f.chestY, -f.waistHalf * 0.86, f.waistY);
     });
+    detail('rgba(24,14,10,0.2)', 1, Math.max(1, lineW * 0.8), () => {
+      ctx.moveTo(sway * 0.3, hemYF - px * 0.004);
+      ctx.lineTo(swing * px * 0.003, f.kneeY + px * 0.012);
+    });
+
+    if (back && !clothed) {
+      // The back is drawn like a back: the spine, the two shoulder blades and
+      // the hollow above the wrap — never the front mirrored.
+      detail('rgba(24,14,10,0.16)', 1, Math.max(1, lineW * 0.8), () => {
+        ctx.moveTo(hx * 0.3, f.shoulderY + bob + px * 0.02);
+        ctx.lineTo(0, f.waistY - px * 0.004);
+      });
+      ctx.globalAlpha = 0.09;
+      ctx.fillStyle = '#2a1d16';
+      for (const s of [-1, 1] as const) {
+        ctx.beginPath();
+        ctx.ellipse(s * f.chestHalf * 0.42, f.shoulderY + bob + px * 0.055, f.chestHalf * 0.3, px * 0.018, s * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
 
     if (clothed) {
-      // A collar: the skin at the throat, so the head sits on a body.
-      ctx.fillStyle = skin.dark;
-      ctx.beginPath();
-      ctx.moveTo(-f.chestHalf * 0.3, f.shoulderY + f.bob);
-      ctx.lineTo(0, f.shoulderY + f.bob + px * 0.045);
-      ctx.lineTo(f.chestHalf * 0.3, f.shoulderY + f.bob);
-      ctx.closePath();
-      ctx.fill();
-    } else {
+      if (!back) {
+        // A collar: the skin at the throat, so the head sits on a body.
+        ctx.fillStyle = skin.dark;
+        ctx.beginPath();
+        ctx.moveTo(-f.chestHalf * 0.3, f.shoulderY + bob);
+        ctx.lineTo(0, f.shoulderY + bob + px * 0.045);
+        ctx.lineTo(f.chestHalf * 0.3, f.shoulderY + bob);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // The back of a tunic: a seam down the spine.
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = g.cloth.dark;
+        const seamX = Math.round(hx * 0.2);
+        ctx.fillRect(seamX, Math.round(f.shoulderY + bob + px * 0.02), 1, Math.max(2, Math.round(f.waistY - f.shoulderY)));
+        ctx.globalAlpha = 1;
+      }
+    } else if (!back) {
       // A bare torso is read from one shade under the chest and the line of the
       // abdomen — never from discs pasted on the skin.
       ctx.globalAlpha = 0.07;
@@ -827,46 +1314,62 @@ export function paintBody(
       ctx.ellipse(0, f.chestY + px * 0.03, f.chestHalf * 0.6, px * 0.022, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      detail('rgba(24,14,10,0.2)', 1, Math.max(1, lineW * 0.8), () => {
-        ctx.moveTo(0, f.chestY + px * 0.05);
-        ctx.lineTo(0, f.waistY - px * 0.005);
+      detail('rgba(24,14,10,0.12)', 1, Math.max(1, lineW * 0.8), () => {
+        ctx.moveTo(0, f.chestY + px * 0.055);
+        ctx.lineTo(-hx * 0.2, f.waistY - px * 0.012);
       });
     }
 
-    // Folds in the cloth: a few, curved, never a pattern.
-    const foldColor = g.cloth.ink;
-    const foldTop = skirtTop + px * 0.012;
-    for (const k of [-0.46, 0.12]) {
-      detail(foldColor, 0.3, Math.max(1, lineW * 0.8), () => {
-        ctx.moveTo(skirtTopHalf * k, foldTop);
-        ctx.quadraticCurveTo(skirtBottomHalf * k * 1.15, (foldTop + skirtBottom) * 0.55, skirtBottomHalf * k * 1.22 + f.stride * 0.2, skirtBottom);
+    // Folds in the cloth, converging on the knot: a few, curved, never a pattern.
+    for (const k of [-0.58, -0.14, 0.46]) {
+      detail(g.cloth.ink, 0.28, Math.max(1, lineW * 0.8), () => {
+        const bx = k * (beltHalf * 0.92);
+        const ex = k * hemHalf + (hemHalf - beltHalf) * 0.1;
+        ctx.moveTo(bx, beltYF + px * 0.008);
+        ctx.quadraticCurveTo(ex * 0.9, (beltYF + hemYF) * 0.5 + px * 0.008, ex + sway * 0.6, hemYF + (hemYN - hemYF) * Math.max(0, k));
       });
     }
     // The hem: a darker edge, so the cloth has thickness.
-    detail('rgba(24,14,10,0.35)', 1, Math.max(1, lineW), () => {
-      ctx.moveTo(-skirtBottomHalf * 0.96, farHem + f.stride * 0.25);
-      ctx.quadraticCurveTo(0, (farHem + nearHem) * 0.5 + px * 0.01, skirtBottomHalf * 0.96, nearHem + f.stride * 0.25);
+    detail('rgba(24,14,10,0.32)', 1, Math.max(1, lineW), () => {
+      ctx.moveTo(-hemHalf * 0.96 + sway, hemYF);
+      ctx.quadraticCurveTo(sway * 0.4, (hemYF + hemYN) * 0.5 + px * 0.014, hemHalf * 0.95 + sway, hemYN);
     });
     if (g.cut === 'wrap') {
-      // The edge where the second turn of the hide overlaps the first: one line,
-      // slanting across the hip, never a symmetrical sash on both sides.
+      // The edge where the flap overlaps the rest of the wrap.
       detail('rgba(24,14,10,0.26)', 1, Math.max(1, lineW * 0.9), () => {
-        ctx.moveTo(skirtTopHalf * 0.36, nearTop + px * 0.006);
-        ctx.quadraticCurveTo(skirtBottomHalf * 0.5, (nearTop + nearHem) * 0.5, skirtBottomHalf * 0.72, nearHem - px * 0.008);
+        ctx.moveTo(beltHalf * 0.9, beltYN + px * 0.004);
+        ctx.quadraticCurveTo(hemHalf * 0.5, (beltYN + hemYN) * 0.55, hemHalf * 0.14 + sway * 0.5, hemYN - px * 0.004);
       });
     }
-
-    // The cord that holds the wrap, and the knot on the near hip.
-    ctx.fillStyle = g.trim;
-    ctx.fillRect(-skirtTopHalf * 0.99, skirtTop - px * 0.004, skirtTopHalf * 1.98, Math.max(1.5, px * 0.016));
-    if (!clothed) {
-      ctx.fillStyle = g.cloth.dark;
-      ctx.beginPath();
-      ctx.ellipse(f.hipHalf * 0.62, skirtTop + px * 0.012, px * 0.026, px * 0.02, 0, 0, Math.PI * 2);
-      ctx.fill();
-      detail('rgba(24,14,10,0.4)', 0.9, Math.max(1, lineW * 0.7), () => {
-        ctx.moveTo(f.hipHalf * 0.62, skirtTop + px * 0.02);
-        ctx.lineTo(f.hipHalf * 0.64, skirtTop + px * 0.075);
+    // The belt cord, and on the wrap the knot on the near hip with its two ends.
+    limb(
+      [
+        [-beltHalf, beltYF + px * 0.005, Math.max(1, px * 0.007)],
+        [0, (beltYF + beltYN) * 0.5 + px * 0.004, Math.max(1, px * 0.007)],
+        [beltHalf, beltYN + px * 0.005, Math.max(1, px * 0.007)],
+      ],
+      g.trim,
+    );
+    if (g.cut === 'wrap') {
+      const knotX = beltHalf * 0.97;
+      const knotY = beltYN + px * 0.004;
+      shape(() => {
+        ctx.moveTo(knotX - px * 0.006, knotY + px * 0.006);
+        ctx.lineTo(knotX - px * 0.01 + sway * 0.5, knotY + px * 0.05);
+        ctx.lineTo(knotX + px * 0.002 + sway * 0.5, knotY + px * 0.05);
+        ctx.closePath();
+      }, g.cloth.mid);
+      shape(() => {
+        ctx.moveTo(knotX + px * 0.002, knotY + px * 0.006);
+        ctx.lineTo(knotX + px * 0.014 + sway * 0.4, knotY + px * 0.042);
+        ctx.lineTo(knotX + px * 0.022 + sway * 0.4, knotY + px * 0.036);
+        ctx.closePath();
+      }, g.cloth.dark);
+      shape(() => {
+        ctx.ellipse(knotX, knotY, px * 0.015, px * 0.011, 0.4, 0, Math.PI * 2);
+      }, g.cloth.dark);
+      detail('rgba(24,14,10,0.35)', 0.8, Math.max(1, lineW * 0.6), () => {
+        ctx.arc(knotX + px * 0.012, knotY - px * 0.006, px * 0.009, 0.4, Math.PI * 1.4);
       });
     } else if (g.satchel) {
       ctx.fillStyle = g.trim;
@@ -878,44 +1381,210 @@ export function paintBody(
       ctx.stroke();
     }
 
-    // ---- the face -------------------------------------------------------
+    // ---- the face ---------------------------------------------------------
     if (!back) {
-      const r = f.headR;
-      const eyeY = f.headCy - r * 0.08;
-      const eyeW = Math.max(1, r * 0.17);
-      const eyeH = Math.max(1, r * 0.2);
-      ctx.fillStyle = '#20160f';
-      if (profile) {
-        ctx.fillRect(f.headX + r * 0.24, eyeY, eyeW, eyeH);
-        // The nose is what makes a profile read as a profile.
-        ctx.fillStyle = skin.dark;
+      // The features sit on the face plane the skull and the hairline left
+      // bare, and they move toward the turn on the diagonals. The darkest
+      // values of the body are reserved for the eyes and the brows: they are
+      // the last thing a face can lose when the sprite drops to the 36 px floor.
+      const fx = hx + f.turn * r * 0.16;
+      const eyeY = cy + r * 0.1;
+      const eyeDX = Math.min(r * 0.52, Math.max(1.9, r * 0.44));
+      const big = r >= 9;
+      const drawBrow = (ex: number, narrow = 1): void => {
+        const bw = r * 0.34 * narrow;
+        const by = eyeY - r * (0.42 + browV * 0.1);
+        ctx.strokeStyle = hair.ink;
+        ctx.globalAlpha = 0.8;
+        ctx.lineWidth = Math.max(1, r * (big ? 0.055 : 0.09));
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(f.headX + r * 0.84, eyeY + eyeH * 0.2);
-        ctx.lineTo(f.headX + r * 1.04, eyeY + eyeH * 1.5);
-        ctx.lineTo(f.headX + r * 0.8, eyeY + eyeH * 1.7);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        for (const s of [-1, 1] as const) {
-          ctx.fillRect(f.headX + s * r * 0.36 - eyeW / 2, eyeY, eyeW, eyeH);
-        }
-        // A shadow under the brow: the eyes sit in the skull, not on it.
-        ctx.globalAlpha = 0.13;
-        ctx.fillStyle = '#2a1d16';
-        ctx.fillRect(f.headX - r * 0.62, eyeY - r * 0.16, r * 1.24, r * 0.1);
+        ctx.moveTo(ex - bw * 0.5, by + r * 0.03);
+        ctx.quadraticCurveTo(ex, by - r * 0.03, ex + bw * 0.5, by + r * 0.01);
+        ctx.stroke();
         ctx.globalAlpha = 1;
-        // The nose: a short vertical shade under the middle of the face.
-        ctx.globalAlpha = 0.18;
+      };
+      const drawEye = (ex: number, narrow = 1): void => {
+        if (big) {
+          const ew = Math.max(3, r * 0.34 * narrow);
+          const eh = Math.max(1.4, r * 0.17);
+          // Sclera, an iris, a pupil, one catchlight, and the upper lid that
+          // closes over all of it: an eye, not a dark dash on the face.
+          const irisX = ex + f.turn * r * 0.02;
+          const irisY = eyeY + eh * 0.03;
+          ctx.fillStyle = 'rgba(247,239,228,0.8)';
+          ctx.beginPath();
+          ctx.ellipse(ex, eyeY, ew * 0.52, eh * 0.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#1e130d';
+          ctx.beginPath();
+          ctx.arc(irisX, irisY, r * 0.115, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0c0604';
+          ctx.beginPath();
+          ctx.arc(irisX, irisY, r * 0.055, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,248,236,0.95)';
+          ctx.fillRect(irisX - r * 0.01, irisY - r * 0.07, Math.max(1, r * 0.038), Math.max(1, r * 0.038));
+          ctx.strokeStyle = '#150d09';
+          ctx.globalAlpha = 0.8;
+          ctx.lineWidth = Math.max(1, r * 0.045);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(ex - ew * 0.55, eyeY - eh * 0.1);
+          ctx.quadraticCurveTo(ex, eyeY - eh * 0.75, ex + ew * 0.55, eyeY - eh * 0.12);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        } else {
+          // Small: one dark mark per eye, in the darkest value the body gets.
+          const ew = Math.max(r >= 4 ? 2 : 1.3, r * 0.26 * narrow);
+          const eh = Math.max(1, r * 0.17);
+          ctx.fillStyle = '#150d09';
+          ctx.beginPath();
+          ctx.ellipse(Math.round(ex), Math.round(eyeY), ew / 2, eh / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+      if (profile) {
+        // One eye, against the nose root — never in the middle of the cheek.
+        drawBrow(hx + r * 0.46, 0.85);
+        drawEye(hx + r * 0.46, 0.9);
+        // The forehead, the nose and the lips are the *outline* of a profile;
+        // they need the soft contour pass or they vanish into the background.
+        if (!silhouette) {
+          const tipX = hx + r * (1.0 + noseV * 0.16);
+          const tipY = cy + r * (0.05 + noseV * 0.06);
+          const lipOut = hx + r * (0.58 + lipV * 0.12);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(hx + r * 0.28, cy - r * 1.6, r * 1.4, r * 3.2);
+          ctx.clip();
+          ctx.globalAlpha = 0.38;
+          ctx.strokeStyle = '#241811';
+          ctx.lineWidth = Math.max(1, r * 0.06);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(hx + r * 0.74, cy - r * 0.32);
+          ctx.quadraticCurveTo(hx + r * 0.8, cy - r * 0.14, hx + r * 0.77, cy - r * 0.04);
+          ctx.quadraticCurveTo(tipX - r * 0.06, tipY - r * 0.03, tipX, tipY);
+          ctx.quadraticCurveTo(tipX - r * 0.28, tipY + r * 0.1, hx + r * 0.66, cy + r * 0.42);
+          ctx.quadraticCurveTo(lipOut - r * 0.02, cy + r * 0.47, lipOut - r * 0.04, cy + r * 0.52);
+          ctx.quadraticCurveTo(hx + r * 0.66, cy + r * 0.6, hx + r * 0.68, cy + r * (0.62 + chinV * 0.1));
+          ctx.stroke();
+          ctx.restore();
+          ctx.globalAlpha = 1;
+        }
+        // The nostril, under the tip the outline already gives the nose.
+        ctx.globalAlpha = 0.4;
         ctx.fillStyle = '#2a1d16';
-        ctx.fillRect(f.headX - r * 0.06, eyeY + eyeH * 1.2, r * 0.12, r * 0.34);
+        ctx.beginPath();
+        ctx.ellipse(hx + r * (0.86 + noseV * 0.12), cy + r * (0.14 + noseV * 0.05), r * 0.075, r * 0.055, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        // The cheek and the hollow under the jaw.
+        ctx.globalAlpha = 0.14;
+        ctx.beginPath();
+        ctx.ellipse(hx + r * 0.2, cy + r * 0.42, r * 0.4, r * 0.26, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        // The mouth, short, on the face plane.
+        const my = cy + r * (0.5 + (1 - chinV) * 0.04);
+        ctx.globalAlpha = 0.6;
+        ctx.strokeStyle = lipC;
+        ctx.lineWidth = Math.max(1, r * (0.05 + lipV * 0.04));
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hx + r * 0.52, my);
+        ctx.quadraticCurveTo(hx + r * 0.62, my + r * 0.03, hx + r * 0.7, my - r * 0.01);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else {
+        // A three-quarter view is a face turned, not shifted: the far eye is
+        // foreshortened and pulls toward the edge, every feature leans with it.
+        const farEx = fx - f.turn * eyeDX * 0.78;
+        const nearEx = fx + f.turn * eyeDX;
+        drawBrow(farEx, f.turn === 0 ? 1 : 0.7);
+        drawEye(farEx, f.turn === 0 ? 1 : 0.62);
+        drawBrow(nearEx, 1);
+        drawEye(nearEx, 1);
+        // The nose: a bridge in shade, a widening tip, two nostrils.
+        const noseTipX = fx + f.turn * r * 0.12;
+        const noseTipY = cy + r * (0.44 + noseV * 0.06);
+        ctx.globalAlpha = 0.17;
+        ctx.strokeStyle = '#2a1d16';
+        ctx.lineWidth = Math.max(1, r * 0.05);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(fx + f.turn * r * 0.03, eyeY + r * 0.1);
+        ctx.quadraticCurveTo(fx + f.turn * r * 0.08, (eyeY + noseTipY) * 0.5, noseTipX, noseTipY);
+        ctx.stroke();
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = '#2a1d16';
+        ctx.beginPath();
+        ctx.ellipse(noseTipX, noseTipY, r * (0.11 + noseV * 0.05), r * 0.075, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (big) {
+          ctx.globalAlpha = 0.3;
+          for (const s of [-1, 1] as const) {
+            ctx.beginPath();
+            ctx.ellipse(noseTipX + s * r * (0.08 + noseV * 0.03), noseTipY + r * 0.05, r * 0.034, r * 0.026, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 0.13;
+          ctx.beginPath();
+          ctx.ellipse(noseTipX, noseTipY + r * 0.12, r * 0.09, r * 0.035, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        // The mouth: short, curved at the corners, above the chin.
+        const my = cy + r * (0.64 + (1 - chinV) * 0.06);
+        const mw = r * (0.3 + lipV * 0.1);
+        ctx.strokeStyle = lipC;
+        ctx.globalAlpha = 0.8;
+        ctx.lineWidth = Math.max(1, r * (0.05 + lipV * 0.04) * (f.female ? 1.25 : 1));
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        const mcx = fx + f.turn * r * 0.03;
+        ctx.moveTo(mcx - mw * (f.turn > 0 ? 0.62 : 1), my);
+        ctx.quadraticCurveTo(mcx, my + r * 0.05, mcx + mw * (f.turn > 0 ? 1 : 0.62), my - r * 0.01);
+        ctx.stroke();
+        if (big) {
+          // The lower lip catches the skin's own light under the line.
+          ctx.globalAlpha = 0.3;
+          ctx.fillStyle = skin.light;
+          ctx.beginPath();
+          ctx.ellipse(mcx, my + r * 0.1, mw * 0.45, r * 0.045, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // The cheekbones give the face its planes.
+          ctx.globalAlpha = 0.07;
+          ctx.fillStyle = '#2a1d16';
+          for (const s of [-1, 1] as const) {
+            ctx.beginPath();
+            ctx.ellipse(fx + s * r * 0.42, cy + r * 0.34, r * 0.2, r * 0.09, s * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
         ctx.globalAlpha = 1;
       }
-      // The mouth: one short line, low on the jaw.
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = '#3a2118';
-      ctx.fillRect(f.headX - r * 0.16, f.headCy + r * 0.58, Math.max(1, r * 0.32), Math.max(1, r * 0.09));
-      ctx.globalAlpha = 1;
+      if (!profile && f.turn !== 0) {
+        // The far temple on a three-quarter head is hair, not face: that side
+        // of the skull is turned away, and the hair is what shows on it.
+        shape(() => {
+          const side = -f.turn;
+          ctx.moveTo(hx + side * r * 0.3, cy - r * 0.96);
+          ctx.quadraticCurveTo(
+            hx + side * r * 1.06, cy - r * 0.5,
+            hx + side * r * 0.88, cy + r * 0.52,
+          );
+          ctx.quadraticCurveTo(
+            hx + side * r * 0.6, cy - r * 0.12,
+            hx + side * r * 0.3, cy - r * 0.96,
+          );
+          ctx.closePath();
+        }, silhouette ? inkColor : hair.base);
+      }
     }
+
     // A wound shows on the body, not in a label.
     if (f.injury > 0.25) {
       ctx.globalAlpha = 0.5;
@@ -1114,9 +1783,61 @@ function hatHeight(head: Garment['head'], r: number): number {
 
 
 /**
- * The ground shadow of a body: its own silhouette, laid down and thrown along
- * the light. `length` is the ephemeris' shadow length (1/tan altitude), so the
- * shape stretches away from the feet as the sun drops and shrinks at noon.
+ * How much a standing body's shadow lengthens per unit of shadow length. A
+ * person is a thin object: their shade is a long streak at sunrise and a patch
+ * under the feet at noon, never a second figure lying beside them.
+ */
+export const BODY_SHADOW_STRETCH = 1.1;
+
+/**
+ * The ground shadow of a standing body: the shape its plan view would draw on
+ * the grass — hips, back, shoulders and head — laid along the light.
+ *
+ * The frame is the body's own frame and the feet stay at its bottom centre, so
+ * the sprite's anchor is the point on the ground the body stands on. It is drawn
+ * white and tinted by the map, because a shadow is a light, not a colour.
+ */
+export function paintBodyFootprint(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  look: BodyLook,
+  scale = 1,
+): void {
+  const px = Math.max(18, Math.round(look.heightM * BODY_PX_PER_M * scale));
+  const cx = w / 2;
+  const floor = h - 4;
+  const shoulder = px * 0.21;
+  ctx.save();
+  ctx.filter = 'blur(1.4px)';
+  ctx.fillStyle = '#ffffff';
+  // Feet and hips at the ground point.
+  ctx.beginPath();
+  ctx.ellipse(cx, floor - px * 0.02, shoulder * 0.62, shoulder * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The back and the shoulders, tapered towards the waist.
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulder * 0.5, floor - px * 0.02);
+  ctx.lineTo(cx - shoulder, floor - px * 0.34);
+  ctx.quadraticCurveTo(cx, floor - px * 0.46, cx + shoulder, floor - px * 0.34);
+  ctx.lineTo(cx + shoulder * 0.5, floor - px * 0.02);
+  ctx.closePath();
+  ctx.fill();
+  // Shoulders, then the head: what makes the shade read as a person.
+  ctx.beginPath();
+  ctx.ellipse(cx, floor - px * 0.42, shoulder * 1.06, shoulder * 0.44, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, floor - px * 0.58, px * 0.085, px * 0.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.filter = 'none';
+  ctx.restore();
+}
+
+/**
+ * The ground shadow of a body: its own shape thrown along the light. `length` is
+ * the ephemeris' shadow length (1/tan altitude), so the shape stretches away
+ * from the feet as the sun drops and shrinks at noon.
  */
 export function bodyShadowScale(heightM: number, length: number, strength: number): { sx: number; sy: number; alpha: number } {
   const px = Math.max(18, Math.round(heightM * BODY_PX_PER_M));

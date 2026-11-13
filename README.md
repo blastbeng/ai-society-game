@@ -442,6 +442,81 @@ sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
 
+### 2026-11-13, session 24 — the wood is a population, the bank is grass, the shadow has a shape
+
+Three things were still wrong on the map, and all three were art that had been
+built to fix an earlier complaint and stopped one step short.
+
+**1. The trees.** A conifer carried its crown from 70 % of its frame, a broadleaf
+from 56 %: the top of every stem was a long bare pole, so a stand of firs read as
+a row of lollipops and an oak as a ball on a stick. Worse, the widest painter —
+a forked broadleaf's two crowns — reached **1.38 frame widths**, so the atlas cut
+it: a straight vertical edge and a straight horizontal edge sliced out of a
+canopy. And `trunkShell` drew its roots 4.6 trunk-widths wide, a thin dark bar
+sticking out on both sides of every mature trunk.
+
+- Crowns start lower (pine 0.80, broadleaf 0.64 of the frame), so a tree is a
+  tree from the ground up, and only the wind-tortured specimen keeps a bare stem.
+- The frame is now as wide as the painter needs (`TREE_ASPECT` pine 0.80,
+  broadleaf 1.16, palm 0.94, dead 0.88, shrub 1.36) and the painter squeezes
+  itself by its own measured margin (`TREE_FIT`, in `flora.ts`) about its trunk,
+  so nothing is clipped and the silhouette the player sees is still
+  `TREE_ASPECT × TREE_FIT` — every tree taller than wide, every bush wider than
+  tall (the test now asserts that product, not the raw frame).
+- The canopy is no longer three flat discs: a rim of leaf clusters raggedens the
+  outline (lit upper-left, dark lower-right) and dense two-size dabs break the
+  tone inside it. The single pale blob on the lit side was a hole in the middle
+  of every crown; it is now a scatter of leaves catching the sun.
+- Roots are a flare under the stem, 3.1 trunk-widths, with a second, thinner
+  ring: a tree stands on the ground instead of on a crossbar.
+
+**2. The shadows.** One `blur(2.4px)` fill is a soft stain with no shape: a crown
+threw a grey-green smear, a boulder stood in an oval puddle, and at 1x the smear
+read as a glitch sliding under the tree. Both the tree and the rock shadow are
+now built once as a path and filled **twice** — a 3.2 px penumbra at 0.24 and a
+0.8 px core at 0.42 — so the silhouette itself is in the shadow and only its rim
+is soft, which is what light does on grass.
+
+**3. The ground and its banks.** Four tuft shapes and four flowers on a ~30 %
+chance per tile is wallpaper: the eye pairs up the identical sprite two tiles
+away and the meadow reads as printed. There are now **eight** ground-cover
+silhouettes per kind (blades, sprawling clump, dry straw, broad-leafed weed, fern,
+moss cushion, seed heads, a sprig of small flowers) and eight flowers, each
+instance mirrored and scaled 0.7–1.3 from its own tile seed, and cover is laid
+down by a **seven-tile patch dice** (`patchDensity`) instead of one sprite per
+tile — thickets and bare ground, the way grass grows.
+
+The dark zig-zag ribbons that stepped across every meadow were the **one-level
+terrace faces**. A level is 20 px in this world, so every contour of a rolling
+field is a 20 px riser, and the face was painted with a lit lip, a dark base, a
+contact shadow and a per-tile tonal dice of its own (232…252) — a hedge maze with
+no hedges in it. A one-level face is now the **ground's own tone**: it takes the
+tint of the tile it rises from, its gradient is 0.012 → −0.03, and it carries no
+detail at all. Measured on the shot, band (93, 134, 66) against grass
+(92, 134, 66): the step is still in the state and still drawn, it just no longer
+draws a line. Cliffs of two levels and more keep their rock face, strata, moss,
+snow and contact shadow untouched.
+
+**Verification of this session**
+
+- `npx tsc -p apps/web --noEmit` — clean.
+- `npx vitest run apps/web/test` — 83 passed, 9 files.
+- `npx vitest run packages/world/test/{flora,body}.test.ts` — 22 passed (the flora
+  test still proves eight bands, three specimens, both mirrorings and the
+  species-per-biome mix; the body test still proves the per-day load model and
+  that a corpse never moves).
+- Screenshots: `docs/verification/world-1x-day.png` (1600×1000, 1x, 13:49),
+  `world-2x-dusk.png` (1600×1000, 2x, 19:40), `bodies-sheet.png` (four looks ×
+  eight directions at 3x, walk cycles, and the real 36 px floor),
+  `bodies-36px.png`. Produced with `scripts/capture.mjs` and
+  `scripts/body-preview.mjs` on the local Chromium (SwiftShader), against the
+  Vite dev server — declared: **not** a GPU host, and not the deployed instance.
+- A dev-server note worth keeping: the long-running Vite on 5174 serves
+  `import.meta.env.DEV === false` (`NODE_ENV=production` in this shell), so
+  `?preview=1` and `window.__ais` do not exist there. The screenshots of this
+  session were taken from a second Vite started with `NODE_ENV=development` on
+  port 5175.
+
 ### 2026-11-12, session 23 — the chain names the providers, and the catalogue names the models
 
 The constitution asks for three primaries chosen **dynamically by capability and
@@ -1656,6 +1731,20 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 24** (the wood, the bank, the shadow) touched
+`apps/web/src/render/{textures,world,flora,boulder,bodysprite}.ts`,
+`apps/web/test/{flora,boulder,bodysprite}.test.ts`,
+`packages/world/test/{flora,body}.test.ts`, `apps/web/vite.config.ts`, and adds
+`scripts/body-preview.mjs`.
+
+| Audit (session 24) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src/render`, the touched tests and `packages/world/src/{biomes,chunk,params,body}.ts` → **1 hit**, `bodysprite.ts:741` "the trapezius: the shoulders rise into the neck" — a muscle. `grep -rniE "\bscore\b" apps/web/src/render` → **0**. A wood is a population, a bank is grass and a shadow is a shape: nothing in this unit names a goal, grades a player or ends anything |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the four touched render files → **5 hits, all viewport or string bounds**: `MAX_INFLIGHT`/`MAX_ARRIVED`/`KEEP_PX` (chunk streaming budget, "the ceiling is a viewport fact, not a world cap"), and `gpu.slice(0, 32/33)` on a device name. **No cap on the simulated state**: the number of ground-cover instances, tree frames (8 bands × 5 species × 3 specimens × 2 snow states) and patch density are renderer facts; the world yields what it yields |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src/render` and `apps/web/test` → **0**. Everything painted here is 2D canvas baked into one atlas (`[art] 930 sprite frames`) and drawn by PixiJS sprite batching; elevation stays in the state (`LEVEL_PX = 20`) and reaches the screen only as the tile's vertical offset and its riser face |
+| Scale | no scale parameter moved: `TILE_W = 64`, `TILE_H = 32`, `HUMAN_HEIGHT_PX = 64`, `ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM = 1`, `LEVEL_PX = 20` untouched. What changed is what a tree looks like *inside* its band, never the size of a person; `bodies-36px.png` shows the four looks at the real 36 px floor |
+| Art | screenshots `world-1x-day.png`, `world-2x-dusk.png`, `bodies-sheet.png`, `bodies-36px.png` read against `docs/art/style-bible.md` (palette unchanged: the clusters use the crown's five greens, the banks the ground's own tone, the shadows the one shadow tint `0x0a1824`). No tile seam, no clipped sprite, no surface below the ground: the frame clipping and the root crossbar this session removed were exactly the "wrong vertical face / floating prop" class of glitch. Declared: the one-level step still carries a faint tonal edge (measured ΔRGB ≈ 1), and the tiling test of the 20-tile patch remains the manual one of `capture.mjs` at 1x and 2x — it is not yet an automated test |
+
 **Session 23** (the chain) touched `packages/llm/src/{config,client}.ts`,
 `packages/llm/test/client.test.ts`, `apps/server/src/{app,llm-settings,deliberate}.ts`,
 `apps/web/src/{types,api,i18n,styles.css}`, `apps/web/src/ui/Drawers.tsx`,
@@ -2209,6 +2298,24 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A one-level terrace is grass, and grass is dithered (2026-11-13).** The
+  riser of a single level now takes the ground's own tone and draws no detail,
+  but the face is flat while the ground around it is dithered: measured ΔRGB ≈ 1,
+  still faintly legible as a tonal line on a large open meadow. The fix, if it
+  ever matters, is a dither on the face — not a darker palette.
+- **Three shape specimens per band, and a painted canopy (2026-11-13).** The
+  wood varies by eight size bands, three specimens, both mirrorings and a width
+  correction; it does not simulate leaves. A broadleaf crown is a mass with a
+  ragged rim, not a per-leaf structure, and more specimens cost atlas area
+  (`[art] 930 sprite frames` today).
+- **The 20-tile tiling check is manual (2026-11-13).** `scripts/capture.mjs` at
+  1× and 2× is how the patch is judged; there is no automated test that reads a
+  screenshot and asserts the absence of a repeat. Declared, not scheduled.
+- **This session was not deployed (2026-11-13).** Another task was editing
+  `packages/llm`, `apps/server` and `apps/web/src/{api,types}.ts` while this one
+  worked on the renderer; a build or a `systemctl restart` would have shipped
+  that task's half-finished state. The renderer changes are committed and
+  typechecked, and the next session that finds the tree quiet owns the rebuild.
 - **A copy can be better or worse than what it replaces, and the Codex cannot
   tell (2026-11-12).** The signature groups records by shape, so a band holding
   the same idea with factors 1.19 and 1.51 is *one concept with two holders*.

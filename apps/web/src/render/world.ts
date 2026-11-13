@@ -7,12 +7,13 @@ import {
   type Chunk, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
-import { Art, buildTextures, isSnowyBiome, waterBucket, type TextureAsset } from './textures';
+import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
-import { rockShadowPose } from './boulder';
+import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
+import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
-import { bodyFrame, bodyKey, bodyShadowScale, paintBody, poseFor, type BodyLook, type BodyPose } from './bodysprite';
+import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
 import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -20,7 +21,24 @@ import {
 } from './stream';
 
 const CHUNK = WORLD.CHUNK_TILES;
-const TREE_SCALE = 0.8;
+/**
+ * How thick the ground cover is on this patch of meadow, 0..1.
+ *
+ * One dice per seven-by-seven tiles: cover thins out and thickens back the way
+ * grass does, instead of one sprite on every tile of the screen — the uniform
+ * sprinkle of four repeated shapes is what made the meadow look printed. It is
+ * a pure function of the tile coordinates, so the same patch grows the same way
+ * on every client and in every replay.
+ */
+function patchDensity(x: number, y: number): number {
+  const ix = Math.floor(x / 7);
+  const iy = Math.floor(y / 7);
+  let h = Math.imul(ix * 374761393 + iy * 668265263, 1274126177);
+  h ^= h >>> 13;
+  h = Math.imul(h, 2246822519);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
 /** Degrees of sun azimuth change that justify repainting the overview maps. */
 const MAP_REPAINT_DEGREES = 12;
 /** A press that travels further than this is a drag, not a tap. */
@@ -111,7 +129,15 @@ interface ShadowItem {
   sprite: Sprite;
   baseX: number;
   baseY: number;
-  scale: number;
+  /** Half-width of the object's ground footprint, world px. */
+  radius: number;
+  /** Sprite scale of the baked footprint at that radius. */
+  base: number;
+  /** How far this kind stretches per unit of shadow length. */
+  stretch: number;
+  /** How flat its footprint lies on the 2:1 ground plane. */
+  flatten: number;
+  alpha: number;
   kind: 'tree' | 'rock';
 }
 
@@ -176,6 +202,11 @@ export interface BodyView {
   hair: number;
   hairStyle: number;
   build: number;
+  /** Flesh, lean mass, leg length and stoop: the shape of the person. */
+  frame?: number;
+  muscle?: number;
+  legRatio?: number;
+  posture?: number;
   facing: number;
   action: string;
   alive: boolean;
@@ -277,6 +308,15 @@ interface BodySprite {
   targetY: number;
   renderX: number;
   renderY: number;
+  /**
+   * The shadow's offset from the body's drawn foot (a lying body throws its
+   * shade a hair away from the light). Kept so the ease that walks the sprite
+   * walks its ground truth with it — a shadow placed from the *simulated*
+   * position sits one snapshot behind the body it belongs to, which is what
+   * "the shadow lets go of the feet while the body is walking" was.
+   */
+  shadowDX: number;
+  shadowDY: number;
 }
 
 export class WorldEngine {
@@ -287,6 +327,20 @@ export class WorldEngine {
   private asset: TextureAsset;
   private art: Art;
   private worldLayer = new Container();
+  /**
+   * The world is painted in three bands, in this order and never mixed:
+   * the ground (tiles, cliff faces, water), the shadows lying on it, and the
+   * things that stand on it (trees, stones, undergrowth, bodies).
+   *
+   * A shadow *must* be between the two. Sorted into the same painter order as
+   * the tiles, a shadow that reaches onto the tile in front was covered by that
+   * tile's ground — the shade of a tree was cut off at its own tile border and
+   * popped at every chunk seam. As a band of its own it lies on all the ground
+   * and under everything standing, which is where a shadow belongs.
+   */
+  private groundLayer = new Container();
+  private shadowLayer = new Container();
+  private objectLayer = new Container();
   private cloudShadowLayer = new Container();
   private cloudLayer = new Container();
   private rainLayer = new Container();
@@ -402,6 +456,10 @@ export class WorldEngine {
       console.warn('[world] the map is not on the GPU:', this.rendererName);
     }
 
+    this.worldLayer.addChild(this.groundLayer);
+    this.worldLayer.addChild(this.shadowLayer);
+    this.worldLayer.addChild(this.objectLayer);
+    for (const band of [this.groundLayer, this.shadowLayer, this.objectLayer]) band.sortableChildren = true;
     app.stage.addChild(this.worldLayer);
     app.stage.addChild(this.cloudShadowLayer);
     app.stage.addChild(this.cloudLayer);
@@ -421,7 +479,8 @@ export class WorldEngine {
     this.flash.blendMode = BLEND_MODES.ADD;
     app.stage.addChild(this.flash);
 
-    this.worldLayer.sortableChildren = true;
+    // The three bands keep their order; sorting happens inside each of them.
+    this.worldLayer.sortableChildren = false;
     this.worldLayer.position.set(0, 0);
     this.worldLayer.scale.set(1);
     this.cloudShadowLayer.eventMode = 'none';
@@ -540,9 +599,13 @@ export class WorldEngine {
         this.bodies.set(v.id, item);
       }
       item.view = v;
-      item.moving = Math.hypot(v.x - item.prevX, v.y - item.prevY) > 0.015;
+      // A corpse is still. It has no walk cycle to advance and no reason to be
+      // eased across the ground: the dead do not glide, and a body that appeared
+      // to twitch while the band slept was a body the map was still animating.
+      item.moving = v.alive && Math.hypot(v.x - item.prevX, v.y - item.prevY) > 0.015;
       item.prevX = v.x;
       item.prevY = v.y;
+      if (!v.alive) item.moving = false;
       const pose = poseFor(lookOf(v), v.facing, item.moving, this.simMinutes);
       const key = `${bodyKey(lookOf(v), pose)}|${Math.round(this.bodyScale * 4)}`;
       if (key !== item.key) {
@@ -612,7 +675,7 @@ export class WorldEngine {
     sprite.anchor.set(0.5, 1);
     sprite.scale.set(1 / this.bodyScale);
     sprite.eventMode = 'none';
-    this.worldLayer.addChild(sprite);
+    this.objectLayer.addChild(sprite);
     const shadow = new Sprite(shadowTex);
     // Anchored at the feet of its own silhouette: the shadow grows out of the
     // body's contact with the ground, never slides away from it.
@@ -622,7 +685,7 @@ export class WorldEngine {
     shadow.tint = 0x0a1824;
     shadow.alpha = 0.3;
     shadow.eventMode = 'none';
-    this.worldLayer.addChild(shadow);
+    this.shadowLayer.addChild(shadow);
     // The marker is how the player finds the body they are looking at: a ring
     // under the feet plus a chevron over the head, never a name.
     const marker = new Graphics();
@@ -642,7 +705,7 @@ export class WorldEngine {
     marker.endFill();
     marker.visible = false;
     marker.eventMode = 'none';
-    this.worldLayer.addChild(marker);
+    this.objectLayer.addChild(marker);
     const startX = isoX(v.x, v.y);
     const startY = isoY(v.x, v.y, v.level) + TILE_H / 2;
     sprite.position.set(startX, startY);
@@ -651,6 +714,7 @@ export class WorldEngine {
       view: v, sprite, shadow, marker, key: '', canvas, ctx, tex,
       shadowCanvas, shadowCtx, shadowTex, prevX: v.x, prevY: v.y, moving: false,
       targetX: startX, targetY: startY, renderX: startX, renderY: startY,
+      shadowDX: 0, shadowDY: 0,
     };
   }
 
@@ -688,7 +752,14 @@ export class WorldEngine {
         }
         old.destroy(true);
       }
-      paintBody(ctx, frame.w, frame.h, look, pose, part, this.bodyScale);
+      if (part && !pose.lying) {
+        // A standing body casts a plan view, not its standing portrait squashed
+        // into the grass (see `paintBodyFootprint`).
+        ctx.clearRect(0, 0, frame.w, frame.h);
+        paintBodyFootprint(ctx, frame.w, frame.h, look, this.bodyScale);
+      } else {
+        paintBody(ctx, frame.w, frame.h, look, pose, part, this.bodyScale);
+      }
       tex.baseTexture.update();
     }
   }
@@ -704,21 +775,46 @@ export class WorldEngine {
         item.shadow.alpha = 0;
         continue;
       }
-      // The shadow is the body's own silhouette laid down on the ground and
-      // thrown along the light: the sprite's standing axis is turned to the
-      // shadow's ground direction (`g.angle`, the same one the stones use) and
-      // flattened, then stretched as the source drops. One light, one formula,
-      // and a person no longer casts the same dark ellipse as a pebble.
-      const stretch = 1 + Math.max(0, g.length - 0.6) * 0.7;
-      item.shadow.position.set(isoX(v.x, v.y), isoY(v.x, v.y, v.level) + TILE_H / 2);
-      item.shadow.rotation = g.angle + Math.PI / 2;
-      // Painted at `bodyScale` texels per world pixel, so the world-space shape
-      // is that flattening divided back out.
-      // The silhouette lies down flatter than a body would: 0.26 of its height,
-      // so a shadow reads as shade on the ground and never as a second figure.
-      item.shadow.scale.set(0.94 / this.bodyScale, (0.26 * stretch) / this.bodyScale);
-      item.shadow.alpha = bodyShadowScale(v.heightM, g.length, g.strength).alpha * (v.alive ? 1 : 0.6);
+      // The shadow is the body's own plan view — hips, back, shoulders, head —
+      // laid along the light: the sprite's standing axis is turned to the
+      // shadow's ground direction (`g.angle`, the same one the stones and the
+      // trees use) and flattened, then stretched as the source drops. One light,
+      // one formula, and a person no longer casts the same dark ellipse as a
+      // pebble.
+      const lying = !v.alive || v.action === 'sleep';
+      if (lying) {
+        // A body on the ground throws the shade of a body on the ground: its own
+        // lying silhouette, a hair away from the light. It is never turned to the
+        // light like a standing figure — that is what made a sleeping body's
+        // shadow sweep around it all night and read as a corpse moving.
+        item.shadow.rotation = 0;
+        item.shadow.scale.set(1 / this.bodyScale, 0.94 / this.bodyScale);
+        // A long dusk shade on a still body is the same soft patch as a noon
+        // one: the stretch a standing figure earns does not belong to a sleeper.
+        item.shadowDX = g.dirX * 2;
+        item.shadowDY = g.dirY * 1;
+        item.shadow.alpha = (v.alive ? 0.34 : 0.3) * (0.35 + g.strength * 0.65);
+      } else {
+        const stretch = 1 + Math.max(0, g.length - 0.5) * BODY_SHADOW_STRETCH;
+        item.shadow.rotation = g.angle + Math.PI / 2;
+        // Painted at `bodyScale` texels per world pixel, so the world-space shape
+        // is that stretch divided back out. The plan view lies flat on the
+        // ground; how far it reaches is the ephemeris' shadow length.
+        item.shadow.scale.set(1 / this.bodyScale, (0.3 * stretch) / this.bodyScale);
+        item.shadowDX = 0;
+        item.shadowDY = 0;
+        // Long shades lie thinner on the grass, like the crowns' do.
+        const thin = 1 / (1 + Math.max(0, stretch - 1) * 0.2);
+        item.shadow.alpha = bodyShadowScale(v.heightM, g.length, g.strength).alpha * thin;
+      }
+      this.placeBodyShadow(item);
     }
+  }
+
+  /** The shadow sits where the *drawn* body's feet are, never where the last
+   * snapshot put them: the walk ease below carries both together. */
+  private placeBodyShadow(item: BodySprite): void {
+    item.shadow.position.set(item.renderX + item.shadowDX, item.renderY + item.shadowDY);
   }
 
   /** Select a body (or nothing). Raises `onSelect`, never changes the world. */
@@ -897,7 +993,6 @@ export class WorldEngine {
       }
       this.loading = false;
       this.opts.onLoading?.(false, 1);
-      this.worldLayer.sortableChildren = true;
     } else if (this.workers.length && !this.workerBroken) {
       // Ask the worker for the nearest missing chunks; they are built as they
       // arrive, within a frame budget, so generation never runs on the frame
@@ -1032,7 +1127,7 @@ export class WorldEngine {
       const sprite = mapSprite(painted ?? paintChunkMap(chunk, this.overviewLight(), mapTexelFor(this.zoom), mapSmoothFor(this.zoom)));
       if (!sprite) return;
       sprite.zIndex = (cx + cy) * 8;
-      this.worldLayer.addChild(sprite);
+      this.groundLayer.addChild(sprite);
       this.views.set(key, {
         key, cx, cy, chunk, onScreen: true, map: true, sprites: [sprite],
         water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
@@ -1042,8 +1137,10 @@ export class WorldEngine {
     const view: ChunkView = {
       key, cx, cy, chunk, onScreen: true, map: false, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
     };
-    const add = (obj: DisplayObject): void => {
-      this.worldLayer.addChild(obj);
+    // Every sprite goes into one of the three bands: the ground, the shade that
+    // lies on it, or the things that stand on it (see the layer fields).
+    const add = (obj: DisplayObject, band: Container = this.objectLayer): void => {
+      band.addChild(obj);
       view.sprites.push(obj);
     };
 
@@ -1072,12 +1169,12 @@ export class WorldEngine {
       shade += tile.tone * 0.05;
       const g = Math.round(Math.max(0.84, Math.min(1, shade)) * 255);
       ground.tint = (g << 16) | (g << 8) | g;
-      add(ground);
+      add(ground, this.groundLayer);
       view.ground.push({ sprite: ground, gradX: tile.gradX, gradY: tile.gradY, base: g });
 
       // Cliff faces toward the camera (south-east and south-west edges).
-      this.addWall(tile, sx, sySurface, 'se', add, depth);
-      this.addWall(tile, sx, sySurface, 'sw', add, depth);
+      this.addWall(tile, sx, sySurface, 'se', (o) => add(o, this.groundLayer), depth, g);
+      this.addWall(tile, sx, sySurface, 'sw', (o) => add(o, this.groundLayer), depth, g);
 
       // Water
       if (tile.water) {
@@ -1088,36 +1185,47 @@ export class WorldEngine {
         water.anchor.set(0.5, GROUND_ANCHOR_Y);
         water.position.set(sx, sySurface);
         water.zIndex = depth + 26;
-        add(water);
+        add(water, this.groundLayer);
         view.water.push({ sprite: water, depth: depthBucket, mask: seaMask, retreat });
       }
 
       // Details: grass tufts, flowers, reeds, pebbles.
-      if (!tile.tree && !tile.rock) {
+      // A meadow is not a uniform sprinkle. `patch` is a low-frequency dice
+      // (one patch every seven tiles) so cover thins out and thickens back
+      // instead of laying one sprite per tile across the whole screen, and
+      // every instance takes its own size and mirroring from the tile seed:
+      // an identical tuft two tiles away is what made the ground look printed.
+      const patch = patchDensity(tile.x, tile.y);
+      if (!tile.tree && !tile.rock && patch > 0.14) {
         const detailX = sx + (tile.seed - 0.5) * 22;
         const detailY = sy + 16 + ((tile.seed * 7) % 1 - 0.5) * 8;
         if (tile.shrub) {
+          // The eight shrub silhouettes are eight sizes of bush: a heath is a
+          // patch of low scrub, not a carpet of identical blobs.
           const shrub = new Sprite(this.art.tree('shrub', tile.shrub, false));
           shrub.anchor.set(0.5, 1);
           shrub.position.set(detailX, detailY + 4);
-          shrub.scale.set(0.8 + (tile.seed % 1) * 0.25);
+          shrub.scale.set(0.92 + (tile.seed % 1) * 0.18);
           shrub.zIndex = depth + 48;
           add(shrub);
           view.detail.push(shrub);
         }
         if (tile.tuft) {
-          const tuft = new Sprite(this.art.tuft(tile.tuft));
+          const tuft = new Sprite(this.art.tuft(tile.tuft + Math.floor(seedAt(tile.seed, 40) * GROUND_VARIANTS)));
           tuft.anchor.set(0.5, 1);
           tuft.position.set(detailX + (tile.seed - 0.5) * 12, detailY);
-          tuft.scale.set(0.8 + (tile.seed * 3) % 1 * 0.3);
+          const size = 0.7 + seedAt(tile.seed, 41) * 0.6;
+          tuft.scale.set(size * (seedAt(tile.seed, 42) < 0.5 ? -1 : 1), size);
           tuft.zIndex = depth + 40;
           add(tuft);
           view.detail.push(tuft);
         }
         if (tile.flower) {
-          const flower = new Sprite(this.art.flower(tile.flower));
+          const flower = new Sprite(this.art.flower(tile.flower + Math.floor(seedAt(tile.seed, 43) * GROUND_VARIANTS)));
           flower.anchor.set(0.5, 1);
           flower.position.set(detailX + (tile.seed * 11) % 10 - 5, detailY - 1);
+          const fsize = 0.8 + seedAt(tile.seed, 44) * 0.45;
+          flower.scale.set(fsize * (seedAt(tile.seed, 45) < 0.5 ? -1 : 1), fsize);
           flower.zIndex = depth + 41;
           add(flower);
           view.detail.push(flower);
@@ -1145,35 +1253,72 @@ export class WorldEngine {
       if (tile.tree) {
         const species = tile.tree.species;
         const snowy = isSnowyBiome(tile.biome);
-        const tree = new Sprite(this.art.tree(species, tile.tree.variant, snowy));
+        const frame = treeFrame(species, tile.tree.variant);
+        // The tile's own seed picks the shape specimen of the band: two trees
+        // of the same age side by side are two different trees (see flora.ts).
+        const specimen = treeSpecimen(tile.seed);
+        const tree = new Sprite(this.art.tree(species, tile.tree.variant, snowy, specimen));
         tree.anchor.set(0.5, 1);
         const tx = sx + (tile.seed - 0.5) * 16;
         const ty = sy + 16 + ((tile.seed * 5) % 1 - 0.5) * 5;
         tree.position.set(tx, ty);
-        const sc = TREE_SCALE * tile.tree.scale;
-        tree.scale.set(sc, sc);
+        // The art is the silhouette of the tree's own stature (see flora.ts), so
+        // the scale only closes the gap inside its band. Crown aspect and mirror
+        // are the two free variations that keep a stand from looking cast from
+        // one mould: eight sizes, three shapes, both sides and every width.
+        const sc = treeScale(species, tile.tree.variant, tile.tree.metres);
+        const crown = tile.tree.crown;
+        tree.scale.set(sc * crown * (tile.tree.flip ? -1 : 1), sc);
         tree.zIndex = depth + 50 + (surface - tile.level) * 0.1;
         tree.eventMode = 'none';
         add(tree);
         const sway = { sprite: tree, phase: tile.tree.phase, sway: tile.tree.sway };
         view.sway.push(sway);
 
+        // The crown's own footprint, centred on the point the trunk meets the
+        // ground (`ty` is the sprite's foot): it grows away from the light from
+        // that point and never slides off the tree. Anchoring it six pixels up
+        // the trunk was a shadow hovering above its own roots.
+        const radius = frame.w * sc * crown * 0.45;
+        const base = radius / SHADOW_RADIUS;
         const shadow = new Sprite(this.art.shadow(species));
         shadow.anchor.set(0.5, 0.5);
-        shadow.position.set(tx, ty - 8);
-        shadow.scale.set(sc * 0.9, sc * 0.55);
+        shadow.position.set(tx, ty);
+        shadow.scale.set(base);
         shadow.alpha = 0.4;
         shadow.tint = 0x0a1824;
         shadow.zIndex = depth + 10;
-        add(shadow);
-        view.shadows.push({ sprite: shadow, baseX: tx, baseY: ty - 8, scale: sc, kind: 'tree' });
+        add(shadow, this.shadowLayer);
+        view.shadows.push({
+          sprite: shadow, baseX: tx, baseY: ty, radius, base,
+          stretch: TREE_SHADOW_STRETCH, flatten: TREE_SHADOW_FLATTEN, alpha: 0.42, kind: 'tree',
+        });
+
+        // The floor of a stand is not bare ground: ferns and seedlings of the
+        // undergrowth gather at the trunk, more of them under a big crown. The
+        // same tuft art the open meadow uses, placed from the tile seed so the
+        // wood is the same wood on every client.
+        const undergrowth = undergrowthCount(tile.seed);
+        for (let k = 0; k < undergrowth; k++) {
+          const tuft = new Sprite(this.art.tuft(1 + Math.floor(seedAt(tile.seed, 12 + k) * 4)));
+          tuft.anchor.set(0.5, 1);
+          const ang = seedAt(tile.seed, 16 + k) * Math.PI * 2;
+          const rr = 4 + seedAt(tile.seed, 20 + k) * frame.w * sc * crown * 0.3;
+          tuft.position.set(tx + Math.cos(ang) * rr, ty - 1 + Math.abs(Math.sin(ang)) * rr * 0.34);
+          tuft.scale.set(0.75 + seedAt(tile.seed, 24 + k) * 0.5);
+          tuft.zIndex = depth + 49;
+          add(tuft);
+          view.detail.push(tuft);
+        }
       }
       if (tile.rock) {
         const rock = new Sprite(this.art.rock(tile.rock.variant));
         rock.anchor.set(0.5, 1);
         const rx = sx + (tile.seed - 0.5) * 20;
         rock.position.set(rx, sy + 16);
-        rock.scale.set(tile.rock.scale);
+        // A stone is not symmetrical either: the same outline mirrored is a
+        // second stone, and a slope of boulders stops repeating itself.
+        rock.scale.set(tile.rock.scale * (tile.rock.flip ? -1 : 1), tile.rock.scale);
         rock.zIndex = depth + 47;
         add(rock);
         // The shadow is the stone's own footprint, centred on the point the rock
@@ -1187,8 +1332,12 @@ export class WorldEngine {
         shadow.tint = 0x0a1824;
         shadow.scale.set(tile.rock.scale);
         shadow.zIndex = depth + 9;
-        add(shadow);
-        view.shadows.push({ sprite: shadow, baseX: rx, baseY: sy + 16, scale: tile.rock.scale, kind: 'rock' });
+        add(shadow, this.shadowLayer);
+        view.shadows.push({
+          sprite: shadow, baseX: rx, baseY: sy + 16,
+          radius: BOULDER_FOOT_RADIUS * tile.rock.scale, base: tile.rock.scale,
+          stretch: ROCK_SHADOW_STRETCH, flatten: ROCK_SHADOW_FLATTEN, alpha: 0.42, kind: 'rock',
+        });
       }
     }
 
@@ -1211,7 +1360,7 @@ export class WorldEngine {
       // Above the water sheet: this face fills the step between two water
       // levels, so it must never be hidden by the lower water tile.
       sprite.zIndex = (tile.x + tile.y + 1) * DEPTH_PER_TILE + 4;
-      add(sprite);
+      add(sprite, this.groundLayer);
       view.falls.push({ sprite, levels, dir: fall.dir });
     }
 
@@ -1239,7 +1388,7 @@ export class WorldEngine {
         foam.position.set(e.x, e.y);
         foam.alpha = 0.7 + Math.min(0.3, pour.dropLevels * 0.06);
         foam.zIndex = (tile.x + tile.y) * DEPTH_PER_TILE + 28;
-        add(foam);
+        add(foam, this.groundLayer);
         view.plunges.push({ sprite: foam, edge: e.edge, x: tile.x, y: tile.y });
       }
     }
@@ -1287,6 +1436,7 @@ export class WorldEngine {
     dir: 'se' | 'sw',
     add: (obj: DisplayObject) => void,
     depth: number,
+    groundTone: number,
   ): void {
     const surface = tile.water ? tile.waterLevel : tile.level;
     const neighbor = dir === 'se' ? tile.edgeRightLevel : tile.edgeLeftLevel;
@@ -1316,7 +1466,13 @@ export class WorldEngine {
     // One face texture per (biome, height) is reused along a whole terrace. A
     // mirror and a small tonal step per tile break the ribbon: without them a
     // 40-tile cliff repeats the same six stones forty times.
-    const v = 232 + (tile.paint % 5) * 5;
+    //
+    // A one-level step, though, is the ground itself rolling: it takes the tone
+    // of the grass above it, exactly. The face is a 20 px tall band along every
+    // contour line of a meadow, so a face painted at its own brightness — or at
+    // a dice roll of its own, as it was — turned every gentle slope into a
+    // striped staircase across the screen.
+    const v = levels <= 1 ? groundTone : 232 + (tile.paint % 5) * 5;
     sprite.tint = (v << 16) | (v << 8) | v;
     // The face stands on the south edge of its tile and is covered by the
     // ground of the tile in front of it unless it is drawn *after* that tile.
@@ -1349,18 +1505,24 @@ export class WorldEngine {
    */
   private removeSprites(sprites: DisplayObject[]): void {
     if (!sprites.length) return;
-    const layer = this.worldLayer as unknown as { children: DisplayObject[]; _boundsID: number };
     const doomed = new Set(sprites);
-    const kept: DisplayObject[] = [];
-    for (const child of layer.children) {
-      if (doomed.has(child)) {
-        (child as unknown as { parent: Container | null }).parent = null;
-      } else {
-        kept.push(child);
+    // The world is three bands now (ground, shade, objects), so a chunk leaves
+    // from all three: a shadow left behind in its band would survive the tile it
+    // belongs to and hang over the map as a stain.
+    for (const container of [this.groundLayer, this.shadowLayer, this.objectLayer]) {
+      const layer = container as unknown as { children: DisplayObject[]; _boundsID: number };
+      const kept: DisplayObject[] = [];
+      for (const child of layer.children) {
+        if (doomed.has(child)) {
+          (child as unknown as { parent: Container | null }).parent = null;
+        } else {
+          kept.push(child);
+        }
       }
+      if (kept.length === layer.children.length) continue;
+      layer.children = kept;
+      layer._boundsID++;
     }
-    layer.children = kept;
-    layer._boundsID++;
   }
 
   // -------------------------------------------------------------------------
@@ -1433,23 +1595,23 @@ export class WorldEngine {
     this.applyTerrainLighting(view, sky);
     const { shadow: g } = sky;
     for (const sh of view.shadows) {
-      if (sh.kind === 'rock') {
-        // A stone's shadow starts under the stone and reaches away from the
-        // light as the source drops; `rockShadowPose` keeps its near edge on the
-        // feet (see boulder.ts).
-        const pose = rockShadowPose(sh.baseX, sh.baseY, sh.scale, g.length, g.angle, SHADOW_MIN_LENGTH);
-        sh.sprite.position.set(pose.x, pose.y);
-        sh.sprite.rotation = pose.rotation;
-        sh.sprite.scale.set(pose.scaleX, pose.scaleY);
-      } else {
-        sh.sprite.position.set(
-          sh.baseX + g.dirX * 12 * g.length * 0.8,
-          sh.baseY + g.dirY * 12 * g.length * 0.34,
-        );
-        sh.sprite.rotation = g.angle;
-        sh.sprite.scale.set(sh.scale * (0.8 + g.length * 0.42), sh.scale * 0.5);
-      }
-      sh.sprite.alpha = g.active ? 0.08 + g.strength * 0.42 : 0;
+      // One formula for every object in the world: the footprint stays on the
+      // point the object stands on and grows away from the light (boulder.ts).
+      // A stone and a tree used to be two different guesses, and the tree's —
+      // slide, then rotate, then squash — is what made the shade come loose and
+      // swing around the trunk.
+      const pose = objectShadowPose(
+        sh.baseX, sh.baseY, sh.radius, sh.base, g.length, g.angle,
+        sh.stretch, sh.flatten, SHADOW_MIN_LENGTH,
+      );
+      sh.sprite.position.set(pose.x, pose.y);
+      sh.sprite.rotation = pose.rotation;
+      sh.sprite.scale.set(pose.scaleX, pose.scaleY);
+      // A shadow spreads thinner as it grows: the same darkness shared over a
+      // longer shape. Without the thinning, dusk turned every crown's shade
+      // into a giant solid blob lying on the next tiles over.
+      const thin = 1 / (1 + Math.max(0, pose.scaleX - 1) * 0.28);
+      sh.sprite.alpha = g.active ? (0.08 + g.strength * 0.42) * (sh.alpha / 0.42) * thin : 0;
     }
   }
 
@@ -1787,10 +1949,15 @@ export class WorldEngine {
         const dx = item.targetX - item.renderX;
         const dy = item.targetY - item.renderY;
         if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) continue;
-        item.renderX += dx * ease;
-        item.renderY += dy * ease;
+        // The living are eased between two snapshots; the dead are put down
+        // where they fell and stay there, exactly where the state says.
+        const k = item.view.alive ? ease : 1;
+        item.renderX += dx * k;
+        item.renderY += dy * k;
         item.sprite.position.set(item.renderX, item.renderY);
         item.marker.position.set(item.renderX, item.renderY);
+        // The shade walks with the feet: never one snapshot behind the body.
+        this.placeBodyShadow(item);
       }
       this.applyFollow(dt);
     }
@@ -1818,7 +1985,7 @@ export class WorldEngine {
       // Pixi reports Infinity until a second frame has been measured.
       fps: Number.isFinite(this.app.ticker.FPS) ? Math.round(this.app.ticker.FPS) : 0,
       chunks: this.views.size,
-      sprites: this.worldLayer.children.length,
+      sprites: this.groundLayer.children.length + this.shadowLayer.children.length + this.objectLayer.children.length,
       drawnChunks: this.drawnChunks,
       renderer: this.rendererName,
       tiles: this.views.size * CHUNK * CHUNK,
@@ -2184,6 +2351,10 @@ function lookOf(v: BodyView): BodyLook {
     hair: v.hair,
     hairStyle: v.hairStyle,
     build: v.build,
+    frame: v.frame,
+    muscle: v.muscle,
+    legRatio: v.legRatio,
+    posture: v.posture,
     heightM: v.heightM,
     injury: v.injury,
     alive: v.alive,

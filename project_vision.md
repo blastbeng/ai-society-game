@@ -222,6 +222,50 @@ tried as often as the one that answered a second ago — the health of the chain
 is learnt through the blacklist, which is the mechanism the constitution asks
 for; the metrics in the panel are where that learning is visible.
 
+### 2026-11-13, session 24 — a silhouette is a contract, and a step of one level is grass
+
+**Decision 1: the atlas frame is the painter's need; the silhouette is the
+species' aspect.** `TREE_ASPECT` used to serve both jobs, and they disagree: the
+lobed broadleaf mass reaches 1.38 frame widths, so a frame sized to the *look*
+clipped the crown with a straight edge. The frame is now as wide as the widest
+painter needs, and the painter squeezes itself about its trunk by `TREE_FIT`
+(measured, documented in `flora.ts`); the player's silhouette is the product
+`TREE_ASPECT × TREE_FIT`, and that is what the test asserts. A future species
+must come with both numbers and with its own measurement, never with a guess.
+
+**Decision 2: a one-level terrace is not a wall.** `LEVEL_PX = 20` means every
+contour of a rolling field is a 20 px riser, and the riser was painted with the
+same kit as a cliff — lit lip, dark base, contact shadow, per-tile tonal dice —
+so every meadow carried dark zig-zag ribbons across the screen. The rule now:
+**a riser of one level takes the ground's own tone** (same tint, gradient
+0.012 → −0.03, no detail, no contact shadow), and a riser of two levels or more
+keeps the full rock face. Terrain relief is expressed by the *state* and by the
+tone of the ground, not by drawing a line on the grass. If a future pass wants
+terraces to read more strongly, it changes the shading of the slope, not the
+colour of the riser.
+
+**Decision 3: a shadow is a path filled twice, never a blur.** One blurred fill
+is a stain: the silhouette must be in the shadow and only its rim soft. Every
+object shadow — tree, rock, body — is built as a path and filled as a penumbra
+(3.2 px, 0.24) plus a core (0.8 px, 0.42). This is the renderer's half of the
+constitution's "shadows are per object, derived from the object's own
+silhouette"; the ephemeris' length and angle still come from `skyState` alone.
+
+**Decision 4: ground cover is a population too.** Eight silhouettes per kind
+(tufts and flowers), each instance mirrored and scaled from its own tile seed,
+laid down by a seven-tile patch dice (`patchDensity` in `world.ts`). Four shapes
+on a 30 % chance per tile is a printed pattern; the dice is a pure function of
+the tile coordinates so a replay grows the same meadow.
+
+**Trade-offs / open.** The one-level riser still carries a measurable tonal edge
+(ΔRGB ≈ 1 between the face and the grass beside it) because the ground is
+dithered and the face is flat; the fix, if it ever matters, is a dither on the
+face, not a different palette. `TREE_SPECIMENS` is still 3 per band — more
+shapes cost atlas area and the wood already varies by band, mirror, width and
+specimen — and the broadleaf crown is still a painted mass rather than a
+per-leaf simulation. The tree fit is a horizontal squeeze: a future painter that
+wants a round crown must earn a wider frame instead.
+
 ### 2026-11-12, session 21 — a copy is a hypothesis, an idea has a signature, and the world keeps an archive
 
 **Decision 1: transmission is a mechanism in the body layer, and a copy carries no
