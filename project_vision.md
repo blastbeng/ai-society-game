@@ -71,6 +71,70 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-13, session 30 — a place is reached on foot, not near it
+
+Session 29 closed the die-out but left the thirst declared open, with the wrong
+diagnosis in the log ("a terrace between the body and the water"). It was guessed,
+not measured. This session measured it first and found something simpler and more
+general: **the walk and the arrival test disagreed about where "there" is.**
+
+**1. Arrival has one radius, and it is smaller than half a tile (binding).**
+`moveToward` refused to take another step once the body was within `REACH_TILES`
+(1.3) of its goal, the substep loop stopped at `REACH_TILES × 0.6` (0.78), and the
+action layer counted `≤ REACH_TILES` as arrived. Two of those radii are larger
+than a tile's half-width, so a body could be "at" a place while its rounded tile
+was a *different* place — a dry neighbour of the bank, a patch with nothing on it.
+`BODY.ARRIVE_TILES` (0.35) is now the only radius for both the walk and the
+arrival, and it is documented as `< 0.5` for exactly this reason. Consequence for
+the future: any new "the body is at X" test reads `ARRIVE_TILES`, never
+`REACH_TILES`; `REACH_TILES` stays what it says — the reach at which two bodies
+are near each other.
+
+**2. A body works where it stands, and nowhere else (binding).** `completeAction`
+drank from the *waypoint* as well as from the feet (session 29's half-fix), and
+foraged the waypoint's product outright. Measured on the old code, 18 bodies over
+40 simulated days: **355 of 4 453 drinks on seed 42 (8.0 %) and 825 of 5 672 on
+seed 7 (14.5 %) were taken where the feet could not drink — 153 L and 331 L — and a
+forage yielded 414 kcal gathered from a patch the body was not standing in**. The
+same measurement after: **0 and 1** (0.21 L, one rounding boundary in 40 days).
+Drinking and gathering now complete at the feet only, and the engagement test is
+the same predicate (`atWork`), so a body that cannot stand on the bank keeps
+walking or gives the goal up at `TRAVEL_LIMIT_MINUTES` — it does not drink at a
+distance and it does not park.
+
+**3. The flood's contract was checked, not assumed (process).** A property probe
+over **1 022 walkable places on six seeds** asked two questions of every walk the
+`WaterReach` flood offers: does it end on ground a body can drink from, and is
+every step of it a step the legs can take? `badEnd 0`, `badStep 0`. So the water
+reach is *right* and the remaining dehydration deaths are not a path defect: they
+happen in the **4–12 % of sampled places the flood cannot leave at all** (pockets
+of terraces with no bank reachable inside `WATER_COVER_RADIUS_TILES`), where the
+body falls back to `downhill`/`towardWater`. That is the next unit and it has a
+shape: a pocket needs labels that point *out* of it, not only toward water.
+
+**4. Two things found and declared, not fixed (binding on the next session).**
+(a) **A body is born on the corner of its tile**: `spawnBand` sets `x = spawn.x +
+0.5` while every read of the ground is `Math.round(x)`, so a newly spawned body
+perceives and drinks from the tile diagonally downhill of the one the map draws it
+on. It is invisible in play (the first walk ends on a lattice point) and it is
+what made two of this session's own tests read the wrong tile; fixing it moves
+every digest and about forty test setups, so it is a unit of its own.
+(b) **A lesson can cross a band in one pass**: `transmissions()` promises one
+record per learner per cadence but reads `teacher.techniques` while it walks the
+bodies, so B can pass on to C what B learned this minute. Not measured on a band,
+declared rather than silently changed.
+
+**5. Verdicts of this session's audit** (kept / fixed / rewritten / deleted):
+`moveToward`'s two stop radii — **rewritten** as one constant; `completeAction`'s
+drink — **fixed again** (the waypoint branch, added in session 29, was itself the
+lie); `completeAction`'s forage — **fixed** (feet instead of waypoint);
+`WaterReach` (flood, `stepTowards`, `path`) — **kept** (measured correct);
+`decide`'s thirst branch — **kept** (it already reads the field at the pace of the
+body, which is what session 29 asked for); `body.test.ts` — **three tests added**
+(the last tile walked, nothing drunk from a waypoint, only what grows under the
+feet) of which **two fail on the old code**, which is the proof that they describe
+the defect and not the fix.
+
 ### 2026-11-13, session 29 — a reserve is a store, a huddle covers, and the feet are the bank
 
 The die-out declared as the first open question (session 27, "the band dies out

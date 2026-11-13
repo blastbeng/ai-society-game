@@ -1580,7 +1580,12 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
   }
   const goalX = body.goalX;
   const goalY = body.goalY;
-  if (Math.hypot(goalX - body.x, goalY - body.y) < BODY.REACH_TILES) {
+  // Arriving is standing on the place, not near it: the radius is the one the
+  // arrival tests use, and it is smaller than half a tile so that the body is
+  // rounded into the ground it named (see `BODY.ARRIVE_TILES`). With `REACH_TILES`
+  // here the walk refused to take the last step while the drink accepted it as
+  // arrived — the body stopped a tile short of the bank and died of thirst there.
+  if (Math.hypot(goalX - body.x, goalY - body.y) <= BODY.ARRIVE_TILES) {
     // Arriving spends the motion: it is not banked towards the next goal.
     body.stepCarry = 0;
     return;
@@ -1628,7 +1633,7 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
   let substeps = 0;
   while (remaining > 1e-6 && substeps++ < BODY.STEP_SUBSTEPS_MAX) {
     const left = Math.hypot(goalX - body.x, goalY - body.y);
-    if (left < BODY.REACH_TILES * 0.6) {
+    if (left <= BODY.ARRIVE_TILES) {
       remaining = 0;
       break;
     }
@@ -1730,28 +1735,27 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
 
 /** Finish an action that the body has been performing. */
 function completeAction(world: BodyWorld, body: Body, tick: number): void {
-  const gx = body.goalX == null ? Math.round(body.x) : body.goalX;
-  const gy = body.goalY == null ? Math.round(body.y) : body.goalY;
   if (body.action === 'drink') {
     // Drinking is a physical act at a physical place: water has to be at hand.
     // A body that walked to an aim point and found dry ground has not drunk,
     // and must keep looking.
     //
-    // The ground *under the feet* is asked first, because a thirsty body stops
-    // where it can already drink. It used to ask only the waypoint, and a body
-    // that halted a step short of its aim — which is what arriving within
-    // `REACH_TILES` is — drank nothing, asked again, and stood at the edge of a
-    // lake with its water at zero until it died (measured 2026-11-13, seed 42:
-    // two bodies dead of dehydration 1.9 tiles from the bank, action `drink`,
-    // goal unchanged for hours).
+    // The ground under the feet, and only that ground: water goes into a mouth
+    // at the bank, not at a waypoint five metres inland. The waypoint used to be
+    // accepted as well, which let a body that had stopped a step short of its aim
+    // drink from a bank it was not standing on — and, when the aim was not a bank
+    // at all, left it asking again and again with its water at zero until it died
+    // (measured 2026-11-13: bodies dead of dehydration with `action: drink`).
+    // The walk is what has to arrive, not the order (see `BODY.ARRIVE_TILES`).
     const atFeet = world.local(Math.round(body.x), Math.round(body.y));
-    const sense = world.local(gx, gy);
-    const canDrink = (s: LocalSense): boolean => s.waterNear || (s.water && s.waterDepth <= BODY.DRINK_DEPTH_M);
-    if (canDrink(atFeet) || canDrink(sense)) {
+    if (atFeet.waterNear || (atFeet.water && atFeet.waterDepth <= BODY.DRINK_DEPTH_M)) {
       body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.DRINK_L);
     }
   } else if (body.action === 'forage') {
-    const sense = world.local(gx, gy);
+    // Gathering is done where the body stands, for the same reason drinking is:
+    // the food is what grows under the feet, and a patch five metres away has not
+    // been picked.
+    const sense = world.local(Math.round(body.x), Math.round(body.y));
     // What the forage yields is the ground's product, multiplied by whatever a
     // rule this body holds and has paid for is changing right now (S2). The
     // yield is then *measured*: it is what makes the next candidate rule
@@ -2028,8 +2032,6 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     }
 
     if (body.action === 'drink' || body.action === 'forage') {
-      const gx = body.goalX ?? body.x;
-      const gy = body.goalY ?? body.y;
       if (!body.engaged) {
         // What counts is the ground under the feet, not a waypoint: a body that
         // reaches the bank drinks there, even if the last tile of the walk is
@@ -2038,7 +2040,11 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         const atWork = body.action === 'drink'
           ? here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M)
           : here.walkable && here.food > 0.16;
-        if (atWork || Math.hypot(gx - body.x, gy - body.y) <= BODY.REACH_TILES) {
+        // Standing near is not standing on: a body drinks and gathers where its
+        // feet are, so the walk goes on until the ground under it is the ground
+        // that can be used. Being "within reach" of the aim is a place to stop
+        // walking *towards*, never a place to work from.
+        if (atWork) {
           body.engaged = true;
           body.actionUntil = tick + (body.action === 'drink' ? BODY.DRINK_MINUTES : BODY.FORAGE_MINUTES);
         } else {

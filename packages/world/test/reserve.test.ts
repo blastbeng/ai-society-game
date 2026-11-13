@@ -42,8 +42,11 @@ function forager(seed: number, tick = 0): { body: Body; world: BodyWorld; food: 
   const body = spawnBand(seed, spawn, tick, world)[0];
   const tile = foodTile(world, seed, spawn.x + 0.5, spawn.y + 0.5);
   expect(tile).not.toBeNull();
-  body.x = tile!.x + 0.5;
-  body.y = tile!.y + 0.5;
+  // The tile a body stands on is the lattice point `Math.round(x)` reads: the
+  // centre of a tile is its integer coordinate, and a body on the corner (x+0.5)
+  // is read into the next tile. Standing on the food means standing *on* it.
+  body.x = tile!.x;
+  body.y = tile!.y;
   body.homeX = body.x;
   body.homeY = body.y;
   body.action = 'forage';

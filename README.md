@@ -27,6 +27,20 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
   actually renders at. Artefacts: `docs/verification/desert-map-1600.png`,
   `docs/verification/shore-warm-1600.png`.
 
+- Fixed (2026-11-13, session 30): **a place is reached on foot, not near it.**
+  Drinking and gathering were allowed from an *aim point* up to a step and a half
+  away, and the walk and the arrival test used two different radii — `REACH_TILES`
+  (1.3) for "arrived", under half a tile for "standing on the ground" — so the
+  gap between them was a place where a body was told it had arrived, worked
+  nothing, asked again and stood there. Measured on the old code, 18 bodies × 40
+  simulated days: **8.0 % of seeds-42 drinks (355 of 4 453) and 14.5 % of
+  seeds-7 drinks (825 of 5 672) took place where the feet could not drink —
+  153 L and 331 L of water drunk from ground the body was not standing on**, and
+  414 kcal gathered from a patch it was not in. Now **0 and 1** (0.21 L), and the
+  walk closes the last tile to the bank (new `BODY.ARRIVE_TILES` 0.35, one radius
+  for both the walk and the arrival; drink and forage complete at the feet only).
+  Three new tests in `packages/world/test/body.test.ts` fail on the old code and
+  pass now.
 - Fixed (2026-11-13, session 29): **a band survives its winters and stops
   spending its fertility.** Three mechanisms of the body were wrong, and the
   world was dying of them: the **fat reserve could only fall** (nothing ever laid
@@ -253,6 +267,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
 | `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
+| `ARRIVE_TILES` | `0.35` | the radius at which a body **stands on** a place instead of near it: below half a tile, so the walk puts it into the tile it named. The walk and the arrival test read the same number — with `REACH_TILES` (1.3) they disagreed and a thirsty body stopped a tile short of the bank, drank from the aim point or from nothing, and died there (session 30) |
 | `WATER_COVER_RADIUS_TILES` | `48` | one flood of the ground serves the whole band; `WATER_PATH_STEPS` 600 |
 | `SENSE_CELL_TILES` | `8` | the weather the body feels is the weather field, sampled per cell |
 | `TILE_CACHE` / `WEATHER_CACHE` / `LOCAL_CACHE` | `24 000` / `4 096` / `8 192` | render/sampling caches: evictable, never state |
@@ -2242,6 +2257,30 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 30** (a place is reached on foot, not near it) touched
+`packages/world/src/body.ts`, `packages/world/src/params.ts`,
+`packages/world/test/body.test.ts`, `packages/world/test/reserve.test.ts` and
+`apps/server/test/transmission.test.ts` — no renderer, no UI, no schema, no API.
+It is a **fix of a declared bug** (the thirst left open by session 29) plus the
+repair of one test that HEAD had already left red. S4 stays where session 27 left
+it. **The x86 host was offline all session** (`ssh ops@192.0.2.12` → connect
+timeout at 16:26 on 2026-11-13): every build, test and measurement below ran on
+the RPi5, under the load of another task, so a full suite took 56 min instead of
+136 s.
+
+| Audit (session 30) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged, all pre-existing**: 13 are the *place* score of the spawn search (`spawn.ts`), one the same field on the wire (`types.ts`), one in `App.tsx`, one `ending` in the trapezius comment of `bodysprite.ts`. **Zero added.** A radius decides where a foot lands; it assigns nothing to anybody and grades nothing |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three touched source/test files → 40 matches, **0 new** (`git diff` of the added lines matches **none** of those tokens). `ARRIVE_TILES` is a *radius*, not a bound: nothing in the state is truncated, the drawn/stepped world is unbounded as before |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**, and nothing under `apps/web/src/render` is in the diff. Elevation, y-sorting, per-object shadows, the fixed north-up camera and the sprite pipeline are untouched (`iso.test.ts`, `follow.test.ts`, `sky.test.ts`, `bodysprite.test.ts` green) |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): a body is as tall as it was |
+| Art | no asset, no layout, no colour: nothing visible changed except that bodies now *walk* the last tile instead of standing a step short. No screenshot is claimed and none is needed |
+| Determinism | the change is a pure geometry rule read from state (one new constant, no clock, no draw): `packages/world/test/determinism.test.ts` green, and the replay test in `apps/server/test/api.test.ts` still produces the same digest. Bodies at the same seed still end at the same coordinates to the millimetre |
+| Purity | `packages/world/test/purity.test.ts` green (no wall clock, no unseeded draw, no network, no 3D). **Full suite on the RPi5: 394 tests / 36 files — 391 green, 3 red**; the three were `reserve.test.ts` (2, both caused by this session's own feet rule reading the *corner* tile of a body placed at `x+0.5`) and `apps/server/test/transmission.test.ts` (1, **already red at HEAD**: three minds can take the same lesson in the same hour, and the test insisted on exactly one). The two source files fixed, both files re-run green (`reserve.test.ts` 6/6, `transmission.test.ts` 6/6) |
+| The bug, measured | old code, 18 bodies × 40 simulated days: **355 of 4 453 drinks on seed 42 (8.0 %) and 825 of 5 672 on seed 7 (14.5 %) were taken where the feet could not drink — 152.8 L and 331.2 L — and a forage yielded 414 kcal from a patch the body was not standing in**. Same measurement, this code: **0 (seed 42) and 1 (seed 7, 0.21 L)**. The three new tests in `body.test.ts` fail on the old code (2 of 3 proven red there) and pass now |
+| The flood, checked | a property probe over **1 022 walkable places on six seeds**: every walk the `WaterReach` flood offers ends on ground a body can drink from (`badEnd 0`) and every step of it is a step `canStep` allows (`badStep 0`). The water reach is **kept**, not rewritten |
+| Deep time | old-code band, 1 500 simulated days on seed 42 (step 4): **26 bodies ever born, 20 alive at the end, 0 dehydration deaths**; seed 7 at day 1 400: 15 alive, 0 dehydration deaths. So session 29's figure of 7–8 thirst deaths per 2 800 days **did not reproduce in this window** and is not carried forward as a claim |
+
 **Session 29** (a band survives its winters and stops spending its fertility)
 touched `packages/world/src/body.ts`, `packages/world/src/params.ts`,
 `packages/world/test/body.test.ts`, adds `packages/world/test/reserve.test.ts`
@@ -2257,7 +2296,7 @@ not a new milestone: S4 stays where session 27 left it.
 | Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`). Nothing here changes how tall a person is: `bodysprite.test.ts`, `follow.test.ts` green |
 | Art | no asset, no layout, no drawer: the only visible consequence is that a body the world fed is drawn with more reserve (the existing `frameFraction` bands) and a band that survives has more people on the map. No screenshot is claimed for this session and none is needed |
 | Determinism | every new number is a pure function of the body and the step: `npx vitest run packages/world/test/determinism.test.ts` green, `api.test.ts`'s replay of one seed still produces the same digest, and the new tests are pure physiology (`metabolize`, `stepBodies`) |
-| Purity | `packages/world/test/purity.test.ts` green (no wall clock, no unseeded draw, no network, no 3D). **`npm test` on the x86 host, in a worktree of `993b841` + these files: 381 tests, 35 files** — the 379 of the baseline plus the 6 new reserve tests and 2 new body tests, minus the two assertions this session had to rewrite (a huddle that *covers* is no longer identical to standing alone in the sun) |
+| Purity | `packages/world/test/purity.test.ts` green (no wall clock, no unseeded draw, no network, no 3D). **`npm test` on the x86 host, in a worktree of `993b841` + these files: 381 tests, 35 files** (the count as it was measured then; the suite has since grown to 394 with session 30's three new tests) — the 379 of the baseline plus the 6 new reserve tests and 2 new body tests, minus the two assertions this session had to rewrite (a huddle that *covers* is no longer identical to standing alone in the sun) |
 | Deep time | six seeds, 3 000 simulated days each (`measure-demography.ts`): **alive at the end on all six**, 13–38 people, mean reserve 0.83–1.00, births continuing, and **bodies gaining fat** (0–16 per sample) where the old world gained none in 8 200 days |
 
 **Session 28, unit 2** (the flora of every biome) touched
@@ -2726,6 +2765,16 @@ model`, `because: "rain and cold wind at night"`), all five of them about to do
 something else. The first live collective decision in the world is in the
 database of the deployed world, and `/api/status` shows `will.asked 2`.
 
+**2026-11-13, session 30 — the x86 host offline, everything on the Pi, and no
+deploy.** `ssh ops@192.0.2.12` → `Connection timed out` (8 s budget, 16:26);
+nothing was woken. `tsc -p packages/world` clean; the full suite (394 tests, 36
+files) ran on the Pi under another task's load in **3 376 s**: 391 green, 3 red,
+and the three were repaired and re-run green file by file (`reserve.test.ts` 6/6,
+`transmission.test.ts` 6/6) — one of them was already red at HEAD. No image was
+built and no container restarted: **the deployment is one commit behind** and
+needs `sudo systemctl restart docker-compose@ai-society-game` once the tree is
+quiet. Declared.
+
 **2026-11-13, session 26 — the x86 host offline, so everything on the Pi, and
 deployed.** `ssh ops@192.0.2.12` → `No route to host`; nothing was woken.
 The baseline (356 tests, 33 files, 896 s) and the verification (360 tests, 33
@@ -3016,13 +3065,41 @@ the Pi; `CHROMIUM_PATH` selects the binary.
     its feet as well.
   After the fix, six seeds × 3 000 simulated days: **alive on all six** (13–38
   people), mean reserve 0.83–1.00, births continuing, fat being laid down.
-  **Still open**: 7–8 bodies per 2 800 days still die of thirst on seeds 42 and
-  7 — the feet rule closes the case of a body that stopped within reach of a
-  bank, not the case where the flood's next step cannot be stepped (a terrace
-  between the body and the water, or a goal inside water too deep to wade). That
-  is the next unit, and it wants the walk *to* water to be read from the flood at
-  the pace of the body (the mechanism `nextWaterStep` already has) rather than
-  from a path remembered at the decision.
+  *Followed up in session 30*: that session's rule — drink at the feet *as well*
+  as at the waypoint — was itself half a fudge, because the waypoint was still
+  accepted. The walk and the arrival test now share one radius (`ARRIVE_TILES`),
+  a body works only where it stands, and the share of drinks taken from ground
+  the feet could not reach fell from 8.0 % / 14.5 % (seeds 42 / 7) to 0 / 0.04 %.
+  **Not reproduced** (session 30): a 1 500-day run of the *old* code on seed 42
+  (26 bodies ever born, 20 alive at the end) and 1 400 days on seed 7 produced
+  **zero** dehydration deaths, so the 7–8 per 2 800 days figure is not carried
+  forward as a claim. What is left is a gap, not a death rate: the flood is
+  proven correct (a property check over **1 022 walkable places on six seeds**
+  found no walk that ends on ground a body cannot drink from and no step the legs
+  cannot take), but **4–12 % of sampled places have no labels at all** — they are
+  inside a pocket of terraces with no bank reachable within
+  `WATER_COVER_RADIUS_TILES`, and a body there falls back to `downhill` /
+  `towardWater`. Closing that means letting a body walk *out* of a pocket on the
+  same field — the next unit.
+- **A body is born on the corner of its tile (found 2026-11-13, session 30).**
+  `spawnBand` gives a body `spawn.x + 0.5, spawn.y + 0.5` and `homeX/homeY` the
+  same, while every read of the ground is `Math.round(x)`; a position on a tile
+  corner is read into the *next* tile, so a newly spawned body perceives, drinks
+  and gathers from the tile diagonally downhill of the one the map draws it on.
+  It is one half-tile and it disappears after the first walk (goals are lattice
+  points), which is why it never showed; it surfaced when the feet rule of this
+  session made a body in a test read `x + 0.5` and find different food there.
+  Fixing it means spawning at the lattice point (`spawn.x, spawn.y`) and moving
+  the ~40 test setups that place bodies at `tile + 0.5` onto the same convention
+  — a unit of its own, and it moves every digest, so it wants its own measurement
+  run.
+- **A lesson can cross a band in one pass (observed 2026-11-13, session 30).**
+  `transmissions()` documents "one record per learner per cadence", but it walks
+  the bodies in order and reads `teacher.techniques` as it goes, so B can pass on
+  to C in the same minute B learned it from A. Not a proven defect and not
+  measured on a band yet: it is a cascade of at most one step per body per hour,
+  and what made the test red at HEAD was something else (several minds imitating
+  the same teacher in the same hour, which is legitimate). Declared, not changed.
 - **A body loses about 7 % of its mass on its first step (found 2026-11-13,
   session 29).** `makeBody`/`makeChild` apply `build` to the mass they draw;
   `stepBodies` then recomputes `massKg` from height alone, so the `build`

@@ -476,6 +476,21 @@ export const BODY = {
   /** Reach at which a body is considered to have arrived at a goal. */
   REACH_TILES: 1.3,
   /**
+   * The radius at which a body stands *on* a place, rather than near it.
+   *
+   * A tile is a square of one tile, so a body whose distance to the centre of a
+   * place is below half a tile is rounded into that tile: it is standing on the
+   * ground it named. `REACH_TILES` is not that radius — 1.3 tiles is a step and
+   * a half, and treating it as arrival is how a thirsty body came to stand in a
+   * dry neighbour tile, be told it had arrived, drink nothing, ask again and die
+   * there (measured 2026-11-13: bodies dead of dehydration with `action: drink`
+   * and a goal unchanged for hours, two tiles from the bank).
+   *
+   * The walk and the arrival test must use the same radius, or the body is
+   * declared arrived exactly where the walk refuses to take another step.
+   */
+  ARRIVE_TILES: 0.35,
+  /**
    * Motion a step buys but that is shorter than a tile is carried to the next
    * step, up to this many tiles. It is a bound on banked motion, not on where a
    * body may go: a body that cannot walk banks at most one tile, so clearing an

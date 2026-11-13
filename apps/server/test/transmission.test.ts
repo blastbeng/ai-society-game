@@ -155,11 +155,17 @@ describe('the band writes its own history of ideas', () => {
         if (event.kind === 'technique' && event.data.state === 'learned') seen.push(event.data);
       }
     }
-    expect(seen.length).toBe(1);
-    expect(seen[0].from).toBe(teacher.id);
-    expect(typeof seen[0].fidelity).toBe('number');
-    expect(seen[0].mode === 'teaching' || seen[0].mode === 'imitation').toBe(true);
-    expect(typeof seen[0].signature).toBe('string');
+    // More than one mind can take the same lesson in the same hour — the pupil
+    // it was taught to, and whoever was standing close enough to see it done
+    // (`IMITATE_CHANCE`, no bond needed). What must hold is that every copy is
+    // the teacher's idea, carries a fidelity and a mode, and is archived.
+    expect(seen.length).toBeGreaterThanOrEqual(1);
+    for (const lesson of seen) {
+      expect(lesson.from).toBe(teacher.id);
+      expect(typeof lesson.fidelity).toBe('number');
+      expect(lesson.mode === 'teaching' || lesson.mode === 'imitation').toBe(true);
+      expect(lesson.signature).toBe(seen[0].signature);
+    }
     // The idea is in the archive — and it is the *same* idea the teacher held.
     expect(rt.sim.codexHistory.length).toBe(1);
     expect(rt.sim.codexHistory[0].signature).toBe(seen[0].signature);

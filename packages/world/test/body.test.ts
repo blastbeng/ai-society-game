@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, WORLD, advanceEffort, bodyView, energyFraction, environmentFor, fatCapacity,
-  findSpawn, frameFraction, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies, waterCapacity, waterFraction,
+  findSpawn, frameFraction, glycogenCapacity, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies,
+  waterCapacity, waterFraction,
   type Body,
 } from '../src/index';
 
@@ -289,6 +290,140 @@ describe('drinking is a physical act', () => {
     stepBodies(world, [body], 0, 0.05);
     expect(body.waterL).toBeGreaterThan(before);
     expect(waterFraction(body)).toBeGreaterThan(0.1);
+  }, 120_000);
+});
+
+/**
+ * A place is reached on foot, not near it.
+ *
+ * A bank, a patch of food, a windbreak: a body works where its feet are. The
+ * walk and the arrival test used two different radii — `REACH_TILES` (1.3) for
+ * "arrived", a radius just under half a tile for "standing on the ground" — and
+ * the gap between them was a place where a body was told it had arrived, drank
+ * nothing, asked again and stood there until it died of thirst. These tests hold
+ * the two radii together: the walk closes the last tile, and nothing is drunk or
+ * gathered from an aim point the body is not standing on.
+ */
+describe('a place is reached on foot', () => {
+  /** The bank nearest the spawn, and the side the water lies on. */
+  function bankNear(world: BodyWorld, spawn: { x: number; y: number }): { x: number; y: number; dx: number; dy: number } {
+    for (let r = 1; r < 60; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = Math.round(spawn.x) + dx;
+          const y = Math.round(spawn.y) + dy;
+          if (!world.local(x, y).waterNear) continue;
+          for (let j = -1; j <= 1; j++) {
+            for (let i = -1; i <= 1; i++) {
+              const tile = world.tile(x + i, y + j);
+              if (tile.water && tile.water.depth < BODY.DRINK_DEPTH_M) return { x, y, dx: i, dy: j };
+            }
+          }
+        }
+      }
+    }
+    throw new Error('no bank near the spawn');
+  }
+
+  const canDrinkAt = (world: BodyWorld, body: Body): boolean => {
+    const sense = world.local(Math.round(body.x), Math.round(body.y));
+    return sense.waterNear || (sense.water && sense.waterDepth <= BODY.DRINK_DEPTH_M);
+  };
+
+  it('walks the last tile to the bank instead of drinking from a distance', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const body = spawnBand(42, spawn, 0, world)[0];
+    const bank = bankNear(world, spawn);
+    // One step inland of the bank: dry ground, water out of reach of the feet.
+    const inland = { x: bank.x - bank.dx, y: bank.y - bank.dy };
+    expect(world.local(inland.x, inland.y).waterNear).toBe(false);
+    body.x = inland.x + 0.5;
+    body.y = inland.y + 0.5;
+    body.waterL = waterCapacity(body) * 0.1;
+    body.action = 'drink';
+    body.engaged = false;
+    body.goalX = bank.x;
+    body.goalY = bank.y;
+    body.actionUntil = 0;
+    body.lastDecision = 0;
+    // It drank, and it drank with its feet on the bank: the walk closed the last
+    // tile instead of stopping a step short and drinking from the aim point.
+    let drankAtTheBank = false;
+    for (let t = 0; t < 120 && !drankAtTheBank; t += 2) {
+      const before = body.waterL;
+      stepBodies(world, [body], t, 2);
+      if (body.waterL > before + 1e-6) drankAtTheBank = canDrinkAt(world, body);
+    }
+    expect(drankAtTheBank).toBe(true);
+    expect(body.waterL).toBeGreaterThan(waterCapacity(body) * 0.1);
+  }, 120_000);
+
+  it('drinks nothing from a waypoint it is not standing on', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const body = spawnBand(42, spawn, 0, world)[0];
+    const bank = bankNear(world, spawn);
+    const inland = { x: bank.x - bank.dx, y: bank.y - bank.dy };
+    body.x = inland.x + 0.5;
+    body.y = inland.y + 0.5;
+    body.waterL = waterCapacity(body) * 0.1;
+    body.action = 'drink';
+    body.engaged = true;
+    body.goalX = bank.x;
+    body.goalY = bank.y;
+    body.actionUntil = 0;
+    const before = body.waterL;
+    stepBodies(world, [body], 0, 0.05);
+    // Whatever the body loses to its own physiology, it gains nothing here.
+    expect(body.waterL).toBeLessThanOrEqual(before);
+  }, 120_000);
+
+  it('gathers only what grows under its feet', () => {
+    const spawn = findSpawn(42);
+    const world = new BodyWorld(42);
+    const body = spawnBand(42, spawn, 0, world)[0];
+    // The body stands on the poorest ground in sight and aims at richer ground
+    // it is not standing on: what it gathers is the ground under its feet, not
+    // the patch it named.
+    let poorest: { x: number; y: number; food: number } | null = null;
+    for (let dy = -40; dy <= 40; dy++) {
+      for (let dx = -40; dx <= 40; dx++) {
+        const x = Math.round(spawn.x) + dx;
+        const y = Math.round(spawn.y) + dy;
+        const sense = world.local(x, y);
+        if (!sense.walkable || sense.water) continue;
+        if (!poorest || sense.food < poorest.food) poorest = { x, y, food: sense.food };
+      }
+    }
+    expect(poorest).not.toBeNull();
+    let rich: { x: number; y: number; food: number } | null = null;
+    for (let dy = -40; dy <= 40 && !rich; dy++) {
+      for (let dx = -40; dx <= 40; dx++) {
+        const x = Math.round(spawn.x) + dx;
+        const y = Math.round(spawn.y) + dy;
+        if (Math.hypot(x - poorest!.x, y - poorest!.y) < 3) continue;
+        const sense = world.local(x, y);
+        if (sense.walkable && !sense.water && sense.food > poorest!.food + 0.1) { rich = { x, y, food: sense.food }; break; }
+      }
+    }
+    expect(rich).not.toBeNull();
+    body.x = poorest!.x + 0.5;
+    body.y = poorest!.y + 0.5;
+    const feet = world.local(Math.round(body.x), Math.round(body.y)).food;
+    expect(rich!.food).toBeGreaterThan(feet + 0.05);
+    body.energyKcal = glycogenCapacity(body) * 0.1;
+    body.action = 'forage';
+    body.engaged = true;
+    body.goalX = rich!.x;
+    body.goalY = rich!.y;
+    body.actionUntil = 0;
+    const before = body.energyKcal;
+    stepBodies(world, [body], 0, 0.05);
+    // What it gathered is the product of the tile it stands on, to the calorie.
+    const gathered = body.energyKcal - before;
+    expect(gathered).toBeGreaterThan(0);
+    expect(Math.abs(gathered - feet * BODY.FORAGE_KCAL_PER_PRODUCTIVITY)).toBeLessThan(2);
   }, 120_000);
 });
 
