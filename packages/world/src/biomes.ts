@@ -81,6 +81,101 @@ export const TREE_SIZES: Record<TreeSpecies, [number, number]> = {
   shrub: [0.3, 2.6],
 };
 
+/**
+ * The climate a life form can occupy: the mean annual air temperature, in °C,
+ * and the soil moisture, 0..1, inside which it is able to hold the ground.
+ *
+ * This is what makes a shore a shore, and what keeps a plant out of a country it
+ * could not survive. The classification of a tile says which plant community may
+ * stand there (`BIOMES[biome].trees`); the envelope says which of those life
+ * forms the climate of *that* tile actually lets grow — so a palm does not take
+ * root on arctic sand and a birch does not stand on a tropical beach. A snag and
+ * a shrub stand almost anywhere: they are what is left when the rest cannot.
+ *
+ * The limits are wide on purpose: they exclude a biome's climate, not a bad
+ * season. They are facts about the plants, expressed in the same air temperature
+ * the terrain model reports, and they are read only where a mix is drawn.
+ */
+export interface SpeciesClimate {
+  /** Mean annual air temperature, °C, that the species survives. */
+  temp: [number, number];
+  /** Soil moisture, 0..1, below which it cannot keep its ground. */
+  moisture: [number, number];
+}
+
+export const SPECIES_CLIMATE: Record<TreeSpecies, SpeciesClimate> = {
+  // Boreal and montane conifer: the widest cold range of the trees.
+  pine: { temp: [-38, 26], moisture: [0.05, 1] },
+  // Temperate broadleaf: killed by hard frost, and out of the dry edge of a steppe.
+  broadleaf: { temp: [0, 34], moisture: [0.2, 1] },
+  // Birch: cold and continental, and never a tree of the tropics.
+  birch: { temp: [-30, 22], moisture: [0.15, 1] },
+  // Palms are tropical and subtropical: frost is their limit.
+  palm: { temp: [12, 40], moisture: [0.1, 1] },
+  // The thorn tree of the dry tropics: heat and a dry season, not a rainforest.
+  acacia: { temp: [10, 42], moisture: [0, 0.68] },
+  // Juniper is the survivor of the conifers: cold, heat, rock and drought.
+  juniper: { temp: [-30, 30], moisture: [0, 0.9] },
+  // Mangrove needs warm water at its roots: the one life form with a floor of
+  // moisture, because it stands in the water it grows out of.
+  mangrove: { temp: [16, 40], moisture: [0.45, 1] },
+  // A cactus is a desert plant: it rots in wet soil and dies in a hard frost.
+  cactus: { temp: [2, 45], moisture: [0, 0.55] },
+  // A rosette succulent takes more cold than a columnar cactus, the same dry.
+  agave: { temp: [-4, 45], moisture: [0, 0.6] },
+  // A snag is a dead trunk: it stands wherever a tree stood and then died.
+  dead: { temp: [-60, 60], moisture: [0, 1] },
+  // Low scrub is the ground's own plant: what grows where nothing else does.
+  shrub: { temp: [-45, 45], moisture: [0, 1] },
+};
+
+/**
+ * The land biomes whose edge the water turns to shore. The shore keeps the mix of
+ * the land behind it — a conifer comes down to the waterline in the taiga, a palm
+ * over the sand of a warm coast — and adds its own.
+ */
+export const SHORE_INLAND: readonly BiomeId[] = [
+  'grassland', 'meadow', 'forest', 'taiga', 'wetland',
+  'savanna', 'steppe', 'prairie', 'rainforest', 'tundra',
+];
+
+/**
+ * Whether this climate lets the species stand here at all. Both the temperature
+ * and the water balance have to be met: a palm at 20 °C in a drought is a palm
+ * without water, not a palm without a climate.
+ */
+export function speciesFits(species: TreeSpecies, temperature: number, moisture: number): boolean {
+  const c = SPECIES_CLIMATE[species];
+  return temperature >= c.temp[0] && temperature <= c.temp[1]
+    && moisture >= c.moisture[0] && moisture <= c.moisture[1];
+}
+
+/** A biome's own list of life forms: species and their share of the draws. */
+export type TreeMix = readonly { species: TreeSpecies; weight: number }[];
+
+/**
+ * Which species a stand grows at this point.
+ *
+ * `r` is the draw, in [0, 1). Every species the climate rules out is taken out of
+ * the mix and the rest are renormalised, so a shore that cannot grow a palm grows
+ * the scrub it can instead of a plant from the wrong climate. The draw belongs to
+ * the caller, so the same seed still picks the same species.
+ */
+export function pickSpecies(mix: TreeMix, r: number, temperature: number, moisture: number): TreeSpecies | null {
+  let total = 0;
+  for (const option of mix) if (speciesFits(option.species, temperature, moisture)) total += option.weight;
+  if (total <= 0) return null;
+  let pick = Math.max(0, Math.min(0.999999, r)) * total;
+  let last: TreeSpecies | null = null;
+  for (const option of mix) {
+    if (!speciesFits(option.species, temperature, moisture)) continue;
+    last = option.species;
+    if (pick < option.weight) return option.species;
+    pick -= option.weight;
+  }
+  return last;
+}
+
 /** How many silhouettes are baked per species: eight sizes, three shapes each. */
 export const TREE_VARIANTS = 8;
 /** How many stone outlines are baked: eight shapes, three palettes. */
@@ -157,7 +252,16 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     id: 'beach', label: 'Shore',
     ground: ['#e3cd97', '#efdda9', '#c7ad76'], accent: ['#f5e8c4', '#b89a63', '#fff4d8'],
     wall: ['#bda16d', '#8f7649', '#d8c08a'],
-    trees: [{ species: 'palm', weight: 0.85 }, { species: 'mangrove', weight: 0.15 }],
+    // A shore is a shore in every climate, so the mix holds the warm species and
+    // the ones that stand where they cannot: the palms and the mangrove are the
+    // tropical shore, the driftwood snag and the prostrate juniper are the cold
+    // one, and `SPECIES_CLIMATE` decides which of them this shore gets.
+    trees: [
+      { species: 'palm', weight: 0.72 },
+      { species: 'mangrove', weight: 0.12 },
+      { species: 'dead', weight: 0.1 },
+      { species: 'juniper', weight: 0.06 },
+    ],
     treeChance: 0.04, shrubChance: 0.05, rockChance: 0.035, tuftChance: 0.12, flowerChance: 0.02,
     cover: 'dry', snow: 0, wet: 0.25, minimap: '#e6d19a',
   },
@@ -283,7 +387,9 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     // A hot desert is not empty: a columnar cactus is its tree, a rosette its
     // ground succulent, a bleached snag the one that died of the drought.
     trees: [{ species: 'cactus', weight: 0.55 }, { species: 'agave', weight: 0.3 }, { species: 'dead', weight: 0.15 }],
-    treeChance: 0.09, shrubChance: 0.03, rockChance: 0.075, tuftChance: 0.07, flowerChance: 0.005,
+    // A desert is sparse, not empty: between the cacti there is dry scrub and
+    // straw, and the stone is not laid on as thick as a scree slope's.
+    treeChance: 0.1, shrubChance: 0.05, rockChance: 0.055, tuftChance: 0.12, flowerChance: 0.005,
     cover: 'dry', snow: 0, wet: 0, minimap: '#e0c489',
   },
   colddesert: {
@@ -293,7 +399,7 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     // The cold desert keeps what the hot one cannot: sagebrush, a hardy rosette,
     // a juniper in the lee of the rock, and the snags of the rest.
     trees: [{ species: 'shrub', weight: 0.4 }, { species: 'agave', weight: 0.25 }, { species: 'dead', weight: 0.2 }, { species: 'juniper', weight: 0.15 }],
-    treeChance: 0.035, shrubChance: 0.05, rockChance: 0.09, tuftChance: 0.1, flowerChance: 0.005,
+    treeChance: 0.04, shrubChance: 0.07, rockChance: 0.075, tuftChance: 0.14, flowerChance: 0.005,
     cover: 'dry', snow: 0.06, wet: 0.05, minimap: '#b8b092',
   },
   badlands: {
@@ -303,7 +409,7 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     // Eroded country: the same arid flora as the desert, thinning to scrub and
     // snags on the slopes it cannot hold.
     trees: [{ species: 'cactus', weight: 0.35 }, { species: 'juniper', weight: 0.25 }, { species: 'dead', weight: 0.25 }, { species: 'agave', weight: 0.15 }],
-    treeChance: 0.025, shrubChance: 0.04, rockChance: 0.12, tuftChance: 0.06, flowerChance: 0.005,
+    treeChance: 0.03, shrubChance: 0.05, rockChance: 0.1, tuftChance: 0.09, flowerChance: 0.005,
     cover: 'dry', snow: 0, wet: 0, minimap: '#bb7a58',
   },
   volcanic: {

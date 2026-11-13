@@ -2,8 +2,8 @@ import { BODY, WORLD } from './params';
 import { hash2, valueNoise } from './noise';
 import { sampleTerrain, levelOfHeight, vegetationNoise } from './terrain';
 import {
-  classifyBiome, BIOMES, ROCK_VARIANTS, TREE_SIZES, TREE_VARIANTS, treeBand,
-  type BiomeId, type TreeSpecies, type WaterSample,
+  classifyBiome, pickSpecies, BIOMES, ROCK_VARIANTS, SHORE_INLAND, TREE_SIZES, TREE_VARIANTS, treeBand,
+  type BiomeDef, type BiomeId, type TreeSpecies, type WaterSample,
 } from './biomes';
 import { waterAt } from './hydrology';
 
@@ -152,16 +152,12 @@ function makeTile(seed: number, x: number, y: number): Tile {
     const openness = Math.max(0, Math.min(1, (patch - 0.22) / 0.78));
     const forestFactor = Math.pow(openness, 1.3) * (0.35 + region * 0.9);
     const treeChance = def.treeChance * forestFactor * slopePenalty * 1.15;
-    if (def.trees.length && h < treeChance) {
-      let pick = h / Math.max(treeChance, 1e-6);
-      let species: TreeSpecies = def.trees[0].species;
-      for (const option of def.trees) {
-        if (pick < option.weight) {
-          species = option.species;
-          break;
-        }
-        pick -= option.weight;
-      }
+    // The mix of the biome, minus the life forms this tile's climate rules out:
+    // a stand grows what can stand here (see `SPECIES_CLIMATE`).
+    const species = def.trees.length && h < treeChance
+      ? pickSpecies(def.trees, h / Math.max(treeChance, 1e-6), t.temperature, t.moisture)
+      : null;
+    if (species) {
       // A stand is a population of ages: most stems are young and a few are
       // giants. The draw is skewed towards the young end (a forest is not a
       // plantation of equal trunks) but never excludes the oldest, so a walk
@@ -222,6 +218,36 @@ function surfaceLevel(t: Tile): number {
 }
 
 /**
+ * A shore that the water has just reclassified keeps the density it was given
+ * and loses the species of the inland it came from: tropical sand grows palms
+ * and a mangrove, an arctic one a driftwood snag and a prostrate juniper, and a
+ * lake shore in the taiga the conifers that come down to the waterline. The mix
+ * is the shore's own plus the mix of the land behind it, filtered by the climate
+ * (`SPECIES_CLIMATE`) — never the palm that was standing on the dune.
+ */
+function shoreFlora(seed: number, tile: Tile, inland: BiomeDef): void {
+  if (!tile.tree) return;
+  const species = pickSpecies(
+    [...BIOMES.beach.trees, ...inland.trees],
+    hash2(seed ^ 0x6c05, tile.x, tile.y),
+    tile.temperature,
+    tile.moisture,
+  );
+  if (!species) {
+    // Nothing of this shore can stand in this climate: bare sand is the honest
+    // answer, and the stone and the tufts it keeps are drawn from the beach.
+    tile.tree = null;
+    return;
+  }
+  const [young, old] = TREE_SIZES[species];
+  const stature = Math.pow(hash2(seed ^ 0x9e17, tile.x, tile.y), 1.7);
+  const metres = young + (old - young) * stature;
+  tile.tree.species = species;
+  tile.tree.metres = metres;
+  tile.tree.variant = treeBand(species, metres);
+}
+
+/**
  * A chunk is generated with a one-tile halo so cliff faces, shore foam and
  * waterfalls at the chunk edge sample the *same* neighbour the adjacent chunk
  * will draw. That is why there is no seam when a chunk boundary is crossed.
@@ -259,13 +285,11 @@ export function generateChunk(seed: number, cx: number, cy: number): Chunk {
         );
         if (bank > tile.level) tile.level = bank;
         if ((se.water?.kind === 'sea' || se.water?.kind === 'lake' || sw.water?.kind === 'sea' || sw.water?.kind === 'lake'
-          || nw.water?.kind === 'sea' || nw.water?.kind === 'lake' || ne.water?.kind === 'sea' || ne.water?.kind === 'lake') && (
-          tile.biome === 'grassland' || tile.biome === 'meadow' || tile.biome === 'forest'
-          || tile.biome === 'taiga' || tile.biome === 'wetland' || tile.biome === 'savanna'
-          || tile.biome === 'steppe' || tile.biome === 'prairie' || tile.biome === 'rainforest'
-          || tile.biome === 'tundra'
-        )) {
+          || nw.water?.kind === 'sea' || nw.water?.kind === 'lake' || ne.water?.kind === 'sea' || ne.water?.kind === 'lake')
+          && SHORE_INLAND.includes(tile.biome)) {
+          const inland = BIOMES[tile.biome];
           tile.biome = 'beach';
+          shoreFlora(seed, tile, inland);
         }
       }
     }

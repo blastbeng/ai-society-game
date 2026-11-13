@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BIOMES, BIOME_LIST, ROCK_VARIANTS, TREE_SIZES, TREE_VARIANTS, WORLD, findSpawn, generateChunk, treeBand,
-  treeBandMetres, type BiomeId, type Chunk, type TreeSpecies,
+  BIOMES, BIOME_LIST, ROCK_VARIANTS, SHORE_INLAND, SPECIES_CLIMATE, TREE_SIZES, TREE_VARIANTS, WORLD,
+  findSpawn, generateChunk, pickSpecies, speciesFits, treeBand, treeBandMetres,
+  type BiomeId, type Chunk, type TreeSpecies,
 } from '../src/index';
 
 /**
@@ -152,12 +153,16 @@ describe('flora is varied, physical and deterministic', () => {
     const taiga = speciesByBiome.get('taiga');
     const rainforest = speciesByBiome.get('rainforest');
     if (taiga && rainforest) expect([...taiga].join() === [...rainforest].join()).toBe(false);
-    // `beach` is a shore *reclassification*: a grassland tile at the water's edge
-    // turns to sand after its plant was chosen, so it keeps the species of the
-    // land it was cut from. Every other biome must stand on its own list.
+    // `beach` is a shore *reclassification*: a tile at the water's edge turns to
+    // sand after its plant was chosen, and is then re-drawn from the shore's own
+    // mix plus the mix of the land behind it (see `SHORE_INLAND`). Every other
+    // biome must stand on its own list.
+    const shore = new Set<TreeSpecies>(BIOMES.beach.trees.map((t) => t.species));
+    for (const id of SHORE_INLAND) for (const t of BIOMES[id].trees) shore.add(t.species);
     for (const [biome, species] of speciesByBiome) {
-      if (biome === 'beach') continue;
-      const allowed = new Set(BIOMES[biome].trees.map((t) => t.species));
+      const allowed = biome === 'beach'
+        ? shore
+        : new Set<TreeSpecies>(BIOMES[biome].trees.map((t) => t.species));
       for (const s of species) expect(allowed.has(s)).toBe(true);
     }
   });
@@ -228,5 +233,95 @@ describe('flora is varied, physical and deterministic', () => {
       expect(treeBand(species, lo / 10)).toBe(0);
       expect(treeBand(species, hi * 10)).toBe(TREE_VARIANTS - 1);
     }
+  });
+});
+
+describe('a plant stands only where its climate lets it', () => {
+  it('gives every life form a climate envelope, wide and coherent', () => {
+    for (const species of Object.keys(TREE_SIZES) as TreeSpecies[]) {
+      const c = SPECIES_CLIMATE[species];
+      expect(c).toBeDefined();
+      expect(c.temp[0]).toBeLessThan(c.temp[1]);
+      expect(c.moisture[0]).toBeLessThanOrEqual(c.moisture[1]);
+      expect(c.moisture[0]).toBeGreaterThanOrEqual(0);
+      expect(c.moisture[1]).toBeLessThanOrEqual(1);
+    }
+    // The limits are what they claim: a palm is a plant of the warm coast and a
+    // cactus a plant of the dry, a juniper survives both, a snag survives all.
+    expect(speciesFits('palm', -10, 0.5)).toBe(false);
+    expect(speciesFits('palm', 25, 0.5)).toBe(true);
+    expect(speciesFits('cactus', 20, 0.8)).toBe(false);
+    expect(speciesFits('cactus', -5, 0.05)).toBe(false);
+    expect(speciesFits('juniper', -20, 0.1)).toBe(true);
+    expect(speciesFits('dead', -40, 0)).toBe(true);
+  });
+
+  it('re-normalises the mix over the species the climate allows, and never invents one', () => {
+    const shore = BIOMES.beach.trees;
+    // A warm shore is mostly palm; a cold one is driftwood and scrub, and no
+    // draw of the same mix can put a palm on it.
+    const warm = new Set<string>();
+    const cold = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const r = i / 200;
+      warm.add(String(pickSpecies(shore, r, 25, 0.6)));
+      cold.add(String(pickSpecies(shore, r, -12, 0.6)));
+    }
+    expect(warm.has('palm')).toBe(true);
+    expect(cold.has('palm')).toBe(false);
+    expect(cold.has('mangrove')).toBe(false);
+    expect([...cold].every((s) => s !== 'null')).toBe(true);
+    // Nothing that fits means no plant, not a plant from the wrong climate.
+    expect(pickSpecies([{ species: 'palm', weight: 1 }], 0.5, -20, 0.4)).toBe(null);
+  });
+
+  it('never grows a tree outside its own envelope anywhere on the planet', () => {
+    // Two climates: the warm country around the spawn and a polar shore. In both
+    // the mix is drawn through the envelope, so the invariant has no exception.
+    const plants: Array<{ species: TreeSpecies; temperature: number; moisture: number }> = [];
+    const spawn = findSpawn(7);
+    const size = WORLD.CHUNK_TILES;
+    const blocks: Array<[number, number]> = [
+      [Math.floor(spawn.x / size), Math.floor(spawn.y / size)],
+      [-600, -150],
+    ];
+    for (const [cx0, cy0] of blocks) {
+      for (let cy = cy0 - 1; cy <= cy0 + 1; cy++) {
+        for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+          for (const tile of generateChunk(7, cx, cy).tiles) {
+            if (tile.tree) plants.push({ species: tile.tree.species, temperature: tile.temperature, moisture: tile.moisture });
+          }
+        }
+      }
+    }
+    expect(plants.length).toBeGreaterThan(100);
+    for (const p of plants) expect(speciesFits(p.species, p.temperature, p.moisture)).toBe(true);
+  });
+
+  it('grows a shore of its own climate: palms on warm sand, driftwood on arctic sand', () => {
+    const shores = (cx0: number, cy0: number) => {
+      const out: Array<{ species: TreeSpecies; temperature: number }> = [];
+      for (let cy = cy0 - 2; cy <= cy0 + 2; cy++) {
+        for (let cx = cx0 - 2; cx <= cx0 + 2; cx++) {
+          for (const tile of generateChunk(7, cx, cy).tiles) {
+            if (tile.biome === 'beach' && tile.tree) out.push({ species: tile.tree.species, temperature: tile.temperature });
+          }
+        }
+      }
+      return out;
+    };
+    // A tropical coast: the palm is the shore's tree.
+    const warm = shores(-5, -6);
+    expect(warm.length).toBeGreaterThan(6);
+    expect(warm.every((t) => t.temperature > 12)).toBe(true);
+    const palms = warm.filter((t) => t.species === 'palm').length;
+    expect(palms / warm.length).toBeGreaterThan(0.4);
+    // The same life form on arctic sand would be a bug: there the shore is what
+    // the cold leaves it, a snag and a prostrate juniper.
+    const cold = shores(-600, -150);
+    expect(cold.length).toBeGreaterThan(3);
+    expect(cold.every((t) => t.temperature < 2)).toBe(true);
+    expect(cold.some((t) => t.species === 'palm' || t.species === 'mangrove')).toBe(false);
+    expect(cold.every((t) => speciesFits(t.species, t.temperature, 0.5))).toBe(true);
   });
 });
