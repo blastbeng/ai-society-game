@@ -1788,6 +1788,26 @@ a `*` that is not a surface (`groq*`), not a surface itself.
 
 ## 3. Open questions
 
+- **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13, the
+  first thing to solve).** Measured on seed 1234, sampled every hundred days: 18
+  alive at the start, 23 from day 400, 28 by day 1 500, 29 by day 1 800, 34 at day
+  2 500 and 24 at day 3 000 — with 16 births and 34 bodies ever — and **nobody**
+  at day 20 000 (seed 7: one). The world
+  therefore has a long-run failure in one of the mechanisms it already has
+  (ageing, mortality, reproduction, foraging, or a climate cycle whose period is
+  longer than the 400 days measured so far). Not a question of content: a
+  mechanism is wrong, and the answer is to find which one with a 1 000-day curve
+  and fix it, never to give the band a helping hand.
+- **A group has no way to grow (opened 2026-11-13).** `REACH_TILES` 6 and
+  `MIN_MEMBERS` 3 define a group as bodies in sight of each other; a settlement
+  will be many groups deciding in parallel about their own place, with nothing
+  above them. Whether what comes next is a *representative* (a body that carries a
+  decision to another group), a *place* where decisions are made, or nothing at
+  all is the world's to invent — but the mechanism that could carry a decision
+  between groups does not exist yet, and S4's later units (norms, sanctions,
+  property, exchange, leadership) all presume one. To be decided with a mechanism,
+  not with a name.
+
 - **The lexicon (S3, answered 2026-11-12 in session 22).** A word is a record of
   its own on the body (`Lexeme` in `packages/world/src/lexicon.ts`), keyed by the
   *idea's* signature and not by a record id: it is invented by a claim, said in

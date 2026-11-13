@@ -11,8 +11,21 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
-- Status: **S3 — learning and transmission, units 1–2: transmission and the
-  lexicon** (2026-11-12; S2 is closed behind it: the will and the open ontology).
+- Status: **S4 — the collective, unit 1: a decision taken together**
+  (2026-11-13, session 27; S1–S3 are closed behind it, with the three debts
+  declared in §8). Bodies that stand within reach of each other with the same need
+  failing are a group: they are asked one question outside the tick, a validated
+  answer binds every member as one intention (`sharedBy`), and with no model the
+  group does what most of its own reflexes were about to do. An agreement changes
+  *where* a body goes, never *what* it wants — measured over 30 simulated days:
+  194 and 117 groups, 7.2 and 4.8 minds per decision, 28 % of them about to do
+  something else, 9–11 tiles from where their own legs would have taken them
+  (`npx tsx scripts/measure-collective.ts`). The same session measured the S3 gate
+  over 20 000 simulated days on two seeds (1 363 and 1 402 copies, 25 and 19
+  rediscoveries) and found that the band does not survive that long — §8.
+- Before that: **S3 — learning and transmission, units 1–3: transmission, the
+  lexicon, loss and rediscovery** (2026-11-12/13; S2 is closed behind it: the will
+  and the open ontology).
   A record outlives the body that worked it out — shown to somebody it trusts or
   copied by watching, with its numbers drifting and its proof never inherited —
   and **a word is a thing a mind owns**: invented by a model's claim, said in a
@@ -44,8 +57,8 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
-| S3 — learning and transmission | **in progress (session 21: transmission; session 22: the lexicon; session 26: loss and rediscovery)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Still open: transmission decided by the policy (S5), named concepts (need a model), and the gate's **three generations** clause (≈20 000 simulated days, a threaded run on the x86 host) |
-| S4 — the collective | not started | institutions as open records |
+| S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
+| S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
 | S5 — individuals that learn | not started | `packages/policy` |
 | S6 — widening world | not started | migration, settlements, conflict |
 | S7 — deep time | not started | 1 000-year runs |
@@ -470,6 +483,75 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-13, session 27 — a group decides about a place, and never about what a body wants
+
+The world had two questions to ask a mind — *what does this body do next* (S2) and
+*is there something here it has not worked out* (S2's ontology) — and both are
+about **one** body. S4's first unit adds the third, which is about several: bodies
+that stand within reach of each other **with the same need failing** are a group,
+and they decide one thing together.
+
+**The group is a fact about bodies, not an institution.** `collectiveCandidate`
+takes the deepest failing need in the band (`failingNeedOf`, the same table the
+hypothesis proposer reads — one table, not two) and gathers the bodies of that
+same need within `REACH_TILES` (6 tiles, 24 m) of it. A need counts when it is past
+the body layer's own threshold by at least one resolution step of its own fact
+(`TRIGGER_DEPTH`). Two cold people are a group; a cold one and a hungry one are two
+people. Nothing in the module names a role, a rank, a procedure or a custom: there
+is a shared need, a reach, and an answer.
+
+**What the group decides with no model is what most of its own bodies were about to
+do.** `reflexChoices` runs the reflex layer (`decide`) on a *marked copy* of each
+member, so the plurality is the body layer's own answer and never a second formula
+for what a body wants; `agreedDecision` picks the majority verb, ties settled by a
+total order (the verbs' order), and takes the place from the first voter of the
+winning verb. The world therefore has groups, decisions and a chronicle of them
+**with the gateway off** — measured, not asserted.
+
+**An agreement changes *where*, never *whether*.** The intention it produces carries
+`sharedBy` = the number of minds that took it, and the reflex layer reads it at the
+moment it has already chosen the verb: thirsty bodies that agreed on one bank walk
+to that bank (`route` over the elevation field, refused if no way exists from where
+the body stands), cold bodies that agreed on one lee get out of the wind in the same
+lee, and a body about to do something else is not moved at all. Thirst still outranks
+company — the will may always be refused.
+
+**The decision is history; the intention is state.** A decision taken together is a
+row in the chronicle (`kind: 'collective'`), written only when it is news (at least
+one member was about to do something else, or a model took it), and the Codex shows
+the last page of them with who took them and what was failing. The snapshot keeps
+only the intention, and the journal keeps only a **model's** answer, with the minds
+it bound — replay reads that instead of a network.
+
+Measured (`npx tsx scripts/measure-collective.ts --days 30 --seeds 1234,7 --step 4`,
+gateway off, band of 18, the same seed twice producing the same line):
+
+| Seed | groups decided / 30 days | of them news | minds bound | minds per decision | were about to do something else | mean tiles from their own choice |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 194 | 99 | 715 | 7.2 | 28.4 % | 9.1 |
+| 7 | 117 | 8 | 38 | 4.8 | 28.9 % | 11.1 |
+
+Hunger is what the band has in common (`body.energy` 90 of 99 news on seed 1234,
+`body.coreC` 9); thirst groups never formed in these 30 days, because a band that
+drinks constantly is never thirsty together. Those are the numbers of the mechanism,
+not a claim about how often people *should* agree.
+
+The first live decision came from the deployed world an hour later, with the real
+chain: five bodies with `body.water` failing at depth 1.28 were asked, and
+`groq/qwen/qwen3.8-27b` (394 ms) answered **shelter** — *"rain and cold wind at
+night"* — while all five were about to go and drink. A model can therefore make a
+group do what none of its bodies would have done alone; whether the reflexes obey
+it is the next paragraph, and often they do not.
+
+**And the S3 gate's generational clause is now measured** (the unit the last session
+deferred): `measure-ideas.ts --days 20000` on both seeds, in parallel, 23 minutes of
+CPU each, gateway off. Seed 1234: 60 ideas in the archive, 1 363 copies, 903
+adoptions, 523 forgettings, 20 ideas lost and **25 rediscoveries**. Seed 7: 57 ideas,
+1 402 copies, 780 adoptions, 14 lost, **19 rediscoveries**. A record now outlives the
+body that worked it out by a factor of the band's own turnover — and the same run
+found the next defect, which is declared in §8: **the band does not survive 20 000
+days** (18 → 0 on seed 1234, 18 → 1 on seed 7).
 
 ### 2026-11-13, session 26 — a hypothesis is about what is failing, and knowledge does not stop invention
 
@@ -1931,6 +2013,23 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 27** (a decision taken together) touched
+`packages/world/src/{collective,body,will,ontology,params,index}.ts`,
+`apps/server/src/{deliberate,app,db}.ts`,
+`apps/web/src/{ui/Drawers.tsx,App.tsx,types.ts,i18n.ts,render/world.ts}`, adds
+`packages/world/test/collective.test.ts`, `apps/server/test/collective.test.ts`
+and `scripts/measure-collective.ts`.
+
+| Audit (session 27) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **17 hits, all pre-existing and all legitimate**: 15 are the *place* score of the spawn search (`spawn.ts` 14, `types.ts` 1, `App.tsx` 1) and one is `ending` inside the trapezius comment of `bodysprite.ts`. **This unit adds zero.** A group decides one thing about one place; it grades nobody, assigns nothing, unlocks nothing, and no state machine ends the world. The Codex section says so in its empty state ("it assigns nothing to anybody"). The idle run is the deployment itself (§7): the tick advances and the world keeps deciding with nobody playing |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **15 hits, all pre-existing budgets**: `ATTENTION_MAX` (a mind's capacity, 6), `INTENT_MAX_TILES` (a place an order may name), `QUESTION_MEMBERS` (a **new** one: the members described in full in one request to a model — a context budget; the decision binds `size` minds, and the observation says how many were left out), error-message `.slice(0, 240)`, `.slice(-limit)` on a journal page, `listEventsOfKind(..., LIMIT ?)` (a page of the chronicle), spawn-search bounds. **No cap on the simulated state**: the number of groups is the number of times a need fails in company, the number of members is the band, and nothing is truncated — the decision goes to the chronicle, the intention into the snapshot |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src` and `packages/world/src` → **0**. No renderer, atlas, elevation or shadow file is in the diff: this unit is a mechanism of minds and one Codex list. Elevation, y-sorting, per-object shadows, north-up and the follow camera are untouched and `iso.test.ts` / `follow.test.ts` / `bodysprite.test.ts` are green |
+| Scale | no scale parameter moved (`HUMAN_HEIGHT_PX 64`, `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): the diff touches no file under `apps/web/src/render` except the *type* of `BodyView.intent` (`sharedBy: number`), which adds no pixel. `bodysprite.test.ts` (the ladder, ≥ 28 px at every zoom, ≥ 36 px at the play zooms, 120–144 px at 2×) is green |
+| Art | **Declared gap.** No pixel of the world changed this session, and the only visual change is one Codex section built out of the components the lexicon section already ships (`details.codex-section`, `.word-list`, `.count-pill`, `.sheet-hint`, `t.codexEmpty`). It was **not** photographed: `?preview=1` shows the ambient login map only (no `window.__ais`, no drawers), the local API port 8080 is taken by SearXNG on the Pi, and the deployed instance needs the seed accounts' own passwords after onboarding. The screenshot of this section, by a logged-in session, is the **first task** of the next session (§8) |
+| Determinism | `apps/server/test/collective.test.ts` — *decides identically twice from the same state*: two runtimes, same seed, same steps ⇒ the same `stateDigest` and the same intention on every body. A model's answer is journaled with the minds it bound; the agreement with no model is a pure function of the state and needs no journal |
+| Purity | `npm test` on the x86 host: **377 tests, 35 files, green in 135 s** (`packages/world/test/purity.test.ts` included: no wall clock, no unseeded randomness, no network in the tick, no 3D dependency) |
+
 **Session 26** (a hypothesis about what is failing; a copy does not block the
 mind that holds it) touched `packages/world/src/ontology.ts`,
 `packages/world/test/ontology.test.ts`, `apps/server/test/invent.test.ts` and
@@ -2294,6 +2393,34 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-13, session 27 — the x86 host online (16 cores), everything verified
+there, and the measurements were the point.** `ssh ops@192.0.2.12` answered,
+the tree was synchronised with **git** (the host's `origin` is its bare mirror
+`/home/ops/ai-society-game.git`, which is updated by pushing to it — a stale
+mirror is why `git fetch` alone was two commits behind), and the work ran in a
+detached worktree (`git worktree add --detach origin/main`), so the host's own
+checkout and its uncommitted `package-lock.json` were never touched. On the x86:
+`tsc` of `packages/world`, `apps/server`, `apps/web` clean, and **377 tests in 35
+files green in 135 s** (`npx vitest run`). The Pi was the development host; its
+own suite (world + server, 269 tests) ran green in 940 s while the generational
+measurements ran in parallel — the two shared 4 cores, so those numbers are
+slower than the x86's by an order of magnitude and are not a regression.
+The **20 000-day** runs (2 seeds, in parallel, 1 407 s and 1 298 s of CPU) and
+`measure-collective.ts` were run there. **Deployed**: `tsc` on the Pi, `npm run
+build` (web + server bundle), both `linux/arm64` images rebuilt locally, `sudo
+systemctl restart docker-compose@ai-society-game`. `/api/health` `{ok, db: ok,
+worlds: 1}`; `/api/status` with the world at speed 1. The Pi's own full suite was
+**not** re-run before the deploy (it is the same tree that was green on the
+reference host, 135 s there against 16 min here); the world+server group of the
+Pi had just run green (269 tests, 940 s) while the measurements were in flight.
+The **idle run of §"It is a sandbox", on the deployment**: with nobody playing,
+the tick advanced 802 → 852 in four minutes, and the chronicle gained a
+`collective` row — five bodies with `body.water` failing at depth 1.28 decided
+`shelter` **through a real model** (`groq/qwen/qwen3.8-27b`, 394 ms, `via:
+model`, `because: "rain and cold wind at night"`), all five of them about to do
+something else. The first live collective decision in the world is in the
+database of the deployed world, and `/api/status` shows `will.asked 2`.
+
 **2026-11-13, session 26 — the x86 host offline, so everything on the Pi, and
 deployed.** `ssh ops@192.0.2.12` → `No route to host`; nothing was woken.
 The baseline (356 tests, 33 files, 896 s) and the verification (360 tests, 33
@@ -2537,6 +2664,66 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A band grows, and then it is gone: the world loses its people between day
+  3 000 and day 20 000 (found 2026-11-13, session 27 — the next unit).** The
+  generational run of the S3 gate measured a curve nobody had looked at that far:
+  seed 1234, sampled every 100 days, alive **18 at the start, 23 from day 400, 28 by
+  day 1 500, 29 by day 1 800, 34 at day 2 500, 24 at day 3 000**, with 16 births
+  and 34 bodies ever; but the same seed at
+  **day 20 000 has nobody alive** (and seed 7 has one). So the band is healthy for
+  at least eight years of simulated time and dies out somewhere inside the next
+  fifty. This is a defect of the world, not of the measurement: mortality, ageing,
+  reproduction, foraging and the climate cycle all have a mechanism, and one of
+  them does not hold over decades. Finding it is a 1 000-day-granularity run on
+  the 16-core host (`scripts/measure-ideas.ts` already prints `people`; the curve
+  needs a sampler), then the mechanism it accuses. Not fixed in this session
+  because the unit was the collective and a blind change to mortality would have
+  been tuning by taste.
+- **The Codex's new section has no screenshot (2026-11-13).** The first artefact
+  the next session must produce is a logged-in shot of **Codex → Decisions taken
+  together** (empty and non-empty). `?preview=1` renders the ambient login map
+  only — `window.__ais` is never set there, so `scripts/capture.mjs` cannot open a
+  drawer; the local API port 8080 is occupied by SearXNG on the Pi; and the
+  deployed world's accounts have their own passwords after onboarding. The
+  harness needs a `--drawer` option (a click on the rail) plus a way in, and then
+  the same run gives the desktop and mobile shots the art gate wants.
+- **A group is at most `REACH_TILES` wide, and a band wider than that is several
+  groups (2026-11-13).** Six tiles (24 m) and three members is the whole definition:
+  a settlement of three hundred people would be dozens of groups deciding in
+  parallel, each about its own place, and nothing coordinates them. That is honest
+  at the scale of the world today (a band of eighteen) and is exactly what the
+  cohort layer of S7 has to answer before a city exists — the same debt as bonds.
+- **The agreement with no model says nothing about why.** When the group agrees on
+  what most of its bodies were about to do, `because` is the empty string: the
+  world has no words for its own reasons without a mind to phrase them. The
+  chronicle therefore says *what* was decided, the need it was about and how many
+  minds took it, and the *why* of a model's answer only when a model gave one.
+- **A model's decision about a group can be refused by every body in it, and the
+  chronicle will still say it was decided (2026-11-13).** The first live
+  collective answer — *shelter*, "rain and cold wind at night", for five bodies
+  whose water was failing — is exactly that case: the reflexes drink first,
+  because thirst outranks company, so those five bodies were not moved by it. The
+  decision is honest history (it *was* taken), but the world does not record how
+  many members obeyed, and `diverged: 5` only says how many were about to do
+  something else. Whether an event should also carry the obedience that followed
+  is a question about what the chronicle is *for* — answered next unit, not
+  guessed here. The deterministic agreement never has this problem, because it can
+  only choose a verb its own bodies wanted.
+- **The collective question's cost is unmeasured under a slow chain
+  (2026-11-13).** A cadence of 120 simulated minutes is one question every ten
+  real minutes at 1×, which the budget allows, but a single `conveneInFlight` flag
+  means a chain slower than that turns into a queue of skipped turns — visible as
+  `convened` standing still while the world moves. Nothing breaks (the world does
+  not wait), but the number of groups that get to decide is then a function of the
+  network.
+- **The reflex choice of every member is computed by running `decide` on a copy
+  (2026-11-13).** That is what makes the agreement *the body layer's own answer*
+  instead of a second formula, and it costs one reflex decision per member per
+  cadence (seven members, every two simulated hours: measured in
+  `scripts/measure-collective.ts`, 6–9 s of CPU per 30 simulated days for the whole
+  band). The copy carries a marked id (`<id>~probe`) so that a route the probe
+  worked out is deleted from the world's route cache immediately — an evictable
+  cache, never state, but a leak if that line is ever removed.
 - **A one-level terrace is grass, and grass is dithered (2026-11-13).** The
   riser of a single level now takes the ground's own tone and draws no detail,
   but the face is flat while the ground around it is dithered: measured ΔRGB ≈ 1,
