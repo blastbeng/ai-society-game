@@ -722,6 +722,23 @@ time — what the body *is* (the sheet) or what passes between it and the player
 | `.talk-*` CSS | **kept**: the composer, the counters and the error colours are reused by the new window |
 | `unknownModels`, `parseGroups`, `serializeGroups` | **kept**: pure, tested (`apps/web/test/llm-chain.test.ts`, 3) |
 
+**Fixed the same evening — the window reloaded sixty times a second.** The user
+reported Reload and Save configuration *blinking*. The cause was a dependency, not
+a style: the modal's opening effect listed `onClose`, and the screen that mounts
+it re-renders on **every drawn frame** (it owns the camera), passing an inline
+arrow. So the effect body ran at frame rate: one `GET /api/admin/llm` per frame,
+`busy` set and cleared under the buttons, the keydown listener removed and
+re-added, the body's scroll locked and unlocked. The panel was hammering the
+server it configures. Both windows now read their close callback through a ref
+and install their effects once; the screen passes `useCallback`-stable closers as
+well. Measured with a harness that re-renders at 60 fps and mounts the window with
+an inline `onClose`, as App used to: **one request per endpoint**
+(`/api/admin/llm` 1, `/logs` 1, `/catalogue` 1) and the footer buttons reported a
+single state over one second (`false,false`) instead of flickering. The same
+pattern was checked across the other 28 effects of the web app: the only other
+prop in a dependency list is `SpeechLayer`'s `onExpire`, which is already a
+`useCallback`.
+
 **On the screen.** Seven screenshots in `docs/verification/` (`ui-*.png`), 1600 ×
 1000 and 390 × 844, taken with the system Chromium through `playwright-core`
 against the **shipped CSS** but a **verification harness** (a page that mounts

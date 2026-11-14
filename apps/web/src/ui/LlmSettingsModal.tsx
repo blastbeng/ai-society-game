@@ -303,12 +303,29 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
       .finally(() => setBusy(null));
   };
 
+  /**
+   * The window opens once and stays open.
+   *
+   * The effect must not depend on `onClose`: the screen that mounts this window
+   * re-renders on every drawn frame (it owns the camera), so an inline callback
+   * is a new function sixty times a second. With `onClose` in the dependency
+   * list the whole body below ran again that often — a request to
+   * `/api/admin/llm` per frame and a `busy` flag toggling under the buttons,
+   * which is exactly what made Reload and Save blink. The close callback is read
+   * through a ref, so the effect has no dependencies and the buttons have a
+   * stable state.
+   */
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   useEffect(() => {
-    load();
+    loadRef.current();
     // A window over the game keeps the keyboard: Escape closes it, and Tab
     // cycles inside it instead of walking off into the map behind.
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') { onClose(); return; }
+      if (event.key === 'Escape') { closeRef.current(); return; }
       if (event.key !== 'Tab') return;
       const root = dialogRef.current;
       if (!root) return;
@@ -330,7 +347,8 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
       window.clearTimeout(focusTimer);
       document.body.style.overflow = previous;
     };
-  }, [onClose]);
+    // Empty on purpose: see the comment above. The callbacks are refs.
+  }, []);
 
   const patch = (part: Partial<LlmFormState>): void => setForm((f) => (f ? { ...f, ...part } : f));
 

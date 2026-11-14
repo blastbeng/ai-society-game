@@ -306,6 +306,16 @@ export default function App() {
     selectBody(id);
   }, [selectBody]);
 
+  // Closing is stable: this screen re-renders on every drawn frame, and a panel
+  // whose `onClose` changes sixty times a second re-runs its own effects at the
+  // same rate (it is how the gateway's buttons came to blink).
+  const closeChat = useCallback(() => {
+    setTalkId(null);
+    selectBody(null);
+  }, [selectBody]);
+  const closeLlm = useCallback(() => setLlmOpen(false), []);
+  const closeTalkWindow = useCallback(() => setTalkId(null), []);
+
   /** Matter entered a body: the hand that brought it is told what was taken. */
   const onGift = useCallback((gift: GiftView) => {
     const amount = gift.absorbed >= 10 ? String(Math.round(gift.absorbed)) : gift.absorbed.toFixed(2);
@@ -638,8 +648,8 @@ export default function App() {
                     body={talking}
                     following={talking.id === followingId}
                     onFollow={() => followBody(talking.id === followingId ? null : talking.id)}
-                    onClose={() => { setTalkId(null); selectBody(null); }}
-                    onDetails={() => setTalkId(null)}
+                    onClose={closeChat}
+                    onDetails={closeTalkWindow}
                     onAnswer={say}
                     onGift={onGift}
                   />
@@ -728,7 +738,7 @@ export default function App() {
         <Tutorial lang={lang} onClose={dismissTutorial} />
       )}
 
-      {inGame && llmOpen ? <LlmSettingsModal lang={lang} onClose={() => setLlmOpen(false)} /> : null}
+      {inGame && llmOpen ? <LlmSettingsModal lang={lang} onClose={closeLlm} /> : null}
 
       <Settings
         open={settingsOpen}

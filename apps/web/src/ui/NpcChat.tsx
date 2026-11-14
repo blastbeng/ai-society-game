@@ -103,11 +103,16 @@ export function NpcChat({
     if (list) list.scrollTop = list.scrollHeight;
   }, [exchanges.length, sending]);
 
+  // The screen that mounts this window re-renders on every drawn frame, so
+  // `onClose` is a new function sixty times a second: it is read through a ref
+  // and the listener is installed once.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); };
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   const send = useCallback(async (): Promise<void> => {
     const line = words.trim();
