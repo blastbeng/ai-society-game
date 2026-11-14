@@ -59,7 +59,6 @@ services:
       - default
       - litellm_default
       - ai-mcp
-      - redis_default
 
   game-web:
     image: blastbeng/ai-society-game-web:latest
@@ -81,6 +80,4 @@ networks:
   litellm_default:
     external: true
   ai-mcp:
-    external: true
-  redis_default:
     external: true
