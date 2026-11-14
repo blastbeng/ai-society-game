@@ -3420,6 +3420,22 @@ docker-compose@ai-society-game` at 19:18: `GET /api/health` →
 `index-B58HQfaU.css`, and the new rules are in it (checked on the wire:
 `.llm-modal{…}` in the deployed stylesheet).
 
+**Then the host left.** The blink fix (`a9bc9d5`) was committed at 19:37 and
+verified **on the Pi**, because `ssh ops@192.0.2.12` answered *No route to
+host* from 19:33: `npm run typecheck` clean on all four projects, and
+`npx vitest run apps/web packages/llm packages/world/test/purity.test.ts` →
+**132 tests in 13 files green in 24.9 s** (the web app, the LLM client and the
+purity guard — everything the commit touches). The full suite on this commit has
+**not** run on the x86 host yet; it last ran green (442 tests, 42 files, 151 s) at
+`2a24490`, and `a9bc9d5` changes two React components, `App.tsx` and this file.
+The two `linux/arm64` images were rebuilt on the Pi and the unit restarted at
+19:40: `/api/health` → `{"ok":true,…}`, the served bundle is `index-BbZZ002L.js`,
+and the stylesheet hash is **unchanged** (`index-B58HQfaU.css`), which is the
+measurable proof that only the components changed and the deployed CSS is the
+committed one. The GitHub push is done; **the bare mirror on the x86 host still
+needs `git push ops@192.0.2.12:/home/ops/ai-society-game.git main`** when it
+is back.
+
 **2026-11-14, session 36 — the x86 host answered, and the screenshots and the
 suite were taken there.** `ssh ops@192.0.2.12` at 15:40 on 2026-11-14: the
 tree was synchronised with git through the bare mirror on that host, the suite ran
