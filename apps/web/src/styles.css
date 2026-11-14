@@ -877,6 +877,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .speech-layer { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
 .speech-bubble {
   position: absolute; transform: translate(-50%, -100%);
+  /* A bubble is as wide as its line, up to the read limit: without
+     `max-content` an absolutely positioned box shrinks to the space left on the
+     right of its anchor and a short line becomes a narrow column of words. */
+  width: max-content;
   max-width: 260px; padding: 7px 10px 7px;
   border-radius: 10px; border: 1px solid rgba(120, 190, 210, 0.35);
   background: rgba(10, 22, 36, 0.92); color: #eef6f8;

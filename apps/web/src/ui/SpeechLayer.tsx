@@ -51,7 +51,11 @@ export function SpeechLayer({
         // waits, invisible, instead of being pinned to a stale coordinate.
         node.style.visibility = point && point.visible ? 'visible' : 'hidden';
         if (point) {
-          node.style.left = `${Math.round(point.x)}px`;
+          // The bubble is centred on the head and must not be cut by the edge of
+          // the screen: near a border it slides in instead of half-disappearing.
+          const half = node.offsetWidth / 2;
+          const left = Math.min(Math.max(point.x, half + 6), window.innerWidth - half - 6);
+          node.style.left = `${Math.round(left)}px`;
           node.style.top = `${Math.round(point.y - point.headPx - 10)}px`;
         }
       }
