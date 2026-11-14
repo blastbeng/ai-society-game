@@ -182,8 +182,8 @@ describe('a mother hears her child and goes to it', () => {
     const band = spawnBand(seed, spawn, tick, world);
     const mother: Body = { ...band.find((b) => b.sex === 'female')! };
     mother.id = 'mother';
-    mother.x = spawn.x + 0.5;
-    mother.y = spawn.y + 0.5;
+    mother.x = spawn.x;
+    mother.y = spawn.y;
     mother.action = 'idle';
     mother.actionUntil = tick;
     mother.lastDecision = tick - BODY.DECISION_MINUTES;

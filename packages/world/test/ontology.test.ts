@@ -256,8 +256,8 @@ describe('a technique changes what a foraging body gets', () => {
   function forager(): ReturnType<typeof spawnBand>[number] {
     const body = spawnBand(SEED, spawn, 0, world)[0];
     const spot = foodTile();
-    body.x = spot.x + 0.5;
-    body.y = spot.y + 0.5;
+    body.x = spot.x;
+    body.y = spot.y;
     body.action = 'forage';
     body.goalX = spot.x;
     body.goalY = spot.y;

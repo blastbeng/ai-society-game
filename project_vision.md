@@ -71,6 +71,72 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-14, session 33 — a position is a point and a tile is its lattice; a frame scales the adult, not the newborn
+
+**Decision 1 (binding): a body's position is continuous, and the tile under it is
+the nearest lattice point.** `Math.round(x)` is the one read of the ground, the
+map draws a body at that lattice point's centre, and `BODY.ARRIVE_TILES` 0.35 <
+0.5 guarantees that an arrived body is *inside* one tile. What is forbidden is
+placing a body **exactly** on the boundary, where `Math.round` flips to the
+higher index: `spawnBand` did it with `spawn.x + 0.5`, and the whole first band
+of every world perceived, drank and gathered from the tile diagonally downhill of
+the one it was drawn on. Measured on the shipped code before touching it
+(`scripts/measure-body-origin.ts`): **18 of 18 bodies off the lattice on seeds
+1234, 42 and 7**; after: **0**. Consequences, all deliberate:
+
+- the band spawns on the scatter lattice point and its one home range is the
+  spawn tile (`homeX/homeY = spawn`), because a home range is a place bodies
+  return to and a place is a tile;
+- the tests that placed a body at `tile + 0.5` to mean "at this tile" were wrong
+  in the same way: they verified a predicate on the tile and then asserted about
+  its neighbour. 13 setups moved; `reproduction.test.ts`'s mass assertion now
+  carries `build` instead of asserting the loss;
+- **no migration** is written for stored snapshots: a position between two
+  lattice points is a legitimate walking position (every step between two goals
+  is one), and the next arrival puts the body inside a tile. Every state digest
+  moves, which is honest — the band's coordinates moved.
+
+**Decision 2 (binding): the frame belongs to the adult mass, never to the birth
+mass.** `massForHeight(height, adultHeight, adultMass, build = 1)` computes
+`BIRTH + (adultMass·build − BIRTH)·t^2.2`. Two properties follow, and both are
+what the previous shape got wrong:
+
+- **a body keeps the mass its own frame implies at every stature**, so the first
+  tick no longer moves it by `1/build − 1`. Measured before: mean **4.2–7.2 %** of
+  a body's mass lost or gained in one 3-minute step, worst single tick **−9.6 %**;
+  after: **0.0000** on three seeds, and it is the same number the growth loop and
+  the spawn now agree on;
+- **a newborn weighs `MASS_AT_BIRTH_KG` on its first tick**, whatever its frame:
+  the factor multiplies the mass it is *heading for*, not the mass it is born
+  with. The alternative — folding `build` into `adultMassKg` — was rejected
+  because `adultMassKg` is inherited (a child averages its parents): a
+  multiplicative factor inside an inherited quantity makes body mass a random
+  walk across generations.
+
+**Decision 3 (process, repeating sessions 29 and 32): a declared defect is
+measured before it is fixed, and the harness stays in the repository.**
+`scripts/measure-body-origin.ts` prints, per seed, the bodies off the lattice,
+the distance between a body's mass and its own frame at spawn and after one step,
+and the worst single-tick mass delta — on bodies old enough that the growth curve
+cannot explain a change, so the measurement isolates the frame. It writes nothing
+and is a pure function of the seed.
+
+**Trade-off accepted.** The mass change moves BMR and every store capacity by up
+to ±10 % for the affected bodies, i.e. it moves the energy budget the survival
+measurements of sessions 29–32 were taken on. The full suite was re-run on the
+new numbers (see README §6) and the band's first day is green; a deep-time
+demography run on the corrected bodies is the first verification the next unit
+owes.
+
+**Verdicts of this session's audit** (kept / fixed / rewritten / deleted):
+`spawnBand` — **fixed** (the +0.5 removed, the home range on the spawn tile);
+`makeBody`/`makeChild` — **fixed** (the frame is an argument, not a multiplier
+applied once); `massForHeight` — **rewritten** (fourth parameter, documented);
+the growth loop in `stepBodies` — **fixed** (passes `body.build`); the 13 test
+setups at `tile + 0.5` — **fixed** (they described the neighbour tile); two new
+tests — **added** (`spawn.test.ts`, `reproduction.test.ts`); the water flood, the
+spawn search, the route search, `canStep` and the renderer — **not touched**.
+
 ### 2026-11-14, session 32 — the horizon is a budget of the flood, not a property of the ground
 
 The last gap of session 30's thirst audit is closed, and the diagnosis it left in
@@ -142,7 +208,8 @@ grown disc in the chunk worker, not to shrink the horizon. The mean walk grew
 from 19.8 to 23.7 steps: bodies now reach water that is farther, which is the
 point. Still open from session 30 and untouched here: **a body is born on the
 corner of its tile**, and **a lesson can cross a band in one pass** — both
-declared, both still owed a measurement.
+declared, both still owed a measurement. *Updated 2026-11-14 (session 33): the
+corner is closed (see the entry above); the lesson cascade is still declared.*
 
 ### 2026-11-13, session 31 — a beard is a grown man's, and the ladder is whole
 

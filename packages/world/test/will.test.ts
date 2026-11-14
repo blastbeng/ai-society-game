@@ -124,11 +124,20 @@ describe('the body obeys an order, and keeps the last word', () => {
 
   it('forgets an order that has expired, and goes back to being a body', () => {
     const { world, body } = band();
+    // The reflex of a body with nothing wrong is `idle` or `wander`, chosen by a
+    // hash of where it stands — so "the action is not wander" cannot tell an
+    // order from a reflex. The property that can is the one this test now
+    // asserts: an expired order leaves the body deciding exactly as a body that
+    // was never given one.
+    const never = { ...body } as Body;
     body.intent = order(body, 'wander', body.x + 3, body.y);
     body.intent.until = 0;
     decide(world, body, 1_000, [body]);
+    decide(world, never, 1_000, [never]);
     expect(body.intent).toBeNull();
-    expect(body.action).not.toBe('wander');
+    expect(body.action).toBe(never.action);
+    expect(body.goalX).toBe(never.goalX);
+    expect(body.goalY).toBe(never.goalY);
   });
 
   it('does not turn an order into a teleport: the body still has to walk', () => {

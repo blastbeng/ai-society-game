@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BIOMES, WORLD, clearHydrologyCache, findSpawn, heightAt, sampleTerrain, waterAt,
+  BIOMES, BODY, BodyWorld, WORLD, clearHydrologyCache, findSpawn, heightAt, levelOfHeight, sampleTerrain, spawnBand, waterAt,
 } from '../src/index';
 
 const SEEDS = [0, 1, 2, 42, 77, 1234, 999_999, 0xbeef];
@@ -92,4 +92,36 @@ describe('the spawn is always the same kind of place', () => {
       expect(land / n, `seed ${seed} looks at the sea`).toBeGreaterThan(0.6);
     }
   });
+});
+
+describe('the first band is born on tiles, not on the corners between them', () => {
+  // A body's position is a point on the same lattice as the tiles: every read of
+  // the ground is `Math.round(x)`, and the map draws a body at that lattice
+  // point's centre. A body at `tile + 0.5` stands on the corner where four
+  // tiles meet — a point whose read picks the higher index — so it perceives,
+  // drinks and gathers from a tile it is not drawn on until its first walk.
+  for (const seed of [42, 7, 1234]) {
+    it(`seed ${seed}: every body stands on one tile, and its level is that tile's`, () => {
+      clearHydrologyCache();
+      const spawn = findSpawn(seed);
+      const world = new BodyWorld(seed);
+      const band = spawnBand(seed, spawn, 0, world);
+      expect(band.length).toBeGreaterThan(0);
+      for (const body of band) {
+        expect(body.x, `${body.id} is off the lattice in x`).toBe(Math.round(body.x));
+        expect(body.y, `${body.id} is off the lattice in y`).toBe(Math.round(body.y));
+        // The elevation level it carries is the level of the tile under its feet.
+        expect(body.level).toBe(levelOfHeight(world.tile(body.x, body.y).height));
+        // A body is scattered within the band's radius of the spawn, never all
+        // on it: the band is a place, not a point. Rounding the continuous
+        // scatter point onto its tile can add up to half a tile per axis.
+        expect(Math.hypot(body.x - spawn.x, body.y - spawn.y)).toBeLessThanOrEqual(BODY.BAND_SCATTER_TILES + 1);
+      }
+      // One home range, on the spawn tile itself.
+      for (const body of band) {
+        expect(body.homeX).toBe(spawn.x);
+        expect(body.homeY).toBe(spawn.y);
+      }
+    });
+  }
 });

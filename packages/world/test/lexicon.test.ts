@@ -73,7 +73,7 @@ function holder(id: string, techniques: Technique[], lexicon: Lexeme[] = []): Tr
 
 function learner(id: string, over: Partial<TransmitBody> = {}): TransmitBody {
   return {
-    id, x: 10.5, y: 10.5, cause: null, carriedBy: null,
+    id, x: 10, y: 10, cause: null, carriedBy: null,
     techniques: [], lexicon: [], bonds: {}, aware: [],
     ...over,
   };

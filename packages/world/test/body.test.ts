@@ -228,8 +228,8 @@ describe('drinking is a physical act', () => {
       }
     }
     expect(dry).not.toBeNull();
-    b.x = dry!.x + 0.5;
-    b.y = dry!.y + 0.5;
+    b.x = dry!.x;
+    b.y = dry!.y;
     b.waterL = 1;
     b.action = 'drink';
     b.engaged = true;
@@ -276,8 +276,8 @@ describe('drinking is a physical act', () => {
       }
     }
     expect(bank).not.toBeNull();
-    body.x = bank!.x + 0.5;
-    body.y = bank!.y + 0.5;
+    body.x = bank!.x;
+    body.y = bank!.y;
     body.waterL = waterCapacity(body) * 0.1;
     body.action = 'drink';
     body.engaged = true;
@@ -338,8 +338,8 @@ describe('a place is reached on foot', () => {
     // One step inland of the bank: dry ground, water out of reach of the feet.
     const inland = { x: bank.x - bank.dx, y: bank.y - bank.dy };
     expect(world.local(inland.x, inland.y).waterNear).toBe(false);
-    body.x = inland.x + 0.5;
-    body.y = inland.y + 0.5;
+    body.x = inland.x;
+    body.y = inland.y;
     body.waterL = waterCapacity(body) * 0.1;
     body.action = 'drink';
     body.engaged = false;
@@ -365,8 +365,8 @@ describe('a place is reached on foot', () => {
     const body = spawnBand(42, spawn, 0, world)[0];
     const bank = bankNear(world, spawn);
     const inland = { x: bank.x - bank.dx, y: bank.y - bank.dy };
-    body.x = inland.x + 0.5;
-    body.y = inland.y + 0.5;
+    body.x = inland.x;
+    body.y = inland.y;
     body.waterL = waterCapacity(body) * 0.1;
     body.action = 'drink';
     body.engaged = true;
@@ -408,8 +408,8 @@ describe('a place is reached on foot', () => {
       }
     }
     expect(rich).not.toBeNull();
-    body.x = poorest!.x + 0.5;
-    body.y = poorest!.y + 0.5;
+    body.x = poorest!.x;
+    body.y = poorest!.y;
     const feet = world.local(Math.round(body.x), Math.round(body.y)).food;
     expect(rich!.food).toBeGreaterThan(feet + 0.05);
     body.energyKcal = glycogenCapacity(body) * 0.1;

@@ -1888,7 +1888,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     // a newborn's surface per kilo and freeze in air an adult ignores.
     const age = ageYearsAt(body, tick);
     body.heightM = heightForAge(body.sex, age, body.adultHeightM);
-    body.massKg = massForHeight(body.heightM, body.adultHeightM, body.adultMassKg);
+    body.massKg = massForHeight(body.heightM, body.adultHeightM, body.adultMassKg, body.build);
     // The back bends with the years: the same person at twenty and at seventy
     // does not stand the same way, and the map draws what the state says.
     body.posture = Math.max(0, Math.min(0.85, (age - 34) / 46));
@@ -2241,11 +2241,17 @@ export function heightForAge(sex: Sex, ageYears: number, adultHeight: number): n
  * (mass ∝ height^2.2), so a child of a metre weighs what a child of a metre
  * weighs — which is what makes its 40 % of skin per kilo the thing that chills
  * it, and what the thermoregulation already reads.
+ *
+ * `build` is the frame the individual inherited — the same one the sprite and
+ * the mass share. It belongs to the *adult* mass the body is heading for, not
+ * to the mass it is born with: a newborn is a newborn whatever its frame, and
+ * leaving the factor out of the recompute (as this function's callers did until
+ * session 33) made a body lose or gain up to 10 % of its mass on its first tick.
  */
-export function massForHeight(heightM: number, adultHeightM: number, adultMassKg: number): number {
+export function massForHeight(heightM: number, adultHeightM: number, adultMassKg: number, build = 1): number {
   const span = adultHeightM - BODY.HEIGHT_AT_BIRTH_M;
   const t = span > 1e-6 ? clamp((heightM - BODY.HEIGHT_AT_BIRTH_M) / span, 0, 1) : 1;
-  return BODY.MASS_AT_BIRTH_KG + (adultMassKg - BODY.MASS_AT_BIRTH_KG) * Math.pow(t, BODY.MASS_HEIGHT_EXPONENT);
+  return BODY.MASS_AT_BIRTH_KG + (adultMassKg * build - BODY.MASS_AT_BIRTH_KG) * Math.pow(t, BODY.MASS_HEIGHT_EXPONENT);
 }
 
 /** A body's age in simulated years, at this minute of the world. */
@@ -2571,13 +2577,11 @@ export function spawnBand(seed: number, spawn: { x: number; y: number }, tick: n
     // a scatter point inside a pocket of the terrain would starve it beside
     // water it cannot reach. Such a body starts with the others.
     if (world.water.distance(Math.round(body.x), Math.round(body.y)) < 0) {
-      body.x = spawn.x + 0.5;
-      body.y = spawn.y + 0.5;
+      body.x = spawn.x;
+      body.y = spawn.y;
     }
     const tile = world.tile(Math.round(body.x), Math.round(body.y));
     body.level = levelOfHeight(tile.height);
-    body.homeX = Math.round(body.homeX) + 0.5;
-    body.homeY = Math.round(body.homeY) + 0.5;
   }
   return bodies;
 }
@@ -2596,7 +2600,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
   // `muscleFraction`). Only the skeleton and the leg length are inherited.
   const legRatio = 0.44 + r(22) * 0.11;
   const adultMass = BODY.ADULT_MASS_KG[sex] + (r(5) - 0.5) * 2 * BODY.ADULT_MASS_SPREAD_KG;
-  const massKg = massForHeight(heightM, adultHeight, adultMass) * build;
+  const massKg = massForHeight(heightM, adultHeight, adultMass, build);
   const angle = r(6) * Math.PI * 2;
   const radius = Math.sqrt(r(7)) * BODY.BAND_SCATTER_TILES;
   const x = Math.round(spawn.x + Math.cos(angle) * radius);
@@ -2604,8 +2608,15 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
   const lifespan = (BODY.LIFESPAN_YEARS.min + r(8) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
   return {
     id: `${(seed >>> 0).toString(36)}-${index}`,
-    x: x + 0.5,
-    y: y + 0.5,
+    // A body's position is a point; the tile under it is the nearest lattice
+    // point (`Math.round(x)`), and the map draws it at that lattice point's
+    // centre. A body is therefore *inside* a tile after every arrival
+    // (`ARRIVE_TILES` < 0.5). `x + 0.5` put the first band exactly on the corner
+    // where four tiles meet, a point at which the read picks the higher index:
+    // every spawned body perceived and worked the tile diagonally downhill of
+    // the one it was drawn on, until its first walk landed it on a tile.
+    x,
+    y,
     level: 0,
     sex,
     bornAt: tick - ageYears * WORLD.MINUTES_PER_YEAR,
@@ -2665,8 +2676,8 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     stepCarry: 0,
     // One home range for the band: people scatter, but they come back to the
     // same place — which is why they can find each other in the dark.
-    homeX: spawn.x + 0.5,
-    homeY: spawn.y + 0.5,
+    homeX: spawn.x,
+    homeY: spawn.y,
     facing: Math.floor(r(19) * 8),
     cause: null,
     diedAt: null,
@@ -2802,6 +2813,16 @@ export function normalizeBody(body: Body, tick: number): Body {
   if (!Array.isArray(body.lexicon)) body.lexicon = [];
   if (!Array.isArray(body.effects)) body.effects = [];
   if (!body.baselines || typeof body.baselines !== 'object' || Array.isArray(body.baselines)) body.baselines = {};
+  // A home range is a place, and a place is a tile. A snapshot written before
+  // session 33 carries a home on the corner where four tiles meet, because the
+  // band was spawned at `tile + 0.5`; it is snapped to the tile its own read
+  // already picks, so the range a body comes back to is the ground it stands on.
+  if (Number.isFinite(body.homeX)) body.homeX = Math.round(body.homeX);
+  if (Number.isFinite(body.homeY)) body.homeY = Math.round(body.homeY);
+  // The frame is a factor of the mass and of the drawn silhouette (0.82 … 1.2).
+  // A body that carries none is drawn and weighed as an average frame rather
+  // than as `NaN`, which would poison its energy budget at the first tick.
+  if (!(body.build > 0) || !Number.isFinite(body.build)) body.build = 1;
   return body;
 }
 

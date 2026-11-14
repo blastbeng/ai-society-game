@@ -11,6 +11,27 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-14, session 33): **a body is born on a tile, and it keeps the
+  frame it was born with.** Two numbers of the first band were wrong, both
+  declared as known limits and both measured before they were touched
+  (`npx tsx scripts/measure-body-origin.ts`). (1) `spawnBand` placed every body
+  at `tile + 0.5` while every read of the ground is `Math.round(x)`, so the band
+  stood exactly on the corner where four tiles meet — **18 of 18 bodies on three
+  seeds** — a point whose read picks the higher index: every spawned body
+  perceived, drank and gathered from the tile diagonally downhill of the one the
+  map drew it on, until its first walk happened to land on a tile. (2) `makeBody`
+  scaled a body's mass by its `build` and `stepBodies` recomputed it from height
+  alone, so the frame was dropped on the first tick: mean mass error after **one**
+  step 4.2–7.2 %, worst single tick **−9.6 %** (seed 1234, a body of build 1.106).
+  Now: **0 bodies off the lattice, 0 mass error at spawn and after a step, worst
+  tick 0.0 %**. `massForHeight` takes the frame as a fourth argument — it belongs
+  to the *adult* mass a body is heading for, not to the mass a newborn is born
+  with — and a position is a point whose tile is the nearest lattice point:
+  `BODY.ARRIVE_TILES` 0.35 < 0.5, which is why an arrived body is always inside
+  one tile. Two tests (`spawn.test.ts`: the first band on three seeds;
+  `reproduction.test.ts`: no grown body changes mass on its first step) and 13
+  test setups moved from `tile + 0.5` to `tile` — they were asserting things
+  about the neighbouring tile.
 - Fixed (2026-11-14, session 32): **the water disc grows to the bank it could not
   see.** A thirsty body asked a flood over a 48-tile disc where the nearest bank
   was; a place twenty steps beyond the rim was told *there is no water* and the
@@ -606,6 +627,66 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-14, session 33 — the corner of four tiles, and a frame that was dropped
+
+Two defects of the body layer had been declared by session 30 and carried since.
+Neither is a feature and neither was touched by a measurement until now; both
+were measured first, on the shipped code, with one new harness:
+`scripts/measure-body-origin.ts` (6 seeds available, 3 run here: 1234, 42, 7).
+
+**1. The first band stood on the corner of four tiles.** A body's position is a
+continuous point; the tile under it is `Math.round(x)` — the same lattice point
+the map draws it at. `spawnBand` set `x = spawn.x + 0.5`, which is exactly the
+boundary at which `Math.round` flips to the *next* index, and every body of every
+band was placed there: **18 of 18 on seeds 1234, 42 and 7 (`offLattice: 18`)**.
+What a body at that point perceives, drinks from and gathers on is the tile
+diagonally downhill of the one it is drawn on, and it stayed that way until its
+first walk happened to end on a lattice point — which is why it never showed in
+play and did show in two of session 30's own tests. The scatter point is a tile
+already (`Math.round(spawn + cos·r)`), so the fix is to *not* add the half tile:
+`x`, `y`, and the band's one home range on `spawn` itself. After: **`offLattice:
+0` on all three seeds**, and the body's `level` is the level of the tile under its
+feet by construction.
+
+**2. A body's frame was dropped on its first tick.** `makeBody` computed
+`massKg = massForHeight(...) * build`; `stepBodies` recomputes `massKg` from the
+clock every tick and did not carry `build`, so the first step divided the mass by
+the frame the body had inherited. The measurement separates the two causes it
+could have had: on bodies old enough that stature is settled (so the growth curve
+cannot explain a change), the mean distance between a body's mass and **its own
+frame applied to its own stature** went from **0 at spawn to 0.0719 / 0.0425 /
+0.0419 after a single 3-minute step**, with the worst single tick a **9.6 % loss**
+(seed 1234) and the mean delta +2.0 / +4.3 / −4.0 % — the sign is `1/build − 1`,
+which is why under-built bodies gained and over-built bodies lost. The frame is
+now an argument of `massForHeight` and every caller passes it: **0.0000 at spawn
+and after a step, worst tick 0.0 %**. It belongs to the *adult* mass and not to
+the birth mass (`BIRTH + (adult·build − BIRTH)·t^2.2`), so a newborn still weighs
+`MASS_AT_BIRTH_KG` on its first tick instead of gaining or losing its frame's
+share at birth, and the inheritance of `adultMassKg` stays free of `build` — a
+multiplicative factor in an inherited quantity is a random walk in body mass
+across generations.
+
+**3. The tests that pinned the defect.** 13 test setups placed a body at
+`tile + 0.5` to mean "at this tile" — i.e. they verified their predicate on the
+tile, then asserted about its neighbour. They now stand where they meant to
+(`body.test.ts` ×5 pairs, `collective.test.ts`, `ontology.test.ts`,
+`perception.test.ts`, `relation.test.ts`, `lexicon.test.ts`, `transmit.test.ts`),
+and `reproduction.test.ts`'s mass assertion carries `build` instead of asserting
+the loss. Two new tests describe the corrected behaviour: **the first band stands
+on one tile per body, at the tile's own level, within the scatter radius, on the
+spawn's home range** (`spawn.test.ts`, seeds 42 / 7 / 1234) and **no body old
+enough to have stopped growing changes mass or stature on its first step, and its
+mass is its own frame applied to its own stature** (`reproduction.test.ts`).
+
+**What this moves, and what it does not.** Every state digest moves, because the
+band's coordinates move; there is no golden hash in the suite, and determinism is
+asserted as *reproducibility*, so nothing was rewritten to accommodate it. A
+snapshot taken before this session keeps its stored positions — a body between two
+lattice points is a legitimate walking position and the next arrival puts it
+inside a tile, so no migration was needed or written. The water flood, the spawn
+search and the map are untouched: the change is where a body is and what it
+weighs.
 
 ### 2026-11-14, session 32 — the horizon was the desert
 
@@ -2370,6 +2451,28 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 33** (a body is born on a tile, and it keeps the frame it was born
+with) touched `packages/world/src/body.ts` (`spawnBand`, `makeBody`,
+`massForHeight`, the growth loop of `stepBodies`), ten test files (13 setups
+moved onto the tile they meant, two tests added, one fragile assertion rewritten)
+and `scripts/measure-body-origin.ts` (new). **No renderer, no UI, no API, no
+schema of the world, no parameter**: the map draws continuous positions and is
+unchanged. **The x86 host was offline** (`ssh ops@192.0.2.12` → *No route to
+host* at 07:02 on 2026-11-14): build, typecheck and tests ran on the RPi5.
+
+| Audit (session 33) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three touched source/test files → **21 hits, every one annotated and none of them a cap on the world**: route-cache keys sliced (`body.ts` 397–418), route copies (`path.slice()`, no truncation), the documented **caches** of the route map (`FORAGE_PLAN_*`, `HUDDLE_SHARERS` = how many skins touch in a huddle, `STEP_CARRY_MAX_TILES` = motion banked between two ticks), and physics maxima (`SHIVER_MAX_W`, `SWEAT_MAX_W`, `APPETITE_MAX_BELOW`). The two new tests read `MAX_M` thresholds of the *spawn* (elevation, slope, temperature), not of the population. Nothing here limits how many bodies exist, how long the world runs or what it keeps |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the touched files → **6 hits, all substrings of legitimate words**: `transmissions` (a record changing hands), `question(s)` (a deliberation's input), `permission` (a bond's field), `shivering`, `river`. **No objective, no score, no unlock, no win or lose condition**, and the new code assigns nothing to anybody: it puts a body on a tile and gives it the mass its frame implies. `packages/world/test/purity.test.ts` green (8), and the idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) green |
+| 2D isometric | nothing drawn: `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. The renderer already draws a body's continuous position at its tile's centre (`isoY(v.x, v.y) + TILE_H/2`), which is what makes a lattice spawn and a drawn tile the same place; elevation levels, y-sorting, per-object shadows and the north-up camera are untouched |
+| Scale | no scale parameter moved (`TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `ZOOM_LEVELS`, `DEFAULT_ZOOM`, `MIN_HUMAN_PX`): nobody is smaller and nobody is harder to follow. The visible consequence of the unit is a band standing half a tile from where it used to — on its tiles instead of on their corners |
+| Art | **no screenshot, and here is why**: this session moved no pixel — no palette, no sprite, no atlas frame, no scale parameter, no UI element, and a still frame cannot tell a body standing on a tile centre from the same body standing a half tile off it. `docs/verification/` is unchanged and the style bible had nothing to referee. Declared rather than silently skipped |
+| Determinism | the change is a pure function of the same inputs (`spawnBand`'s scatter, `massForHeight`), with no new draw and no clock: `packages/world/test/determinism.test.ts` (7) and `apps/server/test/sim.test.ts`'s *same seed produces the same history* are green. **Every state digest moves**, because the band's coordinates moved — the suite has no golden hash by design and determinism is asserted as reproducibility. The spawn search is untouched: `findSpawn` returns the same coordinates as in session 32 (1234 `-3168,-1632`, 42 `-2784,-768`, 7 `-1656,1272`) |
+| The unit, measured | `npx tsx scripts/measure-body-origin.ts --seeds 1234,42,7` on the shipped code, then on the fix: **bodies off the lattice 18/18 → 0/0** on all three seeds; **distance between a body's mass and its own frame** at spawn 0 → 0 and after one 3-minute step **0.0719 / 0.0425 / 0.0419 → 0.0000 / 0.0000 / 0.0000**; worst single-tick mass delta **−9.59 % / −1.16 % / −5.25 % → 0.00 %**; mean delta **+2.02 / +4.32 / −4.01 % → 0.00 %** (the sign of `1/build − 1`: under-built bodies gained, over-built bodies lost). Six seeds after the fix: `1234, 42, 7, 99, 13, 5` all `offLattice 0`, `frameErr 0`, `worstMassDeltaPct 0` |
+| A fragile test the change exposed | `will.test.ts` asserted that a body whose order expired does **not** act `wander`. The reflex of a body with nothing wrong is `idle` or `wander`, chosen by a hash of `Math.round(body.x · 3)` — so the assertion was a coin flip on where the body stood, and moving the band half a tile turned it over. It now asserts what the test is about: after the order expires the body decides **exactly as a body that was never given one** (`action`, `goalX`, `goalY` equal to a twin's). Rewritten, not relaxed |
+| Host contention, measured | the first full run took **2 685 s** and reported 3 failures: **two 120 s timeouts in `api.test.ts`** (world reset and pause/speed, 170 s and 188 s under load) and the `will` assertion above. With the machine quiet, `npx vitest run apps/server/test/api.test.ts packages/world/test/will.test.ts` → **27 tests green in 47 s** (the api file 44 s against 445 s under load). The two timeouts were the host, not the change |
+| Deploy | REPORT_DEPLOY |
+
 **Session 32** (the water disc grows to the bank it could not see) touched
 `packages/world/src/waterreach.ts` (the growth in `distance`, the wider default
 in `cover`, a read-only `radiusTiles`), `packages/world/src/params.ts`
@@ -2875,6 +2978,26 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-14, session 33 — the x86 host offline again, and the Pi greener than
+last session.** `ssh ops@192.0.2.12` → *No route to host* at 07:02; no
+wake-on-LAN attempt, the session ran on the RPi5 with a note in this file. The
+difference from session 32 is measurable: the same suite that had to be run
+**file by file** there (and was killed by memory pressure twice) completed **in
+one two-worker run on the same Pi**: **410 tests in 38 files green**, `npm run
+typecheck` clean on all four projects. The heavy files are the same ones, and
+they are measured here (quiet machine, final tree): `body` 314 s for 21,
+`reproduction` **1 298 s for 16**, `spawn` 120 s for 14, `reserve` 102 s for 6,
+`collective` 33 s for 5 (server), `relation` 324 s and `perception` 283 s for 17
+each, `flora` 132 s for 12; the whole run is **23.5 min** on this host for the
+final clean run (1 412 s; 2 686 s for the first one under contention) and ~2 min
+on the x86. `reproduction.test.ts` alone is **85 % of the test time** (1 204 s),
+and it is real simulation (16 tests that step a band for weeks of simulated
+time), not a leak. **Contention is
+visible in the numbers**: with a measurement script running beside the suite, the
+same `api.test.ts` took 445 s and two of its tests hit the 120 s timeout; alone it
+takes 44 s. A second, clean full run was taken on the final tree so that no number
+in §6 comes from a file that was transformed before the last edit.
+
 **2026-11-14, session 32 — the x86 host offline, and the Pi under memory
 pressure: the suite run file by file.** `ssh ops@192.0.2.12` →
 `Connection timed out` at 02:03. On the Pi, `free -m` read **7.7 GB of 8 GB in
@@ -3274,18 +3397,30 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   honest answer, held by a test that asserts the refusal only comes after the
   full horizon has been tried. A body that still finds nothing falls back on
   `towardWater` and then `downhill`, exactly as before.
-- **A body is born on the corner of its tile (found 2026-11-13, session 30).**
-  `spawnBand` gives a body `spawn.x + 0.5, spawn.y + 0.5` and `homeX/homeY` the
-  same, while every read of the ground is `Math.round(x)`; a position on a tile
-  corner is read into the *next* tile, so a newly spawned body perceives, drinks
-  and gathers from the tile diagonally downhill of the one the map draws it on.
-  It is one half-tile and it disappears after the first walk (goals are lattice
-  points), which is why it never showed; it surfaced when the feet rule of this
-  session made a body in a test read `x + 0.5` and find different food there.
-  Fixing it means spawning at the lattice point (`spawn.x, spawn.y`) and moving
-  the ~40 test setups that place bodies at `tile + 0.5` onto the same convention
-  — a unit of its own, and it moves every digest, so it wants its own measurement
-  run.
+- **A body is born on the corner of its tile — closed 2026-11-14 (session 33).**
+  *Found 2026-11-13 (session 30).* `spawnBand` gave a body `spawn.x + 0.5` while
+  every read of the ground is `Math.round(x)`, so the whole first band stood on
+  the boundary at which the read flips to the *next* tile and perceived, drank and
+  gathered from the tile diagonally downhill of the one the map drew it on. The
+  band now spawns on the lattice point and its home range is the spawn tile; the
+  13 test setups that placed bodies at `tile + 0.5` to mean "at this tile" moved
+  with it (they were asserting about the neighbour). Measured with
+  `scripts/measure-body-origin.ts`: **18 of 18 bodies off the lattice before, 0
+  after**, on seeds 1234 / 42 / 7. Every state digest moves; a stored snapshot
+  needs no migration, because a position between two lattice points is a
+  legitimate walking position and the next arrival puts the body inside a tile.
+- **The body's energy budget has not been re-measured over deep time since
+  session 33 (declared 2026-11-14).** The frame now scales the adult mass, which
+  moves BMR and every store capacity by up to ±10 % for the affected bodies — the
+  bodies the survival measurements of sessions 29–32 were taken on. The full
+  suite is green on the new numbers (`reproduction`, `sim`, the first day of a
+  band), but a **3 000-day demography run** is the measurement that closes it, and
+  it was **attempted and abandoned in this session**: on a Pi whose four cores
+  were already shared with the test suite, `scripts/measure-demography.ts
+  --days 1200 --step 8` had not reached simulated day 200 after 50 minutes and was
+  killed rather than left to starve the suite. The harness is unchanged and takes
+  `--days/--seeds/--sample/--step`; the next session with a quiet machine (or the
+  x86 host online) owes one run on seeds 1234 and 42 and the numbers in §6.
 - **A lesson can cross a band in one pass (observed 2026-11-13, session 30).**
   `transmissions()` documents "one record per learner per cadence", but it walks
   the bodies in order and reads `teacher.techniques` as it goes, so B can pass on
@@ -3293,16 +3428,18 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   measured on a band yet: it is a cascade of at most one step per body per hour,
   and what made the test red at HEAD was something else (several minds imitating
   the same teacher in the same hour, which is legitimate). Declared, not changed.
-- **A body loses about 7 % of its mass on its first step (found 2026-11-13,
-  session 29).** `makeBody`/`makeChild` apply `build` to the mass they draw;
-  `stepBodies` then recomputes `massKg` from height alone, so the `build`
-  multiplier is dropped at the first step. It is small, it is *not* a cap, and it
-  changes nothing about what a body is (height is what matters for the sprite);
-  it does move BMR and the store capacities by that 7 %. It was found by the
-  clamp bug this session fixed (a meal used to shave a store that no longer fitted
-  the new capacity); it is declared here rather than fixed, because fixing it
-  moves every body's energy budget and belongs with the same measurement run as
-  the thirst unit.
+- **A body loses its frame on its first step — closed 2026-11-14 (session 33).**
+  *Found 2026-11-13 (session 29); declared with the 7 % figure, which the
+  measurement corrected.* `makeBody` applied `build` to the mass it drew and
+  `stepBodies` recomputed `massKg` from height alone, so the multiplier was
+  dropped at the first step — in **either** direction, by `1/build − 1`, and the
+  mean error after one 3-minute step was **4.2–7.2 %** with a worst single tick of
+  **−9.6 %** (seed 1234, build 1.106), not a flat 7 % loss. `massForHeight` now
+  takes the frame as its fourth argument and every caller passes it: **0.0000
+  error at spawn and after a step on three seeds**, and a newborn still weighs
+  `MASS_AT_BIRTH_KG` on its first tick because the frame scales the *adult* mass
+  and not the birth mass. This is what makes a body's BMR and store capacities
+  the ones its own frame implies. Measured with `scripts/measure-body-origin.ts`.
 - **The Codex's new section has no screenshot (2026-11-13).** The first artefact
   the next session must produce is a logged-in shot of **Codex → Decisions taken
   together** (empty and non-empty). `?preview=1` renders the ambient login map

@@ -208,8 +208,8 @@ describe('the bond moves the body on the map', () => {
     const others = bodies.slice(3);
     // Two bodies at the same distance, in two different directions: without a
     // bond the choice is a tie broken by the walk, with one it is not a tie.
-    self.x = spawn.x + 0.5;
-    self.y = spawn.y + 0.5;
+    self.x = spawn.x;
+    self.y = spawn.y;
     trusted.x = self.x + 6;
     trusted.y = self.y;
     feared.x = self.x;

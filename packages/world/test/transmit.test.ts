@@ -71,8 +71,8 @@ function holder(id: string, techniques: Technique[], over: Partial<TransmitBody>
 function learner(id: string, over: Partial<TransmitBody> = {}): TransmitBody {
   return {
     id,
-    x: 10.5,
-    y: 10.5,
+    x: 10,
+    y: 10,
     cause: null,
     carriedBy: null,
     techniques: [],

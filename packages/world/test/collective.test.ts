@@ -81,8 +81,8 @@ describe('a group is a shared failing need within reach', () => {
     far.x = anchor.x + COLLECTIVE.REACH_TILES * 4;
     far.y = anchor.y;
     thirsty(far);
-    hungry.x = anchor.x + 0.5;
-    hungry.y = anchor.y + 0.5;
+    hungry.x = anchor.x;
+    hungry.y = anchor.y;
     hungry.energyKcal = 0;
     const cluster = collectiveCandidate(world, bodies, 0);
     expect(cluster).not.toBeNull();

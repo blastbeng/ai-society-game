@@ -43,7 +43,7 @@ describe('a body grows with the clock', () => {
     const height0 = child.heightM;
     const mass0 = child.massKg;
     expect(height0).toBeCloseTo(heightForAge(child.sex, 1, child.adultHeightM), 9);
-    expect(mass0).toBeCloseTo(massForHeight(height0, child.adultHeightM, child.adultMassKg), 9);
+    expect(mass0).toBeCloseTo(massForHeight(height0, child.adultHeightM, child.adultMassKg, child.build), 9);
 
     // Twenty days of living: a child of one year grows, and its mass follows.
     advance(world, [child], 0, 20 * DAY);
@@ -55,6 +55,24 @@ describe('a body grows with the clock', () => {
     const adult0 = adult.heightM;
     stepBodies(world, [adult], 0, 3);
     expect(adult.heightM).toBeCloseTo(adult0, 9);
+  }, 120_000);
+
+  it('keeps the frame a body was born with, so its first step changes no mass', () => {
+    const { bodies, world } = band(1234);
+    // Bodies old enough that the clock has stopped making them taller: whatever
+    // moves their mass in one tick can only be the frame being dropped.
+    const grown = bodies.filter((b) => ageYearsAt(b, 0) > BODY.ADULT_AGE_YEARS + 8);
+    expect(grown.length).toBeGreaterThan(3);
+    const mass = new Map(grown.map((b) => [b.id, b.massKg]));
+    const stature = new Map(grown.map((b) => [b.id, b.heightM]));
+    advance(world, grown, 0, 3);
+    for (const b of grown) {
+      if (b.cause) continue;
+      expect(b.heightM).toBeCloseTo(stature.get(b.id)!, 9);
+      expect(b.massKg, `${b.id} changed mass on its first step`).toBeCloseTo(mass.get(b.id)!, 6);
+      // ...and the mass it reports is still its own frame applied to its stature.
+      expect(b.massKg).toBeCloseTo(massForHeight(b.heightM, b.adultHeightM, b.adultMassKg, b.build), 9);
+    }
   }, 120_000);
 
   it('keeps a band a population of bodies, not eighteen adults', () => {
