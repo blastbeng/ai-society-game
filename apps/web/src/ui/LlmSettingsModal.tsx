@@ -24,6 +24,8 @@ type Tab = 'gateway' | 'providers' | 'chains' | 'health';
 
 interface LlmModelEdit { id: string; baseUrl: string; apiKey: string; hasKey: boolean }
 interface LlmHeaderEdit { name: string; value: string }
+/** A provider being added: nothing exists on the server until it is saved. */
+interface ProviderDraft { key: string; url: string; apiKey: string; picked: string[] }
 interface LlmFormState {
   baseUrl: string;
   apiKey: string;
@@ -148,6 +150,22 @@ function ChainEditor({
               {group.length === 0 ? <span className="llm-group-empty">{t.llmGroupEmpty}</span> : null}
             </div>
             <div className="llm-group-add">
+              {options.length ? (
+                <select
+                  className="llm-group-select"
+                  value=""
+                  aria-label={t.llmCataloguePick}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (!id) return;
+                    commit(addModel(shown, index, id));
+                    e.target.value = '';
+                  }}
+                >
+                  <option value="">{t.llmCataloguePick}</option>
+                  {options.map((id) => <option key={id} value={id}>{id}</option>)}
+                </select>
+              ) : null}
               <input
                 list="llm-model-options"
                 value={draft[index] ?? ''}
@@ -176,6 +194,56 @@ function ChainEditor({
   );
 }
 
+/**
+ * The ids a provider answered with, as things the operator can click.
+ *
+ * A provider can serve hundreds of models, so the list is filtered where it is
+ * read and only a bounded page is drawn; a model already in the table is shown
+ * as chosen, and a second click takes it away. Nothing is added by accident:
+ * the table only changes on a click.
+ */
+function ModelPicker({
+  lang, models, isOn, onPick,
+}: {
+  lang: Lang;
+  models: string[];
+  isOn: (id: string) => boolean;
+  onPick: (id: string) => void;
+}) {
+  const t = dict(lang);
+  const [filter, setFilter] = useState('');
+  const needle = filter.trim().toLowerCase();
+  const shown = needle ? models.filter((id) => id.toLowerCase().includes(needle)) : models;
+  const PAGE = 300;
+  return (
+    <div className="llm-picker">
+      <input
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        placeholder={t.llmFilter}
+        aria-label={t.llmFilter}
+        spellCheck={false}
+      />
+      <div className="llm-picker-list">
+        {shown.length === 0 ? <span className="llm-group-empty">{t.llmProviderNoModels}</span> : null}
+        {shown.slice(0, PAGE).map((id) => (
+          <button
+            key={id}
+            className={`llm-pick${isOn(id) ? ' on' : ''}`}
+            onClick={() => onPick(id)}
+            aria-pressed={isOn(id)}
+            title={id}
+          >
+            <span className="llm-pick-box" aria-hidden>{isOn(id) ? '✓' : ''}</span>
+            <span className="mono">{id}</span>
+          </button>
+        ))}
+      </div>
+      {shown.length > PAGE ? <p className="sheet-hint">{shown.length - PAGE} {t.llmFilterMore}</p> : null}
+    </div>
+  );
+}
+
 export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () => void }) {
   const t = dict(lang);
   const [tab, setTab] = useState<Tab>('gateway');
@@ -191,6 +259,8 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
   const [providerKey, setProviderKey] = useState<Record<string, string>>({});
   const [discovered, setDiscovered] = useState<Record<string, { models: string[]; error: string | null }>>({});
   const [addDraft, setAddDraft] = useState<Record<string, string>>({});
+  /** Providers typed but not yet saved: a card each, with the ids it serves. */
+  const [providers, setProviders] = useState<ProviderDraft[]>([]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const absorb = (next: LlmPayload): void => { setPayload(next); setForm(formFrom(next)); };
@@ -218,11 +288,31 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
 
   useEffect(() => {
     load();
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); };
+    // A window over the game keeps the keyboard: Escape closes it, and Tab
+    // cycles inside it instead of walking off into the map behind.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') { onClose(); return; }
+      if (event.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const nodes = [...root.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      )].filter((node) => node.offsetParent !== null);
+      if (!nodes.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
     window.addEventListener('keydown', onKey);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
+    const focusTimer = window.setTimeout(() => dialogRef.current?.focus(), 20);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = previous;
+    };
   }, [onClose]);
 
   const patch = (part: Partial<LlmFormState>): void => setForm((f) => (f ? { ...f, ...part } : f));
@@ -242,11 +332,16 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
       fastChain: form.fastChain.trim(),
       visionChain: form.visionChain.trim(),
       headers: Object.fromEntries(form.headers.filter((h) => h.name.trim()).map((h) => [h.name.trim(), h.value])),
-      models: form.models.filter((m) => m.id.trim()).map((m) => ({
-        id: m.id.trim(),
-        ...(m.baseUrl.trim() ? { baseUrl: m.baseUrl.trim() } : {}),
-        ...(m.apiKey ? { apiKey: m.apiKey } : {}),
-      })),
+      models: form.models.filter((m) => m.id.trim()).map((m) => {
+        // One spelling for an endpoint: a trailing slash is not a different
+        // provider, and the client would strip it anyway.
+        const base = m.baseUrl.trim().replace(/\/+$/, '');
+        return {
+          id: m.id.trim(),
+          ...(base ? { baseUrl: base } : {}),
+          ...(m.apiKey ? { apiKey: m.apiKey } : {}),
+        };
+      }),
       ...(form.apiKey ? { apiKey: form.apiKey } : form.clearKey ? { apiKey: '' } : {}),
     })
       .then((next) => { absorb(next); setNotice(t.llmSaved); setProviderKey({}); refreshLogs(); })
@@ -302,12 +397,36 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
   const removeRows = (indices: number[]): void => {
     setForm((f) => (f ? { ...f, models: f.models.filter((_m, i) => !indices.includes(i)) } : f));
   };
+  /**
+   * A provider is a set of rows that share a base URL. Adding the same id twice
+   * on the same endpoint would be two rows for one model, so the row is replaced
+   * instead: what the panel shows is what the client will try.
+   */
   const addProvider = (url: string, key: string, ids: string[]): void => {
-    if (!url.trim() || !ids.length) return;
+    // An empty URL is the shared gateway: the row inherits the main endpoint
+    // instead of pinning a copy of it, so there is exactly one card for it.
+    const base = url.trim().replace(/\/+$/, '');
+    if (!ids.length) return;
     setForm((f) => (f ? {
       ...f,
-      models: [...f.models, ...ids.map((id) => ({ id, baseUrl: url.trim(), apiKey: key, hasKey: false }))],
+      models: [
+        ...f.models.filter((m) => !(ids.includes(m.id) && (m.baseUrl.trim().replace(/\/+$/, '') || f.baseUrl.replace(/\/+$/, '')) === (base || f.baseUrl.replace(/\/+$/, '')))),
+        ...ids.map((id) => ({ id, baseUrl: base, apiKey: key, hasKey: false })),
+      ],
     } : f));
+  };
+
+  const newProvider = (): void => setProviders((rows) => [
+    ...rows,
+    { key: `p${Date.now()}-${rows.length}`, url: 'https://', apiKey: '', picked: [] },
+  ]);
+  const patchProvider = (key: string, part: Partial<ProviderDraft>): void =>
+    setProviders((rows) => rows.map((row) => (row.key === key ? { ...row, ...part } : row)));
+  const dropProvider = (key: string): void => setProviders((rows) => rows.filter((row) => row.key !== key));
+  /** The typed provider becomes real rows: only then does it exist for the game. */
+  const commitDraft = (draft: ProviderDraft): void => {
+    addProvider(draft.url, draft.apiKey, draft.picked);
+    dropProvider(draft.key);
   };
 
   const options = optionsOf(catalogue, form?.models ?? []);
@@ -325,7 +444,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
       aria-label={t.llmTitle}
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
-      <div className="llm-modal" ref={dialogRef}>
+      <div className="llm-modal" ref={dialogRef} tabIndex={-1}>
         <header className="llm-modal-head">
           <div className="llm-modal-titles">
             <div className="eyebrow">{t.llmMasterOnly}</div>
@@ -441,7 +560,10 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                   {modelGroups.map((group) => {
                     const main = group.url === '';
                     const indices = group.rows.map((row) => row.index);
-                    const pulled = discovered[group.url];
+                    // The shared gateway is keyed by its own URL, not by the
+                    // empty prefix the rows carry: one lookup, two spellings.
+                    const url = main ? form.baseUrl : group.url;
+                    const pulled = discovered[url];
                     return (
                       <section className="llm-card llm-provider" key={group.url || 'main'}>
                         <div className="llm-provider-head">
@@ -480,8 +602,8 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                         <div className="llm-provider-actions">
                           <button
                             className="chip"
-                            disabled={busy === `discover:${group.url}`}
-                            onClick={() => discover(main ? form.baseUrl : group.url, providerKey[group.url] ?? '')}
+                            disabled={busy === `discover:${url}`}
+                            onClick={() => discover(url, providerKey[group.url] ?? '')}
                           >
                             {t.llmLoadModels}
                           </button>
@@ -491,6 +613,18 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                               : <span className="sheet-hint">{pulled.models.length} {t.llmModelsAvailable}</span>
                           ) : null}
                         </div>
+                        {pulled && !pulled.error && pulled.models.length ? (
+                          <ModelPicker
+                            lang={lang}
+                            models={pulled.models}
+                            isOn={(id) => group.rows.some((row) => row.model.id === id)}
+                            onPick={(id) => {
+                              const hit = group.rows.find((row) => row.model.id === id);
+                              if (hit) removeRows([hit.index]);
+                              else addProvider(group.url, providerKey[group.url] ?? '', [id]);
+                            }}
+                          />
+                        ) : null}
                         <div className="llm-provider-models">
                           {group.rows.length === 0 ? <span className="llm-group-empty">{t.llmProviderNoModels}</span> : null}
                           {group.rows.map((row) => (
@@ -510,7 +644,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                               e.preventDefault();
                               const id = (addDraft[group.url] ?? '').trim();
                               if (!id) return;
-                              addProvider(group.url || form.baseUrl, providerKey[group.url] ?? '', [id]);
+                              addProvider(group.url, providerKey[group.url] ?? '', [id]);
                               setAddDraft((d) => ({ ...d, [group.url]: '' }));
                             }}
                             placeholder={t.llmAddModelToProvider}
@@ -526,7 +660,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                             onClick={() => {
                               const id = (addDraft[group.url] ?? '').trim();
                               if (!id) return;
-                              addProvider(group.url || form.baseUrl, providerKey[group.url] ?? '', [id]);
+                              addProvider(group.url, providerKey[group.url] ?? '', [id]);
                               setAddDraft((d) => ({ ...d, [group.url]: '' }));
                             }}
                           >
@@ -536,12 +670,79 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                       </section>
                     );
                   })}
-                  <button
-                    className="chip"
-                    onClick={() => addProvider('https://', providerKey[''] ?? '', [])}
-                  >
-                    + {t.llmAddProvider}
-                  </button>
+                  {providers.map((draft) => {
+                    const pulled = discovered[draft.url];
+                    const valid = /^https?:\/\/[^\s/]+/i.test(draft.url.trim());
+                    return (
+                      <section className="llm-card llm-provider draft" key={draft.key}>
+                        <div className="llm-provider-head">
+                          <div>
+                            <h3>{t.llmNewProvider}</h3>
+                            <span className="sheet-hint">{t.llmNewProviderHint}</span>
+                          </div>
+                          <button className="chip" onClick={() => dropProvider(draft.key)}>{t.cancel}</button>
+                        </div>
+                        <div className="field-grid">
+                          <label className="field span-2">
+                            <span>{t.llmProviderUrl}</span>
+                            <input
+                              value={draft.url}
+                              onChange={(e) => patchProvider(draft.key, { url: e.target.value })}
+                              placeholder="https://api.example.com/v1"
+                              spellCheck={false}
+                            />
+                          </label>
+                          <label className="field span-2">
+                            <span>{t.llmProviderKey}</span>
+                            <input
+                              type="password"
+                              autoComplete="new-password"
+                              value={draft.apiKey}
+                              onChange={(e) => patchProvider(draft.key, { apiKey: e.target.value })}
+                              placeholder={t.llmNoKey}
+                            />
+                          </label>
+                        </div>
+                        <div className="llm-provider-actions">
+                          <button
+                            className="chip"
+                            disabled={!valid || busy === `discover:${draft.url}`}
+                            onClick={() => discover(draft.url, draft.apiKey)}
+                          >
+                            {t.llmLoadModels}
+                          </button>
+                          {pulled ? (
+                            pulled.error
+                              ? <span className="llm-provider-error">{pulled.error}</span>
+                              : <span className="sheet-hint">{pulled.models.length} {t.llmModelsAvailable}</span>
+                          ) : null}
+                        </div>
+                        {pulled && !pulled.error && pulled.models.length ? (
+                          <ModelPicker
+                            lang={lang}
+                            models={pulled.models}
+                            isOn={(id) => draft.picked.includes(id)}
+                            onPick={(id) => patchProvider(draft.key, {
+                              picked: draft.picked.includes(id)
+                                ? draft.picked.filter((one) => one !== id)
+                                : [...draft.picked, id],
+                            })}
+                          />
+                        ) : null}
+                        <div className="llm-provider-foot">
+                          <span className="sheet-hint">{draft.picked.length} {t.llmSelected}</span>
+                          <button
+                            className="wide-btn"
+                            disabled={!valid || draft.picked.length === 0}
+                            onClick={() => { commitDraft(draft); }}
+                          >
+                            {t.llmAddSelected}
+                          </button>
+                        </div>
+                      </section>
+                    );
+                  })}
+                  <button className="chip" onClick={newProvider}>+ {t.llmAddProvider}</button>
                 </>
               ) : null}
 

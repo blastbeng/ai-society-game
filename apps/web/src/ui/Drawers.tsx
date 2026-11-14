@@ -3,15 +3,15 @@ import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo, LlmCatalogue, LlmLogEntry, LlmPayload,
-  GiftView, LlmProbeResult, PublicWorld, SessionUser} from '../types';
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
+  PublicWorld, SessionUser} from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
 import { biomeLabel, dict, type Lang } from '../i18n';
 import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
-import { ChevronIcon, CloseIcon } from './Icons';
+import { ChevronIcon, CloseIcon, TalkIcon } from './Icons';
 import { SpeedMenu } from './SpeedMenu';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -27,7 +27,7 @@ interface Common {
 
 export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
-  onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onAnswer, onGift,
+  onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
@@ -43,10 +43,12 @@ export function Drawer({
   onFollow: (id: string | null) => void;
   onRename: (name: string) => void;
   worldAdmin: boolean;
-  /** A line a body answered, for the bubble over its head on the map. */
-  onAnswer: (bodyId: string, answer: string) => void;
-  /** Matter changed a body's stores: the sheet's numbers are stale. */
-  onGift: (gift: GiftView) => void;
+  /** Words and matter open in their own window, on this body. */
+  onTalk: (bodyId: string) => void;
+  /** The body the chat window is already open on, if any. */
+  talkingId: string | null;
+  /** The gateway is deployment configuration: it opens in its own window. */
+  onOpenLlm: () => void;
 }) {
   const t = dict(lang);
   const titles: Record<Exclude<DrawerKind, null>, string> = {
@@ -87,12 +89,12 @@ export function Drawer({
             followingId={followingId}
             onSelect={onSelect}
             onFollow={onFollow}
-            onAnswer={onAnswer}
-            onGift={onGift}
+            onTalk={onTalk}
+            talkingId={talkingId}
           />
         )}
         {kind === 'admin' && (
-          <AdminDrawer lang={lang} frame={frame} world={world} user={user} worldAdmin={worldAdmin} onSpeed={onSpeed} onReset={onReset} onExport={onExport} onRename={onRename} />
+          <AdminDrawer lang={lang} frame={frame} world={world} user={user} worldAdmin={worldAdmin} onSpeed={onSpeed} onReset={onReset} onExport={onExport} onRename={onRename} onOpenLlm={onOpenLlm} />
         )}
         </ErrorBoundary>
       </div>
@@ -366,7 +368,7 @@ function CodexDrawer({ lang, codex, collectives }: { lang: Lang; codex: ConceptV
  * player and nothing is graded.
  */
 function InhabitantsDrawer({
-  lang, bodies, selectedId, followingId, onSelect, onFollow, onAnswer, onGift,
+  lang, bodies, selectedId, followingId, onSelect, onFollow, onTalk, talkingId,
 }: {
   lang: Lang;
   bodies: BodyView[];
@@ -374,8 +376,8 @@ function InhabitantsDrawer({
   followingId: string | null;
   onSelect: (id: string | null) => void;
   onFollow: (id: string | null) => void;
-  onAnswer: (bodyId: string, answer: string) => void;
-  onGift: (gift: GiftView) => void;
+  onTalk: (bodyId: string) => void;
+  talkingId: string | null;
 }) {
   const t = dict(lang);
   const [query, setQuery] = useState('');
@@ -443,6 +445,16 @@ function InhabitantsDrawer({
                   </span>
                   <span className="body-id mono">#{b.id}</span>
                 </button>
+                {b.alive ? (
+                  <button
+                    className={`icon-btn ghost ${b.id === talkingId ? 'active' : ''}`}
+                    title={t.talk}
+                    aria-label={`${t.talk} #${b.id}`}
+                    onClick={() => onTalk(b.id)}
+                  >
+                    <TalkIcon width={16} height={16} />
+                  </button>
+                ) : null}
                 <button
                   className={`icon-btn ghost ${b.id === followingId ? 'active' : ''}`}
                   title={t.follow}
@@ -461,11 +473,10 @@ function InhabitantsDrawer({
           lang={lang}
           body={open}
           following={open.id === followingId}
+          talking={open.id === talkingId}
           onFollow={() => onFollow(open.id === followingId ? null : open.id)}
           onClose={() => setOpenId(null)}
-          onAnswer={onAnswer}
-          onGift={onGift}
-          withTalk={false}
+          onTalk={open.alive ? () => onTalk(open.id) : undefined}
         />
       ) : null}
     </>
@@ -563,555 +574,9 @@ function WillPanel({ lang }: { lang: Lang }) {
   );
 }
 
-interface LlmModelEdit { id: string; baseUrl: string; apiKey: string; hasKey: boolean }
-interface LlmHeaderEdit { name: string; value: string }
-interface LlmFormState {
-  baseUrl: string;
-  apiKey: string;
-  clearKey: boolean;
-  timeoutMs: string;
-  budgetPerMinute: string;
-  maxTokens: string;
-  jsonMode: boolean;
-  chain: string;
-  fastChain: string;
-  visionChain: string;
-  headers: LlmHeaderEdit[];
-  models: LlmModelEdit[];
-}
-
-function llmFormFrom(payload: LlmPayload): LlmFormState {
-  const config = payload.config;
-  return {
-    baseUrl: config.baseUrl,
-    apiKey: '',
-    clearKey: false,
-    timeoutMs: String(config.timeoutMs),
-    budgetPerMinute: String(config.budgetPerMinute),
-    maxTokens: String(config.maxTokens),
-    jsonMode: config.jsonMode,
-    chain: config.chainSpec ?? '',
-    fastChain: config.fastChainSpec ?? '',
-    visionChain: config.visionChainSpec ?? '',
-    headers: Object.entries(config.headers)
-      .filter(([name]) => name.toLowerCase() !== 'cache-control')
-      .map(([name, value]) => ({ name, value })),
-    models: config.models.map((model) => ({ id: model.id, baseUrl: model.baseUrl ?? '', apiKey: '', hasKey: model.hasKey })),
-  };
-}
-
-/** A chain spec as the admin reads it: groups in order, models inside a group. */
-function chainGroups(spec: string): string[][] {
-  return spec
-    .split(',')
-    .map((group) => group.split('|').map((id) => id.trim()).filter(Boolean))
-    .filter((group) => group.length > 0);
-}
-
-/** How long a benched model still has to serve, in seconds, or 0. */
-function secondsLeft(until: number): number {
-  return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
-}
-
-/**
- * One chain, with the two things an operator needs beside the text area: what
- * the chain *means* (groups and order) and which of its ids the gateway does not
- * serve. A chain is a claim about what exists, so the panel must show the claim
- * and its evidence in the same place.
- */
-function ChainField({
-  label, value, onChange, hint, unknownLabel, unknown, benched,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  hint: string;
-  unknownLabel: string;
-  unknown: string[];
-  benched: Set<string>;
-}) {
-  return (
-    <div className="llm-chain">
-      <label className="field">
-        <span>{label}</span>
-        <textarea value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} rows={2} aria-label={label} />
-      </label>
-      <p className="sheet-hint">{hint}</p>
-      <div className="llm-chain-preview mono">
-        {chainGroups(value).map((group, index) => (
-          <span className="llm-group" key={`${group.join('|')}-${index}`}>
-            {index > 0 ? <span className="llm-arrow" aria-hidden="true">→</span> : null}
-            {group.map((id) => (
-              <span
-                className={`llm-chip${id.includes('*') ? ' surface' : ''}${benched.has(id) ? ' benched' : ''}`}
-                key={id}
-                title={benched.has(id) ? 'benched' : id.includes('*') ? 'provider surface' : id}
-              >
-                {id}
-              </span>
-            ))}
-          </span>
-        ))}
-      </div>
-      {unknown.length > 0 ? <p className="sheet-cause">{unknownLabel}: {unknown.join(', ')}</p> : null}
-    </div>
-  );
-}
-
-/**
- * The gateway, for the master admin only.
- *
- * It is not a world's property: the panel says so, the API enforces it, and the
- * key is write-only — typed once, stored encrypted, never returned. The model
- * list is read from the gateway's own OpenAI-compatible `/models` (and the
- * capabilities from `/model/info`), never from a file, so what the panel edits
- * is what the deployment actually serves.
- *
- * The panel is organised the way the configuration is: the connection, the three
- * chains (world, chat, vision), the per-model overrides, the headers, then what
- * the gateway answered and what it refused. Nothing here is decorative: every
- * number is a fact the client produced.
- */
-function LlmPanel({ lang }: { lang: Lang }) {
-  const t = dict(lang);
-  const [payload, setPayload] = useState<LlmPayload | null>(null);
-  const [form, setForm] = useState<LlmFormState | null>(null);
-  const [logs, setLogs] = useState<LlmLogEntry[]>([]);
-  const [probes, setProbes] = useState<LlmProbeResult[] | null>(null);
-  const [catalogue, setCatalogue] = useState<LlmCatalogue | null>(null);
-  const [pick, setPick] = useState('');
-  const [filter, setFilter] = useState('');
-  const [showCatalogue, setShowCatalogue] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const absorb = (next: LlmPayload): void => {
-    setPayload(next);
-    setForm(llmFormFrom(next));
-  };
-  const refreshLogs = (): void => {
-    api.llm.logs(30).then((r) => setLogs(r.entries)).catch(() => undefined);
-  };
-  // The list of models is the gateway's answer, not a file next to it: it is
-  // fetched together with the configuration, so the panel never shows an id the
-  // deployment no longer serves.
-  const load = (): void => {
-    setBusy('load');
-    Promise.all([
-      api.llm.get(),
-      api.llm.logs(30),
-      api.llm.catalogue().catch((err: Error) => ({ models: [], chat: [], vision: [], error: err.message, fetchedAt: null, source: '' })),
-    ])
-      .then(([next, lines, list]) => {
-        absorb(next);
-        setLogs(lines.entries);
-        setCatalogue(list);
-        setError(null);
-      })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(null));
-  };
-  useEffect(load, []);
-
-  const patch = (part: Partial<LlmFormState>): void => setForm((f) => (f ? { ...f, ...part } : f));
-  const patchModel = (index: number, part: Partial<LlmModelEdit>): void =>
-    setForm((f) => (f ? { ...f, models: f.models.map((m, i) => (i === index ? { ...m, ...part } : m)) } : f));
-  const patchHeader = (index: number, part: Partial<LlmHeaderEdit>): void =>
-    setForm((f) => (f ? { ...f, headers: f.headers.map((h, i) => (i === index ? { ...h, ...part } : h)) } : f));
-
-  const save = (): void => {
-    if (!form) return;
-    setBusy('save');
-    setNotice(null);
-    setError(null);
-    const body = {
-      baseUrl: form.baseUrl.trim(),
-      timeoutMs: Number(form.timeoutMs),
-      budgetPerMinute: Number(form.budgetPerMinute),
-      maxTokens: Number(form.maxTokens),
-      jsonMode: form.jsonMode,
-      chain: form.chain.trim(),
-      fastChain: form.fastChain.trim(),
-      visionChain: form.visionChain.trim(),
-      headers: Object.fromEntries(form.headers.filter((h) => h.name.trim()).map((h) => [h.name.trim(), h.value])),
-      models: form.models.filter((m) => m.id.trim()).map((m) => ({
-        id: m.id.trim(),
-        ...(m.baseUrl.trim() ? { baseUrl: m.baseUrl.trim() } : {}),
-        ...(m.apiKey ? { apiKey: m.apiKey } : {}),
-      })),
-      ...(form.apiKey ? { apiKey: form.apiKey } : form.clearKey ? { apiKey: '' } : {}),
-    };
-    api.llm.save(body)
-      .then((next) => { absorb(next); setNotice(t.llmSaved); refreshLogs(); })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(null));
-  };
-
-  const probe = (models?: string[]): void => {
-    setBusy('probe');
-    setProbes(null);
-    api.llm.probe(models)
-      .then((r) => { setProbes(r.results); refreshLogs(); })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(null));
-  };
-
-  const loadCatalogue = (): void => {
-    setBusy('catalogue');
-    api.llm.catalogue(true)
-      .then(setCatalogue)
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(null));
-  };
-
-  const addToChain = (which: 'primary' | 'fast' | 'vision'): void => {
-    if (!form || !pick) return;
-    const current = which === 'primary' ? form.chain : which === 'fast' ? form.fastChain : form.visionChain;
-    const next = current.trim() ? `${current.trim()}|${pick}` : pick;
-    patch(which === 'primary' ? { chain: next } : which === 'fast' ? { fastChain: next } : { visionChain: next });
-  };
-
-  /** The documented chains, placed in the form: the admin still decides to save. */
-  const restoreDefaults = (): void => {
-    const defaults = payload?.metrics?.defaults;
-    if (!defaults) return;
-    patch({
-      chain: defaults.chain,
-      fastChain: defaults.fastChain,
-      visionChain: defaults.visionChain,
-    });
-    setNotice(t.llmRestored);
-  };
-
-  // Every id the panel edits can be checked against what `/models` actually
-  // answers. A model with its own endpoint is exempt: it is not in this
-  // catalogue by definition, and neither is a surface, which is checked by
-  // counting what it expands to instead.
-  const known = catalogue && !catalogue.error ? new Set(catalogue.models) : catalogue && catalogue.models.length ? new Set(catalogue.models) : null;
-  const splitChain = (spec: string): string[] =>
-    spec.split(',').flatMap((group) => group.split('|')).map((id) => id.trim()).filter(Boolean);
-  const overridden = new Set(form?.models.filter((m) => m.baseUrl.trim()).map((m) => m.id.trim()) ?? []);
-  const unknownIn = (spec: string): string[] =>
-    known ? [...new Set(splitChain(spec))].filter((id) => !id.includes('*') && !known.has(id) && !overridden.has(id)) : [];
-  const benched = new Set(
-    Object.entries(payload?.metrics?.models ?? {})
-      .filter(([, health]) => secondsLeft(health.blacklistedUntil) > 0)
-      .map(([id]) => id),
-  );
-  const blacklist = Object.entries(payload?.metrics?.models ?? {})
-    .filter(([, health]) => health.failures > 0)
-    .sort((a, b) => secondsLeft(b[1].blacklistedUntil) - secondsLeft(a[1].blacklistedUntil));
-
-  if (!payload || !form) {
-    return (
-      <div className="panel-block">
-        <div className="section-title">{t.llmTitle}</div>
-        {error ? <p className="sheet-cause">{error}</p> : <p className="sheet-hint">{t.authenticating}</p>}
-        <button className="chip" onClick={load}>{t.llmReload}</button>
-      </div>
-    );
-  }
-
-  const metrics = payload.metrics;
-  // The panel and the server ship together, but a field the running server does
-  // not send yet must not blank the screen: an absent fact is shown as absent.
-  const catalogueStats = metrics.catalogue ?? { models: 0, chat: 0, vision: 0, fetchedAt: null, error: null };
-  const surfaces = metrics.surfaces ?? [];
-  const catalogueIds = (catalogue?.models ?? []).filter((id) => !filter.trim() || id.toLowerCase().includes(filter.trim().toLowerCase()));
-  return (
-    <div className="panel-block llm-panel">
-      <div className="section-title">
-        {t.llmTitle}
-        <span className="section-count">{t.llmMasterOnly}</span>
-      </div>
-      <p className="sheet-hint">{t.llmShared}</p>
-
-      <div className="stat-grid two mono">
-        <Stat label={t.llmState} value={metrics.enabled ? t.llmOn : t.llmOff} />
-        <Stat label={t.llmBreaker} value={metrics.breaker} />
-        <Stat label={t.llmOk} value={String(metrics.ok)} />
-        <Stat label={t.llmFailed} value={String(metrics.failed)} />
-        <Stat label={t.llmBudget} value={`${metrics.budgetWindow}/${payload.config.budgetPerMinute}`} />
-        <Stat label={t.llmScope} value={String(payload.scope.worlds)} />
-      </div>
-      <p className="sheet-hint mono">
-        {t.llmAnswer}: {metrics.lastModel ?? '—'}
-        {surfaces.length ? ` · ${t.llmSurfaces}: ${surfaces.join(', ')}` : ''}
-        {` · ${t.llmCatalogueStats}: ${catalogueStats.chat}/${catalogueStats.models}`}
-        {catalogueStats.vision ? ` (+${catalogueStats.vision} ${t.llmVisionModels})` : ''}
-      </p>
-      {(metrics.refusedSurfaces ?? []).map((refusal) => (
-        <p className="sheet-cause" key={refusal.surface}>
-          {refusal.surface}/* — {t.llmRefusedSurface} ({refusal.reason}, {Math.max(0, Math.ceil((refusal.until - Date.now()) / 1000))}s)
-        </p>
-      ))}
-      {metrics.lastError ? <p className="sheet-cause">{t.willLastError}: {metrics.lastError}</p> : null}
-      {catalogueStats.error ? <p className="sheet-cause">{t.llmCatalogueError}: {catalogueStats.error}</p> : null}
-
-      <div className="section-title">{t.llmConnection}</div>
-      <div className="field-grid">
-        <label className="field">
-          <span>{t.llmBaseUrl}</span>
-          <input value={form.baseUrl} onChange={(e) => patch({ baseUrl: e.target.value })} spellCheck={false} />
-        </label>
-        <label className="field">
-          <span>{t.llmKey}</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            placeholder={payload.config.apiKeySet ? `${payload.config.apiKeyMasked} — ${t.llmKeyKeep}` : t.llmNoKey}
-            value={form.apiKey}
-            onChange={(e) => patch({ apiKey: e.target.value, clearKey: false })}
-          />
-        </label>
-        <label className="field">
-          <span>{t.llmTimeout}</span>
-          <input type="number" min={500} max={120000} value={form.timeoutMs} onChange={(e) => patch({ timeoutMs: e.target.value })} />
-        </label>
-        <label className="field">
-          <span>{t.llmBudgetField}</span>
-          <input type="number" min={1} max={600} value={form.budgetPerMinute} onChange={(e) => patch({ budgetPerMinute: e.target.value })} />
-        </label>
-        <label className="field">
-          <span>{t.llmMaxTokens}</span>
-          <input type="number" min={32} max={4096} value={form.maxTokens} onChange={(e) => patch({ maxTokens: e.target.value })} />
-        </label>
-        <label className="field toggle-field">
-          <span>{t.llmJson}</span>
-          <input type="checkbox" checked={form.jsonMode} onChange={(e) => patch({ jsonMode: e.target.checked })} />
-        </label>
-      </div>
-      {payload.config.apiKeySet ? (
-        <button
-          className={`chip ${form.clearKey ? 'active' : ''}`}
-          onClick={() => patch({ clearKey: !form.clearKey, apiKey: '' })}
-        >
-          {t.llmClearKey}
-        </button>
-      ) : null}
-
-      <div className="section-title">{t.llmChains}</div>
-      <p className="sheet-hint">{t.llmChainLegend}</p>
-      <p className="sheet-hint">{t.llmSurfaceLegend}</p>
-      <ChainField
-        label={t.llmChain}
-        value={form.chain}
-        onChange={(next) => patch({ chain: next })}
-        hint={t.llmChainHint}
-        unknownLabel={t.llmUnknownModels}
-        unknown={unknownIn(form.chain)}
-        benched={benched}
-      />
-      <ChainField
-        label={t.llmFastChain}
-        value={form.fastChain}
-        onChange={(next) => patch({ fastChain: next })}
-        hint={t.llmFastChainHint}
-        unknownLabel={t.llmUnknownModels}
-        unknown={unknownIn(form.fastChain)}
-        benched={benched}
-      />
-      <ChainField
-        label={t.llmVisionChain}
-        value={form.visionChain}
-        onChange={(next) => patch({ visionChain: next })}
-        hint={t.llmVisionChainHint}
-        unknownLabel={t.llmUnknownModels}
-        unknown={unknownIn(form.visionChain)}
-        benched={benched}
-      />
-      <button className="chip" onClick={restoreDefaults} disabled={!!busy}>{t.llmRestoreDefaults}</button>
-
-      <div className="section-title">{t.llmModels}</div>
-      <p className="sheet-hint">{t.llmModelsHint}</p>
-      <datalist id="llm-model-options">
-        {(catalogue?.models ?? []).map((id) => <option key={id} value={id} />)}
-      </datalist>
-      {form.models.map((model, index) => (
-        <div className="llm-model-row" key={`${model.id}-${index}`}>
-          <input
-            className="llm-model-id"
-            list="llm-model-options"
-            value={model.id}
-            onChange={(e) => patchModel(index, { id: e.target.value })}
-            placeholder={t.llmModelId}
-            aria-label={t.llmModelId}
-            spellCheck={false}
-            autoComplete="off"
-          />
-          <button className="chip llm-model-test" onClick={() => probe([model.id.trim()])} disabled={!!busy || !model.id.trim()}>{t.llmTest}</button>
-          <button
-            className="icon-btn ghost llm-model-remove"
-            aria-label={t.remove}
-            title={t.remove}
-            onClick={() => patch({ models: form.models.filter((_m, i) => i !== index) })}
-          >
-            ×
-          </button>
-          <input
-            className="llm-model-url"
-            value={model.baseUrl}
-            onChange={(e) => patchModel(index, { baseUrl: e.target.value })}
-            placeholder={t.llmEndpoint}
-            aria-label={t.llmEndpoint}
-            spellCheck={false}
-          />
-          <input
-            className="llm-model-key"
-            type="password"
-            value={model.apiKey}
-            onChange={(e) => patchModel(index, { apiKey: e.target.value })}
-            placeholder={model.hasKey ? t.llmKeySet : t.llmKey}
-            aria-label={t.llmKey}
-            autoComplete="new-password"
-          />
-          {known && model.id.trim() && !model.id.trim().includes('*') && !known.has(model.id.trim()) && !model.baseUrl.trim() ? (
-            <span className="llm-model-missing">{t.llmNotServed}</span>
-          ) : null}
-        </div>
-      ))}
-      <button className="chip" onClick={() => patch({ models: [...form.models, { id: '', baseUrl: '', apiKey: '', hasKey: false }] })}>
-        + {t.llmAddModel}
-      </button>
-
-      <div className="section-title">{t.llmBlacklist}</div>
-      {blacklist.length === 0 ? (
-        <p className="sheet-hint">{t.llmBlacklistEmpty}</p>
-      ) : (
-        <div className="llm-blacklist">
-          {blacklist.map(([id, health]) => (
-            <div className="llm-blacklist-row" key={id}>
-              <span className="mono llm-blacklist-id">{id}</span>
-              <span className={`llm-blacklist-state${secondsLeft(health.blacklistedUntil) ? ' benched' : ''}`}>
-                {secondsLeft(health.blacklistedUntil) ? `${t.llmBenchedFor} ${secondsLeft(health.blacklistedUntil)}s` : t.llmHealthy}
-              </span>
-              <span className="mono">{health.failures} {t.llmFailures}</span>
-              {health.reason ? <span className="llm-blacklist-reason">{health.reason}</span> : null}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="section-title">{t.llmHeaders}</div>
-      <div className="llm-fixed-header">
-        <code>Cache-Control: cache</code>
-        <span>{t.llmRequiredHeader}</span>
-      </div>
-      {form.headers.map((header, index) => (
-        <div className="llm-header-row" key={`${header.name}-${index}`}>
-          <input value={header.name} onChange={(e) => patchHeader(index, { name: e.target.value })} placeholder="Header" aria-label="Header" spellCheck={false} />
-          <input value={header.value} onChange={(e) => patchHeader(index, { value: e.target.value })} placeholder="value" aria-label="value" spellCheck={false} />
-          <button
-            className="icon-btn ghost"
-            aria-label={t.remove}
-            title={t.remove}
-            onClick={() => patch({ headers: form.headers.filter((_h, i) => i !== index) })}
-          >
-            ×
-          </button>
-        </div>
-      ))}
-      <button className="chip" onClick={() => patch({ headers: [...form.headers, { name: '', value: '' }] })}>
-        + {t.llmAddHeader}
-      </button>
-
-      <div className="llm-actions">
-        <button className="wide-btn" onClick={save} disabled={!!busy}>{t.llmSave}</button>
-        <button className="chip" onClick={load} disabled={!!busy}>{t.llmReload}</button>
-        <button className="chip" onClick={() => probe()} disabled={!!busy}>{t.llmProbeAll}</button>
-        <button className="chip" onClick={loadCatalogue} disabled={!!busy}>{t.llmCatalogueRefresh}</button>
-        <button
-          className="chip"
-          disabled={!!busy}
-          onClick={() => { setBusy('reset'); api.llm.resetHealth().then(absorb).catch((err: Error) => setError(err.message)).finally(() => setBusy(null)); }}
-        >
-          {t.llmResetHealth}
-        </button>
-      </div>
-      <p className="sheet-hint">{t.llmProbeHint}</p>
-      {error ? <p className="sheet-cause">{error}</p> : null}
-      {notice ? <p className="sheet-hint">{notice}</p> : null}
-
-      <div className="section-title">
-        {t.llmCatalogue}
-        <button className="chip" onClick={() => setShowCatalogue((open) => !open)} aria-expanded={showCatalogue}>
-          {showCatalogue ? t.llmCatalogueHide : t.llmCatalogueShow}
-        </button>
-      </div>
-      {catalogue ? (
-        catalogue.error && !catalogue.models.length ? (
-          <p className="sheet-cause">{t.llmCatalogueError}: {catalogue.error}</p>
-        ) : (
-          <>
-            <p className="sheet-hint mono">
-              {t.llmSource} {catalogue.source} — {catalogue.models.length} {t.llmModelsAvailable}
-              {` · ${catalogue.chat.length} ${t.llmChatModels}`}
-              {` · ${catalogue.vision.length} ${t.llmVisionModels}`}
-            </p>
-            {showCatalogue ? (
-              <div className="llm-catalogue">
-                <input
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  placeholder={t.llmFilter}
-                  aria-label={t.llmFilter}
-                  spellCheck={false}
-                />
-                <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t.llmCataloguePick}>
-                  <option value="">{t.llmCataloguePick} ({catalogueIds.length})</option>
-                  {catalogueIds.map((id) => (
-                    <option key={id} value={id}>
-                      {id}{catalogue.vision.includes(id) ? ` · ${t.llmVisionModels}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <button className="chip" onClick={() => addToChain('primary')} disabled={!pick}>{t.llmAddPrimary}</button>
-                <button className="chip" onClick={() => addToChain('fast')} disabled={!pick}>{t.llmAddFast}</button>
-                <button className="chip" onClick={() => addToChain('vision')} disabled={!pick}>{t.llmAddVision}</button>
-              </div>
-            ) : null}
-          </>
-        )
-      ) : null}
-
-      {probes ? (
-        <div className="llm-probes">
-          {probes.map((result) => (
-            <div className={`llm-probe ${result.ok ? 'ok' : 'bad'}`} key={result.model}>
-              <span className="llm-probe-model mono">{result.model}</span>
-              <span className="llm-probe-latency mono">{result.latencyMs} ms</span>
-              <span className="llm-probe-text">{result.ok ? result.answer : `${result.status ?? ''} ${result.error ?? ''}`}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="section-title">{t.llmLlogs}</div>
-      {logs.length === 0 ? (
-        <p className="sheet-empty">{t.llmNoLogs}</p>
-      ) : (
-        <div className="llm-log">
-          {logs.map((entry, index) => (
-            <div className="llm-log-row" key={`${entry.at}-${index}`}>
-              <span className="mono">{new Date(entry.at).toLocaleTimeString()}</span>
-              <span className={`llm-log-kind ${entry.ok ? 'ok' : 'bad'}`}>{entry.chain}</span>
-              <span className="mono llm-log-model">{entry.model ?? '—'}</span>
-              <span className="mono">{entry.latencyMs} ms</span>
-              <span className="llm-log-reason">
-                {entry.tried.length > 1 ? <span className="mono llm-log-tried">{t.llmTried}: {entry.tried.join(' → ')} · </span> : null}
-                {entry.reason ?? entry.status ?? entry.via}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function AdminDrawer({
-  lang, frame, world, user, worldAdmin, onSpeed, onReset, onExport, onRename,
+  lang, frame, world, user, worldAdmin, onSpeed, onReset, onExport, onRename, onOpenLlm,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
@@ -1122,6 +587,7 @@ function AdminDrawer({
   onReset: (seed?: number) => void;
   onExport: () => void;
   onRename: (name: string) => void;
+  onOpenLlm: () => void;
 }) {
   const t = dict(lang);
   const [confirm, setConfirm] = useState(false);
@@ -1174,9 +640,16 @@ function AdminDrawer({
       ) : null}
 
       {/* The gateway is the game's own configuration: only the master admin sees
-          it, and the API refuses everybody else. A world's administrator keeps
-          the controls of that world — its name, its reset. */}
-      {user?.master ? <LlmPanel lang={lang} /> : null}
+          it, and the API refuses everybody else. It is not a section of this
+          drawer any more — it is a window of its own, because it configures the
+          engine, not the world. */}
+      {user?.master ? (
+        <div className="panel-block">
+          <div className="section-title">{t.llmTitle}</div>
+          <p className="sheet-hint">{t.llmOpenHint}</p>
+          <button className="wide-btn" onClick={onOpenLlm}>{t.llmOpen}</button>
+        </div>
+      ) : null}
 
       <div className="panel-block">
         <div className="section-title">{t.renameWorld}</div>

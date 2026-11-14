@@ -10,6 +10,8 @@ import { MapCanvas } from './ui/MapCanvas';
 import { TopBar } from './ui/TopBar';
 import { Drawer, type DrawerKind } from './ui/Drawers';
 import { BodySheet } from './ui/BodySheet';
+import { NpcChat } from './ui/NpcChat';
+import { LlmSettingsModal } from './ui/LlmSettingsModal';
 import { SpeechLayer, type Bubble } from './ui/SpeechLayer';
 import { Compass } from './ui/Compass';
 import { Minimap } from './ui/Minimap';
@@ -45,6 +47,10 @@ export default function App() {
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The model gateway is deployment configuration, and it has its own window. */
+  const [llmOpen, setLlmOpen] = useState(false);
+  /** The body the player is speaking with: words and matter are their own panel. */
+  const [talkId, setTalkId] = useState<string | null>(null);
   const [userMenu, setUserMenu] = useState(false);
   const [tutorial, setTutorial] = useState(() => stored('ais.tutorial') !== 'done');
   const [reducedMotion, setReducedMotion] = useState(() => stored('ais.reducedMotion') === '1');
@@ -289,6 +295,16 @@ export default function App() {
     engineRef.current?.followBody(id);
     if (id) setSelectedId(id);
   }, []);
+
+  /**
+   * Speaking with a body implies seeing it: the chat takes the right column of
+   * the map and the body becomes the selected one, so the words in the panel and
+   * the bubble over the head belong to the same person.
+   */
+  const openTalk = useCallback((id: string) => {
+    setTalkId(id);
+    selectBody(id);
+  }, [selectBody]);
 
   /** Matter entered a body: the hand that brought it is told what was taken. */
   const onGift = useCallback((gift: GiftView) => {
@@ -601,12 +617,35 @@ export default function App() {
               onExport={exportSnapshot}
               onRename={renameWorld}
               worldAdmin={canAdmin}
-              onAnswer={say}
-              onGift={onGift}
+              onTalk={openTalk}
+              talkingId={talkId}
+              onOpenLlm={() => setLlmOpen(true)}
             />
           )}
 
+          {/* The right column of the map holds one window at a time: what the
+              body *is*, or what passes between it and the player. They are not
+              sections of one panel — a transcript buried under needs is a
+              transcript nobody reads — so opening the chat takes the place of
+              the sheet, and the sheet is one click away. */}
           {(() => {
+            const talking = bodies.find((b) => b.id === talkId) ?? null;
+            if (talking) {
+              return (
+                <div className="map-body-sheet map-npc-chat">
+                  <NpcChat
+                    lang={lang}
+                    body={talking}
+                    following={talking.id === followingId}
+                    onFollow={() => followBody(talking.id === followingId ? null : talking.id)}
+                    onClose={() => { setTalkId(null); selectBody(null); }}
+                    onDetails={() => setTalkId(null)}
+                    onAnswer={say}
+                    onGift={onGift}
+                  />
+                </div>
+              );
+            }
             const body = bodies.find((b) => b.id === selectedId) ?? null;
             if (!body) return null;
             return (
@@ -617,8 +656,7 @@ export default function App() {
                   following={body.id === followingId}
                   onFollow={() => followBody(body.id === followingId ? null : body.id)}
                   onClose={() => selectBody(null)}
-                  onAnswer={say}
-                  onGift={onGift}
+                  onTalk={body.alive ? () => openTalk(body.id) : undefined}
                 />
               </div>
             );
@@ -689,6 +727,8 @@ export default function App() {
       {inGame && !engineLoading && tutorial && !preview && (
         <Tutorial lang={lang} onClose={dismissTutorial} />
       )}
+
+      {inGame && llmOpen ? <LlmSettingsModal lang={lang} onClose={() => setLlmOpen(false)} /> : null}
 
       <Settings
         open={settingsOpen}

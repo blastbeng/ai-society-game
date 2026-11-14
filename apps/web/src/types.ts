@@ -76,7 +76,20 @@ export interface LlmMetricsView {
   breakerUntil: number;
   lastModel: string | null;
   lastError: string | null;
-  models: Record<string, { failures: number; successes: number; blacklistedUntil: number; ttlMs: number; reason: string }>;
+  /**
+   * Per-model health. `strikes` is how many sentences this model has earned: a
+   * success ends the sentence without erasing the record, so a model that keeps
+   * coming back to fail is benched for longer each time.
+   */
+  models: Record<string, {
+    failures: number;
+    successes: number;
+    blacklistedUntil: number;
+    ttlMs: number;
+    reason: string;
+    strikes?: number;
+    lastFailureAt?: number;
+  }>;
   catalogue: { models: number; chat: number; vision: number; fetchedAt: number | null; error: string | null };
   /** Surfaces resting because the provider refused everybody (credit or key). */
   refusedSurfaces: { surface: string; until: number; reason: string }[];
@@ -107,6 +120,8 @@ export interface LlmCatalogue {
   error: string | null;
   fetchedAt: number | null;
   source: string;
+  /** A read smaller than the previous one: the gateway may still be loading. */
+  warming?: boolean;
 }
 
 export interface LlmProbeResult {

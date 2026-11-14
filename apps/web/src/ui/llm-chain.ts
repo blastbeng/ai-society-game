@@ -12,6 +12,56 @@
  * smaller than the previous one) reports nothing at all: the panel must never
  * tell an admin that a model which answers does not exist.
  */
+/** A chain spec as the panel edits it: groups in order, models inside a group. */
+export function parseGroups(spec: string): string[][] {
+  return spec
+    .split(',')
+    .map((group) => group.split('|').map((id) => id.trim()).filter(Boolean))
+    .filter((group) => group.length > 0);
+}
+
+/** The reverse: an empty group is dropped, because a group of nothing is not a fallback. */
+export function serializeGroups(groups: string[][]): string {
+  return groups
+    .map((group) => group.map((id) => id.trim()).filter(Boolean))
+    .filter((group) => group.length > 0)
+    .map((group) => group.join('|'))
+    .join(',');
+}
+
+export function addModel(groups: string[][], groupIndex: number, id: string): string[][] {
+  const model = id.trim();
+  if (!model) return groups;
+  return groups.map((group, index) => (index === groupIndex ? [...group, model] : group));
+}
+
+export function removeModel(groups: string[][], groupIndex: number, modelIndex: number): string[][] {
+  return groups
+    .map((group, index) => (index === groupIndex ? group.filter((_id, i) => i !== modelIndex) : group))
+    .filter((group) => group.length > 0);
+}
+
+export function addGroup(groups: string[][]): string[][] {
+  // An empty group is a slot waiting for a model: it is kept in the editor but
+  // never serialized, so a half-built chain never reaches the server.
+  return [...groups, []];
+}
+
+export function removeGroup(groups: string[][], groupIndex: number): string[][] {
+  return groups.filter((_group, index) => index !== groupIndex);
+}
+
+/** Swap a group with its neighbour: the order of the groups is the order of fallback. */
+export function moveGroup(groups: string[][], groupIndex: number, delta: -1 | 1): string[][] {
+  const target = groupIndex + delta;
+  if (target < 0 || target >= groups.length) return groups;
+  const copy = groups.slice();
+  const tmp = copy[groupIndex];
+  copy[groupIndex] = copy[target];
+  copy[target] = tmp;
+  return copy;
+}
+
 export function unknownModels(
   spec: string,
   known: Set<string> | null,

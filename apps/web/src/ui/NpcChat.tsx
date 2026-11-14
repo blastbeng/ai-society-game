@@ -278,15 +278,10 @@ export function NpcChat({
           onClick={() => void send()}
           disabled={dead || sending || !words.trim()}
         >
-          {sentLabel(t, sending)}
+          {sending ? t.talkWaiting : t.talkSend}
         </button>
       </label>
       <p className="sheet-hint">{t.npcChatHint}</p>
     </section>
   );
-}
-
-/** The send button says what it is doing, so a slow chain is not a dead button. */
-function sentLabel(t: Record<string, string>, sending: boolean): string {
-  return sending ? t.talkWaiting : t.talkSend;
 }

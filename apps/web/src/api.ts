@@ -67,6 +67,8 @@ export const api = {
       request('/api/admin/llm', { method: 'PUT', body: JSON.stringify(body) }),
     probe: (models?: string[]): Promise<{ results: LlmProbeResult[] }> =>
       request('/api/admin/llm/probe', { method: 'POST', body: JSON.stringify({ models }) }),
+    providerModels: (baseUrl: string, apiKey?: string): Promise<{ models: string[]; error: string | null }> =>
+      request('/api/admin/llm/provider/models', { method: 'POST', body: JSON.stringify({ baseUrl, apiKey }) }),
     resetHealth: (): Promise<LlmPayload> => request('/api/admin/llm/health/reset', { method: 'POST', body: '{}' }),
     logs: (limit = 40): Promise<{ entries: LlmLogEntry[] }> => request(`/api/admin/llm/logs?limit=${limit}`),
     catalogue: (refresh = false): Promise<LlmCatalogue> =>

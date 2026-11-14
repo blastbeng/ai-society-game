@@ -115,6 +115,16 @@ export function TargetIcon(p: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Words: a speech bubble, the same mark wherever the player addresses a body. */
+export function TalkIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <path d="M5 5h14a1.6 1.6 0 0 1 1.6 1.6v7.2A1.6 1.6 0 0 1 19 15.4h-7.2L7.4 18.8v-3.4H5a1.6 1.6 0 0 1-1.6-1.6V6.6A1.6 1.6 0 0 1 5 5z" />
+      <path d="M9 9h6.4M9 12h4" />
+    </svg>
+  );
+}
+
 export function CloseIcon(p: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base} {...p}>

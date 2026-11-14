@@ -1,8 +1,7 @@
-import type { BodyView, GiftView } from '../types';
+import type { BodyView } from '../types';
 import { dict, type Lang } from '../i18n';
 import { CloseIcon, TargetIcon } from './Icons';
 import { TechniqueCard } from './Technique';
-import { Conversation } from './Conversation';
 
 /**
  * The inhabitant sheet: what a body *is*, not what it decides.
@@ -74,24 +73,17 @@ function pct(value: number): string {
 }
 
 export function BodySheet({
-  lang, body, following, onFollow, onClose, onAnswer, onGift, withTalk = true,
+  lang, body, following, onFollow, onClose, onTalk, talking = false,
 }: {
   lang: Lang;
   body: BodyView;
   following: boolean;
   onFollow: () => void;
   onClose: () => void;
-  /** A line the body answered: the map draws it over its head. */
-  onAnswer: (bodyId: string, answer: string) => void;
-  /** Matter changed the body's stores: the numbers on this sheet are stale. */
-  onGift: (gift: GiftView) => void;
-  /**
-   * Whether this sheet carries the conversation. Two sheets can describe the
-   * same body at once — the one inside the Inhabitants drawer and the one on the
-   * map — and a body has one mouth: only the sheet on the map, where the body is,
-   * carries the input, so a line is never typed into a copy.
-   */
-  withTalk?: boolean;
+  /** Words and matter live in their own window: this opens it on this body. */
+  onTalk?: () => void;
+  /** Whether the chat window is already open on this body. */
+  talking?: boolean;
 }) {
   const t = dict(lang);
   const life = body.ageYears < 14 ? t.lifeChild : body.ageYears > 55 ? t.lifeElder : t.lifeAdult;
@@ -110,15 +102,20 @@ export function BodySheet({
         </button>
       </div>
 
-      <div className="sheet-actions">
+      {/* Two doors, never the conversation itself: the camera, and the window
+          where words and matter are exchanged. The sheet stays what the body
+          is — needs, wounds, bonds — so a long transcript cannot bury it. */}
+      <div className="sheet-actions two">
+        {onTalk ? (
+          <button className={`wide-btn ${talking ? 'active' : ''}`} onClick={onTalk}>
+            <span>{t.talk}</span>
+          </button>
+        ) : null}
         <button className={`wide-btn ${following ? 'active' : ''}`} onClick={onFollow}>
           <TargetIcon />
           <span>{following ? t.releaseFollow : t.follow}</span>
         </button>
       </div>
-
-      {/* The one place where the player acts: words and matter, on this body. */}
-      {withTalk ? <Conversation lang={lang} body={body} onAnswer={onAnswer} onGift={onGift} /> : null}
 
       <div className="stat-grid two mono">
         <div className="stat"><div className="stat-label">{t.age}</div><div className="stat-value">{Math.floor(body.ageYears)} {t.years}</div></div>

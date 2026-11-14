@@ -946,91 +946,288 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .word-kind { font-size: 10px; color: var(--muted); }
 .word-holders { margin-left: auto; font-size: 10px; color: var(--muted); white-space: nowrap; }
 
-/* The model gateway, for the master admin: a deployment-wide panel, so it is
-   laid out as a form, not as a status card. The key is write-only and the
-   required cache header is shown as a fact, not offered as an option. */
-.llm-panel, .llm-panel .field, .llm-panel .field-grid, .llm-panel textarea, .llm-panel input { min-width: 0; }
-.llm-panel { max-width: 100%; overflow-wrap: anywhere; }
-.llm-panel .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-.llm-panel .field { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.llm-panel .field > span { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-.llm-panel input, .llm-panel textarea, .llm-panel select {
-  width: 100%; border-radius: 8px; border: 1px solid var(--border);
-  background: rgba(13, 25, 42, .6); padding: 7px 9px; color: var(--text); font-size: 12px;
+/* The model gateway, as its own window.
+ *
+ * It configures the engine, not the world, so it opens over the map while the
+ * world keeps running behind it. The window is a stack of cards with one
+ * question each and tabs that name those questions: where the models live,
+ * which endpoints and keys they use, in what order they are tried, what is
+ * broken right now. The footer always says whether the gateway is answering, so
+ * nothing on screen has to be guessed while the next configuration is written.
+ */
+.llm-veil {
+  position: fixed; inset: 0; z-index: 90;
+  display: grid; place-items: center; padding: 18px;
+  background: rgba(4, 9, 18, 0.62);
+  backdrop-filter: blur(6px);
+  animation: llm-fade 0.16s ease-out;
 }
-.llm-panel input:focus, .llm-panel textarea:focus, .llm-panel select:focus {
-  outline: none; border-color: rgba(87, 199, 184, .55); box-shadow: 0 0 0 3px rgba(87, 199, 184, .12);
+@keyframes llm-fade { from { opacity: 0; } to { opacity: 1; } }
+.llm-modal {
+  width: min(1060px, 100%);
+  max-height: min(880px, calc(100vh - 36px));
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.6);
+  overflow: hidden; outline: none;
 }
-.llm-panel textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; resize: vertical; }
-.llm-panel .toggle-field { flex-direction: row; align-items: center; justify-content: space-between; }
-.llm-panel .toggle-field input { width: 20px; height: 20px; }
-.llm-model-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px;
-  margin-top: 7px; align-items: center; padding: 7px; border-radius: 8px;
-  background: rgba(148, 163, 184, .05); border: 1px solid rgba(148, 163, 184, .09);
+.llm-modal-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 10px; }
+.llm-modal-titles { flex: 1; min-width: 0; }
+.llm-modal-titles h2 { margin: 2px 0 4px; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+.llm-tabs { display: flex; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+.llm-tabs button {
+  appearance: none; border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12.5px; padding: 9px 13px; cursor: pointer;
+  border-radius: 9px 9px 0 0; border-bottom: 2px solid transparent;
 }
-.llm-panel input, .llm-panel select, .llm-panel textarea { max-width: 100%; box-sizing: border-box; }
-.llm-model-row { width: 100%; max-width: 100%; }
-.llm-model-row input { min-width: 0; width: 100%; box-sizing: border-box; }
-.llm-model-row .llm-model-id { grid-column: 1; }
-.llm-model-row .llm-model-test { grid-column: 2; white-space: nowrap; }
-.llm-model-row .llm-model-remove { grid-column: 3; }
-.llm-model-row .llm-model-url,
-.llm-model-row .llm-model-key { grid-column: 1 / -1; }
-.llm-model-missing { grid-column: 1 / -1; font-size: 10px; color: #e0b47a; }
+.llm-tabs button:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+.llm-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(87, 199, 184, 0.08); }
+.llm-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.llm-modal-body { padding: 16px 20px; overflow-y: auto; display: grid; gap: 12px; align-content: start; }
+.llm-loading { display: grid; gap: 10px; justify-items: start; padding: 18px 0; }
+.llm-card {
+  border: 1px solid var(--border); border-radius: 13px;
+  background: rgba(16, 28, 47, 0.55); padding: 14px; min-width: 0;
+}
+.llm-card > h3 {
+  margin: 0 0 3px; font-size: 11.5px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted); font-weight: 600;
+}
+.llm-modal .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.llm-modal .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.llm-modal .field.span-2 { grid-column: 1 / -1; }
+.llm-modal .field > span { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.llm-modal input, .llm-modal select {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  border-radius: 9px; border: 1px solid var(--border);
+  background: rgba(9, 20, 34, 0.7); padding: 8px 10px; color: var(--text); font-size: 12.5px;
+}
+.llm-modal input::placeholder { color: var(--faint); }
+.llm-modal input:focus-visible, .llm-modal select:focus-visible {
+  outline: none; border-color: rgba(87, 199, 184, 0.55); box-shadow: 0 0 0 3px rgba(87, 199, 184, 0.14);
+}
+.llm-modal .toggle-field { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+.llm-modal .toggle-field input { width: 20px; height: 20px; accent-color: var(--accent); }
 .llm-header-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-top: 6px; align-items: center; }
-.llm-fixed-header { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--muted); }
-.llm-fixed-header code { padding: 3px 6px; border-radius: 6px; background: rgba(148, 163, 184, .1); font-size: 11px; }
-.llm-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.llm-catalogue { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; margin-top: 10px; align-items: center; }
-.llm-catalogue .sheet-hint { grid-column: 1 / -1; margin: 2px 0 0; }
-.llm-probes { display: grid; gap: 5px; margin-top: 10px; }
-.llm-probe {
-  display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px;
-  border-radius: 7px; font-size: 11px; background: rgba(148, 163, 184, .07);
-  border-left: 2px solid rgba(148, 163, 184, .3);
-}
-.llm-probe.ok { border-left-color: #8fc9a0; }
-.llm-probe.bad { border-left-color: #e07a78; }
-.llm-probe-text { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
-.llm-log { display: grid; gap: 3px; margin-top: 8px; }
-.llm-log-row {
-  display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px;
-  font-size: 10.5px; padding: 4px 6px; border-radius: 6px; background: rgba(148, 163, 184, .05);
-}
-.llm-log-reason { grid-column: 1 / -1; color: var(--faint); overflow-wrap: anywhere; }
-.llm-log-kind.ok { color: #8fc9a0; }
-.llm-log-kind.bad { color: #e07a78; }
-@media (max-width: 620px) {
-  .llm-panel, .llm-panel .field, .llm-panel .field-grid, .llm-panel textarea, .llm-panel input { min-width: 0; }
-.llm-panel { max-width: 100%; overflow-wrap: anywhere; }
-.llm-panel .field-grid { grid-template-columns: 1fr; }
-  .llm-model-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .llm-header-row { grid-template-columns: 1fr 1fr auto; }
-  .llm-catalogue { grid-template-columns: 1fr auto; }
-}
+.llm-fixed-header { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+.llm-fixed-header code { padding: 3px 6px; border-radius: 6px; background: rgba(148, 163, 184, 0.1); font-size: 11px; }
 
-/* The gateway panel: a chain is read, not decoded. Groups are chips, the order
-   is an arrow, a benched model is visibly benched, and a surface is a surface. */
-.llm-chain { margin-top: 10px; }
-.llm-chain-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
-.llm-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.llm-arrow { color: var(--faint); font-size: 11px; margin: 0 2px; }
+/* A chain, read rather than decoded: one card per fallback group, the order of
+   the cards is the order of the attempts, and the chips inside a card are
+   interchangeable (the client shuffles them on every request). */
+.llm-chains-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+.llm-chain-editor {
+  border: 1px solid var(--border); border-radius: 13px; padding: 12px;
+  background: rgba(16, 28, 47, 0.45); display: grid; gap: 9px; align-content: start; min-width: 0;
+}
+.llm-chain-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.llm-chain-hint { display: block; font-size: 11px; line-height: 1.45; color: var(--muted); margin-top: 2px; }
+.llm-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.llm-group-card {
+  border: 1px solid rgba(118, 160, 190, 0.18); border-radius: 10px;
+  background: rgba(9, 20, 34, 0.5); padding: 8px 9px; display: grid; gap: 7px;
+}
+.llm-group-top { display: flex; align-items: center; gap: 8px; }
+.llm-group-index {
+  width: 18px; height: 18px; flex: none; display: grid; place-items: center;
+  border-radius: 50%; background: rgba(87, 199, 184, 0.16); color: var(--accent); font-size: 10px;
+}
+.llm-group-tag { font-size: 9.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); }
+.llm-group-tools { margin-left: auto; display: flex; gap: 1px; }
+.llm-group-tools .icon-btn { width: 26px; height: 26px; font-size: 12px; }
+.llm-group-tools .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.llm-group-chips { display: flex; flex-wrap: wrap; gap: 4px; min-height: 18px; }
+.llm-group-empty { font-size: 11px; color: var(--faint); font-style: italic; }
+.llm-group-add { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.llm-group-add input { flex: 1 1 150px; }
+.llm-group-add .llm-group-select { flex: 1 1 100%; }
+.llm-group-add .chip { flex: none; }
 .llm-chip {
-  display: inline-block; padding: 2px 6px; border-radius: 6px;
-  background: rgba(148, 163, 184, .1); border: 1px solid rgba(148, 163, 184, .18);
-  font-size: 10px; color: var(--muted); max-width: 100%; overflow-wrap: anywhere;
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 3px 4px 3px 7px; border-radius: 7px;
+  background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 10.5px; color: var(--text); overflow-wrap: anywhere;
 }
 .llm-chip.surface { border-style: dashed; color: #9fc3e8; }
 .llm-chip.benched { border-color: #e07a78; color: #e0a0a0; text-decoration: line-through; }
+.llm-chip-x {
+  border: 0; background: transparent; color: var(--faint); font-size: 12px; line-height: 1;
+  cursor: pointer; padding: 1px 3px; border-radius: 5px;
+}
+.llm-chip-x:hover { color: var(--danger); background: rgba(224, 122, 120, 0.14); }
+
+/* Providers: a card per endpoint, its models as chips, and the ids it serves
+   read from its own /models — never typed from memory. */
+.llm-provider-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.llm-provider-head h3 {
+  margin: 0 0 2px; font-size: 12.5px; font-weight: 600; letter-spacing: 0;
+  text-transform: none; color: var(--text); overflow-wrap: anywhere;
+}
+.llm-provider.draft { border-style: dashed; border-color: rgba(87, 199, 184, 0.4); }
+.llm-provider-actions { display: flex; align-items: center; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+.llm-provider-error { font-size: 11px; color: #e79c9a; overflow-wrap: anywhere; }
+.llm-provider-models { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.llm-provider-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.llm-provider-foot .wide-btn { width: auto; padding: 0 16px; }
+.llm-picker { margin-top: 9px; display: grid; gap: 6px; }
+.llm-picker-list {
+  display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start;
+  max-height: 156px; overflow-y: auto; padding: 7px;
+  border-radius: 9px; background: rgba(5, 12, 22, 0.5); border: 1px solid var(--border);
+}
+.llm-pick {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  border: 1px solid transparent; background: rgba(148, 163, 184, 0.08);
+  color: var(--muted); border-radius: 6px; padding: 3px 6px; font-size: 10.5px; cursor: pointer;
+}
+.llm-pick .mono { overflow-wrap: anywhere; }
+.llm-pick:hover { color: var(--text); background: rgba(148, 163, 184, 0.16); }
+.llm-pick.on { color: var(--accent); border-color: rgba(87, 199, 184, 0.45); background: var(--accent-soft); }
+.llm-pick-box {
+  width: 12px; height: 12px; flex: none; border-radius: 3px;
+  border: 1px solid currentColor; display: grid; place-items: center;
+  font-size: 9px; line-height: 1;
+}
+.llm-pick.on .llm-pick-box { background: var(--accent); color: #04201d; }
+
+/* Health: what is answering, what is benched, and why. */
+.llm-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.llm-catalogue { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 10px; align-items: center; }
+.llm-catalogue .sheet-hint { grid-column: 1 / -1; margin: 2px 0 0; }
+.llm-catalogue input { min-width: 0; }
+.llm-probes { display: grid; gap: 5px; margin-top: 10px; }
+.llm-probe {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px;
+  border-radius: 7px; font-size: 11px; background: rgba(148, 163, 184, 0.07);
+  border-left: 2px solid rgba(148, 163, 184, 0.3);
+}
+.llm-probe.ok { border-left-color: #8fc9a0; }
+.llm-probe.bad { border-left-color: #e07a78; }
+.llm-probe-model { overflow-wrap: anywhere; }
+.llm-probe-text { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
 .llm-blacklist { display: grid; gap: 4px; margin-top: 6px; }
 .llm-blacklist-row {
   display: grid; grid-template-columns: minmax(0, 1.6fr) auto auto; gap: 6px; align-items: center;
-  padding: 5px 7px; border-radius: 7px; background: rgba(148, 163, 184, .06);
-  border-left: 2px solid rgba(143, 201, 160, .5); font-size: 11px;
+  padding: 5px 7px; border-radius: 7px; background: rgba(148, 163, 184, 0.06);
+  border-left: 2px solid rgba(143, 201, 160, 0.5); font-size: 11px;
 }
 .llm-blacklist-id { overflow-wrap: anywhere; }
 .llm-blacklist-state.benched { color: #e0b47a; }
 .llm-blacklist-reason { grid-column: 1 / -1; font-size: 10px; color: var(--faint); overflow-wrap: anywhere; }
+.llm-log { display: grid; gap: 3px; margin-top: 8px; }
+.llm-log-row {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px;
+  font-size: 10.5px; padding: 4px 6px; border-radius: 6px; background: rgba(148, 163, 184, 0.05);
+}
+.llm-log-model { overflow-wrap: anywhere; }
+.llm-log-reason { grid-column: 1 / -1; color: var(--faint); overflow-wrap: anywhere; }
 .llm-log-tried { color: var(--faint); }
-.llm-catalogue input { min-width: 0; }
+.llm-log-kind.ok { color: #8fc9a0; }
+.llm-log-kind.bad { color: #e07a78; }
+.llm-modal-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 20px; border-top: 1px solid var(--border);
+  background: rgba(9, 20, 34, 0.6); flex-wrap: wrap;
+}
+.llm-foot-state { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.llm-foot-actions { display: flex; gap: 8px; }
+.llm-foot-actions .wide-btn { width: auto; padding: 0 18px; }
+.llm-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--faint); }
+.llm-dot.ok { background: var(--accent); box-shadow: 0 0 8px rgba(87, 199, 184, 0.8); }
+.llm-dot.off { background: var(--danger); }
+
+/* The conversation with one body: a window of its own, never a section of the
+   sheet. The body stays visible in the header, the words are bubbles, and the
+   hand that offers matter is a pair of labelled actions rather than two names
+   of things the player has to decode. */
+.npc-chat { display: grid; gap: 10px; }
+.npc-chat-head { display: flex; align-items: flex-start; gap: 9px; }
+.npc-chat-head .body-dot { margin-top: 6px; }
+.npc-chat-id { flex: 1; min-width: 0; }
+.npc-chat-name { display: flex; align-items: baseline; gap: 7px; font-size: 13px; font-weight: 600; }
+.npc-chat-number { font-size: 10.5px; color: var(--faint); }
+.npc-chat-state { margin-top: 1px; font-size: 10.5px; color: var(--muted); }
+.npc-chat-tools { display: flex; gap: 2px; }
+.npc-chat-subbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-top: 1px solid var(--border); padding-top: 8px;
+}
+.npc-chat-empty {
+  border: 1px dashed var(--border); border-radius: 10px; padding: 14px 12px;
+  color: var(--muted); font-size: 11.5px; line-height: 1.55; text-align: center;
+}
+.npc-chat-empty p { margin: 0; }
+.npc-thread {
+  list-style: none; margin: 0; padding: 2px; display: grid; gap: 10px;
+  max-height: 258px; overflow-y: auto;
+}
+.npc-turn { display: grid; gap: 5px; }
+.npc-bubble {
+  max-width: 92%; padding: 7px 10px; border-radius: 12px;
+  font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.npc-bubble p { margin: 0; }
+.npc-bubble .npc-who {
+  display: block; margin-bottom: 2px; font-size: 9.5px;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint);
+}
+.npc-bubble.mine {
+  justify-self: end; color: #e8f6f2;
+  background: rgba(87, 199, 184, 0.14); border: 1px solid rgba(87, 199, 184, 0.3);
+  border-bottom-right-radius: 4px;
+}
+.npc-bubble.theirs {
+  justify-self: start; background: rgba(148, 163, 184, 0.1);
+  border: 1px solid var(--border); border-bottom-left-radius: 4px;
+}
+/* A line the body layer said instead of a model is marked, not hidden. */
+.npc-bubble.theirs.via-fallback { font-style: italic; color: #cfd9e2; }
+.npc-bubble.pending { opacity: 0.7; font-style: italic; }
+.npc-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.npc-action {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left;
+  border-radius: 10px; border: 1px solid var(--border); background: rgba(9, 20, 34, 0.55);
+  color: var(--text); padding: 7px 10px; cursor: pointer; font: inherit;
+}
+.npc-action:hover:not(:disabled) { border-color: rgba(87, 199, 184, 0.45); background: rgba(87, 199, 184, 0.08); }
+.npc-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.npc-action:disabled { opacity: 0.45; cursor: not-allowed; }
+.npc-action-icon { flex: none; font-size: 16px; color: var(--accent); }
+.npc-action-text { display: grid; gap: 1px; min-width: 0; }
+.npc-action-text strong { font-size: 11.5px; font-weight: 600; }
+.npc-action-text em { font-style: normal; font-size: 10px; color: var(--muted); }
+.npc-chat-notes { display: grid; gap: 2px; }
+.npc-count { display: none; flex: none; font-size: 9.5px; }
+.npc-count.near { display: inline; color: var(--gold); }
+.npc-composer .wide-btn { width: auto; min-width: 78px; padding: 0 14px; flex: none; }
+.sheet-actions.two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sheet-actions.two .wide-btn { padding: 0 8px; }
+/* The chat needs more room than the sheet: it carries a thread, not a list of
+   facts, so the right column starts higher and ends lower on the map. */
+.map-npc-chat { top: 200px; max-height: calc(100vh - 330px); }
+
+@media (max-width: 980px) {
+  .llm-chains-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .llm-veil { padding: 0; }
+  .llm-modal {
+    width: 100%; height: 100vh; max-height: 100vh;
+    border: 0; border-radius: 0;
+  }
+  .llm-modal-head, .llm-tabs, .llm-modal-body, .llm-modal-foot { padding-left: 14px; padding-right: 14px; }
+  .llm-modal .field-grid { grid-template-columns: 1fr; }
+  .llm-tabs { overflow-x: auto; scrollbar-width: none; }
+  .llm-tabs button { padding: 10px 12px; white-space: nowrap; }
+  .llm-modal input, .llm-modal select { font-size: 16px; } /* no iOS zoom on focus */
+  .llm-foot-actions { width: 100%; }
+  .llm-foot-actions .wide-btn { flex: 1; }
+}
+@media (max-width: 620px) {
+  .map-body-sheet.map-npc-chat { top: auto; bottom: 84px; max-height: 58vh; }
+  .npc-thread { max-height: 30vh; }
+  .npc-action { min-height: 48px; }
+  .npc-quick { grid-template-columns: 1fr; }
+}

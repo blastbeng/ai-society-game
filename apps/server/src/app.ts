@@ -95,21 +95,31 @@ const llmSaveSchema = z.object({
   budgetPerMinute: z.number().int().min(1).max(600),
   maxTokens: z.number().int().min(32).max(4_096),
   jsonMode: z.boolean(),
-  chain: z.string().min(1).max(4_000),
-  fastChain: z.string().min(1).max(4_000),
+  chain: z.string().min(1).max(12_000),
+  fastChain: z.string().min(1).max(12_000),
   // Optional so a panel built before the vision chain existed can still save;
   // the chain it does not know about keeps the value the deployment has.
-  visionChain: z.string().min(1).max(4_000).optional(),
+  visionChain: z.string().min(1).max(12_000).optional(),
   // `Cache-Control` is required and always sent; these are the additional ones.
   headers: z.record(z.string().max(100), z.string().max(1_000)).optional(),
   models: z.array(z.object({
     id: z.string().min(1).max(200),
     baseUrl: z.string().max(300).optional(),
     apiKey: z.string().max(1_000).optional(),
-  })).max(60).optional(),
+  })).max(300).optional(),
   apiKey: z.string().max(1_000).optional(),
 });
 const llmProbeSchema = z.object({ models: z.array(z.string().min(1).max(200)).max(12).optional() });
+/**
+ * A provider other than the shared gateway: an OpenAI-compatible base URL and
+ * (optionally) its own key. The URL is validated where it is typed and fetched
+ * server-side, so the browser never talks to a third party and no key leaves
+ * this process. The response is the provider's own `/models` list.
+ */
+const llmProviderModelsSchema = z.object({
+  baseUrl: z.string().url().max(300),
+  apiKey: z.string().max(1_000).optional(),
+});
 /**
  * What a player may say to a body, and what one hand may carry. The numbers are
  * `PLAYER`'s, so the API cannot accept a line the engine would not have written
@@ -438,7 +448,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   const llmPayload = (): Record<string, unknown> => {
     const runtime = currentLlm;
     const config = llm.summary();
-    const modelIds = new Set([...config.chain.flat(), ...config.fastChain.flat(), ...config.visionChain.flat()]);
+    // Every id the chains name *and* every id that has its own endpoint: a
+    // provider model can be configured before it is placed in a chain, and it
+    // must not disappear from the panel in the meantime.
+    const modelIds = new Set([
+      ...config.chain.flat(), ...config.fastChain.flat(), ...config.visionChain.flat(),
+      ...Object.keys(runtime.overrides.models),
+    ]);
     const models = [...modelIds].map((id) => ({
       id,
       baseUrl: runtime.overrides.models[id]?.baseUrl ?? null,
@@ -771,6 +787,48 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const q = req.query as { refresh?: string };
     const result = await llm.catalogue(q.refresh === '1');
     return { ...result, source: `${llm.summary().baseUrl}/models` };
+  });
+
+  /**
+   * "Which models does this provider serve?" — for an endpoint added in the
+   * panel, before its ids can be typed into a chain. Master only, bounded, and
+   * the key is only used for this one request: it is never stored by this route.
+   */
+  app.post('/api/admin/llm/provider/models', async (req, reply) => {
+    if (!requireMaster(req, reply)) return;
+    const parsed = llmProviderModelsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const base = parsed.data.baseUrl.replace(/\/+$/, '');
+    let url: URL;
+    try {
+      url = new URL(base);
+    } catch {
+      return reply.code(400).send({ error: 'INVALID_INPUT' });
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return reply.code(400).send({ error: 'INVALID_INPUT' });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const res = await fetch(`${base}/models`, {
+        headers: parsed.data.apiKey?.trim()
+          ? { authorization: `Bearer ${parsed.data.apiKey.trim()}` }
+          : {},
+        signal: controller.signal,
+      });
+      if (!res.ok) return { models: [], error: `HTTP ${res.status}` };
+      const payload = await res.json() as { data?: { id?: unknown }[] };
+      const models = [...new Set((payload.data || [])
+        .map((entry) => (typeof entry?.id === 'string' ? entry.id : ''))
+        .filter((id): id is string => !!id))].sort();
+      return { models, error: null };
+    } catch (err) {
+      const reason = (err as Error).name === 'AbortError' ? 'timeout' : (err as Error).message;
+      return { models: [], error: reason.slice(0, 300) };
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   app.post('/api/admin/llm/probe', async (req, reply) => {
