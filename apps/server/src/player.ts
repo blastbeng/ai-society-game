@@ -172,7 +172,10 @@ export class PlayerActions {
             // one sentence is not a deliberation.
             { chain: 'fast', maxTokens: 160 },
           );
-          const parsed = parseSpeech(completion.content);
+          // The instruction goes back in, so a line that merely repeats the
+          // order (what a small model does instead of playing the person) is
+          // refused as an echo and the body answers as its state says.
+          const parsed = parseSpeech(completion.content, `${prompt.system}\n${prompt.user}`);
           if (parsed.answer) {
             answer = parsed.answer;
             via = 'network';

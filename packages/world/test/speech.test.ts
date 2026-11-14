@@ -14,10 +14,18 @@ import { speechPrompt, parseSpeech, fallbackSpeech } from '../src/speech';
  * differently twice.
  */
 
-function band(seed = 42, tick = 0): { world: BodyWorld; bodies: Body[] } {
-  const world = new BodyWorld(seed);
-  const spawn = findSpawn(seed);
-  return { world, bodies: spawnBand(seed, spawn, tick, world) };
+/**
+ * One band for the whole file: the spawn search is the expensive part of these
+ * tests and nothing here mutates a body of it in place.
+ */
+let shared: { world: BodyWorld; bodies: Body[] } | null = null;
+function band(): { world: BodyWorld; bodies: Body[] } {
+  if (!shared) {
+    const seed = 42;
+    const world = new BodyWorld(seed);
+    shared = { world, bodies: spawnBand(seed, findSpawn(seed), 0, world) };
+  }
+  return shared;
 }
 
 describe('the question a body is asked is its own state, and nothing else', () => {
@@ -77,6 +85,33 @@ describe('an answer is validated before it is shown', () => {
     for (const line of ['I am cold, and the water is far.', 'My mother is dead.', 'Who are you?']) {
       expect(parseSpeech(line).answer, line).toBe(line);
     }
+  });
+
+  it('refuses the instruction coming back, which is not an answer', () => {
+    // Seen live on this host: the fast chain answered a person of an empty-handed
+    // world with the order it had been given — "One short sentence, first person,
+    // in the language you were addressed in."
+    const { world, bodies } = band();
+    const asked = speechPrompt(observe(world, bodies[0], 0), { words: 'who are you?', heard: [], lang: 'en' });
+    const prompt = `${asked.system}\n${asked.user}`;
+    for (const echo of [
+      'One short sentence, first person, in the language you were addressed in.',
+      'Answer as that person would: ONE short sentence, first person.',
+      'You are the human being described by the JSON below, and nothing else.',
+    ]) {
+      const parsed = parseSpeech(echo, prompt);
+      expect(parsed.answer, echo).toBeNull();
+      // The instruction names the JSON too, so either refusal is the right one:
+      // what matters is that the order never reaches a bubble.
+      expect(['echo', 'out-of-world'], echo).toContain(parsed.reason);
+    }
+    // A person of the world is not an echo, even when it reuses a common phrase.
+    for (const line of ['I am cold. Who are you?', 'The water is far and my son is sleeping.', 'Leave me alone.']) {
+      expect(parseSpeech(line, prompt).answer, line).toBe(line);
+    }
+    // Without a prompt to compare against, nothing is refused for echoing: the
+    // validator stays usable on its own.
+    expect(parseSpeech('I am cold.', undefined).answer).toBe('I am cold.');
   });
 
   it('refuses silence and cuts a line that is longer than a line', () => {

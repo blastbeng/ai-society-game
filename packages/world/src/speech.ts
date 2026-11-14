@@ -110,15 +110,41 @@ const AnswerSchema = z.object({
 });
 
 /**
+ * Whether a line is the instruction coming back.
+ *
+ * A small model does not always play the person: it repeats the order it was
+ * given ("One short sentence, first person, in the language you were addressed
+ * in.") and that lands in a speech bubble where a person should be. The test is
+ * mechanical and needs no list of forbidden words: if half or more of the
+ * answer's four-word runs also appear in the prompt, the answer is the prompt.
+ * A real answer may share a common phrase with it; it does not share half of
+ * itself.
+ */
+export function echoesPrompt(text: string, prompt: string): boolean {
+  const words = (s: string): string[] => s.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
+  const answer = words(text);
+  if (answer.length < 5) return false;
+  const grams = (w: string[]): string[] => w.slice(0, w.length - 3).map((_, i) => w.slice(i, i + 4).join(' '));
+  const known = new Set(grams(words(prompt)));
+  const runs = grams(answer);
+  if (!runs.length) return false;
+  return runs.filter((g) => known.has(g)).length / runs.length >= 0.5;
+}
+
+/**
  * Validate and normalize what came back.
  *
  * A model that answers in JSON (`{"answer": "…"}`) is understood, because some
  * gateways honour a JSON mode whatever the prompt says; anything else is read as
- * the line itself. What is refused is an answer with no words in it, and what is
- * cut is an answer longer than a line can be — cut at a word, never mid-word,
+ * the line itself. What is refused is an answer with no words in it, an answer
+ * that leaves the world (the machinery, or the instruction handed back), and what
+ * is cut is an answer longer than a line can be — cut at a word, never mid-word,
  * and never silently kept whole.
+ *
+ * `prompt` is optional so the validator stays usable on its own; when it is
+ * given, an echo of it is refused.
  */
-export function parseSpeech(raw: string): { answer: string | null; reason: string | null } {
+export function parseSpeech(raw: string, prompt?: string): { answer: string | null; reason: string | null } {
   let text = String(raw ?? '').trim();
   if (text.startsWith('{')) {
     try {
@@ -137,6 +163,7 @@ export function parseSpeech(raw: string): { answer: string | null; reason: strin
   // A line that names the machinery is the model speaking, not the body: the
   // refusal is silent to the player, who reads the body's own act instead.
   if (OUT_OF_WORLD.test(text)) return { answer: null, reason: 'out-of-world' };
+  if (prompt && echoesPrompt(text, prompt)) return { answer: null, reason: 'echo' };
   if (text.length > PLAYER.SPEAK_MAX_CHARS) {
     const cut = text.slice(0, PLAYER.SPEAK_MAX_CHARS);
     const at = cut.lastIndexOf(' ');
