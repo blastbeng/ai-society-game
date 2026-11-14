@@ -1,7 +1,7 @@
 import { BODY, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
-import { daylightFactor, localMinutesAt, sunEphemeris } from './clock';
+import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
 import { canStep, tileAt, type Tile } from './chunk';
 import { weatherAt, type Weather } from './weather';
@@ -1048,6 +1048,32 @@ function daylightAt(body: Body, tick: number): number {
   return daylightFactor(sun.altitude);
 }
 
+/** The moon over the body's own place, at its own local time. */
+function moonlightAt(body: Body, tick: number): number {
+  const moon = moonEphemeris(localMinutesAt(tick, body.x), latitudeAt(body.y));
+  return moonlightFactor(moon.altitude, moonIllumination(tick));
+}
+
+/**
+ * How far the eyes reach at this instant, 0..1 of the way from a dark night to
+ * full day.
+ *
+ * The sun sets the floor of the day and the moon is read by the same
+ * `moonlightFactor` the sky and the interface use: a full moon over the head
+ * brings the eyes to twenty tiles, a new moon leaves the `SIGHT_NIGHT_TILES`
+ * they had before there was a moon at all. This is the one place the darkness is
+ * turned into a distance — nothing else in the world computes it.
+ */
+export function lightAt(body: Body, tick: number, daylight = daylightAt(body, tick)): number {
+  const sun = clamp(daylight / BODY.SIGHT_DUSK_DAYLIGHT, 0, 1);
+  const moon = moonlightAt(body, tick) * BODY.SIGHT_MOON_GAIN;
+  return Math.max(sun, moon);
+}
+
+export function sightTilesOf(body: Body, tick: number, daylight = daylightAt(body, tick)): number {
+  return BODY.SIGHT_NIGHT_TILES + (BODY.SIGHT_TILES - BODY.SIGHT_NIGHT_TILES) * lightAt(body, tick, daylight);
+}
+
 /**
  * A deterministic per-place answer for the reflex scan. Nothing here reads the
  * body's mood: a body looking for water is looking for water.
@@ -1123,9 +1149,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   const energy = energyFraction(body);
   const daylight = daylightAt(body, tick);
   const night = daylight < BODY.NIGHT_DAYLIGHT;
-  // The eyes reach further by day than by night, and the ears do not care.
-  const sightTiles = BODY.SIGHT_NIGHT_TILES
-    + (BODY.SIGHT_TILES - BODY.SIGHT_NIGHT_TILES) * clamp(daylight / BODY.SIGHT_DUSK_DAYLIGHT, 0, 1);
+  // The eyes reach further by day than by night, and further under a full moon
+  // than under a new one: the ears do not care about either.
+  const sightTiles = sightTilesOf(body, tick, daylight);
   const seen = perceive(world, body, signalsAround(body, band, grid, tick), sightTiles);
   /**
    * What it *knew* before it looked, kept for a moment: a cold body at night

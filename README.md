@@ -355,7 +355,8 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `SIGHT_TILES` | `24` | a person is a *readable* figure out to here (96 m): posture, a wound, a belly. Beyond it is a dot, and a dot is not evidence |
-| `SIGHT_NIGHT_TILES` / `SIGHT_DUSK_DAYLIGHT` | `16` / `0.35` | the eyes reach this far at night, and recover to `SIGHT_TILES` by this daylight |
+| `SIGHT_NIGHT_TILES` / `SIGHT_DUSK_DAYLIGHT` | `16` / `0.35` | the eyes reach this far at night (before any moonlight), and recover to `SIGHT_TILES` by this daylight |
+| `SIGHT_MOON_GAIN` | `0.5` | what a full moon grants of the dark-to-day adaptation: sight is `16 + 8 × light`, where `light = max(sun, moon × 0.5)`, so a moon at the top of its arc reads a figure at 20 tiles and a new moon leaves 16 (session 34) |
 | `SIGHT_EYE_FRACTION` / `LOS_CLEARANCE_M` | `0.93` / `0.6` | the eyes above the ground; a rise this far above the sight line is a crest |
 | `LOS_CACHE` | `20 000` | sight lines already walked (a memo of a pure function: evictable, never state) |
 | `CRY_HEAR_TILES` / `CRY_AUDIBLE` | `90` / `0.15` | sound goes over a crest: a distressed infant is heard 360 m away; below this loudness it is noise |
@@ -627,6 +628,49 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-14, session 34 — the moon lights the ground, and the eyes obey it
+
+Two formulas were doing the work of one, and one of them was lighting a world
+with a moon that had already set. **Night sight was a constant**
+(`SIGHT_NIGHT_TILES` 16 on every night of every world, declared as an open
+question since session 11) while the ephemeris already knew the phase and the
+altitude of the moon; and the interface graded its night with a *third* ramp
+(`(altitude + 2) / 30` in `apps/web/src/App.tsx`) that disagreed with the sky's
+own ambient, which in turn added `illum × 0.18` **without asking whether the moon
+was above the horizon at all**.
+
+- One function now: **`moonlightFactor(altitude, illumination)`** in
+  `packages/world/src/clock.ts` — the lit fraction of the disc times a smoothstep
+  of the altitude that reaches 1 at `MOON_FULL_ALTITUDE_DEG` 18° and is **0 below
+  the horizon**. Read by the sky's ambient (`AMBIENT_MOON_GAIN` 0.18), by the
+  night grade of the screen (`FrameInfo.moonlight`) and by the eyes
+  (`sightTilesOf` in `body.ts`, `BODY.SIGHT_MOON_GAIN` 0.5).
+- **What was wrong, measured.** A night with a 0.549-illuminated moon 4.3° below
+  the ground had an ambient of **0.0988** from a moon nobody could see; it is now
+  the floor, **0.06** (−39 %). The screen's grade and the world's ambient
+  disagreed by up to **38 %** at a moon 10° high (0.40 vs 0.648 of the same
+  light). A lunar shadow used to appear the instant the moon crossed the
+  horizon, at full strength; it now fades in with the light that actually reaches
+  the ground (`shadowGeometry(…, moonlight, …)`).
+- **The eyes.** `sightTilesOf(body, tick)` = `16 + 8 × max(sun, 0.5 × moonlight)`,
+  so a body reads a figure at **20 tiles under a full moon at the top of its arc**
+  and at **16 under a new moon**, which is exactly the darkness the world had
+  before the moon existed. Measured over 90 simulated days on three seeds
+  (`npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20`,
+  3 177 / 3 049 / 2 710 deep-night samples): night sight **min 16.00 / median
+  16.00–16.12 / max 20.00**, with **32.5 / 34.4 / 37.0 %** of the deep-night
+  minutes reaching 18 tiles or more — the moon matters, and it never turns a
+  night into a day.
+- **No new state.** The light is a pure function of seed + tick + place, so the
+  digest, the replay and the snapshot are unchanged by construction.
+- Verified by **8 new tests**: `packages/world/test/moonlight.test.ts` (the
+  function's range, monotonicity, horizon and phase; a body that sees a figure on
+  a full-moon night at a distance the same body cannot see it on a new-moon
+  night, through the shipped `perceive`) and two in `apps/web/test/sky.test.ts`
+  (a bright moon below the horizon lights nothing; a high full moon is the
+  brightest night and the ambient is the daylight plus the same moonlight).
+  Typecheck green on all four workspaces.
 
 ### 2026-11-14, session 33 — the corner of four tiles, and a frame that was dropped
 
@@ -3686,10 +3730,20 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   it is always within nursing range and never needs to be found; in the first
   400 days the world produces no answered cry at all (5 births, all infants). The
   mechanism is measured at 800 days, 4 650 episodes.
-- **Night sight is one number, not the moon.** `SIGHT_NIGHT_TILES` 16 applies to
-  every night; the ephemeris already knows the phase and altitude of the moon, so
-  a moonless night should be darker than a full-moon one. Recorded as the next
-  step of the sensor (open question in `project_vision.md`).
+- **Night sight is one number, not the moon — closed 2026-11-14 (session 34).**
+  The sensor now reads the light of the moon through the same `moonlightFactor`
+  the sky and the interface use: a full moon brings the eyes to 20 tiles, a new
+  moon leaves 16, and the ground is no longer lit by a moon that has already set.
+  What remains is the light pass of S8 (the 2D lamps and the night grade) and the
+  measured consequence on survival, which this session did not re-run over
+  centuries: the effect is a few tiles of reach on some nights, and the mortality
+  curves of §"Mortality over a decade" were not re-measured.
+- **The moon's light is a legibility of the senses, not a lux.** `SIGHT_MOON_GAIN`
+  0.5 says a full moon grants half of the dark-to-day adaptation. Night vision is
+  logarithmic and the physical ratio between moonlight and sunlight is 1:400 000,
+  so the honest statement is: this is the number that makes a moonlit night
+  *different* for the person walking in it, and it was chosen so the difference
+  is visible on the map (16 → 20 tiles), not derived from photometry.
 - **Perception costs twice the CPU of not having it**: 243 → 541 ms per
   simulated day on the Pi with twenty bodies (0.13 ms per tick at 1×). The grid
   and the sight-line memo keep it from being worse; a city needs the cohort layer

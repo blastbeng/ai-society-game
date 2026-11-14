@@ -61,6 +61,18 @@ Water is never interpolated along a coarse flow segment, because two neighbourin
 tiles then disagree by metres and water can stand above its own bank. Lakes keep
 one flat surface per basin, from the priority flood.
 
+### 2026-11-14 — One light, one function
+
+The light on the ground is computed once. `moonlightFactor(altitude, illumination)`
+in `packages/world/src/clock.ts` is the only place that turns the moon into light,
+and `daylightFactor(sunAltitude)` the only place that turns the sun into light.
+The sky's ambient, the interface's night grade, the shadows and the reach of a
+body's eyes read those functions and nothing else. A second ramp for the same
+light — a `/30` here, a `× 0.18` there — is a defect even when both look
+plausible: a moon below the horizon lit the ground for a whole session because
+its phase was read without its altitude. Corollary: **light is a function, never
+state**; it enters the snapshot only through the tick it is derived from.
+
 ### 2026-11-10 — Deployment is systemd, never `docker compose up -d`
 
 `docker-compose@ai-society-game.service` runs `docker compose up
@@ -70,6 +82,35 @@ builds, tests, then restarts the unit.
 ---
 
 ## 2. Decision log
+
+### 2026-11-14, session 34 — the moon is a light, and a light is a function
+
+**Decision 1 (binding): the moon lights what it can see.** `moonlightFactor(
+altitude, illumination)` = lit fraction × smoothstep of the altitude, 0 at and
+below the horizon, 1 at `MOON_FULL_ALTITUDE_DEG` 18°. Everything that needs the
+moon reads it: the sky's ambient (`AMBIENT_MOON_GAIN` 0.18), the interface's
+night grade (`FrameInfo.moonlight`), the geometry of a lunar shadow, and the eyes.
+The defect it replaces was measured, not judged: a **0.549**-lit moon **4.3°
+below the ground** raised the ambient from the 0.06 floor to **0.0988**, and the
+screen graded the night with a ramp of its own (`(alt + 2) / 30`) that at a moon
+10° high gave **0.40** where the world's light was **0.648**.
+
+**Decision 2 (binding): the eyes are the sensor of the light, and the light is
+not state.** `sightTilesOf(body, tick)` = `SIGHT_NIGHT_TILES + (SIGHT_TILES −
+SIGHT_NIGHT_TILES) × max(daylight / SIGHT_DUSK_DAYLIGHT, moonlight ×
+SIGHT_MOON_GAIN)`; `SIGHT_MOON_GAIN` 0.5 means a full moon grants half of the
+dark-to-day adaptation. It is a pure function of seed, tick and place, so the
+digest and the replay are untouched by construction — the alternative (a
+`nightLight` field in the snapshot) would have made the world's memory of the
+moon a second copy of the ephemeris.
+
+**Trade-off accepted.** The number 0.5 is a decision about *legibility* (16 → 20
+tiles), not photometry: the true ratio of moonlight to sunlight is 1:400 000 and
+night vision is logarithmic, so any faithful-to-lux choice would have left the
+moon invisible in the simulation. It is declared as what it is, and the parameter
+is one line to tune. **Not measured this session:** the survival consequence
+(a brighter night finds the group more often) — it needs the 20 000-day runs of
+session 27, and is recorded as open.
 
 ### 2026-11-14, session 33 — a position is a point and a tile is its lattice; a frame scales the adult, not the newborn
 
@@ -2301,14 +2342,18 @@ mangrove 12 % / snag 7 % with the same plant density, an arctic coast at snag 11
   as a deliberate 3–4× exaggeration, as most isometric games do. Until a global
   scale decision is taken (it moves movement speeds, river widths and chunk
   extents), the body stays at 64 px and the props are untouched.
-- **Night sight and the moon (opened 2026-11-11).** `SIGHT_NIGHT_TILES` 16 is one
-  number for every night, while the ephemeris already knows the phase and the
-  altitude of the moon and the shadows already fade with it. A moonless night
-  should be darker than a full-moon one *for the eyes as well as for the screen*.
-  Not done in session 11 because it changes survival (a darker night is a colder
-  night for a body that cannot find its group) and the huddle had just been
-  measured; it is the next step of the sensor, to be taken together with the
-  night grade and the 2D light pass.
+- **Night sight and the moon (opened 2026-11-11, closed 2026-11-14 in session
+  34).** `SIGHT_NIGHT_TILES` 16 used to be one number for every night while the
+  ephemeris already knew the phase and the altitude of the moon. The sensor now
+  reads `moonlightFactor` — the same function as the sky's ambient and the
+  interface's night grade — so the eyes reach 20 tiles under a full moon at the
+  top of its arc and 16 under a new moon, and a moon below the horizon lights
+  nothing anywhere. Measured over 90 days on three seeds: median night 16.00–
+  16.12 tiles, max 20.00, 32–37 % of deep-night minutes at 18 tiles or more.
+  **What remains open**: the *survival* consequence was not re-measured over
+  centuries (a body finding its group on a bright night huddles more often), and
+  the night grade of the screen is still a CSS multiply layer — both belong to the
+  2D light pass of S8, which is where the light should stop being a colour.
 - **Night grade.** The CSS multiply layer reaches 0.62 opacity; moonlight should
   stay readable enough to follow a body. Revisit together with the 2D light pass
   (S8) rather than by eye now.

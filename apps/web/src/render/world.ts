@@ -184,6 +184,10 @@ export interface FrameInfo {
   sun: Ephemeris;
   moon: Ephemeris;
   moonIllumination: number;
+  /** Light of the sun on the ground, 0..1 — the sky's own number. */
+  daylight: number;
+  /** Light of the moon on the ground, 0..1 — zero whenever the moon is down. */
+  moonlight: number;
   zoom: number;
   humanPx: number;
 }
@@ -2025,6 +2029,8 @@ export class WorldEngine {
       sun: sky.sun,
       moon: sky.moon,
       moonIllumination: sky.moonIllumination,
+      daylight: sky.daylight,
+      moonlight: sky.moonlight,
       zoom: this.zoom,
       // The floor, not the raw projection: in the overview band a body is drawn
       // clamped to `MIN_HUMAN_PX`, and the diagnostics panel must report what is

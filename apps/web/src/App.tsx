@@ -488,8 +488,10 @@ export default function App() {
   const canAdmin = user?.role === 'admin' || !!session?.canAdmin;
   const ready = !!world && !!spawnPoint;
 
-  const day = frame ? Math.max(0, Math.min(1, (frame.sun.altitude + 5) / 13)) : 0.6;
-  const moonLight = frame ? Math.max(0, Math.min(1, (frame.moon.altitude + 2) / 30)) * frame.moonIllumination : 0;
+  // The grade of the screen is the light of the sky, not a second formula: a set
+  // moon no longer glows, and a moonless night is as dark as the eyes find it.
+  const day = frame ? frame.daylight : 0.6;
+  const moonLight = frame ? frame.moonlight : 0;
   const light = Math.max(day, moonLight * 0.55);
   const cloud = frame?.weather.cloud ?? 0;
   const fog = frame?.weather.fog ?? 0;

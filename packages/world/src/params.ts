@@ -610,6 +610,15 @@ export const BODY = {
   SIGHT_NIGHT_TILES: 16,
   /** Daylight at which the eyes are fully adapted to the dark. */
   SIGHT_DUSK_DAYLIGHT: 0.35,
+  /**
+   * What a full moon grants of the dark-to-day adaptation. A moon at the top of
+   * its arc lights the ground enough to read a figure at about twenty tiles; a
+   * new moon grants nothing and the eyes stop at `SIGHT_NIGHT_TILES`. It is a
+   * legibility of the senses, not a physical lux: night vision is logarithmic,
+   * and this is the number that makes a moonlit night different from a black one
+   * *for the person walking in it*.
+   */
+  SIGHT_MOON_GAIN: 0.5,
   /** The eyes sit this fraction of the body's height above the ground it stands on. */
   SIGHT_EYE_FRACTION: 0.93,
   /** Sight lines remembered by `BodyWorld`, evictable and never state. */

@@ -16,7 +16,7 @@
 // ceiling is `SIGHT_TILES` at noon). Nothing here writes a file and every number
 // is a pure function of the seed.
 
-import { BODY, BodyWorld, findSpawn, sightTilesOf, spawnBand, WORLD } from '@ais/world';
+import { BODY, BodyWorld, findSpawn, latitudeAt, localMinutesAt, sightTilesOf, spawnBand, sunEphemeris, WORLD } from '@ais/world';
 
 const arg = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -32,17 +32,20 @@ const quantile = (sorted: number[], q: number): number => sorted[Math.min(sorted
 for (const seed of SEEDS) {
   const spawn = findSpawn(seed);
   const body = spawnBand(seed, spawn, 0, new BodyWorld(seed))[0];
-  const ticks: number[] = [];
-  for (let m = 0; m < DAYS * WORLD.MINUTES_PER_DAY; m += STEP) ticks.push(m);
-  const sight = ticks.map((t) => sightTilesOf(body, t));
-  const night = ticks
-    .map((t, i) => ({ t, s: sight[i] }))
-    .filter(({ s }) => s < BODY.SIGHT_TILES - 0.001)
-    .map(({ s }) => s)
-    .sort((a, b) => a - b);
+  // A night is the sun well below the horizon, not merely "not noon": at dusk
+  // the eyes are still the eyes of the day, and mixing the two would measure the
+  // sunset instead of the moon.
+  const night: number[] = [];
+  let samples = 0;
+  for (let m = 0; m < DAYS * WORLD.MINUTES_PER_DAY; m += STEP) {
+    samples++;
+    const sun = sunEphemeris(localMinutesAt(m, body.x), latitudeAt(body.y));
+    if (sun.altitude < -8) night.push(sightTilesOf(body, m));
+  }
+  night.sort((a, b) => a - b);
   const share = (floor: number): number => (night.length ? night.filter((s) => s >= floor).length / night.length : 0);
   console.log(
-    `seed ${seed}: ${ticks.length} samples over ${DAYS} days — night sight ` +
+    `seed ${seed}: ${samples} samples over ${DAYS} days (${night.length} at deep night) — night sight ` +
     `min ${night[0]?.toFixed(2) ?? '—'} / median ${quantile(night, 0.5)?.toFixed(2) ?? '—'} / ` +
     `max ${night[night.length - 1]?.toFixed(2) ?? '—'} tiles; ` +
     `share of night samples ≥ 17 ${(share(17) * 100).toFixed(1)} %, ≥ 18 ${(share(18) * 100).toFixed(1)} %, ` +

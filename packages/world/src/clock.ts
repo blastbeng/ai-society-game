@@ -104,6 +104,30 @@ export function moonIllumination(totalMinutes: number): number {
   return (1 - Math.cos(2 * Math.PI * moonPhase(totalMinutes))) / 2;
 }
 
+/**
+ * How much light the moon actually puts on the ground, 0..1.
+ *
+ * **One function for the whole game.** The ambient of the sky, the night grade
+ * of the interface and the reach of the eyes in `body.ts` all read this and
+ * nothing else, so the ground is exactly as dark as the eyes say it is and a
+ * body sees as far as it could see. The light of a moon is the fraction of its
+ * disc that is lit (`moonIllumination`) times how high it stands: below the
+ * horizon it lights nothing at all — a set moon is not a lamp — and it reaches
+ * its full effect at `MOON_FULL_ALTITUDE_DEG`, low over the treetops.
+ *
+ * Before this function existed the sky lit the ground from a moon that had
+ * already set and the night grade used a second, different formula. A full moon
+ * over a body's head is the brightest night the world has; a new moon is the
+ * darkest, and that is the glass the eyes look through.
+ */
+export const MOON_FULL_ALTITUDE_DEG = 18;
+
+export function moonlightFactor(moonAltitudeDeg: number, illumination: number): number {
+  const t = Math.max(0, Math.min(1, (moonAltitudeDeg + 2) / (MOON_FULL_ALTITUDE_DEG + 2)));
+  const ramp = t * t * (3 - 2 * t);
+  return Math.max(0, Math.min(1, illumination)) * ramp;
+}
+
 export function moonEphemeris(totalMinutes: number, latitudeDeg: number): Ephemeris {
   const c = worldTime(totalMinutes);
   const phase = moonPhase(totalMinutes);

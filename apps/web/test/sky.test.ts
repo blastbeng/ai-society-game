@@ -115,3 +115,47 @@ describe('one voice for sky, compass, header and ground', () => {
     }
   });
 });
+
+describe('the ground is lit by the moon that is actually up', () => {
+  /** The first minute of the next 120 days that satisfies a predicate. */
+  function minuteWhere(wants: (m: number) => boolean): number {
+    for (let m = 0; m < 120 * WORLD.MINUTES_PER_DAY; m += 10) if (wants(m)) return m;
+    throw new Error('no such minute');
+  }
+
+  it('a bright moon that has set lights nothing at all', () => {
+    const minute = minuteWhere((m) => {
+      const s = skyState(m, 0, 0);
+      return s.sun.altitude < -8 && s.moon.altitude < -2 && s.moonIllumination > 0.5;
+    });
+    const sky = skyState(minute, 0, 0);
+    expect(sky.moonlight).toBe(0);
+    // The floor of the ambient, and not one photon from a moon below the ground.
+    expect(sky.ambient).toBeCloseTo(0.06, 6);
+    expect(sky.shadow.active).toBe(false);
+  });
+
+  it('a high full moon is the brightest night, and the interface reads the same light', () => {
+    const full = minuteWhere((m) => {
+      const s = skyState(m, 0, 0);
+      return s.sun.altitude < -8 && s.moon.altitude > 25 && s.moonIllumination > 0.97;
+    });
+    const newMoon = minuteWhere((m) => {
+      const s = skyState(m, 0, 0);
+      return s.sun.altitude < -8 && s.moonIllumination < 0.03;
+    });
+    const bright = skyState(full, 0, 0);
+    const dark = skyState(newMoon, 0, 0);
+    expect(bright.moonlight).toBeGreaterThan(0.9);
+    expect(bright.ambient).toBeGreaterThan(dark.ambient);
+    expect(bright.source).toBe('moon');
+    expect(bright.shadow.active).toBe(true);
+    expect(dark.moonlight).toBe(0);
+    expect(dark.ambient).toBeCloseTo(0.06, 6);
+    // One source of truth: the ambient is the daylight plus the same moonlight,
+    // and a body reads exactly this number for its eyes.
+    expect(bright.ambient).toBeCloseTo(
+      Math.min(1, Math.max(0.06, bright.daylight + (1 - bright.daylight) * bright.moonlight * 0.18)), 6,
+    );
+  });
+});

@@ -1,5 +1,5 @@
 import {
-  daylightFactor, latitudeAt, localMinutesAt, moonEphemeris, moonIllumination, sunEphemeris,
+  daylightFactor, latitudeAt, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris,
   type Ephemeris,
 } from '@ais/world';
 
@@ -31,6 +31,12 @@ export interface SkyState {
   sun: Ephemeris;
   moon: Ephemeris;
   moonIllumination: number;
+  /**
+   * The light the moon puts on the ground, 0..1 — the same number the eyes of a
+   * body read (`moonlightFactor` in `clock.ts`). Zero when the moon is down, so
+   * a set moon can no longer light the map or the interface.
+   */
+  moonlight: number;
   source: LightSource;
   daylight: number;
   /** Ambient brightness of the ground, 0..1. */
@@ -46,6 +52,12 @@ export const MOON_SHADOW_MIN_ILLUMINATION = 0.08;
 /** Shadow length is clamped so a sunset shadow stays inside the chunk margins. */
 export const SHADOW_MAX_LENGTH = 4.2;
 export const SHADOW_MIN_LENGTH = 0.5;
+/**
+ * What the moon adds to the ambient of the ground at full strength. Small on
+ * purpose: a moonlit night is *readable*, not day. It is the ambient's share of
+ * the same `moonlight` the eyes use, so the ground and the vision never disagree.
+ */
+export const AMBIENT_MOON_GAIN = 0.18;
 
 /**
  * The shadow of an object points away from its light source: opposite the
@@ -89,7 +101,10 @@ export function skyState(totalMinutes: number, x: number, y: number): SkyState {
   const sunUp = sun.altitude > 0;
   const source: LightSource = sunUp ? 'sun' : moon.altitude > 0 && illum > MOON_SHADOW_MIN_ILLUMINATION ? 'moon' : 'none';
   const daylight = daylightFactor(sun.altitude);
-  const ambient = Math.min(1, Math.max(0.06, daylight + (1 - daylight) * illum * 0.18));
+  // The moon lights the ground only while it is above it, and by the same
+  // function the eyes read: what the sky says is bright is what a body can see.
+  const moonlight = moonlightFactor(moon.altitude, illum);
+  const ambient = Math.min(1, Math.max(0.06, daylight + (1 - daylight) * moonlight * AMBIENT_MOON_GAIN));
   const phase: SkyPhase =
     !sunUp && sun.altitude > -9 ? 'dawn'
       : !sunUp && sun.altitude < -9 && sun.altitude > -18 && daylight === 0 && sun.azimuth < 180 ? 'dawn'
@@ -97,6 +112,8 @@ export function skyState(totalMinutes: number, x: number, y: number): SkyState {
           : sunUp ? 'day' : 'night';
   const shadow = sunUp
     ? shadowGeometry(sun.altitude, sun.azimuth, 1, false)
-    : shadowGeometry(moon.altitude, moon.azimuth, illum, source === 'moon');
-  return { local, sun, moon, moonIllumination: illum, source, daylight, ambient, phase, shadow };
+    // A lunar shadow is cast by the light that reaches the ground, so a moon
+    // still under the horizon casts nothing and a rising one fades in.
+    : shadowGeometry(moon.altitude, moon.azimuth, moonlight, source === 'moon');
+  return { local, sun, moon, moonIllumination: illum, moonlight, source, daylight, ambient, phase, shadow };
 }
