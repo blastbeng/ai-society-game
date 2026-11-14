@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LlmClient, LlmUnavailable, jsonFromText } from '../src/client';
 import {
   DEFAULT_CHAIN, DEFAULT_FAST_CHAIN, DEFAULT_VISION_CHAIN,
-  loadLlmConfig, parseChain, parseChainDetailed, validateChain,
+  composeLlmConfig, loadLlmConfig, parseChain, parseChainDetailed, resolveApiKey, validateChain,
 } from '../src/config';
 
 interface Reply {
@@ -595,5 +595,99 @@ describe('a provider that refuses everybody is rested, not blacklisted', () => {
     now += 121_000;
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
     expect(Object.values(fake.counts).reduce((a, b) => a + b, 0)).toBeGreaterThan(asked);
+  });
+});
+
+describe('a key belongs to the endpoint it was written for', () => {
+  it('never sends the gateway key to a provider of its own', async () => {
+    const gw = await gateway(() => ({ content: '{"ok":true}' }));
+    const other = await gateway(() => ({ content: '{"ok":true}' }));
+    const c = new LlmClient({
+      baseUrl: gw.url,
+      apiKey: 'sk-gateway-secret',
+      timeoutMs: 2_000,
+      budgetPerMinute: 60,
+      maxTokens: 64,
+      chain: [[{ id: 'far-model', baseUrl: other.url }]],
+      fastChain: [],
+      visionChain: [],
+      jsonMode: true,
+    }, { env: {} });
+    await c.complete([{ role: 'user', content: 'hello' }], { json: true });
+    expect(other.counts['far-model']).toBe(1);
+    expect(other.headers).toHaveLength(1);
+    // The stranger's host sees no Authorization header at all: the gateway's
+    // key is a secret of this deployment, not a credential for somebody else.
+    expect(other.headers[0].authorization).toBeUndefined();
+    // And the panel is told the same truth the client acts on.
+    const view = c.summary().models.find((m) => m.id === 'far-model');
+    expect(view).toMatchObject({ keySource: 'none', hasKey: false });
+    // Nothing of the gateway's key was sent anywhere in this run.
+    expect(JSON.stringify(other.headers)).not.toContain('sk-gateway-secret');
+  });
+
+  it('sends the gateway key on the gateway, and an explicit empty key nowhere', async () => {
+    const gw = await gateway(() => ({ content: '{"ok":true}' }));
+    const onGateway = new LlmClient({
+      baseUrl: gw.url,
+      apiKey: 'sk-gateway-secret',
+      timeoutMs: 2_000,
+      budgetPerMinute: 60,
+      maxTokens: 64,
+      chain: parseChain('model-a'),
+      fastChain: [],
+      visionChain: [],
+      jsonMode: true,
+    }, { env: {} });
+    await onGateway.complete([{ role: 'user', content: 'on the gateway' }], { json: true });
+    expect(gw.headers[0].authorization).toBe('Bearer sk-gateway-secret');
+
+    // `apiKey: ''` is a real answer — this endpoint takes no key — not a hole
+    // through which the gateway's key falls.
+    const keyless = new LlmClient({
+      baseUrl: gw.url,
+      apiKey: 'sk-gateway-secret',
+      timeoutMs: 2_000,
+      budgetPerMinute: 60,
+      maxTokens: 64,
+      chain: [[{ id: 'model-a', apiKey: '' }]],
+      fastChain: [],
+      visionChain: [],
+      jsonMode: true,
+    }, { env: {} });
+    await keyless.complete([{ role: 'user', content: 'no key here' }], { json: true });
+    const last = gw.headers[gw.headers.length - 1];
+    expect(last.authorization).toBeUndefined();
+  });
+
+  it('composes an endpoint key onto every model that lives behind it', () => {
+    const cfg = composeLlmConfig(
+      {
+        baseUrl: 'http://gw.example/v1',
+        timeoutMs: 1_000,
+        budgetPerMinute: 1,
+        maxTokens: 64,
+        jsonMode: true,
+        chain: 'far-model,model-a',
+        fastChain: 'model-a',
+        visionChain: 'model-a',
+        headers: {},
+        models: { 'far-model': { baseUrl: 'http://far.example/v1/' } },
+      },
+      'sk-gateway',
+      {},
+      { 'http://far.example/v1': 'sk-far' },
+    );
+    const far = cfg.chain[0].find((m) => m.id === 'far-model');
+    expect(far?.apiKey).toBe('sk-far');
+    expect(resolveApiKey(far!, cfg)).toEqual({ key: 'sk-far', source: 'own' });
+    // A model on the gateway still borrows the gateway's key, and only there.
+    const local = cfg.chain[1][0];
+    expect(resolveApiKey(local, cfg).source).toBe('gateway');
+    expect(resolveApiKey({ id: 'far-model', baseUrl: 'http://far.example/v1' }, cfg))
+      .toEqual({ key: '', source: 'none' });
+    // An explicit empty key is literal, even on an endpoint that has one.
+    expect(resolveApiKey({ id: 'far-model', baseUrl: 'http://far.example/v1', apiKey: '' }, cfg))
+      .toEqual({ key: '', source: 'none' });
   });
 });

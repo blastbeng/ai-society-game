@@ -83,6 +83,40 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-14, session 38 — a secret is address-bound, and a key belongs to an endpoint
+
+Two rules, both binding, both closing the security debt session 37 declared.
+
+**A secret is address-bound.** `LITELLM_API_KEY` is the key of *the gateway*, so
+it is sent to `LITELLM_BASE_URL` and to no other host. A request to any other
+OpenAI-compatible endpoint carries that endpoint's own key, or **no
+`Authorization` header at all** — never the gateway's. The previous resolution
+(`model.apiKey ?? config.apiKey`) could not express "no key", so the gateway's
+secret went to whatever provider an admin added without one. One function,
+`resolveApiKey(model, config)` in `packages/llm/src/config.ts`, now decides this
+for the request, for `summary()`, for the panel and for the payload, so there is
+no second ramp for the same fact (the same rule as "one light, one function").
+An explicit `''` is literal: the header is absent. Consequence accepted: an
+endpoint that really shares the gateway's key must be given it explicitly — the
+alternative is guessing, and guessing is how the key leaked.
+
+**A key is a property of the endpoint, not of a model id.** The panel has always
+drawn one key field per provider card; storing the secret on each model row made
+the field a lie in both directions — a model added to the provider afterwards had
+no key, and a stored provider key could not be removed. `LlmSecrets.endpoints`
+(`{ [baseUrl]: key }`, encrypted with the rest of the secrets) now holds it,
+`composeLlmConfig` resolves row → endpoint → gateway, and a save that sends an
+endpoint with an empty key means *this host takes none*: the endpoint key is
+deleted and the per-model keys of its rows are dropped. The panel sends only the
+cards the operator touched, because an untouched card must keep its secret.
+
+**Verdicts of this session**: `client.ts`'s key resolution — **fixed** (wrong,
+and a leak); `LlmSecrets` — **extended** with endpoints; the save route's model
+loop — **rewritten** (it could add a key and never remove one); the panel's
+`hasKey` boolean — **replaced** by `keySource`, because a boolean cannot say
+whose key it is; the provider card's placeholder and a **Remove key** control —
+**rewritten** (the old text asserted the leak as if it were the design).
+
 ### 2026-11-14, session 37 — a configuration window, and a conversation that is not a form
 
 Two decisions, both about where a thing lives on the screen. They are recorded

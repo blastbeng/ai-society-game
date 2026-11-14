@@ -7,7 +7,7 @@
  *     --out docs/verification/spawn-1600.png --w 1600 --h 1000 --time 400
  */
 import { chromium } from 'playwright-core';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -33,6 +33,10 @@ const mobile = opt('mobile', 'false') === 'true';
 const login = opt('login', null);
 const select = opt('select', null);
 const follow = opt('follow', null);
+// A window of the game rather than the map: `--panel llm-providers` opens the
+// model gateway over the world and shows that tab. It needs `--login`: the
+// gateway is the master admin's, and the map behind it belongs to a world.
+const panel = opt('panel', null);
 
 mkdirSync(dirname(out), { recursive: true });
 
@@ -133,7 +137,18 @@ if (select || follow) {
     [select, follow],
   );
 }
-await page.waitForTimeout(wait);
+if (panel) {
+  // The rail is the only way in: a panel is what a player opens, not a route.
+  await page.getByRole('button', { name: /^admin$/i }).click({ timeout: 30_000 });
+  if (panel.startsWith('llm')) {
+    await page.getByRole('button', { name: /model gateway|gateway dei modelli/i }).first().click({ timeout: 30_000 });
+    await page.waitForSelector('.llm-modal', { timeout: 30_000 });
+    const tabs = ['endpoint', 'providers', 'chains', 'health'];
+    const wanted = tabs.findIndex((name) => panel.endsWith(name));
+    if (wanted >= 0) await page.locator('.llm-modal nav button').nth(wanted).click({ timeout: 30_000 });
+  }
+  await page.waitForTimeout(Math.max(wait, 1200));
+}
 const info = await page.evaluate(() => {
   const e = window.__ais;
   return {
@@ -150,6 +165,20 @@ const info = await page.evaluate(() => {
     bodyPx: e.bodies ? [...e.bodies.values()].map((b) => Math.round(b.sprite.height * e.zoom)) : [],
   };
 });
-await page.screenshot({ path: out, timeout: 120_000 });
-console.log(JSON.stringify({ out, ...info, errors: errors.slice(0, 8) }, null, 2));
+// A window over the map sits behind a blurred veil, and a software rasteriser
+// never gives Playwright the "stable frame" it waits for. The fallback captures
+// through CDP, which takes what is on the screen — what a player sees.
+let captured = false;
+try {
+  await page.screenshot({ path: out, timeout: panel ? 20_000 : 120_000 });
+  captured = true;
+} catch {
+  captured = false;
+}
+if (!captured) {
+  const cdp = await context.newCDPSession(page);
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  writeFileSync(out, Buffer.from(shot.data, 'base64'));
+}
+console.log(JSON.stringify({ out, via: captured ? 'playwright' : 'cdp', ...info, errors: errors.slice(0, 8) }, null, 2));
 await browser.close();

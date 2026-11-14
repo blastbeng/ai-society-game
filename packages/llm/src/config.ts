@@ -34,7 +34,17 @@ export interface LlmModel {
   surface?: string;
   /** Overrides the client-wide base URL for this model. */
   baseUrl?: string;
-  /** Overrides the client-wide key for this model. */
+  /**
+   * The key this model's endpoint takes.
+   *
+   * A key belongs to the endpoint it was written for, and this field follows
+   * that rule: `undefined` means "ask the endpoint" — the gateway's own key when
+   * the endpoint *is* the gateway, nothing at all when it is somebody else's
+   * host. `''` means **send no Authorization header**, which is how a local
+   * OpenAI-compatible server is addressed. The gateway's key is never sent to a
+   * host that is not the gateway: it is a secret of this deployment, and a
+   * provider added to the panel has no business receiving it.
+   */
   apiKey?: string;
 }
 
@@ -85,6 +95,38 @@ export interface LlmOverrides {
 export const REQUIRED_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Cache-Control': 'cache',
 });
+
+/** An endpoint is its address without the trailing slashes: one spelling per host. */
+export function normalizeBase(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+/** Where a request's key comes from: the model, the gateway, or nowhere. */
+export type KeySource = 'own' | 'gateway' | 'none';
+
+/**
+ * The one place that decides which secret a request carries.
+ *
+ * The gateway's key is a secret of *this deployment*: it is sent to the
+ * gateway's own address and to no other host. A model pointed at somebody
+ * else's OpenAI-compatible endpoint therefore carries its own key or none — the
+ * previous rule (`model.apiKey ?? config.apiKey`) sent the gateway's key to any
+ * provider an admin added without one, which is exactly the leak this function
+ * exists to prevent. An explicit `''` is honoured literally: the endpoint is
+ * called without an `Authorization` header at all.
+ */
+export function resolveApiKey(
+  model: Pick<LlmModel, 'baseUrl' | 'apiKey'>,
+  config: Pick<LlmConfig, 'baseUrl' | 'apiKey'>,
+): { key: string; source: KeySource } {
+  if (model.apiKey !== undefined) {
+    return model.apiKey ? { key: model.apiKey, source: 'own' } : { key: '', source: 'none' };
+  }
+  if (normalizeBase(model.baseUrl ?? config.baseUrl) !== normalizeBase(config.baseUrl)) {
+    return { key: '', source: 'none' };
+  }
+  return config.apiKey ? { key: config.apiKey, source: 'gateway' } : { key: '', source: 'none' };
+}
 
 /**
  * The documented default chain — the constitution's, verbatim. Overridable in
@@ -285,12 +327,23 @@ export function composeLlmConfig(
   overrides: LlmOverrides,
   apiKey: string,
   modelKeys: Record<string, string> = {},
+  endpointKeys: Record<string, string> = {},
 ): LlmConfig {
   const modelConfig: Record<string, { baseUrl?: string; apiKey?: string }> = {};
   for (const [id, model] of Object.entries(overrides.models || {})) {
+    // A key belongs to the endpoint it was written for. A key saved on one model
+    // id wins (that is how `.env`'s `LLM_MODEL_CONFIG` speaks), then the key of
+    // the endpoint the row points at, and an empty string is a real answer —
+    // "this host is called without a key" — not a missing one.
+    const own = Object.prototype.hasOwnProperty.call(modelKeys, id);
+    const base = model.baseUrl ? normalizeBase(model.baseUrl) : '';
+    const byEndpoint = base && Object.prototype.hasOwnProperty.call(endpointKeys, base)
+      ? endpointKeys[base]
+      : undefined;
+    const key = own ? modelKeys[id] : byEndpoint;
     modelConfig[id] = {
       ...(model.baseUrl ? { baseUrl: model.baseUrl } : {}),
-      ...(modelKeys[id] ? { apiKey: modelKeys[id] } : {}),
+      ...(key !== undefined ? { apiKey: key } : {}),
     };
   }
   const primary = parseChainDetailed(overrides.chain, modelConfig);

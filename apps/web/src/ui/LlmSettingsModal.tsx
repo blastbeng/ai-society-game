@@ -22,7 +22,16 @@ import {
 
 type Tab = 'gateway' | 'providers' | 'chains' | 'health';
 
-interface LlmModelEdit { id: string; baseUrl: string; apiKey: string; hasKey: boolean }
+interface LlmModelEdit {
+  id: string;
+  baseUrl: string;
+  /** A key written on the row itself; the panel keeps keys on endpoints. */
+  apiKey: string;
+  /** Where the request's secret comes from, as the server resolved it. */
+  keySource: 'own' | 'gateway' | 'none';
+  /** This save removes whatever key the model had. */
+  clearKey: boolean;
+}
 interface LlmHeaderEdit { name: string; value: string }
 /** A provider being added: nothing exists on the server until it is saved. */
 interface ProviderDraft { key: string; url: string; apiKey: string; picked: string[] }
@@ -58,7 +67,11 @@ function formFrom(payload: LlmPayload): LlmFormState {
       .filter(([name]) => name.toLowerCase() !== 'cache-control')
       .map(([name, value]) => ({ name, value })),
     models: config.models.map((model) => ({
-      id: model.id, baseUrl: model.baseUrl ?? '', apiKey: '', hasKey: model.hasKey,
+      id: model.id,
+      baseUrl: model.baseUrl ?? '',
+      apiKey: '',
+      keySource: model.keySource,
+      clearKey: false,
     })),
   };
 }
@@ -274,6 +287,8 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [providerKey, setProviderKey] = useState<Record<string, string>>({});
+  /** Endpoints whose stored key the next save removes, by base URL. */
+  const [keyCleared, setKeyCleared] = useState<Record<string, boolean>>({});
   const [discovered, setDiscovered] = useState<Record<string, { models: string[]; error: string | null }>>({});
   const [addDraft, setAddDraft] = useState<Record<string, string>>({});
   /** Providers typed but not yet saved: a card each, with the ids it serves. */
@@ -374,12 +389,18 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
         return {
           id: m.id.trim(),
           ...(base ? { baseUrl: base } : {}),
-          ...(m.apiKey ? { apiKey: m.apiKey } : {}),
+          ...(m.apiKey ? { apiKey: m.apiKey } : m.clearKey ? { apiKey: '' } : {}),
         };
       }),
+      // A key belongs to an endpoint: one entry per provider card the operator
+      // touched. A card typed empty *and* cleared removes the stored key; a card
+      // left alone is not sent at all and keeps what it has.
+      endpoints: Object.entries(providerKey)
+        .filter(([url, key]) => url.trim() !== '' && (key.trim() !== '' || keyCleared[url]))
+        .map(([url, key]) => ({ baseUrl: url.trim(), ...(key.trim() ? { apiKey: key.trim() } : {}) })),
       ...(form.apiKey ? { apiKey: form.apiKey } : form.clearKey ? { apiKey: '' } : {}),
     })
-      .then((next) => { absorb(next); setNotice(t.llmSaved); setProviderKey({}); refreshLogs(); })
+      .then((next) => { absorb(next); setNotice(t.llmSaved); setProviderKey({}); setKeyCleared({}); refreshLogs(); })
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(null));
   };
@@ -442,11 +463,20 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
     // instead of pinning a copy of it, so there is exactly one card for it.
     const base = url.trim().replace(/\/+$/, '');
     if (!ids.length) return;
+    // A key belongs to the endpoint, not to a row: it is saved once for the
+    // provider, and the models added later are addressed with it too.
+    if (base && key.trim()) setProviderKey((keys) => ({ ...keys, [base]: key }));
     setForm((f) => (f ? {
       ...f,
       models: [
         ...f.models.filter((m) => !(ids.includes(m.id) && (m.baseUrl.trim().replace(/\/+$/, '') || f.baseUrl.replace(/\/+$/, '')) === (base || f.baseUrl.replace(/\/+$/, '')))),
-        ...ids.map((id) => ({ id, baseUrl: base, apiKey: key, hasKey: false })),
+        ...ids.map((id) => ({
+          id,
+          baseUrl: base,
+          apiKey: '',
+          keySource: base ? (key.trim() ? 'own' as const : 'none' as const) : 'gateway' as const,
+          clearKey: false,
+        })),
       ],
     } : f));
   };
@@ -625,20 +655,36 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                         {main ? (
                           <p className="sheet-hint">{t.llmProviderMainKey}</p>
                         ) : (
-                          <label className="field">
-                            <span>{t.llmProviderKey}</span>
-                            <input
-                              type="password"
-                              autoComplete="new-password"
-                              value={providerKey[group.url] ?? ''}
-                              onChange={(e) => {
-                                const key = e.target.value;
-                                setProviderKey((keys) => ({ ...keys, [group.url]: key }));
-                                updateRows(indices, { apiKey: key });
-                              }}
-                              placeholder={group.rows.some((row) => row.model.hasKey) ? t.llmKeySet : t.llmKeyInherit}
-                            />
-                          </label>
+                          <>
+                            <label className="field">
+                              <span>{t.llmProviderKey}</span>
+                              <input
+                                type="password"
+                                autoComplete="new-password"
+                                value={providerKey[group.url] ?? ''}
+                                onChange={(e) => {
+                                  const key = e.target.value;
+                                  setProviderKey((keys) => ({ ...keys, [group.url]: key }));
+                                  setKeyCleared((cleared) => ({ ...cleared, [group.url]: false }));
+                                }}
+                                // The truth, per endpoint: this host has its own
+                                // key, or it is called without one. The gateway's
+                                // key is never sent here.
+                                placeholder={group.rows.some((row) => row.model.keySource === 'own') ? t.llmKeyOwn : t.llmKeyNone}
+                              />
+                            </label>
+                            {group.rows.some((row) => row.model.keySource === 'own') ? (
+                              <button
+                                className={`chip ${keyCleared[group.url] ? 'active' : ''}`}
+                                onClick={() => {
+                                  setProviderKey((keys) => ({ ...keys, [group.url]: '' }));
+                                  setKeyCleared((cleared) => ({ ...cleared, [group.url]: !cleared[group.url] }));
+                                }}
+                              >
+                                {t.llmClearKey}
+                              </button>
+                            ) : null}
+                          </>
                         )}
                         <div className="llm-provider-actions">
                           <button

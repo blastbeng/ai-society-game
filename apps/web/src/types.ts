@@ -34,11 +34,18 @@ export interface SessionUser {
   master: boolean;
 }
 
-/** One model as the gateway panel sees it: never a key, only whether one exists. */
+/** One model as the gateway panel sees it: never a key, only where one comes from. */
 export interface LlmModelRow {
   id: string;
   baseUrl: string | null;
+  /** True when the model (or its endpoint) carries a key of its own. */
   hasKey: boolean;
+  /**
+   * The secret a request to this model carries: its own endpoint's key, the
+   * gateway's (only on the gateway), or nothing at all. The panel writes this,
+   * it does not guess it.
+   */
+  keySource: 'own' | 'gateway' | 'none';
   keyMasked: string;
 }
 

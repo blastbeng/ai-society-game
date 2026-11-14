@@ -27,7 +27,14 @@ export const LLM_SECRET_KEY = 'llm.secret';
 export interface LlmSecrets {
   /** The gateway key; empty means the will cannot speak. */
   apiKey: string;
-  /** Per-model keys, when a model does not live behind the shared gateway. */
+  /**
+   * Keys that belong to an endpoint rather than to one model id, by base URL.
+   * A provider is an address with one key: every model living behind it is
+   * addressed with that key, including the models added after the key was
+   * written. `''` is a key of its own — "this endpoint is called without one".
+   */
+  endpoints: Record<string, string>;
+  /** Keys of one model id, which is how `.env`'s `LLM_MODEL_CONFIG` speaks. */
   models: Record<string, string>;
 }
 
@@ -64,6 +71,7 @@ function readSecrets(store: Store, encKey: Buffer, env: NodeJS.ProcessEnv): LlmS
   }
   return {
     apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : (env.LITELLM_API_KEY || ''),
+    endpoints: { ...(saved.endpoints || {}) },
     models: { ...envModelKeys(env), ...(saved.models || {}) },
   };
 }
@@ -89,7 +97,11 @@ export function loadLlmRuntime(store: Store, encKey: Buffer, env: NodeJS.Process
     models: { ...defaults.models, ...(saved?.models || {}) },
   };
   const secrets = readSecrets(store, encKey, env);
-  return { overrides, secrets, config: composeLlmConfig(overrides, secrets.apiKey, secrets.models) };
+  return {
+    overrides,
+    secrets,
+    config: composeLlmConfig(overrides, secrets.apiKey, secrets.models, secrets.endpoints),
+  };
 }
 
 export function saveLlmRuntime(store: Store, encKey: Buffer, overrides: LlmOverrides, secrets: LlmSecrets): void {

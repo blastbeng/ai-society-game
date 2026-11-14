@@ -32,8 +32,8 @@
 
 import {
   DEFAULT_CHAIN, DEFAULT_FAST_CHAIN, DEFAULT_VISION_CHAIN,
-  headersFor, loadLlmConfig, llmConfigured, maskSecret,
-  type LlmConfig, type LlmModel,
+  headersFor, loadLlmConfig, llmConfigured, maskSecret, resolveApiKey,
+  type KeySource, type LlmConfig, type LlmModel,
 } from './config';
 
 /** The OpenAI-compatible content parts. Only text and an image URL are used. */
@@ -134,7 +134,10 @@ export interface LlmProbeResult {
 export interface LlmModelView {
   id: string;
   baseUrl: string | null;
+  /** Kept for the rows that read it: true when the model carries a key of its own. */
   hasKey: boolean;
+  /** Which secret a request to this model actually carries. */
+  keySource: KeySource;
 }
 
 export interface LlmSummary {
@@ -398,10 +401,12 @@ export class LlmClient {
     const models = new Map<string, LlmModelView>();
     for (const group of [...this.config.chain, ...this.config.fastChain, ...this.config.visionChain]) {
       for (const model of group) {
+        const { source } = resolveApiKey(model, this.config);
         models.set(model.id, {
           id: model.id,
           baseUrl: model.baseUrl ?? null,
-          hasKey: !!model.apiKey,
+          hasKey: source === 'own',
+          keySource: source,
         });
       }
     }
@@ -779,7 +784,7 @@ export class LlmClient {
       const res = await this.fetchImpl(`${this.config.baseUrl}${path}`, {
         method: 'GET',
         headers: {
-          authorization: `Bearer ${this.config.apiKey}`,
+          ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
           ...headersFor(this.config.headers),
         },
         signal: controller.signal,
@@ -946,7 +951,10 @@ export class LlmClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
     const base = (model.baseUrl || this.config.baseUrl).replace(/\/+$/, '');
-    const key = model.apiKey ?? this.config.apiKey;
+    // One rule for every request: the gateway's key goes to the gateway and
+    // nowhere else, an endpoint of its own gets its own key or none
+    // (`resolveApiKey`).
+    const { key } = resolveApiKey(model, this.config);
     try {
       const body: Record<string, unknown> = {
         model: model.id,
@@ -957,7 +965,10 @@ export class LlmClient {
       if (opts.json && this.jsonMode) body.response_format = { type: 'json_object' };
       const headers: Record<string, string> = {
         'content-type': 'application/json',
-        authorization: `Bearer ${key}`,
+        // No key means no header at all. `Bearer ` with an empty secret is a
+        // request no server should have to read: a local endpoint expects the
+        // header to be absent, and a third-party host expects a key it was given.
+        ...(key ? { authorization: `Bearer ${key}` } : {}),
         ...headersFor(this.config.headers),
       };
       let res = await this.fetchImpl(`${base}/chat/completions`, {

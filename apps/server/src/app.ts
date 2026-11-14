@@ -7,7 +7,7 @@ import { z } from 'zod';
 import {
   BodyWorld, PLAYER, WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
-import { LlmClient, composeLlmConfig } from '@ais/llm';
+import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
 import { Deliberator } from './deliberate';
 import { PlayerActions, PlayerError } from './player';
@@ -105,6 +105,13 @@ const llmSaveSchema = z.object({
   models: z.array(z.object({
     id: z.string().min(1).max(200),
     baseUrl: z.string().max(300).optional(),
+    apiKey: z.string().max(1_000).optional(),
+  })).max(300).optional(),
+  // A provider is an address with one key: the panel saves the key of an
+  // endpoint once, and every model living behind it is addressed with it —
+  // including the models added after the key was written.
+  endpoints: z.array(z.object({
+    baseUrl: z.string().url().max(300),
     apiKey: z.string().max(1_000).optional(),
   })).max(300).optional(),
   apiKey: z.string().max(1_000).optional(),
@@ -455,13 +462,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       ...config.chain.flat(), ...config.fastChain.flat(), ...config.visionChain.flat(),
       ...Object.keys(runtime.overrides.models),
     ]);
-    const models = [...modelIds].map((id) => ({
-      id,
-      baseUrl: runtime.overrides.models[id]?.baseUrl ?? null,
-      hasKey: !!runtime.secrets.models[id],
-      // A key typed in the panel is written once and then never returned.
-      keyMasked: runtime.secrets.models[id] ? '••••' : '',
-    }));
+    const models = [...modelIds].map((id) => {
+      const baseUrl = runtime.overrides.models[id]?.baseUrl ?? null;
+      // Which secret a request to this id would carry, decided by the same
+      // function the client uses: the id's own key, else the key of the
+      // endpoint it lives on, else the gateway's (only on the gateway), else
+      // none. A key typed in the panel is written once and never returned.
+      const endpoint = baseUrl ? normalizeBase(baseUrl) : '';
+      const ownKey = Object.prototype.hasOwnProperty.call(runtime.secrets.models, id)
+        ? runtime.secrets.models[id]
+        : endpoint && Object.prototype.hasOwnProperty.call(runtime.secrets.endpoints, endpoint)
+          ? runtime.secrets.endpoints[endpoint]
+          : undefined;
+      const { source } = resolveApiKey(
+        { baseUrl: baseUrl ?? undefined, ...(ownKey !== undefined ? { apiKey: ownKey } : {}) },
+        runtime.config,
+      );
+      return {
+        id,
+        baseUrl,
+        hasKey: source === 'own',
+        keySource: source,
+        keyMasked: source === 'own' ? '••••' : '',
+      };
+    });
     return {
       config: {
         ...config,
@@ -725,17 +749,35 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const models: Record<string, { baseUrl?: string }> = {};
     const secrets: LlmSecrets = {
       apiKey: body.apiKey === undefined ? currentLlm.secrets.apiKey : body.apiKey.trim(),
+      // Untouched endpoints keep their key: the panel sends the ones it edited.
+      endpoints: { ...currentLlm.secrets.endpoints },
       models: {},
     };
+    // An endpoint sent with an empty key means *this host takes no key*: it is
+    // not stored at all, and the per-model keys its rows had are dropped too.
+    // That is how a provider's key is removed — a panel that could only add
+    // secrets could never take one back.
+    const keyless = new Set<string>();
+    for (const row of body.endpoints || []) {
+      const base = normalizeBase(row.baseUrl);
+      if (!base) continue;
+      const key = (row.apiKey || '').trim();
+      if (key) secrets.endpoints[base] = key;
+      else {
+        keyless.add(base);
+        delete secrets.endpoints[base];
+      }
+    }
     for (const row of body.models || []) {
       const id = row.id.trim();
       if (!id) continue;
       const baseUrl = (row.baseUrl || '').trim();
       models[id] = baseUrl ? { baseUrl } : {};
+      const onKeylessEndpoint = baseUrl !== '' && keyless.has(normalizeBase(baseUrl));
       if (row.apiKey !== undefined) {
         const key = row.apiKey.trim();
         if (key) secrets.models[id] = key;
-      } else if (currentLlm.secrets.models[id]) {
+      } else if (currentLlm.secrets.models[id] && !onKeylessEndpoint) {
         // Not retyped means unchanged — including the key that came from `.env`.
         secrets.models[id] = currentLlm.secrets.models[id];
       }
@@ -760,7 +802,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       headers: extracted,
       models,
     };
-    const config = composeLlmConfig(overrides, secrets.apiKey, secrets.models);
+    const config = composeLlmConfig(overrides, secrets.apiKey, secrets.models, secrets.endpoints);
     saveLlmRuntime(store, encKey, overrides, secrets);
     llm.reconfigure(config);
     currentLlm = { overrides, secrets, config };
@@ -770,6 +812,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       fastChain: overrides.fastChain,
       visionChain: overrides.visionChain,
       models: Object.keys(models),
+      // Which endpoints have a key, never the key itself. An endpoint cleared
+      // in this save appears here as absent, which is the honest record.
+      endpoints: Object.keys(secrets.endpoints).sort(),
       keyChanged: body.apiKey !== undefined && body.apiKey.trim() !== '',
     });
     return llmPayload();

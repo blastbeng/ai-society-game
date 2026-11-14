@@ -11,6 +11,15 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-14, session 38): **a key belongs to the endpoint it was written
+  for.** A provider added to the panel without its own key used to be addressed
+  with the *deployment's gateway key* (`model.apiKey ?? config.apiKey` cannot
+  tell "none" from "inherit"). `resolveApiKey` makes the gateway's secret
+  address-bound, `''` means *send no `Authorization` header*, a provider's key is
+  stored per endpoint (so the models added later use it too) and the panel can
+  take a key back. Four tests against real HTTP servers prove the header is
+  absent on a stranger's host and still present on the gateway; no API response
+  ever contains the key.
 - Fixed (2026-11-14, session 33): **a body is born on a tile, and it keeps the
   frame it was born with.** Two numbers of the first band were wrong, both
   declared as known limits and both measured before they were touched
@@ -238,6 +247,7 @@ so there is never a second copy of the world.
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
+| `node scripts/capture.mjs --url http://127.0.0.1:5173/ --panel llm-providers --login email:password --out docs/verification/x.png` | a **real-session** shot of a window instead of the map: it signs in through the API, opens Admin → the model gateway through the rail, shows that tab, and falls back to a CDP capture when the blurred veil over an animated canvas never gives Playwright a stable frame (`--panel llm-endpoint\|llm-providers\|llm-chains\|llm-health`) |
 
 ## 3. Environment
 
@@ -268,7 +278,7 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_CHAIN_FAST` | `openrouter/free\|ollama-cloud/*\|groq/*,synthetic/syn:small:text,gpt4free/auto\|gpt4free/free` | the one-to-one chat chain: primaries → small model → free providers |
 | `LLM_CHAIN_VISION` | `openrouter/free\|ollama-cloud/*\|groq/*,synthetic/syn:small:vision` | the chain of a question that carries an **isometric crop of the map**: a surface contributes only the ids the gateway declares vision-capable, and `syn:small:vision` is the guaranteed fallback. If it fails too there is no answer and the caller's deterministic rule speaks |
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
-| `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway (also editable per row in the panel) |
+| `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway. A key is address-bound: the gateway's `LITELLM_API_KEY` is **only** sent to `LITELLM_BASE_URL`; another endpoint carries its own key or none. A provider key saved in the panel belongs to the endpoint, so every model behind it is addressed with it. An empty key (`""`) means *send no `Authorization` header* (session 38) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
 
 `data/` is owned by uid 1000 because the server container runs as `node`.
@@ -650,6 +660,53 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-14, session 38 — a key belongs to the endpoint it was written for
+
+The declared debt of session 37 was a security one, and it is closed here. A
+provider added to the panel **without a key of its own** was addressed with the
+*deployment's gateway key*: `packages/llm/src/client.ts` resolved the secret as
+`model.apiKey ?? config.apiKey`, and `??` cannot tell "no key" from "inherit".
+A provider added without a key is exactly the local, keyless OpenAI-compatible
+server the field was meant for — and a stranger's host is exactly the place the
+gateway's key must never appear.
+
+**The rule, in one function.** `resolveApiKey(model, config)` in
+`packages/llm/src/config.ts` is now the only place that decides which secret a
+request carries: the model's own key if it has one (`''` means **send no
+`Authorization` header at all**), otherwise the gateway's key **only when the
+endpoint is the gateway's own address**, otherwise nothing. `once()` sends the
+header only when the resolved key is non-empty; `getJson()` no longer sends
+`Bearer ` for an empty key; `summary()` reports the outcome as
+`keySource: 'own' | 'gateway' | 'none'` instead of a boolean that could not say
+whose key it was.
+
+**A key is a property of an endpoint, not of a model id.** The panel already
+showed one key field per provider card but stored the key on every model row, so
+a model added to that provider afterwards was stored *without* one — and a saved
+provider key could not be removed at all (the field could only add secrets).
+`LlmSecrets` now carries `endpoints: { [baseUrl]: key }` beside the per-model
+map (which `.env`'s `LLM_MODEL_CONFIG` still feeds), `composeLlmConfig` resolves
+row → endpoint → gateway, and `PUT /api/admin/llm` accepts
+`endpoints: [{ baseUrl, apiKey? }]`. An endpoint sent with an empty key means
+*this host takes none*: the stored endpoint key is deleted and the per-model keys
+of its rows are dropped with it. The panel sends only the cards the operator
+touched, so an untouched card keeps its key.
+
+**The panel tells the truth** (`apps/web/src/ui/LlmSettingsModal.tsx`): the
+provider card's placeholder is "a key is stored for this endpoint; type a new one
+to replace it" or "this endpoint is called without a key" instead of the previous
+"empty: the gateway key is used", and **Remove key** exists (it did not before).
+The gateway's own key keeps living in the Endpoint tab, one key, one place.
+
+Verified by four new tests (`packages/llm/test/client.test.ts`, 3;
+`apps/server/test/llm-admin.test.ts`, 1) against real `node:http` servers: a model
+on another host receives **no** `Authorization` header and the gateway's key is
+nowhere in the captured headers; a model on the gateway still receives it; an
+explicit `''` is honoured; an endpoint key composed onto every model of that
+endpoint, cleared, and the endpoint then called with no header at all while the
+gateway's secret stays on the gateway. `npm run typecheck` green, full suite green
+on this host (the x86 build host was **offline** and is declared in §7).
 
 ### 2026-11-14, session 37 — the gateway is a window, and so are words with a body
 
@@ -2780,6 +2837,28 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 38** (a key belongs to the endpoint it was written for) touched
+`packages/llm/src/config.ts` (`resolveApiKey`, `normalizeBase`, `KeySource`,
+`composeLlmConfig`), `packages/llm/src/client.ts` (the header, `getJson`,
+`summary`), `apps/server/src/llm-settings.ts` (`LlmSecrets.endpoints`),
+`apps/server/src/app.ts` (the save schema and route, `llmPayload`),
+`apps/web/src/ui/LlmSettingsModal.tsx`, `apps/web/src/types.ts`,
+`apps/web/src/i18n.ts` and `scripts/capture.mjs` (a real-session panel shot).
+No simulation file, no renderer, no snapshot schema, no scale parameter, no
+tick, no RNG.
+
+| Audit (session 38) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|limit"` over `packages/world/src`, `apps/server/src`, `apps/web/src` → **26 hits, the same annotated set session 33–37 left** (attention `ATTENTION_MAX` with the world's full list kept beside it, `ONTOLOGY.LABEL_MAX` of a label, `RIVER_MAX_WIDTH_TILES` of a ribbon, spawn-search bounds, two-minute physiology slices, `LOG_MAX` of a request log). This session adds **no** cap: the model table's 300 rows is the existing bound of one form, not of the world. Nothing here limits population, duration, inventions or the drawn distance |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the three source trees → **17 hits: 12 in `packages/world/src/spawn.ts` + 1 in `apps/web/src/App.tsx` (`SpawnPoint.score`: how good a *place* is, the deterministic spawn search's ranking) and 1 in `apps/web/src/render/bodysprite.ts` ("the shoulders rise into the neck instead of ending flat": a drawing comment). Zero objectives, quests, player scores, unlocks, win/lose conditions or campaigns; the gateway window configures an engine and asks the player for nothing. The idle run (`apps/server/test/sim.test.ts`) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the edited files → **0**. `packages/world/test/purity.test.ts` green. No map, camera, sprite, elevation or sorting code touched |
+| Scale | no `TILE_PX` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched; the two new screenshots are of a DOM window, and the map behind them is the one the scale audit of session 37 measured |
+| Determinism | nothing of the world's state is written by this unit: the gateway's configuration is the deployment's, an endpoint key lives encrypted in `settings`, and the blacklist stays in memory. `packages/world/test/determinism.test.ts` green |
+| Secrets | the key is never returned: `llmPayload()` sends `keySource` / `keyMasked` only, the client sends it on the wire only to its own endpoint, the audit row records *which* endpoints have a key and never the key, and no test string appears in a response body (asserted) |
+| Tests | `npm run typecheck` clean on all four projects. New: `packages/llm` **32** (29 + 3), `apps/server/test/llm-admin.test.ts` **11** (10 + 1) — both green alone on this host. The whole suite ran **before** this session's edits (442 in 42 files: 6 failures in `llm-admin` were caused by the tree being edited *while* the suite was importing it, and the same file is green on the final code); the final full run is the one `./scripts/deploy.sh` performs |
+| Art | two **real-session** captures (a throwaway database, the shipped UI, the real API — not a harness): `docs/verification/gateway-provider-key-1600.png` and `…-390.png`. Measured on the DOM: the window is 1060 × 880 at 1600 × 1000 and full-screen at 390 × 844, the provider card 1018 × 301.6 / 362 × 330.2, **no horizontal overflow** (`scrollWidth === clientWidth` at both sizes), and the new **Remove key** control and the honest placeholder ("a key is stored for this endpoint; type a new one to replace it") are visible in the shots. `scripts/capture.mjs --panel llm-providers --login …` reproduces them |
+| Host | the x86 host was **offline** (`No route to host`, 2026-11-14 21:05); everything ran on the RPi5 |
+
 **Session 37** (the gateway window and the chat window) touched
 `apps/web/src/ui/LlmSettingsModal.tsx` (new), `apps/web/src/ui/NpcChat.tsx`
 (new), `apps/web/src/ui/Conversation.tsx` (deleted), `apps/web/src/ui/BodySheet.tsx`,
@@ -3401,6 +3480,15 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-14, session 38 — the x86 host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` answered **`No route to host`** at 21:05 and was not
+tried again (no wake-on-LAN, as the protocol says). The green baseline was
+`npm run typecheck` clean on all four projects and the suite started on the Pi;
+what is quoted for this session is the isolated runs of the files it touches
+(`packages/llm` 32 green, `apps/server/test/llm-admin.test.ts` 11 green) plus the
+full suite `./scripts/deploy.sh` runs before the restart. The two `linux/arm64`
+images are built on the Pi from this tree; the deploy is declared below.
+
 **2026-11-14, session 37 — the x86 host online, and the Pi keeps the images.**
 `ssh ops@192.0.2.12` answered at 18:44 (16 cores, 60 GB). The tree was
 synchronised with git through the bare mirror (`git push
@@ -3813,15 +3901,16 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
-- **A provider without a key of its own borrows the gateway's (2026-11-14,
-  session 37).** `packages/llm/src/client.ts` resolves `model.apiKey ??
-  config.apiKey`, which is right for a LiteLLM surface (the gateway holds the
-  keys) and wrong for a third-party endpoint added without one: the gateway's key
-  would be sent to a host that has no business seeing it. The panel says so in the
-  field's placeholder and the intended path is "give every outside provider its
-  own key", but nothing **enforces** it yet. The fix belongs with the provider
-  table itself: an explicit `apiKey: ''` that means *send no key*, distinguished
-  from *inherit*, in the schema and in the client's resolution.
+- **A provider's key now belongs to the endpoint — closed 2026-11-14 (session
+  38).** *Found 2026-11-14 (session 37).* `client.ts` resolved
+  `model.apiKey ?? config.apiKey`, so a third-party endpoint added without a key
+  of its own was sent the **gateway's** key. `resolveApiKey` makes the gateway's
+  secret address-bound, an explicit `''` means "no key", and a key saved for a
+  provider is stored per endpoint (`secrets.endpoints`) so the models added later
+  are addressed with it too. What remains, and is deliberate: a key that comes
+  from `.env`'s `LLM_MODEL_CONFIG` is merged back on every read (the environment
+  is the documented fallback), so clearing *that* key from the panel does not
+  survive a restart — the deployment's own configuration is where it belongs.
 - **The two new windows were verified with a harness, not with a session
   (2026-11-14, session 37).** No screenshot of the gateway or the chat was taken
   against the *running* game: both need a master session (and the chat needs

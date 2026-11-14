@@ -227,6 +227,73 @@ describe('the master admin owns the gateway', () => {
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error).toBe('INVALID_CHAIN');
   });
+
+  it('keeps a provider key on its endpoint, and lets it go without lending the gateway key', async () => {
+    // A second host, so "the provider" is really somebody else's endpoint and
+    // not the gateway wearing another URL.
+    const seen: Record<string, string>[] = [];
+    const http: Server = createHttpServer((req, res) => {
+      seen.push(Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])));
+      let raw = '';
+      req.on('data', (chunk) => { raw += chunk; });
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const address = http.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const providerUrl = `http://127.0.0.1:${port}/v1`;
+    const table = [
+      { id: 'probe-model', baseUrl: fake.url },
+      { id: 'far-model', baseUrl: providerUrl },
+    ];
+    const base = {
+      baseUrl: fake.url, timeoutMs: 5_000, budgetPerMinute: 20, maxTokens: 700, jsonMode: true,
+      chain: 'probe-model|far-model', fastChain: 'second-model', models: table,
+    };
+    try {
+      const save = await server.app.inject({
+        method: 'PUT', url: '/api/admin/llm', cookies: { ais_session: ownerCookie },
+        payload: { ...base, apiKey: 'sk-live-test-key-0123456789', endpoints: [{ baseUrl: providerUrl, apiKey: 'sk-provider-key' }] },
+      });
+      expect(save.statusCode).toBe(200);
+      const rows = save.json().config.models as { id: string; keySource: string }[];
+      expect(rows.find((row) => row.id === 'far-model')).toMatchObject({ keySource: 'own' });
+      // The panel is told a key exists; the key itself never comes back.
+      expect(JSON.stringify(save.json())).not.toContain('sk-provider-key');
+
+      seen.length = 0;
+      const probed = await server.app.inject({
+        method: 'POST', url: '/api/admin/llm/probe', cookies: { ais_session: ownerCookie },
+        payload: { models: ['far-model'] },
+      });
+      expect(probed.json().results[0].ok).toBe(true);
+      expect(seen[0]?.authorization).toBe('Bearer sk-provider-key');
+
+      // Removing the provider's key is a real operation: the endpoint is then
+      // called without one, and the gateway's secret is not what it falls back to.
+      const cleared = await server.app.inject({
+        method: 'PUT', url: '/api/admin/llm', cookies: { ais_session: ownerCookie },
+        payload: { ...base, endpoints: [{ baseUrl: providerUrl }] },
+      });
+      expect(cleared.statusCode).toBe(200);
+      const after = cleared.json().config.models as { id: string; keySource: string }[];
+      expect(after.find((row) => row.id === 'far-model')).toMatchObject({ keySource: 'none' });
+
+      seen.length = 0;
+      const keyless = await server.app.inject({
+        method: 'POST', url: '/api/admin/llm/probe', cookies: { ais_session: ownerCookie },
+        payload: { models: ['far-model'] },
+      });
+      expect(keyless.json().results[0].ok).toBe(true);
+      expect(seen[0]?.authorization).toBeUndefined();
+      expect(JSON.stringify(seen)).not.toContain('sk-live-test-key');
+    } finally {
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+  }, 60_000);
 });
 
 describe('a world is run by its own administrator', () => {
