@@ -3930,6 +3930,14 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   the contrast and the touch targets are real, the ids and numbers are not. A
   capture path for an authenticated session (a throwaway user created and deleted
   by the script, or an admin-approved read-only session) is the honest fix.
+- **A provider's key outlives the removal of its models (2026-11-14, session
+  38).** Deleting every model of a provider deletes the rows and leaves the
+  endpoint's key in `secrets.endpoints` (encrypted), so adding the same URL again
+  restores the provider without retyping the secret. While no model points at
+  that endpoint the key is never sent anywhere, and **Remove key** deletes it
+  explicitly. If a later session decides that removing a provider must destroy
+  its secret, the change belongs in the save route (drop the endpoint keys that
+  have no surviving row) — not in the panel, which does not hold the key.
 - **The admin panel's two windows are one column and one scroll (2026-11-14,
   session 37).** The gateway window is 1060 × 880 at most; a chain with many
   groups scrolls with the body of the window, so the Save button stays put while
