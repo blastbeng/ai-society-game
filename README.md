@@ -201,7 +201,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | not started | WorldAction, god-game means |
+| S10 — the player in the world | **in progress (session 36: a stranger speaks to one body, and a hand carries matter)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Still open: catastrophes, weather forcing, construction of what the society invented, and the rest of §"The player in the world" |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -628,7 +628,93 @@ screenshot. The shadow table it made possible: alpha 0 with the source below the
 horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
+**The player's hand** (`PLAYER`, `packages/world/src/params.ts`, 2026-11-14,
+session 36). These are budgets of an **external presence**, never caps on the
+world: nothing about the simulation is limited by any of them, and a world with
+nobody playing is unaffected.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `PLAYER.SPEAK_MAX_CHARS` | `240` | characters of one spoken line (validated server-side, mirrored by the input's `maxLength`) |
+| `PLAYER.SPEECH_MEMORY` | `6` | how many past exchanges go back to a body as its own memory of being addressed (a mind's context, not the world's) |
+| `PLAYER.SPEAK_COOLDOWN_MINUTES` | `1` | simulated minutes before the same body can be addressed again |
+| `PLAYER.GIFT_KCAL_MAX` / `GIFT_WATER_L_MAX` | `1 200` / `1.5` | the most one hand can carry in one act |
+| `PLAYER.GIFT_KCAL` / `GIFT_WATER_L` | `600` / `0.8` | the default hand: one meal, one drink |
+| `PLAYER.GIFT_COOLDOWN_MINUTES` | `60` | simulated minutes before the same body can be given matter again (food or water alike) |
+| `PLAYER.GIFT_BUDGET_KCAL_PER_DAY` | `6 000` | kilocalories one world may receive from outside in one simulated day, summed from `world_actions` |
+| `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
+
 ## 5. What changed
+
+### 2026-11-14, session 36 — a stranger speaks to one body, and a hand carries matter
+
+The user asked for the one thing the world still lacked: a person outside it who
+can **talk to a single inhabitant** and **act on it** — hand it food, water,
+something it can use. That is S10's first unit, and it is built here as capability
+and nothing else: no menu of cultural acts, no NPC to steer, no goal.
+
+**What a body answers with, and what it does not.** `packages/world/src/speech.ts`
+compresses the body's *own deterministic observation* — the same builder the will
+uses, so a body is never described twice in two vocabularies — plus the last
+exchanges it remembers of being addressed, and asks the **fast chain** for one
+short line in the language it was spoken to. Two guards stand between a model and
+the world, both mechanical and both needed on this host:
+
+- **out-of-world**: a line naming the machinery (game, player, model, simulation,
+  JSON, assistant…) is refused. Verified live before the guard existed: the chain
+  answered a person of an empty-handed world *"I am an artificial intelligence,
+  here to communicate with you and follow your instructions"* (`groq/allam-2-7b`).
+- **echo**: a small model sometimes returns the *order* instead of a sentence. If
+  half or more of the answer's four-word runs also appear in the prompt, it is the
+  prompt. Seen live twice: *"One short sentence, first person, in the language you
+  were addressed in."*
+
+When either fires — or when there is no chain at all — `fallbackSpeech` reports
+what the body is **doing**, read from the state the sheet shows (dead, too young,
+thirsty, hungry, cold, afraid, worn out, asleep, or simply silent), in IT and EN,
+deterministically. The player always gets an answer; the answer is never invented
+for the body by the interface.
+
+**What the hand can carry.** `apps/server/src/player.ts` adds `gift`: food goes
+into glycogen and then, up to capacity, into fat — the same rule a meal follows —
+and water into the body's own capacity. What does not fit is **not created**: a
+hand that pours a litre into a full skin pours it on the ground, and the refusal
+(`BODY_FULL`) says so. One delivery per body per hour, a daily budget of
+`PLAYER.GIFT_BUDGET_KCAL_PER_DAY` summed from the journal, and a real-time rate of
+`PLAYER.ACTIONS_PER_MINUTE` per account. None of these limits the world: they
+limit the hand.
+
+**Every act is a record.** `conversations` holds the body's memory of being
+addressed (world, body, user, tick, what was said, what came back, model or
+fallback); `world_actions` holds the act with its outcome and whether it can be
+undone; `audit` holds who did it; a gift is also a chronicle event, because matter
+entered the world. Speech changes **no decision** of the body — only what it has
+seen and heard — which is what keeps the sandbox honest and keeps replay
+independent of a conversation.
+
+**On the screen.** The sheet carries the conversation and the two hands
+(`Conversation.tsx`). The answer is drawn over the head of the body that answered
+by a DOM layer (`SpeechLayer.tsx`) that follows it at the frame rate of the screen
+through one new renderer entry point, `engine.bodyScreenPoint` — the one place the
+isometric projection is converted to CSS pixels, so a bubble sits on the head at
+every zoom, with the camera panning or following. Two defects of the first attempt
+were found by measuring the shot and fixed in the same session: a phone bubble was
+given only the space right of its anchor (114 × 68 px, three lines) and became as
+wide as its line (195 × 33 px, fully inside the frame); and two sheets describing
+the same body carried **two live inputs** — the drawer's copy is now read-only,
+because a body has one mouth.
+
+**What was measured.** 17 new tests (`packages/world/test/speech.test.ts` 9,
+`apps/server/test/player.test.ts` 8), the whole suite green on the x86 host (435
+tests, 41 files, 154 s), the live chain exercised end to end on a scratch world: `via: network` with a real
+model, `via: fallback` with `reason: out-of-world`, `reason: echo` and `reason:
+llm unavailable: budget`, a gift that moved a body's water by the litres it could
+take and refused the second delivery in the same hour.
+
+**What is not here, deliberately.** Building, catastrophes, weather forcing and
+the other god-game means of §"The player in the world" belong to the rest of S10;
+this unit closes the two the user asked for — speaking to one person, and giving
+them matter — and leaves the milestone open.
 
 ### 2026-11-14, session 34 — the moon lights the ground, and the eyes obey it
 
@@ -2501,6 +2587,30 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 36** (a stranger speaks to one body, and a hand carries matter) touched
+`packages/world/src/speech.ts` (new), `packages/world/src/params.ts` (`PLAYER`),
+`packages/world/package.json` (the `./speech` export), `apps/server/src/player.ts`
+(new), `apps/server/src/db.ts` (`conversations`, `world_actions`), 
+`apps/server/src/app.ts` (four routes and the refusal mapping), nine web files
+(`Conversation.tsx`, `SpeechLayer.tsx` new; `BodySheet`, `Drawers`, `App`, `api`,
+`types`, `i18n`, `styles.css`, `render/world.ts`) and two new test files. No
+simulation rule, no snapshot schema of the world, no scale parameter.
+**The x86 host answered this time** (`ssh ops@192.0.2.12` at 15:40 on
+2026-11-14): typecheck, build, the whole suite and the screenshots ran there.
+
+| Audit (session 36) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the five new/edited source files → **8 hits, every one a budget of the hand or of a context**: `SPEECH_MEMORY` (how many exchanges go back to the body as its memory), `SPEAK_MAX_CHARS` (the length of a line, in the validator, in the route and in the input's `maxLength`), `slice(0, …)` of an n-gram (the echo test) and `slice(-SPEECH_MEMORY)`. The store's `LIMIT ?` clauses are pagination of a transcript. **Nothing here limits how many bodies exist, how long the world runs, or what it keeps** |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over all of `packages/world/src`, `apps/server/src`, `apps/web/src`; `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the new files and tests → **18 hits, all substrings of legitimate words**: `question` (a deliberation's input, a chat's line), `sending` (a form's state). No objective, no score, no unlock, no win or lose condition; the conversation panel offers *what it does* ("Hand over food"), never what the player should do, and nothing is graded. The idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | nothing drawn in 3D: `grep -niE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the new files → **0**. The one renderer change is a **projection helper**, not a camera: `bodyScreenPoint` reads the body's drawn point and its head height from `worldLayer` and `HUMAN_HEIGHT_PX`, so a DOM bubble is anchored where the sprite's head is; the camera still pans, zooms and follows, north up, with no rotation or tilt |
+| Scale | no scale parameter moved (`TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): nobody is smaller and nobody is harder to follow. The bubble is scaled from the body's **own** height (`heightM / 1.7`), so a child's line sits over a child's head |
+| Art | four screenshots on the x86 host through Google Chrome against the committed build (`index-ofC1Y_ce.js`, `index-B7rERySz.css`): `docs/verification/chat-desktop-1600.png` and `docs/verification/chat-mobile-390.png` (390 × 844). Measured on the DOM, not by eye: sheet 300 × 600 at `right: 18px` on the desktop and 374 × 338 inside the 390 px frame on the phone, **no horizontal overflow** at either size, the four controls **38 px** on the desktop and **44 px** on the phone (the touch floor), the bubble **202 × 34** and **195 × 33** px, fully inside the frame after the fix, one input in the document (the duplicate was removed), and the fallback line marked in italics with its one-line explanation. The palette is the night panel the style bible already fixes |
+| Determinism | speech writes no state of the world: the answer is memory (`conversations`) and history (`world_actions`), and the simulation is not touched, so the digest is unaffected by a conversation. A gift **is** matter and moves the digest, and its record carries the outcome. `packages/world/test/determinism.test.ts` and `apps/server/test/sim.test.ts`'s *same seed produces the same history* are green; `parseSpeech`, `echoesPrompt`, `speechPrompt` and `fallbackSpeech` are pure functions of their arguments |
+| The chain, offline and online | with no key the client throws `LlmUnavailable` before any socket is opened and the body answers from its state — the tested path (`via: fallback`). With the real gateway on this host the same route returned `via: network` (model named in the row), and the two guards refused what the chain produced: `reason: out-of-world` once, `reason: echo` twice. **No model is called inside the tick**: the call happens in the request (`grep -n "@ais/llm" apps/server/src/player.ts` → one import at the top, used in one `await` of one route handler) |
+| Tests | `packages/world/test/speech.test.ts` **9** (the prompt carries the observation and the words and nothing else; only the last exchanges are remembered; JSON, quoted and prefixed answers are read; the machinery is refused; the instruction coming back is refused; a real line is not an echo; silence is refused and a long line is cut at a word; the fallback is deterministic and reads the state; it names no machinery) and `apps/server/test/player.test.ts` **8** (an answer is recorded with its outcome and the conversation continues across sheet openings; silence, an over-long line and an unknown body are refused; the same body is not addressed twice in a minute; a visitor without a session is refused; the limits endpoint publishes what the hand may do; a water gift fills a body and the second delivery in the hour is refused; the day's kcal budget is a ceiling whatever the number of bodies; a dead body takes nothing). **The whole suite on the x86 host: 435 tests in 41 files, green in 154 s**; `npm run typecheck` clean on all four projects |
+| Host contention | this session ran beside another one (`session 34–35`: moonlight and the gateway) **in the same working tree**. The commit was built from my hunks only — `git add` was never used wholesale, and the shared files (`params.ts`, `render/world.ts`, `App.tsx`) were staged from content with the other session's hunks removed (`git hash-object -w` + `update-index`), so their uncommitted work was never committed, never reverted and never shipped in my image |
+| Deploy | bundles built on the x86 host from the committed tree, the two `linux/arm64` images built on the Pi **from a clean `git archive` of the commit plus those bundles** (never from the mixed working tree), and the unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 16:38 on 2026-11-14. The first restart picked up an image another session's build had tagged one minute earlier (`index-D5D0Ynd2.js`, built before the bubble fix); the second, after rebuilding from the clean tree, serves `index-ofC1Y_ce.js` + `index-B7rERySz.css` (which contains the `max-content` rule). `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world `society` at tick 104 412, **448 events**, digest `0832224d9e45495e`, `will.enabled true` |
+
 **Session 34** (the moon lights the ground) touched
 `packages/world/src/clock.ts` (`moonlightFactor`),
 `packages/world/src/body.ts` (`lightAt`, `sightTilesOf`, the sight radius of
@@ -3053,6 +3163,19 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-14, session 36 — the x86 host answered, and the screenshots and the
+suite were taken there.** `ssh ops@192.0.2.12` at 15:40 on 2026-11-14: the
+tree was synchronised with git through the bare mirror on that host, the suite ran
+in **154 s** (435 tests, 41 files, one worker pool, nothing rerun) against the
+**1 241 s** the same suite took on the Pi during this session, and the four
+verification screenshots were taken there with Google Chrome (16 cores, 60 GB,
+SwiftShader for WebGL2 in headless mode; the page logs the renderer it got). The
+Pi was under load all session (`load average 2.8–4.9` on four cores from
+homeassistant, open-webui, LiteLLM and the agent itself), which is why the
+typecheck had to be moved off it: `npx tsc -p apps/web --noEmit` did not finish
+within five minutes there and took seconds on the x86 host. The Pi keeps the
+deploy, as always.
+
 **2026-11-14, session 34 — the x86 host online and used for everything.**
 `ssh ops@192.0.2.12` answered at 14:01 (up 2 h 11 min, load 7.3 with an
 unrelated ComfyUI job at 430 % on other cores); the repository there is a bare
@@ -3416,6 +3539,26 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **The chat is only as good as the fast chain (2026-11-14, session 36).** On this
+  host the fast chain is small: in the live runs it answered once, echoed its own
+  instruction twice and ran out of the minute's budget once. The guards turn all
+  three into the body layer's line, which is honest but is not a conversation with
+  a person — an inhabitant that "looks at you and says nothing" every time is the
+  fallback working, not the feature working. The unit needs a stronger *fast*
+  model, or a per-purpose budget that gives a one-to-one chat a reserve of its own
+  instead of competing with the world's deliberation for the same minute (`S9`:
+  "LLM budget with priorities"). Deliberately not invented here.
+- **Speaking is not remembered by the chronicle (2026-11-14, session 36).** The
+  words live in `conversations` and `world_actions` with their outcome, but a
+  spoken line is not a chronicle event: only the gift is, because only the gift
+  moves matter. Whether what a stranger says should become history — and whether a
+  body should tell others about it — is a *transmission* question (`S3`/`S6`),
+  not one this unit may answer by writing it.
+- **A dead body's conversation is read-only for ever (2026-11-14, session 36).**
+  The transcript stays (it is the body's memory of being addressed) and the input
+  is disabled with the reason said out loud; nothing is deleted, and no "history
+  of a person" view exists yet.
 
 - **The flora is now eleven life forms, not the flora of a planet (2026-11-13,
   session 28).** Every biome that can grow a plant has a believable mix and the

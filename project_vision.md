@@ -83,6 +83,62 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-14, session 36 — the player's two primitives: words change nothing, matter does
+
+The first unit of S10 had to answer a question the constitution leaves open in
+practice: **what is a god allowed to do to one person?** The decision, binding for
+every later session:
+
+- **An act of the player is either words or matter, and the two are different
+  kinds.** Words are memory and history (`conversations`, `world_actions`, the
+  audit) and **change no decision of the body**: a conversation cannot be a hidden
+  lever on the will, or replay would depend on what a stranger typed and the
+  sandbox would have a steering wheel. Matter is state: a gift enters the body's
+  own stores and is metabolised by the same rule a meal follows. Nothing is
+  created for the player — what the body cannot hold is refused, not absorbed.
+- **A model's line is validated by machinery, never by trust.** Two guards, both
+  deterministic and both proven necessary on this host: `out-of-world` (the
+  machinery named: game, player, model, simulation, JSON, assistant) and `echo`
+  (half or more of the answer's four-word runs are in the prompt). Refusal is
+  silent to the player, who reads the **body layer's** report of what the body is
+  doing instead. The fallback is an observation of behaviour, not a written
+  character: no biography, no catchphrase, no culture. This is the operational
+  meaning of "reflexes are the equivalent fallback".
+- **A conversation belongs to the body, not to the user.** `conversations` is keyed
+  by (world, body) and holds what the body remembers of being addressed; every
+  account with access to the world reads the same transcript and sees the same
+  bubble, because a body has one memory of being addressed and one mouth. The
+  identity of *who* spoke is kept in `world_actions` and in the audit, where it
+  belongs.
+- **Every limit is a budget of the hand.** A line has a length, a body is
+  addressed once a minute, matter changes hands once an hour per body, a world
+  receives at most `GIFT_BUDGET_KCAL_PER_DAY` from outside per simulated day, and
+  an account may act `ACTIONS_PER_MINUTE` times per real minute. The real-time
+  rate lives **in memory, never in the snapshot**: a rate is a property of the
+  process and the moment, and a snapshot that stored it would make the world
+  depend on how fast somebody clicked last year. The daily budget is *derived*
+  from the action journal, not stored as a second piece of state.
+- **One live input per body.** Two sheets can describe the same body (the
+  inhabitants drawer's and the map's); only the one on the map carries the
+  conversation, and the other is read-only. Found by measuring the DOM: two
+  inputs, two transcript fetches, one mouth.
+- **The dome over the world is a projection, not a camera.** A DM layer for
+  speech needs the body's head in CSS pixels; that conversion lives in
+  `WorldEngine.bodyScreenPoint` and nowhere else, so a bubble follows a walking
+  body at every zoom without a second copy of the isometric maths. A bubble is as
+  wide as its line (`width: max-content`) and slides in from the edge of the
+  screen; a narrow column of words on a phone is a bug, not a style.
+
+**How the session was run, for the record.** Two sessions were working in the same
+working tree at the same time (this one, and *the moon lights the ground* →
+the gateway is an address that resolves*). The commits are therefore **hunk-scoped**:
+`git add` is never used wholesale, shared files are staged from content with the
+other session's hunks removed (`git hash-object -w` + `git update-index`), and the
+deploy image is built from a clean `git archive` of the commit plus the bundles
+built from that same commit — never from the mixed tree. A session that finds the
+tree dirty must assume the dirt is somebody's work in progress and treat it as
+such.
+
 ### 2026-11-14, session 34 — the moon is a light, and a light is a function
 
 **Decision 1 (binding): the moon lights what it can see.** `moonlightFactor(
