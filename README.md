@@ -651,6 +651,103 @@ nobody playing is unaffected.
 
 ## 5. What changed
 
+### 2026-11-14, session 37 — the gateway is a window, and so are words with a body
+
+The user asked for two UI reworks and nothing else: the model gateway had to
+stop being a section squeezed into the Admin drawer, become easy to configure
+(chains, fallbacks, **several OpenAI-compatible providers**), and open in a
+popup of its own; and the conversation with a single inhabitant had to stop
+living inside the inhabitant sheet, where a transcript and a list of wounds
+shared one scroll.
+
+**The gateway, as its own window** (`apps/web/src/ui/LlmSettingsModal.tsx`, new).
+Four tabs, one question each:
+
+- **Endpoint** — the address every request goes through, the key (write-only),
+  timeout, budget, max tokens, JSON mode, extra headers. The required
+  `Cache-Control: cache` is shown as a fact, not as an option.
+- **Providers** — one card per base URL. The shared gateway is the first card
+  and is not removable; every other card is another OpenAI-compatible endpoint
+  with **its own URL and key**, and each of its models is a row the client can
+  route to. The core already honoured a per-model `baseUrl`/`apiKey`
+  (`packages/llm/src/config.ts`, `client.ts`); what was missing was a way to say
+  it. Adding a provider is now a flow: paste the URL and the key → **Read the
+  models it serves** (the new master-only `POST /api/admin/llm/provider/models`
+  reads `${base}/models` server-side and returns the ids) → pick from a filtered
+  list → *Add the chosen models*. Nothing has to be typed from memory, and no
+  key ever leaves this process: the browser never talks to a third party.
+- **Chains** — a chain is a card per group. The order of the cards is the order
+  of the attempts, the chips inside a card are shuffled by the client, and a
+  model is added from the catalogue picker, from the provider picker, or by
+  typing an id or a `provider/*` surface. Benched and unknown ids are marked
+  where they stand (`gpt4free/auto` visible struck through in the screenshot).
+- **Health** — state, breaker, budget, refused surfaces, the blacklist with its
+  accumulated strikes, a probe of every model, the catalogue with a filter, and
+  the request log with what was tried before the answer.
+
+The window keeps the keyboard: Escape closes, Tab cycles inside, the page does
+not scroll behind it, and the footer always says whether the gateway is
+answering. `Drawers.tsx` no longer contains the panel: the Admin drawer holds one
+card with one button, and the panel opens over the game.
+
+**Words and matter, as their own window** (`apps/web/src/ui/NpcChat.tsx`, new;
+`Conversation.tsx` deleted). The right column of the map holds one window at a
+time — what the body *is* (the sheet) or what passes between it and the player
+(the chat) — so the transcript can never be buried under needs:
+
+- Header: sex, age, identity, what the body is doing and its water/energy, with
+  **Follow** and **Close** one click away; **Full sheet** hands the column back
+  to the sheet.
+- The thread is bubbles: the player's line on the right, the body's answer on
+  the left, the deterministic fallback line marked in italics, a pending bubble
+  while the fast chain is thinking.
+- What the player can offer is two labelled actions — **Food** (energy, in kcal)
+  and **Water** (fresh water, in litres) — not two nouns to decode.
+- Composer with a counter that appears only near the limit, Enter to send, a
+  disabled state on a dead body, and the line that says the body answers with
+  its own will.
+- The Inhabitants list grows a **chat button per living body**, and the sheet's
+  **Speak to them** opens the same window on that body: one mouth, one place to
+  speak into it. The `withTalk` flag that used to keep a second copy quiet is
+  gone with the copy.
+
+**Verdicts of this session** (kept / rewritten / deleted, with the reason):
+
+| Area | Verdict |
+| --- | --- |
+| `LlmPanel` inside the Admin drawer | **deleted**: deployment configuration in a 300 px column, with three chains written as comma syntax. Reading a chain was decoding it |
+| `.llm-panel*` CSS (≈45 rules) | **deleted**: it styled a component that no longer exists. Replaced by `.llm-modal*`, scoped to the window |
+| `Conversation.tsx` | **rewritten** as `NpcChat.tsx`. The business logic (transcript, speak, gift, error mapping) is kept line by line; the presentation is new, and the component now owns its window |
+| `BodySheet` | **kept** as the sheet it claims to be, minus the conversation: two doors (Speak, Follow) instead of an embedded chat |
+| `.talk-*` CSS | **kept**: the composer, the counters and the error colours are reused by the new window |
+| `unknownModels`, `parseGroups`, `serializeGroups` | **kept**: pure, tested (`apps/web/test/llm-chain.test.ts`, 3) |
+
+**On the screen.** Seven screenshots in `docs/verification/` (`ui-*.png`), 1600 ×
+1000 and 390 × 844, taken with the system Chromium through `playwright-core`
+against the **shipped CSS** but a **verification harness** (a page that mounts
+the two components and answers `/api/*` with canned JSON — the ids and numbers in
+those shots are illustrative, the layout is the real one). The harness was
+deleted before the build: `apps/web/panels.html` and `apps/web/src/dev/` are not
+in the tree and not in the image. What was measured, not eyeballed:
+
+- the gateway window is 1060 × 880 at most on the desktop (fills 1600 × 1000 with
+  a blurred veil), full-screen at 390 × 844 with the tabs on one row and the
+  fields stacked;
+- the chat window is 300 px wide in the right column on the desktop (the same
+  slot as the sheet) and 374 px inside the 390 px frame on the phone, **no
+  horizontal overflow** at either size (measured: `scrollWidth === clientWidth`);
+- the touch floor holds on the phone: composer 44 px, action buttons 48 px, the
+  tabs 44 px tall;
+- one bug found by measuring and fixed: the chat is a grid whose column was
+  `auto`, so the column took its **max-content** and the content was clipped on
+  the right by `.map-body-sheet`'s `overflow-y: auto`. `grid-template-columns:
+  minmax(0, 1fr)` on the chat, the modal body, the chain editor and the group
+  cards fixes it — `scrollWidth` went from 319 to 300;
+- one honesty bug found by looking: the bubble header printed `#{row.tick}`, so
+  a world minute read as an identity. It now prints the body's own id; and
+  `.visually-hidden` — used by the composer's label since session 36 — had no
+  CSS at all, so the screen-reader text was on the screen. Both fixed.
+
 ### 2026-11-14, session 36 — a stranger speaks to one body, and a hand carries matter
 
 The user asked for the one thing the world still lacked: a person outside it who
@@ -2666,6 +2763,30 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 37** (the gateway window and the chat window) touched
+`apps/web/src/ui/LlmSettingsModal.tsx` (new), `apps/web/src/ui/NpcChat.tsx`
+(new), `apps/web/src/ui/Conversation.tsx` (deleted), `apps/web/src/ui/BodySheet.tsx`,
+`apps/web/src/ui/Drawers.tsx`, `apps/web/src/ui/Icons.tsx` (one icon),
+`apps/web/src/App.tsx`, `apps/web/src/types.ts` (the metrics fields the server
+already sends: `strikes`, `lastFailureAt`, `warming`), `apps/web/src/api.ts` (one
+call), `apps/web/src/i18n.ts`, `apps/web/src/styles.css`, and
+`apps/server/src/app.ts` (the provider-models route, the wider chain/model
+limits, and `llmPayload()` returning every configured model). No simulation file,
+no renderer, no snapshot schema, no scale parameter.
+
+| Audit (session 37) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the new and edited files → **13 hits, every one a budget of a string or a page of a list**: `PLAYER.SPEAK_MAX_CHARS` (the length of a line: the validator, the route and the input's `maxLength`), `shown.slice(0, PAGE)` in the provider picker (300 rows drawn out of a provider's list, with the count of the rest printed — a page of rendering, not a truncation of what is configured), `groups.slice()` (a copy before shuffling), `id.slice(0, -1)` (a surface prefix), `world.spawn.waterKind.slice(1)` (a capital letter), `journal.slice(-limit)` and `reason.slice(0, 300)` (pagination of a log and truncation of an error string), `z.array(...).max(300)` (how many model rows one form may send: 300 distinct ids, not 300 bodies). **No population, no duration, no world state** |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over `apps/web/src` too. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the same files → **every hit is a substring**: `sending` (a form's state, 12×), `pretending` (a comment about empty states), `request`/`Questions` (the chain legend, the will's counter), `requestAnimationFrame`, and `score` in App's spawn mapping (`SpawnPoint.score`, how good a spawn is — a property of the planet, not of the player). No objective, no quest, no score of a player, no unlock, no win or lose condition; the new windows say what a control *does* ("Food — energy, in kcal", "Read the models it serves") and ask nothing of anybody. The idle run is untouched and green |
+| 2D isometric | nothing drawn in 3D: `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the new components and the stylesheet → **0**. No camera, sprite, elevation or sorting touched; both windows are DOM panels over the same 2D canvas |
+| Scale | no `TILE_PX` / `TILE_H` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched, and the Follow button of the chat calls the same `followBody` the map uses: nobody is smaller and nobody is harder to follow |
+| Admin UI | the gateway window is reachable only from Admin, only for `user.master`, and every route behind it is `requireMaster`. It configures the engine: it assigns nothing to a player, tracks nothing, scores nothing |
+| Determinism | no state of the world is written by either window. The LLM runtime configuration is the deployment's, not the snapshot's; `strikes` and the blacklist stay in memory, as the constitution requires. `packages/world/test/determinism.test.ts` and the server replays are untouched and green |
+| Provider keys | a provider's key is written once, stored encrypted like the gateway's (`saveLlmRuntime`), and never returned: `llmPayload()` sends `hasKey`/`keyMasked` only. **Declared limit**: with no key of its own, a provider row inherits the gateway's key (`model.apiKey ?? config.apiKey`), which is exactly what a LiteLLM surface needs but would send the gateway key to a third party if an endpoint were added without a key. The panel says so in the field's placeholder, and it is in the README's known limits |
+| Tests | `npm run typecheck` clean on `packages/world`, `packages/llm`, `apps/web`, `apps/server`; `apps/web` **95** in 11 files and `packages/llm` **29** green after the last edit; the whole suite on the x86 host **442 tests in 42 files, green in 149.8 s** |
+| Art | seven screenshots in `docs/verification/ui-*.png` (desktop 1600 × 1000 and phone 390 × 844), from the shipped stylesheet: gateway (four tabs), providers, chains, health, chat. Measured on the DOM: no horizontal overflow (`scrollWidth === clientWidth`) in either window at either size; the chat 300 px on the desktop (the sheet's column) and 374 px in the 390 px frame; touch targets 44–48 px on the phone; AA contrast on the night panel. The numbers in the shots are canned (the harness answers `/api/*`); the harness is deleted and not shipped |
+| Host contention | none this time: the working tree held only this session's changes; two commits, each with the files of its own unit |
+
 **Session 36** (a stranger speaks to one body, and a hand carries matter) touched
 `packages/world/src/speech.ts` (new), `packages/world/src/params.ts` (`PLAYER`),
 `packages/world/package.json` (the `./speech` export), `apps/server/src/player.ts`
@@ -3263,6 +3384,25 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-14, session 37 — the x86 host online, and the Pi keeps the images.**
+`ssh ops@192.0.2.12` answered at 18:44 (16 cores, 60 GB). The tree was
+synchronised with git through the bare mirror (`git push
+ops@192.0.2.12:/home/ops/ai-society-game.git main`), the checkout pulled it
+fast-forward, and everything heavy ran there: `npm run typecheck` clean on all
+four projects, the whole suite **442 tests in 42 files, green in 149.8 s**,
+`npm run build` (vite 1.67 s, esbuild silent). The local Vitest run was stopped
+on request after it was clear it would take the Pi several minutes under load;
+nothing is quoted from it except the two fast targets (`apps/web` 95 in 14.7 s,
+`packages/world/test/purity.test.ts` 8 in 1.3 s). The two `linux/arm64` images
+were built **on the Pi** from this tree (`apps/web/dist` + `apps/server/dist`),
+and the unit restarted with `sudo systemctl restart
+docker-compose@ai-society-game` at 19:18: `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world
+`society` at tick 105 981, **495 events**, digest `20486450efb729ce`,
+`will.enabled true`. The served bundle is `index-CNDKO0Gd.js` +
+`index-B58HQfaU.css`, and the new rules are in it (checked on the wire:
+`.llm-modal{…}` in the deployed stylesheet).
+
 **2026-11-14, session 36 — the x86 host answered, and the screenshots and the
 suite were taken there.** `ssh ops@192.0.2.12` at 15:40 on 2026-11-14: the
 tree was synchronised with git through the bare mirror on that host, the suite ran
@@ -3639,6 +3779,32 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **A provider without a key of its own borrows the gateway's (2026-11-14,
+  session 37).** `packages/llm/src/client.ts` resolves `model.apiKey ??
+  config.apiKey`, which is right for a LiteLLM surface (the gateway holds the
+  keys) and wrong for a third-party endpoint added without one: the gateway's key
+  would be sent to a host that has no business seeing it. The panel says so in the
+  field's placeholder and the intended path is "give every outside provider its
+  own key", but nothing **enforces** it yet. The fix belongs with the provider
+  table itself: an explicit `apiKey: ''` that means *send no key*, distinguished
+  from *inherit*, in the schema and in the client's resolution.
+- **The two new windows were verified with a harness, not with a session
+  (2026-11-14, session 37).** No screenshot of the gateway or the chat was taken
+  against the *running* game: both need a master session (and the chat needs
+  living bodies), and this session had no credentials to use — the two seeded
+  accounts are in forced onboarding and changing their password would be a
+  destructive act on somebody else's login. The shots in `docs/verification/ui-*.png`
+  mount the shipped components and stylesheet against canned JSON; the layout,
+  the contrast and the touch targets are real, the ids and numbers are not. A
+  capture path for an authenticated session (a throwaway user created and deleted
+  by the script, or an admin-approved read-only session) is the honest fix.
+- **The admin panel's two windows are one column and one scroll (2026-11-14,
+  session 37).** The gateway window is 1060 × 880 at most; a chain with many
+  groups scrolls with the body of the window, so the Save button stays put while
+  the last group of the third chain can sit a scroll below the fold. Collapsing
+  each chain into an accordion (one open at a time) is the obvious next step,
+  not done here.
 
 - **The chat is only as good as the fast chain (2026-11-14, session 36).** On this
   host the fast chain is small: in the live runs it answered once, echoed its own

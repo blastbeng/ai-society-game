@@ -96,6 +96,9 @@ function ChainEditor({
   // An empty chain still needs a place to put the first model.
   const shown = groups.length ? groups : [[]];
   const [draft, setDraft] = useState<Record<number, string>>({});
+  /** A group shows one way to add at a time: the catalogue list, or free text
+   *  (a `provider/*` surface is not always in the list). */
+  const [typing, setTyping] = useState<Record<number, boolean>>({});
   const commit = (next: string[][]): void => onChange(serializeGroups(next));
   const add = (index: number): void => {
     const id = (draft[index] ?? '').trim();
@@ -150,32 +153,46 @@ function ChainEditor({
               {group.length === 0 ? <span className="llm-group-empty">{t.llmGroupEmpty}</span> : null}
             </div>
             <div className="llm-group-add">
-              {options.length ? (
-                <select
-                  className="llm-group-select"
-                  value=""
-                  aria-label={t.llmCataloguePick}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    if (!id) return;
-                    commit(addModel(shown, index, id));
-                    e.target.value = '';
-                  }}
-                >
-                  <option value="">{t.llmCataloguePick}</option>
-                  {options.map((id) => <option key={id} value={id}>{id}</option>)}
-                </select>
-              ) : null}
-              <input
-                list="llm-model-options"
-                value={draft[index] ?? ''}
-                onChange={(e) => setDraft((d) => ({ ...d, [index]: e.target.value }))}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(index); } }}
-                placeholder={t.llmAddModelToGroup}
-                aria-label={t.llmAddModelToGroup}
-                spellCheck={false}
-              />
-              <button className="chip" onClick={() => add(index)} disabled={!(draft[index] ?? '').trim()}>{t.add}</button>
+              {typing[index] || options.length === 0 ? (
+                <>
+                  <input
+                    list="llm-model-options"
+                    value={draft[index] ?? ''}
+                    onChange={(e) => setDraft((d) => ({ ...d, [index]: e.target.value }))}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(index); } }}
+                    placeholder={t.llmAddModelToGroup}
+                    aria-label={t.llmAddModelToGroup}
+                    spellCheck={false}
+                    autoFocus
+                  />
+                  <button className="chip" onClick={() => add(index)} disabled={!(draft[index] ?? '').trim()}>{t.add}</button>
+                  {options.length ? (
+                    <button className="chip" onClick={() => setTyping((s) => ({ ...s, [index]: false }))}>
+                      {t.llmPickFromList}
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <select
+                    className="llm-group-select"
+                    value=""
+                    aria-label={t.llmCataloguePick}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      if (!id) return;
+                      commit(addModel(shown, index, id));
+                      e.target.value = '';
+                    }}
+                  >
+                    <option value="">{t.llmCataloguePick}</option>
+                    {options.map((id) => <option key={id} value={id}>{id}</option>)}
+                  </select>
+                  <button className="chip" onClick={() => setTyping((s) => ({ ...s, [index]: true }))} title={t.llmTypeId}>
+                    {t.llmTypeId}
+                  </button>
+                </>
+              )}
               <button
                 className="chip"
                 onClick={() => onProbe(group[group.length - 1] ?? '')}
@@ -585,20 +602,26 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                             placeholder="https://api.example.com/v1"
                           />
                         </label>
-                        <label className="field">
-                          <span>{t.llmProviderKey}</span>
-                          <input
-                            type="password"
-                            autoComplete="new-password"
-                            value={providerKey[group.url] ?? ''}
-                            onChange={(e) => {
-                              const key = e.target.value;
-                              setProviderKey((keys) => ({ ...keys, [group.url]: key }));
-                              updateRows(indices, { apiKey: key });
-                            }}
-                            placeholder={group.rows.some((row) => row.model.hasKey) ? t.llmKeySet : t.llmNoKey}
-                          />
-                        </label>
+                        {/* The shared gateway's key lives in the Endpoint tab: one
+                            key, one place to write it. */}
+                        {main ? (
+                          <p className="sheet-hint">{t.llmProviderMainKey}</p>
+                        ) : (
+                          <label className="field">
+                            <span>{t.llmProviderKey}</span>
+                            <input
+                              type="password"
+                              autoComplete="new-password"
+                              value={providerKey[group.url] ?? ''}
+                              onChange={(e) => {
+                                const key = e.target.value;
+                                setProviderKey((keys) => ({ ...keys, [group.url]: key }));
+                                updateRows(indices, { apiKey: key });
+                              }}
+                              placeholder={group.rows.some((row) => row.model.hasKey) ? t.llmKeySet : t.llmKeyInherit}
+                            />
+                          </label>
+                        )}
                         <div className="llm-provider-actions">
                           <button
                             className="chip"
@@ -921,7 +944,11 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                             <span className="mono">{entry.latencyMs} ms</span>
                             <span className="llm-log-reason">
                               {entry.tried.length > 1 ? <span className="mono llm-log-tried">{t.llmTried}: {entry.tried.join(' → ')} · </span> : null}
-                              {entry.reason ?? entry.status ?? entry.via}
+                              {/* An answer needs no reason: only a failure, or a
+                                  line served from the cache, says anything. */}
+                              {entry.ok
+                                ? (entry.via === 'cache' ? t.llmFromCache : '')
+                                : (entry.reason ?? entry.status ?? entry.via)}
                             </span>
                           </div>
                         ))}

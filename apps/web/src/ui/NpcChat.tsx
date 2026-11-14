@@ -152,7 +152,6 @@ export function NpcChat({
   }, [bodyId, gifting, lang, onGift, t.giftTaken]);
 
   const dead = !body.alive;
-  const life = body.ageYears < 14 ? t.lifeChild : body.ageYears > 55 ? t.lifeElder : t.lifeAdult;
   const worst = worstOf(body);
 
   return (
@@ -161,7 +160,7 @@ export function NpcChat({
         <span className={`body-dot ${toneOf(worst)}`} aria-hidden />
         <div className="npc-chat-id">
           <div className="npc-chat-name">
-            {body.sex === 'female' ? t.female : t.male} · {life}
+            {body.sex === 'female' ? t.female : t.male} · {Math.floor(body.ageYears)} {t.years}
             <span className="mono npc-chat-number">#{body.id}</span>
           </div>
           <div className="npc-chat-state">
@@ -204,7 +203,7 @@ export function NpcChat({
                 <p>{row.said}</p>
               </div>
               <div className={`npc-bubble theirs via-${row.via}`}>
-                <span className="npc-who">{body.sex === 'female' ? t.female : t.male} #{row.tick}</span>
+                <span className="npc-who">{body.sex === 'female' ? t.female : t.male} #{body.id}</span>
                 <p>{row.answer}</p>
               </div>
             </li>
@@ -228,7 +227,7 @@ export function NpcChat({
         >
           <span className="npc-action-icon" aria-hidden>◍</span>
           <span className="npc-action-text">
-            <strong>{t.giveFood}</strong>
+            <strong>{t.npcFood}</strong>
             <em>{t.npcChatFoodHint}</em>
           </span>
         </button>
@@ -240,7 +239,7 @@ export function NpcChat({
         >
           <span className="npc-action-icon" aria-hidden>◉</span>
           <span className="npc-action-text">
-            <strong>{t.giveWater}</strong>
+            <strong>{t.npcWater}</strong>
             <em>{t.npcChatWaterHint}</em>
           </span>
         </button>
@@ -274,7 +273,7 @@ export function NpcChat({
           {words.length}/{PLAYER.SPEAK_MAX_CHARS}
         </span>
         <button
-          className="wide-btn npc-send"
+          className="wide-btn"
           onClick={() => void send()}
           disabled={dead || sending || !words.trim()}
         >

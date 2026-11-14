@@ -114,6 +114,14 @@
 
 * { box-sizing: border-box; }
 
+/* A label for the screen reader only: the text stays in the accessibility tree
+   without taking a line on the screen. */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0;
+}
+
 html, body, #root { height: 100%; }
 
 body {
@@ -985,7 +993,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-tabs button:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
 .llm-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(87, 199, 184, 0.08); }
 .llm-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.llm-modal-body { padding: 16px 20px; overflow-y: auto; display: grid; gap: 12px; align-content: start; }
+.llm-modal-body {
+  padding: 16px 20px; overflow-y: auto; align-content: start;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
 .llm-loading { display: grid; gap: 10px; justify-items: start; padding: 18px 0; }
 .llm-card {
   border: 1px solid var(--border); border-radius: 13px;
@@ -1020,14 +1031,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-chains-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
 .llm-chain-editor {
   border: 1px solid var(--border); border-radius: 13px; padding: 12px;
-  background: rgba(16, 28, 47, 0.45); display: grid; gap: 9px; align-content: start; min-width: 0;
+  background: rgba(16, 28, 47, 0.45); align-content: start; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px;
 }
 .llm-chain-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .llm-chain-hint { display: block; font-size: 11px; line-height: 1.45; color: var(--muted); margin-top: 2px; }
 .llm-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .llm-group-card {
   border: 1px solid rgba(118, 160, 190, 0.18); border-radius: 10px;
-  background: rgba(9, 20, 34, 0.5); padding: 8px 9px; display: grid; gap: 7px;
+  background: rgba(9, 20, 34, 0.5); padding: 8px 9px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px;
 }
 .llm-group-top { display: flex; align-items: center; gap: 8px; }
 .llm-group-index {
@@ -1068,7 +1081,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-provider.draft { border-style: dashed; border-color: rgba(87, 199, 184, 0.4); }
 .llm-provider-actions { display: flex; align-items: center; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
 .llm-provider-error { font-size: 11px; color: #e79c9a; overflow-wrap: anywhere; }
-.llm-provider-models { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.llm-provider-models {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px;
+  margin-top: 8px; max-height: 118px; overflow-y: auto;
+}
 .llm-provider-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .llm-provider-foot .wide-btn { width: auto; padding: 0 16px; }
 .llm-picker { margin-top: 9px; display: grid; gap: 6px; }
@@ -1106,6 +1122,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-probe.ok { border-left-color: #8fc9a0; }
 .llm-probe.bad { border-left-color: #e07a78; }
 .llm-probe-model { overflow-wrap: anywhere; }
+.llm-probe-latency { color: var(--faint); font-variant-numeric: tabular-nums; }
 .llm-probe-text { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
 .llm-blacklist { display: grid; gap: 4px; margin-top: 6px; }
 .llm-blacklist-row {
@@ -1142,7 +1159,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
    sheet. The body stays visible in the header, the words are bubbles, and the
    hand that offers matter is a pair of labelled actions rather than two names
    of things the player has to decode. */
-.npc-chat { display: grid; gap: 10px; }
+/* The window itself carries the panel chrome: it is the panel, not a section
+   inside one, so it must read as a window over the map at every zoom. */
+.npc-chat {
+  display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); padding: 13px 14px;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+}
+.npc-chat-life { font-size: 10.5px; font-weight: 400; color: var(--muted); }
 .npc-chat-head { display: flex; align-items: flex-start; gap: 9px; }
 .npc-chat-head .body-dot { margin-top: 6px; }
 .npc-chat-id { flex: 1; min-width: 0; }

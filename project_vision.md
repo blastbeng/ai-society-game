@@ -83,6 +83,47 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-14, session 37 — a configuration window, and a conversation that is not a form
+
+Two decisions, both about where a thing lives on the screen. They are recorded
+because both had a defensible alternative, and a future session must not undo
+them by accident.
+
+**The model gateway is a window, not a drawer section.** It configures the
+*engine* — one deployment, every world — while the Admin drawer documents *this*
+world (seed, tick, chunks, speed, reset). Keeping them in one column made the
+deployment look like a property of a world, and made three fallback chains readable
+only as comma syntax. So `/api/admin/llm*` now opens over the game in a modal with
+four tabs (endpoint, providers, chains, health), and the drawer keeps a single
+card with one button. Consequences accepted: the window takes the keyboard
+(Escape, Tab trap, body scroll locked); the world keeps ticking behind it,
+because pausing the simulation to configure the network would be a lie about what
+the configuration is.
+
+**A provider is a row with an endpoint, not a second gateway.** The constitution
+names LiteLLM as the single exit point and forbids naming a provider in the code.
+This session adds the ability to point *a model* at its own OpenAI-compatible
+endpoint with its own key — the shape `packages/llm/src/config.ts` already had
+(`LlmModel.baseUrl` / `.apiKey`) — because the alternative (a second gateway
+process, a proxy, or a fork of the client) is more machinery for the same
+capability. What stays binding: the chains still name ids and surfaces, the code
+still names no provider, and every request is still OpenAI-compatible. The
+provider catalogue is read from the provider's own `/models`, server-side, so the
+browser never holds a key and never talks to a third party. Declared limit: an
+endpoint added without a key inherits the gateway's (see README, known limits) —
+the next session that touches this table should make "no key" expressible.
+
+**Words and matter are their own window, and the right column holds one window at
+a time.** The conversation was a section of the inhabitant sheet; a transcript
+and a list of wounds shared one scroll, and on a phone the composer could be
+below the fold while the body was off screen. The sheet now answers *what this body
+is* and offers two doors (Speak, Follow); the chat answers *what passes between
+this body and the player* and keeps the body's state in its own header, with
+Follow and Full sheet one click away. Exactly one of the two is open, in the same
+column, because two scrollable windows over a 300 px column is how a player loses
+the thing they were looking at. The cost is one extra click to read the sheet
+while talking, and it is paid deliberately.
+
 ### 2026-11-14, session 36 — the player's two primitives: words change nothing, matter does
 
 The first unit of S10 had to answer a question the constitution leaves open in
