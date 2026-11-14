@@ -234,6 +234,7 @@ so there is never a second copy of the world.
 | `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` | can a thirsty body actually get a drink: from every sampled place of a ±240-tile square, the shipped walker is followed until it stands at a bank (cap 600 steps). Prints the places the flood cannot label, the arrivals and the mean walk — the number behind the disc's growth (session 32: 92.5 % → 99.3 %) |
+| `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
@@ -670,7 +671,12 @@ was above the horizon at all**.
   night, through the shipped `perceive`) and two in `apps/web/test/sky.test.ts`
   (a bright moon below the horizon lights nothing; a high full moon is the
   brightest night and the ambient is the daylight plus the same moonlight).
-  Typecheck green on all four workspaces.
+  Typecheck green on all four workspaces. Art gate: three shots of the same
+  camera at 21:00 and at noon on the x86 host —
+  `docs/verification/moonlit-night-1600.png`,
+  `docs/verification/new-moon-night-1600.png`, `docs/verification/noon-1600.png`
+  — measured at **134.5 / 125.6 / 119.2** mean luminance and **0.565 / 0.372 /
+  0.240** mean saturation (day → moonlit night → new-moon night).
 
 ### 2026-11-14, session 33 — the corner of four tiles, and a frame that was dropped
 
@@ -2495,6 +2501,30 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 34** (the moon lights the ground) touched
+`packages/world/src/clock.ts` (`moonlightFactor`),
+`packages/world/src/body.ts` (`lightAt`, `sightTilesOf`, the sight radius of
+`decide`), `packages/world/src/params.ts` (`BODY.SIGHT_MOON_GAIN`),
+`apps/web/src/render/sky.ts` (ambient, `SkyState.moonlight`, the lunar shadow),
+`apps/web/src/render/world.ts` (`FrameInfo.daylight` / `.moonlight`),
+`apps/web/src/App.tsx` (the night grade reads the sky), two test files
+(`packages/world/test/moonlight.test.ts` new, `apps/web/test/sky.test.ts` +2) and
+`scripts/measure-moonlight.ts` (new). **No renderer geometry, no sprite, no API,
+no schema of the world, no state**: light is a function of seed + tick + place.
+The x86 host was online; the full suite ran there.
+
+| Audit (session 34) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the nine touched files → **52 hits, all pre-existing and all annotated elsewhere**: route-cache key slicing and `path.slice()` copies (`body.ts` 397–418, 1328, 1402), the documented caches (`FORAGE_PLAN_*`, `STEP_CARRY_MAX_TILES`, `HUDDLE_SHARERS`), physics maxima (`SHIVER_MAX_W`, `SWEAT_MAX_W`), the collective's **question** budget (`QUESTION_MEMBERS` 8, a context budget of one request) and the renderer's chunk request budget. **The new code adds none**: `moonlightFactor`, `lightAt` and `sightTilesOf` are pure arithmetic on the ephemeris. Nothing here limits how many bodies exist, how long the world runs or what it keeps |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the same nine files → **26 hits, every one a substring of a legitimate word** (`transmissions`/`Transmission`, `questions`, `permission`, `shivering`, `river`, `request`, `pending`, `pending`'s `ending`, and `score: s.score` — the **spawn suitability score** of `findSpawn`, a deterministic search value carried to the client for the minimap). **No objective, no score of a player, no unlock, no win or lose condition**; the change assigns nothing to anybody and adds no UI element that asks the player for a goal. `packages/world/test/purity.test.ts` green (8) and the idle run (`apps/server/test/sim.test.ts`) green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. No projection, no camera, no sprite, no elevation, no y-sorting changed. The only drawing consequence is how much the same 2D scene is lit: the ambient of the ground, and the fade-in of a lunar shadow, both derived from the one ephemeris |
+| Scale | no scale parameter moved (`TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `ZOOM_LEVELS`, `DEFAULT_ZOOM`, `MIN_HUMAN_PX`): nobody is smaller, nobody is harder to follow. The eyes of a body now reach 16–20 tiles at night instead of a flat 16, which is a sensor, not a sprite |
+| Art | **three screenshots of the same camera and hour (21:00), captured on the x86 host** with `scripts/capture.mjs` (system Chrome through `playwright-core`, SwiftShader — the shot is of the 2D scene, not of a GPU benchmark): `docs/verification/noon-1600.png` (11:59, Daylight), `docs/verification/moonlit-night-1600.png` (20:59, Night, moon 0.99 lit at 47°), `docs/verification/new-moon-night-1600.png` (20:59, Night, moon 0.02 lit and below the horizon). Measured on the same 1000×400 crop of ground, HUD excluded: **mean luminance 134.5 / 125.6 / 119.2 of 255, mean saturation 0.565 / 0.372 / 0.240** — day, then a moonlit night, then a new-moon night, in that order and in both numbers. The compass agrees with the ground: the full-moon shot carries a bright moon at the top of its arc, the new-moon shot none. **No seam, no hole, no floating sprite, no z-fighting appears in any of the three**; the 20-tile tiling test and the sprite-scale tests are untouched and green |
+| Determinism | the light is a pure function of `(seed, tick, place)` with no draw and no new state: `packages/world/test/determinism.test.ts` (7) and the API's *same seed produces the same history* are green, and the state digest cannot move because nothing enters the snapshot |
+| The unit, measured | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` (3 177 / 3 049 / 2 710 deep-night samples): night sight **min 16.00 / median 16.00–16.12 / max 20.00** tiles, and **39.4 / 41.4 / 44.0 %** of night samples ≥ 17 tiles, **32.5 / 34.4 / 37.0 %** ≥ 18, **23.1 / 24.6 / 26.7 %** ≥ 19. The defect it replaces: a **0.549**-lit moon **4.3° below the ground** raised the ambient from the 0.06 floor to **0.0988** (−39 % now), and the screen's own ramp gave **0.40** where the sky's light was **0.648** at a moon 10° high |
+| Tests | `npx vitest run --poolOptions.threads.maxThreads=8` on `192.0.2.12`: **434 tests in 36 files, all green, 120 s wall** (transform 0.9 s, tests 319 s of aggregate CPU); `npm run typecheck` clean on all four workspaces there and on the RPi5; `npm install` clean. New: 6 in `packages/world/test/moonlight.test.ts`, 2 in `apps/web/test/sky.test.ts` |
+| Host contention, declared | the same suite was started on the RPi5 first and **died without a report after the llm file** while three other AiderDesk tasks were running on the same checkout (the run's log was removed by tmpfiles); the tree was green on typecheck at that moment and the x86 host was used for the authoritative run. This session also found a **parallel task's commit** (`89f4ca4`, the player's speech and gift) landed in the same working tree mid-session; this unit's files were kept disjoint except for three lines in `App.tsx`, six in `world.ts` and nine in `params.ts`, and the two units compile together |
+
 **Session 33** (a body is born on a tile, and it keeps the frame it was born
 with) touched `packages/world/src/body.ts` (`spawnBand`, `makeBody`,
 `massForHeight`, the growth loop of `stepBodies`), ten test files (13 setups
@@ -3021,6 +3051,23 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-14, session 34 — the x86 host online and used for everything.**
+`ssh ops@192.0.2.12` answered at 14:01 (up 2 h 11 min, load 7.3 with an
+unrelated ComfyUI job at 430 % on other cores); the repository there is a bare
+mirror at `/home/ops/ai-society-game.git` plus a checkout that pulls it, and the
+session's commit was pushed over ssh into the mirror (`git push
+ssh://ops@…/ai-society-game.git main:main`) before the checkout could fast-
+forward — `git pull` alone does not work there because the checkout's `origin` is
+the mirror and the mirror has no remote of its own. With eight worker threads:
+`npx vitest run --poolOptions.threads.maxThreads=8` → **434 tests, 120 s wall**;
+`npm run typecheck` clean. The same suite was started on the RPi5 first and
+**vanished after the llm file**, while three other AiderDesk tasks shared the same
+checkout; it is not quoted as a result. The three art-gate screenshots were taken
+**on the x86 host** with `scripts/capture.mjs` and the system Chrome
+(`CHROMIUM_PATH=/opt/google/chrome/chrome`, SwiftShader, no GPU needed for a still
+frame) against a Vite dev server on port 5199; frame rates reported there (8–60)
+are of that software rasteriser and are not a performance claim.
 
 **2026-11-14, session 33 — the x86 host offline again, and the Pi greener than
 last session.** `ssh ops@192.0.2.12` → *No route to host* at 07:02; no
