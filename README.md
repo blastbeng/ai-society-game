@@ -2855,7 +2855,7 @@ tick, no RNG.
 | Scale | no `TILE_PX` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched; the two new screenshots are of a DOM window, and the map behind them is the one the scale audit of session 37 measured |
 | Determinism | nothing of the world's state is written by this unit: the gateway's configuration is the deployment's, an endpoint key lives encrypted in `settings`, and the blacklist stays in memory. `packages/world/test/determinism.test.ts` green |
 | Secrets | the key is never returned: `llmPayload()` sends `keySource` / `keyMasked` only, the client sends it on the wire only to its own endpoint, the audit row records *which* endpoints have a key and never the key, and no test string appears in a response body (asserted) |
-| Tests | `npm run typecheck` clean on all four projects. New: `packages/llm` **32** (29 + 3), `apps/server/test/llm-admin.test.ts` **11** (10 + 1) — both green alone on this host. The whole suite ran **before** this session's edits (442 in 42 files: 6 failures in `llm-admin` were caused by the tree being edited *while* the suite was importing it, and the same file is green on the final code); the final full run is the one `./scripts/deploy.sh` performs |
+| Tests | `npm run typecheck` clean on all four projects. New: `packages/llm` **32** (29 + 3) and `apps/server/test/llm-admin.test.ts` **11** (10 + 1), both green alone on this host; then the whole suite in `./scripts/deploy.sh`: **446 tests in 42 files, green** on the Pi (the earlier 442-test baseline run of this session had 6 `llm-admin` failures caused by the tree being edited *while* the suite was importing it — the same file is green on the final code, twice) |
 | Art | two **real-session** captures (a throwaway database, the shipped UI, the real API — not a harness): `docs/verification/gateway-provider-key-1600.png` and `…-390.png`. Measured on the DOM: the window is 1060 × 880 at 1600 × 1000 and full-screen at 390 × 844, the provider card 1018 × 301.6 / 362 × 330.2, **no horizontal overflow** (`scrollWidth === clientWidth` at both sizes), and the new **Remove key** control and the honest placeholder ("a key is stored for this endpoint; type a new one to replace it") are visible in the shots. `scripts/capture.mjs --panel llm-providers --login …` reproduces them |
 | Host | the x86 host was **offline** (`No route to host`, 2026-11-14 21:05); everything ran on the RPi5 |
 
@@ -3487,7 +3487,16 @@ tried again (no wake-on-LAN, as the protocol says). The green baseline was
 what is quoted for this session is the isolated runs of the files it touches
 (`packages/llm` 32 green, `apps/server/test/llm-admin.test.ts` 11 green) plus the
 full suite `./scripts/deploy.sh` runs before the restart. The two `linux/arm64`
-images are built on the Pi from this tree; the deploy is declared below.
+images are built on the Pi from this tree. `./scripts/deploy.sh` ran at 22:04 on
+the Pi: typecheck clean, **446 tests in 42 files green**, both bundles and both
+`linux/arm64` images built, `sudo systemctl restart
+docker-compose@ai-society-game` at 22:05, `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `GET /api/status` → world
+`society` at tick 107 655, **524 events**, digest `6ce0937a2186150a`,
+`will.enabled true`, journal 718, unit `active`. The served bundle is
+`index-D2GZh04S.js` and the new copy is in it (checked on the wire: *"called
+without a key"* is in the deployed JavaScript, so the panel the players get is
+the one committed).
 
 **2026-11-14, session 37 — the x86 host online, and the Pi keeps the images.**
 `ssh ops@192.0.2.12` answered at 18:44 (16 cores, 60 GB). The tree was
