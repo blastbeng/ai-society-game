@@ -40,11 +40,17 @@ export class WaterReach {
    * Flood the ground within `radius` tiles of a point, unless a flood that
    * already covers the point is held. Returns the radius actually covered.
    */
-  cover(x: number, y: number, radius: number = BODY.WATER_COVER_RADIUS_TILES): number {
+  cover(x: number, y: number, radius: number = this.radius || BODY.WATER_COVER_RADIUS_TILES): number {
     const cx = Math.round(x);
     const cy = Math.round(y);
     if (this.radius > 0 && Math.abs(cx - this.x0) + Math.abs(cy - this.y0) <= this.radius) return this.radius;
     this.flood(cx, cy, radius);
+    return this.radius;
+  }
+
+  /** The radius of the field held right now, tiles. Read by the audits and the
+   *  tests; the walker only ever asks `distance`. */
+  get radiusTiles(): number {
     return this.radius;
   }
 
@@ -124,20 +130,46 @@ export class WaterReach {
   /**
    * Walk distance to the nearest bank, or -1 when no bank can be walked to.
    *
-   * "No bank" is only believed when the flood is centred on the place: at the
-   * edge of the disc a walk that leaves and comes back is cut, and a body told
-   * it is stranded beside water it can see would die there. Near the centre the
-   * answer is final.
+   * Two things can make the first answer a lie, and both are repaired here:
+   *
+   * 1. **The place is near the edge of the disc.** A walk that leaves the disc
+   *    and comes back is cut, so "no bank" is only believed when the flood is
+   *    centred on the place. Near the centre the answer is final.
+   * 2. **The bank is beyond the horizon.** The radius is the flood's own budget
+   *    (`WATER_COVER_RADIUS_TILES`), not a property of the ground: a body twenty
+   *    steps past it was told there was no water while a river ran one bend
+   *    away. When the centred flood still has no label the disc is re-made once
+   *    at `WATER_COVER_GROW_TILES`, and the answer is read again.
+   *
+   * Only after both is a body told it stands in a place with no water, and only
+   * then does the reflex layer fall back on what the eye can see.
+   *
+   * `grow = false` is for a caller that asked about a disc of its own (the spawn
+   * search floods the whole home range of a band and needs the walk *inside*
+   * it): growing the disc there answers a question nobody asked and, measured,
+   * doubled the cost of choosing a spawn.
    */
-  distance(x: number, y: number): number {
+  distance(x: number, y: number, grow = true): number {
     this.cover(x, y);
-    let d = this.read(x, y);
-    if (d >= 0) return d;
+    // A label read inside the disc is final and costs nothing: this is the call
+    // every thirsty body makes on every step, and a flood here would be a flood
+    // per step.
+    const d0 = this.read(x, y);
+    if (d0 >= 0) return d0;
     const cx = Math.round(x);
     const cy = Math.round(y);
+    // No label. Either the flood was cut at the rim (the walk leaves the disc
+    // and comes back), or the bank is beyond the horizon. Re-centre first.
+    let d = d0;
     if (Math.abs(cx - this.x0) + Math.abs(cy - this.y0) > this.radius / 3) {
       this.flood(cx, cy, this.radius);
       d = this.read(x, y);
+      if (d >= 0) return d;
+    }
+    // The horizon was the answer, not the ground: grow once and ask again.
+    if (grow && this.radius < BODY.WATER_COVER_GROW_TILES) {
+      this.flood(cx, cy, BODY.WATER_COVER_GROW_TILES);
+      return this.read(x, y);
     }
     return d;
   }

@@ -568,6 +568,25 @@ export const BODY = {
    * a body that leaves the disc has it re-made around itself.
    */
   WATER_COVER_RADIUS_TILES: 48,
+  /**
+   * How far the water disc grows when it comes up empty.
+   *
+   * The radius above is a *budget of the flood*, not a property of the ground:
+   * a body twenty steps beyond it used to be told there was no water, and told
+   * so while a river ran one bend away. Measured (session 32, `scripts/measure-water.ts`,
+   * 3 281 sampled places on seeds 1234/42/7): with a 48-tile disc **7.4 % of the
+   * ground had no bank the walker could reach and 7.5 % of the places a thirsty
+   * body walks from never arrived**; the histogram of the true walk
+   * (`scripts/measure-water.ts`, seed 42) showed **37 of 41** stranded places
+   * needed a walk of 49–96 steps, and exactly one needed more than 96.
+   *
+   * So the disc is re-flooded once at this radius before a body is told it has
+   * no water. 96 steps is 384 m: beyond it the answer is a desert, and that is
+   * the honest answer. The cost is paid only where the first disc failed and is
+   * cached for every body standing there (measured: 0.15 s for 48, 0.66 s for
+   * 96, 2.5 s for 192 — which is why the ceiling is 96 and not 192).
+   */
+  WATER_COVER_GROW_TILES: 96,
   /** Longest walk a body will follow to a bank before giving up on that water. */
   WATER_PATH_STEPS: 600,
 

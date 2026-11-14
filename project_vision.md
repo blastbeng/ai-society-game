@@ -71,6 +71,79 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-14, session 32 — the horizon is a budget of the flood, not a property of the ground
+
+The last gap of session 30's thirst audit is closed, and the diagnosis it left in
+the README ("a pocket of terraces with no bank reachable within
+`WATER_COVER_RADIUS_TILES`") was wrong in one word: it was not a pocket, it was
+the **horizon**. Measured before touching anything, with a new harness that is
+part of the session (`scripts/measure-water.ts`, 3 281 sampled places on seeds
+1234/42/7, ±240 tiles around each spawn, stride 12): **244 places had no bank the
+walker could reach (7.4 %), and 247 left a thirsty body without a drink — only
+92.5 % arrived**. The histogram of the true walk (seed 42) is the number that
+decided the fix: **37 of 41 stranded places needed 49–96 steps and exactly one
+needed 97–192.** A body told "no water here" stood one tile past a 48-step disc
+with a river one bend away.
+
+**Decision 1 (binding): the radius is the cost of a search, never a fact about
+the ground.** `WaterReach.distance()` re-floods once at
+`WATER_COVER_GROW_TILES` (96 steps = 384 m) when the centred 48-tile flood has no
+label, and the widened field is kept (`cover()` defaults to the radius held) so
+every body standing in that region reads the same answer and nobody pays twice.
+Only after both horizons are empty is a body told it stands in a place with no
+water; the reflex fallback (`towardWater`, then `downhill`) is unchanged and now
+applies to the 1 % of ground that is 384 m or more from a bank. Result: **0.73 %
+unlabelled, 99.3 % arrival** (3 257 of 3 281, mean 23.7 steps). The ceiling is 96 and not 192 for
+a measured reason: a flood costs 0.15 s at 48, 0.66 s at 96 and 2.5 s at 192.
+
+**Decision 2 (binding): the spawn search asks without growing.** `findSpawn`
+floods the band's own home range itself (`bandCanDrink`) and needs the walk
+*inside* that disc; growing it there answered a question nobody asked and doubled
+the search (15.3–24.3 s per seed against 10.3–13.6 s). `distance(x, y, grow =
+false)` is that explicit mode, documented at the call sites. The spawn
+coordinates are unchanged on six seeds, so the determinism of the map survives a
+change made for a body's sake.
+
+**Decision 3: an approach that was measured and thrown away (recorded so it is
+not re-invented).** The first attempt was a per-tile **descent on the filled cell
+surface of the hydrology** — "water runs downhill, the filled surface has no
+interior minimum that is not water, a lower cell is therefore on the way". It is
+right in principle and wrong at this resolution: the filled surface is *constant
+inside an 8-tile cell*, so a per-tile descent stalls at the first cell boundary —
+measured, **0 of 224** stranded places arrived. The field that would be correct
+is the hydrology's own `flow` array (which carries flats through the BFS to the
+outlet), and it is not exposed; a coarse flood over the same data costs **1.2 s
+per cold hydrology block**, which cannot happen inside a tick. Deleted, with this
+paragraph as the tombstone.
+
+**Decision 4 (process, repeating session 29): the measurement harness is part of
+the unit.** `scripts/measure-water.ts` walks the *shipped* rule from every
+sampled place, prints one JSON line per seed and a final summary, writes nothing
+and is a pure function of the seed, so the next session can re-measure instead of
+arguing. Its baseline numbers are in the README (session 32) and in §6.
+
+**Verdicts of this session's audit** (kept / fixed / rewritten / deleted):
+`WaterReach.distance` — **rewritten** (the edge-only re-flood became a centred
+re-flood plus one growth); `WaterReach.cover` — **fixed** (the default radius is
+the field held, so a widened disc is not thrown away by the next read);
+`radiusTiles` — **added** (a read-only accessor, so a test can prove *which*
+disc answered); `spawn.ts`'s three water reads — **fixed** (`grow = false`);
+the per-tile descent on the filled cell surface — **deleted** (0/224, see
+decision 3); `BODY.downhill` and `BODY.towardWater` — **kept** untouched (they
+are now the last resort beyond 384 m, and no measurement says they are wrong
+there); `BODY.WATER_COVER_RADIUS_TILES` 48 — **kept** (it is the cheap first
+question, asked at 0.15 s); the sea/lake/river judgement, the route search, the
+`canStep` rule — **not touched**.
+
+**Trade-offs / open.** A stranded body pays 0.66 s once per region, inside the
+tick; it is rare (0 % around the spawn) but it is a spike, not a smooth cost, and
+if a future session finds many bodies stranded at once the answer is to flood the
+grown disc in the chunk worker, not to shrink the horizon. The mean walk grew
+from 19.8 to 23.7 steps: bodies now reach water that is farther, which is the
+point. Still open from session 30 and untouched here: **a body is born on the
+corner of its tile**, and **a lesson can cross a band in one pass** — both
+declared, both still owed a measurement.
+
 ### 2026-11-13, session 31 — a beard is a grown man's, and the ladder is whole
 
 **1. The face is the body's, and the hair is behind it (binding).** A player

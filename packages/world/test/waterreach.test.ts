@@ -82,7 +82,7 @@ describe('the water disc grows when it comes up empty', () => {
     body.actionUntil = 0;
     const before = body.waterL;
     let tick = 0;
-    for (let i = 0; i < 200 && body.waterL <= before; i++) {
+    for (let i = 0; i < 60 && body.waterL <= before; i++) {
       tick += BODY.MAX_STEP_MINUTES ?? 2;
       stepBodies(world, [body], tick, 2);
     }

@@ -11,6 +11,27 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-14, session 32): **the water disc grows to the bank it could not
+  see.** A thirsty body asked a flood over a 48-tile disc where the nearest bank
+  was; a place twenty steps beyond the rim was told *there is no water* and the
+  reflex layer fell back on "water in sight, else ten steps downhill" — a rule
+  that stops on the first flat terrace and points down faces the legs may not
+  take. Measured with `scripts/measure-water.ts` over **3 281 sampled places** on
+  seeds 1234/42/7 (±240 tiles around the spawn, `npx tsx
+  scripts/measure-water.ts --seeds 1234,42,7`): **244 places had no bank the
+  walker could reach (7.4 %) and 247 left the body without a drink — 92.5 %
+  arrived**. The histogram of the true walk (seed 42) showed **37 of 41 stranded
+  places needed 49–96 steps and one needed 97–192**, so the horizon was the whole
+  problem, not the ground: the disc is now re-flooded **once** at
+  `WATER_COVER_GROW_TILES` 96 (384 m) before a body is told it stands in a
+  desert, and the wider field is kept for every body standing in it. After:
+  **24 unlabelled (0.73 %), 3 257 arrived (99.3 %), mean 23.7 steps**; the 0.7 %
+  that remains is more
+  than 384 m from any bank, which is the honest answer and is pinned by a test.
+  Cost measured: 0.15 s for a 48-tile flood, 0.66 s for 96, 2.5 s for 192 (why
+  the ceiling is 96); the spawn search asks *without* growing (it floods the
+  band's home range itself) and stayed at 10.3–13.6 s per seed against 15.3–24.3 s
+  when it paid for the growth — with the same spawn coordinates.
 - Fixed (2026-11-13, session 31): **a beard is a grown man's, and long hair is
   not one.** A player reported women with beards. The cause was not the beard
   rule but the *hair*: the fall of long hair was painted as one curtain from
@@ -150,7 +171,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | Milestone | State | Notes |
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
-| **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5) |
+| **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, §6) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
 | S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
@@ -191,6 +212,7 @@ so there is never a second copy of the world.
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
 | `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
+| `npx tsx scripts/measure-water.ts --seeds 1234,42,7` | can a thirsty body actually get a drink: from every sampled place of a ±240-tile square, the shipped walker is followed until it stands at a bank (cap 600 steps). Prints the places the flood cannot label, the arrivals and the mean walk — the number behind the disc's growth (session 32: 92.5 % → 99.3 %) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
@@ -303,6 +325,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
 | `ARRIVE_TILES` | `0.35` | the radius at which a body **stands on** a place instead of near it: below half a tile, so the walk puts it into the tile it named. The walk and the arrival test read the same number — with `REACH_TILES` (1.3) they disagreed and a thirsty body stopped a tile short of the bank, drank from the aim point or from nothing, and died there (session 30) |
 | `WATER_COVER_RADIUS_TILES` | `48` | one flood of the ground serves the whole band; `WATER_PATH_STEPS` 600 |
+| `WATER_COVER_GROW_TILES` | `96` | how far the water disc grows when it comes up empty before a body is told it stands in a desert. A budget of the flood, not a property of the ground: 37 of 41 measured stranded places needed 49–96 steps (session 32). The cost is paid only where the small disc failed (0.66 s against 0.15 s at 48), and the wider field is kept for every body standing in it |
 | `SENSE_CELL_TILES` | `8` | the weather the body feels is the weather field, sampled per cell |
 | `TILE_CACHE` / `WEATHER_CACHE` / `LOCAL_CACHE` | `24 000` / `4 096` / `8 192` | render/sampling caches: evictable, never state |
 
@@ -583,6 +606,57 @@ horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
 ## 5. What changed
+
+### 2026-11-14, session 32 — the horizon was the desert
+
+The gap session 30 left open was described as "a pocket of terraces with no bank
+reachable inside `WATER_COVER_RADIUS_TILES`". It was measured before it was
+touched, and it was not a pocket.
+
+**1. The measurement first, because the claim was a story.** A new harness,
+`scripts/measure-water.ts`, walks the *shipped* rule from every sampled place of
+a ±240-tile square around the spawn (stride 12, seeds 1234/42/7 — 3 281 places),
+following `nextWaterStep` until it stands at a bank or runs out of steps. Before
+any change: **244 places the flood could not label (7.4 %), 3 034 arrivals
+(92.5 %), mean walk 19.8 steps**. A histogram of the true walk, computed by a
+throwaway flood at tile resolution on seed 42, said where the seam was: of 41
+stranded places **37 needed 49–96 steps, 3 needed 48 or fewer, exactly 1 needed
+more than 96**. So the flood's horizon — a 48-tile disc chosen as a cost — was
+the whole defect, one tile beyond it being indistinguishable from a desert.
+
+**2. The disc grows once, and the grown field is kept.** `WaterReach.distance()`
+re-floods at `WATER_COVER_GROW_TILES` (96 steps, 384 m) when the centred flood has
+no label, and `cover()` now defaults to the radius held, so a widened disc is not
+thrown away by the next read and every body standing in that region reads the
+same answer. A body is told it has no water only after both horizons are empty.
+The radius is still a *cost*: 0.15 s at 48, 0.66 s at 96, 2.5 s at 192 measured on
+this host, and 96 is where the histogram put the cut. After: **24 unlabelled
+(0.73 %), 3 257 arrivals (99.3 %), mean walk 23.7 steps** — the walk is longer
+because the bodies now walk to water that is farther instead of stopping in a
+place where they were told there was none.
+
+**3. The spawn search does not pay for it.** `findSpawn` floods the band's own
+home range and asks about the walk *inside* it, so the three calls there pass
+`grow = false`. Measured: with growth the search took 15.3–24.3 s per seed,
+without it 10.3–13.6 s, and the spawn coordinates are identical on six seeds —
+the map's determinism survives a change made for a body's sake.
+
+**4. A wrong answer that was measured and deleted.** The first attempt was a
+per-tile descent on the hydrology's filled cell surface ("water runs downhill, so
+a lower cell is on the way"). It is right in principle and stalls in practice:
+the filled surface is *constant inside an 8-tile cell*, so the descent stops at
+the first cell boundary — **0 of 224** stranded places arrived. The field that
+would work is the hydrology's own flow array (unexposed), and a coarse flood over
+the same data costs 1.2 s per cold hydrology block, inside a tick. Deleted, with
+the reason recorded in `project_vision.md` so it is not invented again.
+
+**5. A bug this session put in and took out before it landed.** The first version
+of `distance()` re-flooded whenever the place was more than a third of the radius
+from the disc's centre — even when the answer was already labelled. That is a
+flood per thirsty step: `body.test.ts` went from 200 s to more than 15 minutes
+without finishing a single test. The early return on a labelled answer is the
+load-bearing line, and it is now commented as such: **a query about a place
+inside the disc must never cost a flood.**
 
 ### 2026-11-13, session 30 — a shore grows its own climate, and a terrace is the ground rolling
 
@@ -2296,6 +2370,31 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 32** (the water disc grows to the bank it could not see) touched
+`packages/world/src/waterreach.ts` (the growth in `distance`, the wider default
+in `cover`, a read-only `radiusTiles`), `packages/world/src/params.ts`
+(`WATER_COVER_GROW_TILES`), `packages/world/src/spawn.ts` (three calls ask
+without growing), `packages/world/test/waterreach.test.ts` (new, 5 tests) and
+`scripts/measure-water.ts` (new). No renderer, no UI, no API, no schema of the
+world. **The x86 host was offline** (`ssh ops@192.0.2.12` → `Connection
+timed out` at 02:03 on 2026-11-14): build, typecheck and tests ran on the RPi5,
+which was under memory pressure all session (7.7 GB of 8 GB used by other
+services, 10.8 GB of swap), so the suite was run **file by file** instead of in
+two workers.
+
+| Audit (session 32) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 hits in `waterreach.ts` and `measure-water.ts`**. The only bound this session adds is `WATER_COVER_GROW_TILES` 96, a **budget of one flood** (0.66 s against 0.15 s at 48, 2.5 s at 192): it decides how far one search looks before it answers "no water", never which water exists, which body exists or how long the world runs. `WATER_PATH_STEPS` 600 and the disc's 48 remain what they were |
+| Sandbox | `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `packages/world/src`, `scripts/measure-water.ts` and the new test: every hit is a substring of a legitimate word — `transmission`/`TransmissionMode` (a record changing hands), `question` (a deliberation's input), `described`. **No objective, no score, no unlock, no win or lose condition**, and the new code assigns nothing to anybody: it answers where the water is. `packages/world/test/purity.test.ts` green; the idle run (`apps/server/test/sim.test.ts`) untouched and green |
+| 2D isometric | nothing drawn: `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the touched files → **0**. Elevation levels, y-sorting, per-object shadows and the north-up camera are untouched |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): no sprite is smaller and nobody became harder to follow |
+| Determinism | the flood is a pure function of `(seed, centre, radius)` and the growth adds no draw and no clock: a test asserts that the same place answers the same, and `findSpawn` returns the **same coordinates on six seeds** before and after this session (measured: 1234 `-3168,-1632`, 42 `-2784,-768`, 7 `-1656,1272`, 99 `2712,792`, 5 `3192,-1416`, 13 `3432,-1512`) |
+| The unit, measured | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` (3 281 sampled places, ±240 tiles, stride 12): **before 244 unlabelled / 3 034 arrived (92.5 %), mean 19.8 steps; after 24 unlabelled / 3 257 arrived (99.3 %), mean 23.7 steps**. Per seed before → after: 1132/1137 → 1135/1137, 782/951 → 948/951, 1120/1193 → 1174/1193. The mean walk grows by 3.9 steps because the bodies now reach water that is farther instead of stopping |
+| An approach that was measured and thrown away | the first attempt at "the way out of a place the flood cannot label" was a per-tile descent on the **filled cell surface of the hydrology** (steepest lower cell, one tile at a time). Measured: **0 of 224** stranded places arrived, because the filled surface is constant inside a 8-tile cell, so a per-tile descent stalls at the first cell boundary. The correct field would be the hydrology's own `flow` array, which is not exposed, and a coarse flood over the same data costs **1.2 s per cold hydrology block** — inside a tick. Deleted, and the reason is recorded in `project_vision.md` so it is not re-invented |
+| Cost | flood of radius 48 = **151 ms**, 96 = **659 ms**, 192 = **2 527 ms** on this host. The growth is paid only where the 48-disc failed (0 % around the spawn, 6–7 % of the surface at 240 tiles) and the widened field is kept, so a body that stays in the region does not pay twice. The spawn search asks with `grow = false` because it floods the band's own home range: with growth it took **15.3–24.3 s** per seed, without it **10.3–13.6 s** (the same coordinates) |
+| Tests | `packages/world/test/waterreach.test.ts`: 5 tests, 23 s on this host — the disc grows and keeps the wider field; the walk from a grown place ends on a bank with the count at 0; a place 384 m from water is refused **only after** the full horizon was tried; a body put there with its water at a tenth **drinks** (stepped by `stepBodies`, as the server steps it); a dry place invents no bank. **The whole suite, file by file on this host: 379 tests in 37 files, all green** (world 229, server 60, web 90) and `npm run typecheck` clean |
+| Deploy | bundles rebuilt (`npm run build`: `index-tEaMaHYV.js`, `server.cjs`), both `linux/arm64` images rebuilt, unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 05:33 on 2026-11-14; `GET /api/health` → `{"ok":true,"db":"ok","worlds":1}`, `GET /api/status` → world `society` at tick 98 110, 199 events, and the served client is the new bundle (`index-tEaMaHYV.js`) |
+
 **Session 31** (a beard is a grown man's, and the ladder is whole) touched
 `apps/web/src/render/bodysprite.ts` (the fall of long hair, `facialHairOf`,
 `BodyLook.ageYears`), `apps/web/src/render/world.ts` (the age on the look),
@@ -2775,6 +2874,24 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-14, session 32 — the x86 host offline, and the Pi under memory
+pressure: the suite run file by file.** `ssh ops@192.0.2.12` →
+`Connection timed out` at 02:03. On the Pi, `free -m` read **7.7 GB of 8 GB in
+use by other services and 10.8 GB of swap**, and a two-worker `vitest run` was
+killed by memory pressure after ~30 minutes without printing a summary — twice,
+with no OOM line in the journal to point at. The suite was therefore run **one
+file at a time** (`npx vitest run <file> --reporter=dot`, one thread), which is
+the only way it completes on this host today; the timings below are that run and
+are not comparable with the 113 s the x86 host takes for the whole suite.
+
+That run, 2026-11-14: `packages/world` 229 tests in 20 files (body 232 s for 21,
+`waterreach` 23 s for 5, hydrology 20 s for 8, **reproduction ~25 minutes for 15**
+— the slowest file on a loaded host), `apps/server` 60 tests in 7 files,
+`apps/web` 90 tests in 10 files: **379 tests, 37 files, all green**;
+`npm run typecheck` clean on all four projects. `flora.test.ts` still takes
+26–82 s per test for the terrain-wide sweeps, which is what a planet-wide sample
+costs.
+
 **2026-11-13, session 28, unit 2 — the flora verified on the x86 host and
 deployed from the Pi.** The x86 host answered; the tree was synchronised with
 **git** (push to the bare mirror, then `git fetch` and `git checkout --detach
@@ -3142,11 +3259,20 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   forward as a claim. What is left is a gap, not a death rate: the flood is
   proven correct (a property check over **1 022 walkable places on six seeds**
   found no walk that ends on ground a body cannot drink from and no step the legs
-  cannot take), but **4–12 % of sampled places have no labels at all** — they are
-  inside a pocket of terraces with no bank reachable within
-  `WATER_COVER_RADIUS_TILES`, and a body there falls back to `downhill` /
-  `towardWater`. Closing that means letting a body walk *out* of a pocket on the
-  same field — the next unit.
+  cannot take), but **4–12 % of sampled places had no labels at all** and the
+  fallback (`downhill` / `towardWater`) was not a walk to water.
+  *Closed in session 32*, and the diagnosis of session 30 was wrong in one word:
+  it was **not a pocket**, it was the **horizon**. Measured with
+  `scripts/measure-water.ts` over 3 281 places on three seeds: 7.4 % were
+  unlabelled, 7.5 % never arrived, and the histogram of the true walk showed 37
+  of 41 stranded places needed **49–96 steps** — one tile past the disc and a
+  whole flood away from the bank. The disc is now re-flooded once at
+  `WATER_COVER_GROW_TILES` (96 steps), the widened field is kept for everybody
+  standing in it, and the arrival rate went from **92.5 % to 99.3 %** (3 257 of
+  3 281). The remaining 0.7 % is 384 m or more from water — a desert, and the
+  honest answer, held by a test that asserts the refusal only comes after the
+  full horizon has been tried. A body that still finds nothing falls back on
+  `towardWater` and then `downhill`, exactly as before.
 - **A body is born on the corner of its tile (found 2026-11-13, session 30).**
   `spawnBand` gives a body `spawn.x + 0.5, spawn.y + 0.5` and `homeX/homeY` the
   same, while every read of the ground is `Math.round(x)`; a position on a tile

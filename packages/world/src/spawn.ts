@@ -451,11 +451,11 @@ function bandCanDrink(reach: WaterReach, x: number, y: number): boolean {
   // The flood must be exact for the whole home range of the band, not for one
   // tile: the ground is flooded over the disc the band will live in.
   reach.cover(x, y, 2 * r + WORLD.SPAWN_WATER_REACH_TILES + 4);
-  const centre = reach.distance(x, y);
+  const centre = reach.distance(x, y, false);
   if (centre < 0 || centre > limit) return false;
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
-    const d = reach.distance(Math.round(x + Math.cos(ang) * r), Math.round(y + Math.sin(ang) * r));
+    const d = reach.distance(Math.round(x + Math.cos(ang) * r), Math.round(y + Math.sin(ang) * r), false);
     if (d < 0 || d > limit) return false;
   }
   return true;
@@ -464,7 +464,7 @@ function bandCanDrink(reach: WaterReach, x: number, y: number): boolean {
 function reachableBank(reach: WaterReach, x0: number, y0: number, maxTiles = WORLD.SPAWN_WATER_REACH_TILES): { distance: number; kind: 'sea' | 'lake' | 'river' } | null {
   const x = Math.round(x0);
   const y = Math.round(y0);
-  const distance = reach.distance(x, y);
+  const distance = reach.distance(x, y, false);
   if (distance < 0 || distance > maxTiles) return null;
   const kind = reach.waterKind(x, y);
   return kind ? { distance, kind } : null;
