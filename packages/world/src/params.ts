@@ -870,3 +870,56 @@ export const COLLECTIVE = {
 
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */
 export const LEVEL_PX = WORLD.LEVEL_PX;
+
+/**
+ * What a person from outside the world may do to it — and what it costs.
+ *
+ * The player is an external presence: they speak to one body and they may hand
+ * matter to it. These numbers are **budgets of the player's influence**, never
+ * caps on the world: no body is limited by them, no idea is, and nothing about
+ * the simulation is truncated. A world with nobody playing is unaffected by
+ * every one of them.
+ *
+ * Everything here is either a limit on one act (how many words fit in a line,
+ * how much food one hand can carry) or a limit on how often the same hand may
+ * act (a cooldown in simulated minutes, a real-time rate, a daily budget).
+ */
+export const PLAYER = {
+  /** Characters of one spoken line. A longer message is a speech, not a word. */
+  SPEAK_MAX_CHARS: 240,
+  /**
+   * How many of the last exchanges with a body are given back to it as its own
+   * memory of being addressed. A mind's conversation memory, not the world's.
+   */
+  SPEECH_MEMORY: 6,
+  /** Simulated minutes before the same body can be addressed again. */
+  SPEAK_COOLDOWN_MINUTES: 1,
+  /**
+   * The most a hand can carry in one act. Food is handed over as energy; the
+   * body takes what fits in its own stores and the rest is not created.
+   */
+  GIFT_KCAL_MAX: 1_200,
+  GIFT_WATER_L_MAX: 1.5,
+  /** The default hand: one meal, one drink. */
+  GIFT_KCAL: 600,
+  GIFT_WATER_L: 0.8,
+  /** Simulated minutes before the same body can be given matter again. */
+  GIFT_COOLDOWN_MINUTES: 60,
+  /**
+   * Kilocalories one world may receive from outside in one simulated day. It is
+   * a budget of the god hand — what keeps a world from being a hand-fed zoo —
+   * and it is summed from the action journal, not stored as a second state.
+   */
+  GIFT_BUDGET_KCAL_PER_DAY: 6_000,
+  /**
+   * Acts a single account may make per real minute, across every body and every
+   * world. A rate, not a quota: the world does not stop when it is reached.
+   */
+  ACTIONS_PER_MINUTE: 20,
+} as const;
+
+/**
+ * Who may do what. A viewer observes; every account with access to a world is a
+ * player in it, because the world is a sandbox and not a ladder.
+ */
+export const PLAYER_ROLES = ['user', 'admin'] as const;

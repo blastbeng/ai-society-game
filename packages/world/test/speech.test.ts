@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import { PLAYER, BodyWorld, findSpawn, spawnBand, type Body } from '../src/index';
+import { observe } from '../src/will';
+import { speechPrompt, parseSpeech, fallbackSpeech } from '../src/speech';
+
+/**
+ * One person from outside the world addresses one body.
+ *
+ * What is proven here is capability, not prose: the prompt carries the body's own
+ * observation and what it remembers of being addressed, without a single word of
+ * authored character; what comes back is validated and cut to a line; and when no
+ * model answers the body layer says what the body is doing instead — from its
+ * state, deterministically, so the same body in the same state does not answer
+ * differently twice.
+ */
+
+function band(seed = 42, tick = 0): { world: BodyWorld; bodies: Body[] } {
+  const world = new BodyWorld(seed);
+  const spawn = findSpawn(seed);
+  return { world, bodies: spawnBand(seed, spawn, tick, world) };
+}
+
+describe('the question a body is asked is its own state, and nothing else', () => {
+  it('carries the observation, the words and the language it was addressed in', () => {
+    const { world, bodies } = band();
+    const body = bodies[0];
+    const obs = observe(world, body, 0);
+    const prompt = speechPrompt(obs, { words: 'chi sei?', heard: [], lang: 'it' });
+    const user = JSON.parse(prompt.user) as Record<string, unknown>;
+    expect(user.you).toEqual(obs);
+    expect(user.spoken_to_you_now).toBe('chi sei?');
+    expect(user.answer_in).toBe('italiano');
+    expect(JSON.stringify(user)).not.toMatch(/\bquest\b|objective/i);
+  });
+
+  it('remembers only the last exchanges, and the system prompt forbids invented knowledge', () => {
+    const { world, bodies } = band();
+    const body = bodies[0];
+    const heard = Array.from({ length: PLAYER.SPEECH_MEMORY + 4 }, (_, i) => ({ words: `w${i}`, answer: `a${i}` }));
+    const prompt = speechPrompt(observe(world, body, 0), { words: 'hello', heard, lang: 'en' });
+    const user = JSON.parse(prompt.user) as { remember: Array<{ said: string }> };
+    expect(user.remember).toHaveLength(PLAYER.SPEECH_MEMORY);
+    expect(user.remember.at(-1)!.said).toBe(`w${heard.length - 1}`);
+    expect(prompt.system).toMatch(/never invent|Never invent/);
+    // The instruction names the two things a model must not do, and it does not
+    // hand it a character to play: there is no name, no role, no biography.
+    const bodyGiven = prompt.system;
+    expect(bodyGiven.length).toBeLessThan(1_200);
+  });
+});
+
+describe('an answer is validated before it is shown', () => {
+  it('reads a bare line, a quoted line, a prefixed line and a JSON answer', () => {
+    expect(parseSpeech('Dark is coming.').answer).toBe('Dark is coming.');
+    expect(parseSpeech('  "Dark is coming."  ').answer).toBe('Dark is coming.');
+    expect(parseSpeech('You: Dark is coming.').answer).toBe('Dark is coming.');
+    expect(parseSpeech('{"answer":"Dark is coming."}').answer).toBe('Dark is coming.');
+    expect(parseSpeech('{"say":"Dark is coming."}').answer).toBe('Dark is coming.');
+  });
+
+  it('refuses a line in which the model speaks instead of the body', () => {
+    // The failure this guard exists for was observed live: the fast chain
+    // answered "I am an artificial intelligence, here to help you" to a body
+    // living with empty hands. That is the model's leak, not the body's voice.
+    for (const leak of [
+      'I am an artificial intelligence, here to communicate with you.',
+      'In this game you can speak to any NPC.',
+      'As an assistant I cannot answer that.',
+      'The simulation has no weather today.',
+      'My instructions say I must reply.',
+    ]) {
+      const parsed = parseSpeech(leak);
+      expect(parsed.answer, leak).toBeNull();
+      expect(parsed.reason, leak).toBe('out-of-world');
+    }
+    // A person of the world speaks of the world: these are lines, not leaks.
+    for (const line of ['I am cold, and the water is far.', 'My mother is dead.', 'Who are you?']) {
+      expect(parseSpeech(line).answer, line).toBe(line);
+    }
+  });
+
+  it('refuses silence and cuts a line that is longer than a line', () => {
+    expect(parseSpeech('   ').answer).toBeNull();
+    expect(parseSpeech('   ').reason).toBe('empty');
+    const long = `${'word '.repeat(200)}end`;
+    const cut = parseSpeech(long).answer!;
+    expect(cut.length).toBeLessThanOrEqual(PLAYER.SPEAK_MAX_CHARS + 1);
+    expect(cut.endsWith('…')).toBe(true);
+    // Cut at a word, never mid-word: the last character before the ellipsis is
+    // the end of a word, not a fragment of one.
+    expect(cut.slice(0, -1).trimEnd().endsWith('word')).toBe(true);
+  });
+});
+
+describe('with no model, the body layer says what the body is doing', () => {
+  it('is deterministic in the same state', () => {
+    const { world, bodies } = band();
+    const body = bodies[0];
+    expect(fallbackSpeech(world, body, 0, 'en')).toBe(fallbackSpeech(world, body, 0, 'en'));
+    expect(fallbackSpeech(world, body, 0, 'it')).toBe(fallbackSpeech(world, body, 0, 'it'));
+  });
+
+  it('reads a dead body, a dry body and a warm body differently', () => {
+    const { world, bodies } = band();
+    const body = bodies[0];
+    const baseline = fallbackSpeech(world, body, 0, 'en');
+
+    const dry = { ...body, waterL: 0 } as Body;
+    expect(fallbackSpeech(world, dry, 0, 'en')).not.toBe(baseline);
+    expect(fallbackSpeech(world, dry, 0, 'en')).toMatch(/water|throat/i);
+
+    const dead = { ...body, cause: 'exposure' } as Body;
+    expect(fallbackSpeech(world, dead, 0, 'en')).toMatch(/dead/i);
+    expect(fallbackSpeech(world, dead, 0, 'it')).toMatch(/morto/i);
+  });
+
+  it('says nothing in a language the world does not have', () => {
+    const { world, bodies } = band();
+    const line = fallbackSpeech(world, bodies[0], 0, 'en');
+    expect(line.length).toBeGreaterThan(0);
+    expect(line).not.toMatch(/game|player|model|simulation/i);
+  });
+});

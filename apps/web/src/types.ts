@@ -174,3 +174,45 @@ export interface WorldState {
 }
 
 export type { FrameInfo };
+
+/** One line of a conversation: what was said to a body, and what it answered. */
+export interface ExchangeView {
+  tick: number;
+  said: string;
+  answer: string;
+  /** `network` when a model answered, `fallback` when the body layer did. */
+  via: 'network' | 'fallback' | string;
+  model: string | null;
+}
+
+export interface SpeakView {
+  bodyId: string;
+  said: string;
+  answer: string;
+  via: 'network' | 'fallback';
+  model: string | null;
+  tick: number;
+  reason: string | null;
+}
+
+export interface GiftView {
+  bodyId: string;
+  kind: 'food' | 'water';
+  absorbed: number;
+  unit: 'kcal' | 'l';
+  tick: number;
+  energy: number;
+  water: number;
+}
+
+export interface PlayerView {
+  budget: { left: number; perMinute: number };
+  limits: {
+    speakMaxChars: number;
+    speakCooldownMinutes: number;
+    giftKcal: number;
+    giftWaterL: number;
+    giftCooldownMinutes: number;
+    giftBudgetKcalPerDay: number;
+  };
+}

@@ -5,11 +5,12 @@ import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import {
-  BodyWorld, WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  BodyWorld, PLAYER, WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
 import { Deliberator } from './deliberate';
+import { PlayerActions, PlayerError } from './player';
 import { loadLlmRuntime, saveLlmRuntime, validateOverrides, type LlmSecrets } from './llm-settings';
 import {
   checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
@@ -109,6 +110,19 @@ const llmSaveSchema = z.object({
   apiKey: z.string().max(1_000).optional(),
 });
 const llmProbeSchema = z.object({ models: z.array(z.string().min(1).max(200)).max(12).optional() });
+/**
+ * What a player may say to a body, and what one hand may carry. The numbers are
+ * `PLAYER`'s, so the API cannot accept a line the engine would not have written
+ * nor a gift bigger than the world's own documentation allows.
+ */
+const speakSchema = z.object({
+  words: z.string().trim().min(1).max(PLAYER.SPEAK_MAX_CHARS),
+  lang: z.enum(['it', 'en']).optional(),
+});
+const giftSchema = z.object({
+  kind: z.enum(['food', 'water']),
+  amount: z.number().finite().positive().optional(),
+});
 
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
@@ -132,6 +146,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   await app.register(websocket);
 
   const sockets = new Set<SocketLike>();
+  /**
+   * One place that speaks to every open screen. It is defined here, before
+   * anything that can call it at construction time (the recorder, the player's
+   * hand), because a `const` arrow used before its line is a crash at startup
+   * and not at the moment of the call.
+   */
+  const broadcast = (message: Record<string, unknown>): void => {
+    const data = JSON.stringify(message);
+    for (const socket of sockets) {
+      try {
+        if (socket.readyState === 1) socket.send(data);
+      } catch {
+        sockets.delete(socket);
+      }
+    }
+  };
   const runtimes = new Map<string, WorldRuntime>();
   const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
   for (const row of allWorlds) {
@@ -160,6 +190,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     });
   };
   const deliberator = new Deliberator({ client: llm, emit: record });
+  /**
+   * The player's hand: speech and matter, outside the tick and never awaited by
+   * it. It shares the one gateway client with the will — the budget, the
+   * blacklist and the breaker belong to the network, not to the feature.
+   */
+  const player = new PlayerActions({ store, client: llm, emit: record, broadcast });
 
   /** The one account allowed to change the game's own configuration. */
   const masterOf = (user: UserRow | null | undefined): boolean => !!user?.is_master;
@@ -528,6 +564,80 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     return publicWorld(rt.row, rt.spawn);
   });
 
+  /* ------------------------------------------------------------------------ */
+  /* The player in the world (S10)                                            */
+  /* ------------------------------------------------------------------------ */
+  /* Every account with access to a world is a player in it: the sandbox is not */
+  /* a ladder, so there is no rank that unlocks a conversation. What a visitor */
+  /* may not do is change the pace of time or the world itself, which stays the */
+  /* administrator's (§`/api/world/speed`, `/api/world/reset`).                 */
+
+  /** A refusal from the player's hand is an answer, not a crash. */
+  const playerRefusal = (reply: FastifyReply, err: unknown, worldId: string): void => {
+    if (err instanceof PlayerError) {
+      const detail = err.detail as { minutes?: number; max?: number; left?: number; kcal?: number; perMinute?: number };
+      reply.code(err.status).send({ error: err.code, minutes: detail.minutes, max: detail.max, left: detail.left, kcal: detail.kcal, perMinute: detail.perMinute });
+      return;
+    }
+    store.audit(worldId, null, 'player.failed', { message: err instanceof Error ? err.message : String(err) });
+    reply.code(500).send({ error: 'INTERNAL_ERROR' });
+  };
+
+  app.get('/api/world/body/:bodyId/conversation', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { bodyId } = req.params as { bodyId: string };
+    if (!rt.sim.bodies.some((b) => b.id === bodyId)) return reply.code(404).send({ error: 'BODY_NOT_FOUND' });
+    const q = req.query as { limit?: string };
+    const limit = q.limit ? Number(q.limit) : 20;
+    return { bodyId, exchanges: player.conversation(rt, bodyId, Number.isFinite(limit) ? limit : 20) };
+  });
+
+  app.post('/api/world/body/:bodyId/speak', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { bodyId } = req.params as { bodyId: string };
+    const parsed = speakSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      // A model is asked here, in a request, and the world is not waiting: the
+      // tick keeps running, and the answer lands as memory and as history.
+      return await player.speak(rt, req.user!, bodyId, parsed.data.words, parsed.data.lang ?? 'en');
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  app.post('/api/world/body/:bodyId/gift', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { bodyId } = req.params as { bodyId: string };
+    const parsed = giftSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      return player.gift(rt, req.user!, bodyId, parsed.data.kind, parsed.data.amount);
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /** How many acts this account has left this minute, for a button that says so. */
+  app.get('/api/world/player', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    return {
+      budget: player.budget(req.user!.id),
+      limits: {
+        speakMaxChars: PLAYER.SPEAK_MAX_CHARS,
+        speakCooldownMinutes: PLAYER.SPEAK_COOLDOWN_MINUTES,
+        giftKcal: PLAYER.GIFT_KCAL,
+        giftWaterL: PLAYER.GIFT_WATER_L,
+        giftCooldownMinutes: PLAYER.GIFT_COOLDOWN_MINUTES,
+        giftBudgetKcalPerDay: PLAYER.GIFT_BUDGET_KCAL_PER_DAY,
+      },
+    };
+  });
+
   app.get('/api/worlds', async (req) => {
     const worlds = store.listWorldsFor(req.user!.id).map((w) => {
       const rt = runtimes.get(w.id);
@@ -731,17 +841,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => sockets.delete(socket));
   });
-
-  const broadcast = (message: Record<string, unknown>): void => {
-    const data = JSON.stringify(message);
-    for (const socket of sockets) {
-      try {
-        if (socket.readyState === 1) socket.send(data);
-      } catch {
-        sockets.delete(socket);
-      }
-    }
-  };
 
   let ticker: NodeJS.Timeout | null = null;
   const startTicker = (): (() => void) => {

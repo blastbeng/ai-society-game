@@ -4,8 +4,7 @@ import {
 } from '@ais/world';
 import type {
   BodyView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo, LlmCatalogue, LlmLogEntry, LlmPayload,
-  LlmProbeResult, PublicWorld, SessionUser,
-} from '../types';
+  GiftView, LlmProbeResult, PublicWorld, SessionUser} from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
@@ -28,7 +27,7 @@ interface Common {
 
 export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
-  onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin,
+  onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onAnswer, onGift,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
@@ -44,6 +43,10 @@ export function Drawer({
   onFollow: (id: string | null) => void;
   onRename: (name: string) => void;
   worldAdmin: boolean;
+  /** A line a body answered, for the bubble over its head on the map. */
+  onAnswer: (bodyId: string, answer: string) => void;
+  /** Matter changed a body's stores: the sheet's numbers are stale. */
+  onGift: (gift: GiftView) => void;
 }) {
   const t = dict(lang);
   const titles: Record<Exclude<DrawerKind, null>, string> = {
@@ -84,6 +87,8 @@ export function Drawer({
             followingId={followingId}
             onSelect={onSelect}
             onFollow={onFollow}
+            onAnswer={onAnswer}
+            onGift={onGift}
           />
         )}
         {kind === 'admin' && (
@@ -361,7 +366,7 @@ function CodexDrawer({ lang, codex, collectives }: { lang: Lang; codex: ConceptV
  * player and nothing is graded.
  */
 function InhabitantsDrawer({
-  lang, bodies, selectedId, followingId, onSelect, onFollow,
+  lang, bodies, selectedId, followingId, onSelect, onFollow, onAnswer, onGift,
 }: {
   lang: Lang;
   bodies: BodyView[];
@@ -369,6 +374,8 @@ function InhabitantsDrawer({
   followingId: string | null;
   onSelect: (id: string | null) => void;
   onFollow: (id: string | null) => void;
+  onAnswer: (bodyId: string, answer: string) => void;
+  onGift: (gift: GiftView) => void;
 }) {
   const t = dict(lang);
   const [query, setQuery] = useState('');
@@ -456,6 +463,9 @@ function InhabitantsDrawer({
           following={open.id === followingId}
           onFollow={() => onFollow(open.id === followingId ? null : open.id)}
           onClose={() => setOpenId(null)}
+          onAnswer={onAnswer}
+          onGift={onGift}
+          withTalk={false}
         />
       ) : null}
     </>

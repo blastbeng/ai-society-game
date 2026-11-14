@@ -828,6 +828,77 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .sheet-empty { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--faint); }
 .sheet-hint { margin: 10px 0 0; font-size: 11px; line-height: 1.6; color: var(--faint); }
 
+/* Speaking to one body, and handing it matter.
+   The transcript is a conversation, not a form: the player's line above, the
+   body's answer below, both readable at AA contrast on the night panel. */
+.talk { margin-top: 14px; }
+.talk-lines {
+  list-style: none; margin: 0; padding: 0 2px 0 0;
+  max-height: 208px; overflow-y: auto;
+  display: grid; gap: 10px;
+}
+.talk-line { display: grid; gap: 3px; }
+.talk-said {
+  margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--muted);
+  padding-left: 9px; border-left: 2px solid rgba(255, 255, 255, 0.12);
+  overflow-wrap: anywhere;
+}
+.talk-answer {
+  margin: 0; font-size: 12.5px; line-height: 1.55; color: #e9f2f6;
+  overflow-wrap: anywhere;
+}
+/* A line the body layer said instead of a model is marked, not hidden: the
+   player must be able to tell an answer from the chain from the body's own act. */
+.talk-answer.via-fallback { color: #cfd9e2; font-style: italic; }
+.talk-input { display: flex; gap: 6px; margin: 10px 0 0; align-items: center; }
+.talk-input input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 10px;
+  border-radius: 9px; border: 1px solid var(--border);
+  background: rgba(9, 20, 34, 0.72); color: var(--text); font-size: 12.5px;
+}
+.talk-input input::placeholder { color: var(--faint); }
+.talk-input input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.talk-input .wide-btn { width: auto; min-width: 74px; padding: 0 14px; height: 38px; flex: none; }
+.gift-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.gift-row .wide-btn { height: 38px; }
+.talk-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--accent); }
+.talk-error { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: #e79c9a; }
+.talk .wide-btn:focus-visible, .gift-row .wide-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 620px) {
+  /* Touch targets: 44 px is the floor, and the sheet is the whole lower panel. */
+  .talk-input input, .talk-input .wide-btn { height: 44px; }
+  .gift-row .wide-btn { height: 44px; }
+  .talk-lines { max-height: 168px; }
+}
+
+/* What a body answered, over its head, in the world.
+   A DOM layer over the stage: crisp type at every zoom, one animation frame for
+   the whole layer, and no texture per line on the GPU. */
+.speech-layer { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+.speech-bubble {
+  position: absolute; transform: translate(-50%, -100%);
+  max-width: 260px; padding: 7px 10px 7px;
+  border-radius: 10px; border: 1px solid rgba(120, 190, 210, 0.35);
+  background: rgba(10, 22, 36, 0.92); color: #eef6f8;
+  font-size: 12.5px; line-height: 1.45; text-align: left;
+  box-shadow: 0 6px 18px rgba(2, 8, 16, 0.45);
+  pointer-events: auto; cursor: pointer;
+  overflow-wrap: anywhere;
+  animation: bubble-in 160ms ease-out;
+}
+.speech-bubble.via-fallback { border-color: rgba(160, 172, 190, 0.32); color: #dfe6ee; font-style: italic; }
+.speech-bubble::after {
+  content: ''; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
+  transform: translateX(-50%) rotate(45deg);
+  background: inherit; border-right: 1px solid rgba(120, 190, 210, 0.35);
+  border-bottom: 1px solid rgba(120, 190, 210, 0.35);
+}
+@keyframes bubble-in {
+  from { opacity: 0; transform: translate(-50%, calc(-100% + 6px)); }
+  to { opacity: 1; transform: translate(-50%, -100%); }
+}
+@media (max-width: 620px) { .speech-bubble { max-width: 200px; font-size: 12px; } }
+
 @media (max-width: 620px) {
   .map-body-sheet { right: 8px; left: 8px; width: auto; top: auto; bottom: 96px; max-height: 40vh; }
   .need-row { grid-template-columns: 78px 1fr 34px; }

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
-import type { BodyView, ChronicleEvent, CollectiveView, ConceptView, PublicWorld, Session } from './types';
+import type {
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, GiftView, PublicWorld, Session,
+} from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
 import { MapCanvas } from './ui/MapCanvas';
 import { TopBar } from './ui/TopBar';
 import { Drawer, type DrawerKind } from './ui/Drawers';
 import { BodySheet } from './ui/BodySheet';
+import { SpeechLayer, type Bubble } from './ui/SpeechLayer';
 import { Compass } from './ui/Compass';
 import { Minimap } from './ui/Minimap';
 import { Settings, type LayerSettings } from './ui/Settings';
@@ -62,6 +65,30 @@ export default function App() {
   const [collectives, setCollectives] = useState<CollectiveView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
+  /** Lines a body has just answered, drawn over its head until they expire. */
+  const [bubbles, setBubbles] = useState<Bubble[]>([]);
+
+  /**
+   * A line said in the world, over the head of whoever said it.
+   *
+   * One bubble per body: a second answer replaces the first instead of stacking,
+   * because a body has one mouth. The duration grows with the length of the line
+   * — a long sentence is not gone before it has been read — but it is bounded,
+   * since the map must never become a wall of text. It is declared up here
+   * because the socket handler below already needs it, and a `const` read before
+   * its line is a crash, not a warning.
+   */
+  const bubbleSeq = useRef(0);
+  const say = useCallback((bodyId: string, text: string, via: 'network' | 'fallback' = 'network') => {
+    if (!text) return;
+    bubbleSeq.current += 1;
+    const key = `b${bubbleSeq.current}`;
+    const until = Date.now() + Math.min(14_000, 5_000 + text.length * 55);
+    setBubbles((rows) => [...rows.filter((b) => b.bodyId !== bodyId), { key, bodyId, text, until, via }]);
+  }, []);
+  const expireBubble = useCallback((key: string) => {
+    setBubbles((rows) => rows.filter((b) => b.key !== key));
+  }, []);
 
   const t = dict(lang);
 
@@ -151,8 +178,14 @@ export default function App() {
       try {
         const m = JSON.parse(String(ev.data)) as {
           type?: string; tick?: number; speed?: number; paused?: boolean; bodies?: BodyView[];
-          world?: PublicWorld;
+          world?: PublicWorld; bodyId?: string; answer?: string; via?: string;
         };
+        // Somebody spoke to a body — this screen's player or another who shares
+        // the world — so the words hang over the head of the body that answered.
+        if (m.type === 'speech' && m.bodyId && m.answer) {
+          say(m.bodyId, m.answer, m.via === 'fallback' ? 'fallback' : 'network');
+          return;
+        }
         if (m.type === 'reset' && m.world) {
           // Somebody reset this world (its owner in another tab, an admin from
           // the panel): this screen follows instead of keeping a dead seed.
@@ -170,7 +203,7 @@ export default function App() {
       } catch { /* ignore malformed frame */ }
     };
     return () => { ws?.close(); };
-  }, [session, preview, serverOk, applyNewWorld]);
+  }, [session, preview, serverOk, applyNewWorld, say]);
 
   useEffect(() => {
     engineRef.current?.setLayers({ weather: layers.weather, clouds: layers.clouds, shadows: layers.shadows });
@@ -256,6 +289,15 @@ export default function App() {
     engineRef.current?.followBody(id);
     if (id) setSelectedId(id);
   }, []);
+
+  /** Matter entered a body: the hand that brought it is told what was taken. */
+  const onGift = useCallback((gift: GiftView) => {
+    const amount = gift.absorbed >= 10 ? String(Math.round(gift.absorbed)) : gift.absorbed.toFixed(2);
+    const unit = gift.unit === 'kcal' ? 'kcal' : 'L';
+    setToast(lang === 'it'
+      ? `Il corpo #${gift.bodyId} ha preso ${amount} ${unit}.`
+      : `Body #${gift.bodyId} took ${amount} ${unit}.`);
+  }, [lang]);
 
   useEffect(() => {
     engineRef.current?.setReducedMotion(reducedMotion);
@@ -483,6 +525,14 @@ export default function App() {
             onSelect={onSelectFromMap}
           />
         )}
+        {/* Words said in the world are drawn where they were said: over the head
+            of the body that answered, above the map and below the panels. */}
+        <SpeechLayer
+          bubbles={bubbles}
+          engine={engineRef.current}
+          onExpire={expireBubble}
+          onPick={selectBody}
+        />
         <div className="atmosphere" style={atmosphereStyle} aria-hidden>
           <div className="grade grade-night" />
           <div className="grade grade-storm" />
@@ -549,6 +599,8 @@ export default function App() {
               onExport={exportSnapshot}
               onRename={renameWorld}
               worldAdmin={canAdmin}
+              onAnswer={say}
+              onGift={onGift}
             />
           )}
 
@@ -563,6 +615,8 @@ export default function App() {
                   following={body.id === followingId}
                   onFollow={() => followBody(body.id === followingId ? null : body.id)}
                   onClose={() => selectBody(null)}
+                  onAnswer={say}
+                  onGift={onGift}
                 />
               </div>
             );

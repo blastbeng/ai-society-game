@@ -173,6 +173,40 @@ export class Store {
         details TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
+      -- What was said to one body and what it answered: the inhabitant's own
+      -- episodic memory of being addressed. It is history and it is *not* state:
+      -- no body's decision reads it, so a replay of the same seed and journal
+      -- reproduces the world without it. A world reset does not erase it.
+      CREATE TABLE IF NOT EXISTS conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id TEXT NOT NULL,
+        body_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        tick REAL NOT NULL,
+        said TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        model TEXT,
+        via TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS conversations_body ON conversations(world_id, body_id, id);
+      -- Every act of the player on the world, as the constitution requires it:
+      -- who, when, what, on whom, what it produced, and whether it can be undone.
+      -- The matter a gift moved *is* state, so this table is also the journal a
+      -- replay needs: seed + decision journal + these rows is the world again.
+      CREATE TABLE IF NOT EXISTS world_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        tick REAL NOT NULL,
+        kind TEXT NOT NULL,
+        body_id TEXT,
+        params TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        reversible INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS world_actions_world ON world_actions(world_id, id);
     `);
     // A database written before the master admin existed keeps its users: the
     // column is added in place, never with a table rebuild.
@@ -343,6 +377,86 @@ export class Store {
   audit(worldId: string | null, userId: string | null, action: string, details: unknown): void {
     this.db.prepare('INSERT INTO audit (world_id, user_id, action, details, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(worldId, userId, action, JSON.stringify(details ?? {}), Date.now());
+  }
+
+  /**
+   * One thing said to a body, and what it answered. Kept per body because it is
+   * that body's memory of being addressed — the next question gives the last few
+   * lines back to it, which is what makes a second conversation a continuation
+   * and not a first meeting.
+   */
+  insertConversation(
+    worldId: string, bodyId: string, userId: string, tick: number,
+    said: string, answer: string, model: string | null, via: string,
+  ): void {
+    this.db.prepare(`
+      INSERT INTO conversations (world_id, body_id, user_id, tick, said, answer, model, via, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(worldId, bodyId, userId, tick, said, answer, model, via, Date.now());
+  }
+
+  /** The last lines of a conversation, oldest first: a page, never a deletion. */
+  listConversations(worldId: string, bodyId: string, limit = 20): Array<{
+    id: number; tick: number; said: string; answer: string; model: string | null; via: string; created_at: number;
+  }> {
+    const rows = this.db.prepare(`
+      SELECT * FROM conversations WHERE world_id = ? AND body_id = ? ORDER BY id DESC LIMIT ?
+    `).all(worldId, bodyId, Math.max(1, Math.min(200, limit))) as unknown as Array<{
+      id: number; tick: number; said: string; answer: string; model: string | null; via: string; created_at: number;
+    }>;
+    return rows.reverse();
+  }
+
+  /** The minute the last act of a kind touched this body, or null. */
+  lastActionTick(worldId: string, bodyId: string, kind: string): number | null {
+    const row = this.db.prepare(`
+      SELECT tick FROM world_actions WHERE world_id = ? AND body_id = ? AND kind = ? ORDER BY id DESC LIMIT 1
+    `).get(worldId, bodyId, kind) as unknown as { tick: number } | undefined;
+    if (row) return row.tick;
+    if (kind !== 'speak') return null;
+    const spoke = this.db.prepare(`
+      SELECT tick FROM conversations WHERE world_id = ? AND body_id = ? ORDER BY id DESC LIMIT 1
+    `).get(worldId, bodyId) as unknown as { tick: number } | undefined;
+    return spoke?.tick ?? null;
+  }
+
+  insertWorldAction(
+    worldId: string, userId: string, tick: number, kind: string, bodyId: string | null,
+    params: unknown, outcome: unknown, reversible: boolean,
+  ): number {
+    const result = this.db.prepare(`
+      INSERT INTO world_actions (world_id, user_id, tick, kind, body_id, params, outcome, reversible, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(worldId, userId, tick, kind, bodyId, JSON.stringify(params ?? {}), JSON.stringify(outcome ?? {}), reversible ? 1 : 0, Date.now());
+    return Number(result.lastInsertRowid);
+  }
+
+  /** How much food a world has received from outside since a simulated minute. */
+  giftedKcalSince(worldId: string, sinceTick: number): number {
+    const rows = this.db.prepare(`
+      SELECT outcome FROM world_actions WHERE world_id = ? AND kind = 'gift' AND tick >= ?
+    `).all(worldId, sinceTick) as unknown as Array<{ outcome: string }>;
+    let total = 0;
+    for (const row of rows) {
+      try {
+        const out = JSON.parse(row.outcome) as { absorbedKcal?: number };
+        if (Number.isFinite(out.absorbedKcal)) total += Number(out.absorbedKcal);
+      } catch { /* a row written by another version says nothing */ }
+    }
+    return total;
+  }
+
+  /** The last acts of the player on one world, for the admin's audit view. */
+  listWorldActions(worldId: string, limit = 20): Array<{
+    id: number; tick: number; kind: string; body_id: string | null; user_id: string;
+    params: string; outcome: string; reversible: number; created_at: number;
+  }> {
+    return this.db.prepare(`
+      SELECT * FROM world_actions WHERE world_id = ? ORDER BY id DESC LIMIT ?
+    `).all(worldId, Math.max(1, Math.min(200, limit))) as unknown as Array<{
+      id: number; tick: number; kind: string; body_id: string | null; user_id: string;
+      params: string; outcome: string; reversible: number; created_at: number;
+    }>;
   }
 
   close(): void {

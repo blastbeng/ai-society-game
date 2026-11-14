@@ -858,6 +858,32 @@ export class WorldEngine {
     return this.followId;
   }
 
+  /**
+   * Where a body stands **on the screen**, in CSS pixels, for a DOM overlay.
+   *
+   * The map is a 2D isometric projection inside a scaled stage: the feet of a
+   * body are `worldLayer` applied to its drawn point, and its head is
+   * `HUMAN_HEIGHT_PX` of world height above them, scaled by the zoom. This is
+   * the one place that conversion is written, so a speech bubble sits over the
+   * head of the body that spoke instead of near it — at every zoom level, with
+   * the camera panning or following.
+   */
+  bodyScreenPoint(id: string): { x: number; y: number; headPx: number; visible: boolean } | null {
+    const item = this.bodies.get(id);
+    if (!item) return null;
+    const zoom = this.zoom;
+    const x = this.worldLayer.x + item.renderX * zoom;
+    const y = this.worldLayer.y + item.renderY * zoom;
+    // A standing body of 1.7 m at this zoom; a body lying down or a child is
+    // lower, and the bubble follows what a person would see.
+    const metres = Math.max(0.6, item.view.heightM);
+    const headPx = HUMAN_HEIGHT_PX * zoom * (metres / 1.7);
+    const w = this.app.screen.width;
+    const h = Math.max(120, this.app.screen.height - this.viewInsetBottom);
+    const inView = x > -80 && x < w + 80 && y > -20 && y < h + 160;
+    return { x, y, headPx, visible: inView && !isOverviewZoom(zoom) };
+  }
+
   /** Any manual pan or zoom is a decision to look elsewhere: the lock breaks. */
   releaseFollow(): void {
     if (!this.followId) return;

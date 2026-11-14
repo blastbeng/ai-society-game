@@ -1,5 +1,6 @@
 import type {
-  ChronicleEvent, LlmCatalogue, LlmLogEntry, LlmPayload, LlmProbeResult, PublicWorld, Session, WorldState,
+  ChronicleEvent, ExchangeView, GiftView, LlmCatalogue, LlmLogEntry, LlmPayload, LlmProbeResult, PlayerView,
+  PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -47,6 +48,16 @@ export const api = {
     request('/api/world/reset', { method: 'POST', body: JSON.stringify(seed === undefined ? {} : { seed }) }),
   renameWorld: (name: string): Promise<PublicWorld> =>
     request('/api/world/rename', { method: 'POST', body: JSON.stringify({ name }) }),
+
+  // The player in the world: speech and matter, always on a named body and
+  // always recorded. A refusal is a status with a code the sheet can explain.
+  conversation: (bodyId: string, limit = 20): Promise<{ bodyId: string; exchanges: ExchangeView[] }> =>
+    request(`/api/world/body/${encodeURIComponent(bodyId)}/conversation?limit=${limit}`),
+  speak: (bodyId: string, words: string, lang: 'it' | 'en'): Promise<SpeakView> =>
+    request(`/api/world/body/${encodeURIComponent(bodyId)}/speak`, { method: 'POST', body: JSON.stringify({ words, lang }) }),
+  gift: (bodyId: string, kind: 'food' | 'water'): Promise<GiftView> =>
+    request(`/api/world/body/${encodeURIComponent(bodyId)}/gift`, { method: 'POST', body: JSON.stringify({ kind }) }),
+  player: (): Promise<PlayerView> => request('/api/world/player'),
 
   // The gateway belongs to the deployment, not to one world: these routes answer
   // only to the master admin, and the key is never returned.
