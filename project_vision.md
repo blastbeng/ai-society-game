@@ -2327,6 +2327,60 @@ mangrove 12 % / snag 7 % with the same plant density, an arctic coast at snag 11
 / juniper 1 and no palm. Artefacts: `docs/verification/desert-map-1600.png`,
 `docs/verification/shore-warm-1600.png`.
 
+### 2026-11-14, session 35 — a sick model is benched for hours, and the gateway is an address that resolves
+
+**Decision (binding, supersedes the 15-min ceiling of the constitution).** A
+per-model blacklist is an **exponential sentence over a cumulative record**, not
+a short consecutive-failure pause. `ModelHealth.strikes` counts every benching
+and survives successes; the sentence is `LLM_BLACKLIST_BASE_MS` (30 s, as the
+constitution says) doubled at every strike up to `LLM_BLACKLIST_MAX_MS` (12 h,
+raised by explicit request). A strike is earned back one at a time and only
+after `LLM_BLACKLIST_FORGIVE_MS` (1 h) without a single attributable failure; a
+model already benched twice is benched again by one failure. `synthetic/*` keeps
+its 60 s pause: the last word of the chain is never excluded.
+
+- **Why the previous rule failed.** A success reset `ttlMs` to zero, so a
+  provider answering `500` on every other request was retried every 30 s for
+  ever. Measured consequence: the per-minute budget was consumed learning the
+  same failure, and the world lost its will. The new record is what the phrase
+  "models that fail too often" needs: the *frequency* of failure, not the length
+  of one streak.
+- **A request has its own budget.** At most `LLM_ATTEMPTS_PER_GROUP` (2) ids per
+  chain group and `LLM_ATTEMPTS_PER_ASK` (6) per question, one attempt always
+  reserved for the last group. A `provider/*` surface can expand to a whole
+  catalogue; without this a single question walked every dead id and spent the
+  budget of the next ten. This is a budget of the **network**, not of the world:
+  no simulated state is truncated, no model is permanently removed, and the
+  fallback group is guaranteed one attempt.
+- **Trade-off accepted.** A live-but-slow id may not be reached by a particular
+  question if the group's two draws fail; it will be reached by a later one. The
+  alternative — walking the catalogue until one answers — is what produced the
+  spam. Draws are shuffled, so the omission is not systematic.
+- **The gateway is an address that resolves.** `LITELLM_BASE_URL` defaults to
+  `http://192.0.2.11:4000/v1`, the deploy host's published port, in the code,
+  in `docker-compose.yml`, in `.env.example` and in the deployment's `.env`; the
+  saved `settings.llm.config` row was migrated too, because a saved override
+  wins over the environment. `litellm:4000` (a container alias) and
+  `gateway.internal:4000` (a name that does not resolve from the game network) are not
+  defaults. An endpoint that cannot be reached is a network error that no
+  blacklist can learn from: it must not be the default of any deployment.
+- These knobs are **deployment-level**, not panel-level: the panel edits what
+  the gateway serves, while the blacklist and the request budget protect the
+  engine from it. They live in a policy read from the environment
+  (`blacklistPolicy`), independent of the panel-saved `LlmConfig`, so a panel
+  save cannot silently restore the old behaviour.
+- **A catalogue is evidence, not truth (same date).** A model list read from
+  the gateway can be **partial**: LiteLLM loads the provider catalogues in the
+  background, and this deployment answered 284 ids minutes after a restart and
+  821 later, while `openrouter/free` and `synthetic/syn:small:text` answered
+  `200` throughout. The panel therefore (a) marks a read that shrank as
+  `warming` and caches it for 30 s instead of 5 min, (b) treats an id under a
+  catalogue wildcard as routable, and (c) re-reads once with `refresh=1`
+  before naming anything unknown; while the read is warming it says nothing.
+  The label says *the last list read from the gateway*, never "the gateway does
+  not have it". Rule: **absence in one read is not absence in the world**, the
+  same principle already applied to the chain itself.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

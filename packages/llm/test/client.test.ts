@@ -200,6 +200,78 @@ describe('degradation is the normal condition', () => {
     expect(fake.counts['model-a']).toBe(2);
   });
 
+  it('makes the sentence exponential: a model that keeps failing is left alone for hours', async () => {
+    // The bug this pins: a couple of successes used to reset the TTL to zero, so
+    // a provider answering 500 every other request was retried every 30 s
+    // forever and the engine spent its whole budget learning the same failure.
+    const fake = await gateway(() => ({ status: 503 }));
+    let now = 1_000_000;
+    const c = client(fake, { chain: parseChain('model-a') }, { now: () => now, random: () => 0.1 });
+    const spans: number[] = [];
+    for (let cycle = 0; cycle < 12; cycle++) {
+      await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+      const health = c.metrics().models['model-a'];
+      spans.push(health.ttlMs);
+      // Past the sentence and its jitter, so the next cycle is a new offence.
+      now += Math.ceil(health.ttlMs * 1.25) + 1_000;
+    }
+    // Exponential from the documented base, and monotonically increasing.
+    expect(spans[0]).toBe(30_000);
+    expect(spans[1]).toBe(60_000);
+    expect(spans[2]).toBe(120_000);
+    expect(spans[6]).toBeGreaterThanOrEqual(30 * 60_000);
+    expect(spans[11]).toBe(12 * 3_600_000);
+    for (let i = 1; i < spans.length; i++) expect(spans[i]).toBeGreaterThanOrEqual(spans[i - 1]);
+    // Twelve hours: the ceiling of a chronic offender, not a permanent ban.
+    const health = c.metrics().models['model-a'];
+    expect(health.strikes).toBe(12);
+    expect(health.ttlMs).toBe(12 * 3_600_000);
+  });
+
+  it('does not forgive a flapping model: the record survives a couple of successes', async () => {
+    const fake = await gateway((_model, n) => (n <= 2 || n >= 5 ? { status: 503 } : { status: 200, content: '{"ok":true}' }));
+    let now = 1_000_000;
+    const c = client(fake, { chain: parseChain('model-a') }, { now: () => now, random: () => 0.1 });
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    let health = c.metrics().models['model-a'];
+    expect(health.strikes).toBe(1);
+    // The sentence is served, the model answers twice — the bench is over, the
+    // strike is not.
+    now += health.ttlMs + 1_000;
+    // Two different questions: an identical one is a cache hit, not an answer.
+    await c.complete([{ role: 'user', content: 'one' }]);
+    await c.complete([{ role: 'user', content: 'two' }]);
+    health = c.metrics().models['model-a'];
+    expect(health.blacklistedUntil).toBe(0);
+    expect(health.strikes).toBe(1);
+
+    // A failure an hour later does not start from 30 s again: the record is
+    // still there, because the model has not been healthy for an hour yet.
+    now += 60_000;
+    await expect(c.complete([{ role: 'user', content: 'three' }])).rejects.toBeInstanceOf(LlmUnavailable);
+    expect(c.metrics().models['model-a'].strikes).toBe(2);
+    expect(c.metrics().models['model-a'].ttlMs).toBe(60_000);
+  });
+
+  it('does not spend a whole catalogue on one question: two ids per group, one for the fallback', async () => {
+    // A surface that expands to many ids all answering 500 used to be walked in
+    // full by a single question: dozens of requests, and the budget spent before
+    // the fallback was ever reached.
+    const fake = await gateway(
+      () => ({ status: 500 }),
+      { models: ['surf/one', 'surf/two', 'surf/three', 'surf/four', 'surf/five'] },
+    );
+    const c = client(fake, { chain: parseChain('surf/*,synthetic/syn:small:text') }, { random: () => 0.1 });
+    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
+    const total = Object.values(fake.counts).reduce((a, b) => a + b, 0);
+    // Two draws in the first group (one retry each) and the fallback (one
+    // retry): six requests, never five models plus the fallback one by one.
+    expect(total).toBe(6);
+    const asked = Object.entries(fake.counts).filter(([id]) => id.startsWith('surf/'));
+    expect(asked.length).toBe(2);
+    expect(fake.counts['synthetic/syn:small:text']).toBe(2);
+  });
+
   it('does not blacklist a model for a 429 or for a refused connection', async () => {
     const fake = await gateway(() => ({ status: 429 }));
     const c = client(fake, { chain: parseChain('model-a') }, { random: () => 0.99 });
@@ -271,6 +343,37 @@ describe('degradation is the normal condition', () => {
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
     expect(c.metrics().models['model-a'].failures).toBe(2);
     expect(c.metrics().models['model-a'].blacklistedUntil).toBeGreaterThan(0);
+  });
+});
+
+describe('a catalogue that is still loading is not a verdict on an id', () => {
+  it('marks a list that shrank as warming, and re-reads it in half a minute', async () => {
+    // Measured on the deployment: LiteLLM answered 284 ids a few minutes after a
+    // restart and 821 later, because it loads the provider catalogues in the
+    // background. The panel read the 284 one, cached it for five minutes and
+    // called `openrouter/free` — a model that answers — "not in the gateway list".
+    const opts = { models: ['openrouter/free', 'synthetic/syn:small:text', 'gpt4free/auto'] };
+    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }), opts);
+    let now = 1_000_000;
+    const c = client(fake, {}, { now: () => now });
+    const first = await c.catalogue();
+    expect(first.models).toContain('openrouter/free');
+    expect(first.warming).toBe(false);
+
+    // The gateway has restarted and answers only its static ids for a moment.
+    opts.models = ['synthetic/syn:small:text'];
+    now += 6 * 60_000;
+    const shrunk = await c.catalogue();
+    expect(shrunk.models).toEqual(['synthetic/syn:small:text']);
+    expect(shrunk.warming).toBe(true);
+
+    // A warming list is trusted for half a minute, not five: the next read sees
+    // the full catalogue and the panel no longer calls a real id unknown.
+    opts.models = ['openrouter/free', 'synthetic/syn:small:text', 'gpt4free/auto'];
+    now += 31_000;
+    const warm = await c.catalogue();
+    expect(warm.models.length).toBe(3);
+    expect(warm.warming).toBe(false);
   });
 });
 
@@ -347,25 +450,26 @@ describe('the gateway is configuration the deployment shares', () => {
 describe('a provider surface is every model behind it', () => {
   it('expands `surface/*` from the gateway catalogue and never sends the surface as a model', async () => {
     const fake = await gateway(
-      (model) => (model === 'surf/two' ? { status: 200, content: '{"ok":true}' } : { status: 500 }),
-      { models: ['surf/one', 'surf/two', 'surf/three'] },
+      (model) => (model === 'surf/ok' ? { status: 200, content: '{"ok":true}' } : { status: 500 }),
+      { models: ['surf/bad', 'surf/ok', 'surf/sick'] },
     );
-    // A fixed draw puts `surf/one` first, so the expansion is what is measured,
-    // not the luck of the shuffle.
+    // A fixed draw keeps the catalogue's own order, so the expansion is what is
+    // measured, not the luck of the shuffle. One question draws two ids from the
+    // group (the request's budget), and the second one answers.
     const c = client(fake, { chain: parseChain('surf/*') }, { random: () => 0.9 });
     const out = await ask(c) as { model: string; tried: string[] };
-    expect(out.model).toBe('surf/two');
+    expect(out.model).toBe('surf/ok');
     expect(out.tried.length).toBeGreaterThanOrEqual(2);
     expect(out.tried.every((id) => id.startsWith('surf/'))).toBe(true);
     expect(fake.counts['surf/*']).toBeUndefined();
     // The failures belong to the models that failed, not to the surface: the
     // provider is still in the chain, and the id that answered is not benched.
     const models = c.metrics().models;
-    expect(Object.keys(models)).toContain('surf/one');
+    expect(Object.keys(models)).toContain('surf/bad');
     expect(Object.keys(models)).not.toContain('surf/*');
-    expect(models['surf/two'].blacklistedUntil).toBe(0);
+    expect(models['surf/ok'].blacklistedUntil).toBe(0);
     const again = await ask(c) as { model: string };
-    expect(again.model).toBe('surf/two');
+    expect(again.model).toBe('surf/ok');
   });
 
   it('keeps embedding and media models out of a text chain', async () => {

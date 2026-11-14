@@ -256,7 +256,11 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const fast = parseChainDetailed(fastChainSpec, overrides);
   const vision = parseChainDetailed(visionChainSpec, overrides);
   return {
-    baseUrl: (env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1').replace(/\/+$/, ''),
+    // The default is the deploy host's published port, never a container alias
+    // and never a hostname that only resolves on one machine: `gateway.internal:4000`
+    // answered nothing and every request was a network error that no blacklist
+    // could learn from. `LITELLM_BASE_URL` overrides it on any deployment.
+    baseUrl: (env.LITELLM_BASE_URL || 'http://192.0.2.11:4000/v1').replace(/\/+$/, ''),
     apiKey: env.LITELLM_API_KEY || '',
     timeoutMs: num(env.LLM_TIMEOUT_MS, 12_000, 500, 120_000),
     budgetPerMinute: num(env.LLM_BUDGET_PER_MINUTE, 12, 1, 600),
@@ -293,7 +297,7 @@ export function composeLlmConfig(
   const fast = parseChainDetailed(overrides.fastChain, modelConfig);
   const vision = parseChainDetailed(overrides.visionChain || DEFAULT_VISION_CHAIN, modelConfig);
   return {
-    baseUrl: (overrides.baseUrl || 'http://127.0.0.1:4000/v1').replace(/\/+$/, ''),
+    baseUrl: (overrides.baseUrl || 'http://192.0.2.11:4000/v1').replace(/\/+$/, ''),
     apiKey,
     timeoutMs: num(overrides.timeoutMs, 12_000, 500, 120_000),
     budgetPerMinute: num(overrides.budgetPerMinute, 12, 1, 600),

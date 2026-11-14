@@ -13,7 +13,16 @@
  *  - a timeout, a 4xx that names a model (400/404), a 5xx from the provider, an
  *    empty body or an unusable schema *is* attributable to the model;
  *  - two attributable failures in a row blacklist it for `LLM_BLACKLIST_BASE_MS`
- *    (30 s), doubling up to 15 min with a little jitter;
+ *    (30 s); every further offence doubles the sentence, up to
+ *    `LLM_BLACKLIST_MAX_MS` (12 h) with a little jitter. A model that keeps
+ *    answering 500 is therefore asked less and less, not once per minute;
+ *  - the verdict is *cumulative*: a couple of successes do not wipe the record.
+ *    A model only earns its slate back after `LLM_BLACKLIST_FORGIVE_MS` (1 h)
+ *    without a single failure, and even then one strike at a time;
+ *  - one question never spends the whole budget on a catalogue of dead ids: at
+ *    most `LLM_ATTEMPTS_PER_GROUP` (2) attempts per chain group and
+ *    `LLM_ATTEMPTS_PER_ASK` (6) per question, with one attempt always reserved
+ *    for the last group (the deterministic fallback);
  *  - the blacklist is memory: it must never enter the snapshot, because it is a
  *    property of the network and not of the world.
  *
@@ -62,6 +71,13 @@ export interface Catalogue {
   vision: string[];
   error: string | null;
   fetchedAt: number | null;
+  /**
+   * This read saw **fewer** models than the previous one. A gateway that is
+   * still loading its provider catalogues after a restart answers a partial
+   * list; the panel must not call a real id "not in the gateway list" because it
+   * asked too early. A warming list is cached for seconds, not minutes.
+   */
+  warming: boolean;
 }
 
 export class LlmUnavailable extends Error {
@@ -72,10 +88,21 @@ export class LlmUnavailable extends Error {
 }
 
 export interface ModelHealth {
+  /** Consecutive attributable failures since the last success. */
   failures: number;
   successes: number;
   blacklistedUntil: number;
+  /** The sentence last served, in ms. */
   ttlMs: number;
+  /**
+   * How many times this model has been benched, ever. The strike is what makes
+   * the sentence exponential: it survives successes and is only earned back by
+   * a long healthy stretch. `ttlMs` alone could not do it, because a model that
+   * answers once between two failures would restart from the base sentence.
+   */
+  strikes: number;
+  /** When the last attributable failure happened (0 = never). */
+  lastFailureAt: number;
   reason: string;
 }
 
@@ -165,7 +192,12 @@ export interface LlmDeps {
 }
 
 const BLACKLIST_BASE_MS = 30_000;
-const BLACKLIST_MAX_MS = 900_000;
+/**
+ * The ceiling of a chronic offender: twelve hours. A model that has been
+ * benched again and again is not asked once per minute — the sentence doubles
+ * at every offence and this is where it stops.
+ */
+const BLACKLIST_MAX_MS = 12 * 3_600_000;
 /**
  * `synthetic/*` is the chain's last word: it is never taken out of service for
  * long, because a world whose last model is benched has no will at all. Its
@@ -173,7 +205,23 @@ const BLACKLIST_MAX_MS = 900_000;
  * pause, never a permanent ban.
  */
 const BLACKLIST_SYNTHETIC_MAX_MS = 60_000;
+/** Strikes at which the benefit of the doubt is gone: one failure benches again. */
 const BLACKLIST_THRESHOLD = 2;
+/**
+ * A model earns its record back only after this long without a single failure:
+ * the occasional success between two 500s is not health, it is flapping.
+ */
+const BLACKLIST_FORGIVE_MS = 3_600_000;
+/** The exponent ceiling, so the arithmetic stays far from `Infinity`. */
+const BLACKLIST_MAX_STRIKES = 12;
+/**
+ * A question must not walk a whole provider catalogue of dead ids: two attempts
+ * per chain group, six per question, and one of them always reserved for the
+ * last group (the deterministic fallback). The budget is the engine's, and a
+ * single question must not spend it.
+ */
+const ATTEMPTS_PER_GROUP = 2;
+const ATTEMPTS_PER_ASK = 6;
 /** How long a surface expansion may trust the gateway's catalogue. */
 const CATALOGUE_TTL_MS = 300_000;
 /** How long a failed catalogue read is remembered before asking again. */
@@ -211,6 +259,40 @@ function modelFault(status: number): boolean {
 }
 
 /**
+ * The shape of a sentence, read from the deployment environment. These are
+ * knobs of the *network* — how long a sick model is left alone — and they are
+ * deployment-level on purpose: the admin panel edits what the gateway serves,
+ * not how the engine protects its own budget from it.
+ */
+interface BlacklistPolicy {
+  baseMs: number;
+  maxMs: number;
+  forgiveMs: number;
+  maxStrikes: number;
+  attemptsPerGroup: number;
+  attemptsPerAsk: number;
+}
+
+function envNumber(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw == null || !String(raw).trim()) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function blacklistPolicy(env: NodeJS.ProcessEnv): BlacklistPolicy {
+  return {
+    baseMs: envNumber(env, 'LLM_BLACKLIST_BASE_MS', BLACKLIST_BASE_MS, 5_000, 600_000),
+    maxMs: envNumber(env, 'LLM_BLACKLIST_MAX_MS', BLACKLIST_MAX_MS, 60_000, 7 * 24 * 3_600_000),
+    forgiveMs: envNumber(env, 'LLM_BLACKLIST_FORGIVE_MS', BLACKLIST_FORGIVE_MS, 60_000, 7 * 24 * 3_600_000),
+    maxStrikes: BLACKLIST_MAX_STRIKES,
+    attemptsPerGroup: envNumber(env, 'LLM_ATTEMPTS_PER_GROUP', ATTEMPTS_PER_GROUP, 1, 20),
+    attemptsPerAsk: envNumber(env, 'LLM_ATTEMPTS_PER_ASK', ATTEMPTS_PER_ASK, 1, 40),
+  };
+}
+
+/**
  * A question with images. The OpenAI-compatible shape puts the parts of the
  * user's turn in one array; a chain that mixes text-only and vision models is
  * therefore expressible, and a model that cannot read the parts fails on its
@@ -243,6 +325,8 @@ export class LlmClient {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly env: NodeJS.ProcessEnv;
+  /** How long a sick model is left alone, and how many ids one question may ask. */
+  private readonly policy: BlacklistPolicy;
 
   private readonly health = new Map<string, ModelHealth>();
   private readonly cache = new Map<string, { content: string; model: string }>();
@@ -271,6 +355,7 @@ export class LlmClient {
     // what a client built with no arguments must read. `loadLlmConfig({})` would
     // quietly answer "no key" on every host, which is a will that never speaks.
     this.env = deps.env ?? process.env;
+    this.policy = blacklistPolicy(this.env);
     const base = loadLlmConfig(this.env);
     this.config = { ...base, ...config };
     this.fetchImpl = deps.fetchImpl || ((...args) => fetch(...args));
@@ -428,11 +513,23 @@ export class LlmClient {
     // The chain this request generates: surfaces expanded against the gateway's
     // catalogue, each group shuffled, and no id attempted twice.
     const groups = await this.resolveChain(chainName);
-    for (const group of groups) {
+    // The budget of the request, not of the world: a chain whose first group is
+    // a whole provider catalogue must not ask thirty dead ids to learn the same
+    // 500. Each group gets a couple of draws and the last group always keeps one.
+    let attempts = 0;
+    for (const [index, group] of groups.entries()) {
+      const lastGroup = index === groups.length - 1;
+      const roomInGroup = this.policy.attemptsPerGroup;
+      let askedInGroup = 0;
       for (const model of this.shuffled(group)) {
         if (used.has(model.id)) continue;
+        if (askedInGroup >= roomInGroup) break;
+        if (attempts >= this.policy.attemptsPerAsk) break;
+        if (!lastGroup && attempts >= this.policy.attemptsPerAsk - 1) break;
         used.add(model.id);
         if (!this.usable(model.id)) continue;
+        askedInGroup++;
+        attempts++;
         tried.push(model.id);
         try {
           const out = await this.askModel(model, asked, opts);
@@ -611,14 +708,18 @@ export class LlmClient {
    */
   async catalogue(force = false): Promise<Catalogue> {
     if (!this.config.apiKey.trim()) {
-      return { models: [], chat: [], vision: [], error: 'not configured: LITELLM_API_KEY is empty', fetchedAt: null };
+      return { models: [], chat: [], vision: [], error: 'not configured: LITELLM_API_KEY is empty', fetchedAt: null, warming: false };
     }
     const now = this.now();
-    if (!force && this.catalogueCache?.fetchedAt != null && now - this.catalogueCache.fetchedAt < CATALOGUE_TTL_MS) {
+    // A warming list (smaller than the last one) is trusted for half a minute,
+    // not five: the panel that opens just after a gateway restart must see the
+    // full catalogue as soon as the gateway has finished loading it.
+    const ttl = this.catalogueCache?.warming ? CATALOGUE_RETRY_MS : CATALOGUE_TTL_MS;
+    if (!force && this.catalogueCache?.fetchedAt != null && now - this.catalogueCache.fetchedAt < ttl) {
       return this.catalogueCache;
     }
     if (!force && this.catalogueFailedAt != null && now - this.catalogueFailedAt < CATALOGUE_RETRY_MS) {
-      return this.catalogueCache ?? { models: [], chat: [], vision: [], error: 'the gateway did not answer recently', fetchedAt: null };
+      return this.catalogueCache ?? { models: [], chat: [], vision: [], error: 'the gateway did not answer recently', fetchedAt: null, warming: false };
     }
 
     const [modelsRes, infoRes] = await Promise.all([
@@ -627,7 +728,7 @@ export class LlmClient {
     ]);
     if (!modelsRes.ok) {
       this.catalogueFailedAt = now;
-      return { models: [], chat: [], vision: [], error: modelsRes.error, fetchedAt: null };
+      return { models: [], chat: [], vision: [], error: modelsRes.error, fetchedAt: null, warming: false };
     }
 
     const ids = new Set<string>();
@@ -653,12 +754,17 @@ export class LlmClient {
 
     const models = [...ids].sort();
     const chat = models.filter((id) => !notChat.has(id));
+    const previous = this.catalogueCache?.models.length ?? null;
     const result: Catalogue = {
       models,
       chat,
       vision: chat.filter((id) => vision.has(id)),
       error: infoRes.ok ? null : `capabilities unavailable: ${infoRes.error}`,
       fetchedAt: now,
+      // Measured on this deployment: LiteLLM answered 284 ids a few minutes
+      // after a restart and 821 later, because it loads the provider catalogues
+      // asynchronously. A list that shrank is a list that may still be loading.
+      warming: previous != null && models.length < previous,
     };
     this.catalogueCache = result;
     this.catalogueFailedAt = null;
@@ -726,16 +832,46 @@ export class LlmClient {
     return this.random() < 0.5;
   }
 
+  private freshHealth(): ModelHealth {
+    return { failures: 0, successes: 0, blacklistedUntil: 0, ttlMs: 0, strikes: 0, lastFailureAt: 0, reason: '' };
+  }
+
   private recordSuccess(id: string): void {
-    const health = this.health.get(id) || { failures: 0, successes: 0, blacklistedUntil: 0, ttlMs: 0, reason: '' };
+    const now = this.now();
+    const health = this.health.get(id) || this.freshHealth();
     health.failures = 0;
     health.successes++;
     if (health.successes >= 2) {
       health.blacklistedUntil = 0;
-      health.ttlMs = 0;
-      health.reason = '';
+      // A couple of answers in a row end the *sentence*, not the *record*: a
+      // model that flaps must not restart from the base TTL at every success.
+      // The strikes are earned back one at a time, and only after a stretch
+      // with no failure at all.
+      if (health.lastFailureAt > 0 && now - health.lastFailureAt >= this.policy.forgiveMs) {
+        health.strikes = Math.max(0, health.strikes - 1);
+        if (health.strikes === 0) {
+          health.ttlMs = 0;
+          health.reason = '';
+        }
+      }
     }
     this.health.set(id, health);
+  }
+
+  /**
+   * The sentence of one model, exponential in the number of strikes it has
+   * collected. The last word of the chain is never benched for long: a world
+   * whose last model is out of service has no will at all.
+   */
+  private bench(id: string, health: ModelHealth, now: number): void {
+    health.strikes = Math.min(this.policy.maxStrikes, health.strikes + 1);
+    const ceiling = id.startsWith('synthetic/')
+      ? Math.min(BLACKLIST_SYNTHETIC_MAX_MS, this.policy.maxMs)
+      : this.policy.maxMs;
+    const span = Math.min(ceiling, this.policy.baseMs * 2 ** (health.strikes - 1));
+    health.ttlMs = span;
+    // Jitter keeps a band of clients from retrying in lockstep.
+    health.blacklistedUntil = now + span + Math.floor(this.random() * span * 0.2);
   }
 
   private recordFailure(id: string, err: unknown): void {
@@ -743,7 +879,8 @@ export class LlmClient {
     // status that names a model, a timeout, an empty body. A refused connection
     // or a 429 is the network's weather, and it is counted for the metrics only.
     const attributable = (err as { fault?: boolean } | null)?.fault === true;
-    const health = this.health.get(id) || { failures: 0, successes: 0, blacklistedUntil: 0, ttlMs: 0, reason: '' };
+    const now = this.now();
+    const health = this.health.get(id) || this.freshHealth();
     health.reason = err instanceof Error ? err.message : String(err);
     if (!attributable) {
       this.health.set(id, health);
@@ -751,16 +888,13 @@ export class LlmClient {
     }
     health.failures++;
     health.successes = 0;
-    if (health.failures >= BLACKLIST_THRESHOLD) {
-      // The sentence doubles, but the last word of the chain is never benched
-      // for long: `synthetic/*` is what answers when everything else is down,
-      // so its ceiling is a pause, not an exclusion.
-      const ceiling = id.startsWith('synthetic/') ? BLACKLIST_SYNTHETIC_MAX_MS : BLACKLIST_MAX_MS;
-      const base = health.ttlMs ? Math.min(ceiling, health.ttlMs * 2) : Math.min(ceiling, BLACKLIST_BASE_MS);
-      health.ttlMs = base;
-      // Jitter keeps a band of clients from retrying in lockstep.
-      health.blacklistedUntil = this.now() + base + Math.floor(this.random() * base * 0.2);
-    }
+    health.lastFailureAt = now;
+    // A model already benched before does not get the benefit of the doubt any
+    // more: one attributable failure is enough to bench it again. Two attempts
+    // of the same request count once, because the model is already serving its
+    // sentence when the retry fails.
+    const threshold = health.strikes >= 2 ? 1 : BLACKLIST_THRESHOLD;
+    if (health.failures >= threshold && now >= health.blacklistedUntil) this.bench(id, health, now);
     this.health.set(id, health);
   }
 

@@ -254,7 +254,12 @@ Copy `.env.example` to `.env` (never commit it).
 | `DB_FILE` | `$DATA_DIR/world.db` | explicit database path |
 | `USERS_SEED_FILE` | *(none)* | `scrypt$…` hashes for the two seed accounts, **outside the repo** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | server bind |
-| `LITELLM_BASE_URL` | `http://127.0.0.1:4000/v1` (`http://litellm:4000/v1` in compose) | the single exit point to the models |
+| `LITELLM_BASE_URL` | `http://192.0.2.11:4000/v1` | the single exit point to the models: the deploy host's **published** port, which resolves both from the game network and from the host. Never a container alias (`litellm:4000`) and never a name that does not resolve (`gateway.internal:4000`) |
+| `LLM_BLACKLIST_BASE_MS` | `30000` | the first sentence of a sick model; every further offence doubles it |
+| `LLM_BLACKLIST_MAX_MS` | `43200000` (12 h) | the ceiling of a chronic offender; `synthetic/*` keeps its own 60 s pause |
+| `LLM_BLACKLIST_FORGIVE_MS` | `3600000` (1 h) | how long a model must answer without one failure before it earns a strike back |
+| `LLM_ATTEMPTS_PER_GROUP` | `2` | ids drawn from one chain group by a single question |
+| `LLM_ATTEMPTS_PER_ASK` | `6` | ids drawn by a single question, one of them always kept for the last group |
 | `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical. The panel stores an edited key encrypted with `APP_SECRET`, never returns it, and the environment stays the fallback |
 | `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
@@ -715,6 +720,80 @@ take and refused the second delivery in the same hour.
 the other god-game means of §"The player in the world" belong to the rest of S10;
 this unit closes the two the user asked for — speaking to one person, and giving
 them matter — and leaves the milestone open.
+
+### 2026-11-14, session 35 — a sick model is benched for hours, and the gateway is an address that resolves
+
+**The bug.** The per-model blacklist doubled the sentence only while it was
+being served, and `recordSuccess` reset `ttlMs` to zero after two answers. A
+provider that answers `500` on every other request was therefore retried every
+30 s forever: the sentence never grew, the per-minute budget was spent learning
+the same failure, and the world paid for it in silences. A second amplifier was
+the request itself: a group holding a `provider/*` surface expanded to the whole
+catalogue, so **one** question could walk dozens of dead ids and spend the
+budget the next question needed.
+
+**What changed** (`packages/llm/src/client.ts`, `packages/llm/src/config.ts`)
+
+- **The verdict is cumulative, not consecutive.** `ModelHealth` gains `strikes`
+  and `lastFailureAt`. Every benching increments the strike, the sentence is
+  `base × 2^(strikes−1)` with jitter, and successes only end the *sentence*:
+  they do not erase the record. A strike is earned back one at a time, and only
+  after `LLM_BLACKLIST_FORGIVE_MS` (1 h) with no failure at all. A model already
+  benched twice no longer gets the benefit of the doubt: **one** attributable
+  failure benches it again.
+- **The ceiling is 12 h, not 15 min** (`LLM_BLACKLIST_MAX_MS`). This is a
+  dated extension of the constitution's stated 15-min ceiling, requested
+  explicitly: a model that keeps answering 500 must cost less and less, not the
+  same every 30 s. The base sentence stays 30 s (`LLM_BLACKLIST_BASE_MS`).
+  `synthetic/*` keeps its own 60 s ceiling: the last word of the chain is paused,
+  never excluded.
+- **One question has a request budget of its own**: at most
+  `LLM_ATTEMPTS_PER_GROUP` (2) ids per chain group and `LLM_ATTEMPTS_PER_ASK`
+  (6) per question, with one attempt always reserved for the last group. The
+  per-minute budget is unchanged and still wins; this only stops a single
+  question from spending it all on a catalogue.
+- **`LITELLM_BASE_URL` now defaults to `http://192.0.2.11:4000/v1`** — the
+  deploy host's published port — in `config.ts`, `docker-compose.yml` and
+  `.env.example`. `http://litellm:4000/v1` (a container alias) and
+  `http://gateway.internal:4000/v1` (a name that does not resolve from the game
+  network) are no longer defaults. The live `settings.llm.config` row of
+  `data/world.db` was migrated from `litellm:4000` to the new address, because a
+  saved override wins over the environment.
+- The admin panel reads the new `strikes` count in the metrics payload without
+  any change: the fields are additive and the panel ignores what it does not
+  draw.
+
+**Measured** (`npx vitest run packages/llm/test/client.test.ts`, 28 tests green):
+the new test walks a model answering `503` through twelve sentences and reads
+`30 s, 60 s, 120 s, … 12 h`; a flapping model keeps its strike after two
+successes and is benched at 60 s at the next failure; five failing ids in one
+`provider/*` group now cost **six** HTTP requests per question (two draws with
+their retry, plus the fallback with its retry) instead of one request per id.
+
+**Also fixed: a partial catalogue is not a verdict on a model.** The panel used
+to say *Non presenti nell’elenco del gateway* about `openrouter/free` and
+`synthetic/syn:small:text` — two ids the gateway **answers** (`HTTP 200` in
+1.2 s and 1.7 s, measured). The cause was measured, not guessed: LiteLLM loads
+the provider catalogues in the background, so `/v1/models` answered **284** ids
+a few minutes after a restart and **821** later; the panel read the partial
+list, our client cached it for five minutes, and the browser held it until the
+panel was reopened. The host reboot at 17:09 made the window reproducible.
+Three changes:
+
+- **`Catalogue.warming`** (`packages/llm/src/client.ts`): a read that is
+  *smaller* than the previous one is marked warming and cached for 30 s, not
+  5 min. `metrics().catalogue` carries it, so the admin sees why the list is
+  short.
+- **A wildcard covers its ids** (`apps/web/src/ui/llm-chain.ts`, new): an id
+  under a catalogue wildcard (`ollama/*`) is routable without being listed one
+  by one, and an id with its own endpoint is exempt. Only an id that is neither
+  named, nor covered, nor overridden is reported — and **nothing is reported
+  while the read is warming**.
+- **The panel re-reads once** (`apps/web/src/ui/Drawers.tsx`): if a full
+  catalogue still misses an id, it forces one `refresh=1` read before saying
+  anything, and the label now says *not in the last list read from the gateway*
+  (IT/EN), which is what the UI actually knows. `apps/web/test/llm-chain.test.ts`
+  pins the rule (3 tests).
 
 ### 2026-11-14, session 34 — the moon lights the ground, and the eyes obey it
 
@@ -2610,6 +2689,27 @@ simulation rule, no snapshot schema of the world, no scale parameter.
 | Tests | `packages/world/test/speech.test.ts` **9** (the prompt carries the observation and the words and nothing else; only the last exchanges are remembered; JSON, quoted and prefixed answers are read; the machinery is refused; the instruction coming back is refused; a real line is not an echo; silence is refused and a long line is cut at a word; the fallback is deterministic and reads the state; it names no machinery) and `apps/server/test/player.test.ts` **8** (an answer is recorded with its outcome and the conversation continues across sheet openings; silence, an over-long line and an unknown body are refused; the same body is not addressed twice in a minute; a visitor without a session is refused; the limits endpoint publishes what the hand may do; a water gift fills a body and the second delivery in the hour is refused; the day's kcal budget is a ceiling whatever the number of bodies; a dead body takes nothing). **The whole suite on the x86 host: 435 tests in 41 files, green in 154 s**; `npm run typecheck` clean on all four projects |
 | Host contention | this session ran beside another one (`session 34–35`: moonlight and the gateway) **in the same working tree**. The commit was built from my hunks only — `git add` was never used wholesale, and the shared files (`params.ts`, `render/world.ts`, `App.tsx`) were staged from content with the other session's hunks removed (`git hash-object -w` + `update-index`), so their uncommitted work was never committed, never reverted and never shipped in my image |
 | Deploy | bundles built on the x86 host from the committed tree, the two `linux/arm64` images built on the Pi **from a clean `git archive` of the commit plus those bundles** (never from the mixed working tree), and the unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 16:38 on 2026-11-14. The first restart picked up an image another session's build had tagged one minute earlier (`index-D5D0Ynd2.js`, built before the bubble fix); the second, after rebuilding from the clean tree, serves `index-ofC1Y_ce.js` + `index-B7rERySz.css` (which contains the `max-content` rule). `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world `society` at tick 104 412, **448 events**, digest `0832224d9e45495e`, `will.enabled true` |
+
+**Session 35** (the exponential blacklist and the gateway address) touched
+`packages/llm/src/client.ts`, `packages/llm/src/config.ts`,
+`packages/llm/test/client.test.ts`, `.env.example`, `docker-compose.yml`, the
+deployment `.env` (not committed), the **live** `settings.llm.config` row of
+`data/world.db` (`baseUrl` only), the admin panel's chain check
+(`apps/web/src/ui/llm-chain.ts` new, `Drawers.tsx`, `types.ts`, `i18n.ts`) and
+the documentation. No simulation file, no renderer, no schema of the world. The
+working tree was shared with session 36 for part of the time: only the files
+named here were staged, by path.
+
+| Audit (session 35) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three code files → **22 hits, all budgets of the network or of a log string**: `BLACKLIST_MAX_MS` / `BLACKLIST_SYNTHETIC_MAX_MS` / `BLACKLIST_MAX_STRIKES` (how long a sick model is left alone), `BREAKER_MAX_MS`, `LLM_MAX_TOKENS`, `recentLogs`' window, `reason.slice`/`answer.slice`/`maskSecret`'s truncations and `group.slice()` (a copy before shuffling). The new `LLM_ATTEMPTS_PER_GROUP` / `LLM_ATTEMPTS_PER_ASK` limit **ids per question**, not entities, events or time. No bound on the simulated state, which this package does not hold |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the same files → **all hits are substrings** (`question`/`request` → `quest`, `cache`, `attempted`), no objective, no score, no unlock, no win or lose. The change adds no UI element and assigns nothing to anybody; the admin panel's metrics keep their existing shape |
+| Admin UI | the only UI change is the *diagnostic* sentence of the model-gateway panel (`llm-chain.ts` + one label per language). It tells the master admin what the last catalogue read contained; it assigns no goal to a player, tracks nothing, scores nothing and is not reachable outside Admin. `apps/web/test/llm-chain.test.ts` (3) green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` → **0**. No renderer, camera, sprite or elevation touched |
+| Scale | no `ZOOM_LEVELS` / `HUMAN_HEIGHT_PX` / `SPRITE_SCALE` / `TILE_PX` value touched and no body drawn differently: the on-screen height of a human is exactly what it was |
+| Determinism | the blacklist and the breaker are **memory of the network**, explicitly outside the snapshot (the constitution requires it): the state hash, the drawn world and the replay are unchanged. `apps/server/test/*` replays green |
+| Gateway off | unchanged: no key still means `LlmUnavailable` at once and the deterministic reflexes speak; no LLM call was added to the tick |
+| Purity | `packages/world/test/purity.test.ts` green; no cultural noun, no new parameter of the world |
 
 **Session 34** (the moon lights the ground) touched
 `packages/world/src/clock.ts` (`moonlightFactor`),
