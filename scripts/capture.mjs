@@ -214,6 +214,65 @@ if (fires) {
   );
   await page.waitForTimeout(900);
 }
+// The world menu is opened the way a player opens it: a right button on a
+// desktop, a finger held still on a phone. `--menu point` asks about the middle
+// of the view, `--menu body` about the body placed by `--body`. `--menu-act`
+// then opens one of the three forms inside the menu, so a shot can photograph
+// the form a hand actually fills in.
+const menu = opt('menu', null);
+const menuAct = opt('menu-act', null);
+// One body placed at the camera centre, through the same `setBodies` the state
+// poll uses. The preview world has no simulation behind it, so a screenshot of
+// a menu that names a person needs a person; every number below is body state,
+// nothing cultural.
+if (opt('body', 'false') === 'true') {
+  await page.evaluate(() => {
+    const e = window.__ais;
+    const x = Math.round(e.camX);
+    const y = Math.round(e.camY);
+    const tile = e.loadedTile ? e.loadedTile(x, y) : null;
+    e.setBodies([{
+      id: 'shot-body', x: x + 0.2, y: y - 0.2, level: tile ? tile.level : e.camLevel,
+      sex: 'female', ageYears: 34.6, heightM: 1.66, massKg: 61,
+      skin: 3, hair: 2, hairStyle: 1, build: 0.5,
+      frame: 0.45, muscle: 0.4, legRatio: 0.48, posture: 0.1,
+      facing: 3, action: 'idle', alive: true, cause: null,
+      energy: 0.6, reserve: 0.4, water: 0.7, warmth: 0.7, fatigue: 0.2,
+      health: 1, injury: 0, coreC: 37, livedMinutes: 17_880_000,
+      pregnancyDays: null, gestationDays: 273, motherId: null, fertile: true,
+      aware: [], distress: 0.3, fear: 0.1, bonds: [], knows: 0,
+      intent: null, techniques: [], techniqueCount: 0,
+    }]);
+  });
+  await page.waitForTimeout(700);
+}
+if (menu) {
+  const at = await page.evaluate(([what]) => {
+    const e = window.__ais;
+    const rect = e.app.view.getBoundingClientRect();
+    if (what === 'body') {
+      const p = e.bodyScreenPoint('shot-body');
+      if (p) return { x: rect.left + p.x, y: rect.top + p.y - p.headPx / 2 };
+    }
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, [menu]);
+  if (mobile) {
+    // A held finger, through the browser's own touch pipeline: the same
+    // `pointerdown` with `pointerType: 'touch'` the long press waits on.
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+    await page.waitForTimeout(850);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+  }
+  await page.waitForSelector('[data-ais-menu]', { timeout: 30_000 });
+  await page.waitForTimeout(500);
+}
+if (menuAct) {
+  await page.click(`[data-ais-menu] [data-act="${menuAct}"]`, { timeout: 30_000 });
+  await page.waitForTimeout(Math.max(wait, 1200));
+}
 // A section of a drawer can be below the fold — the World drawer is longer than
 // any screen. --scroll 700 scrolls the drawer's own scrolling element by that
 // many pixels, so a shot can photograph the control it is about.

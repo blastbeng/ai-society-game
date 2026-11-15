@@ -226,6 +226,7 @@ export function WorldMenu({
                     type="button"
                     role="menuitem"
                     className={`menu-item tone-${entry.tone}`}
+                    data-act={entry.act}
                     disabled={!!entry.reason || busy === entry.act}
                     onClick={() => run(entry)}
                   >
