@@ -1,0 +1,116 @@
+import { biomeLabel, dict, type Lang } from '../i18n';
+import type { WorldHit } from '../render/hit';
+
+/**
+ * What the world offers when a hand points at it.
+ *
+ * The menu is not a form: it is the world answering a question — *what is here,
+ * and what can I do about it* — so its content is derived from the hit alone,
+ * never from a section of the interface the player happens to have open. An act
+ * that cannot be taken in this place is **shown and explained**, not hidden: a
+ * button that disappears teaches nothing, and a player who right-clicks water
+ * and finds no fire has to be told why.
+ *
+ * Pure on purpose. The screen decides where the menu stands; this decides what
+ * is in it, and a test can ask without a browser.
+ */
+export type MenuAct =
+  | 'talk' | 'follow' | 'release' | 'giftFood' | 'giftWater' | 'sheet'
+  | 'burn' | 'dig' | 'weather'
+  | 'unfire' | 'unground' | 'unforce';
+
+export type MenuTone = 'talk' | 'act' | 'undo';
+
+export interface MenuEntry {
+  act: MenuAct;
+  label: string;
+  /** Why the world would refuse it here; null when it can be done. */
+  reason: string | null;
+  tone: MenuTone;
+}
+
+export interface MenuSection {
+  id: 'who' | 'place' | 'undo';
+  title: string;
+  entries: MenuEntry[];
+}
+
+/** The body under the pointer, as the menu needs it: nothing cultural. */
+export interface MenuBody {
+  id: string;
+  sex: 'female' | 'male';
+  ageYears: number;
+  alive: boolean;
+}
+
+export interface MenuInput {
+  hit: WorldHit;
+  lang: Lang;
+  body: MenuBody | null;
+  /** The camera is already holding that body. */
+  following: boolean;
+  /**
+   * The records this hand may take back. The world keeps the same rule the
+   * server keeps: the author of a record, or an administrator.
+   */
+  undo: { fire: boolean; ground: boolean; weather: boolean };
+}
+
+/** The sections of the menu, in the order they are read. */
+export function menuSections({ hit, lang, body, following, undo }: MenuInput): MenuSection[] {
+  const t = dict(lang);
+  const sections: MenuSection[] = [];
+
+  if (body) {
+    const dead = body.alive ? null : t.actDeadReason;
+    sections.push({
+      id: 'who',
+      title: t.menuWho,
+      entries: [
+        { act: 'talk', label: body.sex === 'female' ? t.actTalkHer : t.actTalkHim, reason: dead, tone: 'talk' },
+        { act: following ? 'release' : 'follow', label: following ? t.releaseFollow : t.follow, reason: null, tone: 'talk' },
+        { act: 'giftFood', label: t.giveFood, reason: dead, tone: 'talk' },
+        { act: 'giftWater', label: t.giveWater, reason: dead, tone: 'talk' },
+        { act: 'sheet', label: t.actSheet, reason: null, tone: 'talk' },
+      ],
+    });
+  }
+
+  sections.push({
+    id: 'place',
+    title: t.menuPlace,
+    entries: [
+      // A spark on water is refused by the world; saying so here is the same
+      // answer, one click earlier.
+      { act: 'burn', label: t.actLightFire, reason: hit.water ? t.actWaterReason : null, tone: 'act' },
+      { act: 'dig', label: t.actMoveGround, reason: null, tone: 'act' },
+      { act: 'weather', label: t.actChangeWeather, reason: null, tone: 'act' },
+    ],
+  });
+
+  const back: MenuEntry[] = [];
+  if (hit.fireId && undo.fire) back.push({ act: 'unfire', label: t.actPutOutFire, reason: null, tone: 'undo' });
+  if (hit.shiftId && undo.ground) back.push({ act: 'unground', label: t.actPutGroundBack, reason: null, tone: 'undo' });
+  if (hit.forcingId && undo.weather) back.push({ act: 'unforce', label: t.actUndoWeather, reason: null, tone: 'undo' });
+  if (back.length > 0) sections.push({ id: 'undo', title: t.menuUndo, entries: back });
+
+  return sections;
+}
+
+/** What the menu is about, in one line: a person, or the place itself. */
+export function menuTitle({ hit, lang, body }: Pick<MenuInput, 'hit' | 'lang' | 'body'>): string {
+  const t = dict(lang);
+  if (body) {
+    const who = `${body.sex === 'female' ? t.female : t.male} · ${Math.floor(body.ageYears)} ${t.years}`;
+    return body.alive ? who : `${t.deadNow} · ${who}`;
+  }
+  return biomeLabel(hit.biome, lang);
+}
+
+/** The second line: what the place is, in metres and tiles. */
+export function menuSubtitle({ hit, lang, body }: Pick<MenuInput, 'hit' | 'lang' | 'body'>): string {
+  const t = dict(lang);
+  const where = `${Math.round(hit.height)} m${hit.water ? ` · ${t.actWet}` : ''} · ${hit.x}, ${hit.y}`;
+  if (!body) return where;
+  return `#${body.id} · ${where}`;
+}

@@ -377,45 +377,115 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .note-mark { font-family: var(--font-display); color: var(--gold); font-size: 13px; letter-spacing: 0.12em; }
 .note-block p { margin: 7px 0 0; font-size: 12.5px; line-height: 1.62; color: var(--muted); }
 
-/* The air of a place and the hand that may push it. The rows are one line each:
-   a label the eye skips, the control, the value in its own unit. */
-.air-block { padding-bottom: 4px; }
-.air-hint { margin: 0 0 10px; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
-.air-place { font-family: var(--font-mono); font-size: 10.5px; color: var(--faint); margin-bottom: 10px; }
-.air-row { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 10px; margin: 9px 0; font-size: 11.5px; color: var(--muted); }
-.air-row select {
+/* The three acts of a hand, in the menu they open on. One row is a label the
+   eye skips, the control, and the value in its own unit. */
+.act-form { padding: 12px 4px 2px; }
+.act-hint { margin: 0 0 10px; font-size: 11.5px; line-height: 1.62; color: var(--muted); }
+.act-row { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px; margin: 9px 0; font-size: 11.5px; color: var(--muted); }
+.act-row select {
   height: 34px; border-radius: 9px; border: 1px solid var(--border);
   background: rgba(13, 25, 42, 0.7); color: var(--text); padding: 0 8px; font-size: 11.5px;
 }
-.air-row input[type='range'] { width: 100%; accent-color: var(--accent); height: 34px; }
-.air-row b { font-variant-numeric: tabular-nums; font-size: 11.5px; color: #dbe7ee; min-width: 62px; text-align: right; }
-.air-check { display: flex; align-items: center; gap: 9px; margin: 8px 0 4px; font-size: 11.5px; color: var(--muted); min-height: 34px; }
-.air-check input { width: 18px; height: 18px; accent-color: var(--accent); }
-.air-preview {
+.act-row input[type='range'] { width: 100%; accent-color: var(--accent); height: 34px; }
+.act-row b { font-variant-numeric: tabular-nums; font-size: 11.5px; color: #dbe7ee; min-width: 62px; text-align: right; }
+.act-check { display: flex; align-items: center; gap: 9px; margin: 8px 0 4px; font-size: 11.5px; color: var(--muted); min-height: 34px; }
+.act-check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.act-preview {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin: 12px 0; padding: 10px 12px; border-radius: 11px;
   border: 1px solid var(--border); background: rgba(13, 26, 44, 0.55);
   font-size: 11.5px; color: var(--muted);
 }
-.air-preview b { color: #e7f1f4; font-variant-numeric: tabular-nums; }
-.air-arrow { color: var(--gold); }
-.air-apply { margin-top: 6px; }
-.air-msg { margin-top: 9px; font-size: 11.5px; line-height: 1.5; color: #b9d8dc; }
-.air-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
-.air-list li {
-  padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border);
-  background: rgba(13, 26, 44, 0.5); display: flex; flex-direction: column; gap: 7px;
-}
-.air-list-main { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
-.air-list-main b { font-size: 12px; color: #e2eef2; }
-.air-list li .wide-btn { height: 36px; font-size: 11.5px; }
-/* A hand on a phone is a finger, not a cursor: the air controls are the one
-   place where a tap picks a magnitude, so they take the 44 px floor on a narrow
-   screen the same way the talk box does. */
+.act-preview b { color: #e7f1f4; font-variant-numeric: tabular-nums; }
+.act-arrow { color: var(--gold); }
+.act-apply { margin-top: 8px; }
+.act-msg { margin-top: 9px; font-size: 11.5px; line-height: 1.5; color: #b9d8dc; }
+.act-back { margin-top: 10px; }
+/* A hand on a phone is a finger, not a cursor: a tap picks a magnitude, so the
+   controls take the 44 px floor on a narrow screen the same way the talk box
+   does. */
 @media (max-width: 620px) {
-  .air-row select, .air-row input[type='range'], .air-check { min-height: 44px; height: 44px; }
-  .air-check input { width: 22px; height: 22px; }
-  .air-list li .wide-btn { height: 44px; }
+  .act-row select, .act-row input[type='range'], .act-check { min-height: 44px; height: 44px; }
+  .act-check input { width: 22px; height: 22px; }
+  .act-row { grid-template-columns: 1fr; }
+  .act-row b { text-align: left; }
+}
+
+/* The world menu: the world answering a question about the place under the
+   hand. It is a popover, not a panel — it opens at the pointer, names what it
+   found, and closes with the answer. */
+.menu-backdrop {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(4, 9, 17, 0.28);
+  animation: menu-fade 120ms ease-out;
+}
+@keyframes menu-fade { from { opacity: 0; } to { opacity: 1; } }
+.reduced-motion .menu-backdrop { animation: none; }
+
+.world-menu {
+  position: fixed; z-index: 41;
+  width: 268px; max-width: calc(100vw - 20px);
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  padding: 8px 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(165deg, rgba(19, 34, 54, 0.98), rgba(10, 20, 34, 0.98));
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  animation: menu-in 130ms cubic-bezier(.2,.7,.3,1);
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: none; } }
+.reduced-motion .world-menu { animation: none; }
+.world-menu-wide { width: 344px; }
+
+.menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 8px; }
+.menu-goback {
+  font-size: 22px; line-height: 1; color: var(--gold); flex: none;
+  width: 32px; height: 32px; border-radius: 9px;
+}
+.menu-titles { flex: 1; min-width: 0; }
+.menu-title { font-family: var(--font-display); font-size: 15px; color: #f1f7f6; letter-spacing: 0.02em; }
+.menu-sub { font-family: var(--font-mono); font-size: 10px; color: var(--faint); margin-top: 3px; }
+
+.menu-body { display: flex; flex-direction: column; gap: 4px; }
+.menu-section { display: flex; flex-direction: column; }
+.menu-sep {
+  font-size: 9px; text-transform: uppercase; letter-spacing: 0.19em;
+  color: var(--faint); padding: 8px 8px 4px;
+}
+.menu-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; min-height: 38px; padding: 8px 10px;
+  border: 1px solid transparent; border-radius: 9px;
+  background: transparent; color: #dbe7ee; text-align: left;
+  font-size: 12.5px; line-height: 1.35;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+.menu-item:hover, .menu-item:focus-visible {
+  background: rgba(87, 199, 184, 0.12);
+  border-color: rgba(87, 199, 184, 0.34);
+  color: #f2fbf9;
+}
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.menu-item.tone-act { color: #f0dcb8; }
+.menu-item.tone-act:hover, .menu-item.tone-act:focus-visible {
+  background: rgba(247, 220, 154, 0.11); border-color: rgba(247, 220, 154, 0.32);
+}
+.menu-item.tone-undo { color: #cbd9e6; }
+.menu-item:disabled { color: var(--faint); cursor: not-allowed; background: transparent; border-color: transparent; }
+.menu-label { font-weight: 500; }
+.menu-reason { font-size: 10.5px; color: var(--faint); font-style: italic; }
+.menu-msg { margin: 8px 8px 0; font-size: 11.5px; line-height: 1.5; color: #b9d8dc; }
+
+.acts-note { margin-top: 14px; }
+@media (max-width: 620px) {
+  .world-menu { width: calc(100vw - 20px); }
+  .world-menu-wide { width: calc(100vw - 20px); }
+  .menu-item { min-height: 44px; font-size: 13.5px; }
+  .menu-goback, .menu-head .icon-btn { width: 44px; height: 44px; }
 }
 
 .legend-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }

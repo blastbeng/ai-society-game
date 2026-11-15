@@ -16,6 +16,7 @@ import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
+import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
 import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
 import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
@@ -49,6 +50,17 @@ const TAP_SLOP_PX = 8;
 /** Two taps closer than this in time and space are a double tap. */
 const DOUBLE_TAP_MS = 320;
 const DOUBLE_TAP_RADIUS_PX = 24;
+/**
+ * A finger held still this long asks the world what is under it.
+ *
+ * The gesture a phone has instead of the right button: a press that does not
+ * travel, long enough that it cannot be a tap and is not yet a walk of the hand.
+ * It is short enough to feel immediate and long enough that a slow tap does not
+ * open the menu by accident.
+ */
+const LONG_PRESS_MS = 460;
+/** A finger that slides further than this was dragging, not holding. */
+const LONG_PRESS_SLOP_PX = 10;
 
 /**
  * Turn a painted chunk map into the single sprite that stands for that chunk in
@@ -285,6 +297,8 @@ export interface BodyView {
   techniqueCount: number;
 }
 
+export type { WorldHit };
+
 export interface EngineOptions {
   seed: number;
   spawn: SpawnPoint;
@@ -293,6 +307,12 @@ export interface EngineOptions {
   onLoading?: (loading: boolean, progress: number) => void;
   /** Raised when the player picks a body on the map, or taps empty ground. */
   onSelect?: (id: string | null) => void;
+  /**
+   * Raised when the player asks what is under a point: the right button, a held
+   * finger, or the keyboard's own menu key. The engine never opens anything
+   * itself — it answers with the world, and the screen decides what to offer.
+   */
+  onContext?: (hit: WorldHit) => void;
 }
 
 interface BodySprite {
@@ -427,6 +447,13 @@ export class WorldEngine {
    * the gesture is detected on pointer events and works with a finger and a
    * mouse alike. */
   private lastTap: { t: number; x: number; y: number } | null = null;
+  /** The finger the long press is waiting on, if one is down. */
+  private hold: { timer: number; x: number; y: number } | null = null;
+  /** The menu has already been asked for by this press: the lift is not a tap. */
+  private holdFired = false;
+  /** When the held finger last asked, so the platform's own `contextmenu` (which
+   * some phones fire for the same gesture) does not ask again. */
+  private holdAt = 0;
   private rainDrops: { s: Sprite; vx: number; vy: number }[] = [];
   private snowFlakes: { s: Sprite; vx: number; vy: number; phase: number }[] = [];
   private clouds: { s: Sprite; speed: number; phase: number }[] = [];
@@ -2561,17 +2588,70 @@ export class WorldEngine {
     window.removeEventListener('keydown', this.onKeyDown);
   }
 
+  /**
+   * The world under a screen point, as the menu needs it.
+   *
+   * Everything is read from the records the engine already holds — the tiles,
+   * the bodies it draws, the fronts, the moved ground and the air in force — so
+   * the menu can never offer something that is not there. The pointer travels
+   * with the answer, because the screen opens the menu where the hand asked.
+   */
+  hitAt(clientX: number, clientY: number): WorldHit {
+    const rect = this.canvas().getBoundingClientRect();
+    const t = this.screenToTileAt(clientX - rect.left, clientY - rect.top);
+    const x = Math.round(t.x);
+    const y = Math.round(t.y);
+    // The tile is generated here even where its chunk has not been streamed yet:
+    // the world exists whether or not the camera has drawn it, and a menu that
+    // said "nothing here" at the edge of the view would be wrong about the world.
+    const tile = tileAt(this.seed, x, y, this.shifts);
+    return {
+      x,
+      y,
+      level: tile.level,
+      height: tile.terrainHeight,
+      biome: tile.biome,
+      water: !!tile.water,
+      bodyId: this.pickBody(clientX, clientY),
+      fireId: fireAt(this.fires, x, y),
+      shiftId: shiftAt(this.shifts, this.seed, x, y),
+      forcingId: forcingAt(this.forcings, x, y),
+      clientX,
+      clientY,
+    };
+  }
+
+  /** Ask the screen what to offer for a point. The engine opens nothing itself. */
+  private emitContext(clientX: number, clientY: number): void {
+    this.opts.onContext?.(this.hitAt(clientX, clientY));
+  }
+
   private onContextMenu = (e: Event): void => {
     e.preventDefault();
+    // Android fires its own `contextmenu` for the finger the hold is already
+    // waiting on; asking twice would move the menu under that finger.
+    if (performance.now() - this.holdAt < 800) return;
+    const me = e as MouseEvent;
+    this.emitContext(me.clientX, me.clientY);
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    // The right button asks a question of the world; it is not a gesture on the
+    // map, so it neither pans nor selects.
+    if (e.button === 2) {
+      e.preventDefault();
+      return;
+    }
     this.canvas().setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 1) {
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
       this.tapStart = { x: e.clientX, y: e.clientY };
+      this.holdFired = false;
+      // A finger has no right button: held still, it asks the same question.
+      if (e.pointerType !== 'mouse') this.startHold(e.pointerId, e.clientX, e.clientY);
     } else if (this.pointers.size === 2) {
+      this.endHold();
       this.tapStart = null;
       this.drag = null;
       const [a, b] = [...this.pointers.values()];
@@ -2584,9 +2664,60 @@ export class WorldEngine {
     }
   };
 
+  /**
+   * A finger held still, which is a phone's right button.
+   *
+   * The timer is dropped by any travel, by a second finger and by the lift, so
+   * panning, pinching and tapping keep working exactly as they did. When it
+   * fires the capture is released: the menu opens under the finger, and the next
+   * touch belongs to the menu, not to the canvas.
+   */
+  private startHold(id: number, x: number, y: number): void {
+    this.endHold();
+    const timer = window.setTimeout(() => {
+      this.hold = null;
+      this.holdFired = true;
+      this.holdAt = performance.now();
+      this.drag = null;
+      this.tapStart = null;
+      try {
+        this.canvas().releasePointerCapture(id);
+      } catch {
+        // The pointer was never captured (a cancelled gesture): nothing to do.
+      }
+      navigator.vibrate?.(12);
+      this.emitContext(x, y);
+    }, LONG_PRESS_MS);
+    this.hold = { timer, x, y };
+  }
+
+  private trackHold(x: number, y: number): void {
+    if (!this.hold) return;
+    if (Math.hypot(x - this.hold.x, y - this.hold.y) > LONG_PRESS_SLOP_PX) this.endHold();
+  }
+
+  private endHold(): void {
+    if (!this.hold) return;
+    window.clearTimeout(this.hold.timer);
+    this.hold = null;
+  }
+
+  /** Where a body is drawn, in client pixels: the keyboard asks about it there. */
+  private bodyScreenPoint(id: string): { x: number; y: number } | null {
+    const item = this.bodies.get(id);
+    if (!item) return null;
+    const rect = this.canvas().getBoundingClientRect();
+    const head = item.view.heightM * (HUMAN_HEIGHT_PX / 1.78);
+    return {
+      x: rect.left + this.worldLayer.x + item.renderX * this.zoom,
+      y: rect.top + this.worldLayer.y + (item.renderY - head / 2) * this.zoom,
+    };
+  }
+
   private onPointerMove = (e: PointerEvent): void => {
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.trackHold(e.clientX, e.clientY);
 
     if (this.pointers.size === 2 && this.pinch) {
       const [a, b] = [...this.pointers.values()];
@@ -2614,9 +2745,21 @@ export class WorldEngine {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    this.endHold();
     this.pointers.delete(e.pointerId);
     if (this.drag && this.drag.id === e.pointerId) this.drag = null;
     if (this.pointers.size < 2) this.pinch = null;
+    // The held finger has already asked its question: the lift is not a tap, and
+    // it is not the first half of a double tap either.
+    if (this.holdFired) {
+      this.holdFired = false;
+      this.tapStart = null;
+      this.lastTap = null;
+      this.syncCameraFromLayer();
+      this.weatherTimer = 0;
+      this.emitStatus();
+      return;
+    }
     // A tap on a body selects it; a tap on the ground clears the selection. The
     // double tap still re-centres the camera, because a second tap on the same
     // spot is a different gesture from one.
@@ -2684,6 +2827,18 @@ export class WorldEngine {
   private onKeyDown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    // The keyboard's own menu key: the same question, asked at the body in hand
+    // or, with nobody selected, at the middle of the view.
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      const rect = this.canvas().getBoundingClientRect();
+      const at = this.selectedId ? this.bodyScreenPoint(this.selectedId) : null;
+      this.emitContext(
+        at?.x ?? rect.left + this.app.screen.width / 2,
+        at?.y ?? rect.top + this.app.screen.height / 2,
+      );
+      e.preventDefault();
+      return;
+    }
     const step = 3;
     let handled = true;
     switch (e.key) {
@@ -2860,6 +3015,7 @@ export class WorldEngine {
 
   destroy(): void {
     this.destroyed = true;
+    this.endHold();
     for (const w of this.workers) w.terminate();
     this.workers = [];
     this.detachInput();

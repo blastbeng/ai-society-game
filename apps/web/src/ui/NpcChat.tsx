@@ -5,6 +5,7 @@ import type { BodyView, ExchangeView, GiftView } from '../types';
 import { dict, type Lang } from '../i18n';
 import { actionLabel } from './BodySheet';
 import { CloseIcon, TargetIcon } from './Icons';
+import { refusalText } from './refusal';
 
 /**
  * The conversation with one body, and the hand that may offer it matter.
@@ -19,33 +20,6 @@ import { CloseIcon, TargetIcon } from './Icons';
  * The transcript is the body's memory of being addressed: it is loaded from the
  * server, so closing the panel and opening it again continues the conversation.
  */
-
-const errorText = (lang: Lang, err: unknown): string => {
-  const t = dict(lang);
-  const body = (err as { body?: { error?: string; minutes?: number; max?: number; left?: number } })?.body;
-  const code = body?.error ?? (err as Error)?.message ?? '';
-  switch (code) {
-    case 'BODY_DEAD':
-      return t.giftDead;
-    case 'BODY_FULL':
-      return t.giftFull;
-    case 'BUDGET_SPENT':
-      return t.giftBudget;
-    case 'RATE_LIMITED':
-      return t.rateLimited;
-    case 'TOO_SOON':
-      return `${t.talkTooSoon}${body?.minutes ? ` ${body.minutes}′` : ''}.`;
-    case 'WORDS_TOO_LONG':
-      return t.talkTooLong;
-    case 'BODY_NOT_FOUND':
-    case 'INVALID_INPUT':
-    case 'INTERNAL_ERROR':
-    default:
-      // A code is not a sentence: what the player reads is what happened, in
-      // their language, and never a token from the wire.
-      return t.talkFailed;
-  }
-};
 
 /** How full the body is, said with one dot: the same reading as the list. */
 function worstOf(body: BodyView): number {
@@ -131,7 +105,7 @@ export function NpcChat({
       // silence from the model.
       if (out.via === 'fallback') setNote(t.talkOffline);
     } catch (err) {
-      if (aliveRef.current) setError(errorText(lang, err));
+      if (aliveRef.current) setError(refusalText(lang, err));
     } finally {
       if (aliveRef.current) setSending(false);
     }
@@ -150,7 +124,7 @@ export function NpcChat({
       setNote(`${out.absorbed >= 10 ? Math.round(out.absorbed) : out.absorbed.toFixed(2)} ${out.unit === 'kcal' ? 'kcal' : 'L'} ${t.giftTaken}`);
       onGift(out);
     } catch (err) {
-      if (aliveRef.current) setError(errorText(lang, err));
+      if (aliveRef.current) setError(refusalText(lang, err));
     } finally {
       if (aliveRef.current) setGifting(null);
     }

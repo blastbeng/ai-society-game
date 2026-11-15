@@ -6,7 +6,9 @@ import type {
 } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
+import type { WorldHit } from './render/hit';
 import { MapCanvas } from './ui/MapCanvas';
+import { WorldMenu } from './ui/WorldMenu';
 import { TopBar } from './ui/TopBar';
 import { Drawer, type DrawerKind } from './ui/Drawers';
 import { BodySheet } from './ui/BodySheet';
@@ -80,6 +82,8 @@ export default function App() {
   const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
+  /** What the hand is pointing at: the world menu opens on this hit. */
+  const [menu, setMenu] = useState<WorldHit | null>(null);
   /** Lines a body has just answered, drawn over its head until they expire. */
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
 
@@ -400,6 +404,10 @@ export default function App() {
         setDrawer(null);
         setSettingsOpen(false);
         setUserMenu(false);
+        setMenu(null);
+        engineRef.current?.setForcePreview(null);
+        engineRef.current?.setGroundPreview(null);
+        engineRef.current?.setFirePreview(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -433,6 +441,38 @@ export default function App() {
    */
   const onAirPreview = useCallback((p: { x: number; y: number; radiusTiles: number | null } | null) => {
     engineRef.current?.setForcePreview(p);
+  }, []);
+
+  /** The two rings of a hole about to be dug, and the spark about to be struck. */
+  const onGroundPreview = useCallback((p: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => {
+    engineRef.current?.setGroundPreview(p);
+  }, []);
+  const onFirePreview = useCallback((p: { x: number; y: number } | null) => {
+    engineRef.current?.setFirePreview(p);
+  }, []);
+
+  /**
+   * The world was asked what it has under the pointer.
+   *
+   * Asking about a body also puts it in hand: the menu and the sheet must speak
+   * of the same person, and a right click that named somebody while selecting
+   * nobody would be two answers to one question.
+   */
+  const openMenu = useCallback((hit: WorldHit) => {
+    setMenu(hit);
+    if (hit.bodyId) selectBody(hit.bodyId);
+  }, [selectBody]);
+
+  /**
+   * Closing the menu also clears what it drew on the map: the rings of a preview
+   * belong to the act being prepared, and an act that is no longer prepared must
+   * not leave a promise painted on the ground.
+   */
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    engineRef.current?.setForcePreview(null);
+    engineRef.current?.setGroundPreview(null);
+    engineRef.current?.setFirePreview(null);
   }, []);
 
   const onLoading = useCallback((loading: boolean, progress: number) => {
@@ -470,6 +510,9 @@ export default function App() {
    */
   const resetWorld = useCallback(async (seed?: number) => {
     setDrawer(null);
+    // A reset is a different world: a menu opened on the old one points at a
+    // place that no longer exists.
+    setMenu(null);
     if (!session || preview) {
       setMapVersion((v) => v + 1);
       setSimMinutes(0);
@@ -528,6 +571,7 @@ export default function App() {
   const logout = useCallback(async () => {
     setUserMenu(false);
     setDrawer(null);
+    setMenu(null);
     try { await api.logout(); } catch { /* cookie is cleared client-side anyway */ }
     setSession(null);
     setAuthState('anonymous');
@@ -590,6 +634,7 @@ export default function App() {
             onLoading={onLoading}
             onEngine={onEngine}
             onSelect={onSelectFromMap}
+            onContext={openMenu}
           />
         )}
         {/* Words said in the world are drawn where they were said: over the head
@@ -669,15 +714,33 @@ export default function App() {
               onTalk={openTalk}
               talkingId={talkId}
               onOpenLlm={() => setLlmOpen(true)}
+            />
+          )}
+
+          {/* The world menu, opened where the hand pointed. It is not a section
+              of a drawer: it is the world answering a question about a place,
+              and it goes away with the answer. */}
+          {menu && (
+            <WorldMenu
+              hit={menu}
+              lang={lang}
+              world={world}
+              user={user}
+              frame={frame}
+              bodies={bodies}
               forcings={forcings}
               ground={ground}
-              onGroundChanged={refreshState}
-              onGroundPreview={(p) => engineRef.current?.setGroundPreview(p)}
               fires={fires}
-              onFireChanged={refreshState}
-              onFirePreview={(p) => engineRef.current?.setFirePreview(p)}
-              onAirChanged={refreshState}
-              onAirPreview={onAirPreview}
+              following={menu.bodyId != null && menu.bodyId === followingId}
+              onClose={closeMenu}
+              onTalk={openTalk}
+              onSelect={selectBody}
+              onFollow={followBody}
+              onGift={onGift}
+              onChanged={refreshState}
+              onWeatherPreview={onAirPreview}
+              onGroundPreview={onGroundPreview}
+              onFirePreview={onFirePreview}
             />
           )}
 
