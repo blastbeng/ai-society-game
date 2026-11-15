@@ -4189,7 +4189,9 @@ with world `society` at tick 119 695, **894 events**, digest `532a0c27819f336d`,
 `will.enabled true`, journal 755. The served bundle **is** the one just built
 (`index-C4024dt6.js` on the wire) and it **contains the fire panel** ("Set the
 ground alight"); `POST /api/world/fire` without a session answers **401** — the
-route is there and it is guarded.
+route is there and it is guarded. The commit after the deploy (`ed825b4`) touches
+the README and this file only: **no rebuild was needed**, and the running image
+is the one built from `41bea9f`.
 
 **2026-11-15, session 40 — the x86 host offline, everything on the Pi.**
 `ssh ops@192.0.2.12` answered **`No route to host`** at 08:46 and was not
