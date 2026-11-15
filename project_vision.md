@@ -2778,6 +2778,34 @@ its 60 s pause: the last word of the chain is never excluded.
   and "the UI never tells the player what to do" are satisfied for the hand and
   are now the shape any later panel must follow.
 
+### 2026-11-15, session 45 — a gesture is over when it ends, wherever it ends
+
+- **One lost `pointerup` froze the map for every hand.** A held finger opened the
+  world menu, the renderer released the pointer capture so the menu could take
+  the next touch — and kept the pointer in its book, because the lift now landed
+  on the menu and the canvas never heard it. From then on every press made the
+  book say *two fingers*, which is the pinch branch: no drag, no pan, and the
+  same in a mouse, because a mouse keeps one pointer id for the whole session.
+  **Decision**: the pointer book is a *statement about now*, and anything that
+  ends a gesture must empty it — the lift is listened for on the **window** in
+  the capture phase (a gesture that ends over a menu, a drawer or outside the
+  window is still over), a hold deletes its own pointer the instant it fires,
+  a lift the map does not hold does nothing, and a press that begins with nobody
+  dragging and a point already on the map clears the ghost before it can become
+  a pinch. **Trade-off**: a lift heard on the window also arrives for presses that
+  belong to panels; the handler therefore has to be silent for unknown pointers
+  instead of assuming every event is its own — more discipline in one place, and
+  no overlay can ever freeze the camera again.
+- **Input is verified in a browser, not by reading the code.** The engine's
+  pointer book is invisible to unit tests and the map is only real when a
+  browser presses it, so the unit ships `scripts/gesture-check.mjs`: eleven
+  gestures (finger drag, hold, the drag that closes the menu, the drag after it,
+  three holds in a row, pinch, drag after pinch, mouse, `W`, wheel) driven
+  through CDP, read back from the engine's own state, exiting non-zero on a
+  dead one. **Decision**: any session that touches the camera, the canvas or the
+  pointer path runs it and pastes the result; a screenshot cannot show a
+  gesture that no longer exists.
+
 ### 2026-11-15, session 44 — a question has a clock, and a silence has a name
 
 - **A model is not asked "once, quickly".** The client read

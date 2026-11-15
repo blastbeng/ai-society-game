@@ -2624,8 +2624,14 @@ export class WorldEngine {
     el.style.touchAction = 'none';
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointermove', this.onPointerMove);
-    el.addEventListener('pointerup', this.onPointerUp);
-    el.addEventListener('pointercancel', this.onPointerUp);
+    // The lift is heard on the window, not on the canvas: a gesture that ends
+    // over the world menu, over a drawer or outside the window never reaches the
+    // canvas, and a pointer nobody lifted is a finger that stays on the map for
+    // ever — the next press then becomes a pinch with a finger that is not there
+    // and *every* gesture dies until a reload. Measured on this build: one long
+    // press was enough to freeze panning for mouse and touch alike.
+    window.addEventListener('pointerup', this.onPointerUp, true);
+    window.addEventListener('pointercancel', this.onPointerUp, true);
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('keydown', this.onKeyDown);
@@ -2635,8 +2641,8 @@ export class WorldEngine {
     const el = this.canvas();
     el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointermove', this.onPointerMove);
-    el.removeEventListener('pointerup', this.onPointerUp);
-    el.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('pointerup', this.onPointerUp, true);
+    window.removeEventListener('pointercancel', this.onPointerUp, true);
     el.removeEventListener('wheel', this.onWheel);
     el.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -2698,6 +2704,15 @@ export class WorldEngine {
       e.preventDefault();
       return;
     }
+    // A press that begins with nobody dragging and a point already on the map is
+    // a ghost: the lift of that point was never heard (it ended in the menu, in
+    // a drawer, outside the window). Clearing it here is what keeps one lost
+    // `pointerup` from turning the map into a two-finger pinch for the rest of
+    // the session.
+    if (this.pointers.size > 0 && !this.drag && !this.pinch) {
+      this.pointers.clear();
+      this.holdFired = false;
+    }
     this.canvas().setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 1) {
@@ -2734,8 +2749,15 @@ export class WorldEngine {
       this.hold = null;
       this.holdFired = true;
       this.holdAt = performance.now();
+      // The gesture is over the moment the menu opens: the finger is no longer
+      // panning a map, it is pointing at an entry. The pointer is dropped here
+      // *and* its capture released, because the lift will land on the menu and
+      // the canvas will not hear it — keeping it would leave a phantom finger
+      // under every later gesture.
       this.drag = null;
       this.tapStart = null;
+      this.pinch = null;
+      this.pointers.delete(id);
       try {
         this.canvas().releasePointerCapture(id);
       } catch {
@@ -2789,14 +2811,18 @@ export class WorldEngine {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    // A mouse has one pointer id for every button it owns: the right button
+    // coming up in the middle of a left drag is not the end of that drag.
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     this.endHold();
-    this.pointers.delete(e.pointerId);
-    if (this.drag && this.drag.id === e.pointerId) this.drag = null;
-    if (this.pointers.size < 2) this.pinch = null;
     // The held finger has already asked its question: the lift is not a tap, and
     // it is not the first half of a double tap either.
     if (this.holdFired) {
       this.holdFired = false;
+      // Whatever is still held belongs to a gesture that ended in the menu.
+      this.pointers.clear();
+      this.drag = null;
+      this.pinch = null;
       this.tapStart = null;
       this.lastTap = null;
       this.syncCameraFromLayer();
@@ -2804,6 +2830,12 @@ export class WorldEngine {
       this.emitStatus();
       return;
     }
+    // A lift the map is not holding is a lift of the menu, of a drawer or of a
+    // pointer this canvas never took: it must not select, re-centre or pan.
+    if (!this.pointers.has(e.pointerId)) return;
+    this.pointers.delete(e.pointerId);
+    if (this.drag && this.drag.id === e.pointerId) this.drag = null;
+    if (this.pointers.size < 2) this.pinch = null;
     // A tap on a body selects it; a tap on the ground clears the selection. The
     // double tap still re-centres the camera, because a second tap on the same
     // spot is a different gesture from one.

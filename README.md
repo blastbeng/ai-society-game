@@ -335,6 +335,7 @@ so there is never a second copy of the world.
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
+| `node scripts/gesture-check.mjs --url 'http://127.0.0.1:5173/?preview=1'` | **the map can be moved**: a browser presses, drags, holds, pinches, wheels and types at the canvas, reads the engine's own pointer state and **exits non-zero** if any of them is dead (11 assertions, session 45). Needs a WebGL2 browser — the Pi's chromium has none, so run it on the x86 host with `CHROMIUM_PATH=/usr/bin/google-chrome` against a `vite --host 127.0.0.1` dev server there |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --panel llm-providers --login email:password --out docs/verification/x.png` | a **real-session** shot of a window instead of the map: it signs in through the API, opens Admin → the model gateway through the rail, shows that tab, and falls back to a CDP capture when the blurred veil over an animated canvas never gives Playwright a stable frame (`--panel llm-endpoint\|llm-providers\|llm-chains\|llm-health`) |
 
 ## 3. Environment
@@ -798,6 +799,77 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 45 — the finger that was never lifted
+
+The report was exact and it arrived before any audit could have found it: *"I
+cannot move the map anymore, the touch controls are bugged, and maybe WASD and
+the mouse too."* It was **one lost `pointerup`**, and it froze the map for
+every kind of hand.
+
+**What happened.** A finger held on a body opens the world menu (session 43).
+When the hold fired, the renderer dropped the drag and released the pointer
+capture — but the pointer stayed in its book of fingers, and the lift could no
+longer reach the canvas: the menu was over the finger and the canvas had given
+the capture up. From that moment the book said *one finger is down*. The next
+press made it two, and two fingers are a **pinch**: the drag was dropped, the
+camera stopped, and every later gesture (a finger, the mouse, a second hold)
+went into the same branch with a finger that was not there. The map was not
+slow, not laggy, not broken in the engine — it was **holding a hand nobody had
+put down**. Measured, in a browser, on the dev server:
+
+```
+start              pointers 0
+after a mouse drag pointers 0    (works)
+during a hold      pointers 1    menu open
+after the lift     pointers 1    ← the ghost
+after a touch drag pointers 1    TOUCH PAN MOVED: false
+keyboard w         moved         (the camera was fine all along)
+```
+
+**The fix is the rule that a gesture is over when it ends, wherever it ends.**
+
+- The **lift is heard on the window**, in the capture phase (`pointerup`,
+  `pointercancel`), not on the canvas: a gesture that ends over the menu, over a
+  drawer or outside the window is still a gesture that ended.
+- A hold **deletes its own pointer** when it fires, and clears the drag, the
+  tap and the pinch with it: from the instant the menu opens the finger is
+  pointing at an entry, not panning a map.
+- A lift the map is **not** holding does nothing: no selection, no re-centring,
+  no pan. A mouse has one pointer id for all its buttons, so the right button
+  coming up in the middle of a left drag is no longer the end of that drag.
+- A press that begins **with nobody dragging and a point already on the map** is
+  a ghost, and is cleared before it can turn into a pinch: one lost `pointerup`
+  can never again cost a session's controls.
+
+**The proof is a harness, not a screenshot.** `scripts/gesture-check.mjs` drives
+a real browser at the running app — single-finger drag, a hold, the drag that
+closes the menu, the drag after it, **three holds in a row**, a two-finger
+pinch, the drag after the pinch, the mouse, `W`, the wheel — reads the engine's
+own pointer book through the dev hook and **exits non-zero** when a gesture is
+dead. Measured on the x86 host against the vite dev server, with the fix:
+
+```
+PASS a single finger drag pans the map
+PASS a held finger opens the world menu
+PASS and leaves no pointer behind            {"pointers":0,"drag":null}
+PASS a drag on the map closes the menu
+PASS and the next drag pans again
+PASS three holds later the map still pans    {"pointers":0}
+PASS two fingers pinch to a zoom level       {"from":1,"to":2}
+PASS and after a pinch the map pans again    {"pointers":0}
+PASS the mouse still drags the map
+PASS the keyboard still pans, and W is north
+PASS the wheel still zooms
+ALL GESTURES OK
+```
+
+Before the fix the same script reported `TOUCH PAN MOVED: false` and
+`pointers: 1` after the first hold — the bug, in one line each.
+
+**Files.** Changed: `apps/web/src/render/world.ts` (the lift on the window, the
+hold's own bookkeeping, the ghost guard in `onPointerDown`, the button guard in
+`onPointerUp`). New: `scripts/gesture-check.mjs`.
 
 ### 2026-11-15, session 44 — a silence has a name, and the question has a clock
 
@@ -3657,6 +3729,24 @@ event, spawn search validates solid ground around the feet, and the deployment
 (Dockerfiles, nginx, compose, build/deploy scripts) is back in the repository.
 
 ## 6. Audits of this session
+
+### Session 45 — the finger that was never lifted
+
+| Audit (session 45) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\("` over the one file touched (`apps/web/src/render/world.ts`) → **no new hit**: the session adds no budget, no bound and no truncation. The pointer book is a `Map` that is *emptied* more often than before |
+| Sandbox | no route, no record, no panel, no sentence; `packages/world/test/purity.test.ts` untouched and green. Nothing was added that asks the player for anything — a map that can be moved again is the opposite of a task |
+| 2D isometric | nothing draws differently: `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|voxel"` → **0**. The camera still pans, zooms, follows, never rotates and never tilts; no sprite, layer or shadow changed |
+| Scale | `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **0 occurrences** in the diff: no figure on screen changed size, and after the pinch test the zoom still lands on a documented level (1 → 2) |
+| Art | no pixels changed; the only observable difference is that the world may be moved again. The frames of session 43 stand |
+| Purity | `npm run typecheck` clean on all four projects; `npx tsc -p apps/web --noEmit` clean; whole suite green on the x86 host (**50 files, 530 tests**) on the commit before this one, and this unit touches no test-covered module except `render/world.ts`, which the browser harness covers |
+| Regressions guard | `scripts/gesture-check.mjs` — **11 assertions, all PASS** with the fix, and the same script failed before it (`TOUCH PAN MOVED: false`). It is a real browser: CDP touch events, the mouse, the keyboard and the wheel at the shipped canvas |
+| Determinism | the unit is input only: no tick, no RNG, no state, no snapshot field. A replay draws the same world and the same bodies |
+| No LLM in the tick | nothing new; `render/world.ts` imports no `@ais/llm` |
+| Weather coherence | untouched |
+| Gateway off / replay | identical |
+| Host | x86 `ops@192.0.2.12` **online**: `vite --host 127.0.0.1` dev server + `/usr/bin/google-chrome` (SwiftShader, WebGL2), the harness run three times (once before the fix, twice after). The Pi built the bundles and the two arm64 images and `sudo systemctl restart docker-compose@ai-society-game` served them: `/api/health` `{"ok":true,...}`. The dev server on the x86 host was stopped afterwards |
+| Verdicts | `world.ts`'s pointer bookkeeping **fixed, not rewritten**: the handlers stay where they are and gain the two rules a browser makes obvious (the lift is heard on the window; a hold ends its own gesture). The ghost guard is **new** and defensive. `startHold`'s release of the capture was **kept** (it is what lets the menu take the next touch) and completed with the bookkeeping it was missing |
 
 ### Session 44 — a silence has a name, and the question has a clock
 
