@@ -1,6 +1,6 @@
 import type {
-  ChronicleEvent, ExchangeView, GiftView, LlmCatalogue, LlmLogEntry, LlmPayload, LlmProbeResult, PlayerView,
-  PublicWorld, Session, SpeakView, WorldState,
+  ChronicleEvent, ClimateFieldView, ExchangeView, ForceView, GiftView, LlmCatalogue, LlmLogEntry, LlmPayload,
+  LlmProbeResult, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -58,6 +58,12 @@ export const api = {
   gift: (bodyId: string, kind: 'food' | 'water'): Promise<GiftView> =>
     request(`/api/world/body/${encodeURIComponent(bodyId)}/gift`, { method: 'POST', body: JSON.stringify({ kind }) }),
   player: (): Promise<PlayerView> => request('/api/world/player'),
+  // The air of a place, pushed by a hand: a physical perturbation of the same
+  // weather the world simulates. `radiusTiles: null` is the whole planet.
+  force: (req: { field: ClimateFieldView; delta: number; x: number; y: number; radiusTiles?: number | null; minutes?: number }): Promise<ForceView> =>
+    request('/api/world/force', { method: 'POST', body: JSON.stringify(req) }),
+  unforce: (id: string): Promise<{ id: string; tick: number }> =>
+    request(`/api/world/force/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // The gateway belongs to the deployment, not to one world: these routes answer
   // only to the master admin, and the key is never returned.

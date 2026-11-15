@@ -1,6 +1,6 @@
 import {
   BODY, BodyWorld, WORLD, bodyView, findSpawn, normalizeBody, ruleSignature, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
-  worldTime, type Body, type BodyEvent, type BodyView, type SpawnPoint, type Technique, type Weather, type WeatherCategory,
+  worldTime, type Body, type BodyEvent, type BodyView, type ClimateForcing, type SpawnPoint, type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
 import { createHash } from 'node:crypto';
 import type { Store, WorldRow } from './db';
@@ -43,6 +43,16 @@ export interface SimState {
    * rediscovery and not a first invention.
    */
   codexHistory: CodexEntry[];
+  /**
+   * The perturbations of the air the world is under, placed by a hand from
+   * outside (S10). They are state: a snapshot keeps them, the digest covers them
+   * and a reload continues the same weather. They are also the *only* way the
+   * player touches the sky — there is no weather script anywhere.
+   */
+  forcings: ClimateForcing[];
+  /** The next perturbation's number, so an id is a function of the world's own
+   *  history and never of a clock. */
+  forceSeq: number;
 }
 
 /** One idea the world has produced, whether or not anybody holds it now. */
@@ -101,6 +111,8 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     lastBodyTick: tick,
     journal: [],
     codexHistory: [],
+    forcings: [],
+    forceSeq: 1,
   };
 }
 
@@ -132,6 +144,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         // A snapshot written before the archive existed has one that starts
         // empty: the world does not invent a past of concepts it never saw.
         codexHistory: Array.isArray(parsed.codexHistory) ? parsed.codexHistory : [],
+        // A snapshot written before a hand could push the air is a world under
+        // no perturbation, which is what it was.
+        forcings: Array.isArray(parsed.forcings) ? parsed.forcings : [],
+        forceSeq: typeof parsed.forceSeq === 'number' ? parsed.forceSeq : 1,
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -169,7 +185,7 @@ function severityOf(w: Weather): number {
  * weather field actually changes in a way a person standing there would notice.
  */
 export function detectEvent(seed: number, spawn: SpawnPoint, sim: SimState, tick: number): SimEvent | null {
-  const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height);
+  const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height, sim.forcings);
   const category = weatherCategory(w);
   const isWet = WET.includes(category);
   const wasWet = WET.includes(sim.prevCategory);
@@ -279,6 +295,16 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (rt.row.paused) return [];
   rt.row.tick += simMinutesPerTick() * rt.row.speed;
   const out: SimEvent[] = [];
+  // A perturbation whose time is over has no effect at all — `forcingAt` returns
+  // zero outside its window — so the tick drops the record instead of carrying a
+  // dead number for ever. This is an expiry, not a truncation: nothing that is
+  // still acting on the world is removed, and the chronicle keeps what happened.
+  let expired = false;
+  for (const f of rt.sim.forcings) if (f.until <= rt.row.tick) { expired = true; break; }
+  if (expired) rt.sim.forcings = rt.sim.forcings.filter((f) => f.until > rt.row.tick);
+  // The band breathes the air of the world, perturbations included: handed in
+  // once per tick, and the body layer sees the same weather as the sky.
+  rt.bodyWorld.setForcings(rt.sim.forcings);
   out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
   // fronts, cheap enough to stay far from the 50 ms tick budget. A faster world

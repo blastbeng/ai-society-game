@@ -141,6 +141,16 @@ export const WORLD = {
 
   /** Soil moisture memory used by the renderer and by the river recharge stat. */
   SOIL_MOISTURE_TAU_HOURS: 18,
+
+  /**
+   * The shape of a perturbation placed by a hand from outside the world
+   * (`ClimateForcing` in weather.ts): it fades in, it fades out, and its rim is
+   * soft. A perturbation is a difference from the air the seed would have had,
+   * not a second climate, so it has no border line and no switch.
+   */
+  FORCE_RAMP_MINUTES: 20,
+  /** Share of the radius that is at full strength; the rest is the rim. */
+  FORCE_CORE_FRACTION: 0.55,
 } as const;
 
 export type WorldParams = typeof WORLD;
@@ -920,6 +930,40 @@ export const PLAYER = {
    * and it is summed from the action journal, not stored as a second state.
    */
   GIFT_BUDGET_KCAL_PER_DAY: 6_000,
+
+  /**
+   * The air a hand may push. A perturbation is a real difference of
+   * temperature, humidity, precipitation or wind over a disc of ground (or, with
+   * no radius, over the planet) for a documented time: these are the ceilings of
+   * one act, in each field's own unit, and they are the reason a god cannot boil
+   * a world by typing a large number.
+   */
+  FORCE_TEMP_MAX_K: 12,
+  FORCE_HUMIDITY_MAX: 0.45,
+  FORCE_PRECIP_MAX_MM_H: 18,
+  FORCE_WIND_MAX_MPS: 14,
+  /** How far one perturbation reaches, in tiles (4 m each). */
+  FORCE_RADIUS_MIN_TILES: 4,
+  FORCE_RADIUS_MAX_TILES: 48,
+  FORCE_RADIUS_TILES: 12,
+  /** Its life, in simulated minutes. */
+  FORCE_MINUTES_MIN: 30,
+  FORCE_MINUTES_MAX: 720,
+  FORCE_MINUTES: 180,
+  /**
+   * The same field cannot be pushed twice over the same air while the first
+   * perturbation is still in force — the air is already being moved there. It is
+   * a cooldown measured in simulated time and it ends when the air is left
+   * alone, so it costs nothing to a world nobody touches.
+   */
+  FORCE_OVERLAP_TILES: 16,
+  /**
+   * How many perturbations one world may carry at the same time. A budget of the
+   * hand, not of the world: nothing in the simulation is limited by it and a
+   * world with nobody playing holds none.
+   */
+  FORCE_ACTIVE_MAX: 8,
+
   /**
    * Acts a single account may make per real minute, across every body and every
    * world. A rate, not a quota: the world does not stop when it is reached.

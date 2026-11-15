@@ -22,6 +22,77 @@ export interface Weather {
   dewPoint: number;
 }
 
+/** What a hand from outside the world may push: a field of the air. */
+export type ClimateField = 'temperature' | 'humidity' | 'precipitation' | 'wind';
+
+/**
+ * A perturbation of the physical fields of the air, placed by a hand from
+ * outside the world.
+ *
+ * It is **state** — it lives in the snapshot and in the digest — and it is read
+ * by the one `weatherAt` that feeds the sky, the header, the shadows, the soil
+ * and the body. It is a *difference* from the air the seed would have had, not a
+ * second climate: it fades in over `WORLD.FORCE_RAMP_MINUTES`, fades out before
+ * it ends, has a soft rim (`WORLD.FORCE_CORE_FRACTION`) and leaves nothing
+ * behind when it is over. The mechanism therefore needs no name for a weather
+ * and no table of events: rain appears when the perturbed air is saturated,
+ * which is the same rule the unperturbed planet follows.
+ */
+export interface ClimateForcing {
+  id: string;
+  field: ClimateField;
+  /** The perturbation in the field's own unit: K, share of saturation, mm/h, m/s. */
+  delta: number;
+  x: number;
+  y: number;
+  /** Tiles it reaches from its centre; `null` is the whole planet. */
+  radiusTiles: number | null;
+  /** Simulated minutes: when it begins and when the air is left alone again. */
+  from: number;
+  until: number;
+  /** Who placed it — provenance, not a mind: the world does not read this. */
+  by: string;
+}
+
+/** The perturbation of the four fields at one point and one minute. */
+export interface ForcedAir {
+  temperature: number;
+  humidity: number;
+  precipitation: number;
+  wind: number;
+}
+
+/**
+ * The perturbation in force at a point, summed over every record: a flat core, a
+ * soft rim, a ramp in and a ramp out. Pure in its arguments, so the server, the
+ * browser, the body layer and a replay compute the same air from the same state.
+ */
+export function forcingAt(
+  forcings: readonly ClimateForcing[] | undefined,
+  x: number,
+  y: number,
+  totalMinutes: number,
+): ForcedAir {
+  const sum: ForcedAir = { temperature: 0, humidity: 0, precipitation: 0, wind: 0 };
+  if (!forcings || forcings.length === 0) return sum;
+  for (const f of forcings) {
+    if (totalMinutes < f.from || totalMinutes >= f.until) continue;
+    const ramp = Math.min(WORLD.FORCE_RAMP_MINUTES, (f.until - f.from) * 0.25);
+    const rise = ramp > 0 ? smoothstep(f.from, f.from + ramp, totalMinutes) : 1;
+    const fall = ramp > 0 ? 1 - smoothstep(f.until - ramp, f.until, totalMinutes) : 1;
+    let weight = rise * fall;
+    if (weight <= 0) continue;
+    if (f.radiusTiles != null) {
+      const d = Math.hypot(x - f.x, y - f.y);
+      // No border line: full strength in the core, nothing at the radius.
+      weight *= 1 - smoothstep(f.radiusTiles * WORLD.FORCE_CORE_FRACTION, f.radiusTiles, d);
+    }
+    if (weight <= 0) continue;
+    sum[f.field] += f.delta * weight;
+  }
+  return sum;
+}
+
 /**
  * Weather is a physical field, not a decoration and not a script. It is a pure
  * function of seed, simulated time and place: temperature from latitude,
@@ -29,8 +100,20 @@ export interface Weather {
  * shadowed by the upwind relief; precipitation falling when the air is
  * saturated. The same function feeds the sky, the header, the shadows, the map
  * layers, the audio and the chronicle.
+ *
+ * `forcings` are the perturbations the world is under (S10: the player's hand).
+ * They are applied to the physical variables and the same derivations then run,
+ * so a forced sky is still this planet's sky and there is no second weather
+ * model: with no forcing the numbers are exactly the seed's.
  */
-export function weatherAt(seed: number, totalMinutes: number, x: number, y: number, height?: number): Weather {
+export function weatherAt(
+  seed: number,
+  totalMinutes: number,
+  x: number,
+  y: number,
+  height?: number,
+  forcings?: readonly ClimateForcing[],
+): Weather {
   const h = height ?? heightAt(seed, x, y);
   const local = localMinutesAt(totalMinutes, x);
   const c = worldTime(local);
@@ -54,10 +137,14 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
   // Gusts are rarer still: only the peaks of their own field add anything.
   const gustField = fbm(seed ^ 0x5e6f, x * 0.002 + hours * 0.09, y * 0.002, 2);
   const gust = WORLD.WIND_GUST_MPS * Math.pow(clamp((gustField - 0.6) / 0.4, 0, 1), 3);
-  const windSpeed = Math.min(WORLD.WIND_MAX_MPS, baseWind + gust);
+  const planetaryWind = Math.min(WORLD.WIND_MAX_MPS, baseWind + gust);
+  // A hand stirs the air where it acts; the advection of the whole field is the
+  // planet's own circulation and is not steered by a perturbation.
+  const forced = forcingAt(forcings, x, y, totalMinutes);
+  const windSpeed = clamp(planetaryWind + forced.wind, 0, WORLD.WIND_MAX_MPS);
   const towardX = Math.cos(windDir + Math.PI);
   const towardY = Math.sin(windDir + Math.PI);
-  const adv = windSpeed * hours * 1.8;
+  const adv = planetaryWind * hours * 1.8;
 
   const hx = x - towardX * adv;
   const hy = y - towardY * adv;
@@ -70,14 +157,19 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
   const windward = clamp((h - hUp18) * 0.0062 + (h - hUp60) * 0.0018, -0.24, 0.28);
   const coast = 1 - smoothstep(0, 190, h);
   const humidity = clamp(
-    0.14 + humField * 0.58 + micro * 0.08 + coast * 0.16 + windward - Math.max(0, h) * 0.00004 + (frontal - 0.5) * 0.12,
+    0.14 + humField * 0.58 + micro * 0.08 + coast * 0.16 + windward - Math.max(0, h) * 0.00004 + (frontal - 0.5) * 0.12
+      + forced.humidity,
     0,
     1,
   );
 
   const cloudy = smoothstep(0.5, 0.8, humidity + (frontal - 0.5) * 0.16);
   const instability = clamp((humidity - 0.58) * 1.35 + Math.max(0, annual - 14) * 0.012 + (micro - 0.5) * 0.55, 0, 1);
-  const cloud = clamp(cloudy * (0.72 + instability * 0.35), 0, 1);
+  // A forced rain must have a sky to fall from: air pushed to rain carries at
+  // least the cloud the unperturbed formula needs for that water, so the map
+  // never draws rain out of a clear sky.
+  const neededCloud = forced.precipitation > 0 ? 0.62 + forced.precipitation / 26 : 0;
+  const cloud = clamp(Math.max(cloudy * (0.72 + instability * 0.35), neededCloud), 0, 1);
 
   let precipitation = 0;
   if (cloud > 0.62) {
@@ -85,9 +177,12 @@ export function weatherAt(seed: number, totalMinutes: number, x: number, y: numb
     precipitation = (cloud - 0.62) * 26 * drizzle * clamp(1 + windward * 2.2 - Math.max(0, 400 - h) * 0.000002, 0.18, 1.5);
     precipitation = Math.min(WORLD.PRECIP_MAX_MM_H, precipitation);
   }
+  // Drying air takes water away from what falls; it cannot take away more than
+  // there is, and it never turns precipitation negative.
+  precipitation = clamp(precipitation + forced.precipitation, 0, WORLD.PRECIP_MAX_MM_H);
 
   const diurnal = (4 + instability * 3 + (1 - cloud) * 2) * Math.cos((2 * Math.PI * (c.hour + c.minute / 60 - 15)) / 24);
-  const temperature = annual + seasonal + diurnal - cloud * 2.6 + (micro - 0.5) * 2.2;
+  const temperature = annual + seasonal + diurnal - cloud * 2.6 + (micro - 0.5) * 2.2 + forced.temperature;
 
   let precipKind: PrecipKind = 'none';
   if (precipitation > 0.12) {

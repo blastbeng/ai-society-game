@@ -24,7 +24,11 @@
  *   limit the hand.
  */
 
-import { PLAYER, WORLD, energyFraction, fatCapacity, glycogenCapacity, waterCapacity, waterCapacityForMass, type Body } from '@ais/world';
+import {
+  PLAYER, WORLD, energyFraction, fatCapacity, glycogenCapacity, waterCapacity, waterCapacityForMass,
+  weatherAt, weatherCategory,
+  type Body, type ClimateField, type ClimateForcing,
+} from '@ais/world';
 import { fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang } from '@ais/world/speech';
 import { observe } from '@ais/world/will';
 import type { LlmClient } from '@ais/llm';
@@ -67,6 +71,41 @@ export interface GiftResult {
   energy: number;
   water: number;
 }
+
+/** What the hand may push, how hard, how far and for how long. */
+export interface ForceRequest {
+  field: ClimateField;
+  delta: number;
+  x: number;
+  y: number;
+  /** Tiles; `null` is the whole planet. Omitted means the documented default. */
+  radiusTiles?: number | null;
+  minutes?: number;
+}
+
+/** The perturbation as the interface shows it, with what the air will be. */
+export interface ForceResult {
+  forcing: ClimateForcing;
+  /** The air at the centre when the perturbation is at full strength. */
+  before: { temperature: number; cloud: number; precipitation: number; category: string };
+  after: { temperature: number; cloud: number; precipitation: number; category: string };
+}
+
+const CLIMATE_FIELDS: readonly ClimateField[] = ['temperature', 'humidity', 'precipitation', 'wind'];
+
+/** A number the interface and the chronicle can read, never a float tail. */
+function round(v: number, digits: number): number {
+  const f = 10 ** digits;
+  return Math.round(v * f) / f;
+}
+
+/** The ceiling of one act, in the field's own unit. */
+const FORCE_MAX: Record<ClimateField, number> = {
+  temperature: PLAYER.FORCE_TEMP_MAX_K,
+  humidity: PLAYER.FORCE_HUMIDITY_MAX,
+  precipitation: PLAYER.FORCE_PRECIP_MAX_MM_H,
+  wind: PLAYER.FORCE_WIND_MAX_MPS,
+};
 
 export interface PlayerDeps {
   store: Store;
@@ -289,6 +328,118 @@ export class PlayerActions {
       energy: outcome.energy,
       water: outcome.water,
     };
+  }
+
+  /**
+   * Push the air of a place: a difference of temperature, humidity,
+   * precipitation or wind, over a disc of ground (or the planet), for a time.
+   *
+   * The act is physical and parametric and it writes **state**: the perturbation
+   * enters the snapshot, the digest, the sky, the header, the shadows, the soil
+   * and the air a body breathes — through the one `weatherAt`, never through a
+   * weather script and never through a name for a weather. It costs a rate, it
+   * has a ceiling in the field's own unit, the same air cannot be pushed twice
+   * while the first push is in force, and it can be taken back (the air is the
+   * seed's again when the record is dropped or when it ends).
+   */
+  force(rt: WorldRuntime, user: UserRow, req: ForceRequest): ForceResult {
+    const field = req.field;
+    if (!CLIMATE_FIELDS.includes(field)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'field' });
+    const delta = Number(req.delta);
+    if (!Number.isFinite(delta) || Math.abs(delta) < 1e-6) throw new PlayerError(400, 'INVALID_INPUT', { field: 'delta' });
+    const ceiling = FORCE_MAX[field];
+    if (Math.abs(delta) > ceiling) throw new PlayerError(400, 'FORCE_TOO_STRONG', { max: ceiling });
+    const tick = rt.row.tick;
+
+    const global = req.radiusTiles === null;
+    const radiusTiles = global
+      ? null
+      : Math.round(Number(req.radiusTiles ?? PLAYER.FORCE_RADIUS_TILES));
+    if (radiusTiles !== null && (!Number.isFinite(radiusTiles) || radiusTiles < PLAYER.FORCE_RADIUS_MIN_TILES || radiusTiles > PLAYER.FORCE_RADIUS_MAX_TILES)) {
+      throw new PlayerError(400, 'FORCE_RADIUS', { min: PLAYER.FORCE_RADIUS_MIN_TILES, max: PLAYER.FORCE_RADIUS_MAX_TILES });
+    }
+    const minutes = Math.round(Number(req.minutes ?? PLAYER.FORCE_MINUTES));
+    if (!Number.isFinite(minutes) || minutes < PLAYER.FORCE_MINUTES_MIN || minutes > PLAYER.FORCE_MINUTES_MAX) {
+      throw new PlayerError(400, 'FORCE_DURATION', { min: PLAYER.FORCE_MINUTES_MIN, max: PLAYER.FORCE_MINUTES_MAX });
+    }
+
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+
+    const live = rt.sim.forcings.filter((f) => f.until > tick);
+    if (live.length >= PLAYER.FORCE_ACTIVE_MAX) throw new PlayerError(429, 'FORCE_BUSY', { active: live.length });
+    // The same air, pushed twice at once, would be two numbers for one wind. The
+    // refusal ends when the first perturbation does.
+    const overlap = live.find((f) => f.field === field
+      && Math.hypot(f.x - x, f.y - y) < PLAYER.FORCE_OVERLAP_TILES
+      && (f.radiusTiles === null || radiusTiles === null
+        || Math.hypot(f.x - x, f.y - y) < f.radiusTiles + radiusTiles));
+    if (overlap) throw new PlayerError(429, 'FORCE_ALREADY', { id: overlap.id, field: overlap.field, minutes: Math.ceil(overlap.until - tick) });
+
+    this.spend(user.id);
+
+    const record: ClimateForcing = {
+      id: `air-${rt.sim.forceSeq}`,
+      field, delta, x, y, radiusTiles,
+      from: tick,
+      until: tick + minutes,
+      by: user.id,
+    };
+    rt.sim.forceSeq += 1;
+    // Replaced, never mutated: the body layer compares the array by reference to
+    // know that the air of an hour is no longer the air of the seed.
+    rt.sim.forcings = [...rt.sim.forcings, record];
+
+    // What the air will be at full strength, so the act has a verifiable outcome
+    // and the interface can show it before anything is drawn.
+    const at = tick + Math.min(WORLD.FORCE_RAMP_MINUTES, minutes * 0.25);
+    const summarise = (list: readonly ClimateForcing[]) => {
+      const w = weatherAt(rt.row.seed, at, x, y, undefined, list);
+      return { temperature: round(w.temperature, 1), cloud: round(w.cloud, 3), precipitation: round(w.precipitation, 2), category: weatherCategory(w) };
+    };
+    const before = summarise([]);
+    const after = summarise(rt.sim.forcings);
+
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'force', null,
+      { field, delta, x, y, radiusTiles, minutes }, { ...record, before, after }, true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.force', { field, delta, x, y, radiusTiles, minutes, actionId });
+    // The air of the world is not what it would have been: that is history.
+    this.emit({
+      kind: 'climate',
+      severity: round(Math.min(1, Math.abs(delta) / ceiling), 3),
+      data: {
+        field, delta, radiusTiles, until: record.until,
+        place: { x, y },
+        before, after,
+        by: user.display_name,
+      },
+    }, rt);
+    this.broadcast({ type: 'climate', forcing: record, at: tick });
+    return { forcing: record, before, after };
+  }
+
+  /**
+   * Take a perturbation back before its time: the air returns to what the seed
+   * gives it. Only the hand that placed it, or an administrator, may do this.
+   */
+  revoke(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number } {
+    const record = rt.sim.forcings.find((f) => f.id === id);
+    if (!record) throw new PlayerError(404, 'FORCING_NOT_FOUND', { id });
+    if (record.by !== user.id && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
+    rt.sim.forcings = rt.sim.forcings.filter((f) => f.id !== id);
+    const tick = rt.row.tick;
+    const actionId = this.store.insertWorldAction(rt.row.id, user.id, tick, 'unforce', null, { id }, { id, removed: true }, false);
+    this.store.audit(rt.row.id, user.id, 'player.unforce', { id, actionId });
+    this.broadcast({ type: 'climate', removed: id, at: tick });
+    return { id, tick };
+  }
+
+  /** The perturbations in force, and the ones whose time is over but not yet swept. */
+  forcings(rt: WorldRuntime): ClimateForcing[] {
+    return rt.sim.forcings.filter((f) => f.until > rt.row.tick);
   }
 
   /** The conversation with one body, oldest first: what it remembers of being addressed. */

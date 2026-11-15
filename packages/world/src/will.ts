@@ -21,7 +21,7 @@ import {
 import { ageYearsAt, energyFraction, fatCapacity, reserveFraction, waterFraction, warmthFraction, type Body, type BodyAction, type BodyWorld, type LocalSense } from './body';
 import { daylightFactor, localMinutesAt, sunEphemeris, worldTime } from './clock';
 import { latitudeAt } from './terrain';
-import { weatherAt, weatherCategory, windCompass } from './weather';
+import { weatherCategory, windCompass } from './weather';
 
 /**
  * The verbs of the body layer. The will chooses among these and among nothing
@@ -138,7 +138,9 @@ const NONE = 0;
  */
 export function observe(world: BodyWorld, body: Body, tick: number): Observation {
   const clock = worldTime(tick);
-  const air = weatherAt(world.seed, tick, body.x, body.y, world.tile(Math.round(body.x), Math.round(body.y)).height);
+  // The same air the body layer feels, perturbations included: a deliberation
+  // that described a sky nobody is under would be a second world.
+  const air = world.airAt(tick, body.x, body.y);
   const here: LocalSense = world.local(Math.round(body.x), Math.round(body.y));
   const tax = world.tile(Math.round(body.x), Math.round(body.y));
   const path = world.waterPath(body.x, body.y);

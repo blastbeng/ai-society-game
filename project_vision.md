@@ -83,6 +83,86 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-14, session 39 — the air a hand pushes is a difference, and one weather reads it everywhere
+
+**Decision (binding).** A perturbation placed by the player is a **difference
+applied to the physical variables of the one weather model**, never a second
+weather, a scripted sequence or a named event. `ClimateForcing` is a record in
+the state (`SimState.forcings`), and `weatherAt(seed, minutes, x, y, height?,
+forcings?)` is the only function that turns it into air — the same one the
+server's state, the map, the header, the shadows, the soil and the body layer
+read. Consequences, each with a reason:
+
+- **It is a perturbation, not a climate.** It fades in over
+  `WORLD.FORCE_RAMP_MINUTES`, holds, fades out, has a flat core
+  (`WORLD.FORCE_CORE_FRACTION`) and a soft rim: a border line between pushed and
+  unpushed air would be the same defect as a sharp biome edge.
+- **It perturbs an input, not an output.** The sum is applied to humidity (before
+  the cloud is derived), to the sensible wind (the advection of the planet's own
+  circulation is not steered by a hand), to precipitation (after the cloud has
+  produced it) and to temperature (after the cloud has cooled it); then the
+  existing derivations run. The only derived rule added is *a forced rain must
+  have a sky to fall from*: precipitation pushed up lifts the cloud to the
+  minimum the unperturbed formula needs for that water, so the map never draws
+  rain out of a clear sky.
+- **No weather is named anywhere.** Rain appears because perturbed air is
+  saturated. The engine still has no vocabulary of weather.
+- **No forcing ⇒ identical numbers.** Every addition is `+ 0` and every clamp is
+  the one that was there; a record outside its window or its disc changes nothing.
+  Asserted, not assumed (`packages/world/test/climate.test.ts`).
+- **The air of a body is the air of the world.** `BodyWorld.setForcings()` hands
+  the list in, drops the per-hour air cache (an air that has been pushed is not
+  the air of the seed), and `BodyWorld.airAt()` is the only sky a body or a mind
+  reads. `will.observe` was reading `weatherAt` itself and was **fixed**: a
+  deliberation describing a sky nobody is under is a second world.
+- **Expiry is not truncation.** A record whose `until` has passed has **no
+  effect** — `forcingAt` returns zero outside the window — so the tick drops it.
+  Nothing that still acts on the world is ever removed; the chronicle keeps what
+  happened.
+- **The limits are the hand's.** Ceilings in the field's own unit
+  (`PLAYER.FORCE_*`), a disc of 4–48 tiles or the whole planet, 30–720 minutes, a
+  cooldown that is the perturbation's own life, at most eight at once. A world
+  nobody touches carries none and is limited by none of them.
+- **The act is a record with its outcome measured.** `WorldAction` with the air
+  at full strength before and after, a `climate` chronicle event, an audit row,
+  and **take it back** for the hand that placed it or an administrator. This is
+  the shape every later catastrophe must have: applied to the simulated state,
+  journaled, reversible and never narrated.
+
+**Trade-off recorded.** Every `weatherAt` call pays one distance test per live
+forcing (at most eight). It is a number of the hand; the loop returns before it
+runs when nothing is in force. The server's soil-moisture gauge remains the
+spawn's (§3's regional-chronicle question is untouched): a drought across the map
+is felt by the bodies and drawn by the map, and the chronicle's soil number is
+one place's.
+
+**Decision (binding, found in this session's verification).** A panel that wants
+the sky the map is drawing asks the engine for **the minute the frame drew** —
+`FrameInfo.simMinutes` — and never for one of the two minutes that look like it:
+
+- `world.tick` (from `/api/world/state`) is the minute the **stored row** was last
+  written; it lags the living world by minutes, so a panel using it described a
+  sky nobody was under (*21°, rain* in the top bar against *23°, clear* in the
+  preview, on one screen);
+- `clock.totalMinutes` is the **local** minute of the camera with the calendar's
+  epoch already folded in (246 600 minutes here — six hours and a hundred and
+  seventy days), so handing it back to `weatherAt`, which applies the epoch
+  itself, moves the sky twice and lands on the wrong hour;
+- `weatherAt` takes the minute in the world's own units — the number the engine
+  and the server both give it.
+
+Three readings of one sky (top bar, World card, *now → with*) must be one number.
+A screen that shows two skies is a defect of the same weight as two weather
+formulas in the engine.
+
+**Two smaller rules from the same verification.** A **placement preview is not a
+weather layer**: the ring that shows where an act would land is drawn whatever
+the layer toggles say, and as a dark stroke under a gold one (a lone gold stroke
+disappears on a sunlit meadow). And the **44 px touch floor applies to sliders
+and selects**, not only to buttons: a screen ≤620 px gives every control of the
+air panel the floor, while the desktop keeps 34 px for a mouse.
+
+
 ### 2026-11-14, session 38 — a secret is address-bound, and a key belongs to an endpoint
 
 Two rules, both binding, both closing the security debt session 37 declared.

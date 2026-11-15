@@ -140,6 +140,20 @@ const giftSchema = z.object({
   kind: z.enum(['food', 'water']),
   amount: z.number().finite().positive().optional(),
 });
+/**
+ * What a hand may push in the air. The field is a physical variable of the
+ * weather model and not a weather: the ceiling, the radius and the duration are
+ * the `PLAYER`'s numbers, so a request can never ask for more than the engine's
+ * own documentation allows — and `radiusTiles: null` is the whole planet.
+ */
+const forceSchema = z.object({
+  field: z.enum(['temperature', 'humidity', 'precipitation', 'wind']),
+  delta: z.number().finite(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  radiusTiles: z.number().finite().nullable().optional(),
+  minutes: z.number().finite().optional(),
+});
 
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
@@ -509,7 +523,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   app.get('/api/world/state', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
-    const weather = weatherAt(rt.row.seed, rt.row.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height);
+    const weather = weatherAt(rt.row.seed, rt.row.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height, rt.sim.forcings);
     const clock = worldTime(rt.row.tick);
     const sun = sunEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
     const moon = moonEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
@@ -538,6 +552,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         severity: e.severity,
         ...(safeJson(e.data) as Record<string, unknown>),
       })),
+      // The perturbations the world is under, so the browser's own field is the
+      // server's field: the sky the player sees is the sky that is simulated.
+      forcings: player.forcings(rt),
     };
   });
 
@@ -661,6 +678,40 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     }
   });
 
+  /**
+   * Push the air of a place. Every account with access to a world may do it —
+   * it is one of the physical means of §"The player in the world" — and the act
+   * is a `WorldAction`, a chronicle event and a change of the simulated state,
+   * never a narration of one.
+   */
+  app.post('/api/world/force', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = forceSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.force(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /** Take a perturbation back: the hand that placed it, or an administrator. */
+  app.delete('/api/world/force/:id', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { id } = req.params as { id: string };
+    try {
+      const result = player.revoke(rt, req.user!, id);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
   /** How many acts this account has left this minute, for a button that says so. */
   app.get('/api/world/player', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
@@ -674,6 +725,18 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         giftWaterL: PLAYER.GIFT_WATER_L,
         giftCooldownMinutes: PLAYER.GIFT_COOLDOWN_MINUTES,
         giftBudgetKcalPerDay: PLAYER.GIFT_BUDGET_KCAL_PER_DAY,
+        forceTempMaxK: PLAYER.FORCE_TEMP_MAX_K,
+        forceHumidityMax: PLAYER.FORCE_HUMIDITY_MAX,
+        forcePrecipMaxMmH: PLAYER.FORCE_PRECIP_MAX_MM_H,
+        forceWindMaxMps: PLAYER.FORCE_WIND_MAX_MPS,
+        forceRadiusMinTiles: PLAYER.FORCE_RADIUS_MIN_TILES,
+        forceRadiusMaxTiles: PLAYER.FORCE_RADIUS_MAX_TILES,
+        forceRadiusTiles: PLAYER.FORCE_RADIUS_TILES,
+        forceMinutesMin: PLAYER.FORCE_MINUTES_MIN,
+        forceMinutesMax: PLAYER.FORCE_MINUTES_MAX,
+        forceMinutes: PLAYER.FORCE_MINUTES,
+        forceActiveMax: PLAYER.FORCE_ACTIVE_MAX,
+        forceOverlapTiles: PLAYER.FORCE_OVERLAP_TILES,
       },
     };
   });

@@ -37,6 +37,18 @@ const follow = opt('follow', null);
 // model gateway over the world and shows that tab. It needs `--login`: the
 // gateway is the master admin's, and the map behind it belongs to a world.
 const panel = opt('panel', null);
+// A drawer of the game rather than the map: `--drawer world` opens the World
+// section from the rail. It needs `--login` (a drawer belongs to a session), and
+// it is how a section of the interface gets a real-session screenshot instead of
+// a harness mounting the component.
+const drawer = opt('drawer', null);
+const DRAWER_NAMES = {
+  world: /^(world|mondo)$/i,
+  chronicle: /^(chronicle|cronaca)$/i,
+  codex: /^(codex)$/i,
+  inhabitants: /^(inhabitants|abitanti)$/i,
+  admin: /^(admin)$/i,
+};
 
 mkdirSync(dirname(out), { recursive: true });
 
@@ -136,6 +148,14 @@ if (select || follow) {
     },
     [select, follow],
   );
+}
+if (drawer) {
+  // The rail is the only way in: a section is what a player opens, not a route.
+  const wanted = DRAWER_NAMES[drawer];
+  if (!wanted) throw new Error(`unknown drawer: ${drawer}`);
+  await page.getByRole('button', { name: wanted }).first().click({ timeout: 30_000 });
+  await page.waitForSelector('.drawer', { timeout: 30_000 });
+  await page.waitForTimeout(Math.max(wait, 1200));
 }
 if (panel) {
   // The rail is the only way in: a panel is what a player opens, not a route.

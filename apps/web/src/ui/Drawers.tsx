@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
+  BIOME_LIST, PLAYER, WORLD, weatherAt, weatherCategory, windCompass, worldTime,
+  type ClimateField,
 } from '@ais/world';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, ForcingView, FrameInfo,
   PublicWorld, SessionUser} from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
@@ -28,7 +29,14 @@ interface Common {
 export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
+  forcings, onAirChanged, onAirPreview,
 }: Common & {
+  /** The perturbations of the air in force, as the world's state reports them. */
+  forcings: ForcingView[];
+  /** An act changed the world: reload the state now instead of at the next poll. */
+  onAirChanged: () => void;
+  /** Where the hand is about to act, drawn on the ground before it acts. */
+  onAirPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
   bodies: BodyView[];
@@ -78,7 +86,17 @@ export function Drawer({
           hint={t.panelFailedHint}
           retry={t.panelRetry}
         >
-        {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
+        {kind === 'world' && (
+          <WorldDrawer
+            lang={lang}
+            frame={frame}
+            world={world}
+            user={user}
+            forcings={forcings}
+            onAirChanged={onAirChanged}
+            onAirPreview={onAirPreview}
+          />
+        )}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
         {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} collectives={collectives} />}
         {kind === 'inhabitants' && (
@@ -112,7 +130,17 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
-function WorldDrawer({ lang, frame, world }: { lang: Lang; frame: FrameInfo | null; world: PublicWorld | null }) {
+function WorldDrawer({
+  lang, frame, world, user, forcings, onAirChanged, onAirPreview,
+}: {
+  lang: Lang;
+  frame: FrameInfo | null;
+  world: PublicWorld | null;
+  user: SessionUser | null;
+  forcings: ForcingView[];
+  onAirChanged: () => void;
+  onAirPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
+}) {
   const t = dict(lang);
   const w = frame?.weather;
   const category = w ? weatherCategory(w) : 'clear';
@@ -139,6 +167,16 @@ function WorldDrawer({ lang, frame, world }: { lang: Lang; frame: FrameInfo | nu
           <Stat label={t.visibility} value={w ? `${Math.round(w.visibility * 100)}%` : '—'} />
         </div>
       </div>
+
+      <AirPanel
+        lang={lang}
+        frame={frame}
+        world={world}
+        user={user}
+        forcings={forcings}
+        onAirChanged={onAirChanged}
+        onAirPreview={onAirPreview}
+      />
 
       <div className="panel-block">
         <div className="section-title">{t.terrain}</div>
@@ -177,6 +215,243 @@ function WorldDrawer({ lang, frame, world }: { lang: Lang; frame: FrameInfo | nu
   );
 }
 
+/**
+ * The air of a place, and the hand that may push it.
+ *
+ * It is a physical perturbation of the same weather model the world simulates:
+ * the panel shows what the air *is* and what it *would be*, computed with the
+ * same `weatherAt` the server and the map read — so the preview cannot lie about
+ * the act. The circle it draws on the ground is the footprint the perturbation
+ * will really reach, and the act is confirmed before it is made.
+ */
+const FIELD_UI: Record<ClimateField, { label: string; unit: string; max: number; step: number; scale: number; start: number }> = {
+  temperature: { label: 'forceTemperature', unit: 'K', max: PLAYER.FORCE_TEMP_MAX_K, step: 1, scale: 1, start: 6 },
+  humidity: { label: 'forceHumidity', unit: '%', max: PLAYER.FORCE_HUMIDITY_MAX, step: 0.05, scale: 100, start: 0.2 },
+  precipitation: { label: 'forcePrecipitation', unit: 'mm/h', max: PLAYER.FORCE_PRECIP_MAX_MM_H, step: 1, scale: 1, start: 8 },
+  wind: { label: 'forceWind', unit: 'm/s', max: PLAYER.FORCE_WIND_MAX_MPS, step: 1, scale: 1, start: 6 },
+};
+
+function AirPanel({
+  lang, frame, world, user, forcings, onAirChanged, onAirPreview,
+}: {
+  lang: Lang;
+  frame: FrameInfo | null;
+  world: PublicWorld | null;
+  user: SessionUser | null;
+  forcings: ForcingView[];
+  onAirChanged: () => void;
+  onAirPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
+}) {
+  const t = dict(lang);
+  const [field, setField] = useState<ClimateField>('temperature');
+  const [delta, setDelta] = useState<number>(FIELD_UI.temperature.start);
+  const [radius, setRadius] = useState<number>(PLAYER.FORCE_RADIUS_TILES);
+  const [global, setGlobal] = useState(false);
+  const [minutes, setMinutes] = useState<number>(PLAYER.FORCE_MINUTES);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const cx = frame?.camera.x ?? null;
+  const cy = frame?.camera.y ?? null;
+  const seed = world?.seed ?? 0;
+  // The sky in this panel has to be the sky over the map: the minute the engine
+  // drew this frame, in the units of `weatherAt`. Neither `world.tick` (the
+  // minute the row was last written, which lags the living world) nor
+  // `clock.totalMinutes` (the calendar's own epoch folded in) is that number,
+  // and a panel that says "clear" while it rains over the planet is a bug.
+  // Whole minutes, so the line does not repaint with every frame.
+  const minute = frame ? Math.floor(frame.simMinutes) : null;
+
+  // The ground the hand would act on, drawn where it is: the camera is looking at
+  // it, so the ring on the map and the numbers in this panel are the same place.
+  useEffect(() => {
+    if (cx == null || cy == null) {
+      onAirPreview(null);
+      return;
+    }
+    onAirPreview({ x: cx, y: cy, radiusTiles: global ? null : radius });
+    return () => onAirPreview(null);
+  }, [cx, cy, radius, global, onAirPreview]);
+
+  const ui = FIELD_UI[field];
+  // The air as it is: the planet's own weather plus whatever hands are already
+  // pushing it, because that is what a body under it is breathing.
+  const before = useMemo(
+    () => (cx == null || cy == null || minute == null ? null : weatherAt(seed, minute, cx, cy, undefined, forcings)),
+    [seed, minute, cx, cy, forcings],
+  );
+  // And the air as it would be with this hand too, at full strength, so the
+  // preview shows what the act reaches and not the ramp on the way there.
+  const after = useMemo(() => {
+    if (cx == null || cy == null || minute == null) return null;
+    const probe = {
+      id: 'preview', field, delta, x: cx, y: cy,
+      radiusTiles: global ? null : radius,
+      from: minute - 1e6, until: minute + 1e6, by: 'preview',
+    };
+    return weatherAt(seed, minute, cx, cy, undefined, [...forcings, probe]);
+  }, [seed, minute, cx, cy, field, delta, radius, global, forcings]);
+
+  const apply = async (): Promise<void> => {
+    if (cx == null || cy == null || busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.force({
+        field, delta, x: cx, y: cy,
+        radiusTiles: global ? null : radius,
+        minutes,
+      });
+      const b = Math.round(result.before.temperature);
+      const a = Math.round(result.after.temperature);
+      setMsg(t.airDone
+        .replace('{from}', `${b}° ${t[`weather${result.before.category.charAt(0).toUpperCase()}${result.before.category.slice(1)}`] ?? result.before.category}`)
+        .replace('{to}', `${a}° ${t[`weather${result.after.category.charAt(0).toUpperCase()}${result.after.category.slice(1)}`] ?? result.after.category}`));
+      setConfirm(false);
+      onAirChanged();
+    } catch (err) {
+      setMsg(`${t.airRefused} (${(err as Error).message})`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: string): Promise<void> => {
+    setMsg(null);
+    try {
+      await api.unforce(id);
+      onAirChanged();
+    } catch (err) {
+      setMsg(`${t.airRefused} (${(err as Error).message})`);
+    }
+  };
+
+  const fieldName = (f: ClimateField): string => t[FIELD_UI[f].label];
+  const unitOf = (f: ClimateField): string => {
+    const cfg = FIELD_UI[f];
+    return cfg.scale === 100 ? '%' : cfg.unit;
+  };
+  const shown = (f: ClimateField, value: number): string => {
+    const cfg = FIELD_UI[f];
+    const v = value * cfg.scale;
+    const rounded = cfg.scale === 100 ? Math.round(v) : Math.round(v * 10) / 10;
+    return `${rounded > 0 ? '+' : ''}${rounded} ${unitOf(f)}`;
+  };
+
+  return (
+    <div className="panel-block air-block">
+      <div className="section-title">{t.air}</div>
+      <p className="air-hint">{t.airHint}</p>
+      <div className="air-place">
+        {cx == null || cy == null ? t.airNoPlace : `${t.airPlace}: ${cx}, ${cy}`}
+      </div>
+
+      <label className="air-row">
+        <span>{t.airWhat}</span>
+        <select
+          value={field}
+          onChange={(e) => {
+            const f = e.target.value as ClimateField;
+            setField(f);
+            setDelta(FIELD_UI[f].start);
+            setConfirm(false);
+          }}
+        >
+          {(Object.keys(FIELD_UI) as ClimateField[]).map((f) => (
+            <option key={f} value={f}>{fieldName(f)}</option>
+          ))}
+        </select>
+      </label>
+
+      <label className="air-row">
+        <span>{t.airHowMuch}</span>
+        <input
+          type="range"
+          min={-ui.max}
+          max={ui.max}
+          step={ui.step}
+          value={delta}
+          onChange={(e) => { setDelta(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{shown(field, delta)}</b>
+      </label>
+
+      <label className="air-row">
+        <span>{t.airRadius}</span>
+        <input
+          type="range"
+          min={PLAYER.FORCE_RADIUS_MIN_TILES}
+          max={PLAYER.FORCE_RADIUS_MAX_TILES}
+          step={2}
+          value={radius}
+          disabled={global}
+          onChange={(e) => { setRadius(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{global ? t.airWholePlanet : `${radius} ${t.tiles}`}</b>
+      </label>
+
+      <label className="air-check">
+        <input type="checkbox" checked={global} onChange={(e) => { setGlobal(e.target.checked); setConfirm(false); }} />
+        <span>{t.airWholePlanet}</span>
+      </label>
+
+      <label className="air-row">
+        <span>{t.airDuration}</span>
+        <select value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); setConfirm(false); }}>
+          {[30, 60, 180, 360, PLAYER.FORCE_MINUTES_MAX].map((m) => (
+            <option key={m} value={m}>{m >= 60 ? `${m / 60} h` : `${m} min`}</option>
+          ))}
+        </select>
+      </label>
+
+      {before && after ? (
+        <div className="air-preview">
+          <span>{t.airNow}</span>
+          <b>{Math.round(before.temperature)}° {t[weatherKey(weatherCategory(before))]}</b>
+          <span className="air-arrow">→</span>
+          <b>{Math.round(after.temperature)}° {t[weatherKey(weatherCategory(after))]}</b>
+        </div>
+      ) : null}
+
+      <button
+        className={confirm ? 'danger-btn air-apply' : 'primary-btn wide air-apply'}
+        onClick={() => void apply()}
+        disabled={busy || cx == null}
+      >
+        {confirm ? t.airConfirm : t.airApply}
+      </button>
+      {msg ? <div className="air-msg">{msg}</div> : null}
+
+      <div className="section-title">{t.airInForce}</div>
+      {forcings.length === 0 ? (
+        <p className="form-help small">{t.airEmpty}</p>
+      ) : (
+        <ul className="air-list">
+          {forcings.map((f) => (
+            <li key={f.id}>
+              <div className="air-list-main">
+                <b>{fieldName(f.field)} {shown(f.field, f.delta)}</b>
+                <span>
+                  {f.radiusTiles == null ? t.airWholePlanet : `${f.radiusTiles} ${t.tiles}`} · {f.x}, {f.y}
+                </span>
+                <span>{t.airUntil} {String(worldTime(f.until).hour).padStart(2, '0')}:{String(worldTime(f.until).minute).padStart(2, '0')}</span>
+              </div>
+              {user && (f.by === user.id || user.role === 'admin') ? (
+                <button className="wide-btn ghost" onClick={() => void remove(f.id)}>{t.airRemove}</button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const eventKey: Record<string, string> = {
   rain: 'eventRain',
   snow: 'eventSnow',
@@ -187,6 +462,7 @@ const eventKey: Record<string, string> = {
   wind: 'eventWind',
   clear: 'eventClear',
   flood: 'eventFlood',
+  climate: 'eventClimate',
   death: 'eventDeath',
   injury: 'eventInjury',
   birth: 'eventBirth',

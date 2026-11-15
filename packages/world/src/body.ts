@@ -4,7 +4,7 @@ import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
 import { canStep, tileAt, type Tile } from './chunk';
-import { weatherAt, type Weather } from './weather';
+import { weatherAt, type ClimateForcing, type Weather } from './weather';
 import { BIOMES } from './biomes';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
@@ -345,9 +345,34 @@ export class BodyWorld {
   readonly water: WaterReach;
   /** Sight lines already walked: a memo of a pure function, never state. */
   readonly losCache = new Map<string, boolean>();
+  /**
+   * The perturbations of the air the world is under (S10). They are state of the
+   * *world*: the server hands them in from the snapshot and a replay hands in the
+   * same ones, so the body layer reads the same air as the sky and the header and
+   * never a second weather.
+   */
+  private forcings: readonly ClimateForcing[] = [];
 
   constructor(readonly seed: number) {
     this.water = new WaterReach(seed);
+  }
+
+  /**
+   * Take the perturbations of the moment. The air of an hour is cached; an air
+   * that has been pushed is no longer the air of the seed, so the cache is
+   * dropped when the set changes. The comparison is by reference: the state
+   * replaces the array on every change and never mutates it in place.
+   */
+  setForcings(forcings: readonly ClimateForcing[] | undefined): void {
+    const next = forcings ?? [];
+    if (next === this.forcings) return;
+    this.forcings = next;
+    this.cells.clear();
+  }
+
+  /** The air at one point and one simulated minute: the one `weatherAt`. */
+  airAt(tick: number, x: number, y: number): Weather {
+    return weatherAt(this.seed, tick, x, y, undefined, this.forcings);
   }
 
   routeFor(bodyId: string): { goal: string; path: Array<{ x: number; y: number }> } | null {
@@ -528,8 +553,9 @@ export class BodyWorld {
     const x = cx * BODY.SENSE_CELL_TILES;
     const y = cy * BODY.SENSE_CELL_TILES;
     // Sampled at the ground of the cell itself, so the sample is a pure
-    // function of seed, hour and cell and never of who is asking.
-    const w = weatherAt(this.seed, hour * 60, x, y);
+    // function of seed, hour, cell and the perturbations in force — and never of
+    // who is asking.
+    const w = weatherAt(this.seed, hour * 60, x, y, undefined, this.forcings);
     this.cells.set(key, w);
     if (this.cells.size > BODY.WEATHER_CACHE) {
       const oldest = this.cells.keys().next().value as string;

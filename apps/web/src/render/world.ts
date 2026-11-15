@@ -4,7 +4,7 @@ import {
 import {
   BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, heightAt, latitudeAt,
   tileAt, waterAt, weatherAt, worldTime,
-  type Chunk, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
+  type Chunk, type ClimateForcing, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
@@ -179,6 +179,13 @@ export interface FrameInfo {
   renderer: string;
   tiles: number;
   camera: { x: number; y: number; level: number; height: number; biome: BiomeId };
+  /**
+   * The minute of the world this frame drew, in the units `weatherAt` takes.
+   * A panel that wants the same sky as the header asks for this number — not
+   * `clock.totalMinutes`, which is the local minute of the camera with the
+   * epoch of the calendar already folded in.
+   */
+  simMinutes: number;
   weather: Weather;
   clock: WorldClock;
   sun: Ephemeris;
@@ -446,6 +453,15 @@ export class WorldEngine {
   private reducedMotion = false;
   /** Which backend is drawing, named for the diagnostics panel. */
   private rendererName: string;
+  /**
+   * The perturbations the world is under, as the server's state hands them over:
+   * the sky the player sees is the sky that is simulated, read through the same
+   * `weatherAt` the server reads.
+   */
+  private forcings: readonly ClimateForcing[] = [];
+  /** Where a hand is about to act, drawn on the ground before it acts. */
+  private forcePreview: { x: number; y: number; radiusTiles: number | null } | null = null;
+  private previewGfx!: Graphics;
 
   constructor(app: Application, opts: EngineOptions) {
     this.app = app;
@@ -487,6 +503,14 @@ export class WorldEngine {
     this.worldLayer.sortableChildren = false;
     this.worldLayer.position.set(0, 0);
     this.worldLayer.scale.set(1);
+
+    // Where a hand is about to act: a soft ring on the ground, drawn above the
+    // tile bands and under nothing. It is a preview of a real footprint, not a
+    // form field, and it disappears the moment the hand closes.
+    this.previewGfx = new Graphics();
+    this.previewGfx.zIndex = 1e6;
+    this.previewGfx.eventMode = 'none';
+    this.worldLayer.addChild(this.previewGfx);
     this.cloudShadowLayer.eventMode = 'none';
     this.cloudLayer.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
@@ -522,7 +546,59 @@ export class WorldEngine {
   }
 
   private weatherAtCamera(minutes: number): Weather {
-    return weatherAt(this.seed, minutes, this.camX, this.camY);
+    return weatherAt(this.seed, minutes, this.camX, this.camY, undefined, this.forcings);
+  }
+
+  /**
+   * Take the perturbations in force. The air of the screen is then the air of the
+   * simulation, and the sky, the rain, the fog, the cloud shadows and the header
+   * all shift with it — there is no second weather on this side of the wire.
+   */
+  setForcings(forcings: readonly ClimateForcing[]): void {
+    const next = forcings ?? [];
+    if (next === this.forcings) return;
+    this.forcings = next;
+    const w = this.weatherAtCamera(this.simMinutes);
+    this.targetWeather = w;
+    this.weatherTimer = 0;
+    if (this.started) this.drawForcePreview();
+  }
+
+  /**
+   * Show where a hand is about to act: a ring on the ground at the tile the
+   * camera is looking at, of the radius the perturbation will reach. `null`
+   * clears it (and a planet-wide perturbation has no ring to draw).
+   */
+  setForcePreview(preview: { x: number; y: number; radiusTiles: number | null } | null): void {
+    this.forcePreview = preview;
+    this.drawForcePreview();
+  }
+
+  private drawForcePreview(): void {
+    const g = this.previewGfx;
+    if (!g) return;
+    g.clear();
+    const p = this.forcePreview;
+    // The ring is where an act would land, not a layer of weather: hiding the
+    // rain must never hide the ground the hand is pointing at.
+    if (!p || !p.radiusTiles) return;
+    const level = tileAt(this.seed, Math.round(p.x), Math.round(p.y)).level;
+    const cx = isoX(p.x, p.y);
+    const cy = isoY(p.x, p.y, level) + TILE_H / 2;
+    // A disc of tiles is an ellipse on screen: a tile step in x or in y moves the
+    // projection by half a tile, so the semiaxes are the tile size over √2.
+    const rx = (p.radiusTiles * TILE_W) / Math.SQRT2;
+    const ry = (p.radiusTiles * TILE_H) / Math.SQRT2;
+    // Gold on a sunlit meadow is a line that disappears: the edge is a dark
+    // stroke under a bright one, so it reads on grass, sand and snow alike, and
+    // the fill stays faint enough to leave the ground legible.
+    g.lineStyle({ width: 7, color: 0x0b1622, alpha: 0.45 });
+    g.drawEllipse(cx, cy, rx, ry);
+    g.lineStyle({ width: 3, color: 0xf7dc9a, alpha: 0.95 });
+    g.drawEllipse(cx, cy, rx, ry);
+    g.beginFill(0xf2c877, 0.1);
+    g.drawEllipse(cx, cy, rx, ry);
+    g.endFill();
   }
 
   // -------------------------------------------------------------------------
@@ -2014,7 +2090,7 @@ export class WorldEngine {
     if (!this.opts.onFrame) return;
     const c = this.screenCenterTile();
     const sky = skyState(this.simMinutes, c.x, c.y);
-    const w = weatherAt(this.seed, this.simMinutes, c.x, c.y, c.height);
+    const w = weatherAt(this.seed, this.simMinutes, c.x, c.y, c.height, this.forcings);
     this.opts.onFrame({
       // Pixi reports Infinity until a second frame has been measured.
       fps: Number.isFinite(this.app.ticker.FPS) ? Math.round(this.app.ticker.FPS) : 0,
@@ -2024,6 +2100,7 @@ export class WorldEngine {
       renderer: this.rendererName,
       tiles: this.views.size * CHUNK * CHUNK,
       camera: c,
+      simMinutes: this.simMinutes,
       weather: w,
       clock: worldTime(sky.local),
       sun: sky.sun,
@@ -2341,6 +2418,7 @@ export class WorldEngine {
     if (opts.clouds !== undefined) this.showClouds = opts.clouds;
     if (opts.shadows !== undefined) this.showShadows = opts.shadows;
     this.applyShadowLighting();
+    this.drawForcePreview();
   }
 
   setReducedMotion(value: boolean): void {

@@ -11,6 +11,23 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-14, session 39): **the air of a place can be pushed, and the whole
+  world reads it.** A hand from outside may perturb one physical variable of the
+  weather over a disc of ground (or the whole planet) for a documented time:
+  temperature, humidity, precipitation or wind, within a ceiling in the field's
+  own unit. The perturbation is **state** — in the snapshot, in the digest and in
+  the air the bodies breathe — and it is applied by the one `weatherAt` that feeds
+  the server, the map, the header, the shadows, the soil and the body layer, so a
+  pushed sky cannot disagree with itself. It fades in, has a flat core and a soft
+  rim (no border line between pushed and unpushed air) and fades out; when its
+  time is over the air is the planet's again and the tick drops the record,
+  because `forcingAt` returns zero outside the window. Every act is a
+  `WorldAction` with the `before`/`after` air at the place, a chronicle event
+  (`climate`), an audit row, a rate limit, a per-field ceiling, a refusal to push
+  the same air twice while the first push is in force, and a **take it back**
+  that only the hand that pushed it (or an administrator) may use. The panel
+  draws the footprint on the isometric map before the act and previews the air at
+  full strength with the same function the server uses.
 - Fixed (2026-11-14, session 38): **a key belongs to the endpoint it was written
   for.** A provider added to the panel without its own key used to be addressed
   with the *deployment's gateway key* (`model.apiKey ?? config.apiKey` cannot
@@ -210,7 +227,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | **in progress (session 36: a stranger speaks to one body, and a hand carries matter)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Still open: catastrophes, weather forcing, construction of what the society invented, and the rest of §"The player in the world" |
+| S10 — the player in the world | **in progress (session 36: a stranger speaks to one body, and a hand carries matter)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Still open: catastrophes (fire, flood, landslide on the terrain), construction of what the society invented, and the rest of §"The player in the world" |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -242,6 +259,7 @@ so there is never a second copy of the world.
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
 | `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
+| `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
 | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` | can a thirsty body actually get a drink: from every sampled place of a ±240-tile square, the shipped walker is followed until it stands at a bank (cap 600 steps). Prints the places the flood cannot label, the arrivals and the mean walk — the number behind the disc's growth (session 32: 92.5 % → 99.3 %) |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
@@ -657,9 +675,141 @@ nobody playing is unaffected.
 | `PLAYER.GIFT_KCAL` / `GIFT_WATER_L` | `600` / `0.8` | the default hand: one meal, one drink |
 | `PLAYER.GIFT_COOLDOWN_MINUTES` | `60` | simulated minutes before the same body can be given matter again (food or water alike) |
 | `PLAYER.GIFT_BUDGET_KCAL_PER_DAY` | `6 000` | kilocalories one world may receive from outside in one simulated day, summed from `world_actions` |
+| `PLAYER.FORCE_TEMP_MAX_K` | `12` | kelvin one act may add to (or take from) the air |
+| `PLAYER.FORCE_HUMIDITY_MAX` | `0.45` | share of saturation one act may add or remove |
+| `PLAYER.FORCE_PRECIP_MAX_MM_H` | `18` | mm/h of rain one act may add or remove |
+| `PLAYER.FORCE_WIND_MAX_MPS` | `14` | m/s of wind one act may add or remove |
+| `PLAYER.FORCE_RADIUS_MIN_TILES` / `FORCE_RADIUS_MAX_TILES` | `4` / `48` | how small and how large one perturbation may be (16 m – 192 m) |
+| `PLAYER.FORCE_RADIUS_TILES` | `12` | the default disc (48 m) |
+| `PLAYER.FORCE_MINUTES_MIN` / `FORCE_MINUTES_MAX` | `30` / `720` | the life of a perturbation (half an hour to half a simulated day) |
+| `PLAYER.FORCE_MINUTES` | `180` | the default life |
+| `PLAYER.FORCE_OVERLAP_TILES` | `16` | the same field cannot be pushed again inside this distance while the first push is in force — the cooldown is the perturbation's own life, in simulated time |
+| `PLAYER.FORCE_ACTIVE_MAX` | `8` | perturbations one world may carry at once (a budget of the hand, never of the world) |
+| `WORLD.FORCE_RAMP_MINUTES` | `20` | how long a perturbation takes to reach full strength and to leave (a quarter of its life if shorter) |
+| `WORLD.FORCE_CORE_FRACTION` | `0.55` | the share of its radius at full strength; the rest is a smooth rim |
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-14, session 39 — a hand pushes the air, and every sky reads the same one
+
+The next required means of §"The player in the world" was *changing weather and
+climate: local or global, temporary or persistent, with effects tracked on
+temperature, humidity, precipitation, vegetation, crops, bodies*. It is one unit
+here, and its shape is decided by the rule the project already lives by: **one
+weather, one function**.
+
+**The perturbation is a difference, not a second climate.** `ClimateForcing`
+(`packages/world/src/weather.ts`) is a record — `{ id, field, delta, x, y,
+radiusTiles | null, from, until, by }` — and `forcingAt()` sums the ones in force
+at a point and a minute: a flat core (`WORLD.FORCE_CORE_FRACTION` 0.55 of the
+radius), a soft rim (`smoothstep`, so there is no border line between pushed and
+unpushed air), a ramp in and a ramp out of `WORLD.FORCE_RAMP_MINUTES` (or a
+quarter of the life, if shorter). `weatherAt(seed, minutes, x, y, height?,
+forcings?)` then applies the sum to the **physical variables** of the model it
+already had — humidity before the cloud is derived, wind on the sensible wind
+and not on the advection of the planet's own circulation, precipitation on what
+falls, temperature after the cloud has done its work — and the existing
+derivations (`cloud`, `precipKind`, `fog`, `wetness`, `visibility`, `dewPoint`)
+run unchanged. Consequences that were deliberate:
+
+- **A forced rain has a sky.** Precipitation forced up also lifts the cloud to
+  the minimum the unperturbed formula needs for that water (`0.62 + mm/26`), so
+  the map never draws rain out of a clear sky;
+- **weather names are not in the engine.** Rain appears because perturbed air is
+  saturated; nothing switches on a word;
+- **no forcing ⇒ byte-identical numbers.** Every addition is `+ 0` and every
+  clamp is the one that was there: `weatherAt(seed, m, x, y, undefined, [])`
+  deep-equals the old answer, and a record outside its window or its disc changes
+  nothing (`packages/world/test/climate.test.ts` asserts all three).
+
+**It is state, and the bodies breathe it.** `SimState.forcings` and
+`SimState.forceSeq` are in the snapshot and therefore in the digest; a snapshot
+written before this unit has none and is not given an invented past.
+`BodyWorld.setForcings()` hands the list to the body layer, which drops the
+per-hour air cache when the set changes (an air that has been pushed is no longer
+the air of the seed), and `BodyWorld.airAt()` — now used by `will.observe` too —
+is the only way a mind or a body reads the sky. Measured: a band of eighteen
+under a planet-wide −12 K for six simulated hours ends **0.3 K colder at the
+core** than the same band under the planet's own air.
+
+**The act is a record and it can be taken back.** `PlayerActions.force()` refuses
+outside the ceilings (`PLAYER.FORCE_*`: 12 K, 0.45 of saturation, 18 mm/h,
+14 m/s, a 4–48 tile disc, 30–720 minutes), refuses the same field over the same
+air while the first push is in force (`FORCE_ALREADY`, a cooldown measured in
+simulated time and ending with the perturbation), refuses more than
+`FORCE_ACTIVE_MAX` (8) at once, spends the account's real-time rate, and writes a
+`WorldAction` whose outcome holds the air **at full strength** before and after
+(`{ temperature, cloud, precipitation, category }`), a `climate` chronicle event,
+and an audit row. `revoke()` takes it back — only for the hand that placed it or
+an administrator — and the air is the seed's again. The tick sweeps records whose
+`until` has passed: `forcingAt` returns zero there, so this is an expiry and
+never a truncation.
+
+**The panel is a preview of a real footprint.** `World → The air` works on the
+ground the camera is looking at: what to push, how much (a signed slider in the
+field's own unit), how far, for how long, or the whole planet; it shows *now →
+with* computed by the **same** `weatherAt` in the browser (so the preview cannot
+lie about the act), asks for a confirmation before it acts, and lists the pushes
+in force with their end time and a **Take it back**. The engine draws a ring on
+the isometric ground at the radius the perturbation will really reach
+(`WorldEngine.setForcePreview`, a disc projected as the ellipse it is on screen).
+The state carries `forcings` so the browser's own weather field is the server's:
+`/api/world/state.forcings` → `WorldEngine.setForcings` → the sky, the rain, the
+fog, the cloud shadows and the header.
+
+**Verdicts of the audit of this unit.**
+
+| Area | Verdict | Reason |
+| --- | --- | --- |
+| `weatherAt` | **extended** (an optional sixth argument) | one weather model; a second function for a forced sky would be the "two ramps for one light" defect again |
+| `BodyWorld.cell` | **extended** (the forcings are part of the sample) | the cache key was (hour, cell); the set is now part of what the sample is, and the cache is dropped when it changes |
+| `will.observe` | **fixed** (it read `weatherAt(seed, tick, …)` itself) | a mind that described a sky nobody is under would have been a second world |
+| `SimState` | **extended** (`forcings`, `forceSeq`) | the perturbation is state: replay, digest and reload |
+| `apps/server/src/player.ts` | **extended** (`force`, `revoke`, `forcings`) | the act belongs with the other acts of the hand, and its limits are `PLAYER`'s |
+| World drawer | **extended** (`AirPanel`) | a means of the sandbox, previewed on the map; no objective, no task, no grade |
+| `scripts/capture.mjs` | **extended** (`--drawer`) | the debt declared in session 33 (no way to photograph an open drawer) is closed with one option |
+
+**Trade-off recorded.** A perturbation is read by every call to `weatherAt`, so a
+world carrying eight of them pays eight distance checks per sample. That is a
+number of the hand, not of the world: a world nobody touches has an empty list
+and a `forcingAt` that returns before the loop. The soil moisture the world
+integrates is still sampled at the watched place only (`sim.soil`), as before —
+a drought forced across the map is felt by the bodies and drawn by the map, and
+the *chronicle's* soil gauge remains the spawn's, which is the same limitation
+§8 already declares for the regional chronicle.
+
+**What the verification phase found, and what was fixed.** Three defects, all in
+this unit's own surface, none of them reachable from a unit test:
+
+- **The panel's "now" was the row's last save, not the living minute.**
+  `AirPanel` computed `weatherAt(seed, world.tick, …)`, and `world.tick` is the
+  minute the *stored row* was last written: it lags the running world by minutes.
+  On one screen the top bar and the World card said *21°, rain* while the preview
+  said *23°, clear* — the panel offered to change a sky nobody was under. The fix
+  is a number the engine already had: **`FrameInfo.simMinutes`**, the minute the
+  frame drew, in the units `weatherAt` takes. `clock.totalMinutes` was tried
+  first and rejected: it is the local minute of the camera with the calendar's
+  epoch already folded in, so feeding it back adds the epoch twice and moves the
+  sky six hours (and a hundred and seventy days) away. Measured after the fix:
+  top bar 20°, World card 20°, preview "Now 20°" — one number, three readings.
+- **The preview ring was invisible, and it depended on the wrong layer.** It was
+  drawn only while the weather layer was shown — hiding the rain hid the ground
+  the hand is pointing at — and as one gold stroke at 0.8 alpha, which disappears
+  on a sunlit meadow. It is now a dark stroke under a gold one with a faint fill:
+  visible on grass, sand and snow, and independent of every layer toggle.
+- **The air controls were 34 px tall on the phone.** The 44 px floor is a product
+  requirement, not a desktop nicety: a ≤620 px screen gives the select, both
+  sliders, the whole-planet label and the list's *Take it back* 44 px, while the
+  desktop keeps 34 px for a mouse. Measured on the DOM after the change (mobile:
+  select 220×44, sliders 158×44, planet label 336×44, action 336×44).
+
+Also declared because a future session will meet the same trap: the captures had
+been failing since the previous session for a reason outside the game — the dev
+server had been started with `NODE_ENV=production`, so `import.meta.env.DEV` was
+false, `window.__ais` was never published and `scripts/capture.mjs` waited 180 s
+for a hook that could not exist. Restarted with `NODE_ENV=development`, the same
+command takes the shot.
 
 ### 2026-11-14, session 38 — a key belongs to the endpoint it was written for
 
@@ -2837,6 +2987,33 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 39** (a hand pushes the air) touched
+`packages/world/src/weather.ts` (`ClimateForcing`, `forcingAt`, `weatherAt`'s
+optional sixth argument), `packages/world/src/params.ts` (`WORLD.FORCE_*`,
+`PLAYER.FORCE_*`), `packages/world/src/body.ts` (`BodyWorld.setForcings`,
+`airAt`, `cell`), `packages/world/src/will.ts` (the observation reads the body
+layer's air), `apps/server/src/sim.ts` (`SimState.forcings`/`forceSeq`, the
+sweep, `detectEvent`, the band), `apps/server/src/player.ts` (`force`,
+`revoke`, `forcings`), `apps/server/src/app.ts` (two routes, the state payload,
+the limits), `apps/web/src/{types,api}.ts`, `apps/web/src/render/world.ts`
+(`setForcings`, `setForcePreview`, both weather reads), `apps/web/src/App.tsx`,
+`apps/web/src/ui/Drawers.tsx` (`AirPanel`), `apps/web/src/i18n.ts`,
+`apps/web/src/styles.css`, `scripts/capture.mjs` (`--drawer`), two new test
+files. No scale parameter, no camera, no sprite geometry, no LLM path.
+
+| Audit (session 39) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the new and edited source files → **every hit is a ceiling of one act or a bound of a page**: `FORCE_TEMP_MAX_K` / `FORCE_HUMIDITY_MAX` / `FORCE_PRECIP_MAX_MM_H` / `FORCE_WIND_MAX_MPS` (how hard one hand may push, in the field's own unit), `FORCE_RADIUS_MIN/MAX_TILES` and `FORCE_MINUTES_MIN/MAX` (how far and how long one perturbation may reach), `FORCE_ACTIVE_MAX` (how many a world may carry **from the hand** — a world nobody touches carries none and is not limited by it), `FORCE_OVERLAP_TILES` (the cooldown's radius), `WORLD.PRECIP_MAX_MM_H` / `WIND_MAX_MPS` (physics of the atmosphere, already there), `forcings.filter(...)` (the live view and the expiry sweep — expired records have **no effect**: `forcingAt` returns zero outside the window). No population, no duration, no concept, no event, no chunk of the simulated state is limited |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over `packages/world/src`, `apps/server/src`, `apps/web/src`. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the touched and new files → **every hit is a substring**: `request`/`question`, `sending`, `pretending`, and `score` in `App.tsx`'s `SpawnPoint.score` (how good a *place* is). The panel offers a means ("Push the air here"), names no goal, grades nothing, tracks no progress; the chronicle event is a physical fact (`climate`) with the air before and after. The idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. The one drawing addition is a **footprint on the ground**: `setForcePreview` draws an ellipse in world coordinates in the existing 2D layer (a disc of tiles is an ellipse under a 2:1 projection); no camera, no projection, no sprite, no elevation level and no y-sorting changed, and north is still up |
+| Scale | no `TILE_W` / `TILE_H` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched; the ring is drawn from `TILE_W`/`TILE_H` and covers the ground, never a body. The on-screen height of a human is exactly what it was |
+| Weather coherence | the header, the sky, the rain, the fog, the cloud shadows and the map's own field now read `weatherAt(..., forcings)` in the browser and in the server; the body layer reads it through `BodyWorld.airAt`. One function, one source of truth, and `/api/world/state` publishes the list that produced it |
+| Determinism | the perturbation is in `SimState`, so it is in the snapshot and in the digest; `prepareSave` → `createRuntime` round-trips it (`apps/server/test/climate.test.ts`), `packages/world/test/determinism.test.ts` green, and `forcingAt`/`weatherAt` are pure. An id is `air-<forceSeq>`, a number of the world's own history and never a clock |
+| Gateway off | identical: no model is asked, no MCP server is touched, nothing in the unit imports `@ais/llm` |
+| Tests | `npm run typecheck` clean on all four projects; `npm run build` green after the verification fixes (web `index-B7H6Cg4m.js` 912.92 kB, `index-G8p198Na.css` 54.54 kB; server bundle rebuilt); `apps/web/test` **111 passed (13 files)** and the two climate files re-run green against the final tree. New: `packages/world/test/climate.test.ts` **10** (the delta at the centre, the ramp, the core and the rim, rain out of dry air with a sky, drying/calming/damping, a planet-wide record, purity, the body layer's cached air, a band 0.3 K colder under a cold hand) and `apps/server/test/climate.test.ts` **6** (the act reaches the reported air and leaves a `WorldAction` + a `climate` event; the ceilings and the same-air refusal; take it back and the air is the planet's; not yours; expiry; the snapshot) |
+| Host | the x86 host was **offline** (`ssh ops@192.0.2.12` → *No route to host*, 2026-11-14 22:28); typecheck, build, the whole suite and the screenshots ran on the RPi5 |
+| Art | two **real-session** captures of `World → The air` (a throwaway database, the shipped UI, the real API, Playwright over the local Chromium with SwiftShader): `docs/verification/s39-air-desktop-1600.png` and `docs/verification/s39-air-mobile-390.png`. Measured on the DOM: **no horizontal overflow** at either size (`scrollWidth − clientWidth = 0`); the drawer body scrolls (phone: 486 px of window over 1278 px of content; desktop: 773 over 1228) and the action is reachable after one scroll (button at y 178–222 on the phone, 312–356 on the desktop); every air control takes the **44 px** touch floor on a ≤620 px screen. The ring on the ground is the footprint the act will use (dark stroke under gold, readable on a sunlit meadow), and the three readings of the sky on the same screen — top bar, World card, `Now → with` — are **one number** |
+
 **Session 38** (a key belongs to the endpoint it was written for) touched
 `packages/llm/src/config.ts` (`resolveApiKey`, `normalizeBase`, `KeySource`,
 `composeLlmConfig`), `packages/llm/src/client.ts` (the header, `getJson`,
@@ -3480,6 +3657,17 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-14, session 39 — the x86 host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` answered **`No route to host`** at 22:28 and was not
+tried again (no wake-on-LAN). The green baseline was `npm run typecheck` clean on
+all four projects plus the full suite on the Pi: **438 passed, 8 skipped, 1 suite
+red on a 10 s hook timeout** (`apps/server/test/player.test.ts`, run beside three
+other files on a four-thread run); the same file **alone is 8 green in 10.0 s**,
+so the red was the host and not the tree — the same contention this file has
+recorded since session 30. Typecheck, build, the new tests, the full suite and
+the screenshots all ran on the RPi5; the two `linux/arm64` images are built
+there.
+
 **2026-11-14, session 38 — the x86 host offline, everything on the Pi.**
 `ssh ops@192.0.2.12` answered **`No route to host`** at 21:05 and was not
 tried again (no wake-on-LAN, as the protocol says). The green baseline was
@@ -3909,6 +4097,39 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **S10 is not finished, and the air is one of its means (2026-11-14, session
+  39).** Speech, matter and now the weather exist; **catastrophes** (fire that
+  burns what grows, a flood that moves water, a landslide that moves the terrain,
+  an epidemic) are not implemented, because each needs a piece of state the world
+  does not have yet: vegetation as a mutable field, an elevation override layer in
+  the snapshot, a model of contagion. **Construction of what the society invented**
+  is not implemented either. Neither is faked: the action panel offers only what
+  the simulation can do.
+- **A perturbation is a hand's, not a history of the world's climate (2026-11-14,
+  session 39).** The chronicle records that the air was pushed, with the air
+  before and after, and the *effects* it caused (a storm, a drought, a frost, a
+  body that got colder) are recorded by the mechanisms that already watch them.
+  There is no aggregate "climate history of the century" export: that is the
+  metrics of S9.
+- **The air panel's "now" is the sky on screen — closed 2026-11-14 (session 39).**
+  *Found in the verification phase of the same session.* The preview read
+  `world.tick` from `/api/world/state`, the minute the stored row was last
+  written, and could describe a different sky from the one the top bar drew (it
+  did: *21°, rain* against *23°, clear*). `FrameInfo.simMinutes` now carries the
+  minute the frame drew, and the panel computes with that and with the same
+  `weatherAt`, so the top bar, the World card and *now → with* are one number.
+  The act is still applied at the server's own tick; what is left of the lag is
+  at most one rendered frame.
+- **The ring of a perturbation is drawn on one elevation level (2026-11-14,
+  session 39).** The preview ellipse is placed at the ground of the tile the
+  camera looks at, so on a steep slope its far side can sink into the hill. It is
+  a preview of a footprint, not a decal that follows the terrain; a vertex-per-tile
+  ring is the honest fix if it ever matters.
+- **Humidity is stored as a share, not as a percentage (2026-11-14, session 39).**
+  `PLAYER.FORCE_HUMIDITY_MAX` 0.45 means 45 % of saturation; the panel converts,
+  the state keeps the physical unit the weather model uses. A later unit that
+  changes the model's units must change the ceiling with it.
 
 - **A provider's key now belongs to the endpoint — closed 2026-11-14 (session
   38).** *Found 2026-11-14 (session 37).* `client.ts` resolved

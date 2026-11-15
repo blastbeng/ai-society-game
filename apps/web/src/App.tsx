@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, GiftView, PublicWorld, Session,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, ForcingView, GiftView, PublicWorld, Session,
 } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
@@ -69,6 +69,11 @@ export default function App() {
   const [bodies, setBodies] = useState<BodyView[]>([]);
   const [codex, setCodex] = useState<ConceptView[]>([]);
   const [collectives, setCollectives] = useState<CollectiveView[]>([]);
+  /** The perturbations of the air in force: the screen's sky is the simulated sky. */
+  const [forcings, setForcings] = useState<ForcingView[]>([]);
+  /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
+  const [stateSeq, setStateSeq] = useState(0);
+  const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
   /** Lines a body has just answered, drawn over its head until they expire. */
@@ -330,6 +335,10 @@ export default function App() {
     persist('ais.reducedMotion', reducedMotion ? '1' : '0');
   }, [reducedMotion]);
 
+  useEffect(() => {
+    engineRef.current?.setForcings(forcings);
+  }, [forcings]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).
@@ -343,13 +352,16 @@ export default function App() {
           if (Array.isArray(st.bodies)) setBodies(st.bodies);
           if (Array.isArray(st.codex)) setCodex(st.codex);
           if (Array.isArray(st.collectives)) setCollectives(st.collectives);
+          // The perturbations of the air are state, not a decoration: the map's
+          // own weather field has to be the one the server simulates.
+          if (Array.isArray(st.forcings)) setForcings(st.forcings);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };
     load();
     const id = setInterval(load, 4000);
     return () => { alive = false; clearInterval(id); };
-  }, [session, preview]);
+  }, [session, preview, stateSeq]);
 
   useEffect(() => {
     if (drawer !== 'chronicle') return;
@@ -394,6 +406,15 @@ export default function App() {
 
   const onFrame = useCallback((info: FrameInfo) => {
     setFrame(info);
+  }, []);
+
+  /**
+   * The ring the air panel draws on the ground. Stable across renders on
+   * purpose: this screen re-renders on every drawn frame, and an effect that
+   * clears and redraws the ring sixty times a second would flicker.
+   */
+  const onAirPreview = useCallback((p: { x: number; y: number; radiusTiles: number | null } | null) => {
+    engineRef.current?.setForcePreview(p);
   }, []);
 
   const onLoading = useCallback((loading: boolean, progress: number) => {
@@ -630,6 +651,9 @@ export default function App() {
               onTalk={openTalk}
               talkingId={talkId}
               onOpenLlm={() => setLlmOpen(true)}
+              forcings={forcings}
+              onAirChanged={refreshState}
+              onAirPreview={onAirPreview}
             />
           )}
 

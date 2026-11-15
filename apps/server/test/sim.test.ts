@@ -11,7 +11,11 @@ const PHYSICAL_KINDS = new Set(['rain', 'snow', 'storm', 'fog', 'clear', 'frost'
 function blankSim(seed: number): SimState {
   const spawn = spawnFor(seed);
   const w = weatherAt(seed, 0, spawn.x, spawn.y, spawn.height);
-  return { prevCategory: weatherCategory(w), prevTemp: w.temperature, prevWind: w.windSpeed, wetRun: 0, lastEventAt: {} };
+  return {
+    prevCategory: weatherCategory(w), prevTemp: w.temperature, prevWind: w.windSpeed, wetRun: 0, lastEventAt: {},
+    // Nothing is pushing the air: the weather of a world nobody has touched.
+    forcings: [], forceSeq: 1,
+  } as SimState;
 }
 
 function worldRow(seed: number): WorldRow {
@@ -233,8 +237,12 @@ describe('the physical chronicle', () => {
     // idea has: it is an empty list, which is the honest shape of a world whose
     // ontology has not been born. It holds history, never knowledge a body can
     // read.
+    // `forcings` is the air no hand has pushed (empty) and `forceSeq` the counter
+    // the hand's own acts are numbered by: a perturbation is physical state, and
+    // a world nobody has touched has none of it.
     expect(keys).toEqual([
-      'bodies', 'codexHistory', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
+      'bodies', 'codexHistory', 'forceSeq', 'forcings', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
+      'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
     ]);
     expect(rt.sim.codexHistory).toEqual([]);
     // The band is there, it is alive, it has nothing: no record, no word.

@@ -184,6 +184,24 @@ export interface CollectiveView {
   because?: string;
 }
 
+/** A perturbation of the air the world is under, as the state reports it. */
+export type ClimateFieldView = 'temperature' | 'humidity' | 'precipitation' | 'wind';
+
+export interface ForcingView {
+  id: string;
+  field: ClimateFieldView;
+  /** The perturbation in the field's own unit: K, share, mm/h, m/s. */
+  delta: number;
+  x: number;
+  y: number;
+  /** Tiles it reaches; `null` is the whole planet. */
+  radiusTiles: number | null;
+  from: number;
+  until: number;
+  /** The account that placed it, for the one who may take it back. */
+  by: string;
+}
+
 export interface WorldState {
   world: PublicWorld;
   bodies: BodyView[];
@@ -191,6 +209,8 @@ export interface WorldState {
   codex: ConceptView[];
   /** The last decisions taken together, a page of the chronicle. */
   collectives?: CollectiveView[];
+  /** The perturbations in force: the sky the browser draws is this sky. */
+  forcings?: ForcingView[];
   events: number;
   digest: string;
 }
@@ -236,5 +256,31 @@ export interface PlayerView {
     giftWaterL: number;
     giftCooldownMinutes: number;
     giftBudgetKcalPerDay: number;
+    forceTempMaxK: number;
+    forceHumidityMax: number;
+    forcePrecipMaxMmH: number;
+    forceWindMaxMps: number;
+    forceRadiusMinTiles: number;
+    forceRadiusMaxTiles: number;
+    forceRadiusTiles: number;
+    forceMinutesMin: number;
+    forceMinutesMax: number;
+    forceMinutes: number;
+    forceActiveMax: number;
+    forceOverlapTiles: number;
   };
+}
+
+/** What the air will be at full strength, so the act is seen before it is made. */
+export interface AirSummary {
+  temperature: number;
+  cloud: number;
+  precipitation: number;
+  category: string;
+}
+
+export interface ForceView {
+  forcing: ForcingView;
+  before: AirSummary;
+  after: AirSummary;
 }
