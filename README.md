@@ -4640,6 +4640,24 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-15, session 46 — the x86 host for every measurement, then it went
+away.** `ssh ops@192.0.2.12` answered with 16 cores at 22:08 and carried the
+green baseline (`npm run typecheck` clean on four projects, **50 files / 530
+tests, 158.9 s**), every screenshot and every measurement of this session: the
+dev server on `127.0.0.1:5173`, the pre-fix tree in a `git worktree` of `5e8ba9f`
+on `127.0.0.1:5174` for the A/B of the weather layer's cost, `/usr/bin/google-chrome`
+with SwiftShader/WebGL2, and the atlas read back through `window.__atlas`. At
+23:00 its **port 22 stopped answering** (ICMP still up, `connect to address
+192.0.2.12 port 22: Connection timed out`), so the post-change suite ran on the
+Pi: **51 files / 540 tests, green in 1658 s**. The Pi built the bundles and both
+`linux/arm64` images and `sudo systemctl restart docker-compose@ai-society-game`
+served them: `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+`/api/status` **200** with world `society` at tick 123 811, **1 025 events**,
+digest `7966a210f8ee6961`, `will.enabled true`, journal 834; the wire serves
+`index-CTI4PEq5.js`, byte-for-byte the bundle this session built. The worktree
+and the diagnostic scripts stay on that host (`/tmp/ais-old`, `/tmp/*-probe.mjs`);
+neither the repository nor the deployment depends on them.
+
 **2026-11-15, session 43 — the x86 host online, the Pi for the deploy.** Both
 machines were up: `ssh ops@192.0.2.12` answered with 16 cores and the Pi
 (`192.0.2.11`, hostname `armhost`) was the machine this session ran from. The
