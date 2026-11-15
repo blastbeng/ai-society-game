@@ -2,6 +2,7 @@ import { BaseTexture, Rectangle, SCALE_MODES, Texture } from 'pixi.js';
 import { BIOMES, BIOME_LIST, ROCK_VARIANTS, TREE_VARIANTS, type BiomeDef, type BiomeId, type TreeSpecies } from '@ais/world';
 import { LEVEL_PX, SPRITE_H, SPRITE_W, TILE_H, TILE_PAD, TILE_W } from './iso';
 import { TREE_FIT, TREE_SPECIMENS, treeFrame } from './flora';
+import { CLOUD, cloudAlphaAt, fogAlphaAt, shadowAlphaAt } from './clouds';
 import {
   BOULDER_CX, BOULDER_FRAME, BOULDER_H, BOULDER_W, PEBBLE_FRAME, PEBBLE_SCALE, ROCK_SHADOW_FRAME,
   boulderBaseShift, boulderFootprint, boulderOutline,
@@ -1799,13 +1800,58 @@ function drawShadow(ctx: CanvasRenderingContext2D, species: TreeSpecies): void {
 // Weather and ambience
 // ---------------------------------------------------------------------------
 
+/**
+ * A cloud, painted from the field in `clouds.ts`.
+ *
+ * The silhouette is the field's coverage, which is exactly zero on the frame's
+ * border: a cloud can no longer end on a straight line. The body's tone runs
+ * from a pale blue underside to white at the top, which is what gives a flat
+ * white mass the look of something lit from above.
+ */
 function drawCloud(ctx: CanvasRenderingContext2D, variant: number): void {
-  const rnd = mulberry32(32416190071 + variant * 29);
-  for (let i = 0; i < 12; i++) {
-    const x = 70 + rnd() * 220;
-    const y = 60 + rnd() * 60;
-    softBlob(ctx, x, y, 36 + rnd() * 48, 22 + rnd() * 28, '#eef5f8', 0.5 + rnd() * 0.3);
+  const { W, H } = CLOUD;
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    const t = 1 - (y + 0.5) / H;
+    const r = 207 + (251 - 207) * t;
+    const g = 224 + (253 - 224) * t;
+    const b = 234 + (255 - 234) * t;
+    for (let x = 0; x < W; x++) {
+      const a = cloudAlphaAt(variant, (x + 0.5) / W, (y + 0.5) / H);
+      if (a === 0) continue;
+      const i = (y * W + x) * 4;
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
+      d[i + 3] = a;
+    }
   }
+  ctx.putImageData(img, 0, 0);
+}
+
+/**
+ * The shadow a cloud lays on the ground: the cloud's own silhouette, wider and
+ * softer. Painted as a dark alpha mask (the sprite blends normally at a low
+ * alpha) instead of a tinted cloud with `MULTIPLY`, which forced Pixi through an
+ * advanced-blend pass — one render-texture copy per cloud — for a 6 % darkening.
+ */
+function drawCloudShadow(ctx: CanvasRenderingContext2D, variant: number): void {
+  const { W, H } = CLOUD;
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const a = shadowAlphaAt(variant, (x + 0.5) / W, (y + 0.5) / H);
+      if (a === 0) continue;
+      const i = (y * W + x) * 4;
+      d[i] = 12;
+      d[i + 1] = 22;
+      d[i + 2] = 32;
+      d[i + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 function drawRain(ctx: CanvasRenderingContext2D): void {
@@ -1835,18 +1881,26 @@ function drawSplash(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(3, 3, 1, 1);
 }
 
+/**
+ * The fog brush, painted from the periodic field in `clouds.ts`.
+ *
+ * The old painter used `Math.sin(x * 0.03)` on a 256-texel frame, which does
+ * not complete a whole number of periods: the brush was 28 % opaque on its own
+ * border, and a tiling sprite drew that border as a line every 256 px. The
+ * field here repeats exactly, so the tile joins itself.
+ */
 function drawFog(ctx: CanvasRenderingContext2D): void {
-  const rnd = mulberry32(1046527);
-  const img = ctx.createImageData(256, 256);
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 256; x++) {
-      const n = (Math.sin(x * 0.03 + Math.sin(y * 0.04) * 2) + Math.sin(y * 0.026 - x * 0.01) + 2) / 4;
-      const a = Math.max(0, n - 0.2) * 80;
-      const i = (y * 256 + x) * 4;
-      img.data[i] = 220;
-      img.data[i + 1] = 235;
-      img.data[i + 2] = 245;
-      img.data[i + 3] = a + rnd() * 10;
+  const n = 256;
+  const img = ctx.createImageData(n, n);
+  const d = img.data;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const a = fogAlphaAt((x + 0.5) / n, (y + 0.5) / n);
+      const i = (y * n + x) * 4;
+      d[i] = 220;
+      d[i + 1] = 235;
+      d[i + 2] = 245;
+      d[i + 3] = a;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -2061,6 +2115,13 @@ function drawPlungeFoam(
 
 export interface TextureAsset {
   textures: Map<string, Texture>;
+  /**
+   * The frames that are fields rather than pixel art — clouds, their shadows,
+   * the fog brush. Their base texture is sampled LINEAR and stays LINEAR at
+   * every zoom: a gradient stretched three times on screen through NEAREST is
+   * 3–4 px plateaus, which is exactly what the weather layer used to look like.
+   */
+  softBases: Set<BaseTexture>;
   dispose(): void;
 }
 
@@ -2178,16 +2239,36 @@ export function buildTextures(): TextureAsset {
   }
   for (let v = 0; v < 4; v++) atlas.add(`reed:${v}`, 20, 30, (ctx) => drawReed(ctx, v));
 
-  for (let v = 0; v < 5; v++) atlas.add(`cloud:${v}`, 320, 160, (ctx) => drawCloud(ctx, v));
   atlas.add('rain', 3, 18, drawRain);
   atlas.add('snow', 6, 6, drawSnow);
   atlas.add('splash', 6, 6, drawSplash);
-  atlas.add('fog', 256, 256, drawFog);
 
   const textures = atlas.build(4096, 4096);
-  console.info(`[art] ${textures.size} sprite frames painted into one atlas`);
+
+  // The weather layer is its own atlas, because it is the only art that is a
+  // *gradient* rather than pixel art: clouds, the shadow a cloud lays down and
+  // the fog brush. It is small (a dozen 320 × 160 frames), it is sampled LINEAR
+  // and it is never switched to NEAREST with the rest of the world.
+  const soft = new AtlasBuilder();
+  for (let v = 0; v < 5; v++) {
+    soft.add(`cloud:${v}`, CLOUD.W, CLOUD.H, (ctx) => drawCloud(ctx, v));
+    soft.add(`cloudshadow:${v}`, CLOUD.W, CLOUD.H, (ctx) => drawCloudShadow(ctx, v));
+  }
+  soft.add('fog', 256, 256, drawFog);
+  const softFrames = soft.build(1024, 1024);
+  const softBases = new Set<BaseTexture>();
+  softFrames.forEach((t, name) => {
+    softBases.add(t.baseTexture);
+    textures.set(name, t);
+  });
+  softBases.forEach((b) => {
+    b.scaleMode = SCALE_MODES.LINEAR;
+  });
+
+  console.info(`[art] ${textures.size} sprite frames painted into two atlases`);
   return {
     textures,
+    softBases,
     dispose: (): void => {
       const bases = new Set<BaseTexture>();
       textures.forEach((t) => bases.add(t.baseTexture));
@@ -2203,10 +2284,12 @@ export function buildTextures(): TextureAsset {
 
 export class Art {
   readonly textures: Map<string, Texture>;
+  private softBases: Set<BaseTexture>;
   private sampling: 'nearest' | 'linear' | null = null;
 
   constructor(asset: TextureAsset) {
     this.textures = asset.textures;
+    this.softBases = asset.softBases;
   }
 
   /**
@@ -2223,6 +2306,9 @@ export class Art {
     this.textures.forEach((t) => bases.add(t.baseTexture));
     const scale = mode === 'linear' ? SCALE_MODES.LINEAR : SCALE_MODES.NEAREST;
     bases.forEach((b) => {
+      // The weather atlas is a field, not pixel art: LINEAR is its own sampling
+      // and the overview band is the only place the rest wants it too.
+      if (this.softBases.has(b)) return;
       b.scaleMode = scale;
     });
   }
@@ -2318,6 +2404,11 @@ export class Art {
 
   cloud(variant: number): Texture {
     return this.tex(`cloud:${variant % 5}`);
+  }
+
+  /** The shadow of the same cloud: one silhouette, two textures. */
+  cloudShadow(variant: number): Texture {
+    return this.tex(`cloudshadow:${variant % 5}`);
   }
 }
 

@@ -2254,11 +2254,13 @@ export class WorldEngine {
       this.cloudLayer.addChild(s);
       this.clouds.push({ s, speed: 8 + (i % 4) * 3, phase: i * 1.7 });
 
-      const sh = new Sprite(this.art.cloud(i));
+      // The shadow is its cloud's own silhouette, painted soft (see
+      // `clouds.ts`), laid down with normal blending: a tinted cloud on
+      // MULTIPLY put Pixi through an advanced-blend pass — a copy of the whole
+      // frame — for a 6 % darkening, seven times a frame.
+      const sh = new Sprite(this.art.cloudShadow(i));
       sh.anchor.set(0.5);
       sh.alpha = 0;
-      sh.tint = 0x0a1420;
-      sh.blendMode = BLEND_MODES.MULTIPLY;
       sh.scale.set(3.4 + (i % 3) * 1.1, 2.2 + (i % 2) * 0.6);
       sh.position.set((i / 7) * this.app.screen.width, 80 + (i % 3) * 100);
       this.cloudShadowLayer.addChild(sh);
