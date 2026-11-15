@@ -242,6 +242,11 @@ export class PlayerActions {
     let via: 'network' | 'fallback' = 'fallback';
     let model: string | null = null;
     let reason: string | null = null;
+    // What a model said when its line was refused. It never reaches the player —
+    // it is the model speaking, not the body — but it has to be readable
+    // somewhere, because "the chat answers with a reflex" was diagnosed this
+    // session from a record that held only the *reason* and not the line.
+    let draft: string | null = null;
 
     const key = `${rt.row.id}:${bodyId}`;
     this.inFlight.add(key);
@@ -260,14 +265,19 @@ export class PlayerActions {
           );
           // The instruction goes back in, so a line that merely repeats the
           // order (what a small model does instead of playing the person) is
-          // refused as an echo and the body answers as its state says.
-          const parsed = parseSpeech(completion.content, `${prompt.system}\n${prompt.user}`);
+          // refused as an echo and the body answers as its state says. What is
+          // compared is the **instruction**, never the observation: the
+          // observation is the body's own state, and a good line speaks about
+          // exactly that — a person who says "I am looking for something to eat"
+          // while looking for something to eat is not echoing anybody.
+          const parsed = parseSpeech(completion.content, prompt.instruction);
           if (parsed.answer) {
             answer = parsed.answer;
             via = 'network';
             model = completion.model;
           } else {
             reason = parsed.reason;
+            draft = completion.content.replace(/\s+/g, ' ').trim().slice(0, 240);
           }
         } catch (err) {
           // The chain is off, slow or broken: the world does not care and the
@@ -287,7 +297,11 @@ export class PlayerActions {
         rt.row.id, user.id, tick, 'speak', bodyId,
         { words: said, lang }, { answer, via, model, reason }, false,
       );
-      this.store.audit(rt.row.id, user.id, 'player.speak', { bodyId, words: said, answer, via, model, actionId });
+      this.store.audit(rt.row.id, user.id, 'player.speak', {
+        bodyId, words: said, answer, via, model, actionId,
+        ...(reason ? { reason } : {}),
+        ...(draft ? { draft } : {}),
+      });
       // Every screen shows the bubble over the head of the body that answered:
       // the words are in the world now, and a player looking at the map sees the
       // conversation where it happened.

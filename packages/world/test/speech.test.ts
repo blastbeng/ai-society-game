@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER, BodyWorld, findSpawn, spawnBand, type Body } from '../src/index';
 import { observe } from '../src/will';
-import { speechPrompt, parseSpeech, fallbackSpeech } from '../src/speech';
+import { speechPrompt, parseSpeech, fallbackSpeech, echoesPrompt } from '../src/speech';
 
 /**
  * One person from outside the world addresses one body.
@@ -112,6 +112,30 @@ describe('an answer is validated before it is shown', () => {
     // Without a prompt to compare against, nothing is refused for echoing: the
     // validator stays usable on its own.
     expect(parseSpeech('I am cold.', undefined).answer).toBe('I am cold.');
+  });
+
+  it('compares the instruction, never the observation of the body', () => {
+    // Live on the deployed server a chat line was thrown away as an `echo` while
+    // a model had answered: the record kept the reason and not the line, so what
+    // it shared can no longer be known. What can be fixed is the class of false
+    // refusals the guard was open to: it was handed `system + user`, and the user
+    // message is the body's own state — the very thing a person speaks about.
+    const { world, bodies } = band();
+    const asked = speechPrompt(observe(world, bodies[0], 0), { words: 'Ciao, come stai?', heard: [], lang: 'it' });
+    // One text, two names: `system` for the request, `instruction` for the
+    // validator. The observation is not in it, so it cannot be echoed.
+    expect(asked.instruction).toBe(asked.system);
+    expect(asked.instruction).not.toContain('spoken_to_you_now');
+    expect(asked.instruction).not.toContain('energy');
+    // A body answering about itself is a person, not a model repeating orders.
+    const inWorld = 'Sto bene, e tu come stai?';
+    expect(parseSpeech(inWorld, asked.instruction).answer).toBe(inWorld);
+    // The order coming back is still refused, and still named an echo.
+    const echo = 'Answer as that person would: ONE short sentence, first person, in the language you were addressed in.';
+    expect(parseSpeech(echo, asked.instruction).reason).toBe('echo');
+    // Sharing the observation is not sharing the instruction: this is the whole
+    // difference, stated as a fact of the two texts.
+    expect(echoesPrompt(echo, asked.user)).toBe(false);
   });
 
   it('refuses silence and cuts a line that is longer than a line', () => {

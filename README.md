@@ -879,21 +879,57 @@ in 1263 ms` (second). `probe()` itself now asks the way a request asks (retry +
 grow), because "does this model answer?" was reporting every reasoning model as
 dead at the room this world uses.
 
+**Verified live, on the deployed server.** A one-to-one line was asked through
+the API to a body of the running world (`POST /api/world/body/1mmgo88-0/speak`,
+`{"words":"Ciao, come stai?","lang":"it"}`) and the answer came back **from a
+model**:
+
+```
+{"answer":"Ciao, sto bene grazie e tu come stai?","via":"network",
+ "model":"groq/allam-2-7b","tick":122225.75,"reason":null}
+```
+
+and the same world, unprompted, was being answered all the while: the decision
+journal of the live snapshot holds `intention`/`collective`/`concept` entries
+with `via: network` from `gpt4free/free` (293–1 031 ms), `groq/allam-2-7b`
+(1 514 ms) and `openrouter/free` (462 ms) at the ticks the deploy had reached.
+Before this session the same table answered the same question with
+`via: fallback … orpheus-arabic-saudi: HTTP 400; ollama-cloud/mimo-v2.6-flash:
+HTTP 402`.
+
+**A line was refused as an "echo", and the record did not say which.** The
+second and third live questions came back with `reason: "echo"`: a model had
+answered (4 s of latency, so it did), and `echoesPrompt` threw the line away.
+The guard compared the answer against **`system + user`** — and the user message
+is the body's own observation, so a person who talks about its own state shares
+four-word runs with the JSON that describes it. The comparison is now against
+the **instruction** alone, exposed as `SpeechPrompt.instruction` so that no
+caller can hand the validator the observation again (`parseSpeech` still refuses
+the order coming back, and the difference is now a test). The refused line is
+also **recorded** from now on (`player.speak` audit gains `reason` and `draft`,
+240 chars): this session could not say *what* the model had said, because the
+record kept only the reason.
+
 **Files.** Changed: `packages/llm/src/client.ts` (`LlmErrorCode`, `code` on
 `LlmUnavailable`, `ordered`/`interleave`, `askModel` with the grow and the
 deadline, `once` with `timeoutMs` and `firstText`, the fast reserve, `metrics()
 .budgetCap/deadlineMs/reasoningFloor`, public `expandedChain`, `probe` through
 `askModel`), `packages/llm/test/client.test.ts`, `apps/server/src/player.ts`
 (320 tokens, 20 s), `apps/server/src/deliberate.ts`, `apps/web/src/i18n.ts`,
-`apps/web/src/ui/NpcChat.tsx`. New: `apps/web/src/ui/llmWhy.ts`,
-`scripts/probe-llm.ts`.
+`apps/web/src/ui/NpcChat.tsx`, `packages/world/src/speech.ts`
+(`SpeechPrompt.instruction`), `apps/server/src/player.ts` (the instruction given
+to the validator, the refused draft in the audit), `packages/world/test/speech.test.ts`.
+New: `apps/web/src/ui/llmWhy.ts`, `scripts/probe-llm.ts` (also `--model <id>`,
+asking one named id the way a request asks).
 
-**Verified.** `npm run typecheck` clean on all four projects; `packages/llm` 37
-tests green (new: *grows the room of an answer cut off mid-thought*, *reads the
-answer a reasoning model leaves in reasoning_content*, *a silence says which
-silence it was* — four codes, *keeps a reserve of the window*, *asks the model
-that answered before, first*, and the deadline test now proves one attempt is cut
-at the deadline and the model is not blamed for it).
+**Verified.** `npm run typecheck` clean on all four projects; the **whole suite
+green on the x86 host: 50 files, 529 tests, 159 s**; `packages/llm` 37 tests
+(new: *grows the room of an answer cut off mid-thought*, *reads the answer a
+reasoning model leaves in reasoning_content*, *a silence says which silence it
+was* — four codes, *keeps a reserve of the window*, *asks the model that answered
+before, first*, and the deadline test now proves one attempt is cut at the
+deadline and the model is not blamed for it); `packages/world/test/speech.test.ts`
+10 tests, with *compares the instruction, never the observation of the body*.
 
 ### 2026-11-15, session 43 — the world answers where you point
 
@@ -3604,6 +3640,23 @@ event, spawn search validates solid ground around the feet, and the deployment
 (Dockerfiles, nginx, compose, build/deploy scripts) is back in the repository.
 
 ## 6. Audits of this session
+
+### Session 44 — a silence has a name, and the question has a clock
+
+| Audit (session 44) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\("` over the five files this session touched (`packages/llm/src/client.ts`, `packages/world/src/speech.ts`, `apps/server/src/player.ts`, `apps/web/src/ui/llmWhy.ts`, `scripts/probe-llm.ts`) → **46 hits, all annotated**: `BLACKLIST_MAX_MS`/`BLACKLIST_SYNTHETIC_MAX_MS`/`BLACKLIST_MAX_STRIKES`/`BREAKER_MAX_MS`/`SURFACE_REFUSAL_TTL_MS`/`LOG_MAX`/`CACHE_MAX` (how long a sick model or a refused provider rests, how many log lines are kept), `cap` (the per-minute **budget of the engine**, and the new reserve only *raises* what a chat may spend), `ATTEMPTS_PER_ASK` (a ceiling of **draws of one question**, never of entities, events or time), `PLAYER.SPEAK_MAX_CHARS` (the length of one speech bubble), `FORCE_*`/`SHIFT_*`/`FIRE_MAX_PER_DAY` (the documented physical reach of one hand action, sessions 39–42), and `slice()` used only to cut a **log or audit string** (`240`, `160`, `8 reasons`) or to copy a group before shuffling. Nothing limits the simulated state, which neither package holds |
+| Sandbox | `packages/world/test/purity.test.ts` green. Tree-wide `grep -rniE "\bobjective\b\|\bquest\b\|\bmission\b\|\bvictory\b\|\bdefeat\b\|\bscore\b\|\bachievement\b\|\bunlock\b\|\blevel up\b\|\bgame over\b\|\bcampaign\b\|\bchapter\b"` over `packages/*/src`, `apps/server/src`, `apps/web/src` → **15 hits, every one the spawn's own `score`** (the numeric quality of a candidate place, in `spawn.ts`, `types.ts`, `App.tsx`; documented in session 43 and unchanged here). The unit adds no route, no record, no panel and no sentence addressed to the player. The only new player-visible text is a **diagnosis of why no model answered** (`llmWhyNotConfigured/Budget/Breaker/NoModels/Benched/Deadline/NoAnswer`, EN+IT), which says what the world did, never what the player should do. The idle clause is untouched: the world went on inventing while this session worked (`events`: `collective decided`, `word night-forage`, `technique adopted/forgotten` at ticks 121 980–122 182) |
+| 2D isometric | nothing in the unit draws. `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the source trees → **0**; no sprite, layer, camera or shadow changed |
+| Scale | `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **0 occurrences** in the touched files: no figure on screen changed size |
+| Art | no screenshot is required by this unit (it changes no pixels except the one note under a chat line, which is the existing note in the existing place, one sentence longer); the frames of session 43 still describe the interface |
+| Purity | `npm run typecheck` **clean on all four projects**; **whole suite green on the x86 host: 50 files, 529 tests, 159.07 s**; `packages/world/test/speech.test.ts` 10 tests, `packages/llm/test/client.test.ts` 37 tests |
+| Determinism | the client is outside the tick and outside the state: the journal records the answer it produced, and replay reads the journal. `deadlineMs`, the room given to a model and the order of draws change **what is asked**, never what is stored. The chat route already journaled `(model, via, latencyMs, answer)` and now also the *refused* draft, in the **audit** log only — not in the snapshot |
+| No LLM in the tick | unchanged and re-checked: `grep -rn "complete(\|@ais/llm" packages/world/src` → **0**. `player.speak` and `deliberate.ts` ask in a request or in an out-of-tick worker, and the world keeps ticking at 20 s of deadline |
+| Gateway off / replay | with `LITELLM_API_KEY` empty the client throws `not-configured` before touching the network, the body answers from its state and the reply is byte-identical to session 43 |
+| Weather coherence | untouched (no weather formula in this unit) |
+| Host | x86 `ops@192.0.2.12` **online** (16 cores): typecheck + whole suite (`50 files, 529 tests, 159 s`) on commit `ab7ba29`. The Pi built the bundles (`index-Bng7GCFV.js` 943.48 kB, gzip 294.12 kB, `index-DSdzKQHS.css`, `chunkWorker-XXzD3tKN.js`, `apps/server/dist/server.cjs`) and the two `linux/arm64` images, and `sudo systemctl restart docker-compose@ai-society-game` brought the stack up: `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; the live speak probe and the live journal above come from that deployment |
+| Verdicts | `once()`'s single-field read of `content` **rewritten** (it benched healthy reasoning models); the draw-count walk **replaced** by a deadline with a ceiling; `probe()` **rewritten** through `askModel` (a diagnostic that lied); `LlmUnavailable` **extended** with a code rather than a new exception type; `prompt.system + prompt.user` in `player.speak` **replaced** by `prompt.instruction` (a false `echo` on a person describing its own state); the audit of a refused line **added** (this session could not say what the model had said) |
 
 ### Session 43 — the world answers where you point
 

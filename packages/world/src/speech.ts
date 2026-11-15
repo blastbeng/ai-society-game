@@ -43,6 +43,13 @@ export interface Exchange {
 export interface SpeechPrompt {
   system: string;
   user: string;
+  /**
+   * The instructions alone, which is what `parseSpeech` must be given to tell an
+   * echo from an answer. It is named separately so no caller can hand the
+   * validator the whole prompt: the observation is the body's own state, and a
+   * body that talks about its state is a person, not a model repeating orders.
+   */
+  instruction: string;
 }
 
 /**
@@ -101,7 +108,7 @@ export function speechPrompt(
     spoken_to_you_now: ctx.words,
     answer_in: ctx.lang === 'it' ? 'italiano' : 'English',
   });
-  return { system: SYSTEM, user };
+  return { system: SYSTEM, user, instruction: SYSTEM };
 }
 
 const AnswerSchema = z.object({
@@ -119,6 +126,15 @@ const AnswerSchema = z.object({
  * answer's four-word runs also appear in the prompt, the answer is the prompt.
  * A real answer may share a common phrase with it; it does not share half of
  * itself.
+ *
+ * `prompt` is the **instruction** the model was given, never the body's
+ * observation. The two differ in what sharing them means: repeating the
+ * instruction is a model declining to play the person, while repeating the
+ * observation is a person talking about its own state — "I am looking for
+ * something to eat" is the most in-world line a hungry body can say, and
+ * measured on this deployment it was refused as an echo of a prompt that had
+ * described exactly that. The observation goes in the user message; only the
+ * system instruction belongs here.
  */
 export function echoesPrompt(text: string, prompt: string): boolean {
   const words = (s: string): string[] => s.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
