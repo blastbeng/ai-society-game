@@ -735,7 +735,7 @@ export class WorldEngine {
           // The boundary is irregular but continuous: the noise moves the *start*
           // of the fade, it does not switch a tile on or off, because a per-tile
           // threshold turned the edge of the scar into a chequerboard.
-          const edge = smoothstep(0.80 + 0.14 * n, 0.99, q);
+          const edge = smoothstep(0.94 + 0.05 * n, 1, q);
           const shade = burnt * (1 - edge);
           if (shade > 0.03) {
             // One ash, with a whisper of variation: two clearly different ashes
@@ -751,23 +751,26 @@ export class WorldEngine {
             // a band of lit tiles. Additive, because fire is light on the ground.
             const inner = Math.max(0, 1 - FIRE.FRONT_TILES / Math.max(fire.radiusTiles, 0.05));
             const w = smoothstep(inner, 1, q);
-            const flick = 0.45 + 0.55 * Math.sin(tick * 0.7 + seedAt(tile.seed, 95) * 6.283);
+            // A front is a continuous line of flames whose tongues differ in size
+            // and lean, not a row of identical candles and not a spatter of dots:
+            // the brightness varies a little per tile and a little with the clock.
+            const flick = 0.72 + 0.28 * Math.sin(tick * 0.7 + seedAt(tile.seed, 95) * 6.283);
             const lit = w * flick;
-            if (lit < 0.16) continue;
-            // A tongue is not a tile: it stands a little off the tile's centre,
-            // and its size is the tile's own business.
-            const ox = sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.5;
-            const oy = sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.6;
-            const half = TILE_W * (0.10 + 0.10 * seedAt(tile.seed, 98));
-            const tall = TILE_H * (0.16 + 0.12 * seedAt(tile.seed, 99));
-            glow.beginFill(0xff6a1e, 0.20 * lit);
-            glow.drawEllipse(ox, oy, half * 2.4, tall * 1.8);
+            if (lit < 0.05) continue;
+            const ox = sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.55;
+            const oy = sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.3;
+            const half = TILE_W * (0.15 + 0.11 * seedAt(tile.seed, 98));
+            const tall = TILE_H * (0.26 + 0.18 * seedAt(tile.seed, 99));
+            glow.beginFill(0xff6a1e, 0.22 * lit);
+            glow.drawEllipse(ox, oy + tall * 0.3, half * 2.6, tall * 1.9);
             glow.endFill();
-            glow.beginFill(0xff8a2e, 0.40 * lit);
-            glow.drawPolygon([ox, oy - tall, ox + half, oy + tall * 0.4, ox, oy + tall, ox - half, oy + tall * 0.4]);
+            glow.beginFill(0xff8a2e, 0.46 * lit);
+            glow.drawPolygon([ox, oy - tall, ox + half, oy + tall * 0.55, ox, oy + tall, ox - half, oy + tall * 0.55]);
             glow.endFill();
-            glow.beginFill(0xffd27a, 0.34 * lit);
-            glow.drawPolygon([ox, oy - tall * 0.5, ox + half * 0.45, oy + tall * 0.4, ox, oy + tall * 0.8, ox - half * 0.45, oy + tall * 0.4]);
+            glow.beginFill(0xffd27a, 0.40 * lit);
+            glow.drawPolygon([
+              ox, oy - tall * 0.55, ox + half * 0.5, oy + tall * 0.5, ox, oy + tall * 0.85, ox - half * 0.5, oy + tall * 0.5,
+            ]);
             glow.endFill();
           }
         }
