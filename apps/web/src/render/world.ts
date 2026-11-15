@@ -2,7 +2,7 @@ import {
   Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
-  BIOMES, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireHeatAt, fireShape, fireSignature, generateChunk,
+  BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireHeatAt, fireShape, fireSignature, generateChunk,
   groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
   type Chunk, type ClimateForcing, type Fire, type GroundShift, type SpawnPoint, type Tile, type Weather, type WorldClock,
@@ -740,22 +740,34 @@ export class WorldEngine {
           if (shade > 0.03) {
             // One ash, with a whisper of variation: two clearly different ashes
             // read as a pattern of tiles, and burnt ground is a field, not a quilt.
-            g.beginFill(0x241f1a, (0.60 + 0.06 * n) * shade);
+            g.beginFill(0x262019, (0.70 + 0.06 * n) * shade);
             g.drawPolygon(diamond);
             g.endFill();
           }
           if (heat > 0 && glow) {
-            // The flame line breathes with the clock (a slight per-tile phase, not
-            // a per-tile on/off), so it reads as fire and not as a lit border. It
-            // is drawn additively: light on the ground, never paint over it.
-            const f = 0.86 + 0.14 * Math.sin(tick * 0.5 + n * 6.283);
-            glow.beginFill(0xff6a1e, 0.42 * heat * f);
-            glow.drawPolygon(diamond);
+            // Flames sit on the front *line*, not across the whole burnt band: the
+            // weight rises from the inner edge of the ring to the front itself, so
+            // the fire is a ragged line of tongues with a glow behind it instead of
+            // a band of lit tiles. Additive, because fire is light on the ground.
+            const inner = Math.max(0, 1 - FIRE.FRONT_TILES / Math.max(fire.radiusTiles, 0.05));
+            const w = smoothstep(inner, 1, q);
+            const flick = 0.45 + 0.55 * Math.sin(tick * 0.7 + seedAt(tile.seed, 95) * 6.283);
+            const lit = w * flick;
+            if (lit < 0.16) continue;
+            // A tongue is not a tile: it stands a little off the tile's centre,
+            // and its size is the tile's own business.
+            const ox = sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.5;
+            const oy = sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.6;
+            const half = TILE_W * (0.10 + 0.10 * seedAt(tile.seed, 98));
+            const tall = TILE_H * (0.16 + 0.12 * seedAt(tile.seed, 99));
+            glow.beginFill(0xff6a1e, 0.20 * lit);
+            glow.drawEllipse(ox, oy, half * 2.4, tall * 1.8);
             glow.endFill();
-            const ix = TILE_W / 4;
-            const iy = TILE_H / 4;
-            glow.beginFill(0xffc457, 0.34 * heat * f);
-            glow.drawPolygon([sx, sy + iy, sx + ix, sy + 2 * iy, sx, sy + 3 * iy, sx - ix, sy + 2 * iy]);
+            glow.beginFill(0xff8a2e, 0.40 * lit);
+            glow.drawPolygon([ox, oy - tall, ox + half, oy + tall * 0.4, ox, oy + tall, ox - half, oy + tall * 0.4]);
+            glow.endFill();
+            glow.beginFill(0xffd27a, 0.34 * lit);
+            glow.drawPolygon([ox, oy - tall * 0.5, ox + half * 0.45, oy + tall * 0.4, ox, oy + tall * 0.8, ox - half * 0.45, oy + tall * 0.4]);
             glow.endFill();
           }
         }
