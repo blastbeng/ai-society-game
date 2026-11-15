@@ -153,7 +153,7 @@ describe('the words of the menu', () => {
   });
 
   it('names a place by its biome and puts the metres and the tile in the second line', () => {
-    expect(menuTitle({ hit: hit(), lang: 'en', body: null })).toBe('Forest');
+    expect(menuTitle({ hit: hit(), lang: 'en', body: null })).toBe('Temperate forest');
     expect(menuSubtitle({ hit: hit(), lang: 'en', body: null })).toBe('62 m · 10, -4');
     expect(menuSubtitle({ hit: hit({ water: true }), lang: 'en', body: null })).toContain('under water');
     expect(menuSubtitle({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman() })).toBe('#body-7 · 62 m · 10, -4');
