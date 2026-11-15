@@ -169,7 +169,17 @@ interface ChunkView {
   shadows: ShadowItem[];
   detail: Sprite[];
   ground: GroundItem[];
+  /**
+   * The plants of the chunk with the tile they stand on: what a fire takes.
+   *
+   * Kept beside `detail` rather than derived from a sprite's position, because a
+   * sprite's y carries its elevation (`isoY` subtracts the level), so the inverse
+   * projection of a sprite two terraces up lands on a tile two terraces down.
+   */
+  vege: VegeItem[];
 }
+
+type VegeItem = { s: Sprite; x: number; y: number; kind: 'tree' | 'plant' };
 
 export interface FrameInfo {
   fps: number;
@@ -677,7 +687,10 @@ export class WorldEngine {
     const g = this.fireGfx;
     if (!g) return;
     g.clear();
-    if (this.fires.length === 0) return;
+    if (this.fires.length === 0) {
+      this.charPlants(0);
+      return;
+    }
     const tick = this.simMinutes;
     const box = this.viewBox(TILE_W * 2);
     for (const fire of this.fires) {
@@ -698,22 +711,67 @@ export class WorldEngine {
           const sx = isoX(x, y);
           const sy = isoY(x, y, tile.level);
           if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H * 2 || sy > box.y1 + TILE_H) continue;
-          // The rim of the scar: the ellipse's own coordinate (0 at the ignition,
-          // 1 on the front), faded, because a burn ends where the fire ended and
-          // not on a tile line.
+          const diamond = [sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2];
+          // Where this tile is inside the front's own coordinate: 0 at the
+          // ignition, 1 on the front. A scar that ended on `q > 1` would end on a
+          // stair-step of diamonds, so the last band is thinned by a noise drawn
+          // from the tile's own seed: the burn stops on a ragged line, the way a
+          // ground edge does everywhere else in this world (§3).
           const q = fireDistance(fire, x, y);
-          const rim = 1 - smoothstep(0.86, 1, q);
-          const ash = burnt * Math.max(rim, 0.25);
-          if (ash > 0.02) {
-            g.beginFill(0x2b2620, 0.5 * ash);
-            g.drawPolygon([sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2]);
+          const n = seedAt(tile.seed, 73);
+          const edge = smoothstep(0.66 + 0.3 * n, 1, q);
+          const shade = burnt * (1 - edge);
+          if (shade > 0.03) {
+            // Two ashes, picked by the tile: burnt ground is not one flat grey.
+            g.beginFill(seedAt(tile.seed, 79) < 0.5 ? 0x2f2a24 : 0x3a332b, (0.38 + 0.14 * seedAt(tile.seed, 77)) * shade);
+            g.drawPolygon(diamond);
             g.endFill();
           }
           if (heat > 0) {
-            g.beginFill(0xff8a3c, 0.42 * heat);
-            g.drawPolygon([sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2]);
+            // The front flickers tile by tile and minute by minute, so the flame
+            // line breathes instead of sitting on the ground like paint.
+            const f = 0.62 + 0.38 * Math.sin(n * 6.283 + tick * 0.9);
+            g.beginFill(0xff8a3c, 0.3 * heat * f);
+            g.drawPolygon(diamond);
+            g.endFill();
+            const ix = TILE_W / 4;
+            const iy = TILE_H / 4;
+            g.beginFill(0xffc178, 0.18 * heat * (1.4 - f));
+            g.drawPolygon([sx, sy + iy, sx + ix, sy + 2 * iy, sx, sy + 3 * iy, sx - ix, sy + 2 * iy]);
             g.endFill();
           }
+        }
+      }
+    }
+    this.charPlants(tick);
+  }
+
+  /**
+   * What the fire took from the plants: the colour of a standing tree, the life
+   * of a tuft, a flower, a reed or a shrub.
+   *
+   * The simulation already says a burnt place has no food and no canopy
+   * (`localSense`), and a screen that kept a green meadow under the ash would be
+   * showing a world the bodies do not live in. Read from the same `burntAt`, over
+   * the plants the visible chunks hold, so a scar and the ground under it agree.
+   */
+  private charPlants(tick: number): void {
+    for (const view of this.views.values()) {
+      for (const v of view.vege) {
+        const b = burntAt(this.fires, v.x, v.y, tick);
+        if (b <= 0.02) {
+          if (v.s.alpha !== 1) v.s.alpha = 1;
+          if (v.s.tint !== 0xffffff) v.s.tint = 0xffffff;
+          continue;
+        }
+        if (v.kind === 'tree') {
+          // A trunk and a crown are still there after a fire, and are black
+          // against the ash: kept in silhouette, never removed.
+          v.s.tint = 0x4a3d31;
+          v.s.alpha = 1;
+        } else {
+          v.s.tint = 0x3b332a;
+          v.s.alpha = 1 - b;
         }
       }
     }
@@ -1490,12 +1548,12 @@ export class WorldEngine {
       this.groundLayer.addChild(sprite);
       this.views.set(key, {
         key, cx, cy, chunk, onScreen: true, map: true, sprites: [sprite],
-        water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
+        water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [], vege: [],
       });
       return;
     }
     const view: ChunkView = {
-      key, cx, cy, chunk, onScreen: true, map: false, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [],
+      key, cx, cy, chunk, onScreen: true, map: false, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [], vege: [],
     };
     // Every sprite goes into one of the three bands: the ground, the shade that
     // lies on it, or the things that stand on it (see the layer fields).
@@ -1573,6 +1631,7 @@ export class WorldEngine {
           shrub.zIndex = depth + 48;
           add(shrub);
           view.detail.push(shrub);
+          view.vege.push({ s: shrub, x: tile.x, y: tile.y, kind: 'plant' });
         }
         if (tile.tuft) {
           const tuft = new Sprite(this.art.tuft(tile.tuft + Math.floor(seedAt(tile.seed, 40) * GROUND_VARIANTS), cover));
@@ -1583,6 +1642,7 @@ export class WorldEngine {
           tuft.zIndex = depth + 40;
           add(tuft);
           view.detail.push(tuft);
+          view.vege.push({ s: tuft, x: tile.x, y: tile.y, kind: 'plant' });
         }
         if (tile.flower) {
           const flower = new Sprite(this.art.flower(tile.flower + Math.floor(seedAt(tile.seed, 43) * GROUND_VARIANTS)));
@@ -1593,6 +1653,7 @@ export class WorldEngine {
           flower.zIndex = depth + 41;
           add(flower);
           view.detail.push(flower);
+          view.vege.push({ s: flower, x: tile.x, y: tile.y, kind: 'plant' });
         }
         if (tile.reed) {
           const reed = new Sprite(this.art.reed(tile.reed));
@@ -1602,6 +1663,7 @@ export class WorldEngine {
           reed.zIndex = depth + 44;
           add(reed);
           view.detail.push(reed);
+          view.vege.push({ s: reed, x: tile.x, y: tile.y, kind: 'plant' });
         }
         if (tile.pebble) {
           const pebble = new Sprite(this.art.pebble(tile.pebble));
@@ -1638,6 +1700,9 @@ export class WorldEngine {
         add(tree);
         const sway = { sprite: tree, phase: tile.tree.phase, sway: tile.tree.sway };
         view.sway.push(sway);
+        // A burnt tree still stands: what a fire takes from it is its colour,
+        // and from the plants around it their life.
+        view.vege.push({ s: tree, x: tile.x, y: tile.y, kind: 'tree' });
 
         // The crown's own footprint, centred on the point the trunk meets the
         // ground (`ty` is the sprite's foot): it grows away from the light from
@@ -1673,6 +1738,7 @@ export class WorldEngine {
           tuft.zIndex = depth + 49;
           add(tuft);
           view.detail.push(tuft);
+          view.vege.push({ s: tuft, x: tile.x, y: tile.y, kind: 'plant' });
         }
       }
       if (tile.rock) {
@@ -2273,6 +2339,8 @@ export class WorldEngine {
       this.fireDirty = false;
       this.firePaintedMinute = Number.NaN;
       this.fireGfx?.clear();
+      // The ground is the seed's again, and so are the plants on it.
+      this.charPlants(this.simMinutes);
     }
 
     // In the overview band the animated frames are below a pixel: swapping the
