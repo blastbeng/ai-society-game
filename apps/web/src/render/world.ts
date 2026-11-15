@@ -765,21 +765,38 @@ export class WorldEngine {
             const head = 0.55 + 0.45 * Math.max(0, along);
             const lit = w * flick * head;
             if (lit < 0.05) continue;
+            // A burning tile carries one to three tongues, not a single glyph: the
+            // number, the place, the lean and the height come from the tile's own
+            // seed, which is what stops a front from looking stamped.
+            const tongues = 1 + Math.floor(seedAt(tile.seed, 94) * 3);
             const ox = sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.55;
             const oy = sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.3;
-            const half = TILE_W * (0.15 + 0.11 * seedAt(tile.seed, 98));
-            const tall = TILE_H * (0.26 + 0.18 * seedAt(tile.seed, 99));
-            glow.beginFill(0xff6a1e, 0.22 * lit);
-            glow.drawEllipse(ox, oy + tall * 0.3, half * 2.6, tall * 1.9);
+            glow.beginFill(0xff6a1e, 0.16 * lit);
+            glow.drawEllipse(ox, oy + TILE_H * 0.15, TILE_W * 0.55, TILE_H * 0.55);
             glow.endFill();
-            glow.beginFill(0xff8a2e, 0.46 * lit);
-            glow.drawPolygon([ox, oy - tall, ox + half, oy + tall * 0.55, ox, oy + tall, ox - half, oy + tall * 0.55]);
-            glow.endFill();
-            glow.beginFill(0xffd27a, 0.40 * lit);
-            glow.drawPolygon([
-              ox, oy - tall * 0.55, ox + half * 0.5, oy + tall * 0.5, ox, oy + tall * 0.85, ox - half * 0.5, oy + tall * 0.5,
-            ]);
-            glow.endFill();
+            for (let k = 0; k < tongues; k++) {
+              const s1 = seedAt(tile.seed, 100 + k * 7);
+              const s2 = seedAt(tile.seed, 101 + k * 7);
+              const s3 = seedAt(tile.seed, 102 + k * 7);
+              const bx = ox + (k === 0 ? 0 : (s1 - 0.5) * TILE_W * 0.5);
+              const by = oy + (k === 0 ? 0 : (s2 - 0.5) * TILE_H * 0.35);
+              const half = TILE_W * (k === 0 ? 0.16 + 0.10 * s3 : 0.08 + 0.07 * s3);
+              const tall = TILE_H * (k === 0 ? 0.30 + 0.18 * s1 : 0.16 + 0.11 * s2);
+              // A tongue leans with the wind the record carries: flames run ahead
+              // of the front, they do not stand up straight in a gale.
+              const lean = shape.dx * tall * (0.22 + 0.2 * s3);
+              glow.beginFill(0xff8a2e, (k === 0 ? 0.46 : 0.3) * lit);
+              glow.drawPolygon([
+                bx, by - tall, bx + half + lean, by + tall * 0.55, bx + lean * 0.5, by + tall, bx - half + lean, by + tall * 0.55,
+              ]);
+              glow.endFill();
+              glow.beginFill(0xffd27a, (k === 0 ? 0.40 : 0.26) * lit);
+              glow.drawPolygon([
+                bx, by - tall * 0.55, bx + half * 0.5 + lean * 0.6, by + tall * 0.5,
+                bx + lean * 0.3, by + tall * 0.8, bx - half * 0.5 + lean * 0.6, by + tall * 0.5,
+              ]);
+              glow.endFill();
+            }
           }
         }
       }
