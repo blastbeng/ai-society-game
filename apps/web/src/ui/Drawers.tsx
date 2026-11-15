@@ -692,7 +692,7 @@ function AdminDrawer({
       {full ? (
         <>
       <div className="panel-block">
-        <div className="section-title">Scale</div>
+        <div className="section-title">{t.paramsScale}</div>
         <div className="param-list">
           <div><span>TILE_PX</span><code>64 × 32</code></div>
           <div><span>LEVEL_PX</span><code>{WORLD.LEVEL_PX} px</code></div>

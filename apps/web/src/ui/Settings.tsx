@@ -68,7 +68,7 @@ export function Settings({ open, onClose, lang, onLang, reducedMotion, onReduced
             <Toggle checked={layers.minimap} onChange={(v) => onLayers({ ...layers, minimap: v })} label={t.minimap} />
           </div>
           <div className="settings-group">
-            <div className="section-title">Accessibility</div>
+            <div className="section-title">{t.accessibility}</div>
             <Toggle checked={reducedMotion} onChange={onReducedMotion} label={t.reduceMotion} />
           </div>
           <div className="settings-note">{t.controls}</div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireShape, type BiomeId, type Fire, type GroundShift } from '@ais/world';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from '../src/render/hit';
-import { menuSections, menuSubtitle, menuTitle, type MenuBody } from '../src/ui/worldMenu';
+import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuBody } from '../src/ui/worldMenu';
 
 /**
  * The world answers where the hand points.
@@ -122,10 +122,10 @@ describe('what the menu offers for it', () => {
     expect(sections[0].entries.map((e) => e.act)).toEqual(['talk', 'release', 'giftFood', 'giftWater', 'sheet']);
   });
 
-  it('explains that water will not burn rather than offering a spark that is refused', () => {
+  it('explains that water does not burn rather than offering a spark that is refused', () => {
     const sections = menuSections({ hit: hit({ water: true }), lang: 'en', body: null, following: false, undo: none });
     const burn = sections[0].entries.find((e) => e.act === 'burn');
-    expect(burn?.reason).toBe('water will not burn');
+    expect(burn?.reason).toBe('water does not burn');
     expect(sections[0].entries.find((e) => e.act === 'dig')?.reason).toBeNull();
   });
 
@@ -142,6 +142,39 @@ describe('what the menu offers for it', () => {
   it('has no undo section when the place has nothing to take back', () => {
     const sections = menuSections({ hit: hit(), lang: 'en', body: null, following: false, undo: { fire: true, ground: true, weather: true } });
     expect(sections.map((s) => s.id)).toEqual(['place']);
+  });
+});
+
+describe('where the menu stands', () => {
+  const viewport = { width: 1600, height: 1000 };
+  const size = { width: 260, height: 320 };
+
+  it('stands beside the point, never on the thing it is about', () => {
+    const at = placeMenu({ x: 400, y: 300 }, size, viewport);
+    // Clear of the pointer on both axes: the person or the tile stays visible
+    // while the answer about it is open.
+    expect(at.left).toBeGreaterThanOrEqual(400 + MENU_GAP_PX);
+    expect(at.top).toBeGreaterThanOrEqual(300 + MENU_GAP_PX);
+  });
+
+  it('crosses to the other side of the point when that side has no room', () => {
+    const nearRight = placeMenu({ x: 1590, y: 300 }, size, viewport);
+    expect(nearRight.left + size.width).toBeLessThanOrEqual(1590);
+    expect(nearRight.left).toBeGreaterThanOrEqual(10);
+    const nearBottom = placeMenu({ x: 400, y: 990 }, size, viewport);
+    expect(nearBottom.top + size.height).toBeLessThanOrEqual(990);
+    expect(nearBottom.top).toBeGreaterThanOrEqual(10);
+  });
+
+  it('never leaves the window, even on a phone at the very corner', () => {
+    const phone = { width: 390, height: 844 };
+    for (const pointer of [{ x: 0, y: 0 }, { x: 390, y: 844 }, { x: 5, y: 840 }]) {
+      const at = placeMenu(pointer, { width: 370, height: 300 }, phone);
+      expect(at.left).toBeGreaterThanOrEqual(10);
+      expect(at.top).toBeGreaterThanOrEqual(10);
+      expect(at.left + 370).toBeLessThanOrEqual(phone.width);
+      expect(at.top + 300).toBeLessThanOrEqual(phone.height);
+    }
   });
 });
 

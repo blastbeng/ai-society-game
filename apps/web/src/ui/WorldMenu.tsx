@@ -3,7 +3,7 @@ import type { WorldHit } from '../render/hit';
 import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld, SessionUser, ShiftView } from '../types';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
-import { menuSections, menuSubtitle, menuTitle, type MenuAct, type MenuEntry } from './worldMenu';
+import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
 import { FireForm, GroundForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
 import { CloseIcon } from './Icons';
@@ -55,7 +55,10 @@ export function WorldMenu({
   const [busy, setBusy] = useState<MenuAct | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState({ left: hit.clientX, top: hit.clientY });
+  // Beside the point from the first frame: the layout effect below measures the
+  // menu once it exists, but a menu that flashes over the thing it is about
+  // before settling would still hide it for a moment.
+  const [pos, setPos] = useState({ left: hit.clientX + MENU_GAP_PX, top: hit.clientY + MENU_GAP_PX });
 
   const body = bodies.find((b) => b.id === hit.bodyId) ?? null;
   const who = body ? { id: body.id, sex: body.sex, ageYears: body.ageYears, alive: body.alive } : null;
@@ -71,7 +74,8 @@ export function WorldMenu({
   };
   const sections = menuSections({ hit, lang, body: who, following, undo });
 
-  // The menu opens at the pointer, and stays inside the window: a menu that is
+  // The menu stands *beside* the point that asked, and stays inside the window:
+  // a menu that opens under the pointer covers the person it names, and one
   // half off the screen is a menu whose last entry cannot be reached. A form is
   // *docked* instead — to the right on a wide screen, to the bottom on a phone —
   // because the ground the act will change is under the pointer, and a panel
@@ -81,20 +85,22 @@ export function WorldMenu({
     if (!el) return;
     const pad = 10;
     const r = el.getBoundingClientRect();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    let next: { left: number; top: number };
     if (step !== 'menu') {
-      const narrow = window.innerWidth <= 620;
-      const left = narrow ? pad : window.innerWidth - r.width - 16;
-      const top = narrow ? window.innerHeight - r.height - pad : 88;
-      const clamped = {
-        left: Math.max(pad, Math.min(left, window.innerWidth - r.width - pad)),
-        top: Math.max(pad, Math.min(top, window.innerHeight - r.height - pad)),
+      const narrow = viewport.width <= 620;
+      const wanted = {
+        left: narrow ? pad : viewport.width - r.width - 16,
+        top: narrow ? viewport.height - r.height - pad : 88,
       };
-      setPos((p) => (p.left === clamped.left && p.top === clamped.top ? p : clamped));
-      return;
+      next = {
+        left: Math.max(pad, Math.min(wanted.left, viewport.width - r.width - pad)),
+        top: Math.max(pad, Math.min(wanted.top, viewport.height - r.height - pad)),
+      };
+    } else {
+      next = placeMenu({ x: hit.clientX, y: hit.clientY }, { width: r.width, height: r.height }, viewport);
     }
-    const left = Math.max(pad, Math.min(hit.clientX, window.innerWidth - r.width - pad));
-    const top = Math.max(pad, Math.min(hit.clientY, window.innerHeight - r.height - pad));
-    setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    setPos((p) => (p.left === next.left && p.top === next.top ? p : next));
   }, [hit, step, sections.length]);
 
   // The first entry is focused, so the keyboard is already inside the menu and

@@ -86,14 +86,17 @@ export function BodySheet({
   talking?: boolean;
 }) {
   const t = dict(lang);
-  const life = body.ageYears < 14 ? t.lifeChild : body.ageYears > 55 ? t.lifeElder : t.lifeAdult;
   return (
     <aside className="body-sheet" aria-label={`${t.body} ${body.id}`}>
       <div className="sheet-head">
         <div>
           <div className="eyebrow">{body.alive ? t.aliveNow : t.deadNow}</div>
+          {/* Who this is, in the same words the world menu uses: "Male · 44
+              years" — the age itself, because "Adults" is a life phase and a
+              panel that answers "adults" to the question "who?" answers
+              nothing. */}
           <div className="sheet-title">
-            {body.sex === 'female' ? t.female : t.male} · {life}
+            {body.sex === 'female' ? t.female : t.male} · {Math.floor(body.ageYears)} {t.years}
           </div>
           <div className="sheet-id mono">#{body.id}</div>
         </div>

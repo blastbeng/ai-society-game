@@ -405,6 +405,7 @@ export default function App() {
         setSettingsOpen(false);
         setUserMenu(false);
         setMenu(null);
+        engineRef.current?.askBody(null);
         engineRef.current?.setForcePreview(null);
         engineRef.current?.setGroundPreview(null);
         engineRef.current?.setFirePreview(null);
@@ -454,14 +455,16 @@ export default function App() {
   /**
    * The world was asked what it has under the pointer.
    *
-   * Asking about a body also puts it in hand: the menu and the sheet must speak
-   * of the same person, and a right click that named somebody while selecting
-   * nobody would be two answers to one question.
+   * Asking about a body *marks* it, and does not open its sheet: the menu is the
+   * question and the sheet is a whole panel about one person, so the sheet
+   * arrives only when the menu's own entry asks for it. A right click that
+   * opened both panels put the answer on top of the map the player was pointing
+   * at, and on a phone it covered the lower half of the screen.
    */
   const openMenu = useCallback((hit: WorldHit) => {
     setMenu(hit);
-    if (hit.bodyId) selectBody(hit.bodyId);
-  }, [selectBody]);
+    engineRef.current?.askBody(hit.bodyId);
+  }, []);
 
   /**
    * Closing the menu also clears what it drew on the map: the rings of a preview
@@ -470,6 +473,7 @@ export default function App() {
    */
   const closeMenu = useCallback(() => {
     setMenu(null);
+    engineRef.current?.askBody(null);
     engineRef.current?.setForcePreview(null);
     engineRef.current?.setGroundPreview(null);
     engineRef.current?.setFirePreview(null);
@@ -512,7 +516,7 @@ export default function App() {
     setDrawer(null);
     // A reset is a different world: a menu opened on the old one points at a
     // place that no longer exists.
-    setMenu(null);
+    closeMenu();
     if (!session || preview) {
       setMapVersion((v) => v + 1);
       setSimMinutes(0);
@@ -530,8 +534,7 @@ export default function App() {
         ? `La rigenerazione è stata rifiutata${refused ? ` (${refused})` : ''}.`
         : `The reset was refused${refused ? ` (${refused})` : ''}.`);
     }
-  }, [session, preview, lang]);
-
+  }, [session, preview, lang, closeMenu]);
 
   const renameWorld = useCallback(async (name: string) => {
     if (!session || preview || !name) return;
@@ -571,11 +574,11 @@ export default function App() {
   const logout = useCallback(async () => {
     setUserMenu(false);
     setDrawer(null);
-    setMenu(null);
+    closeMenu();
     try { await api.logout(); } catch { /* cookie is cleared client-side anyway */ }
     setSession(null);
     setAuthState('anonymous');
-  }, []);
+  }, [closeMenu]);
 
   const dismissTutorial = useCallback(() => {
     setTutorial(false);

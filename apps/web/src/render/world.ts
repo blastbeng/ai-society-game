@@ -477,6 +477,14 @@ export class WorldEngine {
    */
   private bodyScale = 1;
   private selectedId: string | null = null;
+  /**
+   * The body a hand is asking about without having opened its sheet. A right
+   * click asks a question about somebody — it does not ask to read their whole
+   * sheet, and a panel that appears uninvited takes the map away from the
+   * player. The mark is the ring selection uses, so the answer and the question
+   * are visibly about the same body.
+   */
+  private askedId: string | null = null;
   private followId: string | null = null;
   /** Smoothing of the follow camera: the screen never snaps between bodies. */
   private followAnchor: { x: number; y: number } | null = null;
@@ -1122,6 +1130,7 @@ export class WorldEngine {
       this.opts.onSelect?.(null);
     }
     if (this.followId && !this.bodies.has(this.followId)) this.followId = null;
+    if (this.askedId && !this.bodies.has(this.askedId)) this.askedId = null;
     this.refreshMarkers();
     this.applyBodyLighting();
   }
@@ -1303,6 +1312,20 @@ export class WorldEngine {
     return this.selectedId;
   }
 
+  /**
+   * Mark the body the menu is about, without opening its sheet.
+   *
+   * Passing `null` takes the mark away — the question has been answered or
+   * dropped. It never raises `onSelect`: what is drawn is a mark, not a
+   * selection, and the sheet stays closed until the player asks for it.
+   */
+  askBody(id: string | null): void {
+    if (id && !this.bodies.has(id)) return;
+    if (this.askedId === id) return;
+    this.askedId = id;
+    this.refreshMarkers();
+  }
+
   /** Lock the camera onto a body. Passing null releases it. */
   followBody(id: string | null): void {
     if (id && !this.bodies.has(id)) return;
@@ -1367,7 +1390,11 @@ export class WorldEngine {
 
   private refreshMarkers(): void {
     for (const [id, item] of this.bodies) {
-      item.marker.visible = id === this.selectedId || id === this.followId;
+      const marked = id === this.selectedId || id === this.followId || id === this.askedId;
+      item.marker.visible = marked;
+      // The mark of a question is softer than the mark of a selection: the same
+      // ring, told apart at a glance.
+      item.marker.alpha = id === this.askedId && id !== this.selectedId && id !== this.followId ? 0.55 : 1;
     }
   }
 

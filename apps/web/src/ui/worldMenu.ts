@@ -97,6 +97,42 @@ export function menuSections({ hit, lang, body, following, undo }: MenuInput): M
   return sections;
 }
 
+/** The room the menu needs, and the room the window gives it. */
+export interface Box {
+  width: number;
+  height: number;
+}
+
+/** How far from the point the menu stands, so what was asked stays visible. */
+export const MENU_GAP_PX = 14;
+
+/**
+ * Where the menu stands, having been asked at a point.
+ *
+ * Never on top of the thing it is about: a menu that opens under the pointer
+ * covers the very person it names, and the first thing a player does is close
+ * it to see again. It stands beside the point, and where that side would carry
+ * it out of the window it crosses to the other side — the answer stays next to
+ * the question, and always inside the frame.
+ */
+export function placeMenu(
+  pointer: { x: number; y: number },
+  size: Box,
+  viewport: Box,
+  gap = MENU_GAP_PX,
+  pad = 10,
+): { left: number; top: number } {
+  const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+  let left = pointer.x + gap;
+  if (left + size.width + pad > viewport.width) left = pointer.x - gap - size.width;
+  let top = pointer.y + gap;
+  if (top + size.height + pad > viewport.height) top = pointer.y - gap - size.height;
+  return {
+    left: clamp(left, pad, viewport.width - size.width - pad),
+    top: clamp(top, pad, viewport.height - size.height - pad),
+  };
+}
+
 /** What the menu is about, in one line: a person, or the place itself. */
 export function menuTitle({ hit, lang, body }: Pick<MenuInput, 'hit' | 'lang' | 'body'>): string {
   const t = dict(lang);
