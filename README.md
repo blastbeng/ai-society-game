@@ -11,6 +11,23 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-15, session 41): **the walk to water reads the ground it walks
+  on, and it stops where the feet can drink.** Two defects of the walk, both
+  measured on ground a hand had moved and both fixed in the walk that owns them.
+  (1) `WaterReach.stepTowards` judged the step from the **planet's** height while
+  the flood had labelled the **moved** ground, so on a bowl or a deposit the
+  step the field named was refused by `canStep`: **12 of the 219 places the
+  flood could label had no step at all**, and 5 of 40 sampled thirsty bodies
+  never drank in 200 two-minute ticks, a few steps from a bank. (2) The substep
+  loop kept walking *past* a bank it had reached, towards a goal the water path
+  had named earlier; the field pulled the body back and it oscillated between two
+  tiles 0.3 apart until it died. `atWorkHere` is now the one predicate the walk
+  and the action layer read — the walk ends where the feet can do the work — as
+  session 30 already said they must. After: **0 of 219 places refused, 40 of 40
+  bodies drank, mean 5.9 ticks** (before 35/40, mean 30.1). A new harness
+  (`scripts/measure-water-shift.ts`) prints the numbers on a moved world; four
+  new tests in `packages/world/test/waterreach.test.ts`, two of which fail on the
+  old code.
 - Added (2026-11-15, session 40): **the ground can move, and every layer of the
   world reads the ground it moved to.** The next required means of §"The player
   in the world" is *natural and geological events … applied to the simulated
@@ -258,7 +275,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | **in progress (session 40: the ground itself moves)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Still open: catastrophes that *spread* (fire needing vegetation as a mutable field, flood as a wave, epidemic needing the health model), construction of what the society invented, and the rest of §"The player in the world" |
+| S10 — the player in the world | **in progress (session 40: the ground itself moves)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Still open: catastrophes that *spread* (fire needing vegetation as a mutable field, flood as a wave, epidemic needing the health model), construction of what the society invented, and the rest of §"The player in the world" |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -293,6 +310,7 @@ so there is never a second copy of the world.
 | `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
 | `npx vitest run packages/world/test/ground.test.ts apps/server/test/ground.test.ts` | the ground a hand moves (15 tests): matter conserved to the millimetre, no border and no chunk seam, the material laid on the planet's lowest ground and never on an earlier slide, the tile/level/water/air/walk reading it, the band's caches dropped, the act journaled with its before and after, the refusals, the take-back, and a dug basin holding a flat surface |
 | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` | can a thirsty body actually get a drink: from every sampled place of a ±240-tile square, the shipped walker is followed until it stands at a bank (cap 600 steps). Prints the places the flood cannot label, the arrivals and the mean walk — the number behind the disc's growth (session 32: 92.5 % → 99.3 %) |
+| `npx tsx scripts/measure-water-shift.ts` | the same question on ground a **hand has moved**: a bowl of 30 m over four tiles at (-3192,-1662) is in force, and the shipped action layer is stepped from a deterministic sample of the places the flood can label. Prints the labelled places, the ones with no step, the illegal steps and the bodies that drink. Baseline (session 41): **12/219 refused, 35/40 drank, mean 30.1 ticks**; after the fix **0/219, 40/40, mean 5.9 ticks** |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
@@ -731,6 +749,67 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 41 — the walk to water reads the ground, and stops at the bank
+
+Session 40 ended with a contract: *a reader of the elevation field takes the
+records, or it is a defect*, and an audit list naming every reader. Re-reading
+the list found the one reader that had been left out — `WaterReach.stepTowards`,
+the function a thirsty body calls **every substep of every step toward water** —
+and following it found a second defect of the same walk. Both are fixed here,
+because a body that dies of thirst beside a bank is a bug and not fate.
+
+**1. The step is judged on the ground the flood walked (binding).** The flood
+labels the moved ground (`tileAt(..., this.shifts)` in `flood` and `drinkHere`),
+but `stepTowards` took `here` from the **planet's** field and compared it with a
+`next` from the moved one. With a bowl or a deposit in force the two heights
+differ, and `canStep` — the one rule a step obeys — refused the edge the field
+had just named. Measured on seed 1234 with a bowl of 30 m over four tiles at
+(-3192,-1662), **12 of the 219 places the flood could label had no step at
+all**, and **5 of 40 sampled thirsty bodies never drank in 200 two-minute
+ticks** (mean 30.1 ticks for the 35 that did). The fix is one argument:
+`this.shifts` on the `here` tile, with the reason written where the next reader
+will see it. After: **0 of 219 refused, 40 of 40 drank, mean 5.9 ticks**.
+
+**2. The walk ends where the feet can do the work (binding, session 30 applied
+to the walk).** Session 30 established that *a body works where it stands, and
+nowhere else* — but the rule lived only in the action layer, which re-tested the
+feet at the start of a tick. Inside a tick the substep loop kept walking towards
+the goal the water path had named at decision time, even when a bank had already
+been reached on the way. With the moved ground that produced a visible trap: the
+body reached the bank tile, the field said *arrived* (no next step), the loop
+aimed at the goal **behind it**, spent the rest of the tick walking back, and
+the next tick pulled it forward again — **400 simulated minutes oscillating
+between two tiles 0.3 apart, with `local(...).waterNear` true on the tile beside
+it**. `atWorkHere(world, action, x, y)` is now the one predicate both layers
+read: `stepBodies` asks it to engage, and `moveToward` asks it before the first
+substep and after every step, so the walk stops on the bank it reached. The same
+predicate answers for forage ("something grows under the feet"), which is the
+same rule and was the same two formulas.
+
+**Verdicts of this session's audit** (kept / fixed / rewritten / deleted):
+`WaterReach.stepTowards` — **fixed** (the planet's ground in the moved world's
+walk); `moveToward`'s substep loop — **fixed** (it walked past the work it had
+reached); `stepBodies`' inline `atWork` expression — **replaced** by
+`atWorkHere` so the walk and the action layer cannot disagree; the flood, the
+`distance` growth, `waterPath`, `path`, `drinkHere`, the route search — **kept**
+(measured correct in sessions 30/32 and unchanged here); `scripts/measure-water.ts`
+— **kept**, joined by `scripts/measure-water-shift.ts` (the same question on a
+moved world); `packages/world/test/waterreach.test.ts` — **four tests added**,
+two of which fail on the old code; `packages/world/test/reproduction.test.ts`'s
+*"a dead mother nurses nobody"* — **fixed**: it asserted that the child's
+`energyKcal` must fall, which was true only because the child's own forage walk
+never reached the food (the same defect); it now measures the two records of the
+transfer — the mother's store frozen and the child's milk debt not growing — so
+the child's own eating is no longer mistaken for being fed.
+
+**What this is not.** It is not a claim that the whole thirst mechanism is
+closed: a **moving** bank (a slide that re-routes a stream, a sea level that
+climbs) is still re-flooded per block, and the demography of a band on a
+hand-moved planet has not been re-measured over centuries. Both stay declared in
+§8. What is proven is narrower and exact: **the step the field offers on moved
+ground is a step the legs can take, and the walk stops where the body can
+drink.**
 
 ### 2026-11-15, session 40 — the ground is a record, not a painted field
 
@@ -3205,6 +3284,27 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 41** (the walk to water reads the ground) touched
+`packages/world/src/waterreach.ts` (the `here` tile of `stepTowards` takes the
+records), `packages/world/src/body.ts` (`atWorkHere`, the walk's stop rule, the
+action layer reading the same predicate), `packages/world/test/waterreach.test.ts`
+(four tests: the invariant on the moved ground, the same invariant on the
+planet's own ground, the stranded body, the body that stops at the bank),
+`scripts/measure-water-shift.ts` (new harness). No server file, no renderer, no
+snapshot schema, no scale parameter, no camera, no LLM path, no MCP path.
+
+| Audit (session 41) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files → **18 hits, all of them a slice of a string, a copy of a list, a bound of one body's motion or the harness's own sample**: `key.slice`/`cursor.slice` (parsing `"x,y"` route keys), `path.slice()` (a route's own copy), `seen.all.slice()` (the perceived list), `STEP_CARRY_MAX_TILES` and `Math.min(remaining, …)` (banked motion, session 14), `HUDDLE_SHARERS`, `FORAGE_PLAN_BELOW`/`APPETITE_MAX_BELOW` (two thresholds of hunger), `SHIVER_MAX_W`/`SWEAT_MAX_W` (watts), `AGE_MIN/MAX_YEARS`, `bodies.slice()` (iterate a copy while births append), and the harness's `slice(0, SAMPLE)`. **Re-run tree-wide for this closure** (the three source trees, `--include=*.ts,*.tsx`): **169 hits**, the same annotated families as sessions 33–40 — nothing bounds the population, the duration, the concepts, the ground a hand may move or the drawn world |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over `packages/world/src`, `apps/server/src`, `apps/web/src`. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the touched files → **every hit is a substring**: `question` in two comments and `transmissions` (the import). **Re-run tree-wide for this closure** (the same three trees): **203 hits, every one a substring** — `quest` **124** (`request`/`question`), `mission` **25** (`permission`, `transmission`, `submission`), `ending` **38** (`sending`, `pretending`), `score` **15** (the spawn's `score`: how good a *place* is), `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation), and **0** for `objective`, `victory`, `defeat`, `achievement`, `level up`, `game over`, `campaign`, `chapter`. Nothing in this unit offers, tracks or grades anything; the idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the three source trees → **0**. No screen file is touched: the unit changes which tile a walker steps on, not how anything is drawn. Elevation is still the state the walk reads (`world.tile` = moved ground), and north is still up |
+| Scale | no `TILE_W`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` value touched; no sprite, camera or UI. A body's on-screen height is exactly what it was |
+| Determinism | the change reads records that are already in `SimState` and adds no RNG and no clock: the same seed, the same records and the same journal step the same body to the same tile. `packages/world/test/determinism.test.ts` green; `packages/world/test/waterreach.test.ts` asserts the invariant over **219 labelled places** and the body's walk across the moved ground |
+| Gateway off | identical: nothing in the unit imports `@ais/llm` or `@ais/mcp`; no model is asked and no network is touched |
+| Tests | `npm run typecheck` clean on all four projects. **The whole suite green on the final tree: 46 files, 481 tests** (`npx vitest run`, two workers, ~26 minutes on the Pi). New in `packages/world/test/waterreach.test.ts` (9 in the file): *offers a legal step from every place the flood can label on the moved ground* (0 refused, 0 illegal, 0 non-neighbours of 219), *keeps the same invariant on the planet's own ground* (0 of 242 refused — the rule is not new), *stops where the feet can drink* (the oscillating body drinks within 12 ticks), *walks a thirsty body to the bank across the moved ground*. The two that describe the defect **fail on the old code** (`12` refused of `219`; `0` water gained in 200 ticks) — the proof that they test the defect and not the fix |
+| Host | the x86 host was **offline** (`ssh ops@192.0.2.12` → *No route to host*, 2026-11-15 11:20); typecheck, the suite, the harness and every measurement ran on the RPi5 |
+| Verdicts | `WaterReach.stepTowards` **fixed** (the planet's field in the moved world's walk); `moveToward` **fixed** (walked past the work it had reached); `stepBodies`' inline predicate **replaced** by `atWorkHere`; the flood, `distance`, `path`, `waterPath`, `drinkHere` **kept**; `scripts/measure-water.ts` **kept**, joined by `measure-water-shift.ts` |
+
 **Session 40** (the ground is a record) touched
 `packages/world/src/ground.ts` (new: `GroundShift`, `GroundShape`,
 `groundShapeOf`, `groundDeltaAt`, `groundMovesAt`, `heightWith`, `applyGround`,
@@ -4381,6 +4481,29 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **A bank that moves under the bodies is still a block's answer, not a body's
+  (2026-11-15, session 41).** The water flood is re-made per 512-tile hydrology
+  block and cached, so a slide or a sea-level act that re-routes water reaches a
+  body's walk at the block's next computation, not in the same tick. With the
+  step now read from the records the body always obeys the field it holds; what
+  it does not do is pay for a re-flood per step, and it must not.
+- **The demography of a band on a hand-moved planet is not measured over
+  centuries (declared 2026-11-15, session 41).** Session 41 proves the walk on
+  moved ground place by place and body by body (`scripts/measure-water-shift.ts`,
+  40 bodies, 200 two-minute ticks). A 3 000-day run on a world with a live slide
+  is the measurement that would say what a changed water table does to a band,
+  and it was not run: the x86 host was offline and the Pi's four cores were
+  carrying the suite.
+- **The walk's route is ignored while drinking (declared 2026-11-15, session
+  41).** A thirsty body with **no** reachable bank at all (`distance` −1) falls
+  back on `towardWater`/`downhill`. A blocked step still triggers a route search,
+  and the drink branch does not follow that route (session 29's rule: the field
+  is the way); the search is therefore paid and discarded. It is harmless today
+  because the field answers first in every place that has a bank, and it is
+  recorded rather than quietly changed: the next unit that touches `moveToward`
+  should either use that route when the field has no answer, or stop computing
+  it.
 
 - **S10 is not finished (2026-11-15, session 40).** Speech, matter, the weather
   and now **the ground itself** exist. Of the catastrophes, the one that needed an

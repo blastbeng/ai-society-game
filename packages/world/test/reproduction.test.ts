@@ -170,6 +170,10 @@ describe('a mother feeds a child that cannot feed itself', () => {
       energyKcal: 5,
       fatKcal: 5,
       waterL: 0.15,
+      // A body's records are its own: spreading the mother's would give the
+      // child her bond map by reference, and a debt measured on it would be a
+      // debt of shared state.
+      bonds: {},
     };
     const pair = [mother, child];
     const motherBefore = mother.energyKcal + mother.fatKcal;
@@ -178,11 +182,23 @@ describe('a mother feeds a child that cannot feed itself', () => {
     expect(child.energyKcal).toBeGreaterThan(5);
     expect(mother.energyKcal + mother.fatKcal).toBeLessThan(motherBefore);
 
-    // A dead mother nurses nobody: the child falls back on its own reserves.
+    // A dead mother nurses nobody. What proves it is the two records of the
+    // transfer, not the child's energy: a child is a body of its own and may
+    // still gather what grows under its feet (that is eating, not being fed),
+    // so `child.energyKcal` can rise for a reason that has nothing to do with
+    // the mother. Her own store must stop moving — the first half asserts it
+    // falls while she nurses — and no milk may be credited to the child's debt.
+    // Session 41: the old assertion (`energyKcal` must fall) was true for the
+    // wrong reason — the child's forage walk never reached the food — and it
+    // failed once the walk stopped where its feet could work.
     mother.cause = 'age';
-    const fed = child.energyKcal;
+    const motherStore = mother.energyKcal + mother.fatKcal;
+    const debt = child.bonds[mother.id]?.debtKcal ?? 0;
+    // The debt exists, so a frozen one is a fact and not an empty record.
+    expect(debt).toBeGreaterThan(0);
     advance(world, pair, 3 * DAY, 30);
-    expect(child.energyKcal).toBeLessThan(fed);
+    expect(mother.energyKcal + mother.fatKcal).toBeCloseTo(motherStore, 9);
+    expect(child.bonds[mother.id]?.debtKcal ?? 0).toBeLessThanOrEqual(debt);
   }, 120_000);
 });
 

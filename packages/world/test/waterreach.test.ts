@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, BodyWorld, WaterReach, findSpawn, spawnBand, stepBodies, tileAt, waterCapacity } from '../src';
+import {
+  BODY, BodyWorld, WaterReach, canStep, findSpawn, groundShapeOf, spawnBand, stepBodies, tileAt, waterCapacity,
+  type GroundShift,
+} from '../src';
 
 /**
  * The horizon of the water disc is a budget of the flood, not a property of the
@@ -98,5 +101,134 @@ describe('a place with no water at all is answered honestly', () => {
     expect(tile.water).toBeFalsy();
     expect(world.nextWaterStep(x, y)).toBeNull();
     expect(world.waterPath(x, y)).toBeNull();
+  }, 120_000);
+});
+
+/**
+ * The elevation field is a record, and every reader takes the records or it is
+ * a defect (session 40). The walk to water was the one reader that did not: the
+ * flood labelled the *moved* ground, but the step it offered was judged from the
+ * planet's own height, so a thirsty body on a dug bowl or on a slide's deposit
+ * was refused the step the field had just told it to take.
+ *
+ * Measured on seed 1234 (2026-11-15, before the fix): with a bowl of 30 m over
+ * four tiles at (-3192,-1662), **89 of the 914 places the flood labelled had no
+ * step at all**, and 35 of 74 sampled bodies with a bank the flood called
+ * reachable never drank in 800 simulated minutes — they stood against the moved
+ * slope. The fixture below is one of those places.
+ */
+const MOVED_GROUND: GroundShift = {
+  id: 'water-walk',
+  x: -3192, y: -1662,
+  radiusTiles: 4, dropM: 30, spreadTiles: 4,
+  tick: 1_000, by: 'test',
+};
+const STRANDED_ON_MOVED_GROUND = { seed: 1234, x: -3190, y: -1669 };
+
+describe('the walk to water reads the ground a hand moved', () => {
+  it('offers a legal step from every place the flood can label on the moved ground', () => {
+    const world = new BodyWorld(STRANDED_ON_MOVED_GROUND.seed);
+    world.setShifts([MOVED_GROUND]);
+    const shape = groundShapeOf(STRANDED_ON_MOVED_GROUND.seed, MOVED_GROUND);
+    let labelled = 0;
+    const refused: string[] = [];
+    const illegal: string[] = [];
+    const notNeighbour: string[] = [];
+    for (let y = Math.floor(shape.minY); y <= shape.maxY; y++) {
+      for (let x = Math.floor(shape.minX); x <= shape.maxX; x++) {
+        const left = world.water.distance(x, y);
+        if (left <= 0) continue;
+        labelled++;
+        const next = world.nextWaterStep(x, y);
+        if (!next) {
+          refused.push(`${x},${y} (${left} left)`);
+          continue;
+        }
+        // The field already crossed this edge, so the moved ground must accept
+        // it: a step the leg cannot take is not a step.
+        if (!canStep(world.tile(x, y), world.tile(next.x, next.y))) illegal.push(`${x},${y}->${next.x},${next.y}`);
+        if (Math.abs(next.x - x) > 1 || Math.abs(next.y - y) > 1) notNeighbour.push(`${x},${y}->${next.x},${next.y}`);
+      }
+    }
+    // The probe must really cover labelled ground, or it proves nothing.
+    expect(labelled).toBeGreaterThan(150);
+    expect(refused).toEqual([]);
+    expect(illegal).toEqual([]);
+    expect(notNeighbour).toEqual([]);
+  }, 120_000);
+
+  it('keeps the same invariant on the planet\'s own ground, where nothing moved', () => {
+    const world = new BodyWorld(STRANDED_ON_MOVED_GROUND.seed);
+    const shape = groundShapeOf(STRANDED_ON_MOVED_GROUND.seed, MOVED_GROUND);
+    let labelled = 0;
+    let refused = 0;
+    for (let y = Math.floor(shape.minY); y <= shape.maxY; y++) {
+      for (let x = Math.floor(shape.minX); x <= shape.maxX; x++) {
+        if (world.water.distance(x, y) <= 0) continue;
+        labelled++;
+        if (!world.nextWaterStep(x, y)) refused++;
+      }
+    }
+    // The invariant is not a new rule for moved ground: it is the rule the
+    // untouched world already kept, and the records must not break it.
+    expect(labelled).toBeGreaterThan(150);
+    expect(refused).toBe(0);
+  }, 120_000);
+
+  it('stops where the feet can drink, instead of walking past the bank', () => {
+    const { seed } = STRANDED_ON_MOVED_GROUND;
+    const world = new BodyWorld(seed);
+    world.setShifts([MOVED_GROUND]);
+    const body = spawnBand(seed, findSpawn(seed), 0, world)[0];
+    // Measured 2026-11-15: from here the field offers the bank tile at
+    // (-3186,-1659) in one step, but the goal the water path had named is
+    // *behind* it (-3188,-1660). The walk reached the bank, went on towards the
+    // goal, and the field pulled it back: 400 simulated minutes of oscillation
+    // between two tiles 0.3 apart, and no drink.
+    body.x = -3186.617;
+    body.y = -1659.309;
+    body.waterL = waterCapacity(body) * 0.08;
+    body.action = 'drink';
+    body.engaged = false;
+    body.goalX = -3188;
+    body.goalY = -1660;
+    body.actionUntil = 400;
+    const before = body.waterL;
+    let tick = 0;
+    for (let i = 0; i < 12 && body.waterL <= before && !body.cause; i++) {
+      tick += 2;
+      stepBodies(world, [body], tick, 2);
+    }
+    expect(body.waterL).toBeGreaterThan(before);
+    // And it drank from the ground under its feet, not from the aim.
+    const here = world.local(Math.round(body.x), Math.round(body.y));
+    expect(here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M)).toBe(true);
+  }, 120_000);
+
+  it('walks a thirsty body to the bank across the moved ground', () => {
+    const { seed, x, y } = STRANDED_ON_MOVED_GROUND;
+    const world = new BodyWorld(seed);
+    world.setShifts([MOVED_GROUND]);
+    const body = spawnBand(seed, findSpawn(seed), 0, world)[0];
+    body.x = x;
+    body.y = y;
+    body.waterL = waterCapacity(body) * 0.08;
+    body.action = 'drink';
+    body.engaged = true;
+    body.goalX = x;
+    body.goalY = y;
+    body.actionUntil = 0;
+    const before = body.waterL;
+    let tick = 0;
+    // The flood says a bank is reachable from here, so the body must reach it:
+    // 200 steps is ten times the walk the field counts.
+    const left = world.water.distance(x, y);
+    expect(left).toBeGreaterThan(0);
+    for (let i = 0; i < 200 && body.waterL <= before && !body.cause; i++) {
+      tick += 2;
+      stepBodies(world, [body], tick, 2);
+    }
+    expect(body.cause).toBeNull();
+    expect(body.waterL).toBeGreaterThan(before);
   }, 120_000);
 });

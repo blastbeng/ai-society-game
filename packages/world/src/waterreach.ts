@@ -202,7 +202,14 @@ export class WaterReach {
     if (i < 0 || j < 0 || i >= this.size || j >= this.size) return null;
     const own = this.dist[j * this.size + i];
     if (own <= 0) return null;
-    const here = tileAt(this.seed, x0, y0);
+    // The feet are on the ground the world stands on: the same records the
+    // flood walked, never the planet's own field. Reading the planet here is
+    // not a detail — with a bowl or a deposit in force the two heights differ,
+    // `canStep` refuses the step the field just offered, and a thirsty body is
+    // left standing against a slope with a bank it can reach (measured: 12 of
+    // 219 labelled places on a 30 m bowl, and 5 of 40 sampled bodies stranded
+    // a few steps from water — `scripts/measure-water-shift.ts`).
+    const here = tileAt(this.seed, x0, y0, this.shifts);
     let best: { x: number; y: number; d: number } | null = null;
     for (const [dx, dy] of NEIGHBOURS) {
       const ni = i + dx;

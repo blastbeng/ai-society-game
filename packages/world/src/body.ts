@@ -1644,6 +1644,21 @@ function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
 }
 
 /**
+ * Whether a body standing here can do the work of its action: a bank under the
+ * feet (or water shallow enough to stand in) for a drink, something that grows
+ * for a forage. It is the one predicate both the walk and the action layer
+ * read — the walk stops where it is true and the body works where it is true.
+ * Two formulas for the same question is how a body reaches the bank and keeps
+ * walking past it.
+ */
+function atWorkHere(world: BodyWorld, action: BodyAction, x: number, y: number): boolean {
+  const here = world.local(Math.round(x), Math.round(y));
+  if (action === 'drink') return here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M);
+  if (action === 'forage') return here.walkable && here.food > 0.16;
+  return false;
+}
+
+/**
  * Walk toward the goal, a tile at a time, around walls rather than through
  * them. The body never enters water deeper than its wading depth and never
  * climbs a rise it could not step up: the elevation level is state, not a
@@ -1657,6 +1672,26 @@ function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
  */
 function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: number, events: BodyEvent[], allowRoute = false): void {
   if (body.goalX == null || body.goalY == null) {
+    body.stepCarry = 0;
+    return;
+  }
+  /**
+   * The walk ends where the work happens, not only at the place it was aimed
+   * at. A body that reaches a bank on its way to a farther bank, or a patch of
+   * food on its way to a better one, has arrived: the goal was a direction, and
+   * the feet are the place (session 30's rule, read here as well).
+   *
+   * Without this the substep loop kept walking *past* the bank towards a goal
+   * the water path had named earlier: the field then pulled the body back to
+   * the tile it had just left, and a thirsty body oscillated between two tiles
+   * 0.3 apart until it died, one step from water (measured on moved ground,
+   * 2026-11-15: the body at (-3186.9,-1659.4) never drank in 400 simulated
+   * minutes with `local(...).waterNear` true on the tile beside it).
+   */
+  const feetCanWork = (): boolean => body.action === 'drink' || body.action === 'forage'
+    ? atWorkHere(world, body.action, body.x, body.y)
+    : false;
+  if (feetCanWork()) {
     body.stepCarry = 0;
     return;
   }
@@ -1714,6 +1749,11 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
 
   let substeps = 0;
   while (remaining > 1e-6 && substeps++ < BODY.STEP_SUBSTEPS_MAX) {
+    // Reached a place the feet can use on the way: this is the arrival.
+    if (feetCanWork()) {
+      remaining = 0;
+      break;
+    }
     const left = Math.hypot(goalX - body.x, goalY - body.y);
     if (left <= BODY.ARRIVE_TILES) {
       remaining = 0;
@@ -1782,6 +1822,12 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
     // Every tile walked is a load the body carried: this is the only thing that
     // makes a person look like someone who works, and it fades when they stop.
     noteEffort(body, tick, step);
+    // The step may have landed the feet on the bank itself: stop here, before
+    // the next substep aims at a goal on the other side of it.
+    if (feetCanWork()) {
+      remaining = 0;
+      break;
+    }
   }
 
   // What is left of the step is owed to the body, up to one tile: it walks it
@@ -2117,11 +2163,9 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       if (!body.engaged) {
         // What counts is the ground under the feet, not a waypoint: a body that
         // reaches the bank drinks there, even if the last tile of the walk is
-        // half a step further on.
-        const here = world.local(Math.round(body.x), Math.round(body.y));
-        const atWork = body.action === 'drink'
-          ? here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M)
-          : here.walkable && here.food > 0.16;
+        // half a step further on. The predicate is the one the walk stops on
+        // (`atWorkHere`), so the two layers cannot disagree about "arrived".
+        const atWork = atWorkHere(world, body.action, body.x, body.y);
         // Standing near is not standing on: a body drinks and gathers where its
         // feet are, so the walk goes on until the ground under it is the ground
         // that can be used. Being "within reach" of the aim is a place to stop

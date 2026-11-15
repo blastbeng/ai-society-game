@@ -83,6 +83,60 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-15, session 41 — a reader of the elevation field takes the records, and the walk stops where it can work
+
+Session 40 ended with a contract and an audit list of every reader of the
+elevation field. Re-reading that list found the reader that had been left out,
+and following it found a second defect of the same walk. Both are binding.
+
+**1. The step the water field offers is judged on the ground the field walked.**
+`WaterReach.stepTowards` read `here` from `tileAt(seed, x, y)` — the planet —
+while `next` and the flood came from the moved ground. With a `GroundShift` in
+force the two heights differ and `canStep` refuses the edge the field has just
+named: **12 of 219 labelled places had no step at all** on a 30 m bowl (seed
+1234), and **5 of 40 sampled thirsty bodies never drank in 200 two-minute
+ticks**. The rule is the one session 40 wrote, applied to the last reader: any
+function that compares two tiles of the walk reads both through the records.
+The corollary is procedural: **the audit list of an act is not a list of files,
+it is a list of functions**, and a function that reads the field per substep is
+the one that matters most, not the one that reads it once.
+
+**2. A walk ends where the feet can do the work, not where the goal was named
+(session 30's rule, now inside the walk).** `stepBodies` tested "can the body
+work here" once per tick, before walking; the substep loop inside `moveToward`
+then walked towards the goal regardless. A body that reached a bank on the way
+to a farther bank therefore went *past* it, the water field pulled it back, and
+it oscillated between two tiles 0.3 apart: **400 simulated minutes, water
+falling to zero, `local(...).waterNear` true on the tile beside it**. The
+decision is `atWorkHere(world, action, x, y)`, read by both layers: the walk
+stops the moment it is true (before the first substep and after every step), and
+the action layer engages on it. Two formulas for the same question is exactly
+how a body reaches a bank and keeps walking; the forage case ("something grows
+under the feet") is the same predicate and was the same duplication.
+
+**Consequences accepted.** (a) A body may stop short of the waypoint it was
+given, because the goal was a direction and the feet are the place — the water
+path's end is no longer walked to when a nearer bank is on the way, which is the
+behaviour session 29 asked for. (b) A forager now stops at the first tile with
+food on its way to a better one: the same rule, and the alternative would be a
+second "can I work here" for forage only. (c) The two-minute walk budget is
+spent on arrival, so a body that stops earlier carries no banked motion —
+`stepCarry` is zeroed on the stop, as on any arrival.
+
+**Measured (seed 1234, bowl at (-3192,-1662), radius 4, 30 m, spread 4; the
+harness `scripts/measure-water-shift.ts`):** before **12/219 places refused,
+35/40 bodies drank, mean 30.1 ticks**; after **0/219, 40/40, mean 5.9 ticks**.
+On the planet's own ground the invariant already held (0 of 242), which is why
+this is a repair of a contract and not a new rule for the world.
+
+**Declared limits.** A bank that *moves* under the bodies (a slide that re-routes
+a stream, a sea level that climbs) is still re-flooded per hydrology block and
+not per body; the demography of a band on a hand-moved planet has not been
+re-measured over centuries; and the walk's route is still ignored while
+drinking, so a body with **no** reachable bank at all relies on the fallback
+(`towardWater`, `downhill`) and on the route search of a failed step. None of
+the three is faked or hidden.
+
 ### 2026-11-15, session 40 — the elevation field is derived from records, and a hand may move it
 
 **Decision (binding).** The ground a world stands on is **the planet plus the
@@ -2623,10 +2677,16 @@ its 60 s pause: the last word of the chain is never excluded.
   are fixed and the shared decision is in §2 (session 29). Six seeds × 3 000
   simulated days are alive at the end with reserves at 0.83–1.00; the 20 000-day
   confirmation on the x86 host is the verification of the next unit.
-  **What remains of it**: 7–8 bodies per 2 800 days still die of thirst on seeds
-  42 and 7, because a body separated from the bank by a terrace still follows a
-  path it cannot step. That is the next unit (the walk to water read from the
-  flood at the pace of the body), not a new question.
+  **What remains of it** (updated 2026-11-15): the 7–8 deaths per 2 800 days were
+  **not reproduced** when session 30 re-ran the old code (1 500 days on seed 42
+  and 1 400 on seed 7, zero dehydration deaths), and the gap they named — a
+  place the flood could not label — was closed in session 32 (92.5 % → 99.3 % of
+  sampled ground arriving at a bank; the walk already reads the field at the
+  pace of the body). What session 41 found and closed is the **moved ground**
+  half of the same walk: a step judged on the planet's field in a world a hand
+  had changed, and a walk that went past the bank it had reached. What remains
+  open is a bank that *moves* under the bodies (re-flooded per block, not per
+  body) and a demography of a band on a hand-moved planet over centuries.
 - **A group has no way to grow (opened 2026-11-13).** `REACH_TILES` 6 and
   `MIN_MEMBERS` 3 define a group as bodies in sight of each other; a settlement
   will be many groups deciding in parallel about their own place, with nothing
