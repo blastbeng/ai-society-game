@@ -1453,6 +1453,33 @@ export class WorldEngine {
     return best;
   }
 
+  /**
+   * The screen box of a drawn body, in client pixels.
+   *
+   * The same geometry `pickBody` picks on — the figure from the feet to the
+   * crown while it stands, the long low shape while it lies — projected to the
+   * screen, so the menu can stand beside it instead of over it.
+   */
+  private bodyScreenBox(id: string): { x: number; y: number; width: number; height: number } | null {
+    const item = this.bodies.get(id);
+    if (!item) return null;
+    const rect = this.canvas().getBoundingClientRect();
+    const v = item.view;
+    const z = this.zoom;
+    const lying = v.action === 'sleep' || !v.alive;
+    const frame = bodyFrame(v.heightM, lying, this.bodyScale);
+    const hWorld = lying ? (frame.h - 8) / this.bodyScale : v.heightM * (HUMAN_HEIGHT_PX / 1.78);
+    const wWorld = lying ? frame.w / this.bodyScale : 30;
+    const feetX = rect.left + this.worldLayer.x + item.renderX * z;
+    const feetY = rect.top + this.worldLayer.y + item.renderY * z;
+    return {
+      x: feetX - (wWorld * z) / 2,
+      y: feetY - hWorld * z,
+      width: wWorld * z,
+      height: hWorld * z + 2,
+    };
+  }
+
   private syncCameraFromLayer(): void {
     const c = this.screenCenterTile();
     this.camX = c.x;
@@ -2632,6 +2659,7 @@ export class WorldEngine {
     // the world exists whether or not the camera has drawn it, and a menu that
     // said "nothing here" at the edge of the view would be wrong about the world.
     const tile = tileAt(this.seed, x, y, this.shifts);
+    const bodyId = this.pickBody(clientX, clientY);
     return {
       x,
       y,
@@ -2639,7 +2667,8 @@ export class WorldEngine {
       height: tile.terrainHeight,
       biome: tile.biome,
       water: !!tile.water,
-      bodyId: this.pickBody(clientX, clientY),
+      bodyId,
+      avoid: bodyId ? this.bodyScreenBox(bodyId) : null,
       fireId: fireAt(this.fires, x, y),
       shiftId: shiftAt(this.shifts, this.seed, x, y),
       forcingId: forcingAt(this.forcings, x, y),

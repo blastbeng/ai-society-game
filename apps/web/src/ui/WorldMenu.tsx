@@ -98,7 +98,12 @@ export function WorldMenu({
         top: Math.max(pad, Math.min(wanted.top, viewport.height - r.height - pad)),
       };
     } else {
-      next = placeMenu({ x: hit.clientX, y: hit.clientY }, { width: r.width, height: r.height }, viewport);
+      next = placeMenu(
+        { x: hit.clientX, y: hit.clientY },
+        { width: r.width, height: r.height },
+        viewport,
+        { avoid: hit.avoid },
+      );
     }
     setPos((p) => (p.left === next.left && p.top === next.top ? p : next));
   }, [hit, step, sections.length]);

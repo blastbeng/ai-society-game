@@ -28,6 +28,7 @@ const hit = (over: Partial<WorldHit> = {}): WorldHit => ({
   forcingId: null,
   clientX: 100,
   clientY: 200,
+  avoid: null,
   ...over,
 });
 
@@ -155,6 +156,22 @@ describe('where the menu stands', () => {
     // while the answer about it is open.
     expect(at.left).toBeGreaterThanOrEqual(400 + MENU_GAP_PX);
     expect(at.top).toBeGreaterThanOrEqual(300 + MENU_GAP_PX);
+  });
+
+  it('stands clear of the whole body it was asked about', () => {
+    // A body is ~140 px tall at follow zoom and the pointer lands on its chest:
+    // an offset from the pointer alone would still cover the head and the feet.
+    const body = { x: 760, y: 380, width: 34, height: 145 };
+    const at = placeMenu({ x: 777, y: 452 }, size, viewport, { avoid: body });
+    expect(at.left).toBeGreaterThanOrEqual(body.x + body.width);
+    // And it is centred on the body, not pinned to the point of the click.
+    expect(Math.abs(at.top + size.height / 2 - (body.y + body.height / 2))).toBeLessThan(1);
+  });
+
+  it('crosses to the left of the body when the right side has no room', () => {
+    const body = { x: 1330, y: 380, width: 34, height: 145 };
+    const at = placeMenu({ x: 1347, y: 452 }, size, viewport, { avoid: body });
+    expect(at.left + size.width).toBeLessThanOrEqual(body.x);
   });
 
   it('crosses to the other side of the point when that side has no room', () => {

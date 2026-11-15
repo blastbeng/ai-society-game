@@ -103,30 +103,66 @@ export interface Box {
   height: number;
 }
 
+/** A box with a place on the screen: the thing the question is about. */
+export interface ScreenBox extends Box {
+  x: number;
+  y: number;
+}
+
 /** How far from the point the menu stands, so what was asked stays visible. */
 export const MENU_GAP_PX = 14;
+
+export interface PlaceOptions {
+  gap?: number;
+  /** The smallest distance an edge of the menu keeps from the edge of the window. */
+  pad?: number;
+  /**
+   * The thing under the pointer. The menu stands beside it, never on it — an
+   * answer that covers the person it names cannot be checked against the world.
+   */
+  avoid?: ScreenBox | null;
+}
 
 /**
  * Where the menu stands, having been asked at a point.
  *
  * Never on top of the thing it is about: a menu that opens under the pointer
  * covers the very person it names, and the first thing a player does is close
- * it to see again. It stands beside the point, and where that side would carry
- * it out of the window it crosses to the other side — the answer stays next to
- * the question, and always inside the frame.
+ * it to see again. It stands beside the point — or, when the pointer found a
+ * body, beside *the body*, clear of its whole drawn height — and where that
+ * side would carry it out of the window it crosses to the other side. The
+ * answer stays next to the question, and always inside the frame.
  */
 export function placeMenu(
   pointer: { x: number; y: number },
   size: Box,
   viewport: Box,
-  gap = MENU_GAP_PX,
-  pad = 10,
+  opts: PlaceOptions = {},
 ): { left: number; top: number } {
+  const gap = opts.gap ?? MENU_GAP_PX;
+  const pad = opts.pad ?? 10;
+  const avoid = opts.avoid ?? null;
   const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(v, Math.max(lo, hi)));
-  let left = pointer.x + gap;
-  if (left + size.width + pad > viewport.width) left = pointer.x - gap - size.width;
-  let top = pointer.y + gap;
-  if (top + size.height + pad > viewport.height) top = pointer.y - gap - size.height;
+
+  let left: number;
+  let top: number;
+
+  if (avoid) {
+    // To the right of the body, or to its left, and vertically beside the
+    // middle of it: whichever side has room for the whole menu.
+    const toRight = avoid.x + avoid.width + gap;
+    const toLeft = avoid.x - gap - size.width;
+    if (toRight + size.width + pad <= viewport.width) left = toRight;
+    else if (toLeft >= pad) left = toLeft;
+    else left = pointer.x + gap;
+    top = avoid.y + avoid.height / 2 - size.height / 2;
+  } else {
+    left = pointer.x + gap;
+    if (left + size.width + pad > viewport.width) left = pointer.x - gap - size.width;
+    top = pointer.y + gap;
+    if (top + size.height + pad > viewport.height) top = pointer.y - gap - size.height;
+  }
+
   return {
     left: clamp(left, pad, viewport.width - size.width - pad),
     top: clamp(top, pad, viewport.height - size.height - pad),

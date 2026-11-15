@@ -262,8 +262,10 @@ if (menu === 'body') {
     // The body placed by `--body`, or the first body of a real band.
     const id = e.bodies.has('shot-body') ? 'shot-body' : [...e.bodies.keys()][0];
     if (!id) return;
-    e.selectBody(id);
+    // The camera is held on the body with nothing selected: a right click opens
+    // the menu and nothing else, which is exactly what this shot has to show.
     e.followBody(id);
+    window.__aisShotBody = id;
   });
   await page.waitForTimeout(1800);
 }
@@ -271,6 +273,13 @@ if (menu) {
   const at = await page.evaluate(() => {
     const e = window.__ais;
     const rect = e.app.view.getBoundingClientRect();
+    // A question about a body is asked where the body is drawn — the chest of
+    // the person, which is where a hand would put the pointer — so the shot
+    // cannot photograph a menu that is about somebody else by accident.
+    const point = menu === 'body' && window.__aisShotBody ? e.bodyScreenPoint(window.__aisShotBody) : null;
+    if (point && point.visible) {
+      return { x: rect.left + point.x, y: rect.top + point.y - point.headPx * 0.55 };
+    }
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   });
   if (mobile) {

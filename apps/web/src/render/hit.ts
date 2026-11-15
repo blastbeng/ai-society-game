@@ -31,6 +31,13 @@ export interface WorldHit {
   /** Where the pointer was, in client pixels: the menu opens there. */
   clientX: number;
   clientY: number;
+  /**
+   * The screen box of the thing the answer is about, in client pixels — the
+   * drawn body under the pointer. The menu stands beside it, never on top of
+   * it: an answer that hides the person it names is an answer nobody can check.
+   * Null when the question is about a tile, which has no box of its own.
+   */
+  avoid: { x: number; y: number; width: number; height: number } | null;
 }
 
 /**
