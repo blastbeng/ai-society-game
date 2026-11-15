@@ -250,6 +250,13 @@ if (menu === 'body') {
   // The camera is locked on the body first, so the person is where the middle
   // of the screen is: a right click there asks about them, whatever the frame
   // clock of a software rasteriser is doing.
+  // Behind a session the band arrives with the first state: wait for it, since
+  // the camera is about to be held by one of its bodies.
+  await page.waitForFunction(
+    () => window.__ais.bodies && window.__ais.bodies.size > 0,
+    null,
+    { timeout: 120_000 },
+  ).catch(() => {});
   await page.evaluate(() => {
     const e = window.__ais;
     // The body placed by `--body`, or the first body of a real band.
