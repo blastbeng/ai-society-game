@@ -2702,18 +2702,6 @@ export class WorldEngine {
     this.hold = null;
   }
 
-  /** Where a body is drawn, in client pixels: the keyboard asks about it there. */
-  private bodyScreenPoint(id: string): { x: number; y: number } | null {
-    const item = this.bodies.get(id);
-    if (!item) return null;
-    const rect = this.canvas().getBoundingClientRect();
-    const head = item.view.heightM * (HUMAN_HEIGHT_PX / 1.78);
-    return {
-      x: rect.left + this.worldLayer.x + item.renderX * this.zoom,
-      y: rect.top + this.worldLayer.y + (item.renderY - head / 2) * this.zoom,
-    };
-  }
-
   private onPointerMove = (e: PointerEvent): void => {
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2827,14 +2815,14 @@ export class WorldEngine {
   private onKeyDown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-    // The keyboard's own menu key: the same question, asked at the body in hand
-    // or, with nobody selected, at the middle of the view.
+    // The keyboard's own menu key: the same question, asked at the chest of the
+    // body in hand or, with nobody selected, at the middle of the view.
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       const rect = this.canvas().getBoundingClientRect();
       const at = this.selectedId ? this.bodyScreenPoint(this.selectedId) : null;
       this.emitContext(
-        at?.x ?? rect.left + this.app.screen.width / 2,
-        at?.y ?? rect.top + this.app.screen.height / 2,
+        rect.left + (at ? at.x : this.app.screen.width / 2),
+        rect.top + (at ? at.y - at.headPx / 2 : this.app.screen.height / 2),
       );
       e.preventDefault();
       return;
