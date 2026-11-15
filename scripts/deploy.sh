@@ -6,6 +6,15 @@ cd "$(dirname "$0")/.."
 ./scripts/build.sh
 
 sudo systemctl restart docker-compose@ai-society-game
-sleep 6
 sudo systemctl status docker-compose@ai-society-game --no-pager -n 15 || true
-curl -fsS -m 5 http://127.0.0.1:"${WEB_PORT:-18090}"/api/health && echo
+# A restart is not a ready server: on the Pi the container takes tens of seconds
+# to open the database and the port, and a single probe six seconds after the
+# restart reported a *healthy* deploy as a failure. The deploy waits for the
+# health endpoint the compose healthcheck itself waits for.
+url="http://127.0.0.1:${WEB_PORT:-18090}/api/health"
+for _ in $(seq 1 60); do
+  if curl -fsS -m 3 "$url"; then echo; exit 0; fi
+  sleep 2
+done
+echo "deploy: no answer from $url after 120 s" >&2
+exit 1
