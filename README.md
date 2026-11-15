@@ -532,6 +532,25 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
 
+Weather layer (`apps/web/src/render/clouds.ts` — a field, painted once into the
+soft atlas; sampled LINEAR at every zoom):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `CLOUD.W` × `CLOUD.H` | `320 × 160` | frame of a cloud and of its shadow, texels |
+| `CLOUD.MARGIN_X` / `MARGIN_Y` | `0.13` / `0.16` | envelope: the silhouette is **exactly zero** on the frame's border, so a sprite can never end on a line |
+| `CLOUD.BLOBS` | `16` | lobes per variant: what makes a cumulus a mass rather than a scatter |
+| `CLOUD.MIN/MAX_RADIUS` | `0.14` / `0.34` | lobe radius, of the frame's width |
+| `CLOUD.CENTRE_SPREAD` | `0.46` | how far a lobe's centre strays from the frame's centre (triangular distribution) |
+| `CLOUD.FLATTEN` | `0.6` | a lobe is wider than it is tall, on a 2:1 frame |
+| `CLOUD.MIN/MAX_WEIGHT` | `0.6` / `1` | a lobe's mass |
+| `CLOUD.GAIN` / `SHADOW_GAIN` | `1.9` / `1.15` | saturation of the mass into a silhouette; the shadow saturates more slowly, so it fades further |
+| `CLOUD.SHADOW_SPREAD` | `1.5` | the shadow of a cloud deck is wider than the cloud |
+| `CLOUD.PEAK_ALPHA` | `232/255` | opacity of the painted cloud at full coverage (the sprite then multiplies it by `smooth.cloud × 0.34`) |
+| `CLOUD.FOG_ALPHA` | `78/255` | peak of the fog brush (the sprite multiplies it by `smooth.fog × 0.35`) |
+| `MIN_ALPHA` | `2/255` | an alpha below this is not a cloud: the tail of a smoothstep must never draw a line |
+| `CLOUD.SEED` | `32416190071` | base of the five deterministic lobe layouts |
+
 Waterfall (`apps/web/src/render/textures.ts`): baked faces `1,2,3,4,6,8,12,16,24`
 terraces × 5 frames × 2 orientations; the sheet is stretched to the exact drop
 (`dropLevels × LEVEL_PX + 16`), so a 5-terrace fall is not drawn with a 6-terrace
@@ -799,6 +818,73 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 46 — a cloud is a field, and the fog joins itself
+
+The last session declared the weather layer's biggest visual defect and named
+the next art unit: *the shadow of a cloud is a hard-edged diamond*. The
+measurement came before the fix, on the running renderer (the dev server on the
+x86 host, the shipped atlas read back from `window.__atlas`):
+
+```
+cloud:0  frame 320x160  alpha on its own border  max 67/255   mean 3.2
+cloud:1  frame 320x160  alpha on its own border  max 107/255  mean 12.9
+fog      frame 256x256  alpha on its own border  max 72/255   mean 26.7
+```
+
+So a cloud was **cut by its own frame**: the silhouettes were soft ellipses
+painted until they ran off the canvas, and the canvas ended them on a straight
+line. The shadow reused that same frame, and the difference between a screen
+with the cloud layers and the same screen without them was a set of
+**rectangles** of darkening — a pattern on the grass, exactly as reported. The
+third defect was in the pipeline: the world atlas is sampled **NEAREST** (right
+for pixel art), so a gradient stretched 2–3× on screen arrived as 3–4 px
+plateaus, which is what "straight, stepped edges" looked like.
+
+**What replaced it is one mechanism, three consumers.** `render/clouds.ts` is a
+pure, deterministic generator of silhouettes: sixteen lobes per variant, a
+triangular distribution that gathers them into one mass, and two independent
+guarantees that the silhouette is **exactly zero on the frame's border** — an
+`envelope` that fades the mass to zero across a margin, and a clamp that keeps
+every lobe's support inside it. The falloff is C¹, so no step can exist. The
+**shadow is the cloud's own lobe layout** with a wider spread and a slower
+saturation: a shadow that is not its cloud's shape is a different object. The
+**fog brush** is a periodic field (integer-frequency sines), because it is drawn
+as a tiling sprite and a tile that does not join itself draws a grid.
+
+**The frames moved to their own atlas.** Clouds, shadows and fog are the only
+art in this game that is a *gradient* rather than pixel art, so they are built
+into a second, small atlas (`1024 × 1024`, thirteen frames) whose base texture
+is sampled LINEAR and stays LINEAR at every zoom: `Art.setSampling` now skips
+those bases when the overview band switches the world atlas.
+
+**The shadow no longer asks for an advanced blend.** It was a tinted cloud on
+`MULTIPLY`, which in Pixi 7 is an advanced blend (the backbuffer is copied and
+the sprite is drawn through a blend shader) for a 6 % darkening, seven times a
+frame. It is now a dark alpha mask laid down with normal blending. Measured on
+the software rasteriser of the x86 host (1600 × 1000, cloud forced to 0.7): with
+the layer **on 13.1 fps / off 15.4 fps** for the new implementation, and **on
+13.0 / off 15.0** for the old one — the difference between the two is inside the
+noise of a CPU rasteriser, so **no fps claim is made for the blend change**;
+what is claimed is that the layer no longer depends on an advanced blend at all,
+and that it costs ~2.4 fps of ~15 on a software rasteriser (declared in §8).
+
+Measured on the same running renderer after the fix:
+
+```
+cloud   alpha on its own border  max 0/255   (was 67 and 107)
+shadow  alpha on its own border  max 0/255   (same frame before)
+fog     seam, first column vs last  max 2/255  (was 28 % of the brush)
+cloud   body (>50 % of the frame)  27–30 %    (22–24 % before the tuning)
+shadow  body                      42–49 %    (wider than its cloud, by design)
+```
+
+**Files.** New: `apps/web/src/render/clouds.ts`, `apps/web/test/clouds.test.ts`.
+Changed: `apps/web/src/render/textures.ts` (the soft atlas, the three painters,
+`Art.cloudShadow`, `setSampling`), `apps/web/src/render/world.ts` (the shadow
+sprite is its cloud's shadow texture, normal blending, alpha 0.22 → 0.34).
+Screenshots: `docs/verification/s46-clouds-{before,after,cover}-1600.png`,
+`docs/verification/s46-fog-tile-2x2.png`.
 
 ### 2026-11-15, session 45 — the finger that was never lifted
 
@@ -3745,6 +3831,22 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+### Session 46 — a cloud is a field
+
+| Audit (session 46) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\("` over the new module and its test → **4 hits, all in `CLOUD`**: `MIN/MAX_RADIUS` and `MIN/MAX_WEIGHT` are the bounds of one lobe of one cloud texture, i.e. the shape of an image, and they bound nothing in the simulated state, in the entity count or in a payload. No `MAX_ENTITIES`, no `populationCap`, no slice, no truncation anywhere in the unit |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the two files **that are new** → **0 hits**. A softer cloud asks the player for nothing and grades nothing; `packages/world/test/purity.test.ts` is untouched and green, and the idle-run clause is unchanged by an art unit |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|voxel"` over `apps/web/src/render` → **0**. No renderer changed: the weather layer is still sprites on a fixed 2:1 isometric stage, the camera still pans/zooms/follows and never rotates or tilts. What changed is how three *textures* are painted and sampled |
+| Scale | `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no change**: the only occurrences are the ones that were already there (body height, zoom table). A cloud is not a body and the weather layer is not scaled by the body scale; the floors are the ones session 45 audited |
+| Art | screenshot pair `s46-clouds-before-1600.png` / `s46-clouds-after-1600.png` at the same place and minute (seed `society`, `society`'s spawn, minute 7932 = 12:12, cloud 0.62), the full-cover frame `s46-clouds-cover-1600.png`, and the 2 × 2 tiled fog brush `s46-fog-tile-2x2.png`. The measured defect (a 1-px straight edge with 26–42 % alpha behind it, and rectangles in the layer's difference) is gone; the silhouette reads as a cloud, and the shadow as something passing over the meadow |
+| Purity | `npx tsc -p apps/web --noEmit` clean; the whole suite is green (numbers below). The unit adds no import of `@ais/llm`, no `Date`, no RNG the world can see: `clouds.ts` imports nothing at all |
+| Determinism | the field is a pure function of the variant index and of the texel's position — no clock, no seed, no state. The atlas is painted once at load and `window.__atlas` is dev-only; a replay draws the same textures, and `stateDigest` cannot move because nothing in `SimState` was touched |
+| Weather coherence | unchanged, and by construction still one source: the layer's alphas are still `smooth.cloud`/`smooth.fog`, which are still the one `weatherAt` the header, the sky and the body layer read. The unit changed *how a cloud is painted*, never *whether it is cloudy* |
+| Gateway off / replay | identical: no network, no MCP, no tick |
+| Host | x86 `ops@192.0.2.12` was **online** for the baseline (`npm run typecheck` clean on four projects, **50 files / 530 tests, 158.9 s**) and for every measurement and screenshot of this session (dev server `vite --host 127.0.0.1`, `/usr/bin/google-chrome` with SwiftShader/WebGL2), then **went away** (port 22 timed out while ICMP answered) before the last suite run; the post-change suite therefore ran on the Pi (numbers below). The Pi is also where the deploy happens |
+| Verdicts | the old `drawCloud`/`drawFog` painters — **deleted** (they painted a rectangle and a seam); the one 4096² atlas — **split** (a soft atlas for the frames that are gradients, `setSampling` taught to leave it alone); `BLEND_MODES.MULTIPLY` on the shadow — **removed** (an advanced blend for a 6 % darkening); the cloud sprite's alpha 0.22 — **retuned to 0.34**, because a soft silhouette puts far fewer opaque texels on the screen than a clipped one and the sky had become haze; `Art.cloud` — **kept**; the 7 clouds / 7 shadows — **kept** (they are still screen-space drifting sprites, and that is the declared limit below) |
+
 ### Session 45 — the finger that was never lifted
 
 | Audit (session 45) | Result |
@@ -5099,15 +5201,43 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   what it shared cannot be reconstructed. From this session `player.speak` writes
   `reason` **and** `draft` (240 chars) to the audit log; a recurrence will be
   diagnosable, this one is not.
-- **The shadow of a cloud is a hard-edged diamond (open since before this
-  session, declared 2026-11-15, session 43).** At 30–60 % cloud the meadow shows
-  wide dark bands with straight, stepped edges — the cloud shadows are projected
-  diamonds with no falloff, so they read as a pattern painted on the grass
-  instead of a cloud passing over it. It is **not** a terrain seam and not new
-  (the frames of sessions 27 and 42 have it); the fix is a soft-edged shadow
-  sprite (a blurred alpha mask per cloud, or one radial texture per size class),
-  which belongs to the light pass and is **the next art unit**, declared here
-  rather than silently carried.
+- **The shadow of a cloud is a hard-edged diamond — closed 2026-11-15 (session
+  46).** *Reported 2026-11-15 (session 43) as "wide dark bands with straight,
+  stepped edges".* The diagnosis was right and the cause was one level deeper
+  than "no falloff": the silhouettes were soft ellipses painted until they ran
+  off their frame, so the frame **cut** them (26 % and 42 % alpha on the border,
+  measured), the shadow reused the same frame (hence rectangles of darkening),
+  and the atlas' NEAREST sampling turned the surviving gradient into 3–4 px
+  plateaus. `render/clouds.ts` now generates the silhouette as a field that is
+  exactly zero on the border and C¹ everywhere, the shadow is the same lobe
+  layout with a wider edge, and the weather frames live in a LINEAR-sampled
+  atlas of their own; the fog brush became periodic, because it is a tiling
+  sprite and its old border was 28 % opaque. Verified by 10 tests, by the
+  before/after pair in `docs/verification/s46-*.png`, and by the seam measured
+  on the shipped tile (2/255 across the join).
+- **A cloud's shadow does not obey the sun's azimuth (declared 2026-11-15,
+  session 46).** The weather layer is seven screen-space sprites whose shadows
+  drift with the wind and with the camera plane; they are not projected from
+  the cloud's position through the sun's altitude and azimuth the way a body's
+  or a tree's shadow is. The two layers therefore agree about *how much* light
+  is blocked (`smooth.cloud`) but not about *where* a cloud's shadow falls. The
+  honest fix is to place each shadow at its cloud's ground point derived from
+  the one ephemeris (`altitude/azimuth` × a documented cloud-deck height), which
+  is a change of the layer's geometry, not of its paint: declared, not faked.
+- **The fog brush is one 256 px tile and a screen-space overlay (declared
+  2026-11-15, session 46).** It joins itself now (measured: 2/255 across the
+  seam), but at 1:1 it is a fixed-size pattern and it is not tied to the ground
+  under the camera, so walking does not make the fog field flow past the player.
+  It also uses `SCREEN` blending at `smooth.fog × 0.35`, which is an advanced
+  blend like the old cloud shadow was — five lines of measurement say it is one
+  sprite, so it was left as it is rather than re-drawn for the same reason.
+- **No frame rate has been measured on a GPU for the weather layer (declared
+  2026-11-15, session 46).** The x86 host's headless Chrome runs on SwiftShader:
+  at 1600 × 1000 with cloud forced to 0.7, the scene is **15.4 fps without the
+  layer and 13.0–13.1 with it** (old and new implementation alike, which is why
+  no fps claim is made for the blend change). On the Pi's own display and on a
+  real GPU the same two sprites-per-cloud are fill-limited by the screen, not by
+  the CPU, but that is reasoning and not a measurement.
 - **The world menu knows the kinds of thing the world has today (declared
   2026-11-15, session 43).** `WorldHit` answers for a **body**, a **tile**, and
   the three records a hand can take back (a fire, moved ground, a change of

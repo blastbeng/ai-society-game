@@ -550,3 +550,42 @@ person: the marked body visible beside the menu, no sheet), `s43-menu-dig-1600.p
 `s43-menu-mobile-390.png` (390×844, above the finger, 44 px rows). Produced by
 `scripts/capture.mjs --menu point|body --menu-act burn|dig|weather`, the mobile
 one through a real CDP touch and an 850 ms hold.
+
+## 17. A field, not a blob (2026-11-15, session 46)
+
+Three rules, learned from one defect that had three causes: the weather layer's
+silhouettes were soft ellipses painted until they reached the edge of their
+frame, and the frame ended them on a straight line.
+
+**1. A silhouette is zero on the border of its frame.** A frame is a rectangle,
+not a shape. Anything soft that is painted into a fixed canvas — a cloud, a
+smoke plume, a glow, a decal — must be generated as a **field** whose value is
+exactly zero at the border (an envelope, plus a clamp on every blob's support),
+and it must be C¹, so no step can survive the stretch. Measured on the old art:
+26 % and 42 % alpha on the border of the two cloud variants, 28 % on the fog.
+
+**2. A shadow is its own object's silhouette.** The shadow of a cloud samples
+the cloud's *own* lobe layout with a wider spread and a slower saturation; the
+shadow of a tree is the tree's crown flattened (`§9`); the shadow of a stone is
+the stone's footprint. Two generators for a thing and its shadow are two answers
+to "where is the light blocked".
+
+**3. A gradient is not pixel art, so it is not sampled like pixel art.** The
+world atlas is NEAREST and stays NEAREST. Soft frames live in their own small
+atlas, sampled LINEAR at every zoom (`Art.setSampling` skips it), because a
+320-texel gradient stretched 2–3× through NEAREST arrives as 3–4 px plateaus.
+And any texture drawn as a **TilingSprite** must be periodic on both axes
+(integer-frequency functions), or the tile joins itself with a line.
+
+**Forbidden from now on:** a soft brush painted to the canvas edge; a shadow
+built from a different generator than the thing it belongs to; a gradient in the
+NEAREST atlas; a tiling brush that is not periodic; a `MULTIPLY` blend for a
+darkening under ~10 % (it is an advanced blend: a backbuffer copy per sprite).
+
+**Checks.** `docs/verification/s46-clouds-before-1600.png` and
+`s46-clouds-after-1600.png` (same place, same minute), `s46-clouds-cover-1600.png`
+(the full-cover frame: a soft cumulus, no rectangle),
+`s46-fog-tile-2x2.png` (the brush tiled 2 × 2 at 4×, measured seam 2/255), and
+`apps/web/test/clouds.test.ts` (ten tests: the border is transparent on every
+variant, no step between neighbouring texels, the shadow holds every point its
+cloud covers, the fog repeats exactly).
