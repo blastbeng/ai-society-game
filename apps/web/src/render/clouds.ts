@@ -49,13 +49,13 @@ export const CLOUD = {
   MARGIN_X: 0.13,
   MARGIN_Y: 0.16,
   /** Blob count of one variant. A cumulus is a mass of a dozen lobes. */
-  BLOBS: 14,
+  BLOBS: 16,
   /** Blob radius as a fraction of the frame's width (the vertical one is
    *  `FLATTEN` of it: a cloud is wider than it is tall). */
-  MIN_RADIUS: 0.12,
-  MAX_RADIUS: 0.3,
+  MIN_RADIUS: 0.14,
+  MAX_RADIUS: 0.34,
   /** How far a blob's centre may stray from the frame's centre, of its width. */
-  CENTRE_SPREAD: 0.42,
+  CENTRE_SPREAD: 0.46,
   FLATTEN: 0.6,
   MIN_WEIGHT: 0.6,
   MAX_WEIGHT: 1,
