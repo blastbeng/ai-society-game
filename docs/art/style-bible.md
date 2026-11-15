@@ -498,3 +498,55 @@ would want a few frames of animation and a warmer rim on the ash. At 2× the ash
 is flat where the ground detail would be, because the scar is an overlay and not
 a repaint of the tiles (the reason is in the README: the radius changes every
 simulated minute, and repainting chunks every minute is how a map drops frames).
+
+## 16. The world menu: an answer, not a panel (2026-11-15, session 43)
+
+The hand acts on the map, so the interface of the hand lives **on the map**: a
+context menu that says what is under the pointer and what can be done about it.
+The rules below are the ones the frames caught being wrong, one by one.
+
+**Placement.** It stands **beside** what it names, never on it. A body is
+~140 px tall at the follow zoom and the pointer lands on its chest, so the offset
+is computed from the *drawn box* of the whole figure (`bodyScreenBox`), not from
+the pixel clicked: to the right of the body, to its left where the window has no
+room, vertically centred on its middle. Over a tile, it stands 14 px to the
+lower right of the point and crosses to the other side where that would leave
+the frame. On a coarse pointer (*a finger stays on the glass*) it opens **above**
+the point, centred on it, with 44 px rows; below only where there is no room
+above. 10 px of padding from every window edge, always.
+
+**The scrim** is `rgba(4, 9, 17, 0.16)` — 16 %. At 28 % the world under it went
+grey and the menu read as a modal that had switched the game off; at 16 % the
+popover still separates from the ground and the ground still reads. The menu's
+own background is opaque (`rgba(19,34,54,.98)` → `rgba(10,20,34,.98)`) and does
+the work of legibility; the scrim only does the work of focus.
+
+**An act that cannot be taken is shown, disabled, with its reason** in the
+server's own words (*water does not burn*, *the body is dead*) — never removed.
+A hidden entry teaches nothing, and a menu that shrinks to two lines over water
+makes the player think the game is broken instead of the ground.
+
+**One question, one panel.** A right click marks the body it is about (the
+selection ring at 55 % alpha) and opens nothing else: the inhabitant sheet
+belongs to its `Details` entry. Two panels for one gesture, on a 390 px screen,
+is a screen with no world on it.
+
+**The forms are docked, not floating.** A form that opens on the ground it will
+change hides the preview that justifies it: the three world acts open inside the
+menu, docked to the right edge on a desktop and to the bottom on a phone, with
+the preview rings drawn by the engine on the map. The dock is measured once and
+clamped; it never covers the point that asked.
+
+**Words.** A label says what the world does, not what the code calls it: *Light
+a fire here · Dig here · Change the weather here · Take it back*, and a slider is
+*Width*, *Depth*, *Distance*, *Radius* — because "How wide the hole" wraps onto
+two lines inside a 100 px column and a wrapped label is a label read twice.
+
+**Checks.** `docs/verification/s43-menu-place-1600.png` (the menu over shallow
+water: the spark disabled with its reason), `s43-menu-body-1600.png` (over a
+person: the marked body visible beside the menu, no sheet), `s43-menu-dig-1600.png`
+(the form docked, both rings on the ground, the metres in the preview),
+`s43-menu-weather-1600.png` (the live *now → after* of the air) and
+`s43-menu-mobile-390.png` (390×844, above the finger, 44 px rows). Produced by
+`scripts/capture.mjs --menu point|body --menu-act burn|dig|weather`, the mobile
+one through a real CDP touch and an 850 ms hold.

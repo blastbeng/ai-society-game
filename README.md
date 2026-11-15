@@ -295,7 +295,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | **in progress (session 42: the ground can burn)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" |
+| S10 — the player in the world | **in progress (session 43: the hand acts where the world is pointed at)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" Session 43: **the hand acts where the world is pointed at** — the three means left the World drawer and became a **context menu** on the map (right button, held finger, menu key) that names what is under the pointer (a person, a place, a record to take back), shows an act it cannot take with the server's own reason, opens its form docked clear of the ground it will change, and never covers the thing it is about. Every label rewritten in both languages. |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -796,6 +796,95 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 43 — the world answers where you point
+
+The hand's three means (a spark, the ground, the air of a place) lived inside
+the **World drawer**, one block each, under the climate and the population: a
+section of the interface the player had to find *before* they could act on the
+world they were looking at. Nothing in a sandbox should be hidden in a menu of
+headings, and a panel that fills a form for "the air" is a form about nothing —
+the world is a place, and a hand acts on a place. This session moves the hand
+onto the map and rewrites what it says.
+
+**What a hand does now.** Right button on a desktop, a held finger on a phone,
+the menu key on a keyboard: all three ask the engine *what is under this point*,
+and the answer is built from the records the engine already draws — never from
+the state of a drawer.
+
+| Under the pointer | What the menu offers |
+| --- | --- |
+| a body (inhabitant, alive or dead) | **This person**: talk to her/him, follow (or release), hand over food, hand over water, details |
+| a tile | **This place**: light a fire here, dig here, change the weather here |
+| a running front / moved ground / air in force | **Take it back**: put the fire out, put the ground back, undo this weather — only for its author or an administrator, as the server says |
+| water | the same place acts, with the spark **shown and explained**: *water does not burn* |
+
+**Three rules the menu keeps.**
+
+1. **An act that cannot be taken is shown, not hidden.** A button that vanishes
+   teaches nothing: a player who right-clicks water and finds no fire learns
+   nothing about fire. The entry stays, disabled, with the reason in the same
+   words the server would refuse it in (`ui/refusal.ts` turns the server's codes
+   into a sentence in both languages).
+2. **It stands beside the thing, never on it.** The pointer lands on a chest
+   140 px tall: the hit carries the drawn box of the body it found and the menu
+   stands clear of the whole figure — right, or left where the window has no
+   room right — centred on its middle. On a phone, where the hand stays on the
+   glass, it opens *above* the finger. A 16 % scrim separates the popover from a
+   world that has to stay readable.
+3. **One question, one panel.** A right click on a body *marks* it (a softer
+   ring, `askBody`) and does not open the inhabitant sheet: the sheet is a whole
+   panel about one person and it arrives when the menu's own **Details** entry
+   asks for it. Before, the two opened together and the sheet took a third of
+   the screen the player was pointing at.
+
+**The three forms, in the menu.** The acts that change the world open a short
+form *inside* the popover, docked clear of the ground it will change (right on a
+desktop, bottom on a phone), with the preview drawn on the map by the engine:
+the two rings of a hole and the heap downhill, the disc of a change of weather,
+the ignition of a spark. Every number printed is computed with the same
+functions the server reads (`weatherAt`, `groundShapeOf`, `heightWith`,
+`fuelAt`) at the minute the screen drew.
+
+**Deleted, not wrapped.** `AirPanel`, `GroundPanel`, `FirePanel` and the
+`FIELD_UI` table left the World drawer: **~560 lines removed**. The drawer keeps
+one line of prose (`Your hand`) that says where the hand is now.
+
+**The words.** The whole block was rewritten in both languages, because the old
+one talked about the engine instead of the world ("push the air" — a hand does
+not push air; it changes the weather where it stands). Now: *Light a fire here ·
+Dig here · Change the weather here · Hand over food · Details · Take it back ·
+water does not burn · the body is dead*. Italian follows the same voice
+(*Accendi un fuoco qui · Scava qui · Cambia il tempo qui · Annulla …*). Two
+labels that were still hardcoded English (`Scale`, `Accessibility`), the four
+keyboard hints of the tutorial and the two remaining English words in the sheet
+header are dictionary entries as well; the sheet now names an **age** ("Male ·
+50 years") instead of a life phase ("Adults"), which answered *who?* with
+*nothing*.
+
+**Files.** New: `apps/web/src/render/hit.ts` (`WorldHit`, `fireAt`, `shiftAt`,
+`forcingAt` — pure, tested without a browser), `apps/web/src/ui/worldMenu.ts`
+(`menuSections`, `menuTitle`, `menuSubtitle`, `placeMenu`), `apps/web/src/ui/refusal.ts`,
+`apps/web/src/ui/ActPanels.tsx`, `apps/web/src/ui/WorldMenu.tsx`.
+Changed: `render/world.ts` (`hitAt`, `onContext`, the long press with its
+slop and vibration, `askBody`, `bodyScreenBox`, the menu key at the next
+tick), `ui/MapCanvas.tsx`, `App.tsx`, `ui/Drawers.tsx`, `i18n.ts`, `styles.css`
+(`.act-*`, `.world-menu`, `.menu-*`, 44 px rows on touch), `scripts/capture.mjs`
+(`--menu point|body`, `--menu-act burn|dig|weather`, `--body`, and the CDP touch
+of a real long press).
+
+**Verified.** `npm run typecheck` clean on all four projects and the **whole
+suite green on the x86 host: 50 files, 524 tests, 158.8 s** (new:
+`apps/web/test/worldmenu.test.ts`, **16 tests** — the hit tests against the same
+geometry the map draws, the sections per kind of hit, the reasons, the take-back
+gating, the titles in both languages, the placement of the menu beside a body and
+above a finger, and a guard that no label says *push*). Five frames taken through
+the shipped renderer (`docs/verification/s43-menu-*.png`): the menu over a
+shallow-water tile (the spark disabled with its reason), over a person (the
+marked body visible beside the menu, no sheet), the dig form docked with the two
+rings on the ground and `52 m → 50 m · level 22 · Earth moved ≈ 6032 m³`, the
+weather form with `Now 18 °C Clear → 24 °C Clear`, and the same menu on a phone
+at 390×844 opened above the finger with 44 px rows.
 
 ### 2026-11-15, session 42 — the ground can burn, and the wind decides how far
 
@@ -3418,6 +3507,23 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+### Session 43 — the world answers where you point
+
+| Audit (session 43) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the seven files this session rewrote (`render/hit.ts`, `render/world.ts`, `ui/worldMenu.ts`, `ui/WorldMenu.tsx`, `ui/ActPanels.tsx`, `App.tsx`, `ui/BodySheet.tsx`) → **20 hits, every one a budget of drawing or a limit of the hand**: `MAX_INFLIGHT`/`MAX_ARRIVED`/`BUILD_BUDGET_MS`/`MIN_CHUNK_CACHE` (chunk streaming, session 4), `gpu.slice(0, 32)` and `device.slice(0, 33)` (a device name cut to fit the diagnostics line), `PLAYER.FORCE_*`/`SHIFT_*` slider maxima (the documented physical reach of one act), and `charAt(0).toUpperCase()` string slicing in a message. **Nothing limits what the world may hold**: the menu reads `bodies`, `fires`, `shifts`, `forcings` as they are and prunes nothing |
+| Sandbox | `packages/world/test/purity.test.ts` green (in the suite below). Tree-wide `grep -rniE "\bobjective\b\|\bquest\b\|\bmission\b\|\bvictory\b\|\bdefeat\b\|\bscore\b\|\bachievement\b\|\bunlock\b\|\blevel up\b\|\bgame over\b\|\bcampaign\b\|\bchapter\b"` over `packages/world/src`, `packages/sim/src`, `apps/server/src`, `apps/web/src` → **every hit a substring or the spawn's own vocabulary**: `quest` **151** (`request`, `question`), `mission` **25** (`permission`, `transmission`, `submission`), `score` **15** (the *score of a place* at spawn), `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation); `objective`, `victory`, `defeat`, `achievement`, `level up`, `game over`, `campaign`, `chapter` → **0**. The menu offers *means*, never a goal: it names the world under the pointer and asks nothing of the player, and a player who never right-clicks sees exactly the world of session 42. The idle clause is untouched and green (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the four source trees → **0**. The menu is HTML over a PIXI canvas and reads the projection the engine already has (`bodyScreenPoint`, `worldLayer`, `zoom`); it adds no drawing of its own except the preview rings, which are the existing `Graphics` layers in the isometric projection at each tile's `level`. Elevation is still simulation state; north is still up; the camera still pans, zooms and follows |
+| Scale | `TILE_PX`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **0 occurrences** in the touched screen files: no sprite changed size. The one new geometry is `bodyScreenBox`, which *reads* those numbers to place a popover — and it is measured against the same drawn figure `pickBody` picks, so a body is exactly as tall on screen as it was |
+| Art | five frames through the shipped renderer on the x86 host, `docs/verification/s43-menu-place-1600.png`, `s43-menu-body-1600.png`, `s43-menu-dig-1600.png`, `s43-menu-weather-1600.png`, `s43-menu-mobile-390.png`. **Three of them made a change happen**: the first body frame showed the menu over the chest it named (→ `bodyScreenBox` + `placeMenu` beside the body), the same frame showed the whole inhabitant sheet opening with it (→ `askBody`, the sheet only from *Details*), the first mobile frame showed the menu under the finger (→ *above* on a coarse pointer), and the scrim at 28 % made the world look switched off (→ 16 %). The rules are written into `docs/art/style-bible.md` §16 |
+| Purity | `npm run typecheck` **clean on all four projects** and **the whole suite green on the final tree (commit `98b8dc4`): 50 files, 524 tests, 158.8 s** (`npx vitest run` on the x86 host). New: `apps/web/test/worldmenu.test.ts` **16 tests** |
+| Determinism | nothing in the unit touches the tick, the RNG or the clock: the menu is a screen, `hitAt` is a pure read of records the engine already holds, and the three acts are the same `POST/DELETE` calls as before, journaled by the server. No new state, so the digest of an idle world is unchanged |
+| No LLM in the tick | nothing in the unit imports `@ais/llm` or `@ais/mcp`; the menu speaks to the REST API only, and with the gateway off every entry behaves identically |
+| Weather coherence | the weather form's preview reads the one `weatherAt` at `FrameInfo.simMinutes` — the minute the screen drew — and the server reads the same function on the act; there is no second weather on the menu's side |
+| Gateway off / replay | identical: no new route, no new record, no new field in the snapshot |
+| Host | x86 `ops@192.0.2.12` **online** (16 cores): `npm run typecheck` (four projects, clean), the whole suite (twice: 521 then **524** after the last two fixes), and all five screenshots with the system Google Chrome on SwiftShader. The Pi (`192.0.2.11`, hostname `armhost`) built the bundles (`assets/index-DCuEVjvU.js` **941.78 kB**, gzip 293.62 kB; `index-DSdzKQHS.css`; `chunkWorker-XXzD3tKN.js`; `apps/server/dist/server.cjs`) and the two `linux/arm64` images, and `sudo systemctl restart docker-compose@ai-society-game` brought the stack up: `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` **200** with world `society` at tick 121 101, **932 events**, digest `5eaef20b1dfdcb65`, `will.enabled true`, journal 772. The served bundle **is** the one built (`index-DCuEVjvU.js` on the wire) and carries the new words — `Dig here`, `Details`, `water does not burn`, `Annulla`, `Scava qui` each once — while `Set the ground alight` and every "push the air" string are **gone** from it |
+| Verdicts | `AirPanel`/`GroundPanel`/`FirePanel`/`FIELD_UI` **deleted** (~560 lines: a form about "the air", a section of a drawer where the world should have answered); `render/world.ts`'s input handlers **extended**, not rewritten (`hitAt`, `onContext`, the long press, `askBody`, `bodyScreenBox`); `bodyScreenPoint` **kept** and reused by the menu key instead of a second projection; `errorText` in `NpcChat.tsx` **replaced** by the shared `refusalText`; the sheet header **fixed** (a life phase where an age belonged) |
+
 ### Session 42 — the ground can burn
 
 The x86 host (`ssh ops@192.0.2.12`) was **offline** at the start of the
@@ -4159,6 +4265,31 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-15, session 43 — the x86 host online, the Pi for the deploy.** Both
+machines were up: `ssh ops@192.0.2.12` answered with 16 cores and the Pi
+(`192.0.2.11`, hostname `armhost`) was the machine this session ran from. The
+tree travelled through the bare mirror (`git push
+ops@192.0.2.12:/home/ops/ai-society-game.git main`, `git pull --ff-only`),
+and everything heavy ran there: `npm run typecheck` on the four projects, the
+whole suite twice (50 files, 521 then **524** tests, 158.8 s), and the five
+screenshots with the system Google Chrome (WebGL2 on SwiftShader — the page
+reports the renderer it got). The Pi kept the build and the deploy, as the
+protocol asks: `npm run build` (17.7 s) and the two `linux/arm64` images, then
+`sudo systemctl restart docker-compose@ai-society-game`.
+
+The deployed instance answers: `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `GET /api/status` **200**
+(world `society`, tick 121 101, 932 events, digest `5eaef20b1dfdcb65`, `will`
+enabled, journal 772), both containers up. **One limit of the harness, declared**:
+`scripts/capture.mjs` photographs the map through `?preview=1`, which is
+`import.meta.env.DEV`-only by design (a visitor with no session must not get a
+world), so the *deployed* build cannot be photographed by it — the proof that the
+deployment serves this session's work is the served bundle itself
+(`index-DCuEVjvU.js`, byte-identical to the one built, and carrying the new
+entries and none of the old ones) rather than a frame. The Pi's own Chromium also
+refused a WebGL2 context for the harness (`page.waitForFunction` timeout at the
+canvas), which is the second reason every frame comes from the x86 host.
+
 **2026-11-15, session 42 — the x86 host came back at 15:20, and everything heavy
 ran there.** `ssh ops@192.0.2.12` answered with 16 cores and 60 GB free; the
 tree was synchronised through the bare mirror (`git push
@@ -4672,6 +4803,22 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **The shadow of a cloud is a hard-edged diamond (open since before this
+  session, declared 2026-11-15, session 43).** At 30–60 % cloud the meadow shows
+  wide dark bands with straight, stepped edges — the cloud shadows are projected
+  diamonds with no falloff, so they read as a pattern painted on the grass
+  instead of a cloud passing over it. It is **not** a terrain seam and not new
+  (the frames of sessions 27 and 42 have it); the fix is a soft-edged shadow
+  sprite (a blurred alpha mask per cloud, or one radial texture per size class),
+  which belongs to the light pass and is **the next art unit**, declared here
+  rather than silently carried.
+- **The world menu knows the kinds of thing the world has today (declared
+  2026-11-15, session 43).** `WorldHit` answers for a **body**, a **tile**, and
+  the three records a hand can take back (a fire, moved ground, a change of
+  weather). There are no animals, structures, props or settlements in the
+  simulation yet, so there is nothing else to point at: when the world grows one,
+  it adds a field to `WorldHit` (one place, filled from the record the engine
+  already draws) and a section to `menuSections` — not a second menu.
 - **A front has one radius, so it cannot split round a lake (declared 2026-11-15,
   session 42).** The head of a fire is one point: when it meets water the whole
   front is stopped, where a real fire would divide and burn along the shore. The

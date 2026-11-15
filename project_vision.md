@@ -2729,6 +2729,55 @@ its 60 s pause: the last word of the chain is never excluded.
   not have it". Rule: **absence in one read is not absence in the world**, the
   same principle already applied to the chain itself.
 
+### 2026-11-15, session 43 — the hand acts where the world is pointed at
+
+- **The hand's interface lives in the world, not in a drawer.** The three means
+  of §"The player in the world" (a spark, the ground, the air of a place) were
+  three blocks inside the World drawer, between the climate and the population.
+  That was wrong for two reasons and both are structural, not cosmetic: a
+  sandbox asks the player to *read the world*, and an act hidden in a heading is
+  an act the player must remember instead of see; and a form about "the air" is
+  a form about nothing — the world is a place, and a hand acts on a place. The
+  acts are now a **context menu on the map**: right button, held finger, menu
+  key, all three answered by the engine with what is actually under the pointer
+  (`WorldHit`), never by which drawer is open. **Decision**: no world act may
+  ever be offered by a list outside the map again; a new means adds a section to
+  the menu and a field to the hit, in that one place.
+- **The menu is built from records, not from a catalogue of acts.** `menuSections`
+  reads the hit — a body, a tile, a fire, moved ground, air in force — and the
+  sections *follow*: a place always offers its three means, a body offers only
+  what can be done to a person, and the take-back section appears only where a
+  record exists that this hand may revoke. **Trade-off**: an act that cannot be
+  taken here is *shown, disabled, with the server's own reason* rather than
+  hidden. That is more code and more words, and it is the only version that
+  teaches: a menu that shrinks over water makes the player believe the game is
+  broken, not the ground.
+- **Asking is not selecting.** A right click on a body *marks* it (`askBody`: the
+  selection ring at 55 %) and opens nothing else; the inhabitant sheet opens
+  only from its own `Details` entry. The first frame of the session opened both
+  and showed why: the sheet took a third of a 1600 px screen and the lower half
+  of a 390 px one, for a gesture that only asked *who is this and what can I do*.
+  **Rule**: one gesture, one panel; a panel that answers a question arrives when
+  the question is asked.
+- **The menu never covers what it is about, and the world stays readable under
+  it.** The offset is computed from the *drawn box* of the body (`bodyScreenBox`,
+  the same geometry `pickBody` picks on), not from the clicked pixel; on a coarse
+  pointer it opens above the finger; the scrim is 16 % and not 28 %, because at
+  28 % the map went grey and the popover read as a modal that had switched the
+  world off. The rules are §16 of `docs/art/style-bible.md`.
+- **The words are part of the interface.** Every label of the hand was rewritten
+  in both languages: the hand *lights a fire here, digs here, changes the weather
+  here* and *takes it back*; it does not "push the air", and the old sentences
+  spoke about the engine instead of the world. Undo is *Annulla*, a person is
+  *Male · 50 years* (an age, not the life phase "Adults"), and a refusal is a
+  sentence in the language of the reader (`ui/refusal.ts` is the one place where
+  a server code becomes words).
+- **What this changes for the milestones.** S10 gains its interface, not its
+  means: the acts of sessions 39–42 are the same records, cooldowns and journals,
+  reached where the world is. S8's "contextual menus on right click / long press"
+  and "the UI never tells the player what to do" are satisfied for the hand and
+  are now the shape any later panel must follow.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
