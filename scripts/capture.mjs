@@ -270,18 +270,19 @@ if (menu === 'body') {
   await page.waitForTimeout(1800);
 }
 if (menu) {
-  const at = await page.evaluate(() => {
+  const aboutBody = menu === 'body';
+  const at = await page.evaluate((isBody) => {
     const e = window.__ais;
     const rect = e.app.view.getBoundingClientRect();
     // A question about a body is asked where the body is drawn — the chest of
     // the person, which is where a hand would put the pointer — so the shot
     // cannot photograph a menu that is about somebody else by accident.
-    const point = menu === 'body' && window.__aisShotBody ? e.bodyScreenPoint(window.__aisShotBody) : null;
+    const point = isBody && window.__aisShotBody ? e.bodyScreenPoint(window.__aisShotBody) : null;
     if (point && point.visible) {
       return { x: rect.left + point.x, y: rect.top + point.y - point.headPx * 0.55 };
     }
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  });
+  }, aboutBody);
   if (mobile) {
     // A held finger, through the browser's own touch pipeline: the same
     // `pointerdown` with `pointerType: 'touch'` the long press waits on.
