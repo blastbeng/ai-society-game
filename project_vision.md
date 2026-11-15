@@ -2825,6 +2825,24 @@ its 60 s pause: the last word of the chain is never excluded.
   growing, so the admin's "does this model answer?" reported every reasoning
   model as dead at the room this world uses. It now walks the same
   `askModel` (retry + grow), because a diagnostic that lies is worse than none.
+- **An echo is the instruction coming back, never the body talking about
+  itself.** `parseSpeech` was given `system + user`, and the user message is the
+  body's observation — so any line that described the body's own state shared
+  four-word runs with it, and one live line was thrown away while a model had
+  answered. **Decision**: `SpeechPrompt` exposes `instruction` (the instructions
+  alone) and that is what the validator is given; the observation may be echoed
+  freely, because a hungry body saying it is hungry *is* the world. **Trade-off**:
+  a model that parrots the observation JSON is no longer refused — it is instead
+  refused by the observation not being a sentence: keys and numbers in a speech
+  bubble read as machinery to the player, and a later guard, if one is needed,
+  must be built on *shape* (a brace, a key name) and not on the words the body
+  legitimately shares with its own state.
+- **A refused line is part of the record.** The chat kept only *why* a model's
+  line was thrown away, never the line, so the first live `echo` of this session
+  cannot be diagnosed; the `player.speak` audit now keeps `reason` and `draft`
+  (240 characters). **Decision**: the words a model produced for a body are
+  audit data — never shown to the player, never part of the snapshot — and any
+  future refusal of model output keeps them the same way.
 
 ## 3. Open questions
 

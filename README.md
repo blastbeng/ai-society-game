@@ -897,6 +897,23 @@ Before this session the same table answered the same question with
 `via: fallback … orpheus-arabic-saudi: HTTP 400; ollama-cloud/mimo-v2.6-flash:
 HTTP 402`.
 
+**Five more lines after the redeploy**, on five bodies of the running world:
+
+```
+1mmgo88-0  "Ciao, chi sei?"    → "Io sono una donna, qui nel prato."     network  groq/qwen/qwen3.8-27b
+1mmgo88-3  "Ciao, come stai?"  → "Ciao, sto bene grazie e tu come stai?" network  groq/allam-2-7b
+1mmgo88-1  "Hai fame?"         → "Ciao, sto bene grazie e tu come stai?" network  groq/allam-2-7b
+1mmgo88-2  "Hai fame?"         → "Ciao, sto bene grazie e tu come stai?" network  groq/allam-2-7b
+1mmgo88-3  "Hai fame?"         → "Ti guarda, e non dice nulla."           fallback
+           reason: "llm unavailable (budget): 21 requests in the last minute,
+                    cap 20 for the fast chain"
+```
+
+Four of five from a model, over two providers; the fifth is the **named** one —
+the minute's budget, spent by my own four questions on top of the band's will —
+and the audit now carries that sentence under the act (`audit`, `player.speak`,
+`details.reason`). A silence that says *which* silence it was, in the record.
+
 **A line was refused as an "echo", and the record did not say which.** The
 second and third live questions came back with `reason: "echo"`: a model had
 answered (4 s of latency, so it did), and `echoesPrompt` threw the line away.
@@ -4954,6 +4971,29 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **Two providers on this deployment cannot answer (declared 2026-11-15, session
+  44).** `ollama-cloud/*` (all 24 ids) answers `HTTP 402`: the account has no
+  credit, so the whole surface rests for two minutes at a time and is retried;
+  `gpt4free/auto` hangs until `LLM_TIMEOUT_MS` (12 s), so it is kept last and its
+  group is reached only when nothing else answers. Neither is a defect of the
+  code, and neither can be fixed from here: the fix is credit on the first and a
+  responsive alias on the second, or a different `LLM_CHAIN`. What the code now
+  guarantees is that neither of them can spend a chat's deadline alone, and that
+  the silence they leave is named.
+- **A chat line can be refused by the minute's budget (declared 2026-11-15,
+  session 44).** `LLM_BUDGET_PER_MINUTE` is 20 on this deployment: four player
+  questions in a minute, on top of the band's will, meet the cap and the fifth
+  line answers with a reflex (`reason: "llm unavailable (budget): …"`). This is
+  the document's own rule — a budget of the *engine*, never of the world — but it
+  is visible to a person, so it is declared here. The next unit that touches it
+  should decide whether a *human* question may borrow from the next minute (and
+  pay for it there) instead of being refused.
+- **The `echo` guard has no record of what it refused before this session
+  (declared 2026-11-15, session 44).** One live line was refused as an echo while
+  a model had answered, and the record kept the reason but not the sentence, so
+  what it shared cannot be reconstructed. From this session `player.speak` writes
+  `reason` **and** `draft` (240 chars) to the audit log; a recurrence will be
+  diagnosable, this one is not.
 - **The shadow of a cloud is a hard-edged diamond (open since before this
   session, declared 2026-11-15, session 43).** At 30–60 % cloud the meadow shows
   wide dark bands with straight, stepped edges — the cloud shadows are projected
