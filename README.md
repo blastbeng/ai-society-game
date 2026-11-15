@@ -356,10 +356,12 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_BLACKLIST_BASE_MS` | `30000` | the first sentence of a sick model; every further offence doubles it |
 | `LLM_BLACKLIST_MAX_MS` | `43200000` (12 h) | the ceiling of a chronic offender; `synthetic/*` keeps its own 60 s pause |
 | `LLM_BLACKLIST_FORGIVE_MS` | `3600000` (1 h) | how long a model must answer without one failure before it earns a strike back |
-| `LLM_ATTEMPTS_PER_GROUP` | `2` | ids drawn from one chain group by a single question |
-| `LLM_ATTEMPTS_PER_ASK` | `6` | ids drawn by a single question, one of them always kept for the last group |
+| `LLM_ATTEMPTS_PER_ASK` | `8` | ids drawn by a single question — a *ceiling*, one of them always kept for the last group; the rule that stops the walk is the clock (session 44) |
+| `LLM_ASK_DEADLINE_MS` | `45000` | how long one question may spend on the network before it reports a `deadline`: a deliberation has 45 s, a one-to-one line asks for 20 s itself |
+| `LLM_REASONING_FLOOR_TOKENS` | `600` | the room a model is given on the second try when it was cut off in the middle of its thinking (`finish_reason: length`): a truncation is a small request, not a sick model |
+| `LLM_FAST_RESERVE_PER_MINUTE` | *(computed)* | questions of the window the fast chain keeps for itself, so the band's will cannot empty the minute a person is waiting in; computed as 40 % of `LLM_BUDGET_PER_MINUTE` and **zero below 6/min**, where a tiny window is already all room |
 | `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical. The panel stores an edited key encrypted with `APP_SECRET`, never returns it, and the environment stays the fallback |
-| `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure |
+| `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure; a single attempt is also cut at what is left of the question's deadline |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
 | `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
 | `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | the primary chain, verbatim from the constitution: groups `,` tried in order, `\|` shuffled on every request. `provider/*` is a **surface** — every model the gateway catalogue serves behind that provider, chat-capable ones only, tried in random order; a failing model is benched alone, never its provider (session 23) |
@@ -796,6 +798,102 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 44 — a silence has a name, and the question has a clock
+
+A stranger spoke to a body and the body answered with a reflex. That is a
+legitimate answer — the reflex layer is the body — but it was happening *every
+time*, with a chain of thirty-six ids behind it, and the record the server keeps
+said why in one line:
+
+```
+tick 106841.5 speak {"answer":"Ti guarda, e non dice nulla.","via":"fallback","model":null,
+  "reason":"llm unavailable: groq/canopylabs/orpheus-arabic-saudi: HTTP 400;
+            ollama-cloud/mimo-v2.6-flash: HTTP 402"}
+```
+
+Two ids asked, out of thirty-six, and both of them junk: a **text-to-speech**
+model and a provider whose account has **no credit**. The chain was not broken;
+it was *drawing lots against itself*. Three defects, all of them real, all of
+them in `packages/llm` — which is to say in **every** caller: the will, the
+collective, the invention pipeline and the one-to-one chat.
+
+**1. Where a model puts its answer.** `once()` read `choices[0].message.content`
+and nothing else. Every reasoning model on this gateway writes its *thinking*
+into `reasoning_content` first and fills `content` only at the end: with a token
+budget that paid for the answer alone, it returned an **empty** `content`. The
+client called that "empty answer", flagged it `fault: true`, and **benched a
+healthy model** — 30 s, doubling, up to 12 h. Two chat lines and the chain had
+lost the models that answered. Now one reader (`firstText`) reads `content`,
+`reasoning_content`, `reasoning` and content-part arrays, and a *cut-off* thought
+(`finish_reason: length`) is never passed off as an answer.
+
+**2. A small request is not a sick model.** A model cut off in the middle of its
+thinking has not failed: the request was too small. That case is now a
+`truncation`: it costs the model nothing, and it is followed by one **grow** — a
+second ask with `LLM_REASONING_FLOOR_TOKENS` (600) of room — which is not a
+retry, because the first attempt was never given the chance to answer.
+
+**3. The chain was a lottery, and nothing bounded the clock.** Two draws per
+group over a shuffled group of thirty-six ids: two dead draws and the question
+was over, with `openrouter/free` never asked. Meanwhile nothing bounded *time* —
+with `LLM_TIMEOUT_MS=12000` and `gpt4free` hanging, a chat could spend its whole
+life on one id and never reach the small model behind it. Now: the rule that
+stops the walk is **the clock** (`LLM_ASK_DEADLINE_MS`, 45 s for a deliberation,
+**20 s** for a line a person is waiting on), one attempt is cut at *what is left
+of the deadline* (never past `LLM_TIMEOUT_MS`), a retry is not owed to a question
+that has run out of time, and `LLM_ATTEMPTS_PER_ASK` (8) survives only as a
+ceiling against a catalogue of dead ids.
+
+**How the chain is walked now** (`ordered`, `interleave`): models that answered
+and are not benched → unknown → failed, shuffled *inside* each tier, then
+round-robin **across surfaces**, so a dead draw costs one draw instead of the
+whole group, and one unpaid provider cannot take the first eight.
+
+**A silence has a name.** `LlmUnavailable` now carries a `code` —
+`not-configured`, `budget`, `breaker`, `no-models`, `all-benched`, `deadline`,
+`no-answer` — because "no model in the chain" and "every model is resting" and
+"the minute's budget is gone" are three different evenings for whoever is
+watching, and the old message said none of them. The player reads it under the
+reflex line (`ui/llmWhy.ts`, EN/IT): *"every model in the chain is resting — try
+again in a minute"* is not the same sentence as *"no model answered in time"*.
+
+**The chat also asks properly.** 160 tokens became **320** (`LLM_MAX_TOKENS` is
+700 for a deliberation; a line is not one), and the chat declares its own 20 s.
+
+**Measured on this deployment** — `scripts/probe-llm.ts`, new, which reads the
+configuration *as the server does* (saved settings + `data/world.db`) and asks
+through the shipped client:
+
+| id | before | after |
+| --- | --- | --- |
+| `synthetic/syn:small:text` | content empty at 160 tokens → benched | **answers** in 3.7 s (`{"ok":true,…}`), 14.4 s when it must grow |
+| `groq/openai/gpt-oss-20b` | `finish_reason: length`, content empty | **answers** in 1.7 s |
+| `groq/canopylabs/orpheus-*` | HTTP 400 | HTTP 400 — a speech model is not asked any more than once |
+| `ollama-cloud/*` (24 ids) | HTTP 402 | HTTP 402 — the **surface** is rested 2 min, no model is benched |
+| `gpt4free/auto` | — | hangs to `LLM_TIMEOUT_MS`; kept last, and its 12 s no longer eat a chat |
+
+and the fast chain, asked for a line: `ANSWERED by openrouter/free in 8629 ms`
+(first run, after a 402 from `ollama-cloud`), `ANSWERED by groq/openai/gpt-oss-20b
+in 1263 ms` (second). `probe()` itself now asks the way a request asks (retry +
+grow), because "does this model answer?" was reporting every reasoning model as
+dead at the room this world uses.
+
+**Files.** Changed: `packages/llm/src/client.ts` (`LlmErrorCode`, `code` on
+`LlmUnavailable`, `ordered`/`interleave`, `askModel` with the grow and the
+deadline, `once` with `timeoutMs` and `firstText`, the fast reserve, `metrics()
+.budgetCap/deadlineMs/reasoningFloor`, public `expandedChain`, `probe` through
+`askModel`), `packages/llm/test/client.test.ts`, `apps/server/src/player.ts`
+(320 tokens, 20 s), `apps/server/src/deliberate.ts`, `apps/web/src/i18n.ts`,
+`apps/web/src/ui/NpcChat.tsx`. New: `apps/web/src/ui/llmWhy.ts`,
+`scripts/probe-llm.ts`.
+
+**Verified.** `npm run typecheck` clean on all four projects; `packages/llm` 37
+tests green (new: *grows the room of an answer cut off mid-thought*, *reads the
+answer a reasoning model leaves in reasoning_content*, *a silence says which
+silence it was* — four codes, *keeps a reserve of the window*, *asks the model
+that answered before, first*, and the deadline test now proves one attempt is cut
+at the deadline and the model is not blamed for it).
 
 ### 2026-11-15, session 43 — the world answers where you point
 

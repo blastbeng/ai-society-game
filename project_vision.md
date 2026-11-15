@@ -2778,6 +2778,54 @@ its 60 s pause: the last word of the chain is never excluded.
   and "the UI never tells the player what to do" are satisfied for the hand and
   are now the shape any later panel must follow.
 
+### 2026-11-15, session 44 — a question has a clock, and a silence has a name
+
+- **A model is not asked "once, quickly".** The client read
+  `choices[0].message.content` and treated an empty body as *the model's fault*.
+  Every reasoning model on this gateway writes its thinking into
+  `reasoning_content` first, so at the token limits this world uses (160 for a
+  chat line) the sentence never arrived — and the healthy model was benched for
+  30 s, doubling to 12 h, while the chain filled with ids that *do* answer in
+  `content`. **Decision**: an answer is read from wherever an OpenAI-compatible
+  gateway puts it (`content`, `reasoning_content`, `reasoning`, content parts),
+  and a **cut-off** answer (`finish_reason: length`, no text at all) is a
+  `truncation`, not a fault: it costs the model nothing and it buys **one grow**
+  (`LLM_REASONING_FLOOR_TOKENS`, 600) which is not a retry, because the first
+  attempt was never given room to answer.
+- **The rule that ends the walk is the clock, not the draw count.** Two draws per
+  group over a shuffled group of thirty-six was a lottery: two junk ids (a
+  speech model, a provider without credit) and the question was over while
+  `openrouter/free` was never asked. **Decision**: a question has a deadline
+  (`LLM_ASK_DEADLINE_MS`; 45 s for a deliberation, 20 s for a line somebody is
+  waiting on), one attempt is cut at *what is left of it* (never past
+  `LLM_TIMEOUT_MS`), a retry is not owed to a question out of time, and the draw
+  count survives only as a ceiling (8) so a catalogue of dead ids cannot be
+  walked end to end. **Trade-off**: a very slow model may be cut mid-answer; the
+  alternative is a chat that waits two minutes and then lies.
+- **Ordering is evidence, and it is interleaved across surfaces.** Models that
+  answered and are not benched come first, unknown second, failed last — each
+  tier shuffled, then round-robin across surfaces so that one unpaid provider
+  cannot take the first eight draws. **Trade-off**: a fresh deployment has no
+  evidence and is therefore still partly random; that is the honest state of a
+  chain nobody has asked anything yet.
+- **Every silence has a code.** `LlmUnavailable` carries
+  `not-configured | budget | breaker | no-models | all-benched | deadline |
+  no-answer`, and the one-to-one chat shows it under the reflex line
+  (`ui/llmWhy.ts`, both languages). **Decision**: no caller may report "the
+  model did not answer" when what happened was a spent budget, a resting chain
+  or an empty catalogue — an operator who reads the wrong one looks in the wrong
+  place, and a player who reads the wrong one believes the game is broken.
+- **The fast chain keeps a reserve of the minute.** The band's will asks all day;
+  a person asks once (20 requests a minute on this deployment, 12 for
+  deliberations, 8 reserved). **Decision**: the reserve is computed
+  (`LLM_FAST_RESERVE_PER_MINUTE`, 40 %) and **zero below 6/min**, where the
+  window is already all room; a chat never fails because the world thought too
+  much.
+- **The probe is a question like any other.** `probe()` asked once and without
+  growing, so the admin's "does this model answer?" reported every reasoning
+  model as dead at the room this world uses. It now walks the same
+  `askModel` (retry + grow), because a diagnostic that lies is worse than none.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

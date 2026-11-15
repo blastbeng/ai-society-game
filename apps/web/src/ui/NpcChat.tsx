@@ -6,6 +6,7 @@ import { dict, type Lang } from '../i18n';
 import { actionLabel } from './BodySheet';
 import { CloseIcon, TargetIcon } from './Icons';
 import { refusalText } from './refusal';
+import { whyText } from './llmWhy';
 
 /**
  * The conversation with one body, and the hand that may offer it matter.
@@ -102,8 +103,13 @@ export function NpcChat({
       onAnswer(bodyId, out.answer);
       // A line from the body layer is not a refusal: it is the body doing
       // something else, and the panel says so once so nobody mistakes it for
-      // silence from the model.
-      if (out.via === 'fallback') setNote(t.talkOffline);
+      // silence from the model — and, when the client said why, in one line
+      // under it: "every model is resting" is a different evening from "no
+      // model answered in time", and the player is the one waiting.
+      if (out.via === 'fallback') {
+        const why = whyText(lang, out.reason);
+        setNote(why ? `${t.talkOffline} — ${why}.` : t.talkOffline);
+      }
     } catch (err) {
       if (aliveRef.current) setError(refusalText(lang, err));
     } finally {

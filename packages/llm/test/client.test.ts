@@ -10,6 +10,15 @@ interface Reply {
   status?: number;
   /** The `choices[0].message.content` of a 200. */
   content?: string;
+  /**
+   * What a *reasoning* model writes first: the thinking, in its own field. A
+   * model that runs out of room mid-thought answers an empty `content` and a
+   * full `reasoning_content`, which is the shape this deployment met on every
+   * reasoning model it had.
+   */
+  reasoning?: string;
+  /** `stop`, or `length` when the answer was cut off by the token budget. */
+  finishReason?: string;
   delayMs?: number;
   /** Raw body for a non-200, to exercise a provider's error shape. */
   raw?: unknown;
@@ -18,6 +27,8 @@ interface Reply {
 interface Fake {
   url: string;
   counts: Record<string, number>;
+  /** The `max_tokens` of every request, in order: the room a model was given. */
+  rooms: number[];
   close: () => Promise<void>;
   /** Requests that carried `response_format`. */
   jsonRequests: number;
@@ -39,7 +50,8 @@ async function gateway(
   opts: GatewayOpts = {},
 ): Promise<Fake> {
   const counts: Record<string, number> = {};
-  const fake: Fake = { url: '', counts, jsonRequests: 0, headers: [], close: async () => undefined };
+  const rooms: number[] = [];
+  const fake: Fake = { url: '', counts, rooms, jsonRequests: 0, headers: [], close: async () => undefined };
   const server: Server = createServer((req, res) => {
     fake.headers.push(Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])));
     if (req.method === 'GET' && (req.url || '').endsWith('/models')) {
@@ -63,6 +75,7 @@ async function gateway(
       const body = JSON.parse(raw || '{}') as Record<string, unknown> & { model?: string };
       const model = String(body.model || '');
       counts[model] = (counts[model] || 0) + 1;
+      rooms.push(Number(body.max_tokens ?? 0));
       if (body.response_format) fake.jsonRequests++;
       const reply = route(model, counts[model], body);
       const send = (): void => {
@@ -70,7 +83,12 @@ async function gateway(
         res.statusCode = status;
         res.setHeader('content-type', 'application/json');
         if (status === 200) {
-          res.end(JSON.stringify({ choices: [{ message: { content: reply.content ?? '' } }] }));
+          res.end(JSON.stringify({
+            choices: [{
+              message: { content: reply.content ?? '', ...(reply.reasoning != null ? { reasoning_content: reply.reasoning } : {}) },
+              finish_reason: reply.finishReason ?? 'stop',
+            }],
+          }));
         } else {
           res.end(JSON.stringify(reply.raw ?? { error: { message: `status ${status}` } }));
         }
@@ -253,23 +271,25 @@ describe('degradation is the normal condition', () => {
     expect(c.metrics().models['model-a'].ttlMs).toBe(60_000);
   });
 
-  it('does not spend a whole catalogue on one question: two ids per group, one for the fallback', async () => {
-    // A surface that expands to many ids all answering 500 used to be walked in
-    // full by a single question: dozens of requests, and the budget spent before
-    // the fallback was ever reached.
+  it('walks past a dead id instead of giving up on the group, and still keeps a draw for the fallback', async () => {
+    // The bug this pins (measured on the deployment, not imagined): two draws
+    // per group out of the thirty-six ids of `openrouter/free|ollama-cloud/*|groq/*`
+    // met a speech model and an account without credit, and the question was
+    // answered with a reflex while a healthy model waited in the same group.
     const fake = await gateway(
       () => ({ status: 500 }),
-      { models: ['surf/one', 'surf/two', 'surf/three', 'surf/four', 'surf/five'] },
+      { models: Array.from({ length: 12 }, (_, i) => `surf/id-${i}`) },
     );
     const c = client(fake, { chain: parseChain('surf/*,synthetic/syn:small:text') }, { random: () => 0.1 });
-    await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
-    const total = Object.values(fake.counts).reduce((a, b) => a + b, 0);
-    // Two draws in the first group (one retry each) and the fallback (one
-    // retry): six requests, never five models plus the fallback one by one.
-    expect(total).toBe(6);
+    const err = await ask(c).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmUnavailable);
     const asked = Object.entries(fake.counts).filter(([id]) => id.startsWith('surf/'));
-    expect(asked.length).toBe(2);
+    // Seven attempts for the dead surface (the ceiling minus the one the last
+    // group always keeps), then the fallback: the ceiling is what stops the
+    // walk, not an arbitrary count of two per group.
+    expect(asked.length).toBe(7);
     expect(fake.counts['synthetic/syn:small:text']).toBe(2);
+    expect((err as LlmUnavailable).code).toBe('no-answer');
   });
 
   it('does not blacklist a model for a 429 or for a refused connection', async () => {
@@ -331,18 +351,125 @@ describe('degradation is the normal condition', () => {
   it('refuses to ask at all without a key, and says why', async () => {
     const c = new LlmClient({ apiKey: '', chain: parseChain('model-a') });
     expect(c.enabled).toBe(false);
-    await expect(ask(c)).rejects.toThrow(/not configured/);
+    await expect(ask(c)).rejects.toThrow(/not-configured/);
   });
 
-  it('counts an empty answer as a failure, because an empty answer is not one', async () => {
-    const fake = await gateway(() => ({ status: 200, content: '   ' }));
+  it('counts an empty answer as the model failing, because an empty answer is not one', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '   ', finishReason: 'stop' }));
     const c = client(fake, { chain: parseChain('model-a') });
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
-    // One attempt: an empty answer is not retried, it is a failure to move on from.
+    // One attempt: an empty answer that stopped on its own is not retried.
     expect(c.metrics().models['model-a'].failures).toBe(1);
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
     expect(c.metrics().models['model-a'].failures).toBe(2);
     expect(c.metrics().models['model-a'].blacklistedUntil).toBeGreaterThan(0);
+  });
+
+  it('grows the room of an answer that was cut off mid-thought, and does not bench the model for it', async () => {
+    // The defect the player reported: a chat line asked for 160 tokens, every
+    // reasoning model spent them thinking and returned an empty `content` with
+    // `finish_reason: length` — and the client called that "empty answer",
+    // blamed the model and benched it. Two questions later the chain was empty.
+    let seen = 0;
+    const fake = await gateway((_model, n, body) => {
+      seen++;
+      // The first room is too small: the model thinks and is cut off.
+      if (Number(body.max_tokens) <= 200) return { status: 200, content: '', reasoning: 'thinking…', finishReason: 'length' };
+      return { status: 200, content: '{"say":"there"}', reasoning: 'thinking…' };
+    });
+    const c = client(fake, { chain: parseChain('model-a') });
+    // The room a chat line now asks for is still small on purpose: the client
+    // must grow it by itself.
+    const out = await c.complete([{ role: 'user', content: 'are you there?' }], { maxTokens: 120 }) as { content: string };
+    expect(out.content).toContain('there');
+    expect(seen).toBe(2);
+    // The second request was asked with the reasoning floor, not with 120.
+    expect(fake.rooms[1]).toBeGreaterThanOrEqual(600);
+    expect(c.metrics().models['model-a'].failures).toBe(0);
+    expect(c.metrics().models['model-a'].blacklistedUntil).toBe(0);
+  });
+
+  it('reads the answer a reasoning model leaves in reasoning_content', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '', reasoning: 'The human asks. Answer: {"action":"drink"}' }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    const out = await c.complete([{ role: 'user', content: 'what next' }], { json: true }) as { content: string };
+    expect(out.content).toContain('drink');
+    expect(c.metrics().models['model-a'].failures).toBe(0);
+  });
+});
+
+describe('a silence says which silence it was', () => {
+  it('names the code: budget, all-benched, no-models and deadline are four different facts', async () => {
+    // A window of one: the second question in the same minute is not a broken
+    // chain, it is a budget. An operator who reads "no model answered" looks in
+    // the wrong place.
+    const fake = await gateway(() => ({ status: 200, content: 'ok' }));
+    const tiny = client(fake, { budgetPerMinute: 1, chain: parseChain('model-a') });
+    await tiny.complete([{ role: 'user', content: 'one' }]);
+    const budget = await tiny.complete([{ role: 'user', content: 'two' }]).catch((e: unknown) => e);
+    expect(budget).toBeInstanceOf(LlmUnavailable);
+    expect((budget as LlmUnavailable).code).toBe('budget');
+
+    // Every id of the chain benched is not a chain without models.
+    const failing = await gateway(() => ({ status: 503 }));
+    let now = 1_000;
+    const benched = client(failing, { chain: parseChain('model-a') }, { now: () => now, random: () => 0.99 });
+    await expect(ask(benched)).rejects.toBeInstanceOf(LlmUnavailable);
+    now += 1_000;
+    const second = await ask(benched).catch((e: unknown) => e);
+    expect((second as LlmUnavailable).code).toBe('all-benched');
+    expect((second as LlmUnavailable).tried).toEqual([]);
+
+    // A surface whose ids the gateway does not serve is a chain with no model,
+    // not a model that refused.
+    const empty = await gateway(() => ({ status: 200, content: 'ok' }), { models: [] });
+    const nobody = client(empty, { chain: parseChain('surf/*') });
+    const none = await ask(nobody).catch((e: unknown) => e);
+    expect((none as LlmUnavailable).code).toBe('no-models');
+
+    // And a question that runs out of time is a deadline — including when the
+    // first model is simply slow. One attempt may not outlive the deadline of
+    // the whole question: with a five-second timeout and a quarter-second
+    // deadline, the slow model is cut at the deadline instead of being waited
+    // on, and the silence is named a deadline, not the model's fault.
+    const slow = await gateway(() => ({ status: 200, content: 'late', delayMs: 2_000 }));
+    const hurry = client(slow, { chain: parseChain('model-a,model-b'), timeoutMs: 5_000 });
+    const ran = await hurry.complete([{ role: 'user', content: 'hurry' }], { deadlineMs: 250 }).catch((e: unknown) => e);
+    expect(ran).toBeInstanceOf(LlmUnavailable);
+    expect((ran as LlmUnavailable).code).toBe('deadline');
+    // The model was cut, but a refusal is a deadline and not the model's fault:
+    // it is not benched for the next question.
+    expect(slow.rooms.length).toBe(1);
+  });
+
+  it('keeps a reserve of the window for the chain a person is waiting on', async () => {
+    // The band's will asks all day; a player asks once and looks at the screen.
+    // Ten requests a minute with four reserved: six may be deliberations, and a
+    // chat line still gets its answer.
+    const fake = await gateway(() => ({ status: 200, content: 'ok' }));
+    const c = client(fake, { budgetPerMinute: 10, chain: parseChain('model-a'), fastChain: parseChain('model-a') });
+    for (let i = 0; i < 6; i++) await c.complete([{ role: 'user', content: `deliberation ${i}` }]);
+    const refused = await c.complete([{ role: 'user', content: 'deliberation 7' }]).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(LlmUnavailable);
+    expect((refused as LlmUnavailable).code).toBe('budget');
+    // The reserved part is still there for the chat.
+    const answer = await c.complete([{ role: 'user', content: 'hello' }], { chain: 'fast' }) as { content: string };
+    expect(answer.content).toBe('ok');
+    expect(c.metrics().budgetCap).toEqual({ fast: 10, other: 6 });
+  });
+
+  it('asks the model that answered before, first', async () => {
+    // A chain whose good model is behind three dead ids must not depend on the
+    // shuffle for every question: evidence outranks luck, and providers are
+    // interleaved so one unpaid account cannot take the first draws.
+    const fake = await gateway((model) => (model === 'surf/good' ? { status: 200, content: 'ok' } : { status: 500 }), {
+      models: ['surf/bad', 'surf/good', 'other/bad'],
+    });
+    const c = client(fake, { chain: parseChain('surf/*|other/*') }, { random: () => 0.5 });
+    await c.complete([{ role: 'user', content: 'first' }]);
+    const out = await c.complete([{ role: 'user', content: 'second' }]) as { tried: string[]; model: string };
+    expect(out.model).toBe('surf/good');
+    expect(out.tried[0]).toBe('surf/good');
   });
 });
 
@@ -491,7 +618,7 @@ describe('a provider surface is every model behind it', () => {
     // No key means no catalogue: the surface cannot become ids, and the reason
     // says exactly that rather than "no model in the chain".
     const c = new LlmClient({ apiKey: '', chain: parseChain('surf/*') });
-    await expect(ask(c)).rejects.toThrow(/not configured/);
+    await expect(ask(c)).rejects.toThrow(/not-configured/);
   });
 });
 
@@ -569,7 +696,7 @@ describe('the last word of the chain is never benched for long', () => {
     // never left the house says so instead of inventing a model.
     const logs = c.recentLogs(20);
     expect(logs.some((l) => l.tried.includes('synthetic/syn:small:text'))).toBe(true);
-    expect(logs[0].reason).toMatch(/blacklisted|no model answered|HTTP/);
+    expect(logs[0].reason).toMatch(/benched|blacklisted|no model answered|HTTP/);
   });
 });
 

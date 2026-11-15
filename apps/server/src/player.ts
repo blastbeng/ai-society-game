@@ -252,8 +252,11 @@ export class PlayerActions {
           const completion = await this.client.complete(
             [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
             // The fast chain: somebody is waiting for this line, and a body's
-            // one sentence is not a deliberation.
-            { chain: 'fast', maxTokens: 160 },
+            // one sentence is not a deliberation. 20 s is the time a person
+            // waits for an answer, and 320 tokens is room for a model that
+            // thinks before it speaks — at 160 every reasoning model in the
+            // chain answered with an empty body and the chat was all reflex.
+            { chain: 'fast', maxTokens: 320, deadlineMs: 20_000 },
           );
           // The instruction goes back in, so a line that merely repeats the
           // order (what a small model does instead of playing the person) is
@@ -269,7 +272,9 @@ export class PlayerActions {
         } catch (err) {
           // The chain is off, slow or broken: the world does not care and the
           // body answers as its state says. Nothing was written, so nothing is
-          // journaled as a model's answer.
+          // journaled as a model's answer. The *code* travels with the sentence,
+          // because "no model answered" and "the budget for this minute is gone"
+          // are two different evenings for whoever is watching.
           reason = err instanceof Error ? err.message : String(err);
         }
       } else {

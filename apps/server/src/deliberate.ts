@@ -175,6 +175,9 @@ export class Deliberator {
         : {
           enabled: false, chain: [], fastChain: [], visionChain: [], surfaces: [],
           calls: 0, ok: 0, failed: 0, cacheHits: 0, budgetWindow: 0,
+          // With no client there is no window to divide: the caps are zero
+          // because nothing may be asked, not because a budget was chosen.
+          budgetCap: { fast: 0, other: 0 }, deadlineMs: 0, reasoningFloor: 0,
           breaker: 'closed', breakerUntil: 0, lastModel: null, lastError: null, models: {},
           catalogue: { models: 0, chat: 0, vision: 0, fetchedAt: null, error: null },
           refusedSurfaces: [],

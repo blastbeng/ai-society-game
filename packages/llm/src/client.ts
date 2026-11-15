@@ -80,9 +80,32 @@ export interface Catalogue {
   warming: boolean;
 }
 
+/**
+ * Why a question went unanswered.
+ *
+ * The *code* is what a screen may say ("the budget", "every model is resting",
+ * "nobody answered in time"); the *reasons* are the per-model sentences an
+ * operator reads in the panel and in the journal. A single sentence for every
+ * silence — "llm unavailable" — is how a chain with six working models came to
+ * look exactly like a chain with none.
+ */
+export type LlmErrorCode =
+  | 'not-configured'
+  | 'budget'
+  | 'breaker'
+  | 'no-models'
+  | 'all-benched'
+  | 'deadline'
+  | 'no-answer';
+
 export class LlmUnavailable extends Error {
-  constructor(readonly reasons: string[]) {
-    super(`llm unavailable: ${reasons.join('; ')}`);
+  constructor(
+    readonly code: LlmErrorCode,
+    readonly reasons: string[],
+    /** The models this request actually asked, in the order it asked them. */
+    readonly tried: string[] = [],
+  ) {
+    super(`llm unavailable (${code}): ${reasons.join('; ')}`);
     this.name = 'LlmUnavailable';
   }
 }
@@ -167,6 +190,12 @@ export interface LlmMetrics {
   failed: number;
   cacheHits: number;
   budgetWindow: number;
+  /** The window a chain may spend, per minute: the fast chain keeps a reserve. */
+  budgetCap: { fast: number; other: number };
+  /** How long one question may spend on the network. */
+  deadlineMs: number;
+  /** The token room a truncated answer is re-asked with. */
+  reasoningFloor: number;
   breaker: 'closed' | 'open' | 'half';
   breakerUntil: number;
   lastModel: string | null;
@@ -218,13 +247,41 @@ const BLACKLIST_FORGIVE_MS = 3_600_000;
 /** The exponent ceiling, so the arithmetic stays far from `Infinity`. */
 const BLACKLIST_MAX_STRIKES = 12;
 /**
- * A question must not walk a whole provider catalogue of dead ids: two attempts
- * per chain group, six per question, and one of them always reserved for the
- * last group (the deterministic fallback). The budget is the engine's, and a
- * single question must not spend it.
+ * A question may not walk a whole provider catalogue of dead ids, so the count
+ * stays as a ceiling — but the rule that decides *when to stop* is the clock:
+ * the caller waits a bounded time, and every refusal that costs 150 ms is worth
+ * one more draw. A count of two per group, measured on this deployment, drew two
+ * dead ids out of thirty-six (a speech model and a provider without credit) and
+ * answered the player with a reflex while `openrouter/free` was never asked.
  */
-const ATTEMPTS_PER_GROUP = 2;
-const ATTEMPTS_PER_ASK = 6;
+const ATTEMPTS_PER_ASK = 8;
+/**
+ * How long one question may spend on the network before it reports a deadline.
+ * The chain is not asked to answer *fast*; it is asked to answer *within a time
+ * somebody can wait* — a deliberation has 45 s, a one-to-one line has 20.
+ */
+const ASK_DEADLINE_MS = 45_000;
+/**
+ * How much room a model gets to think before it has to have *said* something.
+ * A reasoning model spends the budget in `reasoning_content` first: a limit that
+ * only pays for the answer truncates it in the middle of the thinking and
+ * returns an empty `content`, which on this deployment happened to *every*
+ * reasoning model at the 160 tokens a chat line used to ask for.
+ */
+const REASONING_FLOOR_TOKENS = 600;
+/**
+ * The share of the window the fast chain keeps for itself. The band's will asks
+ * all day; a person asks once. Without a reservation the thinking empties the
+ * window and every conversation in the world answers with a reflex.
+ */
+const FAST_RESERVE_SHARE = 0.4;
+/**
+ * The shortest request worth sending. One attempt is bounded by what is left of
+ * the question's deadline, so that a hanging model cannot spend the whole
+ * deadline alone — but a question with 40 ms left must not send a request that
+ * is certain to be aborted: past this floor the walk stops instead.
+ */
+const ATTEMPT_FLOOR_MS = 1_500;
 /** How long a surface expansion may trust the gateway's catalogue. */
 const CATALOGUE_TTL_MS = 300_000;
 /** How long a failed catalogue read is remembered before asking again. */
@@ -272,8 +329,13 @@ interface BlacklistPolicy {
   maxMs: number;
   forgiveMs: number;
   maxStrikes: number;
-  attemptsPerGroup: number;
   attemptsPerAsk: number;
+  /** How long one question may spend on the network. */
+  deadlineMs: number;
+  /** The token room a truncated answer is re-asked with. */
+  reasoningFloor: number;
+  /** Requests per minute the fast chain keeps out of the common window. */
+  fastReserve: number;
 }
 
 function envNumber(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
@@ -290,8 +352,10 @@ function blacklistPolicy(env: NodeJS.ProcessEnv): BlacklistPolicy {
     maxMs: envNumber(env, 'LLM_BLACKLIST_MAX_MS', BLACKLIST_MAX_MS, 60_000, 7 * 24 * 3_600_000),
     forgiveMs: envNumber(env, 'LLM_BLACKLIST_FORGIVE_MS', BLACKLIST_FORGIVE_MS, 60_000, 7 * 24 * 3_600_000),
     maxStrikes: BLACKLIST_MAX_STRIKES,
-    attemptsPerGroup: envNumber(env, 'LLM_ATTEMPTS_PER_GROUP', ATTEMPTS_PER_GROUP, 1, 20),
     attemptsPerAsk: envNumber(env, 'LLM_ATTEMPTS_PER_ASK', ATTEMPTS_PER_ASK, 1, 40),
+    deadlineMs: envNumber(env, 'LLM_ASK_DEADLINE_MS', ASK_DEADLINE_MS, 2_000, 180_000),
+    reasoningFloor: envNumber(env, 'LLM_REASONING_FLOOR_TOKENS', REASONING_FLOOR_TOKENS, 64, 8_000),
+    fastReserve: envNumber(env, 'LLM_FAST_RESERVE_PER_MINUTE', 0, 0, 10_000),
   };
 }
 
@@ -448,6 +512,14 @@ export class LlmClient {
       failed: this.failed,
       cacheHits: this.cacheHits,
       budgetWindow: this.window.length,
+      budgetCap: {
+        fast: this.config.budgetPerMinute,
+        other: Math.max(1, this.config.budgetPerMinute - (this.policy.fastReserve > 0
+          ? this.policy.fastReserve
+          : Math.round(this.config.budgetPerMinute * FAST_RESERVE_SHARE))),
+      },
+      deadlineMs: this.policy.deadlineMs,
+      reasoningFloor: this.policy.reasoningFloor,
       breaker: this.breakerState,
       breakerUntil: this.breakerUntil,
       lastModel: this.lastModel,
@@ -474,13 +546,13 @@ export class LlmClient {
    */
   async complete(
     messages: ChatMessage[],
-    opts: { json?: boolean; maxTokens?: number; chain?: ChainName; images?: string[] } = {},
+    opts: { json?: boolean; maxTokens?: number; chain?: ChainName; images?: string[]; deadlineMs?: number } = {},
   ): Promise<Completion> {
     const chainName: ChainName =
       opts.chain === 'fast' ? 'fast' : opts.chain === 'vision' ? 'vision' : 'primary';
     if (!this.enabled) {
       this.log({ kind: 'ask', chain: chainName, model: null, tried: [], ok: false, latencyMs: 0, status: null, via: 'none', reason: 'not configured' });
-      throw new LlmUnavailable(['not configured: LITELLM_API_KEY is empty']);
+      throw new LlmUnavailable('not-configured', ['LITELLM_API_KEY is empty']);
     }
 
     // A vision question carries the isometric crop of the map itself: the image
@@ -499,15 +571,32 @@ export class LlmClient {
 
     const now = this.now();
     this.window = this.window.filter((t) => now - t < BUDGET_WINDOW_MS);
-    if (this.window.length >= this.config.budgetPerMinute) {
+    // The window has a reserved part. A deliberation may spend what the chat
+    // does not need; it may never spend what the chat needs, because the band's
+    // will asks all day and a person asks once and then looks at the screen.
+    // A window of two requests cannot be divided: the reserve exists so that a
+    // *busy* minute still has room for a person, and a tiny budget is already
+    // all room.
+    const reserve = this.config.budgetPerMinute < 6
+      ? 0
+      : this.policy.fastReserve > 0
+        ? this.policy.fastReserve
+        : Math.round(this.config.budgetPerMinute * FAST_RESERVE_SHARE);
+    const cap = chainName === 'fast'
+      ? this.config.budgetPerMinute
+      : Math.max(1, this.config.budgetPerMinute - reserve);
+    if (this.window.length >= cap) {
       this.log({ kind: 'ask', chain: chainName, model: null, tried: [], ok: false, latencyMs: 0, status: null, via: 'none', reason: 'budget' });
-      throw new LlmUnavailable(['budget']);
+      throw new LlmUnavailable('budget', [
+        `${this.window.length} requests in the last minute, cap ${cap} for the ${chainName} chain`
+        + (chainName === 'fast' ? '' : ` (${reserve} reserved for the fast chain)`),
+      ]);
     }
 
     if (this.breakerState === 'open') {
       if (now < this.breakerUntil) {
         this.log({ kind: 'ask', chain: chainName, model: null, tried: [], ok: false, latencyMs: 0, status: null, via: 'none', reason: 'breaker open' });
-        throw new LlmUnavailable(['breaker open']);
+        throw new LlmUnavailable('breaker', ['the gateway answered nothing, resting until ' + this.breakerUntil]);
       }
       this.breakerState = 'half';
     }
@@ -516,28 +605,41 @@ export class LlmClient {
     const tried: string[] = [];
     const used = new Set<string>();
     // The chain this request generates: surfaces expanded against the gateway's
-    // catalogue, each group shuffled, and no id attempted twice.
+    // catalogue, ordered by evidence, and no id attempted twice.
     const groups = await this.resolveChain(chainName);
-    // The budget of the request, not of the world: a chain whose first group is
-    // a whole provider catalogue must not ask thirty dead ids to learn the same
-    // 500. Each group gets a couple of draws and the last group always keeps one.
+    // The rule that stops the walk is the clock, not a draw count: a refusal
+    // costs a tenth of a second and is worth one more draw, a model that thinks
+    // costs seconds and is worth the deadline. The count survives as a ceiling
+    // so a catalogue of dead ids cannot be walked end to end, and the last group
+    // of the chain — the deterministic fallback — always keeps an attempt.
+    const deadline = this.now() + (opts.deadlineMs ?? this.policy.deadlineMs);
     let attempts = 0;
+    let stopped: 'deadline' | 'ceiling' | null = null;
+    walk:
     for (const [index, group] of groups.entries()) {
       const lastGroup = index === groups.length - 1;
-      const roomInGroup = this.policy.attemptsPerGroup;
-      let askedInGroup = 0;
-      for (const model of this.shuffled(group)) {
+      for (const model of this.ordered(group)) {
         if (used.has(model.id)) continue;
-        if (askedInGroup >= roomInGroup) break;
-        if (attempts >= this.policy.attemptsPerAsk) break;
-        if (!lastGroup && attempts >= this.policy.attemptsPerAsk - 1) break;
         used.add(model.id);
+        if (attempts >= this.policy.attemptsPerAsk) {
+          stopped = 'ceiling';
+          break walk;
+        }
+        // A group that has spent its share of draws yields to the next group:
+        // the last group of the chain always keeps its attempt.
+        if (!lastGroup && attempts >= this.policy.attemptsPerAsk - 1) {
+          stopped = 'ceiling';
+          break;
+        }
+        if (attempts > 0 && this.now() >= deadline) {
+          stopped = 'deadline';
+          break walk;
+        }
         if (!this.usable(model.id)) continue;
-        askedInGroup++;
         attempts++;
         tried.push(model.id);
         try {
-          const out = await this.askModel(model, asked, opts);
+          const out = await this.askModel(model, asked, { ...opts, deadlineAt: deadline });
           this.window.push(this.now());
           this.calls++;
           this.ok++;
@@ -566,18 +668,29 @@ export class LlmClient {
     // The breaker counts *questions the chain could not answer*, not attempts:
     // one unreachable gateway is one outage, however many models it held.
     this.noteBreakerFailure();
-    // Three different silences, three different sentences: a chain with no model
-    // at all, a chain whose models are all serving a sentence, and a chain whose
-    // models were asked and refused. An operator who reads "no model in the
-    // chain" while six models are benched will look in the wrong place.
+    // Four different silences, four different codes: a chain with no model at
+    // all, a chain whose models are all serving a sentence, a question that ran
+    // out of time, and a chain whose models were asked and refused. An operator
+    // who reads "no model in the chain" while six models are benched will look
+    // in the wrong place.
     const candidates = groups.reduce((n, group) => n + group.length, 0);
-    const silence = candidates === 0
-      ? 'the chain has no model to ask: check the surfaces against the gateway catalogue'
+    const benched = candidates - tried.length;
+    const code: LlmErrorCode = candidates === 0 && tried.length === 0
+      ? 'no-models'
       : tried.length === 0
-        ? 'every model in the chain is blacklisted or unavailable'
-        : 'no model answered';
+        ? 'all-benched'
+        : stopped === 'deadline'
+          ? 'deadline'
+          : 'no-answer';
+    const silence = code === 'no-models'
+      ? 'the chain has no model to ask: check the surfaces against the gateway catalogue'
+      : code === 'all-benched'
+        ? `every model in the chain is benched (${benched} of ${candidates})`
+        : code === 'deadline'
+          ? `no answer within ${(opts.deadlineMs ?? this.policy.deadlineMs) / 1000} s: ${tried.length} models asked`
+          : 'no model answered';
     this.log({ kind: 'ask', chain: chainName, model: null, tried, ok: false, latencyMs: 0, status: null, via: 'none', reason: reasons.join('; ').slice(0, 400) || silence });
-    throw new LlmUnavailable(reasons.length ? reasons : [silence]);
+    throw new LlmUnavailable(code, reasons.length ? reasons : [silence], tried);
   }
 
   /**
@@ -615,6 +728,17 @@ export class LlmClient {
       }
       return expanded;
     });
+  }
+
+  /**
+   * The chain this deployment would generate for one name, expanded against the
+   * gateway's catalogue — the same list a request walks. It exists so the panel
+   * and the diagnostic script can show *what would actually be asked* instead of
+   * the fifteen characters of `groq/*` that stand for eleven ids.
+   */
+  async expandedChain(name: ChainName): Promise<string[][]> {
+    const groups = await this.resolveChain(name);
+    return groups.map((group) => group.map((model) => model.id));
   }
 
   /**
@@ -673,10 +797,16 @@ export class LlmClient {
         { role: 'system', content: 'You answer only with a JSON object, no prose.' },
         { role: 'user', content: 'Reply with {"ok":true,"model":"your id"} and nothing else.' },
       ];
-      const answer = await this.once(model, opts.images?.length ? withImages(asked, opts.images) : asked, {
+      // A probe asks the way a request asks — same retry, same room given to a
+      // model cut off mid-thought — so that "does this model answer?" means what
+      // it says. Asking once and without growing reported every reasoning model
+      // as dead at the token limits this world uses.
+      const probed = await this.askModel(model, opts.images?.length ? withImages(asked, opts.images) : asked, {
         json: true,
         maxTokens: opts.maxTokens ?? this.config.maxTokens,
+        deadlineAt: started + this.config.timeoutMs * 2,
       });
+      const answer = probed.content;
       const latencyMs = this.now() - started;
       this.calls++;
       this.ok++;
@@ -815,6 +945,51 @@ export class LlmClient {
     this.logs.push({ at: this.now(), ...entry });
   }
 
+  /**
+   * The order in which one group is asked.
+   *
+   * Not a lottery. A model that has answered before is worth more than one
+   * nobody has ever heard from, and both are worth more than one that failed —
+   * so the group is sorted into three tiers and each tier is shuffled, which
+   * keeps a chain of two good models from depending on one of them. Inside a
+   * tier the models of *different providers* are interleaved, because a provider
+   * that refuses everybody (402, no credit) must not be able to take the first
+   * two draws of a group: on this deployment that is exactly how a question met
+   * a speech model and an unpaid account while a healthy model waited.
+   */
+  private ordered(group: LlmModel[]): LlmModel[] {
+    const tiers: LlmModel[][] = [[], [], []];
+    for (const model of group) {
+      const health = this.health.get(model.id);
+      const tier = health && health.successes > 0 && health.failures === 0
+        ? 0
+        : !health || (health.failures === 0 && health.strikes === 0)
+          ? 1
+          : 2;
+      tiers[tier].push(model);
+    }
+    return tiers.flatMap((tier) => this.interleave(this.shuffled(tier)));
+  }
+
+  /** One model of each surface, then one more of each, until the list is spent. */
+  private interleave(models: LlmModel[]): LlmModel[] {
+    if (models.length < 2) return models;
+    const buckets = new Map<string, LlmModel[]>();
+    for (const model of models) {
+      const key = this.surfaceOfModel(model.id) ?? model.id;
+      const list = buckets.get(key) ?? [];
+      list.push(model);
+      buckets.set(key, list);
+    }
+    if (buckets.size === 1) return models;
+    const lists = [...buckets.values()];
+    const out: LlmModel[] = [];
+    for (let i = 0; out.length < models.length; i++) {
+      for (const list of lists) if (list[i]) out.push(list[i]);
+    }
+    return out;
+  }
+
   private shuffled(group: LlmModel[]): LlmModel[] {
     const copy = group.slice();
     for (let i = copy.length - 1; i > 0; i--) {
@@ -927,29 +1102,64 @@ export class LlmClient {
     this.cache.set(key, { content, model });
   }
 
-  private async askModel(model: LlmModel, messages: ChatMessage[], opts: { json?: boolean; maxTokens?: number }): Promise<{ content: string; latencyMs: number }> {
+  private async askModel(
+    model: LlmModel,
+    messages: ChatMessage[],
+    opts: { json?: boolean; maxTokens?: number; deadlineAt?: number },
+  ): Promise<{ content: string; latencyMs: number }> {
     let lastError: Error | null = null;
-    // One retry per model, as specified: the second attempt is the same request.
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const asked = opts.maxTokens ?? this.config.maxTokens;
+    let tokens = asked;
+    // Two attempts per model, as specified — plus one *grow* that is not a
+    // retry at all: a model cut off in the middle of its thinking did not fail,
+    // the request was too small, and asking it again with room to think is the
+    // first attempt done properly. A truncation never costs a model its place.
+    let failures = 0;
+    let grown = false;
+    while (true) {
+      // A retry is not owed to a question that has already run out of time: the
+      // model behind it deserves the next question instead.
+      if (failures > 0 && this.now() >= (opts.deadlineAt ?? Infinity)) break;
       const started = this.now();
+      // One attempt may never outlive the deadline of the whole question: a
+      // model that hangs for the configured minute would otherwise spend a
+      // chat's entire twenty seconds on its own, and the models behind it would
+      // never be asked. The floor keeps a nearly-expired question from sending
+      // a request that cannot possibly be answered.
+      const timeoutMs = Math.min(
+        this.config.timeoutMs,
+        Math.max(ATTEMPT_FLOOR_MS, (opts.deadlineAt ?? Infinity) - this.now()),
+      );
       try {
-        const content = await this.once(model, messages, opts);
+        const content = await this.once(model, messages, { ...opts, maxTokens: tokens, timeoutMs });
         return { content, latencyMs: this.now() - started };
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
-        // Every attempt is a failure of that model, and two in a row are a
-        // blacklist. A request the model will answer the same way again (a 4xx,
-        // a 429) is not retried: it would only spend the budget.
+        if (!grown && (err as { truncation?: boolean } | null)?.truncation === true) {
+          grown = true;
+          tokens = Math.max(this.policy.reasoningFloor, asked * 2);
+          continue;
+        }
+        // Every other attempt is a failure of that model, and two in a row are
+        // a blacklist. A request the model will answer the same way again (a
+        // 4xx, a 429) is not retried: it would only spend the budget.
         this.recordFailure(model.id, lastError);
         if ((err as { noRetry?: boolean } | null)?.noRetry) break;
+        failures++;
+        if (failures >= 2) break;
       }
     }
     throw lastError || new Error('no answer');
   }
 
-  private async once(model: LlmModel, messages: ChatMessage[], opts: { json?: boolean; maxTokens?: number }): Promise<string> {
+  private async once(
+    model: LlmModel,
+    messages: ChatMessage[],
+    opts: { json?: boolean; maxTokens?: number; timeoutMs?: number },
+  ): Promise<string> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    const timeoutMs = opts.timeoutMs ?? this.config.timeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const base = (model.baseUrl || this.config.baseUrl).replace(/\/+$/, '');
     // One rule for every request: the gateway's key goes to the gateway and
     // nowhere else, an endpoint of its own gets its own key or none
@@ -997,23 +1207,62 @@ export class LlmClient {
         failure.noRetry = res.status < 500;
         throw failure;
       }
-      const payload = await res.json() as { choices?: { message?: { content?: unknown } }[] };
-      const content = payload?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string' || !content.trim()) {
-        // An empty answer is not an answer: it is the model failing, and it is
-        // attributable (the chain must move on).
+      const payload = await res.json() as {
+        choices?: { message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown }; finish_reason?: unknown }[];
+      };
+      const choice = payload?.choices?.[0];
+      const finish = typeof choice?.finish_reason === 'string' ? choice.finish_reason : null;
+      // Where a model puts its answer, and where it puts its thinking. A
+      // reasoning model writes the second first; with a token budget that only
+      // pays for the answer it stops in the middle of the thinking and returns
+      // an **empty** content. Reading only `content` therefore declared healthy
+      // reasoning models "empty" and benched them, one chat line at a time.
+      const contentText = firstText(choice?.message?.content);
+      const reasoningText = firstText(choice?.message?.reasoning_content, choice?.message?.reasoning);
+      // A *cut-off* thought is not an answer — the model was still thinking when
+      // the room ran out — so `reasoning_content` is only read as the answer
+      // when the model actually stopped.
+      const text = contentText || (finish === 'length' ? '' : reasoningText);
+      if (!text) {
+        if (finish === 'length') {
+          // Cut off before it said anything: the answer did not fit. The model
+          // is fine, the request was too small — retried with room to think.
+          throw Object.assign(new Error('truncated before answering'), { fault: false, noRetry: true, truncation: true });
+        }
+        // An empty answer that is not a truncation is not an answer: it is the
+        // model failing, and it is attributable (the chain must move on).
         throw Object.assign(new Error('empty answer'), { fault: true, noRetry: true });
       }
-      return content;
+      return text;
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
-        throw Object.assign(new Error(`timeout after ${this.config.timeoutMs} ms`), { fault: true });
+        throw Object.assign(new Error(`timeout after ${timeoutMs} ms`), { fault: true });
       }
       throw err;
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+/**
+ * The first non-empty text among the places an OpenAI-compatible answer may put
+ * it: `content` for every model, `reasoning_content`/`reasoning` for the ones
+ * that think first, and content parts for the gateways that answer with an array.
+ */
+function firstText(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value;
+    if (Array.isArray(value)) {
+      const joined = value
+        .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+          ? (part as { text: string }).text
+          : ''))
+        .join('');
+      if (joined.trim()) return joined;
+    }
+  }
+  return '';
 }
 
 /**
