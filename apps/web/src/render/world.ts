@@ -2322,7 +2322,7 @@ export class WorldEngine {
       c.s.position.y += Math.sin((this.simMinutes / 60 + c.phase) * 0.2) * dt * 0.0015;
       if (c.s.position.x > w + 260) c.s.position.x = -260;
       if (c.s.position.x < -260) c.s.position.x = w + 260;
-      c.s.alpha = this.smooth.cloud * 0.22;
+      c.s.alpha = this.smooth.cloud * 0.34;
     }
     for (const c of this.cloudShadows) {
       c.s.position.x += (c.speed + wind * 3.4) * dt * 0.012;
