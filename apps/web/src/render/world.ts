@@ -503,6 +503,13 @@ export class WorldEngine {
   private firesSig = '';
   /** The tiles of the burn, painted as one layer above the ground. */
   private fireGfx!: Graphics;
+  /**
+   * The flames themselves, on an additive layer: burnt ground is a *darkening*
+   * of the ground and a flame is *light*, and one multiply-style fill cannot be
+   * both. Additive is also what makes the front glow at night and read warm at
+   * noon instead of turning into a band of tan paint.
+   */
+  private fireGlow!: Graphics;
   /** The simulated minute the scar was last painted: it regrows with the clock. */
   private firePaintedMinute = Number.NaN;
   /**
@@ -573,6 +580,10 @@ export class WorldEngine {
     this.fireGfx = new Graphics();
     this.fireGfx.eventMode = 'none';
     this.worldLayer.addChildAt(this.fireGfx, 1);
+    this.fireGlow = new Graphics();
+    this.fireGlow.eventMode = 'none';
+    this.fireGlow.blendMode = BLEND_MODES.ADD;
+    this.worldLayer.addChildAt(this.fireGlow, 2);
     this.cloudShadowLayer.eventMode = 'none';
     this.cloudLayer.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
@@ -687,10 +698,12 @@ export class WorldEngine {
     const g = this.fireGfx;
     if (!g) return;
     g.clear();
+    this.fireGlow?.clear();
     if (this.fires.length === 0) {
       this.charPlants(0);
       return;
     }
+    const glow = this.fireGlow;
     const tick = this.simMinutes;
     const box = this.viewBox(TILE_W * 2);
     for (const fire of this.fires) {
@@ -731,18 +744,19 @@ export class WorldEngine {
             g.drawPolygon(diamond);
             g.endFill();
           }
-          if (heat > 0) {
+          if (heat > 0 && glow) {
             // The flame line breathes with the clock (a slight per-tile phase, not
-            // a per-tile on/off), so it reads as fire and not as a lit border.
+            // a per-tile on/off), so it reads as fire and not as a lit border. It
+            // is drawn additively: light on the ground, never paint over it.
             const f = 0.86 + 0.14 * Math.sin(tick * 0.5 + n * 6.283);
-            g.beginFill(0xff9a4a, 0.3 * heat * f);
-            g.drawPolygon(diamond);
-            g.endFill();
+            glow.beginFill(0xff6a1e, 0.42 * heat * f);
+            glow.drawPolygon(diamond);
+            glow.endFill();
             const ix = TILE_W / 4;
             const iy = TILE_H / 4;
-            g.beginFill(0xffd694, 0.18 * heat * f);
-            g.drawPolygon([sx, sy + iy, sx + ix, sy + 2 * iy, sx, sy + 3 * iy, sx - ix, sy + 2 * iy]);
-            g.endFill();
+            glow.beginFill(0xffc457, 0.34 * heat * f);
+            glow.drawPolygon([sx, sy + iy, sx + ix, sy + 2 * iy, sx, sy + 3 * iy, sx - ix, sy + 2 * iy]);
+            glow.endFill();
           }
         }
       }
@@ -2343,6 +2357,7 @@ export class WorldEngine {
       this.fireDirty = false;
       this.firePaintedMinute = Number.NaN;
       this.fireGfx?.clear();
+      this.fireGlow?.clear();
       // The ground is the seed's again, and so are the plants on it.
       this.charPlants(this.simMinutes);
     }
