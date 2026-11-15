@@ -2,9 +2,10 @@ import {
   Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
-  BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, heightAt, latitudeAt,
+  BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt,
   tileAt, waterAt, weatherAt, worldTime,
-  type Chunk, type ClimateForcing, type SpawnPoint, type Tile, type Weather, type WorldClock, type Ephemeris, type BiomeId,
+  type Chunk, type ClimateForcing, type GroundShift, type SpawnPoint, type Tile, type Weather, type WorldClock,
+  type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
@@ -459,8 +460,25 @@ export class WorldEngine {
    * `weatherAt` the server reads.
    */
   private forcings: readonly ClimateForcing[] = [];
+  /** The air in force, by content, for the same reason as `shiftsSig`. */
+  private forcingsSig = '';
+  /**
+   * The ground this world has moved, as the server's state hands it over. The
+   * tiles the map draws, the water it shows and the air above them are derived
+   * from it, so a hill the player moved is the hill the simulation stands on.
+   */
+  private shifts: readonly GroundShift[] = [];
+  /** The ground this engine is drawing, by content: the caches are keyed by it. */
+  private shiftsSig = '';
+  /**
+   * A number that changes when the ground changes. A chunk generated for an
+   * older ground must not be built: it would draw a landscape the water and the
+   * walk have already left.
+   */
+  private groundEpoch = 0;
   /** Where a hand is about to act, drawn on the ground before it acts. */
   private forcePreview: { x: number; y: number; radiusTiles: number | null } | null = null;
+  private groundPreview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null = null;
   private previewGfx!: Graphics;
 
   constructor(app: Application, opts: EngineOptions) {
@@ -519,7 +537,7 @@ export class WorldEngine {
     this.flash.eventMode = 'none';
     this.worldLayer.eventMode = 'none';
 
-    const spawnTile = tileAt(this.seed, this.spawn.x, this.spawn.y);
+    const spawnTile = tileAt(this.seed, this.spawn.x, this.spawn.y, this.shifts);
     this.camX = this.spawn.x;
     this.camY = this.spawn.y;
     this.camLevel = spawnTile.level;
@@ -546,7 +564,70 @@ export class WorldEngine {
   }
 
   private weatherAtCamera(minutes: number): Weather {
-    return weatherAt(this.seed, minutes, this.camX, this.camY, undefined, this.forcings);
+    const height = this.shifts.length
+      ? heightWith(this.seed, this.camX, this.camY, this.shifts)
+      : undefined;
+    return weatherAt(this.seed, minutes, this.camX, this.camY, height, this.forcings);
+  }
+
+  /**
+   * Take the ground the world has moved. Every chunk on screen was generated
+   * from the ground of a moment ago, so they are all dropped and asked for
+   * again: a moved hill is a different landscape, not a decal on the old one.
+   * The camera's own tile is re-read with it, because the ground under the camera
+   * may be what moved.
+   */
+  setShifts(shifts: readonly GroundShift[]): void {
+    const next = shifts ?? [];
+    // The ground is compared by *what it is*, not by the identity of the array:
+    // every state poll hands a fresh list with the same records, and a reference
+    // test made each poll rebuild the whole landscape — the map went blank and
+    // re-streamed forever on a world whose ground had moved once.
+    const sig = groundSignature(next);
+    if (sig === this.shiftsSig) {
+      this.shifts = next;
+      return;
+    }
+    this.shiftsSig = sig;
+    this.shifts = next;
+    this.groundEpoch++;
+    this.chunkCache.clear();
+    this.boxes.clear();
+    this.arrived.length = 0;
+    for (const [key, view] of this.views) this.unloadChunk(key, view);
+    const here = tileAt(this.seed, Math.round(this.camX), Math.round(this.camY), this.shifts);
+    this.camLevel = here.level;
+    if (this.started) {
+      // The landscape is new: it is built now, not on the next frame. Waiting
+      // for the streaming loop left the screen empty between the act and the
+      // first frame that asked again — a blank map is not a transition.
+      this.applyCamera();
+      this.updateVisible(true);
+      const w = this.weatherAtCamera(this.simMinutes);
+      this.targetWeather = w;
+      this.weatherTimer = 0;
+    }
+  }
+
+  /**
+   * Show where a hand is about to move ground: the bowl it will take and the
+   * ground it will be laid on, on the map, before anything is done.
+   */
+  setGroundPreview(preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null): void {
+    this.groundPreview = preview;
+    this.drawForcePreview();
+  }
+
+  /** One ring of the ground preview: where a bowl will be, or where it will land. */
+  private strokeRing(g: Graphics, tx: number, ty: number, level: number, radiusTiles: number, gold: boolean): void {
+    const sx = isoX(tx, ty);
+    const sy = isoY(tx, ty, level) + TILE_H / 2;
+    const rx = (radiusTiles * TILE_W) / Math.SQRT2;
+    const ry = (radiusTiles * TILE_H) / Math.SQRT2;
+    g.lineStyle({ width: 7, color: 0x0b1622, alpha: 0.4 });
+    g.drawEllipse(sx, sy, rx, ry);
+    g.lineStyle({ width: 3, color: gold ? 0xf7dc9a : 0x9ad7b4, alpha: 0.95 });
+    g.drawEllipse(sx, sy, rx, ry);
   }
 
   /**
@@ -556,7 +637,15 @@ export class WorldEngine {
    */
   setForcings(forcings: readonly ClimateForcing[]): void {
     const next = forcings ?? [];
-    if (next === this.forcings) return;
+    // Same rule as the ground: the state poll hands a fresh list every few
+    // seconds, and reading the sky again from an unchanged list would snap the
+    // weather the screen is blending towards.
+    const sig = JSON.stringify(next);
+    if (sig === this.forcingsSig) {
+      this.forcings = next;
+      return;
+    }
+    this.forcingsSig = sig;
     this.forcings = next;
     const w = this.weatherAtCamera(this.simMinutes);
     this.targetWeather = w;
@@ -578,11 +667,26 @@ export class WorldEngine {
     const g = this.previewGfx;
     if (!g) return;
     g.clear();
+    // A ground preview draws both rings: the bowl that goes down and the ground
+    // the same matter is laid on, which is not a decoration but the act itself.
+    const gp = this.groundPreview;
+    if (gp) {
+      const shape = groundShapeOf(this.seed, {
+        id: 'preview', x: gp.x, y: gp.y, radiusTiles: gp.radiusTiles, dropM: 1,
+        spreadTiles: gp.spreadTiles, tick: 0, by: '',
+      });
+      const bowlLevel = tileAt(this.seed, gp.x, gp.y, this.shifts).level;
+      this.strokeRing(g, gp.x, gp.y, bowlLevel, gp.radiusTiles, true);
+      const dx = Math.round(shape.depositX);
+      const dy = Math.round(shape.depositY);
+      const depositLevel = tileAt(this.seed, dx, dy, this.shifts).level;
+      this.strokeRing(g, dx, dy, depositLevel, Math.round(shape.depositR), false);
+    }
     const p = this.forcePreview;
     // The ring is where an act would land, not a layer of weather: hiding the
     // rain must never hide the ground the hand is pointing at.
     if (!p || !p.radiusTiles) return;
-    const level = tileAt(this.seed, Math.round(p.x), Math.round(p.y)).level;
+    const level = tileAt(this.seed, Math.round(p.x), Math.round(p.y), this.shifts).level;
     const cx = isoX(p.x, p.y);
     const cy = isoY(p.x, p.y, level) + TILE_H / 2;
     // A disc of tiles is an ellipse on screen: a tile step in x or in y moves the
@@ -646,7 +750,7 @@ export class WorldEngine {
     const x = Math.round(t.x);
     const y = Math.round(t.y);
     const tile = this.loadedTile(x, y);
-    const height = tile ? tile.terrainHeight : heightAt(this.seed, x, y);
+    const height = tile ? tile.terrainHeight : heightWith(this.seed, x, y, this.shifts);
     const level = tile ? tile.level : 0;
     const biome = tile ? tile.biome : classifyBiome(
       { height, temperature: 15, moisture: 0.5, continent: 0.7, mountain: 0, ridge: 0, plateau: 0, latitude: latitudeAt(y), slope: 0, gradX: 0, gradY: 0 },
@@ -1140,9 +1244,12 @@ export class WorldEngine {
     try {
       for (let i = 0; i < count; i++) {
         const worker = new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' });
-        worker.onmessage = (event: MessageEvent<{ cx: number; cy: number; chunk: Chunk; map?: ChunkMap }>) => {
-          const { cx, cy, chunk, map } = event.data;
+        worker.onmessage = (event: MessageEvent<{ cx: number; cy: number; chunk: Chunk; map?: ChunkMap; epoch?: number }>) => {
+          const { cx, cy, chunk, map, epoch } = event.data;
           this.inflight.delete(`${cx},${cy}`);
+          // Generated for ground that no longer exists: dropped, and the chunk
+          // is asked for again below on the next frame.
+          if ((epoch ?? this.groundEpoch) !== this.groundEpoch) return;
           // A painted map is one sprite: there is no frame budget to respect, so
           // it is put on screen as it arrives. Making it wait for a frame is
           // what left the overview half empty for tens of seconds.
@@ -1185,7 +1292,7 @@ export class WorldEngine {
     const map = isOverviewZoom(this.zoom) ? this.overviewLight() : undefined;
     const texel = map ? mapTexelFor(this.zoom) : undefined;
     const smooth = map ? mapSmoothFor(this.zoom) : undefined;
-    worker.postMessage({ id, seed: this.seed, cx, cy, map, texel, smooth });
+    worker.postMessage({ id, seed: this.seed, cx, cy, map, texel, smooth, shifts: this.shifts, epoch: this.groundEpoch });
   }
 
   /**
@@ -1213,7 +1320,7 @@ export class WorldEngine {
       this.chunkCache.set(key, cached);
       return cached;
     }
-    const chunk = generateChunk(this.seed, cx, cy);
+    const chunk = generateChunk(this.seed, cx, cy, this.shifts);
     this.chunkCache.set(key, chunk);
     if (this.chunkCache.size > this.cacheLimit) {
       const oldest = this.chunkCache.keys().next().value as string;

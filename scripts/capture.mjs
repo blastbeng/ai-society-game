@@ -169,6 +169,40 @@ if (panel) {
   }
   await page.waitForTimeout(Math.max(wait, 1200));
 }
+// The camera asked for on the command line is the camera of the shot. The client
+// centres itself on the spawn when the first state arrives, which lands *after*
+// the hook exists, so the placement above is repeated once the world has settled;
+// otherwise a `--x/--y` run silently photographs a different place.
+if (x !== null && y !== null) {
+  await page.waitForTimeout(1200);
+  await page.evaluate(
+    ([cx, cy, cl, cz]) => {
+      const e = window.__ais;
+      if (cz) e.setZoomLevel(cz);
+      e.focus(cx, cy, cl === null ? undefined : cl, true);
+    },
+    [Number(x), Number(y), level === null ? null : Number(level), zoom === null ? null : Number(zoom)],
+  );
+  await page.waitForTimeout(Number(opt('settle', 2500)));
+}
+// A section of a drawer can be below the fold — the World drawer is longer than
+// any screen. --scroll 700 scrolls the drawer's own scrolling element by that
+// many pixels, so a shot can photograph the control it is about.
+const scrollTo = opt('scroll', null);
+if (scrollTo) {
+  await page.evaluate((px) => {
+    const drawer = document.querySelector('.drawer');
+    if (!drawer) return;
+    const all = [drawer, ...drawer.querySelectorAll('*')];
+    for (const el of all) {
+      if (el.scrollHeight > el.clientHeight + 8) {
+        el.scrollTop = px;
+        return;
+      }
+    }
+  }, Number(scrollTo));
+  await page.waitForTimeout(700);
+}
 const info = await page.evaluate(() => {
   const e = window.__ais;
   return {

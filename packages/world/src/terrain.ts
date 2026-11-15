@@ -22,6 +22,16 @@ export function latitudeAt(y: number): number {
   return 90 * Math.sin((2 * Math.PI * y) / WORLD.PLANET_LAT_PERIOD_TILES);
 }
 
+/**
+ * The two rates that tie the ground to the air: how much colder a metre of
+ * height is, and how much drier. They are exported because the ground can move
+ * (see `ground.ts`): a hill that grew must cool the air above it by the same
+ * number that the planet's own field uses, or the same height would have two
+ * temperatures.
+ */
+export const LAPSE_PER_M = 0.0062;
+export const MOISTURE_PER_M = 0.00008;
+
 const S_CONT = 0xa11ce;
 const S_MOUNT = 0xb0b1e;
 const S_RIDGE = 0xc0ffee;
@@ -90,7 +100,7 @@ export function sampleTerrain(seed: number, x: number, y: number): TerrainSample
   const latitude = latitudeAt(y);
   const polar = Math.pow(Math.abs(latitude) / 90, 1.15);
   const annual = 30 - 62 * polar + (fbm(seed ^ S_TEMP, x * 0.0006, y * 0.0006, 3) - 0.5) * 9;
-  const temperature = annual - Math.max(0, height) * 0.0062;
+  const temperature = annual - Math.max(0, height) * LAPSE_PER_M;
 
   const raw = fbm(seed ^ S_MOIST, x * 0.00075, y * 0.00075, 4);
   const seaInfluence = 1 - smoothstep(0.5, 0.72, cont);
@@ -102,7 +112,7 @@ export function sampleTerrain(seed: number, x: number, y: number): TerrainSample
   // A high, broad massif strips moisture from the air crossing it.
   const rainShadow = smoothstep(0.55, 0.95, mountain) * 0.1;
   const moisture = clamp(
-    raw * 0.72 + seaInfluence * 0.3 - arid - rainShadow - Math.max(0, height) * 0.00008,
+    raw * 0.72 + seaInfluence * 0.3 - arid - rainShadow - Math.max(0, height) * MOISTURE_PER_M,
     0,
     1,
   );

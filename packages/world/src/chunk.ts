@@ -1,6 +1,7 @@
 import { BODY, WORLD } from './params';
 import { hash2, valueNoise } from './noise';
 import { sampleTerrain, levelOfHeight, vegetationNoise } from './terrain';
+import { applyGround, type GroundShift } from './ground';
 import {
   classifyBiome, pickSpecies, BIOMES, ROCK_VARIANTS, SHORE_INLAND, TREE_SIZES, TREE_VARIANTS, treeBand,
   type BiomeDef, type BiomeId, type TreeSpecies, type WaterSample,
@@ -120,9 +121,12 @@ export function chunkKey(cx: number, cy: number): string {
   return `${cx},${cy}`;
 }
 
-function makeTile(seed: number, x: number, y: number): Tile {
-  const t = sampleTerrain(seed, x, y);
-  const sample = waterAt(seed, x, y, t.height);
+function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundShift[]): Tile {
+  // The ground a body stands on is the planet's field plus everything that has
+  // moved: a tile is never generated from a field the water and the walk do not
+  // read (see `ground.ts`).
+  const t = applyGround(sampleTerrain(seed, x, y), seed, x, y, shifts);
+  const sample = waterAt(seed, x, y, t.height, shifts);
   const water = sample.kind ? sample : null;
   const biome = classifyBiome(t, sample);
   const def = BIOMES[biome];
@@ -252,7 +256,7 @@ function shoreFlora(seed: number, tile: Tile, inland: BiomeDef): void {
  * waterfalls at the chunk edge sample the *same* neighbour the adjacent chunk
  * will draw. That is why there is no seam when a chunk boundary is crossed.
  */
-export function generateChunk(seed: number, cx: number, cy: number): Chunk {
+export function generateChunk(seed: number, cx: number, cy: number, shifts?: readonly GroundShift[]): Chunk {
   const size = WORLD.CHUNK_TILES;
   const ox = cx * size;
   const oy = cy * size;
@@ -260,7 +264,7 @@ export function generateChunk(seed: number, cx: number, cy: number): Chunk {
   const ext: Tile[] = new Array(extSize * extSize);
   for (let j = -1; j <= size; j++) {
     for (let i = -1; i <= size; i++) {
-      ext[(j + 1) * extSize + (i + 1)] = makeTile(seed, ox + i, oy + j);
+      ext[(j + 1) * extSize + (i + 1)] = makeTile(seed, ox + i, oy + j, shifts);
     }
   }
 
@@ -367,8 +371,8 @@ export function generateChunk(seed: number, cx: number, cy: number): Chunk {
 }
 
 /** A single tile without building a whole chunk (used by spawn search and tests). */
-export function tileAt(seed: number, x: number, y: number): Tile {
-  return makeTile(seed, x, y);
+export function tileAt(seed: number, x: number, y: number, shifts?: readonly GroundShift[]): Tile {
+  return makeTile(seed, x, y, shifts);
 }
 
 /**

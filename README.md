@@ -11,6 +11,37 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-15, session 40): **the ground can move, and every layer of the
+  world reads the ground it moved to.** The next required means of §"The player
+  in the world" is *natural and geological events … applied to the simulated
+  state, which means applied to the elevation field and the tiles as well (the
+  terrain that moves after a landslide is really moved, and the drawn world shows
+  it)*. A `GroundShift` is a **record**, not a painted heightmap —
+  `{ id, x, y, radiusTiles, dropM, spreadTiles, tick, by }` — and every reader of
+  the elevation field derives the moved ground from it: the tiles (elevation
+  level, vertical faces, slope), the water (a dug basin holds a flat surface at
+  its own level and never a drop above its bank), the walk, the air above the new
+  height (the same lapse rate and moisture), the chunk streamer, the field of
+  `BodyWorld` and the state digest. Three rules are deliberate. **Matter is
+  conserved**: the deposit's depth is not a second parameter but the removed
+  volume divided by the deposit's own footprint, summed on the lattice the tiles
+  live on — measured, the bowl and the deposit agree to **under 1 mm** of summed
+  height. **Nothing has a border**: both are smooth bells that are exactly zero
+  at the rim, so a moved patch joins the untouched ground with a continuous slope
+  and no seam at a chunk edge (asserted tile for tile against `tileAt`).
+  **The planet decides the direction**: the material runs to the lowest ground the
+  *seed's* field reaches, at sixteen directions and a reach of the act's own size,
+  never over ground an earlier act moved — so two slides cannot steer a third and
+  a replay does not depend on the order of the hand's acts; where there is nothing
+  lower the material stays where it fell and the act is a subsidence bowl. The act
+  is a `WorldAction` (`kind: 'shift'`, reversible) carrying the measured heights
+  before and after, a `ground` chronicle event, an audit row, a cooldown of
+  `PLAYER.SHIFT_COOLDOWN_MINUTES`, a `PLAYER.SHIFT_BUDGET_M3_PER_DAY` budget of
+  the hand and a **take it back** (`DELETE /api/world/ground/:id` — the hand that
+  moved it, or an administrator). `World → The ground` previews the bowl and the
+  deposit on the isometric map before the act and prints the volume it would move
+  with the same `groundShapeOf` the server uses. Nine tests in `packages/world`
+  and six in `apps/server`.
 - Added (2026-11-14, session 39): **the air of a place can be pushed, and the whole
   world reads it.** A hand from outside may perturb one physical variable of the
   weather over a disc of ground (or the whole planet) for a documented time:
@@ -227,7 +258,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | **in progress (session 36: a stranger speaks to one body, and a hand carries matter)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Still open: catastrophes (fire, flood, landslide on the terrain), construction of what the society invented, and the rest of §"The player in the world" |
+| S10 — the player in the world | **in progress (session 40: the ground itself moves)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Still open: catastrophes that *spread* (fire needing vegetation as a mutable field, flood as a wave, epidemic needing the health model), construction of what the society invented, and the rest of §"The player in the world" |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -257,9 +288,10 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | 278 tests, 27 files, threaded: **113 s on the x86 host**; on the RPi5 the same suite is 12+ minutes and needs the machine otherwise idle |
+| `npm test` | the whole suite: **46 files, 477 tests** (471 + 6 skipped), threaded on two workers — **~21 minutes on the RPi5** (the heavy files are the world's own month-long simulations); on the x86 host it is minutes |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
+| `npx vitest run packages/world/test/ground.test.ts apps/server/test/ground.test.ts` | the ground a hand moves (15 tests): matter conserved to the millimetre, no border and no chunk seam, the material laid on the planet's lowest ground and never on an earlier slide, the tile/level/water/air/walk reading it, the band's caches dropped, the act journaled with its before and after, the refusals, the take-back, and a dug basin holding a flat surface |
 | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` | can a thirsty body actually get a drink: from every sampled place of a ±240-tile square, the shipped walker is followed until it stands at a bank (cap 600 steps). Prints the places the flood cannot label, the arrivals and the mean walk — the number behind the disc's growth (session 32: 92.5 % → 99.3 %) |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
@@ -687,9 +719,195 @@ nobody playing is unaffected.
 | `PLAYER.FORCE_ACTIVE_MAX` | `8` | perturbations one world may carry at once (a budget of the hand, never of the world) |
 | `WORLD.FORCE_RAMP_MINUTES` | `20` | how long a perturbation takes to reach full strength and to leave (a quarter of its life if shorter) |
 | `WORLD.FORCE_CORE_FRACTION` | `0.55` | the share of its radius at full strength; the rest is a smooth rim |
+| `PLAYER.SHIFT_RADIUS_MIN_TILES` / `SHIFT_RADIUS_MAX_TILES` | `4` / `24` | how small and how wide the bowl of moved ground may be (16 m – 96 m) |
+| `PLAYER.SHIFT_RADIUS_TILES` | `10` | the default bowl (40 m across the radius) |
+| `PLAYER.SHIFT_DEPTH_MIN_M` / `SHIFT_DEPTH_MAX_M` | `0.5` / `20` | how far the centre of the bowl may go down, in metres |
+| `PLAYER.SHIFT_DEPTH_M` | `4` | the default depth |
+| `PLAYER.SHIFT_SPREAD_MIN_TILES` / `SHIFT_SPREAD_MAX_TILES` | `6` / `48` | how wide the removed matter may be laid over the ground downhill |
+| `PLAYER.SHIFT_SPREAD_TILES` | `16` | the default spread |
+| `PLAYER.SHIFT_BUDGET_M3_PER_DAY` | `80 000` | cubic metres one world may move in one simulated day, summed from `world_actions` (a budget of the hand: the volume itself is conserved by the act) |
+| `PLAYER.SHIFT_COOLDOWN_MINUTES` | `60` | the same ground cannot be moved twice inside this many simulated minutes |
+| `PLAYER.SHIFT_OVERLAP_TILES` | `2` | how far from the previous act's rim "the same ground" begins |
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 40 — the ground is a record, not a painted field
+
+The next required means of §"The player in the world" is *natural and geological
+events: earthquakes, eruptions, meteorite falls, sea level changes, shifts of
+watercourses — parameterized and applied to the simulated state, which means
+applied to the elevation field and the tiles as well (the terrain that moves
+after a landslide is really moved, and the drawn world shows it)*. Of that list
+the one the world already had every piece for is the **ground moving**, and it is
+the one that decides how the rest will be built: if the elevation field can be
+changed by an act at all, then a fire, a flood and a sea level are questions of
+their own physics; if it cannot, every catastrophe is a decoration.
+
+**The act is a record, and the ground is derived from it.**
+`packages/world/src/ground.ts` adds `GroundShift` — `{ id, x, y, radiusTiles,
+dropM, spreadTiles, tick, by }` — and `groundShapeOf(seed, shift)`, which is pure
+in (seed, record) and memoised: the centre and radius of the bowl, the centre and
+radius of the deposit, both depths, the volume in m³ and the lattice box the act
+touches (halo included). A snapshot therefore stores **the act and not a million
+heights**, the same seed plus the same records is the same ground, and the
+browser derives exactly what the server derives because both call the same
+function.
+
+Three properties are rules, not implementation details:
+
+- **Matter is conserved.** `dropM` is the only depth a hand gives; the deposit's
+  depth is `dropM · Σbowl / Σdeposit`, both sums taken on the integer lattice the
+  tiles live on, so the volume that leaves is the volume that arrives.
+  Asserted on the sums themselves: over a whole act — the test's is an 8-tile
+  bowl 5 m deep whose material is laid over 14 tiles — the lattice sums to
+  **under 1 mm**, and the centre goes down by exactly `dropM`.
+- **Nothing has a border.** Bowl and deposit are both a smooth bell
+  (`1 − smoothstep(0, 1, d/r)`), exactly zero at the rim. A moved patch therefore
+  joins the untouched ground with a continuous slope: no ring, no one-tile cliff,
+  no seam where a shifted chunk meets its neighbour. The test walks a line through
+  the bowl a quarter of a tile at a time and asserts no step is **over 0.6 m**
+  (a border line would show as a jump of metres), checks that the rim of each
+  bell is *exactly* zero and the ground outside the whole act is the planet's, and
+  generates a chunk next to an act and compares it **tile for tile** with
+  `tileAt`.
+- **The planet decides the direction.** The material runs to the lowest ground it
+  can reach — sixteen directions at `r + 0.55 · depositR` — read on the **seed's
+  own field**, never on ground an earlier act moved. Two slides cannot steer a
+  third, and a replay cannot depend on the order in which the hand moved them.
+  Where nothing lower is reachable the material stays where it fell and the act is
+  a subsidence bowl.
+
+**Every reader of the elevation field reads it, and each one had to be found.**
+`heightWith(seed, x, y, shifts)` and `applyGround(sample, …)` are the two doors:
+the first for a height, the second for a whole terrain sample (height, the air
+above it at the same `LAPSE_PER_M`, its moisture at `MOISTURE_PER_M`, and the
+slope and gradient the walk, the water and the drawing read). Threaded through:
+
+| Reader | How it now reads the moved ground |
+| --- | --- |
+| `chunk.ts` (`makeTile`, `generateChunk`, `tileAt`) | `applyGround` on the sample, and `waterAt(…, shifts)`, so the elevation level, the vertical faces and the shore of a tile are the moved ones |
+| `hydrology.ts` (`getHydrologyBlock`, `computeBlock`, `cellHeight`, `hydrologyStats`, `riverSegments`, `waterAt`) | every height is `heightWith`; a block is keyed by `blockKey(seed, bx, by, groundSignature(shifts))`, so a moved block is recomputed and an untouched world keeps the cache keys it always had |
+| `waterreach.ts` (`WaterReach(seed, shifts?)`) | the reachable-bank flood is rebuilt from the moved tiles |
+| `body.ts` (`BodyWorld.setShifts`, `airAt`) | the band's tiles, locals, per-hour air cells, cached routes and line-of-sight are dropped when the set changes, and the air a body breathes is sampled at the new height |
+| `apps/server/src/sim.ts` | `SimState.ground` + `groundSeq` in the snapshot and the digest; `stepRuntime` hands the list to `BodyWorld`; the spawn event reads `heightWith` |
+| `apps/web/src/render/{world,chunkWorker,stream}.ts` | `WorldEngine.setShifts` bumps a ground epoch, clears the chunk cache, the drawn boxes and the sprite views and re-reads the camera's level; the worker is asked for chunks **with** the records and echoes the epoch, and an arrival from an older ground is dropped |
+| `/api/world/state` | the field `ground`, and the spawn height computed with it |
+
+**The act is a `WorldAction` and it can be taken back.** `PlayerActions.moveGround`
+validates the request against `PLAYER.SHIFT_*` (a 4–24 tile bowl, a 0.5–20 m drop,
+a 6–48 tile spread), refuses a bowl whose centre is under water
+(`SHIFT_UNDERWATER`, 409), refuses the same ground twice inside
+`SHIFT_COOLDOWN_MINUTES` (`TOO_SOON`, 429 — measured from `world_actions`, with
+`SHIFT_OVERLAP_TILES` of rim tolerance), refuses what the day's budget cannot pay
+for (`BUDGET_SPENT`, 429, summed from `shiftedVolumeSince`), spends the account's
+real-time rate, and writes the row with the heights **before and after** the act
+measured on the very tiles the band stands on, a `ground` chronicle event and an
+audit entry. `unmoveGround` (`DELETE /api/world/ground/:id`, the hand that placed
+it or an administrator) returns the planet's own height exactly — the record
+leaves the list and nothing is left behind.
+
+**The panel is a preview of the act.** `World → The ground`: radius, depth and
+spread as sliders, a live *before → after* of the centre, the volume the act would
+move and the list of ground already moved with a **Take it back**. The engine
+draws the bowl and the deposit as rings on the isometric ground before the act,
+under the air preview's own ring, in the same style (a dark stroke under a gold
+one) so the footprint is readable on grass, sand and snow.
+
+**Verdicts of the audit of this unit.**
+
+| Area | Verdict | Reason |
+| --- | --- | --- |
+| `terrain.ts` (`heightAt`, `LAPSE_PER_M`, `MOISTURE_PER_M`) | **fixed** (the two rates exported) | the lapse rate and the moisture gradient were literals inside `sampleTerrain`; the moved ground needed the same two numbers, and a copy would have been a second climate |
+| `hydrology.ts` | **extended** (`shifts` on every public read, the block key) | the water is a function of the elevation field, and the field moved; the key is what keeps an untouched world as fast as it was |
+| `chunk.ts` | **extended** (`shifts` on the three public reads) | the tile *is* the elevation level: a drawn world that disagreed with the state would be the painted-field defect this unit exists to avoid |
+| `body.ts` | **fixed** (`tile()` read `tileAt` without the shifts) | found by the verification phase: the band would have stood, drunk and gathered from the planet's ground while the map drew the moved one |
+| `waterreach.ts` | **extended** (`WaterReach(seed, shifts?)`) | a dug bowl fills and a bank moves; the bank flood had to be rebuilt to know it |
+| `SimState` / snapshot / digest | **extended** (`ground`, `groundSeq`) | the act is state: replay, reload and determinism. A snapshot written before this unit has no records and is not given an invented past |
+| `render/world.ts` | **extended**, then **fixed** twice (`setShifts`, the ground epoch, `setGroundPreview`, `strokeRing`) | the streamer had to be told *which* ground it is streaming, and the preview ring had to survive every layer toggle. The verification found the two defects below: the epoch was bumped on every poll, and the cleared landscape was rebuilt only on a later frame |
+| `scripts/capture.mjs` | **extended** (`--scroll`, the camera re-applied once the world settles) | two shots of this session were photographs of the wrong place and of a blank map, and the script could not reach a drawer section below the fold |
+| `sun`, `moon`, `weather`, `flora`, `spawn`, `will` | kept untouched | the sun does not care how high the hill is; the *air* above it does, and that is the body layer's own read |
+
+**A defect found while building the direction rule, and fixed.** The first
+version chose the way the material runs from a **two-tile gradient** — the same
+read the walk uses. On the terraced ground that is wrong: next to a riser the
+gradient points at the riser, and the test caught a slide whose material was laid
+**uphill**, 0.4 m above the bowl's rim. The terraces are the ground rolling,
+so the honest question is *where is the lowest ground from here*, not *which way
+does the slope point in the next eight metres*: sixteen directions at the act's
+own reach, read on the seed's field, and the material runs that way. Two test
+defects were found and fixed with it: the "no border" assertion compared a rim
+outside the *other* bell (the two bells overlap by construction — the assertion
+now measures only ground outside both), and the temperature assertion had the
+sign of the lapse rate backwards (digging down takes the air *up*).
+
+**Trade-off recorded.** A moved world pays for its records on every sample: a
+`groundSignature` per hydrology block and a distance test per shift in
+`groundDeltaAt`. That is a number of the hand, not of the world — a world nobody
+touches has an empty list, `groundMovesAt` returns before the loop, `applyGround`
+returns the sample it was given, and `groundSignature` is `''` so every cache key
+is the one of session 1. The shape memo (`SHAPE_CACHE_MAX` 4096) is a cache of a
+pure function: evicting an entry costs a recomputation and can never change the
+world, which is why it is a cache and not a limit.
+
+**What the verification phase found, and what it fixed.** Three defects, and the
+first two were only reachable by looking at the screen:
+
+- **The map went blank and re-streamed forever after an act.** `setShifts`
+  compared the incoming list with `===`, and every state poll hands a **fresh
+  array with the same records**: on a world whose ground had moved once, every
+  poll bumped the ground epoch and threw away every chunk on screen. Measured in
+  the browser (a probe of the engine, 20 s): epoch **3 → 4 → 5**, `views 0`,
+  `cache 0`, `boxes 0`. The ground is now compared by **content**, through the
+  very `groundSignature` the hydrology caches use, and the same rule was applied
+  to `setForcings` (an unchanged list re-read the sky and snapped the weather the
+  screen was blending towards).
+- **The wiped landscape was rebuilt only on the next frame that asked for it.**
+  Streaming is camera-driven (`updateVisible` runs when the camera moves and once
+  per frame), so between the act and the next frame the screen was empty — and on
+  headless Chromium, where `requestAnimationFrame` stops after a couple of frames,
+  forever (measured: `ticker.count` stayed at **2** for twenty seconds). An act
+  now rebuilds the visible chunks **immediately** (`updateVisible(true)`, the same
+  path the first load takes), which is also what makes a photograph of the act
+  possible at all.
+- **The suite's recurring hook flake is closed, not re-declared.**
+  `apps/server/test/climate.test.ts` failed a run with *Hook timed out in
+  10000ms* while another server file built its world beside it (the same file is
+  6 green in 10.0 s alone). A hook in this repository *builds a world* — the spawn
+  search, the first band, a login — so `vitest.config.ts` now sets
+  `hookTimeout: 120_000` beside the `testTimeout` it already had. The flake had
+  been carried in this README since session 30.
+- **`capture.mjs --x/--y` photographed the wrong place.** The client centres
+  itself on the spawn when the first state arrives, which lands *after* the hook
+  exists, so the placement was silently overwritten (a shot asked for −3744/−846
+  and reported −3758/−878). The script now re-applies the camera once the world has
+  settled, and has `--scroll <px>` for a drawer section below the fold (the World
+  drawer is longer than any screen).
+
+**What the verification phase measured.** `docs/verification/ground-before-1600.png`
+and `ground-moved-1600.png` are the **same camera, the same minute** (13:08, the
+world paused) either side of one act: radius 10, depth 14, spread 12, at
+(−3744, −846). The API answered `before {height 54, level 23}` → `after {height
+40, level 22}`, deposit at (−3732, −834) at 29.8 m, volume **21 112 m³** — so the
+centre of the bowl went down **one terrace** and the risers that crossed it are
+gone in the second shot, with no hole, no seam and no floating sprite.
+`ground-bowl-2x-1600.png` is the same bowl at the follow zoom (2×),
+`ground-panel-1600.png` is `World → The ground` with the sliders, the live
+`54 m → 50 m · level 22 · ≈ 6 032 m³` preview and the **Ground moved** list
+carrying the act with its **Take it back**, and `ground-panel-mobile-390.png` is
+that section at 390 × 844 with the compact header and the 44 px rows.
+
+All five are the **shipped renderer** with a **real session and a real act
+through the API** — a throwaway database (`DB_FILE=/tmp/shots2/world.db`, seed
+2843028677, the admin's forced onboarding completed on that throwaway world),
+`AIS_API`/Vite proxy on 18081/5174, local Chromium with SwiftShader — never a mock
+of the map and never a client-side injection of the records. Two things cost an
+hour in session 39 and are worth writing down: `NODE_ENV=production` in the shell
+makes `import.meta.env.DEV` false and `window.__ais` does not exist, so
+`scripts/capture.mjs` waits for a hook that cannot come (start the dev server with
+`NODE_ENV=development`); and headless Chromium with SwiftShader runs only a couple
+of animation frames, so anything that relies on the next frame never happens in a
+screenshot.
 
 ### 2026-11-14, session 39 — a hand pushes the air, and every sky reads the same one
 
@@ -2987,6 +3205,34 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+**Session 40** (the ground is a record) touched
+`packages/world/src/ground.ts` (new: `GroundShift`, `GroundShape`,
+`groundShapeOf`, `groundDeltaAt`, `groundMovesAt`, `heightWith`, `applyGround`,
+`groundSignature`), `packages/world/src/terrain.ts` (`LAPSE_PER_M`,
+`MOISTURE_PER_M` exported instead of being literals inside `sampleTerrain`),
+`chunk.ts` (`shifts` on `makeTile`/`generateChunk`/`tileAt`), `hydrology.ts`
+(`shifts` on every public read, `blockKey` carrying the ground signature),
+`waterreach.ts`, `body.ts` (`setShifts`, `airAt`), `index.ts`, `params.ts`
+(`PLAYER.SHIFT_*`), `apps/server/src/{player,sim,db,app}.ts` (the act, the state,
+the digest, two routes, the limits), seven web files
+(`render/{world,chunkWorker,stream}.ts`, `App.tsx`, `api.ts`, `types.ts`,
+`ui/Drawers.tsx` + `i18n.ts`), `scripts/capture.mjs`, two new test files and two
+helpers in `apps/server/test/sim.test.ts`. No LLM path, no MCP path, no sprite,
+no camera, no scale parameter.
+
+| Audit (session 40) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b|MAX_|populationCap|MAX_ENTITIES|\.slice\(|\.limit\("` over the new and edited files → **every hit is a bound of one act, a page, a string or the physics**: the eight `PLAYER.SHIFT_*` (how wide a bowl, how deep, how far the material is laid, how many cubic metres one world may move in a simulated day, the cooldown, the rim tolerance), `WORLD.RIVER_MAX_WIDTH_TILES` / `SPAWN_*_MAX_*` / `WIND_MAX_MPS` / `PRECIP_MAX_MM_H` (the planet, already there), `FORCE_*` (session 39), `MAX_STEP_MINUTES` (a two-minute physiology slice), `MAX_SPEED`, `journal.slice(-limit)` and `reason.slice(0, 300)` (pagination and an error string), `digest.slice(0, 16)` (a hash prefix), `MAX_INFLIGHT`/`MAX_ARRIVED`/`MIN_CHUNK_CACHE` (the streaming budget, not the world). `SHAPE_CACHE_MAX` **4096** is a cache of a pure function — eviction recomputes and cannot change the world. Nothing bounds the population, the duration, the records a world may carry or the ground it may move. **Re-run tree-wide for this closure** (`apps/web/src`, `apps/server/src`, `packages/world/src`, `--include=*.ts,*.tsx`): **169 hits, the same annotated families** as sessions 33–39 |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over the three trees. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the new and edited files → **every hit is a substring**: `request`/`question`, `sending`/`pretending`. **Re-run tree-wide for this closure** (the same three trees): **201 hits, every one a substring** — `quest` **123** (`request`, `question`), `mission` **25** (`permission`, `transmission`, `submission`), `ending` **37** (`sending`, `pretending`), `score` **15** (the spawn's `score`: how good a *place* is), `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation), and **0** for `objective`, `victory`, `defeat`, `achievement`, `level up`, `game over`, `campaign`, `chapter`. The panel offers a means ("Move the ground here"), lists what the hand has done with a **Take it back**, and grades nothing; the chronicle event (`ground`) carries physical heights before and after. No state machine ends the world, and the idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. Elevation is still **state**, not a sprite offset: the act changes `Tile.height`/`level`, the water's surface, the slope, the air and the digest, and the renderer merely re-streams tiles that were *generated* from the moved field. The one drawing addition is two **footprint rings** on the ground (`strokeRing`, the disc projected as the ellipse a 2:1 projection makes of it). No camera, no projection, no sprite geometry, no y-sorting changed; north is still up |
+| Scale | no `TILE_W`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` value touched. Measured on the 2× capture of the same world: `bodyPx` **134, 141, 141, 139, 136, 132, 132, 129, 125, 114, 112, 104, 91, 76, 75, 51, 47, 41** — the adults above the 120–144 px follow-zoom band, the children and infants below it because they are smaller people, nobody shrunk to fit anything |
+| Art | five captures of the shipped renderer with a real session and a real act (§5): before/after at one camera and one minute, the bowl at 2×, the panel on the desktop and at 390 × 844. Checked against the style bible: no hole, no seam, no floating sprite, the terraces inside the bowl removed where the ground went down, the risers intact at the rim; on the phone the compact header, the bottom rail and 44 px rows |
+| Determinism | the act is in `SimState` (`ground`, `groundSeq`), therefore in the snapshot and in `stateDigest`; `apps/server/test/ground.test.ts` asserts the digest **changes** with the act and the state carries it, and `packages/world/test/determinism.test.ts` is green. `groundShapeOf`/`groundDeltaAt`/`heightWith`/`applyGround` are pure in (seed, records), so the server, the browser, a test and a replay agree to the metre. The direction of a slide is read on the **seed's** field, so a replay cannot depend on the order in which the hand moved things |
+| Gateway off | identical: nothing in the unit imports `@ais/llm` or `@ais/mcp`, no model is asked, and the act is validated by zod on the server |
+| Tests | `npm run typecheck` clean on all four projects (re-run after the fixes below). **The whole suite green on the final tree: 46 files, 477 tests** (`npx vitest run`, two workers, 20 minutes on the Pi), after `vitest.config.ts` gained the `hookTimeout` that ends the flake of session 30. New: `packages/world/test/ground.test.ts` **9** (matter conserved to the millimetre; no border and no chunk seam; the material on the planet's lowest ground and never on an earlier slide; the same ground twice; the tile, the water and the walk reading the act; no water above its bank; the deposit dry and higher; the band's caches dropped) and `apps/server/test/ground.test.ts` **6** (the act and its record; the band's own tiles are the moved ones; the digest and the take-back; the refusals; the cooldown; a dug basin holding a flat surface). Two helpers in `apps/server/test/sim.test.ts` had to learn the new state (`ground: []`, `groundSeq`), which is exactly what that test is for — a hand-built `SimState` that does not know the world's shape is a red suite, not a passing one |
+| Host | the x86 host was **offline** (`ssh ops@192.0.2.12` → *No route to host*, 2026-11-15 08:46); typecheck, the suite, the bundle, the images and every screenshot ran on the RPi5 |
+| Verdicts | see the table in §5: `terrain.ts` **fixed** (two rates exported), `hydrology.ts`/`chunk.ts`/`waterreach.ts` **extended**, `body.ts` **fixed** (`tile()` had been left reading the planet's ground), `SimState` **extended**, `render/world.ts` **extended then fixed twice**, `scripts/capture.mjs` **extended**, and `sun`/`moon`/`weather`/`flora`/`spawn`/`will` **kept untouched** with the reason |
+
 **Session 39** (a hand pushes the air) touched
 `packages/world/src/weather.ts` (`ClimateForcing`, `forcingAt`, `weatherAt`'s
 optional sixth argument), `packages/world/src/params.ts` (`WORLD.FORCE_*`,
@@ -3657,6 +3903,33 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-15, session 40 — the x86 host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` answered **`No route to host`** at 08:46 and was not
+tried again (no wake-on-LAN, as the protocol says). The green baseline was
+`npm run typecheck` clean on all four projects and the **whole suite green: 44
+files, 462 tests**, in 19 minutes on the Pi. After this session's work:
+`npm run typecheck` clean again, and the suite **46 files, 477 tests** — 471
+passed, 6 skipped, and one file red **not** on a test but on a hook
+(`apps/server/test/climate.test.ts`: *Hook timed out in 10000ms*, building a
+world beside another server file on two workers; the same file is **6 green in
+10.0 s alone**). That is the flake the README has carried since session 30 and it
+is closed here instead of being re-declared: `vitest.config.ts` now sets
+`hookTimeout: 120_000`, because a hook in this repository *builds a world* (spawn
+search, first band, login) and a unit test's stopwatch is the wrong one for it.
+Nothing about the suite's parallelism changed. With that, the **whole suite ran
+green: 46 files, 477 tests, 20 minutes**.
+
+`./scripts/build.sh`'s three verified steps were run in order on the Pi:
+`npm run typecheck` (four projects, clean), `npm test` (the suite above),
+`npm run build` (web `assets/index-nhL46ezy.js` **923.19 kB**, gzip 287.33 kB;
+server `dist/server.cjs`), then both `linux/arm64` images
+(`blastbeng/ai-society-game-server:latest`, `…-web:latest`) were built locally and
+`sudo systemctl restart docker-compose@ai-society-game` brought the two containers
+up. Smoke: `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+`GET /api/status` **200**, the served bundle is the one just built and **contains
+the ground panel** ("Move the ground here"), and `POST /api/world/ground` without
+a session answers **401** — the route is there and it is guarded.
+
 **2026-11-14, session 39 — the x86 host offline, everything on the Pi.**
 `ssh ops@192.0.2.12` answered **`No route to host`** at 22:28 and was not
 tried again (no wake-on-LAN). The green baseline was `npm run typecheck` clean on
@@ -4109,14 +4382,18 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
-- **S10 is not finished, and the air is one of its means (2026-11-14, session
-  39).** Speech, matter and now the weather exist; **catastrophes** (fire that
-  burns what grows, a flood that moves water, a landslide that moves the terrain,
-  an epidemic) are not implemented, because each needs a piece of state the world
-  does not have yet: vegetation as a mutable field, an elevation override layer in
-  the snapshot, a model of contagion. **Construction of what the society invented**
-  is not implemented either. Neither is faked: the action panel offers only what
-  the simulation can do.
+- **S10 is not finished (2026-11-15, session 40).** Speech, matter, the weather
+  and now **the ground itself** exist. Of the catastrophes, the one that needed an
+  elevation override in the snapshot is done (`GroundShift` records, session 40);
+  what is still missing is the physics of each: **fire** burns what grows, so it
+  needs vegetation as a *mutable* field (today the flora is a pure function of the
+  seed), **a flood** needs water in motion (today the water is derived from the
+  elevation field, so a wave has nowhere to live between two samples), an
+  **epidemic** needs a model of contagion (today illness is weather and body, not
+  transmission), an **eruption or a meteorite** needs a deposit that arrives from
+  below or above rather than from a bowl beside it. **Construction of what the
+  society invented** is not implemented either. None of them is faked: the action
+  panel offers only what the simulation can do.
 - **A perturbation is a hand's, not a history of the world's climate (2026-11-14,
   session 39).** The chronicle records that the air was pushed, with the air
   before and after, and the *effects* it caused (a storm, a drought, a frost, a
@@ -4136,7 +4413,30 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   session 39).** The preview ellipse is placed at the ground of the tile the
   camera looks at, so on a steep slope its far side can sink into the hill. It is
   a preview of a footprint, not a decal that follows the terrain; a vertex-per-tile
-  ring is the honest fix if it ever matters.
+  ring is the honest fix if it ever matters. The same is true of the two rings the
+  **ground** act draws (session 40: the bowl and the deposit).
+- **A small dug basin's shoreline is drawn at the hydrology cell's resolution
+  (2026-11-15, session 40).** The water a bowl holds is computed from the moved
+  height and is flat inside the basin (asserted), but a basin of a few tiles is
+  smaller than the hydrology grid, so the *edge* of the new puddle lands on the
+  cell that contains it, not on the tile. The resolution is a parameter of the
+  hydrology grid, not of the act.
+- **A change of one or two terraces reads as a terrace edge (2026-11-15, session
+  40).** The drawn world is terraced by construction, and a bowl of 4 m over ten
+  tiles moves less than one terrace over most of its area: the map shows the
+  riser where the level changed rather than a smooth hollow. A deep bowl (the
+  default 4 m at the centre, the 18 m used in the screenshots) is unmistakable.
+  This is the terrain's own resolution, not a defect of the act.
+- **The deposit is a round bell, so a long narrow slide is approximated (2026-11-15,
+  session 40).** A `GroundShift` has one centre, one radius and one spread; the
+  shape has no direction of its own, so a scree tongue down a gully is drawn as a
+  circle where it lands. A directional footprint is a later unit.
+- **A hydrology block the act touches is recomputed (2026-11-15, session 40).**
+  `blockKey` carries the ground signature, so the first read after an act pays a
+  block computation for every block in the shift's box. A world nobody touches
+  pays one empty-string comparison per block key. The recomputation is on demand,
+  not on a timer, and the screenshots of a 12-tile, 18 m slide show the bowl, its
+  faces and the deposit drawn after one act.
 - **Humidity is stored as a share, not as a percentage (2026-11-14, session 39).**
   `PLAYER.FORCE_HUMIDITY_MAX` 0.45 means 45 % of saturation; the panel converts,
   the state keeps the physical unit the weather model uses. A later unit that

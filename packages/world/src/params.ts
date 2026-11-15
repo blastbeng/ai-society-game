@@ -965,6 +965,39 @@ export const PLAYER = {
   FORCE_ACTIVE_MAX: 8,
 
   /**
+   * The ground a hand may move. One act takes matter out of a bowl of ground and
+   * lays the same matter down downhill (see `ground.ts`): these are the sizes of
+   * that act. They are the hand's numbers, not the world's — a world nobody
+   * touches has no moved ground and is limited by none of them — and they are
+   * the reason a god cannot carve a canyon in one click.
+   */
+  SHIFT_RADIUS_MIN_TILES: 4,
+  SHIFT_RADIUS_MAX_TILES: 24,
+  SHIFT_RADIUS_TILES: 10,
+  /** How far the bowl's centre goes down, in metres. */
+  SHIFT_DEPTH_MIN_M: 0.5,
+  SHIFT_DEPTH_MAX_M: 20,
+  SHIFT_DEPTH_M: 4,
+  /** How wide the removed matter is spread, in tiles. */
+  SHIFT_SPREAD_MIN_TILES: 6,
+  SHIFT_SPREAD_MAX_TILES: 48,
+  SHIFT_SPREAD_TILES: 16,
+  /**
+   * Metres cubed one world may move in one simulated day. Summed from the action
+   * journal, like the food budget: a budget of the hand, and a world nobody
+   * touches spends none of it.
+   */
+  SHIFT_BUDGET_M3_PER_DAY: 80_000,
+  /**
+   * The same ground cannot be moved twice within this many simulated minutes:
+   * the material of one slide is still settling while the next one starts. It
+   * ends by itself, so it costs nothing to a world nobody touches.
+   */
+  SHIFT_COOLDOWN_MINUTES: 60,
+  /** How far from the previous act's rim "the same ground" begins, in tiles. */
+  SHIFT_OVERLAP_TILES: 2,
+
+  /**
    * Acts a single account may make per real minute, across every body and every
    * world. A rate, not a quota: the world does not stop when it is reached.
    */

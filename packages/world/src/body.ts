@@ -5,6 +5,7 @@ import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonli
 import { latitudeAt, levelOfHeight } from './terrain';
 import { canStep, tileAt, type Tile } from './chunk';
 import { weatherAt, type ClimateForcing, type Weather } from './weather';
+import { heightWith, type GroundShift } from './ground';
 import { BIOMES } from './biomes';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
@@ -342,7 +343,7 @@ export class BodyWorld {
   /** Goals a body could not route, and the minute it may try them again. */
   private routeMiss = new Map<string, number>();
   /** Which water can be walked to, flooded once per block of ground. */
-  readonly water: WaterReach;
+  water: WaterReach;
   /** Sight lines already walked: a memo of a pure function, never state. */
   readonly losCache = new Map<string, boolean>();
   /**
@@ -352,9 +353,35 @@ export class BodyWorld {
    * never a second weather.
    */
   private forcings: readonly ClimateForcing[] = [];
+  /**
+   * The ground that has moved (S10). Like the perturbations of the air, this is
+   * state of the *world*: the server hands it in from the snapshot and a replay
+   * hands in the same records, so a body perceives, walks and drinks on the
+   * same ground the map draws and the water fills.
+   */
+  private shifts: readonly GroundShift[] = [];
 
   constructor(readonly seed: number) {
     this.water = new WaterReach(seed);
+  }
+
+  /**
+   * Take the ground the world has moved. Every cache here is a cache of the
+   * ground, so a hill that moved invalidates all of them at once: a body that
+   * kept the old tiles would walk on a landscape the water no longer agrees
+   * with. Comparison by reference, like `setForcings`.
+   */
+  setShifts(shifts: readonly GroundShift[] | undefined): void {
+    const next = shifts ?? [];
+    if (next === this.shifts) return;
+    this.shifts = next;
+    this.tiles.clear();
+    this.locals.clear();
+    this.cells.clear();
+    this.routes.clear();
+    this.routeMiss.clear();
+    this.losCache.clear();
+    this.water = new WaterReach(this.seed, next);
   }
 
   /**
@@ -372,7 +399,10 @@ export class BodyWorld {
 
   /** The air at one point and one simulated minute: the one `weatherAt`. */
   airAt(tick: number, x: number, y: number): Weather {
-    return weatherAt(this.seed, tick, x, y, undefined, this.forcings);
+    // The air above the ground this world has, not above the ground it would
+    // have had: a body standing in a bowl the hand dug breathes the bowl's air.
+    const height = this.shifts.length ? heightWith(this.seed, x, y, this.shifts) : undefined;
+    return weatherAt(this.seed, tick, x, y, height, this.forcings);
   }
 
   routeFor(bodyId: string): { goal: string; path: Array<{ x: number; y: number }> } | null {
@@ -536,7 +566,7 @@ export class BodyWorld {
     const key = `${x},${y}`;
     const hit = this.tiles.get(key);
     if (hit) return hit;
-    const tile = tileAt(this.seed, x, y);
+    const tile = tileAt(this.seed, x, y, this.shifts);
     this.tiles.set(key, tile);
     if (this.tiles.size > BODY.TILE_CACHE) {
       const oldest = this.tiles.keys().next().value as string;

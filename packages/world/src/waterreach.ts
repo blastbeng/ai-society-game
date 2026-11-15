@@ -1,5 +1,6 @@
 import { BODY } from './params';
 import { canStep, tileAt, type Tile } from './chunk';
+import type { GroundShift } from './ground';
 
 export type WaterKind = 'sea' | 'lake' | 'river';
 
@@ -34,7 +35,7 @@ export class WaterReach {
   /** The direction each tile was reached from: the walk back to the bank. */
   private parent = new Uint8Array(0);
 
-  constructor(readonly seed: number) {}
+  constructor(readonly seed: number, private readonly shifts?: readonly GroundShift[]) {}
 
   /**
    * Flood the ground within `radius` tiles of a point, unless a flood that
@@ -64,7 +65,7 @@ export class WaterReach {
       const idx = j * size + i;
       const hit = tiles[idx];
       if (hit) return hit;
-      const tile = tileAt(this.seed, cx - radius + i, cy - radius + j);
+      const tile = tileAt(this.seed, cx - radius + i, cy - radius + j, this.shifts);
       tiles[idx] = tile;
       return tile;
     };
@@ -211,7 +212,7 @@ export class WaterReach {
       if (d < 0 || d >= own) continue;
       // A step the legs can take, or it is not a step: the same rule as the
       // walking, read from the same place.
-      if (!canStep(here, tileAt(this.seed, x0 + dx, y0 + dy))) continue;
+      if (!canStep(here, tileAt(this.seed, x0 + dx, y0 + dy, this.shifts))) continue;
       if (!best || d < best.d) best = { x: x0 + dx, y: y0 + dy, d };
     }
     return best ? { x: best.x, y: best.y } : null;

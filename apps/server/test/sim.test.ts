@@ -15,6 +15,8 @@ function blankSim(seed: number): SimState {
     prevCategory: weatherCategory(w), prevTemp: w.temperature, prevWind: w.windSpeed, wetRun: 0, lastEventAt: {},
     // Nothing is pushing the air: the weather of a world nobody has touched.
     forcings: [], forceSeq: 1,
+    // Nobody has moved the ground either: the planet's own elevation field.
+    ground: [], groundSeq: 1,
   } as SimState;
 }
 
@@ -239,11 +241,14 @@ describe('the physical chronicle', () => {
     // read.
     // `forcings` is the air no hand has pushed (empty) and `forceSeq` the counter
     // the hand's own acts are numbered by: a perturbation is physical state, and
-    // a world nobody has touched has none of it.
+    // a world nobody has touched has none of it. `ground` and `groundSeq` are the
+    // same for the elevation field: no record means the planet's own ground.
     expect(keys).toEqual([
-      'bodies', 'codexHistory', 'forceSeq', 'forcings', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
-      'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
+      'bodies', 'codexHistory', 'forceSeq', 'forcings', 'ground', 'groundSeq', 'journal', 'lastBodyTick',
+      'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
     ]);
+    expect(rt.sim.ground).toEqual([]);
+    expect(rt.sim.groundSeq).toBe(1);
     expect(rt.sim.codexHistory).toEqual([]);
     // The band is there, it is alive, it has nothing: no record, no word.
     expect(rt.sim.bodies.length).toBeGreaterThan(0);

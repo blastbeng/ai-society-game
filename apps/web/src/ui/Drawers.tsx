@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BIOME_LIST, PLAYER, WORLD, weatherAt, weatherCategory, windCompass, worldTime,
+  BIOME_LIST, PLAYER, WORLD, groundShapeOf, heightWith, levelOfHeight, weatherAt, weatherCategory,
+  windCompass, worldTime,
   type ClimateField,
 } from '@ais/world';
 import type {
   BodyView, ChronicleEvent, CollectiveView, ConceptView, ForcingView, FrameInfo,
-  PublicWorld, SessionUser} from '../types';
+  PublicWorld, SessionUser, ShiftView} from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
@@ -29,8 +30,14 @@ interface Common {
 export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
-  forcings, onAirChanged, onAirPreview,
+  forcings, onAirChanged, onAirPreview, ground, onGroundChanged, onGroundPreview,
 }: Common & {
+  /** The ground this world has moved, as the state reports it. */
+  ground: ShiftView[];
+  /** An act changed the ground: reload the state now instead of at the next poll. */
+  onGroundChanged: () => void;
+  /** Where the hand would move the ground, drawn before it acts. */
+  onGroundPreview: (preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => void;
   /** The perturbations of the air in force, as the world's state reports them. */
   forcings: ForcingView[];
   /** An act changed the world: reload the state now instead of at the next poll. */
@@ -95,6 +102,9 @@ export function Drawer({
             forcings={forcings}
             onAirChanged={onAirChanged}
             onAirPreview={onAirPreview}
+            ground={ground}
+            onGroundChanged={onGroundChanged}
+            onGroundPreview={onGroundPreview}
           />
         )}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
@@ -131,7 +141,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function WorldDrawer({
-  lang, frame, world, user, forcings, onAirChanged, onAirPreview,
+  lang, frame, world, user, forcings, onAirChanged, onAirPreview, ground, onGroundChanged, onGroundPreview,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
@@ -140,6 +150,9 @@ function WorldDrawer({
   forcings: ForcingView[];
   onAirChanged: () => void;
   onAirPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
+  ground: ShiftView[];
+  onGroundChanged: () => void;
+  onGroundPreview: (preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => void;
 }) {
   const t = dict(lang);
   const w = frame?.weather;
@@ -176,6 +189,16 @@ function WorldDrawer({
         forcings={forcings}
         onAirChanged={onAirChanged}
         onAirPreview={onAirPreview}
+      />
+
+      <GroundPanel
+        lang={lang}
+        frame={frame}
+        world={world}
+        user={user}
+        ground={ground}
+        onGroundChanged={onGroundChanged}
+        onGroundPreview={onGroundPreview}
       />
 
       <div className="panel-block">
@@ -446,6 +469,190 @@ function AirPanel({
               ) : null}
             </li>
           ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The ground of a place, and the hand that may move it.
+ *
+ * One act takes matter out of a bowl of ground and lays the same matter down
+ * downhill: the panel shows the depth it will reach, the volume that will move
+ * and the height the ground will have before and after, computed with the same
+ * `groundShapeOf` and `heightWith` the server reads — so the numbers cannot
+ * disagree with the act. The two rings on the map are the footprint of the bowl
+ * and the ground the matter is laid on, because a placement preview that is not
+ * drawn where the world will change is a form field, not a world.
+ */
+function GroundPanel({
+  lang, frame, world, user, ground, onGroundChanged, onGroundPreview,
+}: {
+  lang: Lang;
+  frame: FrameInfo | null;
+  world: PublicWorld | null;
+  user: SessionUser | null;
+  ground: ShiftView[];
+  onGroundChanged: () => void;
+  onGroundPreview: (preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => void;
+}) {
+  const t = dict(lang);
+  const [radius, setRadius] = useState<number>(PLAYER.SHIFT_RADIUS_TILES);
+  const [depth, setDepth] = useState<number>(PLAYER.SHIFT_DEPTH_M);
+  const [spread, setSpread] = useState<number>(PLAYER.SHIFT_SPREAD_TILES);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const cx = frame?.camera.x ?? null;
+  const cy = frame?.camera.y ?? null;
+  const seed = world?.seed ?? 0;
+
+  useEffect(() => {
+    if (cx == null || cy == null) {
+      onGroundPreview(null);
+      return;
+    }
+    onGroundPreview({ x: cx, y: cy, radiusTiles: radius, spreadTiles: spread });
+    return () => onGroundPreview(null);
+  }, [cx, cy, radius, spread, onGroundPreview]);
+
+  // The ground as it is, and as it would be: the same two functions the server
+  // uses, on the same moved ground the state reports.
+  const preview = useMemo(() => {
+    if (cx == null || cy == null) return null;
+    const before = heightWith(seed, Math.round(cx), Math.round(cy), ground);
+    const probe: ShiftView = {
+      id: 'preview', x: Math.round(cx), y: Math.round(cy),
+      radiusTiles: radius, dropM: depth, spreadTiles: spread, tick: 0, by: 'preview',
+    };
+    const shape = groundShapeOf(seed, probe);
+    const after = heightWith(seed, Math.round(cx), Math.round(cy), [...ground, probe]);
+    return { before, after, volumeM3: Math.round(shape.volumeM3), shape };
+  }, [seed, cx, cy, radius, depth, spread, ground]);
+
+  const apply = async (): Promise<void> => {
+    if (cx == null || cy == null || busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.ground({ x: Math.round(cx), y: Math.round(cy), radiusTiles: radius, depthM: depth, spreadTiles: spread });
+      setMsg(t.groundDone
+        .replace('{from}', `${result.before.height}`)
+        .replace('{to}', `${result.after.height}`)
+        .replace('{deposit}', `${result.deposit.height}`));
+      setConfirm(false);
+      onGroundChanged();
+    } catch (err) {
+      setMsg(`${t.groundRefused} (${(err as Error).message})`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: string): Promise<void> => {
+    setMsg(null);
+    try {
+      await api.unground(id);
+      onGroundChanged();
+    } catch (err) {
+      setMsg(`${t.groundRefused} (${(err as Error).message})`);
+    }
+  };
+
+  return (
+    <div className="panel-block air-block">
+      <div className="section-title">{t.ground}</div>
+      <p className="air-hint">{t.groundHint}</p>
+      <div className="air-place">
+        {cx == null || cy == null ? t.groundNoPlace : `${t.groundPlace}: ${Math.round(cx)}, ${Math.round(cy)}`}
+      </div>
+
+      <label className="air-row">
+        <span>{t.groundRadius}</span>
+        <input
+          type="range"
+          min={PLAYER.SHIFT_RADIUS_MIN_TILES}
+          max={PLAYER.SHIFT_RADIUS_MAX_TILES}
+          step={1}
+          value={radius}
+          onChange={(e) => { setRadius(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{radius} {t.tiles}</b>
+      </label>
+
+      <label className="air-row">
+        <span>{t.groundDepth}</span>
+        <input
+          type="range"
+          min={PLAYER.SHIFT_DEPTH_MIN_M}
+          max={PLAYER.SHIFT_DEPTH_MAX_M}
+          step={0.5}
+          value={depth}
+          onChange={(e) => { setDepth(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{depth} m</b>
+      </label>
+
+      <label className="air-row">
+        <span>{t.groundSpread}</span>
+        <input
+          type="range"
+          min={PLAYER.SHIFT_SPREAD_MIN_TILES}
+          max={PLAYER.SHIFT_SPREAD_MAX_TILES}
+          step={2}
+          value={spread}
+          onChange={(e) => { setSpread(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{spread} {t.tiles}</b>
+      </label>
+
+      {preview ? (
+        <div className="air-preview">
+          <span>{Math.round(preview.before)} m</span>
+          <span className="air-arrow">→</span>
+          <b>{Math.round(preview.after)} m</b>
+          <span>{t.groundLevel} {levelOfHeight(preview.after)}</span>
+          <span>{t.groundVolume}: ≈ {preview.volumeM3.toLocaleString()} m³</span>
+        </div>
+      ) : null}
+
+      <button
+        className={confirm ? 'danger-btn air-apply' : 'primary-btn wide air-apply'}
+        onClick={() => void apply()}
+        disabled={busy || cx == null}
+      >
+        {confirm ? t.groundConfirm : t.groundApply}
+      </button>
+      {msg ? <div className="air-msg">{msg}</div> : null}
+
+      <div className="section-title">{t.groundMoved}</div>
+      {ground.length === 0 ? (
+        <p className="form-help small">{t.groundEmpty}</p>
+      ) : (
+        <ul className="air-list">
+          {ground.map((g) => {
+            const here = heightWith(seed, g.x, g.y, ground);
+            return (
+              <li key={g.id}>
+                <div className="air-list-main">
+                  <b>{g.x}, {g.y}</b>
+                  <span>{g.radiusTiles} {t.tiles} · −{g.dropM} m</span>
+                  <span>
+                    {Math.round(here)} m · {t.groundLevel} {levelOfHeight(here)}
+                  </span>
+                </div>
+                {user && (g.by === user.id || user.role === 'admin') ? (
+                  <button className="wide-btn ghost" onClick={() => void remove(g.id)}>{t.groundRemove}</button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

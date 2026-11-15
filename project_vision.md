@@ -83,6 +83,81 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-15, session 40 — the elevation field is derived from records, and a hand may move it
+
+**Decision (binding).** The ground a world stands on is **the planet plus the
+acts that moved it**, and both are *records*: `heightAt(seed, x, y)` for the
+planet and `GroundShift { id, x, y, radiusTiles, dropM, spreadTiles, tick, by }`
+for each act, read through `heightWith(seed, x, y, shifts)` and
+`applyGround(sample, …)`. Heights are never stored, painted or patched per tile:
+the snapshot carries **the act**, and the tiles, the elevation levels, the
+vertical faces, the water, the slope, the air, the walk, the streamer and the
+digest are all *derived* from it. Consequences, each with a reason:
+
+- **Matter is conserved, and the conservation is arithmetic, not a check.** A
+  hand gives a depth; the deposit's depth is the removed volume divided by the
+  deposit's own footprint, both summed on the integer lattice the tiles live on.
+  A slide that invented ground would be a hand that creates a mountain, which is
+  not a physical act.
+- **Nothing has a border.** Bowl and deposit are smooth bells that are exactly
+  zero at the rim, so the moved ground joins the untouched ground with a
+  continuous slope. This is the same rule as *no sharp biome edge* and *no border
+  line between pushed and unpushed air*: any later act on the terrain — a
+  landslide's scar, a flood's scouring, a sea level — inherits it.
+- **The planet decides the direction, never the acts.** The material runs to the
+  lowest ground the **seed's** field reaches (sixteen directions at the act's own
+  reach), never over ground an earlier act moved. Two slides cannot steer a
+  third, and a replay cannot depend on the order in which the hand moved them.
+  Where nothing lower is reachable, the material stays where it fell: the result
+  is a subsidence bowl, which is also a real act.
+- **A two-tile gradient is not the way downhill on terraced ground.** The first
+  implementation asked the gradient the walk uses and laid an 18 m slide **uphill**
+  beside a riser (measured: 0.4 m above the bowl's rim). The terraces are the
+  ground rolling; the honest question is *where is the lowest ground from here*,
+  at a reach wider than a terrace. The same trap waits in every future flow —
+  water, fire, a flood wave — and this entry is the warning.
+- **A reader of the elevation field takes the records, or it is a defect.** The
+  audit list of this unit is the contract: `chunk.ts` (`makeTile`,
+  `generateChunk`, `tileAt`), `hydrology.ts` (`getHydrologyBlock`,
+  `computeBlock`, `cellHeight`, `hydrologyStats`, `riverSegments`, `waterAt`),
+  `waterreach.ts`, `body.ts` (`setShifts`, `airAt`), `apps/server/src/sim.ts` and
+  `/api/world/state`, `apps/web/src/render/{world,chunkWorker,stream}.ts`.
+  `BodyWorld.tile()` had been left reading `tileAt` without the records and was
+  **fixed**: a band standing, drinking and gathering on the planet's ground while
+  the map drew the moved one is the painted-field defect in its purest form.
+- **A cache key carries the ground.** `blockKey(seed, bx, by,
+  groundSignature(shifts))`; the signature of an untouched world is `''`, so a
+  world nobody touches keeps the cache keys it had in session 1 and pays one
+  early return per sample. The shape memo (`SHAPE_CACHE_MAX` 4096) is a cache of
+  a pure function: eviction costs a recomputation and can never change the world,
+  which is why it is not a cap.
+- **Only the numbers a hand gives are parameters.** Position, radius, depth and
+  spread are asked; the deposit's centre, its depth, the volume and the lattice
+  box are derived. A parameter that can be computed is a second source of truth.
+- **Reversal removes the record, and the ground is exactly the planet's again.**
+  It is the same rule as expiry in the session-39 forcing: nothing that still
+  acts on the world is deleted; the act is journaled in `world_actions` and in the
+  chronicle and its effect is withdrawn.
+- **The shape of every later catastrophe.** Applied to the simulated state (not
+  to the screen), `WorldAction` with the outcome measured before and after, a
+  chronicle event, an audit row, a cooldown and a budget of the hand, and
+  reversible. Fire, flood and eruption are physics this unit does not have yet;
+  none of them may arrive as a narration.
+
+**Trade-off recorded.** A moved world pays a `groundSignature` per hydrology
+block and one distance test per shift in `groundDeltaAt`; a hydrology block that
+the act touches is recomputed. That is a number of the hand. The `spawn`,
+`sun`/`moon`, `weather` and `flora` layers are deliberately untouched: the sun
+does not care how high the hill is, and the air above it is read by the body
+layer, which it already was.
+
+**Declared limits of this unit** (in the README, §8): the shore of a *small* dug
+basin is drawn at the hydrology cell's resolution; a change of one or two
+terraces reads as a terrace edge rather than a smooth slope, because the drawn
+world is terraced by construction; and the deposit is laid by a symmetric bell,
+so a long narrow slide is approximated by a round one — a shape with a direction
+is a later unit, not a bug of this one.
+
 ### 2026-11-14, session 39 — the air a hand pushes is a difference, and one weather reads it everywhere
 
 **Decision (binding).** A perturbation placed by the player is a **difference

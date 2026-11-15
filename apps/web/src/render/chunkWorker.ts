@@ -1,4 +1,4 @@
-import { generateChunk } from '@ais/world';
+import { generateChunk, type GroundShift } from '@ais/world';
 import { paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 
 /**
@@ -29,6 +29,15 @@ interface Request {
   texel?: number;
   /** How far the tile colours are interpolated (see `mapSmoothFor`). */
   smooth?: number;
+  /**
+   * The ground this world has moved. It is part of the request for the same
+   * reason the seed is: a chunk is a pure function of (seed, ground, cx, cy), and
+   * a worker that generated the planet without the moved ground would deliver a
+   * hill the water does not agree with.
+   */
+  shifts?: readonly GroundShift[];
+  /** The generation of the ground this chunk was asked for (see `setShifts`). */
+  epoch?: number;
 }
 
 const post = (message: unknown): void => {
@@ -36,13 +45,13 @@ const post = (message: unknown): void => {
 };
 
 self.onmessage = (event: MessageEvent<Request>): void => {
-  const { id, seed, cx, cy, map, texel, smooth } = event.data;
-  const chunk = generateChunk(seed, cx, cy);
+  const { id, seed, cx, cy, map, texel, smooth, shifts, epoch } = event.data;
+  const chunk = generateChunk(seed, cx, cy, shifts);
   if (!map) {
-    post({ id, cx, cy, chunk });
+    post({ id, cx, cy, chunk, epoch });
     return;
   }
   const painted: ChunkMap = paintChunkMap(chunk, map, texel, smooth);
   const transfer = [(painted.data as Uint8ClampedArray<ArrayBuffer>).buffer];
-  (self as unknown as { postMessage(m: unknown, t?: Transferable[]): void }).postMessage({ id, cx, cy, chunk, map: painted }, transfer);
+  (self as unknown as { postMessage(m: unknown, t?: Transferable[]): void }).postMessage({ id, cx, cy, chunk, epoch, map: painted }, transfer);
 };

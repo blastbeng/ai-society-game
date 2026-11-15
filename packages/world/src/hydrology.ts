@@ -1,5 +1,5 @@
 import { WORLD } from './params';
-import { heightAt } from './terrain';
+import { groundSignature, heightWith, type GroundShift } from './ground';
 import type { WaterSample } from './biomes';
 
 /**
@@ -49,25 +49,33 @@ const BLOCK_CACHE_MAX = 40;
 const CELL_CACHE_MAX = 160_000;
 
 const BLOCKS = new Map<string, HydroBlock>();
-const CELLS = new Map<number, Map<number, number>>();
+const CELLS = new Map<string, Map<number, number>>();
 
-function blockKey(seed: number, bx: number, by: number): string {
-  return `${seed}:${bx}:${by}`;
+function blockKey(seed: number, bx: number, by: number, sig: string): string {
+  return `${seed}:${bx}:${by}:${sig}`;
 }
 
 export function hydrologyBlockCoord(tile: number): number {
   return Math.floor(tile / WORLD.HYDRO_BLOCK_TILES);
 }
 
-export function getHydrologyBlock(seed: number, bx: number, by: number): HydrologyBlockView {
-  const key = blockKey(seed, bx, by);
+export function getHydrologyBlock(
+  seed: number,
+  bx: number,
+  by: number,
+  shifts?: readonly GroundShift[],
+): HydrologyBlockView {
+  // A block is a pure function of the seed *and of the ground this world has*:
+  // moved ground is a different basin, and a cached surface from before the
+  // slide would be water standing in the air over the new bed.
+  const key = blockKey(seed, bx, by, groundSignature(shifts));
   const hit = BLOCKS.get(key);
   if (hit) {
     BLOCKS.delete(key);
     BLOCKS.set(key, hit);
     return hit;
   }
-  const block = computeBlock(seed, bx, by);
+  const block = computeBlock(seed, bx, by, shifts);
   BLOCKS.set(key, block);
   if (BLOCKS.size > BLOCK_CACHE_MAX) BLOCKS.delete(BLOCKS.keys().next().value as string);
   return block;
@@ -83,16 +91,23 @@ export function clearHydrologyCache(): void {
  * window, so the height of a cell is sampled once and reused: this is what
  * keeps a block boundary from costing a full field evaluation.
  */
-function cellHeight(seed: number, cx: number, cy: number, cellTiles: number): number {
-  let map = CELLS.get(seed);
+function cellHeight(
+  seed: number,
+  cx: number,
+  cy: number,
+  cellTiles: number,
+  shifts?: readonly GroundShift[],
+): number {
+  const cellKey = `${seed}|${groundSignature(shifts)}`;
+  let map = CELLS.get(cellKey);
   if (!map) {
     map = new Map<number, number>();
-    CELLS.set(seed, map);
+    CELLS.set(cellKey, map);
   }
   const key = cx * 67_108_864 + cy;
   const hit = map.get(key);
   if (hit !== undefined) return hit;
-  const h = heightAt(seed, (cx + 0.5) * cellTiles, (cy + 0.5) * cellTiles);
+  const h = heightWith(seed, (cx + 0.5) * cellTiles, (cy + 0.5) * cellTiles, shifts);
   map.set(key, h);
   if (map.size > CELL_CACHE_MAX) map.clear();
   return h;
@@ -181,7 +196,7 @@ function dIndex(i: number, j: number, ni: number, nj: number): number {
   return -1;
 }
 
-function computeBlock(seed: number, bx: number, by: number): HydroBlock {
+function computeBlock(seed: number, bx: number, by: number, shifts?: readonly GroundShift[]): HydroBlock {
   const cellTiles = WORLD.HYDRO_CELL_TILES;
   const windowTiles = WORLD.HYDRO_WINDOW_TILES;
   const windowCells = Math.floor(windowTiles / cellTiles);
@@ -202,7 +217,7 @@ function computeBlock(seed: number, bx: number, by: number): HydroBlock {
   for (let j = 0; j < N; j++) {
     const cy = windowCellY + j;
     for (let i = 0; i < N; i++) {
-      H[j * N + i] = cellHeight(seed, windowCellX + i, cy, cellTiles);
+      H[j * N + i] = cellHeight(seed, windowCellX + i, cy, cellTiles, shifts);
     }
   }
 
@@ -514,7 +529,7 @@ function computeBlock(seed: number, bx: number, by: number): HydroBlock {
   }
 
   return {
-    key: blockKey(seed, bx, by),
+    key: blockKey(seed, bx, by, groundSignature(shifts)),
     coreOriginX,
     coreOriginY,
     coreCells,
@@ -545,15 +560,21 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
 }
 
 /** Water at a tile, in the authoritative elevation field. */
-export function waterAt(seed: number, x: number, y: number, height?: number): WaterSample {
-  const h = height ?? heightAt(seed, x, y);
+export function waterAt(
+  seed: number,
+  x: number,
+  y: number,
+  height?: number,
+  shifts?: readonly GroundShift[],
+): WaterSample {
+  const h = height ?? heightWith(seed, x, y, shifts);
   if (h < WORLD.SEA_LEVEL_M - 0.2) {
     return { kind: 'sea', surface: WORLD.SEA_LEVEL_M, depth: -h };
   }
 
   const bx = hydrologyBlockCoord(x);
   const by = hydrologyBlockCoord(y);
-  const block = getHydrologyBlock(seed, bx, by);
+  const block = getHydrologyBlock(seed, bx, by, shifts);
   const ci = Math.floor((x - block.coreOriginX) / block.cellTiles);
   const cj = Math.floor((y - block.coreOriginY) / block.cellTiles);
   const coreCells = block.coreCells;
@@ -609,8 +630,13 @@ export interface HydrologyStats {
 }
 
 /** Statistics used by tests: a lake is flat, a river descends, a sea is 0 m. */
-export function hydrologyStats(seed: number, bx: number, by: number): HydrologyStats {
-  const b = getHydrologyBlock(seed, bx, by);
+export function hydrologyStats(
+  seed: number,
+  bx: number,
+  by: number,
+  shifts?: readonly GroundShift[],
+): HydrologyStats {
+  const b = getHydrologyBlock(seed, bx, by, shifts);
   let riverCells = 0;
   let lakeCells = 0;
   let seaCells = 0;
@@ -626,13 +652,18 @@ export function hydrologyStats(seed: number, bx: number, by: number): HydrologyS
       if (!Number.isNaN(b.lakeSurface[c])) lakeCells++;
       const x = b.coreOriginX + (i + 0.5) * b.cellTiles;
       const y = b.coreOriginY + (j + 0.5) * b.cellTiles;
-      if (heightAt(seed, x, y) < WORLD.SEA_LEVEL_M) seaCells++;
+      if (heightWith(seed, x, y, shifts) < WORLD.SEA_LEVEL_M) seaCells++;
     }
   }
   return { cells: b.coreCells * b.coreCells, riverCells, lakeCells, seaCells, minSurface: min, maxSurface: max };
 }
 
 /** A deterministic sample of river segments in a block, for tests and debug. */
-export function riverSegments(seed: number, bx: number, by: number): readonly RiverSegment[] {
-  return getHydrologyBlock(seed, bx, by).segments;
+export function riverSegments(
+  seed: number,
+  bx: number,
+  by: number,
+  shifts?: readonly GroundShift[],
+): readonly RiverSegment[] {
+  return getHydrologyBlock(seed, bx, by, shifts).segments;
 }

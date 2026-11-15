@@ -202,6 +202,23 @@ export interface ForcingView {
   by: string;
 }
 
+/**
+ * Ground the world has moved, as the state reports it: a bowl that went down and
+ * the same matter laid down downhill. The map derives its tiles from these, so a
+ * moved hill is drawn where the water finds it.
+ */
+export interface ShiftView {
+  id: string;
+  x: number;
+  y: number;
+  radiusTiles: number;
+  dropM: number;
+  spreadTiles: number;
+  tick: number;
+  /** The account that moved it, for the one who may take it back. */
+  by: string;
+}
+
 export interface WorldState {
   world: PublicWorld;
   bodies: BodyView[];
@@ -211,6 +228,8 @@ export interface WorldState {
   collectives?: CollectiveView[];
   /** The perturbations in force: the sky the browser draws is this sky. */
   forcings?: ForcingView[];
+  /** The ground this world has moved: the browser's field is the server's. */
+  ground?: ShiftView[];
   events: number;
   digest: string;
 }
@@ -268,6 +287,17 @@ export interface PlayerView {
     forceMinutes: number;
     forceActiveMax: number;
     forceOverlapTiles: number;
+    shiftRadiusMinTiles: number;
+    shiftRadiusMaxTiles: number;
+    shiftRadiusTiles: number;
+    shiftDepthMinM: number;
+    shiftDepthMaxM: number;
+    shiftDepthM: number;
+    shiftSpreadMinTiles: number;
+    shiftSpreadMaxTiles: number;
+    shiftSpreadTiles: number;
+    shiftCooldownMinutes: number;
+    shiftBudgetM3PerDay: number;
   };
 }
 
@@ -283,4 +313,13 @@ export interface ForceView {
   forcing: ForcingView;
   before: AirSummary;
   after: AirSummary;
+}
+
+/** What moving the ground did: the heights, the levels and the moved volume. */
+export interface GroundView {
+  shift: ShiftView;
+  before: { height: number; level: number };
+  after: { height: number; level: number };
+  deposit: { x: number; y: number; height: number };
+  volumeM3: number;
 }

@@ -17,6 +17,13 @@ export default defineConfig({
   test: {
     include: ['packages/**/*.test.ts', 'apps/server/**/*.test.ts', 'apps/web/**/*.test.ts'],
     testTimeout: 120_000,
+    // A hook here *builds a world*: the spawn search, the first band, a login.
+    // That is a couple of seconds alone and past vitest's 10 s default when two
+    // server files share the machine — the flake that has been recorded in the
+    // README since session 30 (`apps/server/test/player.test.ts`, session 39;
+    // `climate.test.ts`, session 40). A hook is a piece of world-building, and
+    // its stopwatch is this one, not a unit test's.
+    hookTimeout: 120_000,
     // The reference deploy host is a 4-core SBC with 8 GB: two workers keep the
     // suite parallel without pushing the box into swap.
     pool: 'threads',

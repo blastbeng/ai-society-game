@@ -431,6 +431,44 @@ export class Store {
     return Number(result.lastInsertRowid);
   }
 
+  /**
+   * The minute of the last act of a kind whose *place* is within `radius` tiles
+   * of a point. An act on the ground has no body to be keyed by — its place is
+   * its target — so the place is read out of the parameters the act was stored
+   * with, which is the same journal that makes the act auditable.
+   */
+  lastPlaceActionTick(worldId: string, kind: string, x: number, y: number, radius: number): number | null {
+    const rows = this.db.prepare(`
+      SELECT tick, params FROM world_actions WHERE world_id = ? AND kind = ? ORDER BY id DESC LIMIT 200
+    `).all(worldId, kind) as unknown as Array<{ tick: number; params: string }>;
+    let last: number | null = null;
+    for (const row of rows) {
+      try {
+        const p = JSON.parse(row.params) as { x?: number; y?: number; radiusTiles?: number };
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        const reach = radius + (Number.isFinite(p.radiusTiles) ? Number(p.radiusTiles) : 0);
+        if (Math.hypot(Number(p.x) - x, Number(p.y) - y) > reach) continue;
+        if (last == null || row.tick > last) last = row.tick;
+      } catch { /* a row written by another version says nothing */ }
+    }
+    return last;
+  }
+
+  /** Metres cubed a world's ground has moved since a simulated minute. */
+  shiftedVolumeSince(worldId: string, sinceTick: number): number {
+    const rows = this.db.prepare(`
+      SELECT outcome FROM world_actions WHERE world_id = ? AND kind = 'shift' AND tick >= ?
+    `).all(worldId, sinceTick) as unknown as Array<{ outcome: string }>;
+    let total = 0;
+    for (const row of rows) {
+      try {
+        const out = JSON.parse(row.outcome) as { volumeM3?: number };
+        if (Number.isFinite(out.volumeM3)) total += Number(out.volumeM3);
+      } catch { /* a row written by another version says nothing */ }
+    }
+    return total;
+  }
+
   /** How much food a world has received from outside since a simulated minute. */
   giftedKcalSince(worldId: string, sinceTick: number): number {
     const rows = this.db.prepare(`

@@ -1,6 +1,8 @@
 import {
   BODY, BodyWorld, WORLD, bodyView, findSpawn, normalizeBody, ruleSignature, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
-  worldTime, type Body, type BodyEvent, type BodyView, type ClimateForcing, type SpawnPoint, type Technique, type Weather, type WeatherCategory,
+  worldTime, heightWith,
+  type Body, type BodyEvent, type BodyView, type ClimateForcing, type GroundShift, type SpawnPoint,
+  type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
 import { createHash } from 'node:crypto';
 import type { Store, WorldRow } from './db';
@@ -53,6 +55,15 @@ export interface SimState {
   /** The next perturbation's number, so an id is a function of the world's own
    *  history and never of a clock. */
   forceSeq: number;
+  /**
+   * The ground the world has moved (S10): bowls that went down and the same
+   * matter laid downhill. They are state — a snapshot keeps them, the digest
+   * covers them, the water and the walk are derived from them — and they are the
+   * only way a hand from outside changes the shape of the planet.
+   */
+  ground: GroundShift[];
+  /** The next shift's number, for the same reason as `forceSeq`. */
+  groundSeq: number;
 }
 
 /** One idea the world has produced, whether or not anybody holds it now. */
@@ -113,6 +124,8 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     codexHistory: [],
     forcings: [],
     forceSeq: 1,
+    ground: [],
+    groundSeq: 1,
   };
 }
 
@@ -148,6 +161,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         // no perturbation, which is what it was.
         forcings: Array.isArray(parsed.forcings) ? parsed.forcings : [],
         forceSeq: typeof parsed.forceSeq === 'number' ? parsed.forceSeq : 1,
+        // A snapshot written before a hand could move the ground is a planet
+        // nobody has moved, which is what it was.
+        ground: Array.isArray(parsed.ground) ? parsed.ground : [],
+        groundSeq: typeof parsed.groundSeq === 'number' ? parsed.groundSeq : 1,
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -185,7 +202,12 @@ function severityOf(w: Weather): number {
  * weather field actually changes in a way a person standing there would notice.
  */
 export function detectEvent(seed: number, spawn: SpawnPoint, sim: SimState, tick: number): SimEvent | null {
-  const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height, sim.forcings);
+  // The air at the spawn is the air above the ground the world has: a hill that
+  // grew there (or a bowl a hand dug) changes the height the weather is read at.
+  const spawnHeight = sim.ground.length
+    ? heightWith(seed, spawn.x, spawn.y, sim.ground)
+    : spawn.height;
+  const w = weatherAt(seed, tick, spawn.x, spawn.y, spawnHeight, sim.forcings);
   const category = weatherCategory(w);
   const isWet = WET.includes(category);
   const wasWet = WET.includes(sim.prevCategory);
@@ -305,6 +327,9 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // The band breathes the air of the world, perturbations included: handed in
   // once per tick, and the body layer sees the same weather as the sky.
   rt.bodyWorld.setForcings(rt.sim.forcings);
+  // The band stands on the ground the world has, moved hills included: handed in
+  // once per tick, so the tiles, the water and the air above them are one world.
+  rt.bodyWorld.setShifts(rt.sim.ground);
   out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
   // fronts, cheap enough to stay far from the 50 ms tick budget. A faster world

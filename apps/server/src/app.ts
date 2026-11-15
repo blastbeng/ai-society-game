@@ -5,7 +5,8 @@ import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import {
-  BodyWorld, PLAYER, WORLD, codexOf, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  BodyWorld, PLAYER, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris,
+  weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -153,6 +154,19 @@ const forceSchema = z.object({
   y: z.number().finite(),
   radiusTiles: z.number().finite().nullable().optional(),
   minutes: z.number().finite().optional(),
+});
+
+/**
+ * What a hand may move in the ground: a place, the width of the bowl, how deep
+ * it goes and how wide the matter is laid. The limits are `PLAYER`'s numbers —
+ * the schema only says that they are numbers.
+ */
+const groundSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  radiusTiles: z.number().finite().optional(),
+  depthM: z.number().finite().optional(),
+  spreadTiles: z.number().finite().optional(),
 });
 
 function round(v: number, digits = 2): number {
@@ -523,7 +537,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   app.get('/api/world/state', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
-    const weather = weatherAt(rt.row.seed, rt.row.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height, rt.sim.forcings);
+    const spawnHeight = rt.sim.ground.length
+      ? heightWith(rt.row.seed, rt.spawn.x, rt.spawn.y, rt.sim.ground)
+      : rt.spawn.height;
+    const weather = weatherAt(rt.row.seed, rt.row.tick, rt.spawn.x, rt.spawn.y, spawnHeight, rt.sim.forcings);
     const clock = worldTime(rt.row.tick);
     const sun = sunEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
     const moon = moonEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
@@ -555,6 +572,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // The perturbations the world is under, so the browser's own field is the
       // server's field: the sky the player sees is the sky that is simulated.
       forcings: player.forcings(rt),
+      // The ground this world has moved: the browser's own field is the
+      // server's, so a moved hill is drawn where the water finds it.
+      ground: player.groundMoved(rt),
     };
   });
 
@@ -698,6 +718,40 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     }
   });
 
+  /**
+   * Move the ground of a place: matter leaves a bowl and is laid down downhill.
+   * The moved ground is state — the tiles, the water, the walk and the air above
+   * it all read it — so this is the same shape of act as a perturbation of the
+   * air, on the other half of the world.
+   */
+  app.post('/api/world/ground', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = groundSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.moveGround(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /** Take moved ground back: the hand that moved it, or an administrator. */
+  app.delete('/api/world/ground/:id', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { id } = req.params as { id: string };
+    try {
+      const result = player.unmoveGround(rt, req.user!, id);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
   /** Take a perturbation back: the hand that placed it, or an administrator. */
   app.delete('/api/world/force/:id', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
@@ -737,6 +791,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         forceMinutes: PLAYER.FORCE_MINUTES,
         forceActiveMax: PLAYER.FORCE_ACTIVE_MAX,
         forceOverlapTiles: PLAYER.FORCE_OVERLAP_TILES,
+        shiftRadiusMinTiles: PLAYER.SHIFT_RADIUS_MIN_TILES,
+        shiftRadiusMaxTiles: PLAYER.SHIFT_RADIUS_MAX_TILES,
+        shiftRadiusTiles: PLAYER.SHIFT_RADIUS_TILES,
+        shiftDepthMinM: PLAYER.SHIFT_DEPTH_MIN_M,
+        shiftDepthMaxM: PLAYER.SHIFT_DEPTH_MAX_M,
+        shiftDepthM: PLAYER.SHIFT_DEPTH_M,
+        shiftSpreadMinTiles: PLAYER.SHIFT_SPREAD_MIN_TILES,
+        shiftSpreadMaxTiles: PLAYER.SHIFT_SPREAD_MAX_TILES,
+        shiftSpreadTiles: PLAYER.SHIFT_SPREAD_TILES,
+        shiftCooldownMinutes: PLAYER.SHIFT_COOLDOWN_MINUTES,
+        shiftBudgetM3PerDay: PLAYER.SHIFT_BUDGET_M3_PER_DAY,
       },
     };
   });

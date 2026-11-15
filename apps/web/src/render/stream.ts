@@ -1,4 +1,4 @@
-import { WORLD, heightAt, levelOfHeight } from '@ais/world';
+import { WORLD, heightWith, levelOfHeight, type GroundShift } from '@ais/world';
 import { LEVEL_PX, TILE_H, TILE_PAD, TILE_W, isoX, screenToTile } from './iso';
 
 /**
@@ -56,14 +56,19 @@ export function overlaps(a: Box, b: Box): boolean {
  * peak is never scrolled out of existence. Costs 25 field samples; the engine
  * memoises the result per seed.
  */
-export function chunkScreenBox(seed: number, cx: number, cy: number): Box {
+export function chunkScreenBox(
+  seed: number,
+  cx: number,
+  cy: number,
+  shifts?: readonly GroundShift[],
+): Box {
   const ox = cx * CHUNK;
   const oy = cy * CHUNK;
   let maxLevel = 0;
   const step = CHUNK / 4;
   for (let i = 0; i <= CHUNK; i += step) {
     for (let j = 0; j <= CHUNK; j += step) {
-      const level = levelOfHeight(heightAt(seed, ox + i, oy + j));
+      const level = levelOfHeight(heightWith(seed, ox + i, oy + j, shifts));
       if (level > maxLevel) maxLevel = level;
     }
   }

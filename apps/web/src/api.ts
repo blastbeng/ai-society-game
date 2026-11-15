@@ -1,5 +1,5 @@
 import type {
-  ChronicleEvent, ClimateFieldView, ExchangeView, ForceView, GiftView, LlmCatalogue, LlmLogEntry, LlmPayload,
+  ChronicleEvent, ClimateFieldView, ExchangeView, ForceView, GiftView, GroundView, LlmCatalogue, LlmLogEntry, LlmPayload,
   LlmProbeResult, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 
@@ -64,6 +64,12 @@ export const api = {
     request('/api/world/force', { method: 'POST', body: JSON.stringify(req) }),
   unforce: (id: string): Promise<{ id: string; tick: number }> =>
     request(`/api/world/force/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // The ground of a place, moved by a hand: matter leaves a bowl and is laid
+  // down downhill. The moved ground is state, and the water and the walk read it.
+  ground: (req: { x: number; y: number; radiusTiles?: number; depthM?: number; spreadTiles?: number }): Promise<GroundView> =>
+    request('/api/world/ground', { method: 'POST', body: JSON.stringify(req) }),
+  unground: (id: string): Promise<{ id: string; tick: number }> =>
+    request(`/api/world/ground/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // The gateway belongs to the deployment, not to one world: these routes answer
   // only to the master admin, and the key is never returned.

@@ -25,9 +25,9 @@
  */
 
 import {
-  PLAYER, WORLD, energyFraction, fatCapacity, glycogenCapacity, waterCapacity, waterCapacityForMass,
-  weatherAt, weatherCategory,
-  type Body, type ClimateField, type ClimateForcing,
+  PLAYER, WORLD, energyFraction, fatCapacity, glycogenCapacity, groundShapeOf, heightWith, levelOfHeight,
+  tileAt, waterCapacity, waterCapacityForMass, weatherAt, weatherCategory,
+  type Body, type ClimateField, type ClimateForcing, type GroundShift,
 } from '@ais/world';
 import { fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang } from '@ais/world/speech';
 import { observe } from '@ais/world/will';
@@ -70,6 +70,29 @@ export interface GiftResult {
   /** The body's stores after the act, so the sheet can show the change. */
   energy: number;
   water: number;
+}
+
+/** Where the hand moves ground, how wide, how deep, how far the matter is laid. */
+export interface GroundRequest {
+  x: number;
+  y: number;
+  /** Tiles from the centre to the rim of the bowl. Omitted means the default. */
+  radiusTiles?: number;
+  /** Metres the centre drops. Omitted means the default. */
+  depthM?: number;
+  /** Tiles the removed matter is laid over downhill. Omitted means the default. */
+  spreadTiles?: number;
+}
+
+/** The moved ground as the interface and the chronicle see it. */
+export interface GroundResult {
+  shift: GroundShift;
+  /** The ground at the centre, before and after — the act's verifiable outcome. */
+  before: { height: number; level: number };
+  after: { height: number; level: number };
+  /** Where the removed matter came to rest, and how high it stands now. */
+  deposit: { x: number; y: number; height: number };
+  volumeM3: number;
 }
 
 /** What the hand may push, how hard, how far and for how long. */
@@ -440,6 +463,120 @@ export class PlayerActions {
   /** The perturbations in force, and the ones whose time is over but not yet swept. */
   forcings(rt: WorldRuntime): ClimateForcing[] {
     return rt.sim.forcings.filter((f) => f.until > rt.row.tick);
+  }
+
+  /**
+   * Move the ground: matter leaves a bowl and is laid down downhill.
+   *
+   * The act writes **state** — the record enters the snapshot and the digest,
+   * and the elevation field every reader uses is the planet's plus this bowl —
+   * so the tiles, the water, the slope a body climbs and the air above the new
+   * height all change with it. Matter is conserved (`ground.ts`), there is no
+   * border where the moved ground meets the untouched ground, the direction is
+   * the planet's own downhill, and the act can be taken back, which is what
+   * makes it a record and not a scar.
+   */
+  moveGround(rt: WorldRuntime, user: UserRow, req: GroundRequest): GroundResult {
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+    const radiusTiles = Math.round(Number(req.radiusTiles ?? PLAYER.SHIFT_RADIUS_TILES));
+    if (!Number.isFinite(radiusTiles)
+      || radiusTiles < PLAYER.SHIFT_RADIUS_MIN_TILES || radiusTiles > PLAYER.SHIFT_RADIUS_MAX_TILES) {
+      throw new PlayerError(400, 'SHIFT_RADIUS', { min: PLAYER.SHIFT_RADIUS_MIN_TILES, max: PLAYER.SHIFT_RADIUS_MAX_TILES });
+    }
+    const depthM = Number(req.depthM ?? PLAYER.SHIFT_DEPTH_M);
+    if (!Number.isFinite(depthM) || depthM < PLAYER.SHIFT_DEPTH_MIN_M || depthM > PLAYER.SHIFT_DEPTH_MAX_M) {
+      throw new PlayerError(400, 'SHIFT_DEPTH', { min: PLAYER.SHIFT_DEPTH_MIN_M, max: PLAYER.SHIFT_DEPTH_MAX_M });
+    }
+    const spreadTiles = Math.round(Number(req.spreadTiles ?? PLAYER.SHIFT_SPREAD_TILES));
+    if (!Number.isFinite(spreadTiles)
+      || spreadTiles < PLAYER.SHIFT_SPREAD_MIN_TILES || spreadTiles > PLAYER.SHIFT_SPREAD_MAX_TILES) {
+      throw new PlayerError(400, 'SHIFT_SPREAD', { min: PLAYER.SHIFT_SPREAD_MIN_TILES, max: PLAYER.SHIFT_SPREAD_MAX_TILES });
+    }
+    const tick = rt.row.tick;
+    // Dry ground only: matter is taken from ground a hand can stand on. The
+    // refusal names the reason instead of saying nothing.
+    const here = tileAt(rt.row.seed, x, y, rt.sim.ground);
+    if (here.water) throw new PlayerError(409, 'SHIFT_UNDERWATER', { kind: here.water.kind, depth: round(here.water.depth, 2) });
+    // The material of one slide is still settling while the next begins.
+    const last = this.store.lastPlaceActionTick(rt.row.id, 'shift', x, y, radiusTiles + PLAYER.SHIFT_OVERLAP_TILES);
+    if (last != null && tick - last < PLAYER.SHIFT_COOLDOWN_MINUTES) {
+      throw new PlayerError(429, 'TOO_SOON', { minutes: Math.ceil(PLAYER.SHIFT_COOLDOWN_MINUTES - (tick - last)) });
+    }
+
+    const probe: GroundShift = {
+      id: `ground-${rt.sim.groundSeq}`,
+      x, y, radiusTiles, dropM: depthM, spreadTiles, tick, by: user.id,
+    };
+    const shape = groundShapeOf(rt.row.seed, probe);
+    const dayStart = Math.floor(tick / WORLD.MINUTES_PER_DAY) * WORLD.MINUTES_PER_DAY;
+    const spent = this.store.shiftedVolumeSince(rt.row.id, dayStart);
+    const left = PLAYER.SHIFT_BUDGET_M3_PER_DAY - spent;
+    if (left <= 0 || shape.volumeM3 > left) {
+      throw new PlayerError(429, 'BUDGET_SPENT', { left: Math.max(0, Math.round(left)), volumeM3: Math.round(shape.volumeM3) });
+    }
+    this.spend(user.id);
+
+    const beforeHeight = heightWith(rt.row.seed, x, y, rt.sim.ground);
+    // Replaced, never mutated: the body layer compares by reference to know that
+    // the ground of the band is no longer the ground of the seed.
+    rt.sim.ground = [...rt.sim.ground, probe];
+    rt.sim.groundSeq += 1;
+    rt.bodyWorld.setShifts(rt.sim.ground);
+
+    const afterHeight = heightWith(rt.row.seed, x, y, rt.sim.ground);
+    const depositX = Math.round(shape.depositX);
+    const depositY = Math.round(shape.depositY);
+    const outcome: GroundResult = {
+      shift: probe,
+      before: { height: round(beforeHeight, 1), level: levelOfHeight(beforeHeight) },
+      after: { height: round(afterHeight, 1), level: levelOfHeight(afterHeight) },
+      deposit: { x: depositX, y: depositY, height: round(heightWith(rt.row.seed, depositX, depositY, rt.sim.ground), 1) },
+      volumeM3: Math.round(shape.volumeM3),
+    };
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'shift', null,
+      { x, y, radiusTiles, depthM, spreadTiles }, outcome, true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.shift', { x, y, radiusTiles, depthM, spreadTiles, volumeM3: outcome.volumeM3, actionId });
+    // The shape of the planet is not what it would have been: that is history.
+    this.emit({
+      kind: 'ground',
+      severity: round(Math.min(1, shape.volumeM3 / PLAYER.SHIFT_BUDGET_M3_PER_DAY), 3),
+      data: {
+        place: { x, y },
+        before: outcome.before,
+        after: outcome.after,
+        deposit: outcome.deposit,
+        volumeM3: outcome.volumeM3,
+        by: user.display_name,
+      },
+    }, rt);
+    this.broadcast({ type: 'ground', shift: probe, at: tick });
+    return outcome;
+  }
+
+  /**
+   * Take a moved ground back before the world builds anything on it: the planet
+   * is the seed's again. Only the hand that moved it, or an administrator.
+   */
+  unmoveGround(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number } {
+    const record = rt.sim.ground.find((g) => g.id === id);
+    if (!record) throw new PlayerError(404, 'SHIFT_NOT_FOUND', { id });
+    if (record.by !== user.id && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
+    rt.sim.ground = rt.sim.ground.filter((g) => g.id !== id);
+    rt.bodyWorld.setShifts(rt.sim.ground);
+    const tick = rt.row.tick;
+    const actionId = this.store.insertWorldAction(rt.row.id, user.id, tick, 'unshift', null, { id }, { id, removed: true }, false);
+    this.store.audit(rt.row.id, user.id, 'player.unshift', { id, actionId });
+    this.broadcast({ type: 'ground', removed: id, at: tick });
+    return { id, tick };
+  }
+
+  /** The ground this world has moved, oldest first. */
+  groundMoved(rt: WorldRuntime): GroundShift[] {
+    return rt.sim.ground;
   }
 
   /** The conversation with one body, oldest first: what it remembers of being addressed. */
