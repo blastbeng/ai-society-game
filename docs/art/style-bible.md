@@ -454,3 +454,47 @@ Two rules that the flora of §13 needed and did not have.
    a meadow. `scripts/capture.mjs` with `?preview=1` produces them from the real
    renderer; the tonal field was ruled out as the cause by removing the one-level
    faces and watching the ribbon become a hole in the terrain.
+
+## 15. A burn is state: ash, a ragged edge, fire as light (2026-11-15, session 42)
+
+A fire is a record, and the screen derives the burn from it with the same
+functions the bodies read (`burntAt`, `fireHeatAt` in
+`packages/world/src/fire.ts`). Three rules follow, and the first two were
+learned from frames that broke them.
+
+1. **Ash is a field, not a quilt.** One tone (`#262019`) at 0.70 alpha, plus at
+   most ±0.06 from the tile's own seed. The first version had two clearly
+   different ashes picked per tile and the scar read as a pattern of tiles; a
+   second version thinned the boundary by switching tiles on and off and the
+   edge became a chequerboard. The noise now moves **where the fade begins**
+   (`smoothstep(0.94 + 0.05·seed, 1, q)`), so the burn ends on an irregular but
+   continuous line.
+2. **The fire takes the plants, at the same moment it takes the food.** The
+   simulation already says a burnt place has no food and no canopy; a screen
+   that kept green tufts and whole trees standing over the ash was showing a
+   world the bodies do not live in. A tree is kept in **charred silhouette**
+   (`tint #4a3d31`, still standing), a tuft, flower, reed or shrub is consumed
+   (`alpha = 1 − burnt`), and both come back as the scar regrows. The plants are
+   recorded with the tile they stand on, because a sprite's y carries its
+   elevation and the inverse projection of a tree two terraces up lands two
+   terraces down.
+3. **Fire is light, and light is additive.** The flames live on their own layer
+   with `BLEND_MODES.ADD`, above the ash and below the shadows and everything
+   that stands. A multiply-style fill made the front read as a band of tan dirt
+   on a sunlit meadow. A burning tile carries **one to three tongues**, their
+   number, place, height and lean from the tile's seed and from the wind stored
+   in the record, with a soft ellipse glow behind them; the tongues downwind of
+   the ignition are larger and brighter, because a front has a head.
+
+The checks are `docs/verification/fire-front-1600.png` (the front at the default
+zoom, in clear weather), `fire-front-2x-1600.png` (the same fire at the follow
+zoom: tongues, charred trees, ash) and `fire-scar-075-1600.png` (a 12-tile front
+with the whole scar at 0.75×, beside a lake and the sea). Produced by
+`scripts/capture.mjs --fires dx,dy,radius[,dx,dy]` through the shipped renderer.
+
+**Still weak, declared.** The tongues are simple triangles: they read as fire at
+every zoom and in any weather, but they are not painted flame art, and a painter
+would want a few frames of animation and a warmer rim on the ash. At 2× the ash
+is flat where the ground detail would be, because the scar is an overlay and not
+a repaint of the tiles (the reason is in the README: the radius changes every
+simulated minute, and repainting chunks every minute is how a map drops frames).
