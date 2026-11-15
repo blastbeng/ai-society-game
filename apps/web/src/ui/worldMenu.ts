@@ -121,6 +121,12 @@ export interface PlaceOptions {
    * answer that covers the person it names cannot be checked against the world.
    */
   avoid?: ScreenBox | null;
+  /**
+   * Stand *above* the point, centred on it. This is for a finger: on a phone the
+   * menu opens where the hand is, and a menu under the hand is a menu whose
+   * first entry is behind a fingertip.
+   */
+  above?: boolean;
 }
 
 /**
@@ -156,6 +162,10 @@ export function placeMenu(
     else if (toLeft >= pad) left = toLeft;
     else left = pointer.x + gap;
     top = avoid.y + avoid.height / 2 - size.height / 2;
+  } else if (opts.above) {
+    left = pointer.x - size.width / 2;
+    top = pointer.y - gap - size.height;
+    if (top < pad) top = pointer.y + gap;
   } else {
     left = pointer.x + gap;
     if (left + size.width + pad > viewport.width) left = pointer.x - gap - size.width;

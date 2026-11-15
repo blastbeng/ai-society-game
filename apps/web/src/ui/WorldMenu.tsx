@@ -54,6 +54,9 @@ export function WorldMenu({
   const [step, setStep] = useState<Step>('menu');
   const [busy, setBusy] = useState<MenuAct | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // A finger is not a mouse pointer: the hand that asked is still on the screen,
+  // and the menu opens above it instead of under it.
+  const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   const hostRef = useRef<HTMLDivElement | null>(null);
   // Beside the point from the first frame: the layout effect below measures the
   // menu once it exists, but a menu that flashes over the thing it is about
@@ -102,7 +105,7 @@ export function WorldMenu({
         { x: hit.clientX, y: hit.clientY },
         { width: r.width, height: r.height },
         viewport,
-        { avoid: hit.avoid },
+        { avoid: hit.avoid, above: !hit.avoid && coarse },
       );
     }
     setPos((p) => (p.left === next.left && p.top === next.top ? p : next));

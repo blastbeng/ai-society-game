@@ -174,6 +174,17 @@ describe('where the menu stands', () => {
     expect(at.left + size.width).toBeLessThanOrEqual(body.x);
   });
 
+  it('opens above the finger on a phone, centred on it', () => {
+    const phone = { width: 390, height: 844 };
+    const at = placeMenu({ x: 195, y: 600 }, { width: 370, height: 300 }, phone, { above: true });
+    expect(at.top + 300).toBeLessThanOrEqual(600);
+    expect(at.left + 185).toBeGreaterThanOrEqual(194);
+    expect(at.left + 185).toBeLessThanOrEqual(196);
+    // Near the top there is no room above: it falls back below the point.
+    const high = placeMenu({ x: 195, y: 120 }, { width: 370, height: 300 }, phone, { above: true });
+    expect(high.top).toBeGreaterThanOrEqual(120);
+  });
+
   it('crosses to the other side of the point when that side has no room', () => {
     const nearRight = placeMenu({ x: 1590, y: 300 }, size, viewport);
     expect(nearRight.left + size.width).toBeLessThanOrEqual(1590);
