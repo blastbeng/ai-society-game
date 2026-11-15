@@ -252,8 +252,11 @@ if (menu === 'body') {
   // clock of a software rasteriser is doing.
   await page.evaluate(() => {
     const e = window.__ais;
-    e.selectBody('shot-body');
-    e.followBody('shot-body');
+    // The body placed by `--body`, or the first body of a real band.
+    const id = e.bodies.has('shot-body') ? 'shot-body' : [...e.bodies.keys()][0];
+    if (!id) return;
+    e.selectBody(id);
+    e.followBody(id);
   });
   await page.waitForTimeout(1800);
 }
