@@ -11,6 +11,26 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-15, session 42): **the ground can burn.** A hand from outside
+  gives the world a spark at one place; the front moves at the rate the *air and
+  the ground* allow — wind, humidity, rain, standing wetness, and what grows on
+  the ground ahead — so a fire crawls on a damp evening, runs in a dry wind,
+  stops at a river and goes out in the rain. The record is state (snapshot,
+  digest, `WorldAction` with its outcome, chronicle event, audit, cooldown,
+  daily budget and a **take it back**), the burnt ground is read by the one
+  `localSense` that answers "what grows here" — so the food and the canopy are
+  gone for `FIRE.REGROWTH_DAYS` and the band must walk further — and the flame
+  front burns a body that stands in it (core temperature, injury, fear) while the
+  reflex layer makes it run. Measured on the shipped code (`npx tsx
+  scripts/measure-fire.ts --seeds 1234,42`): a spark at 2.9 m/s of wind and 52 %
+  humidity runs at **0.21 tiles/min (0.8 m/min)**, is out after **9.3 h** with its
+  head **63 tiles (253 m)** downwind — an ellipse 80 × 63 tiles, **15 899 tiles
+  (25 ha)** of ground — and comes back over 45 days; on seed 42 a spark whose head
+  faced the water stopped in **0.4 h at 5 tiles**; five minutes in a front take a
+  body from 37.0 to 44.7 °C of core and from 0.00 to 0.28 of injury. The map
+  paints the scar per tile at the tile's own level, from the same records, and
+  draws the front warm over the ash. 17 new tests (11 in `packages/world`, 6 in
+  `apps/server`).
 - Added (2026-11-15, session 41): **the walk to water reads the ground it walks
   on, and it stops where the feet can drink.** Two defects of the walk, both
   measured on ground a hand had moved and both fixed in the walk that owns them.
@@ -275,7 +295,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | **in progress (session 40: the ground itself moves)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Still open: catastrophes that *spread* (fire needing vegetation as a mutable field, flood as a wave, epidemic needing the health model), construction of what the society invented, and the rest of §"The player in the world" |
+| S10 — the player in the world | **in progress (session 40: the ground itself moves)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -711,6 +731,29 @@ screenshot. The shadow table it made possible: alpha 0 with the source below the
 horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
+**Fire** (`FIRE`, `packages/world/src/params.ts`, 2026-11-15, session 42). What a
+flame needs, how fast it runs and what it leaves behind. None of it names a
+weather or a biome: the air and the ground are read from the same field the rest
+of the world reads.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `FIRE.SPREAD_BASE_TILES_PER_MIN` | `1.4` | tiles a minute the head runs at the reference wind and humidity (5.6 m/min) |
+| `FIRE.WIND_REF_MPS` / `WIND_MIN_FACTOR` | `8` / `0.25` | the wind at which the wind factor is 1, and what a dead calm still does |
+| `FIRE.WIND_STRETCH_PER_MPS` / `WIND_STRETCH_MAX_MPS` | `0.09` / `16` | how much longer the ellipse gets per m/s of wind at ignition, and where that stops |
+| `FIRE.HUMIDITY_STOPS` / `HUMIDITY_REF` | `0.78` / `0.32` | share of saturation at which a front cannot run at all, and at which the dry factor is 1 |
+| `FIRE.RAIN_STOPS_MM_H` | `0.4` | rain from this rate upwards puts a front out |
+| `FIRE.WET_GROUND_STOPS` / `WET_GROUND_CUT` | `0.75` / `0.8` | standing wetness that stops a spark catching, and how much it slows a running front |
+| `FIRE.MIN_FUEL` / `FUEL_REF` | `0.1` / `0.75` | the `groundFood` the ground ahead must carry to be crossed, and the fuel at which the fuel factor is 1 |
+| `FIRE.FRONT_TILES` | `2` | how far behind the head the flames still burn (8 m of front) |
+| `FIRE.SPARK_TILES` | `0.5` | the ground the spark takes at the moment it is lit |
+| `FIRE.REGROWTH_DAYS` | `45` | days the ground takes to come back after the front has passed |
+| `FIRE.HEAT_C_PER_MIN` / `INJURY_PER_MIN` / `FEAR_PER_MIN` | `4` / `0.14` / `0.5` | what standing in the front does to a body each minute |
+| `FIRE.FLY_TILES` | `14` | how far the reflex layer runs a burning body |
+| `FIRE.SMOKE_TILES` | `18` | how far a front's smoke is read |
+| `FIRE.SEVERITY_AREA_TILES` | `400` | the burnt area at which the chronicle lists a fire at severity 1 (the unit of the *report*, never a limit: the front goes on burning) |
+| `BURN_REPAINT_MS` (`apps/web/src/render/burn.ts`) | `250` | real milliseconds between two scar repaints caused by the camera alone (a pan must not rebuild the geometry every frame) |
+
 **The player's hand** (`PLAYER`, `packages/world/src/params.ts`, 2026-11-14,
 session 36). These are budgets of an **external presence**, never caps on the
 world: nothing about the simulation is limited by any of them, and a world with
@@ -746,9 +789,88 @@ nobody playing is unaffected.
 | `PLAYER.SHIFT_BUDGET_M3_PER_DAY` | `80 000` | cubic metres one world may move in one simulated day, summed from `world_actions` (a budget of the hand: the volume itself is conserved by the act) |
 | `PLAYER.SHIFT_COOLDOWN_MINUTES` | `60` | the same ground cannot be moved twice inside this many simulated minutes |
 | `PLAYER.SHIFT_OVERLAP_TILES` | `2` | how far from the previous act's rim "the same ground" begins |
+| `PLAYER.FIRE_COOLDOWN_MINUTES` | `90` | the same ground cannot be lit again inside this many simulated minutes |
+| `PLAYER.FIRE_OVERLAP_TILES` | `3` | how far from an earlier fire's ignition "the same ground" begins |
+| `PLAYER.FIRE_ACTIVE_MAX` | `6` | fronts one world may carry at the same time — a limit of the hand, not of the world |
+| `PLAYER.FIRE_MAX_PER_DAY` | `6` | sparks one hand may give in one simulated day, counted from `world_actions` |
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-15, session 42 — the ground can burn, and the wind decides how far
+
+The next means of §"The player in the world" is a *catastrophe*, and the honest
+form of one is a mechanism, not an animation: a fire that burns what grows
+because the ground and the air say so. This session adds the first of them.
+
+**What a fire is.** One record — a place, a minute, the wind at ignition, the
+radius the head has crossed, the minute it went out, who lit it — and nothing
+else. The record is **state**: it is in the snapshot, in the digest, in the
+`WorldAction` journal with its measured outcome, in the chronicle as a `fire`
+event and in the audit table. The front's shape and the scar are *derived* from
+it with the same functions the map reads, so the burnt ground on the screen is
+the barren ground the bodies forage on.
+
+**The four rules the mechanism keeps.**
+
+1. **The rate is physical, and there is no table.** `spreadRate` reads the ground
+   the head is about to cross (`groundFood`, the same food a forager sees) and the
+   air over it (`weatherAt`: wind, humidity, precipitation, standing wetness).
+   Zero in one of those means the fire cannot spread — water, bare rock, sand,
+   ice, rain, damp air — and the front goes out; otherwise the number is a
+   product of the wind factor, the dry factor, the damping of wet ground and the
+   fuel. Nothing in the engine names a weather or a biome to decide it.
+2. **The front is elongated by its own wind, and fixed at ignition.** A circle
+   would run as fast upwind as downwind. The wind at the act is stored in the
+   record (`dx`, `dy`, `windSpeed`) and the ellipse is `1 + 0.09·wind` longer down
+   the wind. Storing the heading is what keeps a scar stable: the wind of an hour
+   later must not move ground that has already burnt.
+3. **What burnt stays burnt for a while.** `localSense` — the one function that
+   answers "what grows here" — multiplies food *and* canopy by `1 − burnt`, so a
+   scar is neither a larder nor a windbreak and the band walks further. The ground
+   comes back over `FIRE.REGROWTH_DAYS` (45), gradually, and the same record gives
+   the map its ash and the body its hunger.
+4. **Standing in the front is lethal, and the body runs.** The front is a ring
+   `FIRE.FRONT_TILES` deep behind the head; inside it `metabolize` adds radiant
+   heat to the core, burns to `injury` and fear, through the physiology step that
+   already exists (no second damage model), and `decide` answers *before* thirst
+   and cold with flight: a burning body runs away from the ignition, and a fire
+   interrupts work in hand — no forage and no drink is worth a flame front.
+
+**The hand's part.** `World → The fire` previews the place and the way the wind
+will carry the front, prints the fuel, the wind and the humidity of the act (with
+the same `fuelAt` and `weatherAt` the server reads, on the frame's own minute),
+asks for confirmation and then gives one spark. `POST /api/world/fire` refuses
+with a named reason (water, no fuel, rain, damp air, the same ground inside
+`PLAYER.FIRE_COOLDOWN_MINUTES`, `PLAYER.FIRE_ACTIVE_MAX` fronts already running,
+`PLAYER.FIRE_MAX_PER_DAY` sparks in a day), journals the act with what it
+produced, writes the chronicle and the audit row. `DELETE /api/world/fire/:id`
+puts it out — and takes the scar back with it, because the record *is* the scar.
+
+**Measured (`npx tsx scripts/measure-fire.ts --seeds 1234,42 --hours 36`,
+gateway off).** Seed 1234, a spark where fuel is 0.39, wind 2.9 m/s, humidity
+52 %, precipitation 0 mm/h: head rate **0.21 tiles/min (0.8 m/min)**, out after
+**9.3 h**, head **63.3 tiles (253 m)** downwind, ellipse 80.0 × 63.3 tiles,
+**15 899 tiles (25.4 ha)** of ground, back in 45 days. Seed 42, a spark whose head
+faced a water body: out after **0.4 h** at **5.1 tiles** — a fire stops where the
+ground stops carrying it. Five minutes in the front: core **37.0 → 44.7 °C**,
+injury **0.00 → 0.28**, health 1.000 → 0.997 (the burn is the injury; the health
+drain follows the documented threshold).
+
+**Rewritten, not patched.** `floraProductivity` moved from `body.ts` to
+`biomes.ts` next to the flora numbers it is made of, and became
+`groundFood(biome, moisture, water)`: the fire and the forager now read one
+biosphere instead of two formulas that could disagree. `atWorkHere` is exported,
+because it is the one predicate the walk, the action layer and the tests read.
+
+**Files.** `packages/world/src/fire.ts` (new), `packages/world/src/biomes.ts`,
+`packages/world/src/body.ts`, `packages/world/src/params.ts`,
+`packages/world/src/index.ts`, `apps/server/src/sim.ts`,
+`apps/server/src/player.ts`, `apps/server/src/app.ts`, `apps/server/src/db.ts`,
+`apps/web/src/render/world.ts`, `apps/web/src/ui/Drawers.tsx`,
+`apps/web/src/types.ts`, `apps/web/src/api.ts`, `apps/web/src/App.tsx`,
+`apps/web/src/i18n.ts`, `packages/world/test/fire.test.ts` (new),
+`apps/server/test/fire.test.ts` (new), `scripts/measure-fire.ts` (new).
 
 ### 2026-11-15, session 41 — the walk to water reads the ground, and stops at the bank
 
@@ -3284,6 +3406,27 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+### Session 42 — the ground can burn
+
+The x86 host (`ssh ops@192.0.2.12`) was **offline** at the start of the
+session (`No route to host`), so the baseline, the suite, the measurement, the
+build and the deploy ran on the Pi (`192.0.2.11`). That is declared, not
+worked around.
+
+| Audit (session 42) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the new and edited sources, tests and the harness → **3 hits, every one a property of the mechanism or of the hand**: `FIRE.WIND_STRETCH_MAX_MPS` (above this wind the ellipse stops growing — the ground is the limit, not the sky; in the source and asserted in a test), and `PLAYER.FIRE_MAX_PER_DAY` (sparks one hand may give in a day, counted from `world_actions`). **Nothing limits how many fires the world may have had, how much ground it may burn, how long it runs or how many bodies it holds**: `rt.sim.fires` is never pruned, and a scar stays until it regrows |
+| Sandbox | `packages/world/test/purity.test.ts` green. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the changed files → **every hit a substring**: `Questions`/`Requests` (the will's counter, the budget field — `quest` inside *requests*), `pretending` (a comment about empty sections), `blending` (`ending`), `transmission` (`mission`), `requestSeq`/`pending` (chunk streaming). No objective, no quest, no score, no unlock, no win or lose condition. The new panel says what the act *does* ("Set the ground alight", "Put it out") and asks nothing of the player; a world where nobody lights a fire is untouched and its chronicle grows on its own (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*, green) |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the changed renderer and panels → **0**. The burn is a **2D Graphics layer** of per-tile polygons in the isometric projection, at each tile's own `level` (so a scar follows a hillside instead of floating over it), added above the ground band and below the shadows; the camera still pans, zooms and follows, north up, with no rotation or tilt. Elevation is still simulation state (`Tile.level`) |
+| Scale | no `TILE_W`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` touched: nobody is smaller and nobody is harder to follow. `bodysprite.test.ts` (the ladder, ≥ 28 px at every zoom, 120–144 px at 2×) is green |
+| Art | **Declared gap, and it is the honest one.** The layer is drawn from the same records as the simulation, with two palette entries the style bible now records (ash `#2b2620` at 0.5 over the ground, flame `#ff8a3c` at 0.42 over the ash, both under the existing warm-desaturated palette), the rim is faded on the ellipse's own coordinate so a scar does not end on a tile line, and the preview ring shows place and heading. **No screenshot was taken against the running game**: `?preview=1` renders the ambient login map and never calls `setFires`, the deployed instance needs the seed accounts' own passwords after onboarding, and changing them would be a destructive act on somebody else's login. The first visual task of the next session is the screenshot of a lit front and of a scar at default and follow zoom, with the same `?preview=1` fixture hook `showPregnancy` already uses |
+| Determinism | `apps/server/test/fire.test.ts`: the record is in the digest (the digest changes when it is lit and when it is taken back); `spreadRate` is a pure function (the same fire and the same minute give the same number, asserted twice); the front's growth is `rate × dt` in the tick, with no clock and no wall time. The idle path is untouched: with `fires: []` nothing advances, nothing is written, and the digest is the digest of session 41 |
+| No LLM in the tick | the act runs in the request (`apps/server/src/player.ts`), the tick only advances records it already has (`advanceFires`), and no model is called anywhere in it — with the gateway off the act is identical |
+| Weather coherence | the fire reads the one `weatherAt` (the same function as the sky, the header, the shadows and the body layer) at the head of the front and at the ignition: there is no second weather on the fire's side. The preview reads it at `FrameInfo.simMinutes`, the minute the screen drew (session 39's rule) |
+| Purity | the full suite on the Pi: **48 files, 498 tests, green** (`npm test`); `packages/world/test/purity.test.ts` included |
+
+
+
 **Session 41** (the walk to water reads the ground) touched
 `packages/world/src/waterreach.ts` (the `here` tile of `stepTowards` takes the
 records), `packages/world/src/body.ts` (`atWorkHere`, the walk's stop rule, the
@@ -4483,6 +4626,32 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A front has one radius, so it cannot split round a lake (declared 2026-11-15,
+  session 42).** The head of a fire is one point: when it meets water the whole
+  front is stopped, where a real fire would divide and burn along the shore. The
+  honest fix is a front made of segments (each with its own rate and its own
+  fuel), which is also what a flood wave will need; it is not faked today, and
+  `spreadRate` is already per-point so the segments only need a place to live.
+- **The scar grows back as one value, not tile by tile (declared 2026-11-15,
+  session 42).** `burntAt` gives every burnt tile the same age (the minute the
+  front went out), because per-tile ages would mean a timestamp per burnt tile —
+  state proportional to the ground rather than to the events. The visible
+  consequence is a meadow that turns green everywhere at once after
+  `FIRE.REGROWTH_DAYS`, with the smooth ramps of `smoothstep` but no patchiness.
+- **The coefficients of fire were tuned on two seeds over 36 hours (declared
+  2026-11-15, session 42).** `scripts/measure-fire.ts` reports 0.21 tiles/min and
+  a 63-tile head on seed 1234, 5 tiles and an early death by water on seed 42.
+  How often a band's own landscape burns over centuries, and what that does to
+  its demography, is not measured (`FIRE.*` is documented so a run can be tuned
+  without touching the mechanism).
+- **The scar layer is an overlay rebuilt from the records, not the terrain's own
+  paint (declared 2026-11-15, session 42).** Because the radius grows every
+  simulated minute, painting the burn into the ground tiles would invalidate a
+  chunk's cache every minute; the layer is instead a `Graphics` of per-tile
+  diamonds at each tile's level, repainted on the minute and, throttled to
+  `BURN_REPAINT_MS`, when the camera leaves the ground it covered. It is drawn
+  above the ground and below the shadows, so a fire does not tint a body or a
+  tree — only the ground it took.
 - **A bank that moves under the bodies is still a block's answer, not a body's
   (2026-11-15, session 41).** The water flood is re-made per 512-tile hydrology
   block and cached, so a slide or a sea-level act that re-routes water reaches a
@@ -4506,18 +4675,19 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   should either use that route when the field has no answer, or stop computing
   it.
 
-- **S10 is not finished (2026-11-15, session 40).** Speech, matter, the weather
-  and now **the ground itself** exist. Of the catastrophes, the one that needed an
-  elevation override in the snapshot is done (`GroundShift` records, session 40);
-  what is still missing is the physics of each: **fire** burns what grows, so it
-  needs vegetation as a *mutable* field (today the flora is a pure function of the
-  seed), **a flood** needs water in motion (today the water is derived from the
-  elevation field, so a wave has nowhere to live between two samples), an
-  **epidemic** needs a model of contagion (today illness is weather and body, not
-  transmission), an **eruption or a meteorite** needs a deposit that arrives from
-  below or above rather than from a bowl beside it. **Construction of what the
-  society invented** is not implemented either. None of them is faked: the action
-  panel offers only what the simulation can do.
+- **S10 is not finished (updated 2026-11-15, session 42).** Speech, matter, a
+  hand on the air and on the ground, and now **fire** exist. Fire did *not* need a
+  mutable vegetation field after all: the burn is a record, and what it takes from
+  the ground is derived from it (`burntAt` multiplies the one `groundFood` the
+  forager reads), which is the same shape as the elevation field and the air. What
+  is still missing is the physics of the other catastrophes: **a flood** needs
+  water in motion (today the water is derived from the elevation field, so a wave
+  has nowhere to live between two samples), an **epidemic** needs a model of
+  contagion (today illness is weather and body, not transmission), an **eruption
+  or a meteorite** needs a deposit that arrives from below or above rather than
+  from a bowl beside it. **Construction of what the society invented** is not
+  implemented either. None of them is faked: the action panel offers only what the
+  simulation can do.
 - **A perturbation is a hand's, not a history of the world's climate (2026-11-14,
   session 39).** The chronicle records that the air was pushed, with the air
   before and after, and the *effects* it caused (a storm, a drought, a frost, a

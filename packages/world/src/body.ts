@@ -1,4 +1,4 @@
-import { BODY, WORLD } from './params';
+import { BODY, FIRE, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -6,7 +6,8 @@ import { latitudeAt, levelOfHeight } from './terrain';
 import { canStep, tileAt, type Tile } from './chunk';
 import { weatherAt, type ClimateForcing, type Weather } from './weather';
 import { heightWith, type GroundShift } from './ground';
-import { BIOMES } from './biomes';
+import { groundFood } from './biomes';
+import { burntAt, fireHeatAt, type Fire } from './fire';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
@@ -311,6 +312,12 @@ export interface BodyEnvironment {
   /** Standing in water. */
   wading: boolean;
   waterDepth: number;
+  /**
+   * The flame front crossing this place, 0..1. It is the environment and not a
+   * state of the body: the same air that is cold, wet or bright is, here and
+   * now, also burning.
+   */
+  fireHeat: number;
 }
 
 /** A per-place summary of what a body's senses tell it, cached per tile. */
@@ -360,9 +367,55 @@ export class BodyWorld {
    * same ground the map draws and the water fills.
    */
   private shifts: readonly GroundShift[] = [];
+  /**
+   * The fronts the world has burning (S10). They are state of the *world* — the
+   * server hands them in from the snapshot and a replay hands in the same ones —
+   * so the food a body senses, the canopy it shelters under and the heat that
+   * burns it are the same fire the map draws and the chronicle records.
+   */
+  private fires: readonly Fire[] = [];
+  /** The simulated minute the senses are read at: a scar regrows with it. */
+  now = 0;
 
   constructor(readonly seed: number) {
     this.water = new WaterReach(seed);
+  }
+
+  /**
+   * Take the fronts the world has. The ground a fire crosses is no longer the
+   * ground the seed gives, so the senses of every tile are dropped: a body that
+   * kept the meadow it walked through an hour ago would forage in the ash.
+   */
+  setFires(fires: readonly Fire[] | undefined): void {
+    const next = fires ?? [];
+    if (next === this.fires) return;
+    this.fires = next;
+    this.locals.clear();
+  }
+
+  /** What the fire has taken from this place, 0..1, at the minute being stepped. */
+  burntHere(x: number, y: number): number {
+    return this.fires.length ? burntAt(this.fires, x, y, this.now) : 0;
+  }
+
+  /** Whether the flame front is crossing this place now, 0..1. */
+  heatHere(x: number, y: number): number {
+    return this.fires.length ? fireHeatAt(this.fires, x, y, this.now) : 0;
+  }
+
+  /** The nearest running front, so a body that is burning can run the other way. */
+  nearestFire(x: number, y: number): Fire | null {
+    let best: Fire | null = null;
+    let bestD = Infinity;
+    for (const f of this.fires) {
+      if (f.until != null && this.now >= f.until) continue;
+      const d = Math.hypot(f.x - x, f.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = f;
+      }
+    }
+    return best;
   }
 
   /**
@@ -670,20 +723,11 @@ export class BodyWorld {
 
 /**
  * What grows here, how much canopy is overhead and where the wind is broken.
- * Flora productivity comes from the biome's own flora (`treeChance`,
- * `shrubChance`, `tuftChance`, `flowerChance`, `wet`) — the same numbers that
- * draw the ground cover — so food is a property of the biosphere and never a
- * table of authored resources.
+ * Flora productivity comes from the biome's own flora, through the one
+ * `groundFood` the fire reads too — so the ground a band eats from and the
+ * ground a fire crosses are the same biosphere, and a burnt meadow is barren
+ * for both.
  */
-export function floraProductivity(biome: Tile['biome']): number {
-  const def = BIOMES[biome];
-  return clamp(
-    def.tuftChance * 0.55 + def.shrubChance * 1.5 + def.treeChance * 1.7 + def.flowerChance * 0.35 + def.wet * 0.18,
-    0,
-    1.4,
-  );
-}
-
 function localSense(world: BodyWorld, x: number, y: number): LocalSense {
   const t = world.tile(x, y);
   let canopy = 0;
@@ -720,9 +764,13 @@ function localSense(world: BodyWorld, x: number, y: number): LocalSense {
       }
     }
   }
+  // What the fire has taken from this ground: food and canopy both, because a
+  // burnt wood is neither a larder nor a windbreak. One scar, one sense.
+  const burnt = world.burntHere(x, y);
+  const green = 1 - burnt;
   return {
-    food: t.water ? 0 : floraProductivity(t.biome) * (0.5 + 0.5 * clamp(t.moisture, 0, 1)),
-    canopy,
+    food: groundFood(t.biome, t.moisture, !!t.water) * green,
+    canopy: canopy * green,
     shelter: clamp(canopy * 0.75 + relief + (t.shrub ? 0.1 : 0) + (t.rock ? 0.12 : 0), 0, 1),
     water: !!t.water,
     waterDepth: depth,
@@ -760,6 +808,9 @@ export function environmentFor(world: BodyWorld, body: Body, tick: number): Body
     shelter: local.shelter,
     wading,
     waterDepth: tile.water ? tile.water.depth : 0,
+    // The front is read where the body stands, at the minute being stepped: a
+    // body that walked into a fire this step is burnt this step.
+    fireHeat: world.heatHere(x, y),
   };
 }
 
@@ -969,6 +1020,15 @@ export function cryOf(body: Body, tick: number): number {
 export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number): number {
   if (body.cause) return 0;
   const dtSeconds = dtMinutes * 60;
+  // A flame front crossing the body: radiant heat, burns and fear. It is one
+  // term of the same physiology step as the cold and the rain, not a second
+  // model of damage: the burns go into `injury`, which the health loop that
+  // already exists then drains, and the heat into the core the cold loop reads.
+  if (env.fireHeat > 0) {
+    body.coreC += FIRE.HEAT_C_PER_MIN * env.fireHeat * dtMinutes;
+    body.injury = clamp(body.injury + FIRE.INJURY_PER_MIN * env.fireHeat * dtMinutes, 0, 1);
+    body.fear = clamp(body.fear + FIRE.FEAR_PER_MIN * env.fireHeat * dtMinutes, 0, 1);
+  }
   // A pregnancy is work the body does while it rests: it costs energy every day
   // on top of the mother's own rate, which is why a woman carrying a child eats
   // for two and why a lean season decides whether the band grows.
@@ -1233,6 +1293,24 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   }
   const air = world.sensed(tick, body.x, body.y);
   const rainy = air.precipitation > 0.4;
+  /**
+   * A body standing in a flame front does not weigh its needs: it runs. The heat
+   * is not a threat to be evaluated — the body is already burning — so it is the
+   * first thing the reflex layer answers, before thirst, cold and rest. The
+   * direction is away from the front's ignition, which is the only direction a
+   * body has to run from a ground that is on fire under its feet.
+   */
+  if (world.heatHere(body.x, body.y) > 0) {
+    const front = world.nearestFire(body.x, body.y);
+    const ax = front ? body.x - front.x : 1;
+    const ay = front ? body.y - front.y : 0;
+    const len = Math.hypot(ax, ay) || 1;
+    body.action = 'wander';
+    body.goalX = Math.round(body.x + (ax / len) * FIRE.FLY_TILES);
+    body.goalY = Math.round(body.y + (ay / len) * FIRE.FLY_TILES);
+    body.actionUntil = tick + BODY.DECISION_MINUTES;
+    return;
+  }
   /**
    * Whom to be close to when warmth is what is wanted: only a body it can
    * perceive. A neighbour hidden behind a crest is not a huddle — the world has
@@ -1651,7 +1729,7 @@ function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
  * Two formulas for the same question is how a body reaches the bank and keeps
  * walking past it.
  */
-function atWorkHere(world: BodyWorld, action: BodyAction, x: number, y: number): boolean {
+export function atWorkHere(world: BodyWorld, action: BodyAction, x: number, y: number): boolean {
   const here = world.local(Math.round(x), Math.round(y));
   if (action === 'drink') return here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M);
   if (action === 'forage') return here.walkable && here.food > 0.16;
@@ -1947,6 +2025,9 @@ function updateCrowding(bodies: Body[]): Map<string, string[]> {
  * the physical events a person standing there would notice — a death, an injury.
  */
 export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
+  // The minute the senses are read at. A scar regrows with it, so a body that
+  // forages on ground that burnt a month ago finds it green again.
+  world.now = tick;
   // Who is close enough to exchange heat with whom, computed once for the step:
   // the huddle counts it, and the bond is credited with the share that came from
   // each of those bodies.
@@ -2033,6 +2114,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     // The physiology answers with the heat the huddle actually delivered: that
     // number, split among the neighbours whose skin it came from, is the only
     // thing that makes one body trust another at this stage of the world.
+    const injuryBefore = body.injury;
     const huddleW = metabolize(body, env, dtMinutes);
     if (body.cause) {
       body.diedAt = tick;
@@ -2040,6 +2122,16 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       body.pregnant = null;
       events.push(deathEvent(body, tick, body.cause));
       continue;
+    }
+    // Burnt by a flame front: one event per burn, not one per step, because a
+    // chronicle that repeats the same burn every two minutes is noise.
+    if (env.fireHeat > 0 && injuryBefore <= 0.02 && body.injury > 0.02) {
+      events.push({
+        kind: 'injury',
+        bodyId: body.id,
+        severity: round(body.injury, 3),
+        data: { cause: 'fire', x: round(body.x, 1), y: round(body.y, 1) },
+      });
     }
     const heatKcal = (huddleW * dtMinutes * 60) / 4184;
     if (heatKcal > 0) {
@@ -2133,9 +2225,15 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     const water = waterFraction(body);
     const emergency = water < BODY.EMERGENCY_WATER_BELOW
       || body.coreC < BODY.COLD_SEEK_BELOW_C - 0.6
-      || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6;
+      || body.coreC > BODY.HOT_SEEK_ABOVE_C + 0.6
+      // A fire under the feet is the shortest emergency there is: the reflex
+      // layer is asked again on the same step, whatever the body was doing.
+      || world.heatHere(body.x, body.y) > 0;
     const free = body.action === 'idle' || body.action === 'wander' || (body.action === 'shelter' && tick >= body.actionUntil);
-    const interrupt = emergency && body.action !== 'drink' && body.action !== 'forage';
+    // Work in hand is finished before a body re-decides — except under fire: no
+    // forage and no drink is worth standing in a flame front for.
+    const interrupt = emergency && (world.heatHere(body.x, body.y) > 0
+      || (body.action !== 'drink' && body.action !== 'forage'));
     if (tick - body.lastDecision >= BODY.DECISION_MINUTES && (free || interrupt)) decide(world, body, tick, bodies, grid);
 
     const wasX = body.x;

@@ -219,6 +219,29 @@ export interface ShiftView {
   by: string;
 }
 
+/**
+ * A front the world has burning, as the state reports it: a place, the wind at
+ * ignition, the ground the head has crossed and the minute it went out. The map
+ * derives its scar from these, so the burnt ground on the screen is the ground
+ * the bodies forage on.
+ */
+export interface FireView {
+  id: string;
+  x: number;
+  y: number;
+  tick: number;
+  /** Unit heading the flames run to, and the wind that set it. */
+  dx: number;
+  dy: number;
+  windSpeed: number;
+  /** Tiles the head has crossed; the scar is derived from it. */
+  radiusTiles: number;
+  /** The minute it went out; null while it is still running. */
+  until: number | null;
+  /** The account that lit it, for the one who may take it back. */
+  by: string;
+}
+
 export interface WorldState {
   world: PublicWorld;
   bodies: BodyView[];
@@ -230,6 +253,8 @@ export interface WorldState {
   forcings?: ForcingView[];
   /** The ground this world has moved: the browser's field is the server's. */
   ground?: ShiftView[];
+  /** The fronts this world has: the scar the map tints is the scar that is real. */
+  fires?: FireView[];
   events: number;
   digest: string;
 }
@@ -298,7 +323,20 @@ export interface PlayerView {
     shiftSpreadTiles: number;
     shiftCooldownMinutes: number;
     shiftBudgetM3PerDay: number;
+    fireCooldownMinutes: number;
+    fireOverlapTiles: number;
+    fireActiveMax: number;
+    fireMaxPerDay: number;
   };
+}
+
+/** What lighting a fire produced: the record and the air it will burn in. */
+export interface FireLitView {
+  fire: FireView;
+  fuel: number;
+  windSpeed: number;
+  humidity: number;
+  category: string;
 }
 
 /** What the air will be at full strength, so the act is seen before it is made. */

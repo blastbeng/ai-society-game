@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, ForcingView, GiftView, PublicWorld, Session, ShiftView,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PublicWorld, Session, ShiftView,
 } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
@@ -73,6 +73,8 @@ export default function App() {
   const [forcings, setForcings] = useState<ForcingView[]>([]);
   /** The ground this world has moved: the map draws the field the server reads. */
   const [ground, setGround] = useState<ShiftView[]>([]);
+  /** The fronts the world has burning: the scar the map paints is this list. */
+  const [fires, setFires] = useState<FireView[]>([]);
   /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
   const [stateSeq, setStateSeq] = useState(0);
   const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
@@ -345,6 +347,10 @@ export default function App() {
     engineRef.current?.setShifts(ground);
   }, [ground]);
 
+  useEffect(() => {
+    engineRef.current?.setFires(fires);
+  }, [fires]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).
@@ -364,6 +370,9 @@ export default function App() {
           // The moved ground is state too: a hill the world moved is drawn where
           // the water, the walk and the bodies find it.
           if (Array.isArray(st.ground)) setGround(st.ground);
+          // The fronts are state: the burnt ground on the map is the ground the
+          // bodies forage on, read from the same records.
+          if (Array.isArray(st.fires)) setFires(st.fires);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };
@@ -664,6 +673,9 @@ export default function App() {
               ground={ground}
               onGroundChanged={refreshState}
               onGroundPreview={(p) => engineRef.current?.setGroundPreview(p)}
+              fires={fires}
+              onFireChanged={refreshState}
+              onFirePreview={(p) => engineRef.current?.setFirePreview(p)}
               onAirChanged={refreshState}
               onAirPreview={onAirPreview}
             />

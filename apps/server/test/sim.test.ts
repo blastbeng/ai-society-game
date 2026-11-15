@@ -242,11 +242,16 @@ describe('the physical chronicle', () => {
     // `forcings` is the air no hand has pushed (empty) and `forceSeq` the counter
     // the hand's own acts are numbered by: a perturbation is physical state, and
     // a world nobody has touched has none of it. `ground` and `groundSeq` are the
-    // same for the elevation field: no record means the planet's own ground.
+    // same for the elevation field: no record means the planet's own ground, and
+    // `fires` / `fireSeq` are the same for the burn — a world nobody has lit has
+    // no front at all, because nothing in the engine starts one.
     expect(keys).toEqual([
-      'bodies', 'codexHistory', 'forceSeq', 'forcings', 'ground', 'groundSeq', 'journal', 'lastBodyTick',
-      'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind', 'soil', 'wetRun',
+      'bodies', 'codexHistory', 'fireSeq', 'fires', 'forceSeq', 'forcings', 'ground', 'groundSeq',
+      'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind',
+      'soil', 'wetRun',
     ]);
+    expect(rt.sim.fires).toEqual([]);
+    expect(rt.sim.fireSeq).toBe(1);
     expect(rt.sim.ground).toEqual([]);
     expect(rt.sim.groundSeq).toBe(1);
     expect(rt.sim.codexHistory).toEqual([]);

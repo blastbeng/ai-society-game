@@ -2,13 +2,15 @@ import {
   Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
-  BIOMES, WORLD, chunkKey, classifyBiome, generateChunk, groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt,
+  BIOMES, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireHeatAt, fireShape, fireSignature, generateChunk,
+  groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
-  type Chunk, type ClimateForcing, type GroundShift, type SpawnPoint, type Tile, type Weather, type WorldClock,
+  type Chunk, type ClimateForcing, type Fire, type GroundShift, type SpawnPoint, type Tile, type Weather, type WorldClock,
   type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
+import { burnClearDue, burnPaintDue } from './burn';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
@@ -479,7 +481,32 @@ export class WorldEngine {
   /** Where a hand is about to act, drawn on the ground before it acts. */
   private forcePreview: { x: number; y: number; radiusTiles: number | null } | null = null;
   private groundPreview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null = null;
+  private firePreview: { x: number; y: number } | null = null;
   private previewGfx!: Graphics;
+  /**
+   * The fronts the world has burning (S10), as the server's state hands them
+   * over. The scar the map paints is derived from these records with the same
+   * functions the simulation reads, so the burnt ground on the screen is the
+   * barren ground the bodies forage on.
+   */
+  private fires: readonly Fire[] = [];
+  private firesSig = '';
+  /** The tiles of the burn, painted as one layer above the ground. */
+  private fireGfx!: Graphics;
+  /** The simulated minute the scar was last painted: it regrows with the clock. */
+  private firePaintedMinute = Number.NaN;
+  /**
+   * Whether the scar must be painted before the next frame. A dirty flag and not
+   * a sentinel minute, because `Math.abs(minute - NaN)` is `NaN` and `NaN >= 1`
+   * is false: with a `NaN` marker a fire lit in front of the camera was never
+   * painted at all.
+   */
+  private fireDirty = true;
+  /** Where the camera was when the scar was last painted, and when, in ms. */
+  private firePaintedCamX = Number.NaN;
+  private firePaintedCamY = Number.NaN;
+  private firePaintedZoom = 0;
+  private firePaintedReal = 0;
 
   constructor(app: Application, opts: EngineOptions) {
     this.app = app;
@@ -529,6 +556,13 @@ export class WorldEngine {
     this.previewGfx.zIndex = 1e6;
     this.previewGfx.eventMode = 'none';
     this.worldLayer.addChild(this.previewGfx);
+
+    // The burnt ground: above the tiles it discolours, below the shadows and the
+    // things that stand on it. It is painted per tile, at the tile's own level,
+    // so a scar on a hillside follows the hill instead of floating over it.
+    this.fireGfx = new Graphics();
+    this.fireGfx.eventMode = 'none';
+    this.worldLayer.addChildAt(this.fireGfx, 1);
     this.cloudShadowLayer.eventMode = 'none';
     this.cloudLayer.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
@@ -610,6 +644,88 @@ export class WorldEngine {
   }
 
   /**
+   * Take the fronts the world has burning.
+   *
+   * The scar is *derived* here from the records with the same `burntAt` and
+   * `fireHeatAt` the body layer and the server read, so the map cannot show a
+   * meadow the band has already lost. A new fire, a front that moved and a scar
+   * that has begun to grow back all arrive through this one call; the layer is
+   * repainted on the next frame, and only the tiles on screen are visited.
+   */
+  setFires(fires: readonly Fire[] | undefined): void {
+    const next = fires ?? [];
+    const sig = fireSignature(next);
+    if (sig === this.firesSig) {
+      this.fires = next;
+      return;
+    }
+    this.firesSig = sig;
+    this.fires = next;
+    this.fireDirty = true;
+  }
+
+  /**
+   * Paint the burnt ground, tile by tile, at each tile's own level.
+   *
+   * A single ellipse would be a decal lying flat over a terraced world and would
+   * sink into every hill it crossed; the diamonds follow the ground the way the
+   * tiles do. The rim is faded with the ellipse's own coordinate, so the scar
+   * has an edge instead of a cut-out, and the flame front is drawn warm over the
+   * ash so the fire visibly runs.
+   */
+  private paintFires(): void {
+    const g = this.fireGfx;
+    if (!g) return;
+    g.clear();
+    if (this.fires.length === 0) return;
+    const tick = this.simMinutes;
+    const box = this.viewBox(TILE_W * 2);
+    for (const fire of this.fires) {
+      const shape = fireShape(fire);
+      const reach = Math.max(shape.rAlong, shape.rAcross);
+      if (reach <= 0) continue;
+      const x0 = Math.floor(shape.cx - reach) - 1;
+      const x1 = Math.ceil(shape.cx + reach) + 1;
+      const y0 = Math.floor(shape.cy - reach) - 1;
+      const y1 = Math.ceil(shape.cy + reach) + 1;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const burnt = burntAt(this.fires, x, y, tick);
+          const heat = fireHeatAt(this.fires, x, y, tick);
+          if (burnt <= 0.02 && heat <= 0) continue;
+          const tile = this.loadedTile(x, y);
+          if (!tile) continue;
+          const sx = isoX(x, y);
+          const sy = isoY(x, y, tile.level);
+          if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H * 2 || sy > box.y1 + TILE_H) continue;
+          // The rim of the scar: the ellipse's own coordinate (0 at the ignition,
+          // 1 on the front), faded, because a burn ends where the fire ended and
+          // not on a tile line.
+          const q = fireDistance(fire, x, y);
+          const rim = 1 - smoothstep(0.86, 1, q);
+          const ash = burnt * Math.max(rim, 0.25);
+          if (ash > 0.02) {
+            g.beginFill(0x2b2620, 0.5 * ash);
+            g.drawPolygon([sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2]);
+            g.endFill();
+          }
+          if (heat > 0) {
+            g.beginFill(0xff8a3c, 0.42 * heat);
+            g.drawPolygon([sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2]);
+            g.endFill();
+          }
+        }
+      }
+    }
+  }
+
+  /** Where a hand is about to set the ground alight, drawn before it acts. */
+  setFirePreview(preview: { x: number; y: number } | null): void {
+    this.firePreview = preview;
+    this.drawForcePreview();
+  }
+
+  /**
    * Show where a hand is about to move ground: the bowl it will take and the
    * ground it will be laid on, on the map, before anything is done.
    */
@@ -681,6 +797,37 @@ export class WorldEngine {
       const dy = Math.round(shape.depositY);
       const depositLevel = tileAt(this.seed, dx, dy, this.shifts).level;
       this.strokeRing(g, dx, dy, depositLevel, Math.round(shape.depositR), false);
+    }
+    // The spark and the way the wind will carry it: the same air the server will
+    // read at the act, drawn where the hand is pointing. A fire that will not
+    // spread is still drawn — the ring is a place, not a promise of size.
+    const fp = this.firePreview;
+    if (fp) {
+      const level = tileAt(this.seed, Math.round(fp.x), Math.round(fp.y), this.shifts).level;
+      const cx = isoX(fp.x, fp.y);
+      const cy = isoY(fp.x, fp.y, level) + TILE_H / 2;
+      const air = this.weatherAtCamera(this.simMinutes);
+      // `windDir` is where the air comes from, clockwise from north; the flames
+      // run the other way. North is −y, east is +x.
+      const fx = -Math.sin(air.windDir);
+      const fy = Math.cos(air.windDir);
+      // A world direction in the isometric projection: a step (dx, dy) moves the
+      // screen by ((dx − dy)·W/2, (dx + dy)·H/2).
+      const len = Math.hypot(fx, fy) || 1;
+      const runX = ((fx - fy) / len) * (TILE_W * 1.6);
+      const runY = ((fx + fy) / len) * (TILE_H * 1.6);
+      const rx = TILE_W / Math.SQRT2;
+      const ry = TILE_H / Math.SQRT2;
+      g.lineStyle({ width: 7, color: 0x1b0f06, alpha: 0.35 });
+      g.drawEllipse(cx, cy, rx, ry);
+      g.lineStyle({ width: 3, color: 0xffb066, alpha: 0.95 });
+      g.drawEllipse(cx, cy, rx, ry);
+      g.lineStyle({ width: 4, color: 0x1b0f06, alpha: 0.35 });
+      g.moveTo(cx, cy);
+      g.lineTo(cx + runX, cy + runY);
+      g.lineStyle({ width: 2, color: 0xffd9a8, alpha: 0.95 });
+      g.moveTo(cx, cy);
+      g.lineTo(cx + runX, cy + runY);
     }
     const p = this.forcePreview;
     // The ring is where an act would land, not a layer of weather: hiding the
@@ -2093,6 +2240,39 @@ export class WorldEngine {
       const local = this.clockAnchor.minutes
         + ((performance.now() - this.clockAnchor.real) / 1000) * this.speed * WORLD.SIM_MINUTES_PER_REAL_SECOND;
       if (local > this.simMinutes) this.simMinutes = local;
+    }
+
+    // The burnt ground. A front moves at metres a minute and a scar grows back
+    // over weeks, so the layer is repainted on the simulated minute — once, when
+    // a fire arrives — and never per frame. A pan or a zoom is the exception:
+    // the layer only carries the tiles that were on screen when it was painted,
+    // so a camera that moved would otherwise show a scar cut off at the edge of
+    // where it used to be. That repaint is throttled, because rebuilding the
+    // geometry of a whole scar sixty times a second is how a map drops frames.
+    const camMoved = Math.abs(this.camX - this.firePaintedCamX) > 1.5
+      || Math.abs(this.camY - this.firePaintedCamY) > 1.5
+      || this.zoom !== this.firePaintedZoom;
+    const real = performance.now();
+    const due = burnPaintDue({
+      fires: this.fires.length,
+      dirty: this.fireDirty,
+      paintedMinute: this.firePaintedMinute,
+      minute: this.simMinutes,
+      camMoved,
+      sincePaintMs: real - this.firePaintedReal,
+    });
+    if (due) {
+      this.fireDirty = false;
+      this.firePaintedMinute = this.simMinutes;
+      this.firePaintedCamX = this.camX;
+      this.firePaintedCamY = this.camY;
+      this.firePaintedZoom = this.zoom;
+      this.firePaintedReal = real;
+      this.paintFires();
+    } else if (burnClearDue(this.fires.length, this.fireDirty, this.firePaintedMinute)) {
+      this.fireDirty = false;
+      this.firePaintedMinute = Number.NaN;
+      this.fireGfx?.clear();
     }
 
     // In the overview band the animated frames are below a pixel: swapping the

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BIOME_LIST, PLAYER, WORLD, groundShapeOf, heightWith, levelOfHeight, weatherAt, weatherCategory,
-  windCompass, worldTime,
+  BIOME_LIST, PLAYER, WORLD, burntAreaTiles, fuelAt, groundShapeOf, heightWith, levelOfHeight,
+  weatherAt, weatherCategory, windCompass, worldTime,
   type ClimateField,
 } from '@ais/world';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, ForcingView, FrameInfo,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, FrameInfo,
   PublicWorld, SessionUser, ShiftView} from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
@@ -31,7 +31,14 @@ export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   forcings, onAirChanged, onAirPreview, ground, onGroundChanged, onGroundPreview,
+  fires, onFireChanged, onFirePreview,
 }: Common & {
+  /** The fronts this world has burning, as the state reports them. */
+  fires: FireView[];
+  /** An act changed the world: reload the state now instead of at the next poll. */
+  onFireChanged: () => void;
+  /** Where the hand would set the ground alight, drawn before it acts. */
+  onFirePreview: (preview: { x: number; y: number } | null) => void;
   /** The ground this world has moved, as the state reports it. */
   ground: ShiftView[];
   /** An act changed the ground: reload the state now instead of at the next poll. */
@@ -105,6 +112,9 @@ export function Drawer({
             ground={ground}
             onGroundChanged={onGroundChanged}
             onGroundPreview={onGroundPreview}
+            fires={fires}
+            onFireChanged={onFireChanged}
+            onFirePreview={onFirePreview}
           />
         )}
         {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
@@ -142,6 +152,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 
 function WorldDrawer({
   lang, frame, world, user, forcings, onAirChanged, onAirPreview, ground, onGroundChanged, onGroundPreview,
+  fires, onFireChanged, onFirePreview,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
@@ -153,6 +164,9 @@ function WorldDrawer({
   ground: ShiftView[];
   onGroundChanged: () => void;
   onGroundPreview: (preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => void;
+  fires: FireView[];
+  onFireChanged: () => void;
+  onFirePreview: (preview: { x: number; y: number } | null) => void;
 }) {
   const t = dict(lang);
   const w = frame?.weather;
@@ -199,6 +213,16 @@ function WorldDrawer({
         ground={ground}
         onGroundChanged={onGroundChanged}
         onGroundPreview={onGroundPreview}
+      />
+
+      <FirePanel
+        lang={lang}
+        frame={frame}
+        world={world}
+        user={user}
+        fires={fires}
+        onFireChanged={onFireChanged}
+        onFirePreview={onFirePreview}
       />
 
       <div className="panel-block">
@@ -659,6 +683,144 @@ function GroundPanel({
   );
 }
 
+/**
+ * The ground of a place, set alight.
+ *
+ * The panel does not choose the size of the fire: it gives a place, and shows
+ * what the place will do with it — what grows there, which way the wind will
+ * carry the flames and how dry the air is — computed with the same `fuelAt` and
+ * `weatherAt` the server reads, and the ground a front has taken is reported by
+ * the same `burntAreaTiles`. The front's extent is the world's answer, minute
+ * after minute, not a slider.
+ */
+function FirePanel({
+  lang, frame, world, user, fires, onFireChanged, onFirePreview,
+}: {
+  lang: Lang;
+  frame: FrameInfo | null;
+  world: PublicWorld | null;
+  user: SessionUser | null;
+  fires: FireView[];
+  onFireChanged: () => void;
+  onFirePreview: (preview: { x: number; y: number } | null) => void;
+}) {
+  const t = dict(lang);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const cx = frame?.camera.x ?? null;
+  const cy = frame?.camera.y ?? null;
+  const seed = world?.seed ?? 0;
+  const minute = frame?.simMinutes ?? 0;
+
+  useEffect(() => {
+    if (cx == null || cy == null) {
+      onFirePreview(null);
+      return;
+    }
+    onFirePreview({ x: Math.round(cx), y: Math.round(cy) });
+    return () => onFirePreview(null);
+  }, [cx, cy, onFirePreview]);
+
+  // What the place would do with a spark: the ground's fuel, the wind and the
+  // humidity, from the functions the server reads at the act.
+  const preview = useMemo(() => {
+    if (cx == null || cy == null) return null;
+    const x = Math.round(cx);
+    const y = Math.round(cy);
+    const fuel = fuelAt(seed, x, y);
+    const air = weatherAt(seed, minute, x, y);
+    return { fuel, air };
+  }, [seed, cx, cy, minute]);
+
+  const apply = async (): Promise<void> => {
+    if (cx == null || cy == null || busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.fire({ x: Math.round(cx), y: Math.round(cy) });
+      setMsg(t.fireDone
+        .replace('{fuel}', `${Math.round(result.fuel * 100)}%`)
+        .replace('{wind}', `${result.windSpeed}`)
+        .replace('{humidity}', `${Math.round(result.humidity * 100)}%`));
+      setConfirm(false);
+      onFireChanged();
+    } catch (err) {
+      setMsg(`${t.fireRefused} (${(err as Error).message})`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: string): Promise<void> => {
+    setMsg(null);
+    try {
+      await api.unfire(id);
+      onFireChanged();
+    } catch (err) {
+      setMsg(`${t.fireRefused} (${(err as Error).message})`);
+    }
+  };
+
+  return (
+    <div className="panel-block air-block">
+      <div className="section-title">{t.fire}</div>
+      <p className="air-hint">{t.fireHint}</p>
+      <div className="air-place">
+        {cx == null || cy == null ? t.fireNoPlace : `${t.firePlace}: ${Math.round(cx)}, ${Math.round(cy)}`}
+      </div>
+
+      {preview ? (
+        <div className="air-preview">
+          <span>{t.fireFuel} {Math.round(preview.fuel * 100)}%</span>
+          <span>{t.fireWind} {preview.air.windSpeed.toFixed(0)} m/s</span>
+          <span>{t.humidity} {Math.round(preview.air.humidity * 100)}%</span>
+          <b>{preview.fuel < 0.1 ? t.fireNoFuel : t.fireCanCatch}</b>
+        </div>
+      ) : null}
+
+      <button
+        className={confirm ? 'danger-btn air-apply' : 'primary-btn wide air-apply'}
+        onClick={() => void apply()}
+        disabled={busy || cx == null}
+      >
+        {confirm ? t.fireConfirm : t.fireApply}
+      </button>
+      {msg ? <div className="air-msg">{msg}</div> : null}
+
+      <div className="section-title">{t.fireBurning}</div>
+      {fires.length === 0 ? (
+        <p className="form-help small">{t.fireEmpty}</p>
+      ) : (
+        <ul className="air-list">
+          {fires.map((f) => {
+            // One formula for the ground a front has taken: the same one the
+            // server reports, so the panel and the chronicle cannot disagree.
+            const area = Math.round(burntAreaTiles(f));
+            return (
+              <li key={f.id}>
+                <div className="air-list-main">
+                  <b>{Math.round(f.x)}, {Math.round(f.y)}</b>
+                  <span>{f.until == null ? t.fireRunning : t.fireOut} · {area} {t.tiles}</span>
+                  <span>{t.fireRadius} {f.radiusTiles.toFixed(1)} {t.tiles} · {f.windSpeed.toFixed(0)} m/s</span>
+                </div>
+                {user && (f.by === user.id || user.role === 'admin') ? (
+                  <button className="wide-btn ghost" onClick={() => void remove(f.id)}>{t.fireRemove}</button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const eventKey: Record<string, string> = {
   rain: 'eventRain',
   snow: 'eventSnow',
@@ -670,6 +832,8 @@ const eventKey: Record<string, string> = {
   clear: 'eventClear',
   flood: 'eventFlood',
   climate: 'eventClimate',
+  ground: 'eventGround',
+  fire: 'eventFire',
   death: 'eventDeath',
   injury: 'eventInjury',
   birth: 'eventBirth',

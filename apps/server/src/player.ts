@@ -25,9 +25,9 @@
  */
 
 import {
-  PLAYER, WORLD, energyFraction, fatCapacity, glycogenCapacity, groundShapeOf, heightWith, levelOfHeight,
-  tileAt, waterCapacity, waterCapacityForMass, weatherAt, weatherCategory,
-  type Body, type ClimateField, type ClimateForcing, type GroundShift,
+  FIRE, PLAYER, WORLD, energyFraction, fatCapacity, fuelAt, glycogenCapacity, groundShapeOf, headOf, heightWith,
+  ignitionRefusal, levelOfHeight, tileAt, waterCapacity, waterCapacityForMass, weatherAt, weatherCategory,
+  type Body, type ClimateField, type ClimateForcing, type Fire, type GroundShift,
 } from '@ais/world';
 import { fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang } from '@ais/world/speech';
 import { observe } from '@ais/world/will';
@@ -93,6 +93,27 @@ export interface GroundResult {
   /** Where the removed matter came to rest, and how high it stands now. */
   deposit: { x: number; y: number; height: number };
   volumeM3: number;
+}
+
+/** Where the hand sets the ground alight. */
+export interface FireRequest {
+  x: number;
+  y: number;
+}
+
+/**
+ * What lighting a fire produced: the record, and the physical facts the hand can
+ * be shown before it acts — what grows there, which way the flames will run and
+ * what the air is doing. The front's *size* is not among them: that is decided
+ * by the world, tick after tick, and a number here would be a promise no hand
+ * can make.
+ */
+export interface FireResult {
+  fire: Fire;
+  fuel: number;
+  windSpeed: number;
+  humidity: number;
+  category: string;
 }
 
 /** What the hand may push, how hard, how far and for how long. */
@@ -577,6 +598,108 @@ export class PlayerActions {
   /** The ground this world has moved, oldest first. */
   groundMoved(rt: WorldRuntime): GroundShift[] {
     return rt.sim.ground;
+  }
+
+  /**
+   * Set the ground of a place alight.
+   *
+   * The hand gives the world a spark and nothing else: where it lands, which way
+   * the wind will carry it and how far it gets are the world's own business
+   * (`spreadRate` reads the air and the ground, tick after tick). What the hand
+   * cannot do is light wet ground, ground that carries nothing to burn, ground
+   * under water, or the same ground twice in a day — and every refusal names the
+   * reason instead of failing silently.
+   */
+  lightFire(rt: WorldRuntime, user: UserRow, req: FireRequest): FireResult {
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+    const tick = rt.row.tick;
+    const refusal = ignitionRefusal(rt.row.seed, tick, x, y);
+    if (refusal) throw new PlayerError(409, refusal, { x, y });
+    const running = this.fires(rt).filter((f) => f.until == null).length;
+    if (running >= PLAYER.FIRE_ACTIVE_MAX) {
+      throw new PlayerError(429, 'TOO_MANY_FIRES', { max: PLAYER.FIRE_ACTIVE_MAX });
+    }
+    const last = this.store.lastPlaceActionTick(rt.row.id, 'fire', x, y, PLAYER.FIRE_OVERLAP_TILES);
+    if (last != null && tick - last < PLAYER.FIRE_COOLDOWN_MINUTES) {
+      throw new PlayerError(429, 'TOO_SOON', { minutes: Math.ceil(PLAYER.FIRE_COOLDOWN_MINUTES - (tick - last)) });
+    }
+    const dayStart = Math.floor(tick / WORLD.MINUTES_PER_DAY) * WORLD.MINUTES_PER_DAY;
+    const today = this.store.firesSince(rt.row.id, dayStart);
+    if (today >= PLAYER.FIRE_MAX_PER_DAY) {
+      throw new PlayerError(429, 'BUDGET_SPENT', { left: 0, max: PLAYER.FIRE_MAX_PER_DAY });
+    }
+    this.spend(user.id);
+
+    const head = headOf(rt.row.seed, tick, x, y);
+    const fire: Fire = {
+      id: `fire-${rt.sim.fireSeq}`,
+      x, y, tick,
+      dx: head.dx, dy: head.dy,
+      windSpeed: head.windSpeed,
+      radiusTiles: FIRE.SPARK_TILES,
+      until: null,
+      by: user.id,
+    };
+    // Replaced, never mutated: the body layer and the browser compare by content.
+    rt.sim.fires = [...rt.sim.fires, fire];
+    rt.sim.fireSeq += 1;
+    rt.bodyWorld.setFires(rt.sim.fires);
+
+    const air = weatherAt(rt.row.seed, tick, x, y, undefined, rt.sim.forcings);
+    const outcome: FireResult = {
+      fire,
+      fuel: round(fuelAt(rt.row.seed, x, y), 3),
+      windSpeed: round(air.windSpeed, 1),
+      humidity: round(air.humidity, 2),
+      category: weatherCategory(air),
+    };
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'fire', null,
+      { x, y }, outcome, true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.fire', {
+      x, y, fuel: outcome.fuel, windSpeed: outcome.windSpeed, humidity: outcome.humidity, actionId,
+    });
+    // The ground is alight: that is history, whoever was watching.
+    this.emit({
+      kind: 'fire',
+      severity: 0.35,
+      data: {
+        state: 'lit',
+        at: { x, y },
+        fuel: outcome.fuel,
+        windSpeed: outcome.windSpeed,
+        humidity: outcome.humidity,
+        by: user.display_name,
+      },
+    }, rt);
+    this.broadcast({ type: 'fire', fire, at: tick });
+    return outcome;
+  }
+
+  /**
+   * Put a fire out before its time, or take back one that has already gone:
+   * the ground the record had burnt is the ground the seed gives again. Only the
+   * hand that lit it, or an administrator, may do this.
+   */
+  extinguish(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number } {
+    const record = rt.sim.fires.find((f) => f.id === id);
+    if (!record) throw new PlayerError(404, 'FIRE_NOT_FOUND', { id });
+    if (record.by !== user.id && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
+    rt.sim.fires = rt.sim.fires.filter((f) => f.id !== id);
+    rt.bodyWorld.setFires(rt.sim.fires);
+    const tick = rt.row.tick;
+    const actionId = this.store.insertWorldAction(rt.row.id, user.id, tick, 'unfire', null, { id }, { id, removed: true }, false);
+    this.store.audit(rt.row.id, user.id, 'player.unfire', { id, actionId });
+    this.broadcast({ type: 'fire', removed: id, at: tick });
+    return { id, tick };
+  }
+
+  /** The fronts this world has, burning or out: the browser draws what it reads. */
+  fires(rt: WorldRuntime): Fire[] {
+    return rt.sim.fires;
   }
 
   /** The conversation with one body, oldest first: what it remembers of being addressed. */

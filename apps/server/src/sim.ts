@@ -1,7 +1,7 @@
 import {
-  BODY, BodyWorld, WORLD, bodyView, findSpawn, normalizeBody, ruleSignature, spawnBand, stepBodies, weatherAt, weatherCategory, windCompass,
-  worldTime, heightWith,
-  type Body, type BodyEvent, type BodyView, type ClimateForcing, type GroundShift, type SpawnPoint,
+  BODY, BodyWorld, FIRE, WORLD, bodyView, burntAreaTiles, findSpawn, normalizeBody, ruleSignature, spawnBand, spreadRate,
+  stepBodies, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
+  type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type SpawnPoint,
   type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
 import { createHash } from 'node:crypto';
@@ -64,6 +64,15 @@ export interface SimState {
   ground: GroundShift[];
   /** The next shift's number, for the same reason as `forceSeq`. */
   groundSeq: number;
+  /**
+   * The fronts burning in this world (S10). They are state — a snapshot keeps
+   * them, the digest covers them, the ground they burnt is derived from them —
+   * and they are the only way a hand from outside sets the vegetation alight.
+   * Nothing in the engine starts a fire.
+   */
+  fires: Fire[];
+  /** The next fire's number, for the same reason as `forceSeq`. */
+  fireSeq: number;
 }
 
 /** One idea the world has produced, whether or not anybody holds it now. */
@@ -126,6 +135,8 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     forceSeq: 1,
     ground: [],
     groundSeq: 1,
+    fires: [],
+    fireSeq: 1,
   };
 }
 
@@ -165,6 +176,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         // nobody has moved, which is what it was.
         ground: Array.isArray(parsed.ground) ? parsed.ground : [],
         groundSeq: typeof parsed.groundSeq === 'number' ? parsed.groundSeq : 1,
+        // A snapshot written before the ground could burn is a world where it
+        // never did, which is what it was.
+        fires: Array.isArray(parsed.fires) ? parsed.fires : [],
+        fireSeq: typeof parsed.fireSeq === 'number' ? parsed.fireSeq : 1,
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -308,6 +323,55 @@ export interface StepResult {
 }
 
 /**
+ * One step of the fronts the world has burning.
+ *
+ * A fire is *not* a script: the head of each front moves at the rate the air and
+ * the ground allow (`spreadRate`), and when that rate is zero — rain, damp air,
+ * open water, bare ground — the fire goes out, which is a thing the weather did
+ * and not an entry in a table. The only numbers written down here are the rules
+ * of the mechanism, and every one of them is in `FIRE`.
+ *
+ * The band is not stepped here: the bodies read the fires through `BodyWorld`
+ * on the same tick, so a body in the flame front of *this* minute is burnt in
+ * this minute.
+ */
+function advanceFires(rt: WorldRuntime): SimEvent[] {
+  if (rt.sim.fires.length === 0) return [];
+  const out: SimEvent[] = [];
+  const tick = rt.row.tick;
+  const dtMinutes = simMinutesPerTick() * rt.row.speed;
+  let changed = false;
+  const fires = rt.sim.fires.map((fire) => {
+    if (fire.until != null) return fire;
+    const rate = spreadRate(rt.row.seed, fire, tick, rt.sim.forcings);
+    if (rate <= 0) {
+      changed = true;
+      const areaTiles = burntAreaTiles(fire);
+      out.push({
+        kind: 'fire',
+        // Severity is the chronicle's weight, not a cap: the ground a front has
+        // taken is reported against one reference area and clamps at 1.
+        severity: round(Math.min(1, areaTiles / FIRE.SEVERITY_AREA_TILES), 3),
+        data: {
+          state: 'out',
+          at: { x: fire.x, y: fire.y },
+          minutes: Math.round(tick - fire.tick),
+          tiles: Math.round(areaTiles),
+          radiusTiles: round(fire.radiusTiles, 1),
+          by: fire.by,
+        },
+      });
+      return { ...fire, until: tick };
+    }
+    changed = true;
+    return { ...fire, radiusTiles: fire.radiusTiles + rate * dtMinutes };
+  });
+  // Replaced, never mutated: the body layer and the browser compare that way.
+  if (changed) rt.sim.fires = fires;
+  return out;
+}
+
+/**
  * One server tick. It advances the simulated clock by a *fraction* of a minute:
  * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
  * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
@@ -326,10 +390,15 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (expired) rt.sim.forcings = rt.sim.forcings.filter((f) => f.until > rt.row.tick);
   // The band breathes the air of the world, perturbations included: handed in
   // once per tick, and the body layer sees the same weather as the sky.
+  out.push(...advanceFires(rt));
   rt.bodyWorld.setForcings(rt.sim.forcings);
   // The band stands on the ground the world has, moved hills included: handed in
   // once per tick, so the tiles, the water and the air above them are one world.
   rt.bodyWorld.setShifts(rt.sim.ground);
+  // The fronts the world has: the ground a body forages on, the canopy it
+  // shelters under and the heat that burns it are read from these records.
+  rt.bodyWorld.setFires(rt.sim.fires);
+  rt.bodyWorld.now = rt.row.tick;
   out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
   // fronts, cheap enough to stay far from the 50 ms tick budget. A faster world

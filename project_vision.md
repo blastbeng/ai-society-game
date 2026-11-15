@@ -83,6 +83,70 @@ builds, tests, then restarts the unit.
 
 ## 2. Decision log
 
+### 2026-11-15, session 42 — the ground can burn, and the air decides how far
+
+**Decision (binding).** A fire is **state**, not an effect. `Fire { id, x, y,
+tick, dx, dy, windSpeed, radiusTiles, until, by }` lives in `SimState.fires`,
+therefore in the snapshot and in `stateDigest`; the scar, the heat, the smoke and
+the loss of food and canopy are **derived** from that record by `burntAt`,
+`fireHeatAt`, `spreadRate` in `packages/world/src/fire.ts`. The map, the body
+layer, the server and a replay read the same front — one mechanism, one answer.
+
+- **The rate is a function of the air and of the ground, never a table.**
+  `spreadRate` reads the one `weatherAt` (the same function as the sky, the
+  header, the shadows and the body layer) and the one `groundFood`. It is zero
+  where the ground is water, where nothing grows, where rain or snow is falling
+  or where the air is too damp to carry a flame; otherwise it is a reference rate
+  scaled by wind, dryness, the wetness still on the ground and the fuel ahead.
+  There is no `switch` on a biome and no list of weather names: a fire in wet
+  grass crawls, a fire in a gale in a dry meadow runs, a fire that reaches a
+  river stops at the water.
+- **There is one biosphere.** `floraProductivity` was moved from `body.ts` to
+  `biomes.ts` in this session, because the forager and the fire were about to
+  compute "how much grows here" twice. A second flora formula is exactly the
+  defect the project forbids in light and in weather.
+- **The ellipse is the wind at ignition, frozen.** `windSpeed` is stored in the
+  record and the stretch is `1 + 0.09 · min(wind, 16)`; the wind of an hour later
+  must not move a scar already laid down. The heading is normalised in
+  `fireShape`, so a record written by an older snapshot (or by a test with a
+  zero heading) cannot collapse the plane onto its centre.
+- **What burnt does not grow back at once.** `localSense.food` and
+  `localSense.canopy` are multiplied by `1 − burntAt(…)`, which is 1 while the
+  front is there and falls to 0 over `FIRE.REGROWTH_DAYS` (45) after it goes out.
+  A band whose meadow burnt walks further for the same meal: the fire changes the
+  world, not the picture.
+- **Standing in the front burns, and the body flees.** The radiant load enters
+  `metabolize` (core temperature, injury, fear), the reflex layer runs away from
+  the ignition over `FIRE.FLY_TILES`, and the will is not consulted — flight is
+  the body's own layer, like thirst. One chronicle event per episode
+  (`injury`, `data.cause: 'fire'`), not one per tick.
+- **A front that cannot advance goes out; the scar stays.** `until` is set, a
+  `fire` event with `state: 'out'` is written, and the ground keeps its ash until
+  it regrows. The record is never pruned: a burnt world carries the fires it has
+  had, which is also what a replay needs.
+- **Reversal withdraws the record.** `DELETE /api/world/fire/:id` removes it and
+  the ground is exactly the planet's again — the same rule as the ground shift
+  (session 40) and the expired forcing (session 39): nothing that still acts on
+  the world is deleted, and what is withdrawn is journaled and audited.
+- **Fire here is a catastrophe, not an invention.** The hand of the player lights
+  a spark as a **physical cause** (`WorldAction` `kind: 'fire'`, cost, cooldown,
+  budget, audit, chronicle); the inhabitants gain **no concept** from it, learn
+  nothing about it and are not given a word for it. If a band ever makes fire, it
+  will be through the open ontology and the interpreter like everything else.
+- **Measured** (`scripts/measure-fire.ts`, 36 simulated hours): seed 1234 —
+  0.21 tiles/min (0.8 m/min), out after 9.3 h, head 63.3 tiles (253 m), ellipse
+  80.0 × 63.3 tiles, 15 899 tiles (25.4 ha), regrowth 45 days; a body standing in
+  the front for 5 minutes goes 37.0 → 44.7 °C core, injury 0 → 0.28, health
+  1.000 → 0.997. Seed 42 — out after 0.4 h at 5.1 tiles, because the head met
+  water. The difference between the two runs is the world, not a parameter.
+
+**Declared limits.** One radius per fire: the front cannot wrap around a lake, so
+a fire whose head meets water stops there while a real fire would split and burn
+round the shore. Regrowth is one value for the whole scar, not a per-tile age,
+because that would mean a timestamp per burnt tile. The rate coefficients were
+tuned on two seeds over 36 hours. The demography of a band on a burnt world has
+not been measured over centuries. None of the three is faked.
+
 ### 2026-11-15, session 41 — a reader of the elevation field takes the records, and the walk stops where it can work
 
 Session 40 ended with a contract and an audit list of every reader of the

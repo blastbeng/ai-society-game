@@ -454,6 +454,14 @@ export class Store {
     return last;
   }
 
+  /** How many fires one world has been given since a simulated minute. */
+  firesSince(worldId: string, sinceTick: number): number {
+    const row = this.db.prepare(
+      "SELECT COUNT(*) AS n FROM world_actions WHERE world_id = ? AND kind = 'fire' AND tick >= ?",
+    ).get(worldId, sinceTick) as unknown as { n: number };
+    return row?.n ?? 0;
+  }
+
   /** Metres cubed a world's ground has moved since a simulated minute. */
   shiftedVolumeSince(worldId: string, sinceTick: number): number {
     const rows = this.db.prepare(`

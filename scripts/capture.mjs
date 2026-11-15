@@ -185,6 +185,35 @@ if (x !== null && y !== null) {
   );
   await page.waitForTimeout(Number(opt('settle', 2500)));
 }
+// A burn on the map: `--fires dx,dy,radius[,dx,dy]` lights one front that many
+// tiles from the camera centre, with a heading, through the same `setFires` the
+// state poll uses. The preview world has no simulation of its own, so the
+// record is handed in exactly as the server would hand it over — the scar that
+// appears is painted by the shipped renderer from those numbers.
+const fires = opt('fires', null);
+if (fires) {
+  await page.evaluate(
+    ([spec]) => {
+      const e = window.__ais;
+      const [ox, oy, r, hx, hy] = String(spec).split(',');
+      const x = Math.round(e.camX + Number(ox || 0));
+      const y = Math.round(e.camY + Number(oy || 0));
+      e.setFires([{
+        id: 'shot-1',
+        x, y,
+        tick: Number.isFinite(e.simMinutes) ? e.simMinutes : 0,
+        dx: hx === undefined ? 1 : Number(hx),
+        dy: hy === undefined ? 0 : Number(hy),
+        windSpeed: 9,
+        radiusTiles: Number(r || 10),
+        until: null,
+        by: 'screenshot',
+      }]);
+    },
+    [fires],
+  );
+  await page.waitForTimeout(900);
+}
 // A section of a drawer can be below the fold — the World drawer is longer than
 // any screen. --scroll 700 scrolls the drawer's own scrolling element by that
 // many pixels, so a shot can photograph the control it is about.

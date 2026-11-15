@@ -891,6 +891,73 @@ export const COLLECTIVE = {
 export const LEVEL_PX = WORLD.LEVEL_PX;
 
 /**
+ * Fire: what a flame needs, how fast it runs and what it leaves behind.
+ *
+ * Nothing here names a weather, a biome or an event: the numbers say how much
+ * wind a front rides, how damp the air must be to stop it, how much must grow on
+ * the ground ahead for it to cross, how deep the flame front is and how long the
+ * ground takes to come back. The air and the ground are read from the same field
+ * the rest of the world reads, so a fire behaves like fire and not like a table.
+ */
+export const FIRE = {
+  /** Tiles a minute the head runs at the reference wind and humidity. */
+  SPREAD_BASE_TILES_PER_MIN: 1.4,
+  /**
+   * The ground a spark takes at the moment it is lit, in tiles. A spark is not a
+   * front yet: it becomes one only if the air and the ground let it, which is
+   * why a fire that cannot spread is still a fire and still burns what it lit.
+   */
+  SPARK_TILES: 0.5,
+  /** Wind at which the front runs at its full wind factor, m/s. */
+  WIND_REF_MPS: 8,
+  /** What a dead calm still does: a fire crawls without wind, it does not stop. */
+  WIND_MIN_FACTOR: 0.25,
+  /** How much longer the ellipse gets per m/s of wind at ignition. */
+  WIND_STRETCH_PER_MPS: 0.09,
+  /** Above this wind the stretch stops growing (the ground runs out, not the sky). */
+  WIND_STRETCH_MAX_MPS: 16,
+  /** Humidity at which a front cannot run at all, share of saturation. */
+  HUMIDITY_STOPS: 0.78,
+  /** Humidity at which the dry factor is 1, share of saturation. */
+  HUMIDITY_REF: 0.32,
+  /** Rain from this rate upwards puts a front out, mm/h. */
+  RAIN_STOPS_MM_H: 0.4,
+  /** Ground held wetter than this by a recent shower does not catch. */
+  WET_GROUND_STOPS: 0.75,
+  /** How much standing wetness slows a front that is already running. */
+  WET_GROUND_CUT: 0.8,
+  /**
+   * Food the ground ahead must carry for the front to cross it. The number is in
+   * the same unit as `groundFood` (biome productivity × soil moisture): grass,
+   * scrub and forest pass it; bare rock, sand, ice and open water do not.
+   */
+  MIN_FUEL: 0.1,
+  /** Fuel at which the front runs at its full fuel factor. */
+  FUEL_REF: 0.75,
+  /** How far behind the head the flame front still burns, in tiles. */
+  FRONT_TILES: 2,
+  /** Days the ground takes to come back after the front has passed. */
+  REGROWTH_DAYS: 45,
+  /** Radiant load of standing in the front: °C of core per minute. */
+  HEAT_C_PER_MIN: 4,
+  /** Burns taken per minute in the front, 0..1 of the body's injury. */
+  INJURY_PER_MIN: 0.14,
+  /** Fear per minute in the front, 0..1. */
+  FEAR_PER_MIN: 0.5,
+  /** Tiles a body runs from a front it is standing in. */
+  FLY_TILES: 14,
+  /** How far the smoke of a front is read, in tiles (a fire is seen from afar). */
+  SMOKE_TILES: 18,
+  /**
+   * The burnt area, in tiles, at which the chronicle lists a fire as severe as
+   * it can be (severity is a weight of the chronicle, clamped to 1). It is the
+   * unit of the *report*, never a limit: a front that has taken more ground than
+   * this is reported at 1 and goes on burning.
+   */
+  SEVERITY_AREA_TILES: 400,
+} as const;
+
+/**
  * What a person from outside the world may do to it — and what it costs.
  *
  * The player is an external presence: they speak to one body and they may hand
@@ -996,6 +1063,21 @@ export const PLAYER = {
   SHIFT_COOLDOWN_MINUTES: 60,
   /** How far from the previous act's rim "the same ground" begins, in tiles. */
   SHIFT_OVERLAP_TILES: 2,
+
+  /**
+   * The fire a hand may light: one place, no size — the front makes its own size
+   * out of the air and the ground it crosses, which is the whole point of it
+   * being a mechanism. What the hand controls is how often, where and how many
+   * at once; the world decides the rest.
+   */
+  /** Simulated minutes before the same ground may be lit again. */
+  FIRE_COOLDOWN_MINUTES: 90,
+  /** How far from an earlier fire's ignition "the same ground" begins, in tiles. */
+  FIRE_OVERLAP_TILES: 3,
+  /** Fires one world may carry at the same time. A hand limit, not a world limit. */
+  FIRE_ACTIVE_MAX: 6,
+  /** Fires one hand may light in one simulated day, counted from the journal. */
+  FIRE_MAX_PER_DAY: 6,
 
   /**
    * Acts a single account may make per real minute, across every body and every

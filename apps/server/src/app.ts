@@ -169,6 +169,16 @@ const groundSchema = z.object({
   spreadTiles: z.number().finite().optional(),
 });
 
+/**
+ * Where a hand sets the ground alight: a place and nothing else. The size of
+ * the front is not a parameter of the act — it is what the air and the ground
+ * do with the spark, minute after minute.
+ */
+const fireSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+});
+
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
@@ -575,6 +585,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // The ground this world has moved: the browser's own field is the
       // server's, so a moved hill is drawn where the water finds it.
       ground: player.groundMoved(rt),
+      // The fronts this world has burning, and the ground they burnt: the map
+      // tints the tiles from these records, so the scar on the screen is the
+      // scar the bodies forage on.
+      fires: player.fires(rt),
     };
   });
 
@@ -738,6 +752,40 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     }
   });
 
+  /**
+   * Set the ground of a place alight. The hand gives a spark; the world decides
+   * how far it runs, because the rate of the front is read from the same air and
+   * the same ground everything else reads. The act is a `WorldAction`, a
+   * chronicle event and a change of the simulated state.
+   */
+  app.post('/api/world/fire', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = fireSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.lightFire(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /** Put a fire out, or take back one that has gone: its hand, or an administrator. */
+  app.delete('/api/world/fire/:id', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { id } = req.params as { id: string };
+    try {
+      const result = player.extinguish(rt, req.user!, id);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
   /** Take moved ground back: the hand that moved it, or an administrator. */
   app.delete('/api/world/ground/:id', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
@@ -802,6 +850,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         shiftSpreadTiles: PLAYER.SHIFT_SPREAD_TILES,
         shiftCooldownMinutes: PLAYER.SHIFT_COOLDOWN_MINUTES,
         shiftBudgetM3PerDay: PLAYER.SHIFT_BUDGET_M3_PER_DAY,
+        fireCooldownMinutes: PLAYER.FIRE_COOLDOWN_MINUTES,
+        fireOverlapTiles: PLAYER.FIRE_OVERLAP_TILES,
+        fireActiveMax: PLAYER.FIRE_ACTIVE_MAX,
+        fireMaxPerDay: PLAYER.FIRE_MAX_PER_DAY,
       },
     };
   });

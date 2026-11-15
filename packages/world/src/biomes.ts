@@ -1,3 +1,4 @@
+import { clamp } from './noise';
 import type { TerrainSample } from './terrain';
 
 /**
@@ -473,6 +474,34 @@ export function classifyBiome(t: TerrainSample, water: WaterSample): BiomeId {
   if (moist > 0.14) return 'steppe';
   if (t.slope > 2.6) return 'badlands';
   return 'desert';
+}
+
+/**
+ * What grows on ground of this biome, in [0, ~1.4].
+ *
+ * Flora productivity comes from the biome's own flora (`treeChance`,
+ * `shrubChance`, `tuftChance`, `flowerChance`, `wet`) — the same numbers that
+ * draw the ground cover — so food is a property of the biosphere and never a
+ * table of authored resources. It lives here, next to those numbers, because
+ * two readers need it: the body that forages and the fire that crosses the
+ * ground. One formula, one biosphere.
+ */
+export function floraProductivity(biome: BiomeId): number {
+  const def = BIOMES[biome];
+  return clamp(
+    def.tuftChance * 0.55 + def.shrubChance * 1.5 + def.treeChance * 1.7 + def.flowerChance * 0.35 + def.wet * 0.18,
+    0,
+    1.4,
+  );
+}
+
+/**
+ * The food a piece of ground carries: the biome's flora, damped by how dry the
+ * soil is, and nothing at all under water.
+ */
+export function groundFood(biome: BiomeId, moisture: number, water: boolean): number {
+  if (water) return 0;
+  return floraProductivity(biome) * (0.5 + 0.5 * clamp(moisture, 0, 1));
 }
 
 
