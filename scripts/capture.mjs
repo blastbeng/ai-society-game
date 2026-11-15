@@ -246,16 +246,23 @@ if (opt('body', 'false') === 'true') {
   });
   await page.waitForTimeout(700);
 }
+if (menu === 'body') {
+  // The camera is locked on the body first, so the person is where the middle
+  // of the screen is: a right click there asks about them, whatever the frame
+  // clock of a software rasteriser is doing.
+  await page.evaluate(() => {
+    const e = window.__ais;
+    e.selectBody('shot-body');
+    e.followBody('shot-body');
+  });
+  await page.waitForTimeout(1800);
+}
 if (menu) {
-  const at = await page.evaluate(([what]) => {
+  const at = await page.evaluate(() => {
     const e = window.__ais;
     const rect = e.app.view.getBoundingClientRect();
-    if (what === 'body') {
-      const p = e.bodyScreenPoint('shot-body');
-      if (p) return { x: rect.left + p.x, y: rect.top + p.y - p.headPx / 2 };
-    }
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }, [menu]);
+  });
   if (mobile) {
     // A held finger, through the browser's own touch pipeline: the same
     // `pointerdown` with `pointerType: 'touch'` the long press waits on.
