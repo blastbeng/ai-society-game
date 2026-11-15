@@ -475,9 +475,12 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   background: rgba(247, 220, 154, 0.11); border-color: rgba(247, 220, 154, 0.32);
 }
 .menu-item.tone-undo { color: #cbd9e6; }
-.menu-item:disabled { color: var(--faint); cursor: not-allowed; background: transparent; border-color: transparent; }
+/* An act that cannot be taken here keeps its label readable and says why: the
+   explanation is the point of showing it at all, so it may not be a whisper. */
+.menu-item:disabled { color: var(--muted); cursor: not-allowed; background: transparent; border-color: transparent; }
+.menu-item:disabled .menu-label { opacity: 0.7; }
 .menu-label { font-weight: 500; }
-.menu-reason { font-size: 10.5px; color: var(--faint); font-style: italic; }
+.menu-reason { font-size: 10.5px; color: var(--muted); opacity: 0.85; font-style: italic; }
 .menu-msg { margin: 8px 8px 0; font-size: 11.5px; line-height: 1.5; color: #b9d8dc; }
 
 .acts-note { margin-top: 14px; }

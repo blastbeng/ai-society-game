@@ -72,12 +72,26 @@ export function WorldMenu({
   const sections = menuSections({ hit, lang, body: who, following, undo });
 
   // The menu opens at the pointer, and stays inside the window: a menu that is
-  // half off the screen is a menu whose last entry cannot be reached.
+  // half off the screen is a menu whose last entry cannot be reached. A form is
+  // *docked* instead — to the right on a wide screen, to the bottom on a phone —
+  // because the ground the act will change is under the pointer, and a panel
+  // that covers it hides the one thing that has to be looked at.
   useLayoutEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     const pad = 10;
     const r = el.getBoundingClientRect();
+    if (step !== 'menu') {
+      const narrow = window.innerWidth <= 620;
+      const left = narrow ? pad : window.innerWidth - r.width - 16;
+      const top = narrow ? window.innerHeight - r.height - pad : 88;
+      const clamped = {
+        left: Math.max(pad, Math.min(left, window.innerWidth - r.width - pad)),
+        top: Math.max(pad, Math.min(top, window.innerHeight - r.height - pad)),
+      };
+      setPos((p) => (p.left === clamped.left && p.top === clamped.top ? p : clamped));
+      return;
+    }
     const left = Math.max(pad, Math.min(hit.clientX, window.innerWidth - r.width - pad));
     const top = Math.max(pad, Math.min(hit.clientY, window.innerHeight - r.height - pad));
     setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
