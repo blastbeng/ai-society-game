@@ -719,24 +719,28 @@ export class WorldEngine {
           // ground edge does everywhere else in this world (§3).
           const q = fireDistance(fire, x, y);
           const n = seedAt(tile.seed, 73);
-          const edge = smoothstep(0.66 + 0.3 * n, 1, q);
+          // The boundary is irregular but continuous: the noise moves the *start*
+          // of the fade, it does not switch a tile on or off, because a per-tile
+          // threshold turned the edge of the scar into a chequerboard.
+          const edge = smoothstep(0.80 + 0.14 * n, 0.99, q);
           const shade = burnt * (1 - edge);
           if (shade > 0.03) {
-            // Two ashes, picked by the tile: burnt ground is not one flat grey.
-            g.beginFill(seedAt(tile.seed, 79) < 0.5 ? 0x2f2a24 : 0x3a332b, (0.38 + 0.14 * seedAt(tile.seed, 77)) * shade);
+            // One ash, with a whisper of variation: two clearly different ashes
+            // read as a pattern of tiles, and burnt ground is a field, not a quilt.
+            g.beginFill(0x241f1a, (0.60 + 0.06 * n) * shade);
             g.drawPolygon(diamond);
             g.endFill();
           }
           if (heat > 0) {
-            // The front flickers tile by tile and minute by minute, so the flame
-            // line breathes instead of sitting on the ground like paint.
-            const f = 0.62 + 0.38 * Math.sin(n * 6.283 + tick * 0.9);
-            g.beginFill(0xff8a3c, 0.3 * heat * f);
+            // The flame line breathes with the clock (a slight per-tile phase, not
+            // a per-tile on/off), so it reads as fire and not as a lit border.
+            const f = 0.86 + 0.14 * Math.sin(tick * 0.5 + n * 6.283);
+            g.beginFill(0xff9a4a, 0.3 * heat * f);
             g.drawPolygon(diamond);
             g.endFill();
             const ix = TILE_W / 4;
             const iy = TILE_H / 4;
-            g.beginFill(0xffc178, 0.18 * heat * (1.4 - f));
+            g.beginFill(0xffd694, 0.18 * heat * f);
             g.drawPolygon([sx, sy + iy, sx + ix, sy + 2 * iy, sx, sy + 3 * iy, sx - ix, sy + 2 * iy]);
             g.endFill();
           }
