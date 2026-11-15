@@ -867,6 +867,21 @@ ALL GESTURES OK
 Before the fix the same script reported `TOUCH PAN MOVED: false` and
 `pointers: 1` after the first hold — the bug, in one line each.
 
+**And the same gestures on the deployed site**, signed in, against the bundle
+the server now serves (`index-DcocYpbA.js`), reading the camera the World drawer
+prints:
+
+```
+zoom 100%
+coordinates before a mouse drag            2387,-1549
+coordinates after a mouse drag             2396,-1548   MOVED: true
+touch hold opens the world menu            true
+the drag closed the menu                   true
+coordinates after a touch drag             2390,-1549   MOVED: true
+zoom by wheel                              100% -> 75% -> back 100%
+errors: none
+```
+
 **Files.** Changed: `apps/web/src/render/world.ts` (the lift on the window, the
 hold's own bookkeeping, the ghost guard in `onPointerDown`, the button guard in
 `onPointerUp`). New: `scripts/gesture-check.mjs`.
@@ -3745,7 +3760,7 @@ event, spawn search validates solid ground around the feet, and the deployment
 | No LLM in the tick | nothing new; `render/world.ts` imports no `@ais/llm` |
 | Weather coherence | untouched |
 | Gateway off / replay | identical |
-| Host | x86 `ops@192.0.2.12` **online**: `vite --host 127.0.0.1` dev server + `/usr/bin/google-chrome` (SwiftShader, WebGL2), the harness run three times (once before the fix, twice after). The Pi built the bundles and the two arm64 images and `sudo systemctl restart docker-compose@ai-society-game` served them: `/api/health` `{"ok":true,...}`. The dev server on the x86 host was stopped afterwards |
+| Host | x86 `ops@192.0.2.12` **online**: `vite --host 127.0.0.1` dev server + `/usr/bin/google-chrome` (SwiftShader, WebGL2), the harness run three times (once before the fix, twice after) and the **whole suite green there (50 files, 530 tests, 158 s)** on commit `5e8ba9f`. The Pi built the bundles and the two arm64 images and `sudo systemctl restart docker-compose@ai-society-game` served them: `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `index-DcocYpbA.js` on the wire (943 kB, gzip 294 kB). A signed-in browser then dragged, held, dragged again and wheeled the **deployed** map and read the camera out of the World drawer (numbers above). The dev server and the diagnostic scripts on the x86 host were removed afterwards; the seeded cookie used for that smoke was a temporary file and was deleted |
 | Verdicts | `world.ts`'s pointer bookkeeping **fixed, not rewritten**: the handlers stay where they are and gain the two rules a browser makes obvious (the lift is heard on the window; a hold ends its own gesture). The ghost guard is **new** and defensive. `startHold`'s release of the capture was **kept** (it is what lets the menu take the next touch) and completed with the bookkeeping it was missing |
 
 ### Session 44 — a silence has a name, and the question has a clock
