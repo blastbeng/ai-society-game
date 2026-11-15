@@ -755,7 +755,15 @@ export class WorldEngine {
             // and lean, not a row of identical candles and not a spatter of dots:
             // the brightness varies a little per tile and a little with the clock.
             const flick = 0.72 + 0.28 * Math.sin(tick * 0.7 + seedAt(tile.seed, 95) * 6.283);
-            const lit = w * flick;
+            // A wind-driven front is strongest where it runs downwind: the line
+            // is thinner and dimmer upwind, which is also what makes the ellipse
+            // read as a fire with a head instead of a burning circle.
+            const rx = x - shape.cx;
+            const ry = y - shape.cy;
+            const rl = Math.hypot(rx, ry) || 1;
+            const along = (rx * shape.dx + ry * shape.dy) / rl;
+            const head = 0.55 + 0.45 * Math.max(0, along);
+            const lit = w * flick * head;
             if (lit < 0.05) continue;
             const ox = sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.55;
             const oy = sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.3;
