@@ -11,6 +11,25 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-16, session 55): **a front is the land it crosses, and the sea
+  does not burn.** The burn was one ellipse fixed at ignition and grown by one
+  rate read at one head: it ran as fast upwind as downwind (a circle) and its
+  scar was painted over water the flames never reached. A `Fire` is now a ring of
+  `FIRE.SECTORS` (24) radii, and **every sector reads the ground under its own
+  head** — water, standing wetness and the absence of fuel stop it, the tile's
+  own gradient makes it climb, and the angle between the sector and the wind makes
+  the head run. What the map paints is the polygon those radii trace, clipped to
+  ground that can burn, so a bay the flames went round stays water. A sector never
+  shrinks, a front goes out when none can advance, and the chronicle records
+  *what* stopped it (`reason: WET_GROUND | NO_FUEL | RAINING | TOO_DAMP`).
+  Measured on the shipped code (`npx tsx scripts/measure-fire.ts --seeds 1234,42`):
+  a spark in 2.9 m/s of wind and 52 % humidity runs at **0.35 tiles/min**, is out
+  after **24.1 h** when it reaches the sea, its longest sector runs **185.6 tiles
+  (743 m)** against **13.8** upwind — **13.5×**, not a circle — over **12 743
+  tiles (20.4 ha)**, and of the **45 323 water tiles** inside its own box **0 are
+  scarred**; on seed 42 the same mechanism gives 9.4×, 42.2 tiles and **0 of
+  1 929** wet tiles. 18 tests in `packages/world/test/fire.test.ts` (rewritten),
+  plus the server and map suites that build a `Fire` by hand.
 - Added (2026-11-15, session 42): **the ground can burn.** A hand from outside
   gives the world a spark at one place; the front moves at the rate the *air and
   the ground* allow — wind, humidity, rain, standing wetness, and what grows on
@@ -302,22 +321,17 @@ The sandbox rule is already enforced in CI: see the audits in §6.
 **Next units, requested by the owner on 2026-11-16** (not started; each is one
 session and each keeps Rule Zero — mechanisms, never content):
 
-1. **Fire physics.** A front burns the sea today, and it spreads as a circle. It
-   must spread as *fire* does: fuel per tile (what grows and how dry it is), wind
-   pushing the front and bending it, slope carrying it uphill faster than down,
-   and water stopping it — a coastline, a lake and a wet marsh are barriers, not
-   fuel. The circle is a placeholder in `packages/world/src/fire.ts`.
-2. **Extinction and repopulation.** If every body of a world dies, the world must
+1. **Extinction and repopulation.** If every body of a world dies, the world must
    offer two ways out, once, in a **persistent** prompt: reset the world to day 1
    exactly as the admin panel's reset does, or **repopulate at the current day** —
    a new band spawns into the existing world with its seed, its resources, its
    structures and its history untouched. No silent respawn, no hidden cap.
-3. **More natural disasters**, both random and placed by a hand: storms,
+2. **More natural disasters**, both random and placed by a hand: storms,
    hurricanes, meteorites, and whatever else the physical model can carry (a
    parametric event with an extent, a life, a measured effect on the state, a
    chronicle record, an audit and a take-back) — SimCity's breadth, without a
    single written name for a catastrophe in the engine.
-4. **Ground sculpting as a tool.** The dig form is a fixed circle nobody
+3. **Ground sculpting as a tool.** The dig form is a fixed circle nobody
    understands. It must become a real terrain tool: **drag with the mouse** to
    paint an area of the map, choose the operation (dig, raise, level, fill,
    smooth), choose the material (what the ground is made of) and what to raise
@@ -851,19 +865,25 @@ screenshot. The shadow table it made possible: alpha 0 with the source below the
 horizon, a tight footprint (stretch 1.29) around the local noon, 3.92 with the
 sun near the horizon, and the direction reversing across the day.
 
-**Fire** (`FIRE`, `packages/world/src/params.ts`, 2026-11-15, session 42). What a
-flame needs, how fast it runs and what it leaves behind. None of it names a
-weather or a biome: the air and the ground are read from the same field the rest
-of the world reads.
+**Fire** (`FIRE`, `packages/world/src/params.ts`, 2026-11-15 session 42, rewritten
+2026-11-16 session 55). What a flame needs, how fast each part of a front runs
+and what it leaves behind. None of it names a weather or a biome: the air and the
+ground are read from the same field the rest of the world reads, **under the head
+of each sector of the front** (see §5, session 55), and the shape a fire takes is
+what those reads allowed.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `FIRE.SPREAD_BASE_TILES_PER_MIN` | `1.4` | tiles a minute the head runs at the reference wind and humidity (5.6 m/min) |
+| `FIRE.SPREAD_BASE_TILES_PER_MIN` | `1.4` | tiles a minute a sector runs at the reference wind, humidity and dry ground (5.6 m/min) |
+| `FIRE.SECTORS` | `24` | directions the front is divided into (15° of arc): each carries its own radius and reads its own ground; coarse enough that a front costs 24 tile reads a step |
+| `FIRE.LOOKAHEAD_TILES` | `0.75` | how far past the head of a sector its ground is read |
 | `FIRE.WIND_REF_MPS` / `WIND_MIN_FACTOR` | `8` / `0.25` | the wind at which the wind factor is 1, and what a dead calm still does |
-| `FIRE.WIND_STRETCH_PER_MPS` / `WIND_STRETCH_MAX_MPS` | `0.09` / `16` | how much longer the ellipse gets per m/s of wind at ignition, and where that stops |
+| `FIRE.WIND_ALIGN_GAIN` / `WIND_ALIGN_MIN` | `1.3` / `0.12` | how much a sector running straight downwind gains over one across it, at the reference wind, and the floor for a sector running into the wind (a fire into the wind creeps, it never stops) |
+| `FIRE.SLOPE_GAIN_PER_RISE` | `1.2` | the rate multiplier per metre the ground rises over one tile along the way the flames are going (`gradX`, `gradY` of the tile: the field the water drains on) |
+| `FIRE.SLOPE_MIN` / `SLOPE_MAX` | `0.35` / `2.2` | the floor and the ceiling of that factor: downhill a front slows and a cliff face does not make an explosion |
 | `FIRE.HUMIDITY_STOPS` / `HUMIDITY_REF` | `0.78` / `0.32` | share of saturation at which a front cannot run at all, and at which the dry factor is 1 |
 | `FIRE.RAIN_STOPS_MM_H` | `0.4` | rain from this rate upwards puts a front out |
-| `FIRE.WET_GROUND_STOPS` / `WET_GROUND_CUT` | `0.75` / `0.8` | standing wetness that stops a spark catching, and how much it slows a running front |
+| `FIRE.WET_GROUND_STOPS` / `WET_GROUND_CUT` | `0.75` / `0.8` | standing wetness that stops a spark catching or a sector advancing, and how much it slows one that is running |
 | `FIRE.MIN_FUEL` / `FUEL_REF` | `0.1` / `0.75` | the `groundFood` the ground ahead must carry to be crossed, and the fuel at which the fuel factor is 1 |
 | `FIRE.FRONT_TILES` | `2` | how far behind the head the flames still burn (8 m of front) |
 | `FIRE.SPARK_TILES` | `0.5` | the ground the spark takes at the moment it is lit |
@@ -939,6 +959,96 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-16, session 55 — the front is the land it crosses, and the sea does not burn
+
+The owner reported two defects of the fire, and both were the same defect seen
+twice. The burnt ground was **one ellipse** centred on the ignition, fixed in
+direction and stretch at the moment of lighting, and grown by **one rate** read
+at **one head**. So (1) a fire ran as fast upwind as downwind — a circle, not a
+fire — and (2) nothing about the shape knew about water: the head stopped when
+*it* met the sea, but the ellipse went on and its scar was painted over a bay the
+flames never reached. A shape decided before the fire starts cannot be corrected
+by a better rate.
+
+**What a `Fire` is now** (`packages/world/src/fire.ts`, rewritten): a ring of
+`FIRE.SECTORS` = 24 radii, in the frame the wind gave it at ignition. That array
+*is* the state and *is* the shape — the burnt ground is the polygon its tips
+trace, and `fireDistance` is the radius in the direction of a point.
+
+- **each sector reads its own ground and its own air**, one lookahead tile
+  (`FIRE.LOOKAHEAD_TILES` 0.75) past its own head: water → `WET_GROUND`, no fuel
+  → `NO_FUEL`, rain → `RAINING`, damp air → `TOO_DAMP`, standing wetness →
+  `WET_GROUND`. A front stopped by a bank stays stopped there;
+- **it runs uphill and downwind**: the tile's own `gradX`/`gradY` (the field the
+  water drains on), read along the direction of the sector, multiplies the rate
+  by `1 + 1.2 · rise` (floor 0.35, ceiling 2.2), and the angle between the sector
+  and the blowing air multiplies it by `1 + 1.3 · storm · align` (floor 0.12). The
+  ellipse's old `WIND_STRETCH_*` constants are **deleted**: the elongation is now
+  an outcome, not a parameter;
+- **water is never scarred**, whatever the polygon does: `burntAt` and
+  `fireHeatAt` take the ground the caller already holds and answer 0 on it. A
+  lake inside the polygon is a lake;
+- **a sector never shrinks** and **a front goes out when no sector can advance**,
+  with the reason the majority of them gave recorded in the chronicle event
+  (`reason`), next to the ground it took (`tiles`, `reachTiles`);
+- **a snapshot written before this** (one `radiusTiles`, no directions) is read by
+  `normalizeFire` as the round fire it was: replayability is not broken by a
+  rewrite of the mechanism;
+- **the map paints only what is on screen**: the scar pass used to walk the
+  fire's whole bounding box (a 185-tile front is 137 000 tiles of ground); it now
+  walks the on-screen chunks the front's box reaches. The front grows, the work
+  does not.
+
+**Measured** (`npx tsx scripts/measure-fire.ts --seeds 1234,42`, rewritten to read
+the shipped `advanceFire`):
+
+| seed | air at ignition | head rate | out after | reach | longest / shortest sector | ground burnt | water in its box, scarred |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 6.7 °C, 2.9 m/s, 52 % | 0.35 tiles/min (1.4 m/min) | **24.1 h**, `WET_GROUND` | 185.6 tiles (743 m) | 185.6 / 13.8 = **13.5×** | 12 743 tiles (20.4 ha) | **45 323 / 0** |
+| 42 | 12.7 °C, 3.4 m/s, 60 % | 0.21 tiles/min (0.9 m/min) | **4.7 h**, `WET_GROUND` | 42.2 tiles (169 m) | 42.2 / 4.5 = **9.4×** | 1 388 tiles (2.2 ha) | **1 929 / 0** |
+
+An ASCII map of the scar, printed from the same records on a 45×22 tile grid
+(seeded world, no rendering involved), shows the shape the owner asked for: a
+long head downwind, short flanks, a ragged edge where the fuel changes and a
+hard stop along every water line — `#` burnt, `~` water, `.` untouched:
+
+```
+.............................................#...................###....
+.......................................########................####.....
+..~~~~~~~~~.........................############.............######.....
+.~~~....~~~~~......................##############..........########.....
+.............~~~~................#################......###########.....
+..............~~~...............##################....########~##........
+.................~~~~............#################..############~.......
+.................................#################~~~########~~~~~~~~...
+..................................################~~~##########.~~~~~....
+...................................###########################...~~~~....
+...............................................................~~~~.....
+```
+
+**Verification of this session**
+
+- `npm run typecheck` — world, server and web clean.
+- `npm test` — **62 files, 661 tests passed**, of which
+  `packages/world/test/fire.test.ts` was rewritten to **18 tests**: one radius
+  per sector; a legacy record normalised as a round fire; the ring behind the
+  head; the scar and its regrowth; the area and the signature (a lopsided front
+  signs differently from a round one of the same reach); water never scarred;
+  the water/bare rate exactly zero over 220 sampled grounds; rain; **downwind
+  faster than upwind on the same ground and air**; **uphill faster than
+  downhill**; **every sector grown by its own rate** (the regression the circle
+  was); the front going out with its reason; and the same record stepped twice
+  giving the same front.
+- `apps/server/test/fire.test.ts` and `apps/web/test/worldmenu.test.ts` updated to
+  build a front with `radii`.
+- Cap audit over the changed files (`fire.ts`, `sim.ts`, `player.ts`,
+  `render/world.ts`, `measure-fire.ts`): 15 hits, all **budgets of the hand**
+  (`PLAYER.FORCE_*`, `SPEAK_MAX_*`), the step slices (`BODY.MAX_STEP_MINUTES`), a
+  viewport ceiling and two array copies — **no cap on the simulated state**.
+- Sandbox audit unchanged and passing: the new chronicle field is `reason`
+  (a physical refusal code), the new event is the same `fire` kind, and no
+  objective, mission, score or unlock exists anywhere in the touched files.
 
 ### 2026-11-16, session 54 — the conversation is a chat, and the composer is never behind the keyboard
 

@@ -2,7 +2,8 @@ import {
   Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
-  BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireHeatAt, fireShape, fireSignature, generateChunk,
+  BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatAt, fireShape,
+  fireSignature, generateChunk,
   groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
   type Chunk, type ClimateForcing, type Fire, type GroundShift, type PickMark, type SpawnPoint, type Tile, type Weather,
@@ -871,19 +872,30 @@ export class WorldEngine {
     const box = this.viewBox(TILE_W * 2);
     for (const fire of this.fires) {
       const shape = fireShape(fire);
-      const reach = Math.max(shape.rAlong, shape.rAcross);
+      const reach = shape.reach;
       if (reach <= 0) continue;
       const x0 = Math.floor(shape.cx - reach) - 1;
       const x1 = Math.ceil(shape.cx + reach) + 1;
       const y0 = Math.floor(shape.cy - reach) - 1;
       const y1 = Math.ceil(shape.cy + reach) + 1;
-      for (let y = y0; y <= y1; y++) {
-        for (let x = x0; x <= x1; x++) {
-          const burnt = burntAt(this.fires, x, y, tick);
-          const heat = fireHeatAt(this.fires, x, y, tick);
+      // Only the chunks the screen holds and the front's own box reaches. A front
+      // that has run two hundred tiles covers a hundred and fifty thousand tiles,
+      // and walking every one of them to paint the few hundred on screen is what
+      // a scar repaint must never cost: the front grows, the work does not.
+      for (const view of this.views.values()) {
+        if (!view.onScreen) continue;
+        const vx = view.cx * CHUNK;
+        const vy = view.cy * CHUNK;
+        if (x1 < vx || x0 > vx + CHUNK - 1 || y1 < vy || y0 > vy + CHUNK - 1) continue;
+        for (const tile of view.chunk.tiles) {
+          const x = tile.x;
+          const y = tile.y;
+          // Water is read here, on the tile already in hand: a front stops at a
+          // bank, but the polygon its sectors trace can close over a lake the
+          // flames went round, and a sea with ash on it is a bug.
+          const burnt = burntAt(this.fires, x, y, tick, tile);
+          const heat = fireHeatAt(this.fires, x, y, tick, tile);
           if (burnt <= 0.02 && heat <= 0) continue;
-          const tile = this.loadedTile(x, y);
-          if (!tile) continue;
           const sx = isoX(x, y);
           const sy = isoY(x, y, tile.level);
           if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H * 2 || sy > box.y1 + TILE_H) continue;
@@ -912,7 +924,7 @@ export class WorldEngine {
             // weight rises from the inner edge of the ring to the front itself, so
             // the fire is a ragged line of tongues with a glow behind it instead of
             // a band of lit tiles. Additive, because fire is light on the ground.
-            const inner = Math.max(0, 1 - FIRE.FRONT_TILES / Math.max(fire.radiusTiles, 0.05));
+            const inner = Math.max(0, 1 - FIRE.FRONT_TILES / Math.max(fireEdgeAt(fire, x, y), 0.05));
             const w = smoothstep(inner, 1, q);
             // A front is a continuous line of flames whose tongues differ in size
             // and lean, not a row of identical candles and not a spatter of dots:

@@ -244,8 +244,12 @@ export interface FireView {
   dx: number;
   dy: number;
   windSpeed: number;
-  /** Tiles the head has crossed; the scar is derived from it. */
-  radiusTiles: number;
+  /**
+   * The radius each sector of the front has reached, in tiles, clockwise from
+   * the heading. The scar is the polygon they trace, and it is derived here —
+   * the browser never guesses a shape the simulation did not compute.
+   */
+  radii: number[];
   /** The minute it went out; null while it is still running. */
   until: number | null;
   /** The account that lit it, for the one who may take it back. */

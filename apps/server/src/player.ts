@@ -698,7 +698,9 @@ export class PlayerActions {
       x, y, tick,
       dx: head.dx, dy: head.dy,
       windSpeed: head.windSpeed,
-      radiusTiles: FIRE.SPARK_TILES,
+      // A spark is a front of no reach yet: every sector starts at `SPARK_TILES`
+      // and grows only over ground that carries a flame.
+      radii: new Array(FIRE.SECTORS).fill(FIRE.SPARK_TILES),
       until: null,
       by: user.id,
     };

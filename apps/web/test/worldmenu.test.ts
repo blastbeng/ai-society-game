@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireShape, type BiomeId, type Fire, type GroundShift } from '@ais/world';
+import { FIRE, fireReach, type BiomeId, type Fire, type GroundShift } from '@ais/world';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from '../src/render/hit';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuBody } from '../src/ui/worldMenu';
 
@@ -48,7 +48,7 @@ const fire = (over: Partial<Fire> = {}): Fire => ({
   dx: 1,
   dy: 0,
   windSpeed: 4,
-  radiusTiles: 5,
+  radii: new Array(FIRE.SECTORS).fill(5),
   until: null,
   by: 'someone',
   ...over,
@@ -71,8 +71,8 @@ const none = { fire: false, ground: false, weather: false };
 describe('what the world has under the pointer', () => {
   it('finds the front that is burning on the tile, and only that one', () => {
     expect(fireAt([fire()], 10, -4)).toBe('fire-1');
-    // A tile just inside the ellipse the map paints is the same fire.
-    expect(fireAt([fire()], 10 + Math.floor(fireShape(fire()).rAlong), -4)).toBe('fire-1');
+    // A tile just inside the scar the map paints is the same fire.
+    expect(fireAt([fire()], 10 + Math.floor(fireReach(fire())), -4)).toBe('fire-1');
     expect(fireAt([fire()], 200, 200)).toBeNull();
   });
 

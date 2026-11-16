@@ -29,7 +29,7 @@ let seed = 0;
 const used: Array<{ x: number; y: number }> = [];
 
 interface FireOut {
-  fire: { id: string; x: number; y: number; dx: number; dy: number; windSpeed: number; radiusTiles: number };
+  fire: { id: string; x: number; y: number; dx: number; dy: number; windSpeed: number; radii: number[] };
   fuel: number;
   windSpeed: number;
   humidity: number;
@@ -82,7 +82,7 @@ function lightFire(payload: Record<string, unknown>) {
 
 async function state(): Promise<{
   world: { seed: number; spawn: { x: number; y: number }; tick: number };
-  fires?: Array<{ id: string; x: number; y: number; radiusTiles: number; until: number | null }>;
+  fires?: Array<{ id: string; x: number; y: number; radii: number[]; until: number | null }>;
   digest: string;
 }> {
   const res = await server.app.inject({ method: 'GET', url: '/api/world/state', cookies: { ais_session: cookie } });
@@ -132,7 +132,8 @@ describe('the ground burns, and the world reads it', () => {
     // The heading is the wind's, and it is a unit vector: the ellipse has a
     // direction because the air at the act had one.
     expect(Math.hypot(out.fire.dx, out.fire.dy)).toBeCloseTo(1, 6);
-    expect(out.fire.radiusTiles).toBe(FIRE.SPARK_TILES);
+    expect(out.fire.radii).toHaveLength(FIRE.SECTORS);
+    expect(Math.min(...out.fire.radii)).toBe(FIRE.SPARK_TILES);
     expect(out.fuel).toBeGreaterThan(FIRE.MIN_FUEL);
     const after = await state();
     expect(after.fires?.some((f) => f.id === out.fire.id)).toBe(true);
@@ -178,7 +179,7 @@ describe('the ground burns, and the world reads it', () => {
   it('advances the front on its own, or puts it out with the weather', async () => {
     const live = rt.sim.fires.find((f) => f.until == null);
     expect(live).toBeTruthy();
-    const before = live!.radiusTiles;
+    const before = Math.max(...live!.radii);
     let out: boolean = false;
     for (let i = 0; i < 240 && !out; i++) {
       const events = stepRuntime(rt);
@@ -193,7 +194,7 @@ describe('the ground burns, and the world reads it', () => {
     }
     const fire = rt.sim.fires.find((f) => f.id === live!.id)!;
     // One of the two: the head moved, or the air stopped it. Never nothing.
-    expect(fire.until != null || fire.radiusTiles > before).toBe(true);
+    expect(fire.until != null || Math.max(...fire.radii) > before).toBe(true);
   });
 
   it('burns a body that stands in the flame front', () => {
@@ -204,7 +205,7 @@ describe('the ground burns, and the world reads it', () => {
     rt.row.tick = dryMinute(place.x, place.y);
     const fire = {
       id: 'harness-fire', x: place.x, y: place.y, tick: rt.row.tick,
-      dx: 1, dy: 0, windSpeed: 6, radiusTiles: 6, until: null, by: 'test',
+      dx: 1, dy: 0, windSpeed: 6, radii: new Array(FIRE.SECTORS).fill(6), until: null, by: 'test',
     };
     const body = rt.sim.bodies.find((b) => !b.cause);
     expect(body).toBeTruthy();
@@ -212,7 +213,7 @@ describe('the ground burns, and the world reads it', () => {
     // The head of the ellipse is `rAlong` tiles downwind; one tile behind it is
     // inside the flame front.
     const shape = fireShape(fire);
-    const r = shape.rAlong - Math.min(1, FIRE.FRONT_TILES / 2);
+    const r = shape.reach - Math.min(1, FIRE.FRONT_TILES / 2);
     body!.x = fire.x + shape.dx * r;
     body!.y = fire.y + shape.dy * r;
     body!.injury = 0;

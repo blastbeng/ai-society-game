@@ -1083,14 +1083,38 @@ export const FIRE = {
    * why a fire that cannot spread is still a fire and still burns what it lit.
    */
   SPARK_TILES: 0.5,
+  /**
+   * How many directions the front is divided into. Each one carries its own
+   * radius and reads the ground and the air under its own head, which is what
+   * makes a fire follow the land instead of growing as a shape. 24 is 15° of
+   * arc: fine enough that a coastline holds a flank, coarse enough that a
+   * front costs 24 tile reads a step.
+   */
+  SECTORS: 24,
+  /** How far past the head of a sector its ground is read, in tiles. */
+  LOOKAHEAD_TILES: 0.75,
   /** Wind at which the front runs at its full wind factor, m/s. */
   WIND_REF_MPS: 8,
   /** What a dead calm still does: a fire crawls without wind, it does not stop. */
   WIND_MIN_FACTOR: 0.25,
-  /** How much longer the ellipse gets per m/s of wind at ignition. */
-  WIND_STRETCH_PER_MPS: 0.09,
-  /** Above this wind the stretch stops growing (the ground runs out, not the sky). */
-  WIND_STRETCH_MAX_MPS: 16,
+  /**
+   * How much a sector running straight downwind gains over one running across
+   * it, at the reference wind: 1 means no preference. A fire runs with its head,
+   * and a front with no head is a circle that eats a meadow evenly.
+   */
+  WIND_ALIGN_GAIN: 1.3,
+  /** The floor of the downwind factor: a fire into the wind creeps, it never stops. */
+  WIND_ALIGN_MIN: 0.12,
+  /**
+   * How much steeper ground speeds a flame: the multiplier per metre the ground
+   * rises over one tile along the way the flames are going. A fire climbs a
+   * slope because the fuel above it is preheated, and it starves going down.
+   */
+  SLOPE_GAIN_PER_RISE: 1.2,
+  /** The floor of the slope factor: downhill a front slows, it does not freeze. */
+  SLOPE_MIN: 0.35,
+  /** The ceiling of the slope factor: a cliff face does not make an explosion. */
+  SLOPE_MAX: 2.2,
   /** Humidity at which a front cannot run at all, share of saturation. */
   HUMIDITY_STOPS: 0.78,
   /** Humidity at which the dry factor is 1, share of saturation. */

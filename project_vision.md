@@ -3480,6 +3480,62 @@ the visual viewport at 55 % the composer ends exactly on its edge (464 of 464).
 The same window opened from the real sheet over the real map on a scratch world
 and answered a line, with the transcript still there on reopen.
 
+## Session 55 — a front is sectors that read their own ground (2026-11-16)
+
+The burn was an ellipse of a fixed stretch, centred on the ignition and grown by
+one rate read at one head. Two consequences, both reported by the owner: the
+front ran as fast upwind as downwind, and the scar was painted over water the
+flames never reached, because no part of the geometry ever asked what the ground
+was.
+
+Decisions taken here, binding for anything that touches fire, and for the next
+mechanism that is tempted to describe a natural process as a *shape* instead of as
+a *process*:
+
+1. **A natural phenomenon is not a geometric primitive with a growth rate.** The
+   shape a process has must fall out of the same field the rest of the world
+   reads, read **where the process is**, not where it started. Concretely: a
+   `Fire` is `FIRE.SECTORS` radii, one per direction, and each advances by the
+   rate of the ground and the air under *its own* head (`advanceFire` /
+   `sectorStep`). No future session may reintroduce an analytic ellipse, a circle
+   with a stretch factor, or a single `spreadRate` standing for a whole front.
+2. **Water and fuel are read at the head of every sector.** `sectorStep` returns
+   `{ rate: 0, refusal }` on water, on ground without fuel, in rain or snow, in
+   air above `HUMIDITY_STOPS` and on ground held wet above `WET_GROUND_STOPS`. A
+   barrier therefore stops the part of the front that met it and leaves the rest
+   running, which is what a coastline does.
+3. **Uphill and downwind are multipliers of the same rate**, not new shapes:
+   `1 + SLOPE_GAIN_PER_RISE · grad` along the sector, and
+   `1 + WIND_ALIGN_GAIN · storm · align` with the blowing air. The old
+   `WIND_STRETCH_*` constants were **deleted**: how elongated a fire is has
+   become a number the world reports (13.5× on seed 1234), not one the engine
+   declares.
+4. **The scar is clipped to the ground that can burn.** `burntAt` and
+   `fireHeatAt` take the ground the caller already holds (`GroundHere`) and
+   answer 0 on water. The union of sectors is a polygon that can close over a bay
+   the flames went round; a sea with ash on it is a bug, and the fix belongs to
+   the reading, not to the shape.
+5. **A front goes out when no sector can advance, and the record says why**
+   (`reason` in the chronicle event, next to `tiles` and `reachTiles`). Severity,
+   area and reach are *reports*: nothing in the mechanism reads them back, and
+   none of them limits a fire.
+6. **A rewrite of a mechanism does not break a saved world.** `normalizeFire`
+   reads a record with one `radiusTiles` and no directions as the round fire it
+   was, exactly as `normalizeBody` reads an older body. Snapshots are migrated by
+   reading, not by a flag day.
+7. **Cost is proportional to what is on screen, never to how large the world has
+   become.** The scar pass now walks the on-screen chunks the front's box
+   reaches; a 185-tile front used to cost 137 000 tile reads per repaint. Any
+   layer whose object can grow without a bound is measured this way before it is
+   accepted.
+
+Measured (`scripts/measure-fire.ts --seeds 1234,42`, against the shipped
+`advanceFire`): 0.35 and 0.21 tiles/min at ignition, out after 24.1 h and 4.7 h
+when the sea stopped them, reaches 743 m and 169 m, longest/shortest sector 13.5×
+and 9.4×, and **0 scarred water tiles out of 45 323 and 1 929** inside the fires'
+own boxes. `packages/world/test/fire.test.ts` proves each rule directly, including
+the regression the ellipse was: every sector grown by its own rate.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

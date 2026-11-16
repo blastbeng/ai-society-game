@@ -1,13 +1,14 @@
 /**
- * What a spark does in this world: how fast the head runs, how far it gets, when
- * it stops and what it leaves behind. The numbers the fire's parameters were
- * chosen against, printed from the shipped code and nothing else.
+ * What a spark does in this world: how fast a front runs, how far each part of
+ * it gets, when it stops, what it leaves behind and what the sea does to it. The
+ * numbers the fire's parameters were chosen against, printed from the shipped
+ * code and nothing else.
  *
  *   npx tsx scripts/measure-fire.ts --seeds 1234,42 --hours 36
  */
 import {
-  BodyWorld, FIRE, WORLD, burntAreaTiles, findSpawn, fireShape, groundFood, headOf, ignitionRefusal,
-  spawnBand, spreadRate, stepBodies, tileAt, weatherAt, type Fire,
+  BodyWorld, FIRE, WORLD, advanceFire, burntAreaTiles, burntAt, findSpawn, fireReach, fireShape, groundFood,
+  headOf, ignitionRefusal, spawnBand, spreadRate, stepBodies, tileAt, weatherAt, type Fire,
 } from '@ais/world';
 
 function arg(name: string, fallback: string): string {
@@ -42,6 +43,16 @@ function burnable(seed: number, spawn: { x: number; y: number }): { x: number; y
   return null;
 }
 
+/** A fire of no reach yet, the way the hand lights one. */
+function spark(seed: number, x: number, y: number, tick: number): Fire {
+  const head = headOf(seed, tick, x, y);
+  return {
+    id: 'measure', x, y, tick,
+    dx: head.dx, dy: head.dy, windSpeed: head.windSpeed,
+    radii: new Array(FIRE.SECTORS).fill(FIRE.SPARK_TILES), until: null, by: 'measure',
+  };
+}
+
 for (const seed of seeds) {
   const spawn = findSpawn(seed);
   const place = burnable(seed, spawn);
@@ -50,48 +61,68 @@ for (const seed of seeds) {
     continue;
   }
   const tick0 = dryMinute(seed, place.x, place.y)!;
-  const head = headOf(seed, tick0, place.x, place.y);
-  let fire: Fire = {
-    id: 'measure', x: place.x, y: place.y, tick: tick0,
-    dx: head.dx, dy: head.dy, windSpeed: head.windSpeed,
-    radiusTiles: FIRE.SPARK_TILES, until: null, by: 'measure',
-  };
+  let fire = spark(seed, place.x, place.y, tick0);
   const air0 = weatherAt(seed, tick0, place.x, place.y);
   const rate0 = spreadRate(seed, fire, tick0);
+  const tile0 = tileAt(seed, place.x, place.y);
   console.log(`\nseed ${seed} — fire at ${place.x},${place.y} at minute ${tick0} (day ${(tick0 / WORLD.MINUTES_PER_DAY).toFixed(2)})`);
   console.log(`  air: ${air0.temperature.toFixed(1)} °C, wind ${air0.windSpeed.toFixed(1)} m/s, humidity ${(air0.humidity * 100).toFixed(0)} %, precipitation ${air0.precipitation.toFixed(2)} mm/h, wetness ${air0.wetness.toFixed(2)}`);
-  console.log(`  fuel at the ignition: ${(groundFood(tileAt(seed, place.x, place.y).biome, tileAt(seed, place.x, place.y).moisture, false)).toFixed(2)}`);
+  console.log(`  fuel at the ignition: ${(groundFood(tile0.biome, tile0.moisture, false)).toFixed(2)}`);
   console.log(`  head rate at ignition: ${rate0.toFixed(2)} tiles/min (${(rate0 * WORLD.TILE_METRES).toFixed(1)} m/min)`);
 
   // Integrate the shipped rule, minute by minute, until it stops or the horizon.
   let tick = tick0;
+  let stopped: string | null = null;
   const limit = tick0 + hours * 60;
-  while (fire.until == null && tick < limit) {
+  while (tick < limit) {
     tick += step;
-    const rate = spreadRate(seed, fire, tick);
-    if (rate <= 0) fire = { ...fire, until: tick };
-    else fire = { ...fire, radiusTiles: fire.radiusTiles + rate * step };
+    const out = advanceFire(seed, fire, tick, step);
+    fire = out.fire;
+    if (out.stopped) {
+      stopped = out.stopped;
+      fire = { ...fire, until: tick };
+      break;
+    }
   }
   const shape = fireShape(fire);
   const area = burntAreaTiles(fire);
-  console.log(`  ${fire.until == null ? 'still running at the horizon' : `out after ${((fire.until - tick0) / 60).toFixed(1)} h`}`);
-  console.log(`  head ${fire.radiusTiles.toFixed(1)} tiles (${(fire.radiusTiles * WORLD.TILE_METRES).toFixed(0)} m), long axis ${shape.rAlong.toFixed(1)} tiles, short ${shape.rAcross.toFixed(1)}`);
+  const longest = Math.max(...shape.radii);
+  const shortest = Math.min(...shape.radii);
+  console.log(`  ${stopped ? `out after ${((fire.until! - tick0) / 60).toFixed(1)} h: ${stopped}` : 'still running at the horizon'}`);
+  console.log(`  reach ${fireReach(fire).toFixed(1)} tiles (${(fireReach(fire) * WORLD.TILE_METRES).toFixed(0)} m): longest sector ${longest.toFixed(1)} tiles, shortest ${shortest.toFixed(1)} — downwind/upwind ${(longest / Math.max(shortest, 0.05)).toFixed(1)}×`);
   console.log(`  ground burnt: ${Math.round(area)} tiles (${(area * WORLD.TILE_METRES * WORLD.TILE_METRES / 10_000).toFixed(1)} ha)`);
   console.log(`  comes back: ${FIRE.REGROWTH_DAYS} days`);
+
+  // What the sea does to it: every water tile inside the fire's own box, and how
+  // many of them the scar claims. A front stops at a bank, and the polygon its
+  // sectors trace can close over a bay — the ground is the answer, not the shape.
+  const R = Math.ceil(fireReach(fire)) + 2;
+  let wet = 0;
+  let wetScarred = 0;
+  for (let y = fire.y - R; y <= fire.y + R; y++) {
+    for (let x = fire.x - R; x <= fire.x + R; x++) {
+      const t = tileAt(seed, x, y);
+      if (!t.water) continue;
+      wet++;
+      if (burntAt([fire], x, y, tick, t) > 0) wetScarred++;
+    }
+  }
+  console.log(`  water in the fire's box: ${wet} tiles, of which scarred: ${wetScarred}`);
 
   // What the flame front does to a body that stands in it: a real body of the
   // band, placed on the ring of a running front and stepped minute by minute.
   const world = new BodyWorld(seed);
-  const ring = fireShape({ ...fire, radiusTiles: 6, until: null });
-  const bx = fire.x + ring.dx * (ring.rAlong - 1);
-  const by = fire.y + ring.dy * (ring.rAlong - 1);
+  const front: Fire = { ...fire, radii: new Array(FIRE.SECTORS).fill(6), until: null };
+  const ring = fireShape(front);
+  const bx = front.x + ring.dx * (ring.reach - 1);
+  const by = front.y + ring.dy * (ring.reach - 1);
   world.now = tick0;
   const band = spawnBand(seed, spawn, tick0, world);
   const body = band[0];
   body.x = bx;
   body.y = by;
   body.injury = 0;
-  world.setFires([{ ...fire, radiusTiles: 6, until: null }]);
+  world.setFires([front]);
   const heat = world.heatHere(Math.round(bx), Math.round(by));
   const before = { injury: body.injury, core: body.coreC, health: body.health };
   for (let i = 1; i <= 5; i++) stepBodies(world, [body], tick0 + i, 1);

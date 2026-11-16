@@ -12,19 +12,23 @@ import { weatherAt, type ClimateForcing } from './weather';
  * it burnt, and a replay derives the same scar from the same record — so a fire
  * is a fact of the world and not an animation drawn over it.
  *
- * Four properties are deliberate, and each of them is a rule:
+ * Five properties are deliberate, and each of them is a rule:
  *
- * - **The front is a physical thing.** It runs at a rate computed from the air
- *   it is in (wind, humidity, rain) and from the ground it is crossing (what
- *   grows there, and whether there is water), never from a script and never from
- *   a name. A fire in wet grass crawls, a fire in a gale in a dry meadow runs,
- *   and a fire that reaches a river stops at the water: there is no `switch` on
- *   a weather or on a biome, only the same numbers the rest of the world reads.
- * - **The front is elongated by its own wind.** The wind at ignition is stored
- *   in the record, and the burnt ground is an ellipse with its long axis down
- *   the wind. A circle would run as fast upwind as downwind, which is not what
- *   a fire does. The ellipse is fixed at ignition on purpose: the wind of an
- *   hour later must not move a scar that has already been laid down.
+ * - **The front is a ring of sectors, not a circle.** The fire is divided into
+ *   `FIRE.SECTORS` directions and each one carries its own radius: the sector
+ *   heading downwind runs, the one heading into the wind crawls, the one that
+ *   met a river stops where it stopped. Nothing here draws a shape and then asks
+ *   how fast to grow it — the shape *is* what the ground and the air allowed, one
+ *   direction at a time. A front that ran as a perfect circle would mean the fire
+ *   does not see the world it is crossing, and that is the bug this replaced.
+ * - **Every sector reads the ground under its own head.** Water, what grows
+ *   there, how steep it is and which way the air is blowing are read at the point
+ *   the flames are about to reach, never at the ignition: a fire that reads only
+ *   its birthplace runs the same on a meadow, a lake and a cliff.
+ * - **The front runs uphill and downwind.** The ground's own gradient along the
+ *   direction of the sector multiplies the rate, and so does the angle between
+ *   the sector and the wind. Both are the same fields the water drains on and the
+ *   weather blows over: no `switch` on a biome and no table of names.
  * - **What burnt does not grow back at once.** The scar takes the food and the
  *   canopy off the ground for `FIRE.REGROWTH_DAYS` and gives them back
  *   gradually. The body layer reads that through the one `localSense` that
@@ -36,6 +40,8 @@ import { weatherAt, type ClimateForcing } from './weather';
  *   flight is the body's own layer, like thirst.
  */
 
+const TAU = Math.PI * 2;
+
 export interface Fire {
   id: string;
   /** Where it was lit, in tiles. */
@@ -43,17 +49,22 @@ export interface Fire {
   y: number;
   /** Simulated minute of ignition. */
   tick: number;
-  /** Unit heading the flames run to: the wind at ignition, as a direction. */
+  /** Unit heading of the wind at ignition: the frame the sectors are laid out in. */
   dx: number;
   dy: number;
-  /** Wind speed at ignition, m/s: it sets how long the ellipse is. */
+  /** Wind speed at ignition, m/s. Kept as provenance; the rate reads the wind now. */
   windSpeed: number;
   /**
-   * Tiles the head of the front has crossed since ignition. It is advanced by
-   * the tick at the rate the air and the ground allow, and it is the only number
-   * that grows: the scar is derived from it.
+   * The radius each sector of the front has reached, in tiles, clockwise from
+   * the ignition heading. This array *is* the shape of the fire: the burnt
+   * ground is the polygon its tips describe, and no sector can shrink it.
+   *
+   * It is the only number a running fire grows. A record written before the
+   * front had sectors carries one `radiusTiles` instead, and `normalizeFire`
+   * turns it into a round start — a world saved then is replayed as the fire it
+   * had, not as a fire it never saw.
    */
-  radiusTiles: number;
+  radii: number[];
   /** The minute the front went out; null while it is still running. */
   until: number | null;
   /** Who lit it — provenance. The world never reads it. */
@@ -64,48 +75,142 @@ export interface Fire {
 export interface FireShape {
   cx: number;
   cy: number;
-  /** Semi-axis down the wind and across it, in tiles. */
-  rAlong: number;
-  rAcross: number;
+  /** Radius reached by each sector, in tiles. */
+  radii: number[];
+  /** Unit direction of each sector in the tile plane (x east, y south). */
+  dirs: Array<{ x: number; y: number }>;
+  /** The furthest any sector has run, in tiles: the box the scar lives in. */
+  reach: number;
+  /** The heading of the sector that has run furthest, unit. */
   dx: number;
   dy: number;
 }
 
-/** How elongated the ellipse is: 1 is a circle, more is a fire in a wind. */
-export function fireStretch(windSpeed: number): number {
-  return 1 + FIRE.WIND_STRETCH_PER_MPS * Math.min(windSpeed, FIRE.WIND_STRETCH_MAX_MPS);
+/**
+ * The shapes of the records already looked at. A fire is replaced on every step
+ * (the body layer and the browser compare by reference), so an entry lives as
+ * long as the record it describes and no longer.
+ */
+const shapes = new WeakMap<Fire, FireShape>();
+
+/**
+ * The radii of a record, always `FIRE.SECTORS` of them and never negative.
+ *
+ * A record from before the front had sectors — or from anything that wrote a
+ * `Fire` by hand — has one radius and no directions. It is read as a fire that
+ * started round, which is what it was: the past is not invented, it is
+ * normalised.
+ */
+export function normalizeFire(raw: Partial<Fire> & { radiusTiles?: number }): Fire {
+  const fire = raw as Fire;
+  const legacy = raw.radiusTiles;
+  const fallback = Number.isFinite(legacy) ? Math.max(0, legacy as number) : 0;
+  const radii: number[] = new Array(FIRE.SECTORS);
+  for (let i = 0; i < FIRE.SECTORS; i++) {
+    const r = Array.isArray(raw.radii) ? raw.radii[i] : undefined;
+    radii[i] = Number.isFinite(r) ? Math.max(0, r as number) : fallback;
+  }
+  return { ...fire, radii };
 }
 
 export function fireShape(fire: Fire): FireShape {
-  const stretch = fireStretch(fire.windSpeed);
-  const r = Math.max(fire.radiusTiles, 1e-6);
+  const hit = shapes.get(fire);
+  if (hit) return hit;
+  const radii: number[] = new Array(FIRE.SECTORS);
+  const legacy = (fire as unknown as { radiusTiles?: number }).radiusTiles;
+  const fallback = Number.isFinite(legacy) ? Math.max(0, legacy as number) : 0;
+  for (let i = 0; i < FIRE.SECTORS; i++) {
+    const r = Array.isArray(fire.radii) ? fire.radii[i] : undefined;
+    radii[i] = Number.isFinite(r) ? Math.max(0, r as number) : fallback;
+  }
   // A heading is a direction, not a length: it is normalised here so a record
-  // written by anything (a replay, an older snapshot) cannot turn the ellipse
+  // written by anything (a replay, an older snapshot) cannot turn the front
   // inside out or collapse the whole plane onto its centre.
   const len = Math.hypot(fire.dx, fire.dy);
-  const dx = len > 0 ? fire.dx / len : 1;
-  const dy = len > 0 ? fire.dy / len : 0;
-  return { cx: fire.x, cy: fire.y, rAlong: r * stretch, rAcross: r, dx, dy };
+  const hx = len > 0 ? fire.dx / len : 1;
+  const hy = len > 0 ? fire.dy / len : 0;
+  const base = Math.atan2(hy, hx);
+  const dirs: Array<{ x: number; y: number }> = new Array(FIRE.SECTORS);
+  for (let i = 0; i < FIRE.SECTORS; i++) {
+    const a = base + (i / FIRE.SECTORS) * TAU;
+    dirs[i] = { x: Math.cos(a), y: Math.sin(a) };
+  }
+  let reach = 0;
+  let head = 0;
+  for (let i = 0; i < FIRE.SECTORS; i++) {
+    if (radii[i] > reach) {
+      reach = radii[i];
+      head = i;
+    }
+  }
+  const shape: FireShape = { cx: fire.x, cy: fire.y, radii, dirs, reach, dx: dirs[head].x, dy: dirs[head].y };
+  shapes.set(fire, shape);
+  return shape;
+}
+
+/** How far the front has run in the direction of a point, in tiles. */
+function edgeRadius(shape: FireShape, px: number, py: number): number {
+  const base = Math.atan2(shape.dirs[0].y, shape.dirs[0].x);
+  let a = Math.atan2(py, px) - base;
+  a = ((a % TAU) + TAU) % TAU;
+  const t = (a / TAU) * FIRE.SECTORS;
+  const i = Math.floor(t) % FIRE.SECTORS;
+  const f = t - Math.floor(t);
+  const r0 = shape.radii[i];
+  const r1 = shape.radii[(i + 1) % FIRE.SECTORS];
+  // The edge between two sector tips is the straight ground between them: a
+  // sector that stopped at a river leaves the flank beside it reaching past the
+  // bank, which is exactly what a front does when it is held on one side.
+  return r0 + (r1 - r0) * f;
+}
+
+/** The reach of the front in the direction of a point, in tiles. */
+export function fireEdgeAt(fire: Fire, x: number, y: number): number {
+  const shape = fireShape(fire);
+  const px = x - shape.cx;
+  const py = y - shape.cy;
+  if (px === 0 && py === 0) return shape.reach;
+  return edgeRadius(shape, px, py);
+}
+
+/** The furthest any sector of the front has run, in tiles. A report, never a limit. */
+export function fireReach(fire: Fire): number {
+  return fireShape(fire).reach;
 }
 
 /**
  * How far a point is from the ignition in front units: 0 at the centre, 1 on the
- * front itself, more outside it. It is the ellipse's own coordinate, so the
- * comparison with `radiusTiles` is the whole geometry of the scar.
+ * front itself, more outside it. The front's own radius in that direction is
+ * the unit, so this one number is the whole geometry of the scar.
  */
 export function fireDistance(fire: Fire, x: number, y: number): number {
   const shape = fireShape(fire);
   const px = x - shape.cx;
   const py = y - shape.cy;
-  const u = px * shape.dx + py * shape.dy;
-  const v = -px * shape.dy + py * shape.dx;
-  return Math.hypot(u / shape.rAlong, v / shape.rAcross);
+  const dist = Math.hypot(px, py);
+  if (dist === 0) return shape.reach > 0 ? 0 : Infinity;
+  const edge = edgeRadius(shape, px, py);
+  return edge > 0 ? dist / edge : Infinity;
 }
 
-/** Tiles of ground the fire has taken. A report, never a limit. */
+/** Tiles of ground the fire has taken: the area of the polygon its sectors trace. */
 export function burntAreaTiles(fire: Fire): number {
   const shape = fireShape(fire);
-  return Math.PI * shape.rAlong * shape.rAcross;
+  const k = Math.sin(TAU / FIRE.SECTORS);
+  let area = 0;
+  for (let i = 0; i < FIRE.SECTORS; i++) {
+    area += 0.5 * shape.radii[i] * shape.radii[(i + 1) % FIRE.SECTORS] * k;
+  }
+  return area;
+}
+
+/**
+ * The ground a caller already holds, for the one check the scar needs: water
+ * does not burn and it does not hold ash. A caller that has no tile (a test, a
+ * question about a coordinate) passes nothing and gets the geometry alone.
+ */
+export interface GroundHere {
+  water?: unknown;
 }
 
 /**
@@ -114,18 +219,26 @@ export function burntAreaTiles(fire: Fire): number {
  * The front is a ring of `FIRE.FRONT_TILES` behind the head: behind it the fire
  * has already passed and what is there is ash, ahead of it nothing has burnt.
  */
-export function fireHeatAt(fires: readonly Fire[] | undefined, x: number, y: number, tick: number): number {
+export function fireHeatAt(
+  fires: readonly Fire[] | undefined,
+  x: number,
+  y: number,
+  tick: number,
+  ground?: GroundHere | null,
+): number {
   if (!fires || fires.length === 0) return 0;
+  if (ground && ground.water) return 0;
   let heat = 0;
   for (const f of fires) {
     if (f.until != null && tick >= f.until) continue;
-    if (f.radiusTiles <= 0) continue;
-    // `fireDistance` is in front units: 0 at the ignition, 1 on the front. The
-    // front is a ring `FIRE.FRONT_TILES` deep, so its inner edge is that many
-    // tiles back, whatever the radius is.
+    const shape = fireShape(f);
+    if (shape.reach <= 0) continue;
     const q = fireDistance(f, x, y);
     if (q > 1) continue;
-    const inner = 1 - FIRE.FRONT_TILES / f.radiusTiles;
+    // The flame front is a band a fixed number of *tiles* deep, so how much of
+    // the radius it covers depends on how far the sector has run.
+    const edge = fireEdgeAt(f, x, y);
+    const inner = edge > FIRE.FRONT_TILES ? 1 - FIRE.FRONT_TILES / edge : 0;
     if (inner > 0 && q < inner) continue;
     heat = Math.max(heat, 1);
   }
@@ -140,13 +253,24 @@ export function fireHeatAt(fires: readonly Fire[] | undefined, x: number, y: num
  * for the whole scar on purpose: a tile-by-tile age would need a per-tile
  * timestamp for every burnt tile, and the ground does not burn in a way that is
  * worth that much state.
+ *
+ * Water is never scarred. A fire's front stops at a bank, but the polygon its
+ * sectors trace can still close over a lake the flames went round: the sea is
+ * not a thing that burns, and the ground is the answer to that, not the shape.
  */
-export function burntAt(fires: readonly Fire[] | undefined, x: number, y: number, tick: number): number {
+export function burntAt(
+  fires: readonly Fire[] | undefined,
+  x: number,
+  y: number,
+  tick: number,
+  ground?: GroundHere | null,
+): number {
   if (!fires || fires.length === 0) return 0;
+  if (ground && ground.water) return 0;
   let worst = 0;
   for (const f of fires) {
-    if (f.radiusTiles <= 0) continue;
-    // One on the front: the distance is in front units, not in tiles.
+    const shape = fireShape(f);
+    if (shape.reach <= 0) continue;
     if (fireDistance(f, x, y) > 1) continue;
     if (f.until == null) {
       worst = 1;
@@ -163,34 +287,49 @@ export function burntAt(fires: readonly Fire[] | undefined, x: number, y: number
   return worst;
 }
 
-/**
- * How fast the head of the front runs here, in tiles per minute.
- *
- * It is zero — which means *the fire cannot spread* — when there is nothing to
- * burn (bare ground, a desert, a glacier), when the ground is water, when rain is
- * falling, or when the air is too damp to carry a flame. Otherwise it is the
- * reference rate scaled by wind, by how dry the air is and by how much fuel the
- * ground ahead carries. The same air that makes the weather makes the fire.
- */
-export function spreadRate(
-  seed: number,
-  fire: Fire,
-  tick: number,
-  forcings?: readonly ClimateForcing[],
-): number {
-  const shape = fireShape(fire);
-  // The head of the front, and one tile into the ground it is about to cross.
-  const hx = Math.round(shape.cx + shape.dx * (shape.rAlong + 1));
-  const hy = Math.round(shape.cy + shape.dy * (shape.rAlong + 1));
-  const tile = tileAt(seed, hx, hy);
-  const fuel = groundFood(tile.biome, tile.moisture, !!tile.water);
-  if (tile.water || fuel < FIRE.MIN_FUEL) return 0;
+/** What one sector of a front may do, and why it may not. */
+export interface SectorStep {
+  /** Tiles per minute the head of this sector runs. */
+  rate: number;
+  /** The ground or the air that stopped it, or null when it can run. */
+  refusal: string | null;
+}
 
-  const w = weatherAt(seed, tick, hx, hy, undefined, forcings);
-  if (w.precipitation >= FIRE.RAIN_STOPS_MM_H) return 0;
-  if (w.precipKind === 'snow' || w.precipKind === 'hail') return 0;
+/**
+ * How fast the flames run along one direction at one point, in tiles per minute.
+ *
+ * Zero — which means *this sector cannot advance* — when the ground is water,
+ * when nothing grows on it, when rain is falling, or when the air is too damp to
+ * carry a flame. Otherwise it is the reference rate scaled by the wind, by how
+ * dry the air is, by how much fuel the ground carries, by how steeply the ground
+ * rises along the way the flames are going, and by how far that way is downwind.
+ * The same air that makes the weather and the same field the water drains on make
+ * the fire.
+ */
+export function sectorStep(
+  seed: number,
+  tick: number,
+  x: number,
+  y: number,
+  ux: number,
+  uy: number,
+  forcings?: readonly ClimateForcing[],
+): SectorStep {
+  const tile = tileAt(seed, x, y);
+  if (tile.water) return { rate: 0, refusal: 'WET_GROUND' };
+  const fuel = groundFood(tile.biome, tile.moisture, false);
+  if (fuel < FIRE.MIN_FUEL) return { rate: 0, refusal: 'NO_FUEL' };
+
+  const w = weatherAt(seed, tick, x, y, undefined, forcings);
+  if (w.precipitation >= FIRE.RAIN_STOPS_MM_H) return { rate: 0, refusal: 'RAINING' };
+  if (w.precipKind === 'snow' || w.precipKind === 'hail') return { rate: 0, refusal: 'RAINING' };
   const humidity = clamp(w.humidity, 0, 1);
-  if (humidity >= FIRE.HUMIDITY_STOPS) return 0;
+  if (humidity >= FIRE.HUMIDITY_STOPS) return { rate: 0, refusal: 'TOO_DAMP' };
+  // Ground held soaked by a shower still on it does not carry a flame, for the
+  // same reason a wet log does not: the same `wetness` the weather hands the
+  // bodies is the one the fire reads.
+  const wetness = clamp(w.wetness ?? 0, 0, 1);
+  if (wetness >= FIRE.WET_GROUND_STOPS) return { rate: 0, refusal: 'WET_GROUND' };
 
   const windFactor = FIRE.WIND_MIN_FACTOR
     + (1 - FIRE.WIND_MIN_FACTOR) * clamp(w.windSpeed / FIRE.WIND_REF_MPS, 0, 1.6);
@@ -199,21 +338,123 @@ export function spreadRate(
     0,
     1,
   );
-  // Ground that is already soaked — the share of a recent shower still on it —
-  // does not catch: the same `wetness` the weather hands the bodies.
-  const dampFactor = 1 - FIRE.WET_GROUND_CUT * clamp(w.wetness, 0, 1);
+  const dampFactor = 1 - FIRE.WET_GROUND_CUT * wetness;
   const fuelFactor = clamp(fuel / FIRE.FUEL_REF, 0.15, 1.4);
-  return FIRE.SPREAD_BASE_TILES_PER_MIN * windFactor * dryFactor * dampFactor * fuelFactor;
+  // The ground's own gradient, read along the direction the flames are going:
+  // positive is uphill and a flame climbs, negative is downhill and it slows.
+  const rise = tile.gradX * ux + tile.gradY * uy;
+  const slopeFactor = clamp(1 + FIRE.SLOPE_GAIN_PER_RISE * rise, FIRE.SLOPE_MIN, FIRE.SLOPE_MAX);
+  // `windDir` is where the air comes *from*, radians clockwise from north; the
+  // flames run the other way. North is −y, east is +x — the same convention the
+  // weather and the compass use.
+  const hx = -Math.sin(w.windDir);
+  const hy = Math.cos(w.windDir);
+  const storm = clamp(w.windSpeed / FIRE.WIND_REF_MPS, 0, 1);
+  const align = ux * hx + uy * hy;
+  const leadFactor = clamp(
+    1 + FIRE.WIND_ALIGN_GAIN * storm * align,
+    FIRE.WIND_ALIGN_MIN,
+    1 + FIRE.WIND_ALIGN_GAIN,
+  );
+
+  return {
+    rate: FIRE.SPREAD_BASE_TILES_PER_MIN * windFactor * dryFactor * dampFactor * fuelFactor
+      * slopeFactor * leadFactor,
+    refusal: null,
+  };
+}
+
+/**
+ * The rate at the head of a front: the sector that has run furthest, one
+ * lookahead tile into the ground it is about to cross. It is a report (the
+ * chronicle, a test, a screen that asks how fast a fire is going), never the
+ * rule — every sector has its own, in `advanceFire`.
+ */
+export function spreadRate(
+  seed: number,
+  fire: Fire,
+  tick: number,
+  forcings?: readonly ClimateForcing[],
+): number {
+  const shape = fireShape(fire);
+  const hx = Math.round(shape.cx + shape.dx * (shape.reach + FIRE.LOOKAHEAD_TILES));
+  const hy = Math.round(shape.cy + shape.dy * (shape.reach + FIRE.LOOKAHEAD_TILES));
+  return sectorStep(seed, tick, hx, hy, shape.dx, shape.dy, forcings).rate;
+}
+
+/** What one step of a front produced. */
+export interface FireStep {
+  fire: Fire;
+  /** Why the front could not advance at all, or null while it is running. */
+  stopped: string | null;
+}
+
+/** The refusal most of a front's blocked sectors gave: the reason on the record. */
+function whyMost(refusals: readonly string[]): string {
+  const counts = new Map<string, number>();
+  let best = refusals[0] ?? 'NO_FUEL';
+  let bestN = -1;
+  for (const r of refusals) {
+    const n = (counts.get(r) ?? 0) + 1;
+    counts.set(r, n);
+    if (n > bestN) {
+      bestN = n;
+      best = r;
+    }
+  }
+  return best;
+}
+
+/**
+ * One step of one front: every sector advances at its own rate, or stays where
+ * the ground or the air stopped it.
+ *
+ * A sector never shrinks. The ground a front has taken is not given back by a
+ * change of wind, and a replay has to draw the same scar. The front goes out
+ * when *no* sector can advance any more, and the record says why — the reason is
+ * the chronicle's, the world never reads it back.
+ */
+export function advanceFire(
+  seed: number,
+  fire: Fire,
+  tick: number,
+  dtMinutes: number,
+  forcings?: readonly ClimateForcing[],
+): FireStep {
+  if (fire.until != null) return { fire, stopped: null };
+  const shape = fireShape(fire);
+  const radii = shape.radii.slice();
+  const blocked: string[] = [];
+  let running = 0;
+  for (let i = 0; i < FIRE.SECTORS; i++) {
+    const d = shape.dirs[i];
+    const r = radii[i];
+    // The ground the flames are about to reach, read at the head of this sector
+    // and a little past it — never at the ignition.
+    const hx = Math.round(fire.x + d.x * (r + FIRE.LOOKAHEAD_TILES));
+    const hy = Math.round(fire.y + d.y * (r + FIRE.LOOKAHEAD_TILES));
+    const step = sectorStep(seed, tick, hx, hy, d.x, d.y, forcings);
+    if (step.rate <= 0) {
+      blocked.push(step.refusal ?? 'NO_FUEL');
+      continue;
+    }
+    running++;
+    radii[i] = r + step.rate * dtMinutes;
+  }
+  const next: Fire = { ...fire, radii };
+  return { fire: next, stopped: running === 0 ? whyMost(blocked) : null };
 }
 
 /** The unit heading the flames run to, from the wind the place has now. */
-export function headOf(seed: number, tick: number, x: number, y: number): { dx: number; dy: number; windSpeed: number } {
-  const w = weatherAt(seed, tick, x, y);
-  // `windDir` is where the air comes *from*, radians clockwise from north; the
-  // flames run the other way. North is −y, east is +x.
-  const fromX = Math.sin(w.windDir);
-  const fromY = -Math.cos(w.windDir);
-  return { dx: -fromX, dy: -fromY, windSpeed: w.windSpeed };
+export function headOf(
+  seed: number,
+  tick: number,
+  x: number,
+  y: number,
+  forcings?: readonly ClimateForcing[],
+): { dx: number; dy: number; windSpeed: number } {
+  const w = weatherAt(seed, tick, x, y, undefined, forcings);
+  return { dx: -Math.sin(w.windDir), dy: Math.cos(w.windDir), windSpeed: w.windSpeed };
 }
 
 /** Whether the ground of a place can carry a flame at all, and why not. */
@@ -237,7 +478,10 @@ export function ignitionRefusal(seed: number, tick: number, x: number, y: number
 export function fireSignature(fires: readonly Fire[] | undefined): string {
   if (!fires || fires.length === 0) return '';
   return fires
-    .map((f) => `${f.id}:${f.x}:${f.y}:${f.radiusTiles.toFixed(2)}:${f.windSpeed.toFixed(1)}:${f.until ?? ''}`)
+    .map((f) => {
+      const radii = fireShape(f).radii.map((r) => r.toFixed(2)).join(',');
+      return `${f.id}:${f.x}:${f.y}:${radii}:${f.windSpeed.toFixed(1)}:${f.until ?? ''}`;
+    })
     .join('|');
 }
 
@@ -249,8 +493,8 @@ export function smokeAt(fires: readonly Fire[] | undefined, x: number, y: number
     if (f.until != null && tick >= f.until) continue;
     const shape = fireShape(f);
     const d = Math.hypot(x - shape.cx, y - shape.cy);
-    const reach = Math.max(shape.rAlong, 1) + FIRE.SMOKE_TILES;
-    smoke = Math.max(smoke, 1 - smoothstep(shape.rAcross, reach, d));
+    const reach = Math.max(shape.reach, 1) + FIRE.SMOKE_TILES;
+    smoke = Math.max(smoke, 1 - smoothstep(shape.reach, reach, d));
   }
   return smoke;
 }

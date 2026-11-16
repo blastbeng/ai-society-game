@@ -43,9 +43,9 @@ export interface WorldHit {
 /**
  * How far outside its own front a fire still counts as "this fire".
  *
- * A front is an ellipse whose radius reaches at most `radiusTiles`; the pointer
- * lands on a *tile*, and the tile under the cursor must belong to the fire that
- * is burning in it. A little slack lets the edge tile answer.
+ * A front reaches as far as its own sectors have run; the pointer lands on a
+ * *tile*, and the tile under the cursor must belong to the fire that is burning
+ * in it. A little slack lets the edge tile answer.
  */
 export const FIRE_HIT_REACH = 1.15;
 
