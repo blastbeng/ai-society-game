@@ -271,22 +271,12 @@ export const BODY = {
    *
    * A tile is never *empty*: a take keeps `1 − TAKE_SHARE` of what stands, so a
    * patch eaten three times still grows a little. Below this bound the ground is
-   * not worth stopping for; a hungry body that finds nothing above it goes to
-   * the richest ground it can see (see `BODY.HOME_MEAL_KCAL` for the other half).
+   * not worth stopping for, and a hungry body that finds nothing above it in
+   * reach walks home instead — the reflex that pins a band to the range it has
+   * eaten, measured in session 51 (`project_vision.md`: 6.6–11.0 tiles from
+   * where it started at thirty and at sixty days alike).
    */
   EDIBLE_FOOD: 0.16,
-  /**
-   * The meal that moves a home, in kcal actually swallowed by one gathering act.
-   *
-   * A home range is not a place a body was born into and keeps for life: it is
-   * the ground that feeds it, and a body that has just made a real living
-   * somewhere carries its home there. A nibble does not move it — a body that is
-   * nearly full eats little of what it finds, and a body that is fed has no
-   * reason to relocate. `Number.POSITIVE_INFINITY` is the ablation the measuring
-   * harness uses: the world as it was before this unit, where the home was the
-   * spawn for ever.
-   */
-  HOME_MEAL_KCAL: 200,
 
   /** Basal metabolic rate: 24 kcal per kg per day, as in physiology. */
   BMR_KCAL_PER_KG_DAY: 24,

@@ -3214,77 +3214,69 @@ in the drawing and the product of the two in the sense) — declared, with the
 number that would show it: the sense on burnt-and-eaten ground must be
 `food × (1 − burn) × (1 − pick)`, and it is not.
 
-## Session 51 — a home is the ground that feeds you
+## Session 51 — the band is pinned, and the two reasons it stays pinned
 
-**Found by measurement, not by reading.** Session 50 closed the biosphere and
-handed over one sentence: "a band that must leave its home range is a band that
-meets the world". This session asked the shipped code what it actually did with
-the ground it had eaten, on three seeds and two horizons
-(`scripts/measure-ground.ts --days 30|60`): the band stayed **6.6–11.0 tiles**
-from where it started at *thirty and at sixty days alike*, walking **167–226
-tiles per body per day**. A band walking 10 km a day inside a circle 40 m wide is
-not foraging: it is eating its own range, walking out to what is left, being
-called home by the leash and starting again.
+**Found by measurement.** Session 50 closed the biosphere and handed over one
+sentence: "a band that must leave its home range is a band that meets the world".
+This session asked the shipped code what it does on ground it has eaten, on three
+seeds and two horizons (`scripts/measure-ground.ts --days 30|60`): the band stayed
+**6.6–11.0 tiles** from where it started at *thirty and at sixty days alike*,
+walking **167–226 tiles per body per day**, and `homeDriftTiles` — the number this
+session added to the harness — was **0.0 in every run**. A band walking 10 km a day
+inside a circle 40 m wide is eating its range, walking out to what is left, being
+called home by the leash, and starting again.
 
-**Decision (binding): a home is the ground that feeds you, and hunger follows the
-ground.** Two halves, and neither is content:
+**The mechanism was built, measured, and taken back — in one session, on purpose.**
+A meal of 200 kcal actually swallowed carried a body's home to the tile it ate on,
+and a hungry body with nothing above `BODY.EDIBLE_FOOD` in reach aimed at the
+richest ground it could see. It worked: the band covered **2.5–13×** the ground
+while walking **20–30 % less** (six runs, ablation = the same code with the meal at
+infinity, which reproduces the pre-unit numbers to the digit on seed 1234; the
+table is in README §5).
 
-1. **The home moves with the meal.** A gathering act that puts
-   `BODY.HOME_MEAL_KCAL` (200) kcal into the body's own store moves its
-   `homeX/homeY` to the tile it ate on. The home is what the leash
-   (`HOME_RADIUS_TILES`), the windbreak a body sleeps in and the ground it wanders
-   are anchored to, so anchoring them to ground already eaten is the defect. A
-   nibble does not move a home: a body that is nearly full eats little of what it
-   finds, and a home that follows every mouthful is not a place.
-2. **A hungry body never abstains.** `scan` reads its rings two ways now — `near`
-   (the nearest thing worth eating, unchanged, what a body with food around it
-   wants) and `rich` (every ring, the tile that gives the most). When nothing in
-   reach passes `BODY.EDIBLE_FOOD`, the reflex aims at the richest ground it can
-   see instead of falling through to the walk home. `EDIBLE_FOOD` is the literal
-   `0.16` that was written in three places, made one parameter.
+**Decision (binding): a band may travel only as a band, and only on ground that is
+cheap to make.** Two blockers, both measured, neither a matter of taste:
 
-**Measured (`--home fixed` is the ablation: the same code with the meal at
-infinity, which reproduces the pre-unit numbers to the digit on seed 1234).**
+1. **A home per body is not a band.** The full suite caught it: with a home each,
+   the teacher walked away from the pupil and
+   `transmit.test.ts > copies a record from one body to another without being told
+   to` came back `expected 0 to be greater than 0`. S3's transmission — a *closed
+   milestone* — depends on people standing near each other, and a change to where
+   people stand broke it silently. The thing a band needs is a **place that belongs
+   to the group**, which the simulation does not have; a per-body home is a
+   different mechanism wearing the same name. **Do not re-land a per-body home.**
+2. **The ground is expensive to make.** A CPU profile puts **53 of 74 s in the
+   terrain path** for an 8-simulated-day travelling run (`fbm` 24.3 s,
+   `valueNoise` 11.2 s, `heightAt` 6.1 s, `makeTile` 3.5 s, hydrology flood
+   3.4 s) against ~5 s in `body.ts`: **≈ 1.2 ms per generated tile**. In the
+   deployed world a travelling band would cost ≈ 0.09 ms per tick — the game
+   would not notice — but every test that compresses a month into seconds pays it
+   in full (`body.test.ts` 28.8 s → 335 s; the whole suite 159 s → 481 s on the
+   x86 host). A world whose one infinite resource is chunks cannot afford a
+   millisecond a tile.
 
-| seed, days | tiles from home (fixed → moves) | tiles walked / body / day | ground marks | dead |
-| --- | --- | --- | --- | --- |
-| 1234, 30 | 9.8 → 69.3 | 214.1 → 154.6 | 655 → 2 037 | 1 → 0 |
-| 7, 30 | 10.6 → 24.9 | 224.5 → 174.8 | 782 → 1 269 | 0 → 0 |
-| 8, 30 | 7.7 → 24.5 | 167.3 → 120.3 | 846 → 1 590 | 0 → 0 |
-| 7, 60 | 11.0 → 24.0 | 226.6 → 172.9 | 800 → 1 383 | 0 → 0 |
-| 8, 60 | 6.6 → 45.7 | 167.5 → 115.9 | 781 → 1 545 | 0 → 0 |
-| 1234, 60 | 10.0 → 128.4 | 213.2 → 157.5 | 738 → 2 224 | 1 → 0 |
+**What was kept, and why it is worth keeping.** `BODY.EDIBLE_FOOD` — the literal
+`0.16` written in three places (`atWorkHere`, the fuel branch, the policy's
+`forage` verb), now one documented parameter, no behaviour change. `homeDriftTiles`
+in the harness: the probe this defect shows up in, so the next session reads 0.0
+and knows. And `packages/world/test/home.test.ts`: three tests that pin today's
+behaviour (a meal does not move a home; a band of eighteen has one home; a hungry
+body with nothing edible in reach does not set out) — the defect asserted, so
+"the band stays" can never again be mistaken for "the band never needed to move".
 
-The result worth keeping: the band covers **2.5–13× the ground while walking 20–30 %
-less**. Moving on is *cheaper* than circling, because a circle is re-eaten ground.
-The old world's single death (hypothermia, seed 1234) disappears.
+**What was deleted.** The home move, the `rich` sweep of `scan` and
+`BODY.HOME_MEAL_KCAL`, with their numbers left in README §5 and here. Also fixed:
+the red test session 50 committed (`ontology.test.ts`, `0.91` where the
+technique's factor is `1.4` — the second arm read the food tile in the first arm's
+world and was placed on a poorer one, exactly `TAKE_SHARE`'s 0.65 arriving through
+the search).
 
-**What this session also found and fixed.** The baseline was **red**: session 50
-committed `ontology.test.ts` failing (`expected 0.91 to be close to 1.4`). The
-cause is a side effect of session 50's own unit — the second arm of the test read
-the food tile in the *first* arm's world, so it was placed on a poorer tile, and
-the ratio it asserts was `TAKE_SHARE`'s 0.65 arriving through the search. The two
-arms are two worlds with one seed: identical ground, one rule between them. A red
-commit is a defect of the session that made it, and this is the second time the
-suite has caught one (`§ Session 48` was the first).
+**The next unit this names, in order**: (1) make the terrain path cheaper — it is
+paid by the streamer, the harnesses and every future migration, and it is worth
+more than any feature; (2) then a place that belongs to a group, so that a band can
+travel *together*.
 
-**Verdicts.** `scan` — **rewritten** as one sweep with a comparator (the first
-draft of this session had two copies of the loop; two copies of a sweep is how
-one of them drifts); the three `0.16` literals — **deleted**; `atWorkHere`, the
-fuel branch, `takeQuietVerb` — **kept and re-pointed**; the frontier sweep —
-**new, and declared not measured binding** (with the home fixed it never fired at
-these horizons); the home move — **new, measured above**; `measure-ground.ts` —
-**extended** with `--home` and `homeDriftTiles`, the number that tells a band
-that left from one that circles.
-
-**Declared, not done.** A home is each body's own, not the band's: eighteen bodies
-that ate in three patches have three homes, and what holds the band together is
-still the huddle, the cry and the bonds — a *place* a group carries (the camp S6
-will need) is a record the world does not have. And a body has no memory of places
-(the unit session 50 built, measured inert, and reverted); the frontier sweep aims
-at the best tile within 72 tiles, not at ground it has never seen.
-
-## 3. Open questions
+## 3. Open questions## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
   answered 2026-11-13 in session 29).** The cause was measured, not guessed: the

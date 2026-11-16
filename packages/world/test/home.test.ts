@@ -1,22 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, atWorkHere, findSpawn, glycogenCapacity, spawnBand, stepBodies, waterCapacity,
-  type Body,
+  BODY, BodyWorld, atWorkHere, findSpawn, spawnBand, stepBodies, waterCapacity, type Body,
 } from '../src/index';
 
 /**
- * A home is the ground that feeds you (session 51).
+ * The range a band is pinned to, and the two reasons it could not be unpinned
+ * in the session that measured it (2026-11-16, session 51).
  *
- * Before this unit a home range was the place a body was born into, and it was
- * the place it went back to for as long as it lived. With the ground giving only
- * what stands on it (session 50) that becomes a loop: the band eats its own
- * range, walks out to the food, is called back to what it has already eaten, and
- * does it again — measured on the shipped world, 6.6–11.0 tiles from where it
- * started at thirty *and* at sixty days.
+ * A home range is the place a body was born into and returns to for as long as
+ * it lives (`BODY.HOME_RADIUS_TILES`). With the ground giving only what stands
+ * on it (session 50) that becomes a loop: the band eats its range, walks out to
+ * what is left, is called back to what it has already eaten, and does it again.
+ * Measured on the shipped world, seeds 1234/7/8 at 30 and 60 simulated days:
+ * **6.6–11.0 tiles** from where it started at *either* length, 167–226 tiles
+ * walked per body per day.
  *
- * The mechanism tested here has two halves and no content: a hungry body goes to
- * the richest ground it can see when nothing it can see is worth eating, and a
- * real meal carries its home to the ground that gave it.
+ * A unit that let a meal carry a body's home to the ground it fed on was built,
+ * measured (the band covered **2.5–13×** the ground walking 20–30 % less) and
+ * **taken back**, for two measured reasons:
+ *
+ * 1. it dispersed the band — with a home each, bodies stopped keeping company and
+ *    `transmit.test.ts` stopped copying a record from one to another;
+ * 2. a travelling band pays for every chunk it visits: on the x86 host the same
+ *    30-day run cost 75 s of CPU against 10 s, because the terrain path — not the
+ *    reflex — is what a body walking on new ground spends its time in.
+ *
+ * These tests pin the behaviour that exists today, so that the next attempt
+ * starts from a known state and no future session mistakes "the band stays" for
+ * "the band never needed to move".
  */
 
 const SEED = 1234;
@@ -50,62 +61,16 @@ function standing(world: BodyWorld, x: number, y: number): Body {
   return body;
 }
 
-/**
- * The eyes narrowed and the ground around a tile eaten out, so that "everything
- * a body can see" is a patch a test can actually strip. `SCAN_RADII` is the
- * world's own parameter, and it is restored by the caller.
- */
-function strippedWorld(): { world: BodyWorld; body: Body; tile: { x: number; y: number; food: number } } {
-  const world = new BodyWorld(SEED);
-  const spawn = findSpawn(SEED);
-  const tile = richTile(world, SEED);
-  const body = standing(world, tile.x, tile.y);
-  // The home is the spawn: the ground the band has been eating out for weeks.
-  body.homeX = Math.round(spawn.x);
-  body.homeY = Math.round(spawn.y);
-  for (let dy = -4; dy <= 4; dy++) {
-    for (let dx = -4; dx <= 4; dx++) {
-      if (Math.hypot(dx, dy) > 4.6) continue;
-      // Six takes a tile: the share is 0.35 a time, so nothing inside the ring
-      // is worth stopping for any more.
-      for (let n = 0; n < 6; n++) {
-        world.now = 0;
-        world.takeFrom(tile.x + dx, tile.y + dy, 0);
-      }
-    }
-  }
-  world.now = 2;
-  body.energyKcal = 200;
-  body.action = 'idle';
-  body.goalX = null;
-  body.goalY = null;
-  body.engaged = false;
-  body.actionUntil = 0;
-  return { world, body, tile };
-}
-
-/** Run `body` through the test with the eyes narrowed, and restore the world. */
-function withNarrowEyes<T>(run: () => T): T {
-  const radii = BODY.SCAN_RADII;
-  (BODY as { SCAN_RADII: number[] }).SCAN_RADII = [2, 3, 4];
-  try {
-    return run();
-  } finally {
-    (BODY as { SCAN_RADII: number[] }).SCAN_RADII = radii;
-  }
-}
-
-describe('the home follows the meal', () => {
-  it('carries a home to the ground a real meal came from', () => {
+describe('a home is the place the body was born into', () => {
+  it('does not move when the body eats somewhere else', () => {
     const world = new BodyWorld(SEED);
     const spawn = findSpawn(SEED);
     const tile = richTile(world, SEED);
     const body = standing(world, tile.x, tile.y);
-    // The band's home is somewhere else: the ground it was born on.
     body.homeX = Math.round(spawn.x);
     body.homeY = Math.round(spawn.y);
-    expect(Math.hypot(body.homeX - tile.x, body.homeY - tile.y)).toBeGreaterThan(1);
-    // Room in the store for a meal: a body that can eat, eats what it finds.
+    const home = { x: body.homeX, y: body.homeY };
+    expect(Math.hypot(home.x - tile.x, home.y - tile.y)).toBeGreaterThan(1);
     body.energyKcal = 500;
     body.action = 'forage';
     body.goalX = tile.x;
@@ -115,78 +80,70 @@ describe('the home follows the meal', () => {
 
     stepBodies(world, [body], 2, 0.05);
 
-    expect(body.homeX).toBe(Math.round(body.x));
-    expect(body.homeY).toBe(Math.round(body.y));
-    expect(body.homeX).toBe(tile.x);
-    expect(body.homeY).toBe(tile.y);
+    // The meal happened, and the home is exactly where it was.
+    expect(body.energyKcal).toBeGreaterThan(500);
+    expect(body.homeX).toBe(home.x);
+    expect(body.homeY).toBe(home.y);
   });
 
-  it('leaves a home where it is when the meal is a nibble', () => {
+  it('a band that eats together is one place, not eighteen', () => {
+    const world = new BodyWorld(SEED);
+    const spawn = findSpawn(SEED);
+    const band = spawnBand(SEED, spawn, 0, world);
+    expect(band.length).toBeGreaterThan(1);
+    const first = { x: band[0].homeX, y: band[0].homeY };
+    for (const body of band) {
+      expect(body.homeX).toBe(first.x);
+      expect(body.homeY).toBe(first.y);
+      expect(body.homeX).toBe(Math.round(spawn.x));
+      expect(body.homeY).toBe(Math.round(spawn.y));
+    }
+  });
+});
+
+describe('a hungry body with nothing worth eating in reach goes home', () => {
+  it('walks back to the range it has eaten instead of looking further', () => {
     const world = new BodyWorld(SEED);
     const spawn = findSpawn(SEED);
     const tile = richTile(world, SEED);
     const body = standing(world, tile.x, tile.y);
     body.homeX = Math.round(spawn.x);
     body.homeY = Math.round(spawn.y);
-    const home = { x: body.homeX, y: body.homeY };
-    // Nearly full: what fits is less than the meal a home moves for.
-    body.energyKcal = glycogenCapacity(body) - 20;
-    body.action = 'forage';
-    body.goalX = tile.x;
-    body.goalY = tile.y;
-    body.engaged = true;
-    body.actionUntil = 0;
-
-    stepBodies(world, [body], 2, 0.05);
-
-    expect(body.homeX).toBe(home.x);
-    expect(body.homeY).toBe(home.y);
-  });
-
-  it('moves a home for a documented meal, not for a mood', () => {
-    expect(BODY.HOME_MEAL_KCAL).toBeGreaterThan(0);
-    expect(Number.isFinite(BODY.HOME_MEAL_KCAL)).toBe(true);
-    // Less than a full store, so that an empty body can always make the meal.
-    expect(BODY.HOME_MEAL_KCAL).toBeLessThan(glycogenCapacity(standing(new BodyWorld(SEED), 0, 0)));
-  });
-});
-
-describe('a hungry body on stripped ground goes to the richest ground it can see', () => {
-  it('aims at the frontier instead of walking home to what it has eaten', () => {
-    withNarrowEyes(() => {
-      const { world, body, tile } = strippedWorld();
+    // The eyes narrowed for the test, so that "everything it can see" is a patch
+    // a test can actually strip. It is the world's own parameter.
+    const radii = BODY.SCAN_RADII;
+    (BODY as { SCAN_RADII: number[] }).SCAN_RADII = [2, 3, 4];
+    try {
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (Math.hypot(dx, dy) > 4.6) continue;
+          // Six takes a tile: the share is 0.35 a time, so nothing inside the
+          // ring is worth stopping for any more.
+          for (let n = 0; n < 6; n++) {
+            world.now = 0;
+            world.takeFrom(tile.x + dx, tile.y + dy, 0);
+          }
+        }
+      }
+      world.now = 2;
       expect(atWorkHere(world, 'forage', body.x, body.y)).toBe(false);
+      body.energyKcal = 200;
+
+      body.action = 'idle';
+      body.goalX = null;
+      body.goalY = null;
+      body.engaged = false;
+      body.actionUntil = 0;
 
       stepBodies(world, [body], 2, 0.05);
 
-      expect(body.action).toBe('forage');
-      expect(body.goalX).not.toBeNull();
-      // It aims at ground that still grows something, and it walks *towards more
-      // than it stands on*: the whole ring it can see has been eaten down to
-      // thin, so the only reason to move is that some of it is less thin.
-      const goalX = Math.round(body.goalX as number);
-      const goalY = Math.round(body.goalY as number);
-      const aimed = world.local(goalX, goalY).food;
-      const here = world.local(Math.round(body.x), Math.round(body.y)).food;
-      expect(aimed).toBeGreaterThan(0);
-      expect(aimed).toBeGreaterThan(here);
-      expect(Math.hypot(goalX - body.x, goalY - body.y)).toBeGreaterThan(0.5);
-      // And it is not the home it has eaten: a body that walked back to the
-      // stripped range would be the loop this unit ends.
-      expect(Math.hypot(goalX - body.homeX, goalY - body.homeY))
-        .toBeGreaterThan(Math.hypot(body.x - body.homeX, body.y - body.homeY) - 1);
-    });
-  });
-
-  it('decides the same thing twice in the same world: no clock, no draw', () => {
-    const aim = (): { world: BodyWorld; x: number | null; y: number | null } => {
-      const { world, body } = strippedWorld();
-      stepBodies(world, [body], 2, 0.05);
-      return { world, x: body.goalX, y: body.goalY };
-    };
-    const a = withNarrowEyes(aim);
-    const b = withNarrowEyes(aim);
-    expect({ x: a.x, y: a.y }).toEqual({ x: b.x, y: b.y });
-    expect(a.world.now).toBe(b.world.now);
+      // The reflex abstains: with nothing worth eating inside the reach it does
+      // not go looking, it does something else where it stands. This is the
+      // pinned band, and the assertion is the defect in one line — the body is
+      // hungry, the food is further than its eyes reach, and it does not set out.
+      expect(body.action).not.toBe('forage');
+    } finally {
+      (BODY as { SCAN_RADII: number[] }).SCAN_RADII = radii;
+    }
   });
 });

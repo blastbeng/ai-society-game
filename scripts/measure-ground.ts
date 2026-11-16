@@ -56,14 +56,7 @@ const REGROW = Number(arg('regrow', String(FLORA.REGROWTH_DAYS)));
  */
 const BAND = Number(arg('band', '0'));
 if (BAND > 0) (BODY as { BAND_SIZE: number }).BAND_SIZE = BAND;
-/**
- * Whether a meal carries a body's home with it (session 51). `fixed` is the
- * ablation: `HOME_MEAL_KCAL` at infinity is the world before this unit, where a
- * home was the spawn for ever. It is one number of the world's own parameters,
- * so the two arms differ in the mechanism and in nothing else.
- */
-const HOME = arg('home', 'moves');
-if (HOME === 'fixed') (BODY as { HOME_MEAL_KCAL: number }).HOME_MEAL_KCAL = Number.POSITIVE_INFINITY;
+
 
 function run(seed: number): void {
   const rt: WorldRuntime = createRuntime({

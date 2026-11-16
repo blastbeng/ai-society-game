@@ -461,7 +461,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.05 min at 1×) |
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
-| `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter. Two ways to read the same rings (session 51): `near` stops at the first ring that has anything, `rich` sweeps every ring and keeps the tile that gives the most — what a hungry body does when nothing it can see is worth eating |
+| `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
 | `ARRIVE_TILES` | `0.35` | the radius at which a body **stands on** a place instead of near it: below half a tile, so the walk puts it into the tile it named. The walk and the arrival test read the same number — with `REACH_TILES` (1.3) they disagreed and a thirsty body stopped a tile short of the bank, drank from the aim point or from nothing, and died there (session 30) |
 | `WATER_COVER_RADIUS_TILES` | `48` | one flood of the ground serves the whole band; `WATER_PATH_STEPS` 600 |
 | `WATER_COVER_GROW_TILES` | `96` | how far the water disc grows when it comes up empty before a body is told it stands in a desert. A budget of the flood, not a property of the ground: 37 of 41 measured stranded places needed 49–96 steps (session 32). The cost is paid only where the small disc failed (0.66 s against 0.15 s at 48), and the wider field is kept for every body standing in it |
@@ -469,7 +469,6 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `TILE_CACHE` / `WEATHER_CACHE` / `LOCAL_CACHE` | `24 000` / `4 096` / `8 192` | render/sampling caches: evictable, never state |
 | `PICK_SWEEP_MINUTES` | `60` | how often the eaten-ground list is swept of the marks that have grown back — a compaction, not a cap (session 50) |
 | `EDIBLE_FOOD` | `0.16` | the standing productivity at or above which ground is worth stopping for: one number, read by the reflex that looks for food, by the policy's own `forage` verb and by `atWorkHere`, which ends a walk. Before session 51 it was the literal `0.16` written in three places |
-| `HOME_MEAL_KCAL` | `200` | the meal, in kcal actually swallowed by one gathering act, that carries a body's **home** to the tile it ate on (session 51). A nibble moves nothing, because a body that is nearly full eats little of what it finds. `POSITIVE_INFINITY` is the ablation `scripts/measure-ground.ts --home fixed` runs |
 
 **Flora** (`packages/world/src/params.ts` → `FLORA`, session 50). What grows on the ground, and what taking it costs the ground:
 
@@ -889,69 +888,74 @@ nobody playing is unaffected.
 
 ## 5. What changed
 
-### 2026-11-16, session 51 — a home is the ground that feeds you
+### 2026-11-16, session 51 — the band is pinned, and why it stays pinned
 
-Session 50 took the bottom out of the meadow; this session found out what the band
-does on ground it has already eaten, and it was the loop the mechanism implied. A
-home range was the *spawn*, for life: a body ate its range down, walked out to
-what was left, ate there, and the leash it keeps for safety called it back to the
-stripped place. Measured on the shipped world before this unit
-(`scripts/measure-ground.ts`, seeds 1234/7/8, 30 **and** 60 simulated days):
-**6.6–11.0 tiles from where it started at either length**, 167–226 tiles walked
-per body per day — a band pacing a circle ten tiles wide, all day, for ever.
+Session 50 took the bottom out of the meadow and handed over one sentence: "a band
+that must leave its home range is a band that meets the world". This session asked
+the shipped code what it does on ground it has already eaten, built the mechanism
+that lets it leave, measured it, and **took it back**. The finding is the unit.
 
-Two halves, no content, one sentence each:
+**What the world does today** (`scripts/measure-ground.ts`, seeds 1234/7/8, 30
+*and* 60 simulated days): the band is **6.6–11.0 tiles from where it started at
+either length**, walking 167–226 tiles per body per day. `homeDriftTiles` — the
+new number in that harness — is **0.0 on every run**: a home never moves. A band
+walking 10 km a day inside a circle 40 m wide is not foraging, it is eating its
+range, walking out to what is left, being called home by the leash and starting
+again.
 
-- **A hungry body goes to the richest ground it can see.** `scan` gained a second
-  way to read its rings: `near` (the nearest thing worth eating, unchanged) and
-  `rich` (every ring, the tile that gives the most). When nothing inside the reach
-  passes `BODY.EDIBLE_FOOD` the reflex no longer abstains and fall through to the
-  walk home — it aims at the frontier of what it has eaten.
-- **A meal carries the home with it.** `BODY.HOME_MEAL_KCAL` (200 kcal actually
-  swallowed by one gathering act) moves the body's home to the tile it ate on, so
-  the leash, the windbreak it sleeps in and the range it wanders are anchored to
-  ground that has fed it. A nibble moves nothing; `POSITIVE_INFINITY` is the
-  ablation.
+**The mechanism, and what it measured.** A meal of 200 kcal actually swallowed
+carried the body's home to the tile it ate on, and a hungry body whose reach held
+nothing above `BODY.EDIBLE_FOOD` aimed at the richest ground it could see instead
+of abstaining. Measured against the ablation (the same code with the meal at
+infinity, which reproduces the pre-unit numbers to the digit on seed 1234):
 
-**Measured, one parameter moved** (`--home fixed` is the same code with the meal
-at infinity — it reproduces the pre-unit numbers to the digit on seed 1234, so the
-ablation isolates exactly the mechanism):
+| seed, days | tiles from home (fixed → moves) | tiles walked / body / day | ground marks | dead |
+| --- | --- | --- | --- | --- |
+| 1234, 30 | 9.8 → **69.3** | 214.1 → **154.6** | 655 → **2 037** | 1 → **0** |
+| 7, 30 | 10.6 → **24.9** | 224.5 → **174.8** | 782 → **1 269** | 0 → 0 |
+| 8, 30 | 7.7 → **24.5** | 167.3 → **120.3** | 846 → **1 590** | 0 → 0 |
+| 7, 60 | 11.0 → **24.0** | 226.6 → **172.9** | 800 → **1 383** | 0 → 0 |
+| 8, 60 | 6.6 → **45.7** | 167.5 → **115.9** | 781 → **1 545** | 0 → 0 |
+| 1234, 60 | 10.0 → **128.4** | 213.2 → **157.5** | 738 → **2 224** | 1 → **0** |
 
-| seed, days | tiles from home (fixed → moves) | home drift | tiles walked / body / day | ground marks | dead |
-| --- | --- | --- | --- | --- | --- |
-| 1234, 30 | 9.8 → **69.3** | 0 → **70.0** | 214.1 → **154.6** | 655 → **2 037** | 1 → **0** |
-| 7, 30 | 10.6 → **24.9** | 0 → 24.8 | 224.5 → **174.8** | 782 → **1 269** | 0 → 0 |
-| 8, 30 | 7.7 → **24.5** | 0 → 24.6 | 167.3 → **120.3** | 846 → **1 590** | 0 → 0 |
-| 7, 60 | 11.0 → **24.0** | 0 → 23.2 | 226.6 → **172.9** | 800 → **1 383** | 0 → 0 |
-| 8, 60 | 6.6 → **45.7** | 0 → 45.0 | 167.5 → **115.9** | 781 → **1 545** | 0 → 0 |
-| 1234, 60 | 10.0 → **128.4** | 0 → **128.5** | 213.2 → **157.5** | 738 → **2 224** | 1 → **0** |
+The band covered **2.5–13× the ground while walking 20–30 % less** — moving on is
+*cheaper* than circling, because a circle is re-eaten ground.
 
-Read what it says: the band covers **2.5–13× the ground** while walking **20–30 %
-less**, and the ground under it is thinner on average (mean loss 0.53 → 0.25 on
-seed 1234) because its pressure is spread instead of concentrated — a band that
-moves on is *cheaper* than one that circles, and this is the first time the world
-has shown that. The one death of the old world (hypothermia, seed 1234) does not
-happen: a band that keeps moving keeps finding windbreaks.
+**Why it was taken back: two measured blockers.**
 
-**Verdicts.** `scan` — **rewritten** (one sweep with a comparator, not two copies
-of the loop); the literal `0.16` in three places — **deleted**, `BODY.EDIBLE_FOOD`
-is the one number; `atWorkHere`, the fuel branch and `takeQuietVerb` — **kept,
-re-pointed** at the parameter; the frontier sweep — **new**, and *not measured
-binding* here (with the home fixed it never fired at these horizons, which is why
-the `fixed` column equals the pre-unit world); the home move — **new**, measured
-above. The test session 50 committed red (`ontology.test.ts`, a ratio of 0.91
-where the technique's factor is 1.4) is **fixed**: the second arm read the food
-tile in the first arm's world and was placed on a poorer one, exactly
-`TAKE_SHARE`'s 0.65 arriving through the search.
+1. **It dispersed the band, and a band that is apart cannot teach.** The full
+   suite caught it: `packages/world/test/transmit.test.ts > a real band, stepped
+   by the clock > copies a record from one body to another without being told to`
+   came back `expected 0 to be greater than 0`. With a home each, the teacher
+   walked away from the pupil and the S3 transmission mechanism stopped copying —
+   a closed milestone quietly broken by a change to where people *stand*. A home
+   that belongs to a body is not the same thing as a band that holds together; the
+   mechanism the world needs is a home that belongs to the *group*, and that is a
+   record the simulation does not have (S6's camp).
+2. **A travelling band pays for every chunk it visits.** A CPU profile
+   (`--cpu-prof`) of an 8-simulated-day run puts **53 of 74 s in the terrain
+   path** (`fbm` 24.3 s, `valueNoise` 11.2 s, `heightAt` 6.1 s, `makeTile` 3.5 s,
+   hydrology flood 3.4 s) against ~5 s in `body.ts`: on the x86 host the same
+   30-day run costs **75 s of CPU against 10 s** pinned. At the deployment that
+   is only ≈ 0.09 ms per tick — the game does not notice — but every test that
+   compresses a month into seconds pays it in full (`body.test.ts` 28.8 s → 335 s,
+   the whole suite 159 s → 481 s), and a generated tile costs ≈ 1.2 ms, which is
+   slow for the one thing an infinite map makes for ever.
 
-**Declared, not done.** A body's home is its own, not the band's: eighteen bodies
-that ate in three patches have three homes, and what keeps the band together is
-still the huddle, the cry and the bonds, not a place. A *place* that a group
-carries — the thing S6 will call a camp — is a record the world does not have yet.
-And a band that has eaten everything it can see still dies where it stands: the
-frontier sweep aims at the best tile in 72 tiles, not at ground it has never
-visited, because a body has no memory of places (the unit session 50 built and
-measured inert, and this session did not re-open).
+**What was kept.** `BODY.EDIBLE_FOOD` (0.16, the literal written in three places,
+now one parameter — no behaviour change); `homeDriftTiles` in
+`scripts/measure-ground.ts`, the number this defect shows up in; and
+`packages/world/test/home.test.ts`, three tests that **pin today's behaviour** —
+a meal does not move a home, a band of eighteen bodies has one home, a hungry body
+with nothing worth eating in reach does not set out — so the next attempt starts
+from a known state and no future session mistakes "the band stays" for "the band
+never needed to move". The home-move, the frontier sweep and `HOME_MEAL_KCAL` —
+**deleted**, with the numbers above left in the record and in the vision.
+
+**The next unit this names**: make the terrain path cheap (≈ 1.2 ms a tile is a
+defect of the generator, paid by the map's streamer too), and give the band a
+place that belongs to the *group*; then the band can travel, and it can travel
+together.
 
 ### 2026-11-16, session 50 — the ground gives what grows on it
 
@@ -5770,22 +5774,27 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
-- **A home is each body's own, so a band has as many homes as it has people
-  (declared 2026-11-16, session 51).** `HOME_MEAL_KCAL` moves the home of the
-  body that ate, not of the group it belongs to. What still holds a band together
-  is the huddle, the cry and the bonds — and a *place the group carries* (the camp
-  S6 will need) is a record the world does not have. Measured consequence: at 30
-  days on seeds 7 and 8 the band is 24.5–24.9 tiles from where it started while
-  each body's own home is 24.6–24.8 from its own start — the group moves as a
-  group *because it eats together*, not because it has a place.
-- **The frontier sweep is a capability with no measurement behind it (declared
-  2026-11-16, session 51).** `scan`'s `rich` mode exists for the case where
-  nothing in reach passes `BODY.EDIBLE_FOOD`; with the home fixed it never fired
-  in the 12 runs of `scripts/measure-ground.ts` (the `--home fixed` column equals
-  the pre-unit world to the digit), so the number that would justify it — a band
-  surviving on ground stripped below the threshold — has not been produced. It
-  does what the reflex abstaining did not, and it is tested in
-  `packages/world/test/home.test.ts`, and that is all that can be said.
+- **The band is pinned, and both ways out are measured and blocked (declared
+  2026-11-16, session 51).** A home range is the place a body was born into and
+  returns to for life; with a ground that gives only what stands on it the band
+  eats its range and cannot leave it (`6.6–11.0` tiles from where it started at
+  thirty and at sixty days, `homeDriftTiles` 0.0). Letting a meal carry a body's
+  home did make the band travel — **2.5–13×** the ground, 20–30 % less walking —
+  and was **taken back** in the same session for two measured reasons: it
+  dispersed the band, so `transmit.test.ts` stopped copying a record from one
+  body to another (S3 depends on people standing near each other), and a
+  travelling band pays for every chunk it visits. Both blockers are named with
+  their numbers in §5; the next unit is a home that belongs to the *group* and a
+  terrain path cheaper than the ≈ 1.2 ms a generated tile costs today.
+- **A generated tile costs ≈ 1.2 ms, and the map's streamer pays it too
+  (declared 2026-11-16, session 51).** A CPU profile (`--cpu-prof`) of an
+  8-simulated-day run puts **53 of its 74 s in the terrain path** — `fbm` 24.3 s,
+  `valueNoise` 11.2 s, `heightAt` 6.1 s, `makeTile` 3.5 s, the hydrology flood
+  3.4 s — against ~5 s in `body.ts`. Nothing in the shipped world walks far enough
+  to feel it today (the band stays on ~10 tiles, whose chunks stay cached); a band
+  that travelled cost **75 s of CPU for 30 simulated days against 10 s**, and the
+  same cost would appear the first time the camera or a migration crosses ground
+  nobody has generated. It is a defect of the generator, not of the bodies.
 - **The training batch is a queue, not a curriculum (declared 2026-11-16,
   session 49).** The constitution lets the LLM chain curate the batches (credit
   assignment, priority, curriculum) with a deterministic fallback when the chain
