@@ -299,6 +299,32 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
+**Next units, requested by the owner on 2026-11-16** (not started; each is one
+session and each keeps Rule Zero — mechanisms, never content):
+
+1. **Fire physics.** A front burns the sea today, and it spreads as a circle. It
+   must spread as *fire* does: fuel per tile (what grows and how dry it is), wind
+   pushing the front and bending it, slope carrying it uphill faster than down,
+   and water stopping it — a coastline, a lake and a wet marsh are barriers, not
+   fuel. The circle is a placeholder in `packages/world/src/fire.ts`.
+2. **Extinction and repopulation.** If every body of a world dies, the world must
+   offer two ways out, once, in a **persistent** prompt: reset the world to day 1
+   exactly as the admin panel's reset does, or **repopulate at the current day** —
+   a new band spawns into the existing world with its seed, its resources, its
+   structures and its history untouched. No silent respawn, no hidden cap.
+3. **More natural disasters**, both random and placed by a hand: storms,
+   hurricanes, meteorites, and whatever else the physical model can carry (a
+   parametric event with an extent, a life, a measured effect on the state, a
+   chronicle record, an audit and a take-back) — SimCity's breadth, without a
+   single written name for a catastrophe in the engine.
+4. **Ground sculpting as a tool.** The dig form is a fixed circle nobody
+   understands. It must become a real terrain tool: **drag with the mouse** to
+   paint an area of the map, choose the operation (dig, raise, level, fill,
+   smooth), choose the material (what the ground is made of) and what to raise
+   (a bank, a causeway, a basin), with the cost, the moved volume and the
+   resulting heights shown before the act — and the same through touch, with a
+   long press to start and a drag to shape.
+
 ## 2. Run it
 
 ```bash
@@ -347,6 +373,8 @@ so there is never a second copy of the world.
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
 | `node scripts/measure-deck.mjs --time 480 --out /tmp/deck` | **where the weather layer actually is**: the same place and minute photographed twice (deck on, deck off) and subtracted, then printed as `{share, min, max, box}` plus each cloud's own position and its shade's offset. `min` is how much the layer darkens the grass (a positive `min` means it only brightens, i.e. no shade), `max` how bright the cloud is, `box` what part of the frame it touches. Options `--cloud --x --y --zoom --w --h --alpha --shadow-alpha`; session 47 used it to prove the shade follows the sun through one day |
+| `node scripts/chat-shot.mjs 'http://127.0.0.1:5173/tools/chat-harness.html' docs/verification/chat-390.png 390 844 mobile` | **the conversation window, measured**: photographs `apps/web/tools/chat-harness.html` (the window alone, shipped CSS, canned transcript) and writes the numbers beside the shot — where the header, thread, tray and composer are, whether the composer is inside the viewport, horizontal overflow, and every touch target's height. On a phone it also **simulates the keyboard** (`?keyboard=1`: the visual viewport shrinks to 55 %) and measures whether the composer is still in sight. URL options `?lang=en`, `?empty=1`, `?keyboard=1` |
+| `node scripts/capture.mjs --url http://127.0.0.1:5173/ --login email:password --talk --talk-say 'Hai acqua?' --out docs/verification/x.png` | the **real window over the real map**: signs in, selects the first living body, presses the sheet's own door and — with `--talk-say` — sends one line and waits for the answer (`--select <bodyId>` picks another body) |
 | `node scripts/gesture-check.mjs --url 'http://127.0.0.1:5173/?preview=1'` | **the map can be moved**: a browser presses, drags, holds, pinches, wheels and types at the canvas, reads the engine's own pointer state and **exits non-zero** if any of them is dead (11 assertions, session 45). Needs a WebGL2 browser; on the x86 host run it with `CHROMIUM_PATH=/usr/bin/google-chrome` against a `vite --host 127.0.0.1` dev server there (the Pi's `/usr/bin/chromium` **does** do WebGL2 through ANGLE/SwiftShader with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` — session 47 corrected the earlier "the Pi has no WebGL2" claim — it is slow, so a frame can take seconds) |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --panel llm-providers --login email:password --out docs/verification/x.png` | a **real-session** shot of a window instead of the map: it signs in through the API, opens Admin → the model gateway through the rail, shows that tab, and falls back to a CDP capture when the blurred veil over an animated canvas never gives Playwright a stable frame (`--panel llm-endpoint\|llm-providers\|llm-chains\|llm-health`) |
 
@@ -911,6 +939,113 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-16, session 54 — the conversation is a chat, and the composer is never behind the keyboard
+
+The window that talks to one body was a card with an inner scroll, and on a phone
+that was three defects at once: **the composer sat below the fold** (reaching the
+box meant scrolling inside the panel), **the keyboard covered it** when it was
+reached, and **the close button could be scrolled out of the window**. The card
+also spent half its height on two large "offer" tiles and offered nothing else to
+do to a body.
+
+**What the window is now.** It is a chat, in the sense a phone means it
+(`apps/web/src/ui/NpcChat.tsx`, `chat.ts`):
+
+- **a header that does not move** — avatar, name, world number, what the body is
+  doing *and the need furthest from full* (three percentages are a dashboard, not
+  a header), and Follow / sheet / close, all 44 px on a phone;
+- **a thread that scrolls alone** — the player's lines right, the body's left, the
+  world's own hour stamped on every line, a day separator (sticky, so it stays
+  readable while the day scrolls), three-dot typing indicator, service notes as
+  service notes, and a "latest" jump when the player has scrolled up to read;
+- **a tray of what a hand may offer** — Food, Water, and two new acts: **Warm** and
+  **Cool**, the air around that body pushed by half the documented ceiling (6 K)
+  at the tightest radius (4 tiles) for the shortest life (30 simulated minutes),
+  two taps to confirm (the chip becomes *Confirm?* for six seconds and says what it
+  will do), reversible because it is a perturbation record with an end like every
+  other. It is a fraction of `PLAYER.FORCE_*`, never a number written in the UI;
+- **a composer pinned to the bottom** — an auto-growing box (Enter sends,
+  Shift+Enter breaks the line), a round send button, `enterKeyHint="send"`,
+  16 px type so no phone zooms the page when the box is focused;
+- **on a phone the window is the screen** — it follows the **visual viewport**
+  (`--chat-vh`, `--chat-vtop`), which is the part of the screen the keyboard leaves
+  visible, so tapping the box raises the keyboard with the box still in sight; the
+  header is also the **handle**: pulled down past 96 px it lets go and closes;
+- **speaker names are gone.** In a one-to-one chat the alignment says who speaks
+  and the header says who the person is; the explanation of what speaking does now
+  appears only while the transcript is empty.
+
+**Measured**, not eyeballed (`scripts/chat-shot.mjs` against
+`apps/web/tools/chat-harness.html`, the shipped stylesheet with a canned
+transcript; and the same window opened from the real sheet over the real map on a
+scratch world):
+
+| size | window | header | thread | tray | composer | chips | overflow X |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1600×1000 | 378 × 660 at (1204, 168) | 56 | 493 | 44 | 57, bottom **827** | 36 px | **0** |
+| 390×844 | **390 × 844 at (0, 0)** | 61 (+15 grip) | 645 | 52 | 63, bottom **844** | **44 px** | **0** |
+| 390×844, keyboard at 464 px | 390 × 464 | 76 | 265 | 52 | bottom **464** | 44 px | 0 |
+
+The keyboard row is the defect this unit exists for: with the visual viewport at
+55 % of the screen the composer ends exactly on its edge, and the thread takes the
+rest. The live run (scratch world, 18 bodies, dev server, Chromium/SwiftShader on
+the Pi) opened the window on `1b0nyyt-0` (Thiampol Vamglour): composer bottom
+827/844 on the desktop and 844/844 on the phone, four chips at 36/44 px, a line
+sent and answered, and the transcript still there when the window is opened again
+— it is the body's memory, read from the server.
+
+**What was judged and changed** in the files this unit touched: the old
+`.talk-*` block of the stylesheet was **deleted** (no component had rendered it
+since the conversation moved into a window of its own — dead CSS is not a
+heritage); the two-button `npc-quick` grid was **replaced** by the scrolling chip
+tray; `npcChatYou`/speaker labels were **dropped** from the markup; `InfoIcon`,
+`SendIcon`, `HeatIcon`, `ColdIcon`, `FoodIcon` and `DropIcon` were **added** to
+`Icons.tsx` so the window draws no characters as icons; `capture.mjs` gained
+`--talk` / `--talk-say`, and `scripts/chat-shot.mjs` + `apps/web/tools/chat-harness.tsx`
+are **new** and are how the art gate is reproduced (`?lang=`, `?empty=1`,
+`?keyboard=1`).
+
+**Verification of this session**
+
+- `npm run typecheck` (world, policy, llm, web, server) — clean.
+- `npm test` — **62 files, 654 tests passed** (six of them new in
+  `apps/web/test/chat.test.ts`: the world clock of a line, the day separators, the
+  breath that opens a group, the empty transcript, and the warmth gesture derived
+  from `PLAYER`).
+- `npm run build` — web bundle and server bundle, exit 0; `apps/web/tools/` is
+  **not** in the bundle (only `index.html` is an entry).
+- Screenshots: `docs/verification/chat2-desktop-1600.png`,
+  `chat2-mobile-390.png`, `chat2-mobile-390-keyboard.png` (the composer on the
+  simulated keyboard), `chat2-mobile-390-empty.png`, and the window over the real
+  isometric map `chat2-live-desktop-1600.png`, `chat2-live-mobile-390.png`.
+  Declared: local Chromium/SwiftShader on the Pi (software rasteriser, not the GPU
+  host), and the live shots come from a **scratch world** on a dev server, not
+  from the deployed instance.
+- Cap audit (`grep -nE "\bcap\b|MAX_|\.slice\(|\.limit\("` over the new and changed
+  files): **7 hits, all budgets of the hand** — `FORCE_TEMP_MAX_K` twice (the
+  ceiling of one perturbation, halved for the gesture), `SPEAK_MAX_CHARS` three
+  times (the length of a line, in the input and the counter), `slice(0, 1)` (the
+  avatar's initial) and `api.conversation(bodyId, 30)` (a **page** of the
+  transcript, loaded again on reopen). Nothing here limits how many bodies exist,
+  how long the world runs or what it keeps.
+- Sandbox audit (`grep -niE "objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending"` over
+  `NpcChat.tsx`): **11 hits, all the word `sending`** (a form's state). No
+  objective, no score, no unlock; every chip names *what it does* ("Food", "Warm"),
+  never what the player should do; nothing is graded.
+- 2D isometric audit: the window is a DOM layer over the map (`grep -niE
+  "three\.js|babylon|voxel|PerspectiveCamera|canvas|webgl"` → **0** in the new
+  files). No elevation, sprite scale or camera parameter moved.
+- Scale audit: no `TILE_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM`
+  touched; the chat never resizes a body.
+
+**Known limits, declared.** The transcript page is the last 30 exchanges (the
+body's own memory of being addressed is `PLAYER.SPEECH_MEMORY`); there is no
+"load older" because the chronicle is where the whole history lives. Two climate
+acts per body are refused by the world while the first is in force (`FORCE_ALREADY`)
+and the window says so. Warm/Cool change the air, not the body: a body that is
+cold in a warm hour warms the way the body layer makes it warm.
 
 ### 2026-11-16, session 53 — the ground is computed once, and a tile costs half
 

@@ -967,48 +967,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .sheet-empty { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--faint); }
 .sheet-hint { margin: 10px 0 0; font-size: 11px; line-height: 1.6; color: var(--faint); }
 
-/* Speaking to one body, and handing it matter.
-   The transcript is a conversation, not a form: the player's line above, the
-   body's answer below, both readable at AA contrast on the night panel. */
-.talk { margin-top: 14px; }
-.talk-lines {
-  list-style: none; margin: 0; padding: 0 2px 0 0;
-  max-height: 208px; overflow-y: auto;
-  display: grid; gap: 10px;
-}
-.talk-line { display: grid; gap: 3px; }
-.talk-said {
-  margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--muted);
-  padding-left: 9px; border-left: 2px solid rgba(255, 255, 255, 0.12);
-  overflow-wrap: anywhere;
-}
-.talk-answer {
-  margin: 0; font-size: 12.5px; line-height: 1.55; color: #e9f2f6;
-  overflow-wrap: anywhere;
-}
-/* A line the body layer said instead of a model is marked, not hidden: the
-   player must be able to tell an answer from the chain from the body's own act. */
-.talk-answer.via-fallback { color: #cfd9e2; font-style: italic; }
-.talk-input { display: flex; gap: 6px; margin: 10px 0 0; align-items: center; }
-.talk-input input {
-  flex: 1; min-width: 0; height: 38px; padding: 0 10px;
-  border-radius: 9px; border: 1px solid var(--border);
-  background: rgba(9, 20, 34, 0.72); color: var(--text); font-size: 12.5px;
-}
-.talk-input input::placeholder { color: var(--faint); }
-.talk-input input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.talk-input .wide-btn { width: auto; min-width: 74px; padding: 0 14px; height: 38px; flex: none; }
-.gift-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-.gift-row .wide-btn { height: 38px; }
-.talk-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--accent); }
-.talk-error { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: #e79c9a; }
-.talk .wide-btn:focus-visible, .gift-row .wide-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (max-width: 620px) {
-  /* Touch targets: 44 px is the floor, and the sheet is the whole lower panel. */
-  .talk-input input, .talk-input .wide-btn { height: 44px; }
-  .gift-row .wide-btn { height: 44px; }
-  .talk-lines { max-height: 168px; }
-}
+/* The old inline transcript of the sheet is gone: the conversation is a window
+   of its own (`NpcChat`), and the sheet answers what the body is. */
+
 
 /* What a body answered, over its head, in the world.
    A DOM layer over the stage: crisp type at every zoom, one animation frame for
@@ -1286,83 +1247,193 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .llm-dot.ok { background: var(--accent); box-shadow: 0 0 8px rgba(87, 199, 184, 0.8); }
 .llm-dot.off { background: var(--danger); }
 
-/* The conversation with one body: a window of its own, never a section of the
-   sheet. The body stays visible in the header, the words are bubbles, and the
-   hand that offers matter is a pair of labelled actions rather than two names
-   of things the player has to decode. */
-/* The window itself carries the panel chrome: it is the panel, not a section
-   inside one, so it must read as a window over the map at every zoom. */
+/* The conversation with one body: a chat, in the sense a phone means it.
+   A header that stays put and says who is speaking and how they are, a thread
+   that scrolls on its own and stamps every line with the world's own hour, a tray
+   of what a hand may offer, and a composer pinned to the bottom — never below the
+   thread, never behind the keyboard. The window has a height of its own so that
+   the thread is the only thing that moves. */
+.map-npc-chat {
+  top: 168px; right: 18px; width: 378px;
+  height: min(660px, calc(100vh - 288px));
+  max-height: none; overflow: hidden;
+}
 .npc-chat {
-  display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); padding: 13px 14px;
+  display: flex; flex-direction: column; min-height: 0; height: 100%;
   background: var(--panel); border: 1px solid var(--border);
-  border-radius: var(--radius); box-shadow: var(--shadow);
-  backdrop-filter: blur(12px);
+  border-radius: 16px; box-shadow: var(--shadow);
+  backdrop-filter: blur(14px); overflow: hidden;
 }
-.npc-chat-life { font-size: 10.5px; font-weight: 400; color: var(--muted); }
-.npc-chat-head { display: flex; align-items: flex-start; gap: 9px; }
-.npc-chat-head .body-dot { margin-top: 6px; }
+.npc-chat.dragging { transition: none; }
+
+/* The handle a thumb pulls: on a phone it is what the close button is on a desk. */
+.npc-chat-grip { display: none; }
+
+.npc-chat-head {
+  display: flex; align-items: center; gap: 10px; padding: 11px 12px 10px;
+  border-bottom: 1px solid var(--border); background: rgba(11, 24, 40, 0.72);
+  flex: none;
+}
+.npc-avatar {
+  width: 34px; height: 34px; flex: none; border-radius: 50%;
+  display: grid; place-items: center; font-family: var(--font-display); font-size: 15px;
+  color: #08151f; background: #57c7b8;
+}
+.npc-avatar.warn { background: #e8b86d; }
+.npc-avatar.bad { background: #e07a78; }
 .npc-chat-id { flex: 1; min-width: 0; }
-.npc-chat-name { display: flex; align-items: baseline; gap: 7px; font-size: 13px; font-weight: 600; }
-.npc-chat-number { font-size: 10.5px; color: var(--faint); }
-.npc-chat-state { margin-top: 1px; font-size: 10.5px; color: var(--muted); }
-.npc-chat-tools { display: flex; gap: 2px; }
-.npc-chat-subbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  border-top: 1px solid var(--border); padding-top: 8px;
+.npc-chat-name { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.npc-chat-title {
+  font-size: 14px; font-weight: 600; color: #f1f7f6;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.npc-chat-empty {
-  border: 1px dashed var(--border); border-radius: 10px; padding: 14px 12px;
-  color: var(--muted); font-size: 11.5px; line-height: 1.55; text-align: center;
+.npc-chat-title.unnamed { color: var(--muted); font-style: italic; font-weight: 400; }
+.npc-chat-number { font-size: 10px; color: var(--faint); flex: none; }
+.npc-chat-state {
+  display: flex; align-items: center; gap: 6px; margin-top: 2px;
+  font-size: 11px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.npc-chat-empty p { margin: 0; }
-.npc-thread {
-  list-style: none; margin: 0; padding: 2px; display: grid; gap: 10px;
-  max-height: 258px; overflow-y: auto;
+.npc-chat-state .body-dot { flex: none; }
+.npc-chat-tools { display: flex; gap: 2px; flex: none; }
+.npc-chat-tools .icon-btn { width: 34px; height: 34px; }
+
+/* The thread is the only scrolling part of the window. */
+.npc-chat-body {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 12px 8px; position: relative; scrollbar-width: thin;
+  /* A short conversation sits at the bottom, where a chat keeps it: the newest
+     line is next to the composer, not floating at the top of an empty window. */
+  display: flex; flex-direction: column;
 }
-.npc-turn { display: grid; gap: 5px; }
+.npc-thread { list-style: none; margin: auto 0 0; padding: 0; display: grid; gap: 3px; }
+.npc-day { display: flex; justify-content: center; margin: 8px 0 6px; position: sticky; top: -4px; z-index: 2; }
+.npc-day span {
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted); background: rgba(22, 36, 52, 0.94);
+  border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+  backdrop-filter: blur(6px);
+}
+.npc-turn { display: flex; flex-direction: column; gap: 2px; }
+.npc-turn.opens { margin-top: 8px; }
 .npc-bubble {
-  max-width: 92%; padding: 7px 10px; border-radius: 12px;
-  font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+  position: relative; max-width: 84%; padding: 7px 11px 17px;
+  border-radius: 14px; font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.npc-bubble p { margin: 0; }
-.npc-bubble .npc-who {
-  display: block; margin-bottom: 2px; font-size: 9.5px;
-  letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint);
+.npc-bubble p { margin: 0; white-space: pre-wrap; }
+.npc-stamp {
+  position: absolute; right: 9px; bottom: 4px;
+  font-size: 9px; color: rgba(226, 238, 245, 0.55);
 }
 .npc-bubble.mine {
-  justify-self: end; color: #e8f6f2;
-  background: rgba(87, 199, 184, 0.14); border: 1px solid rgba(87, 199, 184, 0.3);
-  border-bottom-right-radius: 4px;
+  align-self: flex-end; color: #eaf7f4;
+  background: rgba(87, 199, 184, 0.16); border: 1px solid rgba(87, 199, 184, 0.32);
+  border-bottom-right-radius: 5px;
 }
+.npc-bubble.mine .npc-stamp { color: rgba(226, 247, 242, 0.55); }
 .npc-bubble.theirs {
-  justify-self: start; background: rgba(148, 163, 184, 0.1);
-  border: 1px solid var(--border); border-bottom-left-radius: 4px;
+  align-self: flex-start; background: rgba(148, 163, 184, 0.12);
+  border: 1px solid var(--border); border-bottom-left-radius: 5px;
 }
 /* A line the body layer said instead of a model is marked, not hidden. */
-.npc-bubble.theirs.via-fallback { font-style: italic; color: #cfd9e2; }
-.npc-bubble.pending { opacity: 0.7; font-style: italic; }
-.npc-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.npc-action {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left;
-  border-radius: 10px; border: 1px solid var(--border); background: rgba(9, 20, 34, 0.55);
-  color: var(--text); padding: 7px 10px; cursor: pointer; font: inherit;
+.npc-bubble.theirs.via-fallback { font-style: italic; color: #d3dee7; }
+.npc-bubble.pending { padding-bottom: 7px; }
+.npc-typing { display: inline-flex; gap: 3px; align-items: center; height: 14px; }
+.npc-typing i {
+  width: 5px; height: 5px; border-radius: 50%; background: var(--muted);
+  animation: npc-typing 1.1s infinite ease-in-out;
 }
-.npc-action:hover:not(:disabled) { border-color: rgba(87, 199, 184, 0.45); background: rgba(87, 199, 184, 0.08); }
+.npc-typing i:nth-child(2) { animation-delay: 0.15s; }
+.npc-typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes npc-typing {
+  0%, 60%, 100% { opacity: 0.35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+.npc-chat-empty {
+  border: 1px dashed var(--border); border-radius: 12px; padding: 16px 14px; margin: auto 0;
+  color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center;
+}
+.npc-chat-empty p { margin: 0; }
+/* What the world said instead of a line: a service note, as a chat prints one. */
+.npc-service {
+  margin: 10px auto 0; max-width: 92%; text-align: center;
+  font-size: 11px; line-height: 1.5; color: #9fd7cd;
+  background: rgba(87, 199, 184, 0.1); border: 1px solid rgba(87, 199, 184, 0.22);
+  border-radius: 10px; padding: 6px 10px;
+}
+.npc-service.bad {
+  color: #f0b3b1; background: rgba(224, 122, 120, 0.12); border-color: rgba(224, 122, 120, 0.3);
+}
+.npc-jump {
+  position: sticky; bottom: 2px; margin: 8px 0 0 auto; display: flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(87, 199, 184, 0.4); background: rgba(11, 24, 40, 0.94);
+  color: var(--accent); font-size: 11px;
+}
+.npc-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* What the hand may offer: a row of chips that scrolls when the tray is wider
+   than the window. Food and water first — the two things a body needs before
+   anything else — then the air around it, which is a documented perturbation of
+   the weather and not a number written here. */
+.npc-tray {
+  flex: none; display: flex; gap: 6px; padding: 8px 12px 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+.npc-tray::-webkit-scrollbar { display: none; }
+.npc-action {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  min-height: 36px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: rgba(9, 20, 34, 0.6);
+  color: var(--text); font: inherit; font-size: 12px; white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.npc-action svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.npc-action:hover:not(:disabled) { border-color: rgba(87, 199, 184, 0.45); background: rgba(87, 199, 184, 0.1); }
 .npc-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .npc-action:disabled { opacity: 0.45; cursor: not-allowed; }
-.npc-action-icon { flex: none; font-size: 16px; color: var(--accent); }
-.npc-action-text { display: grid; gap: 1px; min-width: 0; }
-.npc-action-text strong { font-size: 11.5px; font-weight: 600; }
-.npc-action-text em { font-style: normal; font-size: 10px; color: var(--muted); }
-.npc-chat-notes { display: grid; gap: 2px; }
-.npc-count { display: none; flex: none; font-size: 9.5px; }
+.npc-action.armed {
+  border-color: rgba(232, 184, 109, 0.7); background: rgba(232, 184, 109, 0.16);
+  color: #f6e3c4;
+}
+.npc-action.armed svg { color: var(--gold); }
+.npc-arm, .npc-chat-hint {
+  margin: 7px 12px 0; font-size: 10.5px; line-height: 1.5; flex: none;
+}
+.npc-arm { color: var(--gold); }
+.npc-chat-hint { color: var(--faint); }
+
+/* The composer: the one thing that must never be out of reach. */
+.npc-composer {
+  flex: none; position: relative; display: flex; align-items: flex-end; gap: 8px;
+  margin-top: 8px; padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border); background: rgba(8, 18, 30, 0.6);
+}
+.npc-composer textarea {
+  flex: 1; min-width: 0; min-height: 38px; max-height: 104px;
+  padding: 9px 13px; border-radius: 20px; resize: none; overflow-y: auto;
+  border: 1px solid var(--border); background: rgba(9, 20, 34, 0.86);
+  color: var(--text); font: inherit; font-size: 13px; line-height: 1.45;
+}
+.npc-composer textarea::placeholder { color: var(--faint); }
+.npc-composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.npc-send {
+  flex: none; width: 38px; height: 38px; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center;
+  border: 1px solid rgba(87, 199, 184, 0.45); background: rgba(87, 199, 184, 0.18);
+  color: var(--accent);
+}
+.npc-send svg { width: 18px; height: 18px; }
+.npc-send:hover:not(:disabled) { background: rgba(87, 199, 184, 0.3); }
+.npc-send:disabled { opacity: 0.4; cursor: not-allowed; }
+.npc-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.npc-count { position: absolute; top: -8px; right: 62px; display: none; font-size: 9.5px; }
 .npc-count.near { display: inline; color: var(--gold); }
-.npc-composer .wide-btn { width: auto; min-width: 78px; padding: 0 14px; flex: none; }
 .sheet-actions.two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .sheet-actions.two .wide-btn { padding: 0 8px; }
-/* The chat needs more room than the sheet: it carries a thread, not a list of
-   facts, so the right column starts higher and ends lower on the map. */
-.map-npc-chat { top: 200px; max-height: calc(100vh - 330px); }
+
 
 @media (max-width: 980px) {
   .llm-chains-grid { grid-template-columns: 1fr; }
@@ -1382,8 +1453,36 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .llm-foot-actions .wide-btn { flex: 1; }
 }
 @media (max-width: 620px) {
-  .map-body-sheet.map-npc-chat { top: auto; bottom: 84px; max-height: 58vh; }
-  .npc-thread { max-height: 30vh; }
-  .npc-action { min-height: 48px; }
-  .npc-quick { grid-template-columns: 1fr; }
+  /* A phone gets the whole screen: a chat is not a card floating over a map while
+     the keyboard is up. The window follows the visual viewport, so the composer
+     sits on the keys instead of behind them, and the header is the handle that
+     closes it. */
+  .map-body-sheet.map-npc-chat {
+    position: fixed; left: 0; right: 0; top: var(--chat-vtop, 0px);
+    width: auto; height: var(--chat-vh, 100dvh); max-height: none; z-index: 40;
+  }
+  .npc-chat {
+    border-radius: 0; border: 0;
+    background: linear-gradient(180deg, rgba(11, 24, 40, 0.98), rgba(8, 16, 27, 0.995));
+    transform: translateY(var(--chat-drag, 0px));
+    transition: transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    padding-top: env(safe-area-inset-top);
+  }
+  .npc-chat.dragging { transition: none; }
+  .npc-chat-grip {
+    display: flex; justify-content: center; padding: 8px 0 2px; flex: none;
+    touch-action: none; cursor: grab;
+  }
+  .npc-chat-grip span { width: 42px; height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.45); }
+  .npc-chat-head { padding-top: 6px; touch-action: none; }
+  .npc-chat-body { padding: 14px 14px 8px; }
+  .npc-bubble { max-width: 90%; font-size: 14px; }
+  .npc-action { min-height: 44px; font-size: 13px; }
+  .npc-action svg { width: 18px; height: 18px; }
+  .npc-chat-tools .icon-btn { width: 44px; height: 44px; }
+  /* 16 px is the size at which no phone zooms the page when the box is focused. */
+  .npc-composer textarea { font-size: 16px; min-height: 44px; }
+  .npc-send { width: 44px; height: 44px; }
+  .npc-send svg { width: 20px; height: 20px; }
+  .npc-arm, .npc-chat-hint { font-size: 11.5px; }
 }

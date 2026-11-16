@@ -775,6 +775,7 @@ export default function App() {
                     onDetails={closeTalkWindow}
                     onAnswer={say}
                     onGift={onGift}
+                    onChanged={refreshState}
                   />
                 </div>
               );

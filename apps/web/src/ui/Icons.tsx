@@ -125,6 +125,66 @@ export function TalkIcon(p: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** The sheet behind the person: a mark, not a word. */
+export function InfoIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <circle cx="12" cy="12" r="8.4" />
+      <path d="M12 10.6v5.2M12 7.6v.6" />
+    </svg>
+  );
+}
+
+/** Sending a line: the mark of the composer, at every size. */
+export function SendIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <path d="M4.5 12 20 4.5l-4.2 15.5-4.1-6-7.2-2Z" />
+      <path d="M20 4.5 11.7 14" />
+    </svg>
+  );
+}
+
+/** The air warmed by the hand: a sun standing on the ground. */
+export function HeatIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <circle cx="12" cy="9.5" r="3.4" />
+      <path d="M12 2.8v1.8M12 14.4v1.8M5.6 9.5H3.9M20.1 9.5h-1.7M7.5 5l-1.2-1.2M17.7 15.2l-1.2-1.2M16.5 5l1.2-1.2M6.3 15.2l1.2-1.2" />
+      <path d="M8.6 20.6h6.8" />
+    </svg>
+  );
+}
+
+/** The air cooled by the hand: the same mark, frozen. */
+export function ColdIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <path d="M12 3v18M4.4 7.6l15.2 8.8M19.6 7.6 4.4 16.4" />
+      <path d="m9.4 5.2 2.6 2 2.6-2M9.4 18.8l2.6-2 2.6 2" />
+    </svg>
+  );
+}
+
+/** The hand that carries matter: a bowl of food. */
+export function FoodIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <path d="M3.6 11.4h16.8a8.4 8.4 0 0 1-5.2 7.2H8.8a8.4 8.4 0 0 1-5.2-7.2Z" />
+      <path d="M8.2 8.4c0-1.3.9-2 2-2.6 1.2-.7 2-1.4 2-2.6" />
+    </svg>
+  );
+}
+
+/** The hand that carries water: a drop. */
+export function DropIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <path d="M12 3.4c3.1 3.6 5.6 6.5 5.6 9.6a5.6 5.6 0 1 1-11.2 0c0-3.1 2.5-6 5.6-9.6Z" />
+    </svg>
+  );
+}
+
 export function CloseIcon(p: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base} {...p}>

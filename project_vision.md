@@ -3428,6 +3428,58 @@ ordering and its place in the snapshot decided. A pinned band pays nothing eithe
 way: the same 30-day run costs the same 5 s of CPU before and after, which is why
 this defect is invisible today and blocks the unit session 51 had to take back.
 
+## Session 54 — the conversation is a chat (2026-11-16)
+
+The window that speaks to one body was a card with an inner scroll. On a phone it
+failed at the one thing it exists for: **the composer was inside the scrolling
+area**, so reaching the box meant scrolling the panel, the keyboard then covered
+what had been reached, and the close button could be scrolled out of the window
+entirely. It also carried no per-body act beyond a plate of food and a skin of
+water.
+
+Decisions taken here, binding for the next session that touches this window:
+
+1. **A composer is never inside a scrolling container.** The window is a column
+   whose only scrolling part is the thread; the header, the tray and the composer
+   are `flex: none`. A future panel that puts a text box in a scrollable card
+   reintroduces the defect this unit removed.
+2. **On a phone the window is the screen and it follows the *visual* viewport.**
+   `--chat-vh` / `--chat-vtop` are written by `window.visualViewport`
+   (`resize` and `scroll`), which is the only thing that shrinks when a keyboard
+   opens — the layout viewport does not. This is why tapping the box raises the
+   keyboard with the box still visible. It is not a `100dvh` trick: `dvh` does not
+   know about the keyboard either.
+3. **Closing needs no scroll.** The header (and a grip above it) is a handle:
+   pulled down past `SWIPE_CLOSE_PX = 96` it lets go closed. The close button is in
+   the header, which never moves.
+4. **One-to-one means no speaker labels.** The alignment carries who speaks and
+   the header names the person; the explanation of what speaking does is shown
+   only while the transcript is empty, and it is not a task.
+5. **The hand's gesture is a fraction of the documented ceiling.** `warmthAt` in
+   `apps/web/src/ui/chat.ts` returns `PLAYER.FORCE_TEMP_MAX_K / 2` (6 K) at
+   `PLAYER.FORCE_RADIUS_MIN_TILES` (4 tiles = 16 m) for
+   `PLAYER.FORCE_MINUTES_MIN` (30 simulated minutes), with sign. It is a
+   **perturbation of the weather** — state, digest, expiry, audit, take-back —
+   never a direct write to a body's warmth, and never a number authored in the
+   interface. A future session that wants a stronger gesture changes a documented
+   parameter of `PLAYER`, not this constant.
+6. **Two taps, not two dialogs.** The climate act arms on the first tap (the chip
+   becomes *Confirm?* for six seconds and a line under the tray says what it will
+   do), and acts on the second. Confirmation is required by the constitution and a
+   modal in a chat is a modal too many.
+7. **The art gate of this window is a script, not an opinion.**
+   `apps/web/tools/chat-harness.html` mounts the window alone with the shipped
+   stylesheet and canned transcripts; `scripts/chat-shot.mjs` photographs it at
+   1600×1000 and 390×844, writes the layout numbers beside each shot, and moves a
+   **simulated visual viewport** to prove the composer stays in sight with a
+   keyboard open. Any change to this window must be re-shot through it.
+
+Measured in this session: desktop window 378 × 660, composer bottom 827 of 1000;
+phone 390 × 844 full screen with 44 px targets and no horizontal overflow; with
+the visual viewport at 55 % the composer ends exactly on its edge (464 of 464).
+The same window opened from the real sheet over the real map on a scratch world
+and answered a line, with the transcript still there on reopen.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

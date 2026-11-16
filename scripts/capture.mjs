@@ -33,6 +33,13 @@ const mobile = opt('mobile', 'false') === 'true';
 const login = opt('login', null);
 const select = opt('select', null);
 const follow = opt('follow', null);
+// The conversation with one body is a window of its own, opened from the sheet:
+// `--talk` presses the sheet's own door, so the shot is of the window a player
+// gets, not of a component mounted by a harness. `--talk-say "..."` then types a
+// line and sends it, which is how a transcript (and the body's answer, or the
+// deterministic fallback when the chain is off) appears in the shot.
+const talk = opt('talk', 'false') === 'true';
+const talkSay = opt('talk-say', null);
 // A window of the game rather than the map: `--panel llm-providers` opens the
 // model gateway over the world and shows that tab. It needs `--login`: the
 // gateway is the master admin's, and the map behind it belongs to a world.
@@ -132,7 +139,7 @@ if (await gotIt.count()) {
   await gotIt.first().click({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(600);
 }
-if (select || follow) {
+if (select || follow || talk) {
   // Wait for the band to reach the map, then act on a real body.
   await page.waitForFunction(
     () => window.__ais && window.__ais.setBodies !== undefined && window.__ais.bodies && window.__ais.bodies.size > 0,
@@ -142,13 +149,34 @@ if (select || follow) {
   await page.evaluate(
     ([sel, fol]) => {
       const e = window.__ais;
-      const id = fol || sel;
+      const id = fol || sel || [...e.bodies.keys()][0];
       if (id) e.selectBody(id);
       if (fol) e.followBody(fol);
     },
     [select, follow],
   );
+  await page.waitForTimeout(600);
 }
+if (talk) {
+  // The sheet's own door: words and matter live in a window of their own.
+  await page.getByRole('button', { name: /^(talk|parla)$/i }).first().click({ timeout: 30_000 });
+  await page.waitForSelector('.npc-chat', { timeout: 30_000 });
+  await page.waitForTimeout(700);
+  if (talkSay) {
+    await page.locator('.npc-composer textarea').fill(talkSay);
+    await page.locator('.npc-send').click({ timeout: 10_000 });
+    // The answer is a model's or the body layer's: either way it lands in the
+    // window, and the shot waits for the thread to grow by one turn.
+    await page.waitForFunction(
+      () => document.querySelectorAll('.npc-turn').length >= 1
+        && !document.querySelector('.npc-bubble.pending'),
+      null,
+      { timeout: 90_000 },
+    ).catch(() => {});
+    await page.waitForTimeout(900);
+  }
+}
+
 if (drawer) {
   // The rail is the only way in: a section is what a player opens, not a route.
   const wanted = DRAWER_NAMES[drawer];
