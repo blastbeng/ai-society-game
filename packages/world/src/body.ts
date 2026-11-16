@@ -3190,10 +3190,25 @@ function carry(bodies: Body[], tick: number): void {
   }
 }
 
-/** The first band: a group of human beings with empty hands, at the spawn. */
-export function spawnBand(seed: number, spawn: { x: number; y: number }, tick: number, world: BodyWorld): Body[] {
+/**
+ * The first band: a group of human beings with empty hands, at the spawn.
+ *
+ * `first` is the number the first body of this group is given, and it is what
+ * lets a *later* band arrive: the world draws a person's sex, age, stature and
+ * temperament from `(seed, index)`, so a group that starts at 0 would be the
+ * same eighteen people as the first band — the same lives, relived. A caller
+ * that brings newcomers passes the next free index and gets people this world
+ * has never had, while the ids stay unique and readable.
+ */
+export function spawnBand(
+  seed: number,
+  spawn: { x: number; y: number },
+  tick: number,
+  world: BodyWorld,
+  first = 0,
+): Body[] {
   const bodies: Body[] = [];
-  for (let i = 0; i < BODY.BAND_SIZE; i++) bodies.push(makeBody(seed, spawn, tick, i));
+  for (let i = 0; i < BODY.BAND_SIZE; i++) bodies.push(makeBody(seed, spawn, tick, first + i));
   for (const body of bodies) {
     // A member of the band cannot wake up somewhere it could never walk out of:
     // a scatter point inside a pocket of the terrain would starve it beside

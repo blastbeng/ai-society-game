@@ -46,6 +46,13 @@ export const api = {
   /** A reset is a new world: no seed means the engine picks one. */
   resetWorld: (seed?: number): Promise<PublicWorld> =>
     request('/api/world/reset', { method: 'POST', body: JSON.stringify(seed === undefined ? {} : { seed }) }),
+  /**
+   * A band arrives in the world that is already here: the seed, the ground, the
+   * water, the weather, the records and the chronicle are untouched. Refused with
+   * `NOT_EXTINCT` while somebody still breathes.
+   */
+  repopulate: (): Promise<{ count: number; bodyIds: string[]; tick: number; eventId: number }> =>
+    request('/api/world/repopulate', { method: 'POST', body: '{}' }),
   renameWorld: (name: string): Promise<PublicWorld> =>
     request('/api/world/rename', { method: 'POST', body: JSON.stringify({ name }) }),
 

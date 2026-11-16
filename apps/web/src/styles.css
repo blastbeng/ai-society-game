@@ -741,6 +741,67 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .switch.on { background: rgba(87,199,184,.28); border-color: rgba(87,199,184,.5); }
 .switch.on .knob { transform: translateX(19px); background: #7ee0ce; }
 
+/* ---------------- nobody is left ----------------
+   The one window the world can be given people again. It is not a game-over
+   screen: it is red, dim, and it speaks of the world that is still there. The
+   card never grows past the screen and the two acts are 44 px tall on a phone. */
+.extinct-veil { background: rgba(8, 5, 6, 0.62); }
+.extinct-card { width: 470px; border-color: rgba(214, 122, 106, 0.32); box-shadow: 0 28px 90px rgba(0,0,0,.72); }
+.extinct-head { display: flex; gap: 14px; align-items: flex-start; padding: 20px 20px 6px; }
+.extinct-mark { display: flex; gap: 3px; align-items: flex-end; height: 34px; flex: none; padding-top: 4px; }
+.extinct-mark span { width: 4px; border-radius: 2px; background: linear-gradient(180deg, rgba(226,140,120,.85), rgba(120,52,44,.25)); }
+.extinct-mark span:nth-child(1) { height: 20px; }
+.extinct-mark span:nth-child(2) { height: 33px; }
+.extinct-mark span:nth-child(3) { height: 14px; }
+.extinct-title { font-family: var(--font-display); font-size: 19px; margin: 0 0 4px; letter-spacing: .2px; }
+.extinct-sub { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+.extinct-body { display: flex; flex-direction: column; gap: 10px; }
+.extinct-lede { margin: 4px 0 2px; font-size: 11.5px; line-height: 1.6; color: var(--faint); }
+.extinct-way {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left;
+  min-height: 56px; padding: 12px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--border-strong); background: rgba(255,255,255,.045); color: inherit;
+  transition: border-color 160ms ease, background 160ms ease, transform 120ms ease;
+}
+.extinct-way:hover:not(:disabled) { border-color: rgba(87,199,184,.45); background: rgba(87,199,184,.08); }
+.extinct-way:active:not(:disabled) { transform: translateY(1px); }
+.extinct-way:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.extinct-way:disabled { cursor: not-allowed; opacity: .5; }
+.extinct-way-title { font-size: 13px; font-weight: 600; color: #e6f1f3; }
+.extinct-way-text { font-size: 11px; line-height: 1.55; color: var(--muted); }
+.extinct-way.danger .extinct-way-title { color: #f0c3b6; }
+.extinct-way.danger:hover:not(:disabled) { border-color: rgba(214,126,106,.5); background: rgba(214,126,106,.09); }
+.extinct-way.danger.armed { border-color: rgba(232,120,96,.75); background: rgba(232,120,96,.16); }
+.extinct-error { margin: 0; font-size: 11.5px; color: #f2b3a2; }
+.extinct-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+.extinct-world { font-size: 10.5px; color: var(--faint); }
+.extinct-foot .wide-btn { width: auto; flex: none; padding: 0 14px; height: 36px; }
+.extinct-strip {
+  /* Centred by its own box, not by `left: 50%` + a transform: an absolutely
+     positioned element with `left: 0; right: 0` and `width: fit-content` is
+     measured against the whole screen, while `left: 50%` halves the room it may
+     take and clipped the label to an ellipsis. */
+  position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content;
+  top: 74px; z-index: 68;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
+  padding: 10px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(214,122,106,.4); background: rgba(28, 12, 12, .88); color: #f0d9d2;
+  font-size: 11.5px; box-shadow: 0 14px 40px rgba(0,0,0,.5); backdrop-filter: blur(6px);
+}
+.extinct-strip:hover { border-color: rgba(232,140,116,.7); }
+.extinct-strip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.extinct-strip-dot { width: 7px; height: 7px; border-radius: 50%; background: #e07a62; box-shadow: 0 0 0 3px rgba(224,122,98,.18); flex: none; }
+.extinct-strip-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.extinct-strip-act { color: #8fe0d2; text-decoration: underline; text-underline-offset: 2px; flex: none; }
+@media (max-width: 620px) {
+  .extinct-card { width: calc(100vw - 20px); }
+  .extinct-head { padding: 16px 16px 4px; }
+  .extinct-body { padding: 4px 16px 18px; }
+  .extinct-way { min-height: 64px; }
+  .extinct-foot .wide-btn { height: 44px; } /* a finger, not a mouse */
+  .extinct-strip { top: auto; bottom: 96px; min-height: 44px; }
+}
+
 .toast {
   position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%);
   z-index: 90; padding: 11px 18px; border-radius: 11px;

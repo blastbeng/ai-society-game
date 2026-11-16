@@ -5,8 +5,8 @@ import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import {
-  BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris,
-  weatherAt, weatherCategory, worldTime,
+  BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris, moonIllumination, spawnBand,
+  sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -648,6 +648,71 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const world = publicWorld(rt.row, rt.spawn);
     broadcast({ type: 'reset', world });
     return world;
+  });
+
+  /**
+   * A band arrives in the world that is already here.
+   *
+   * This is the second of the two ways out of an empty world, and it is the one
+   * that does not touch the world: the seed, the ground, the water, the weather,
+   * the records and the chronicle stay exactly as they are, and `FIRE`-less
+   * people who have never lived in this run walk in at the spawn on the day the
+   * world has reached. It is a **physical** act of the hand, so any account with
+   * access may take it — the world's own reset, which throws the world away and
+   * begins another, stays the owner's and the administrator's.
+   *
+   * Refused while somebody is still breathing: a band is not a bonus, it is the
+   * answer to an empty world. Refused codes: `NOT_EXTINCT`, `NO_BODIES`.
+   */
+  app.post('/api/world/repopulate', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    if (rt.sim.bodies.length === 0) return reply.code(409).send({ error: 'NO_BODIES' });
+    if (rt.sim.bodies.some((b) => !b.cause)) return reply.code(409).send({ error: 'NOT_EXTINCT' });
+    const tick = rt.row.tick;
+    // The first index this world has never used for a body of the first kind: a
+    // band that started again at 0 would be the same eighteen people reliving the
+    // same lives, and a child's id is its mother's plus the minute it was born, so
+    // that pattern is the only one a band's number can collide with.
+    const prefix = `${(rt.row.seed >>> 0).toString(36)}-`;
+    let first = 0;
+    for (const b of rt.sim.bodies) {
+      if (!b.id.startsWith(prefix)) continue;
+      const n = Number(b.id.slice(prefix.length));
+      if (Number.isInteger(n) && n >= first) first = n + 1;
+    }
+    const arrived = spawnBand(rt.row.seed, rt.spawn, tick, rt.bodyWorld, first);
+    // A new array, never a mutation: the body layer, the client and the digest all
+    // compare the list by reference.
+    rt.sim.bodies = [...rt.sim.bodies, ...arrived];
+    rt.sim.lastBodyTick = tick;
+    const actionId = store.insertWorldAction(
+      rt.row.id, req.user!.id, tick, 'repopulate', null,
+      { count: arrived.length, first }, { count: arrived.length, ids: arrived.map((b) => b.id) }, false,
+    );
+    const event = store.insertEvent(rt.row.id, tick, 'arrival', 0.5, {
+      size: arrived.length,
+      at: { x: rt.spawn.x, y: rt.spawn.y },
+      // The day the world had reached: the reason this is not a reset.
+      day: worldTime(tick).dayOfYear,
+      year: worldTime(tick).year,
+      actionId,
+    });
+    store.audit(rt.row.id, req.user!.id, 'world.repopulate', { count: arrived.length, actionId });
+    applySavedWorld(store, rt);
+    broadcast({
+      type: 'event',
+      event: { id: event.id, tick: event.tick, kind: event.kind, severity: event.severity, data: event.data },
+    });
+    broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused, bodies: bodiesView(rt) });
+    return {
+      count: arrived.length,
+      bodyIds: arrived.map((b) => b.id),
+      ids: arrived.map((b) => b.id),
+      actionId,
+      tick,
+      eventId: event.id,
+    };
   });
 
   app.post('/api/world/rename', async (req, reply) => {

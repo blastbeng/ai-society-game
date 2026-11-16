@@ -11,6 +11,22 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-16, session 55, second unit): **an empty world can be given
+  people again, and it stays the world it was.** When the last body dies the world
+  does not end — the weather, the water, the ground and the chronicle go on — so
+  the interface shows one **persistent** window with the two ways out, neither of
+  which is a goal: **a band arrives, here and now** (`POST
+  /api/world/repopulate`: `BODY.BAND_SIZE` people who have never lived in this run
+  walk in at the spawn on the day the world has reached; the seed, the ground, the
+  water, the weather, the records and the chronicle are untouched, and any account
+  with access may take it), or **back to the first day** (the Admin drawer's own
+  reset: another world under the same name, the owner's and the administrator's,
+  so a viewer is told whose it is). The window cannot be closed into nothing: put
+  aside it leaves a strip on the map that reopens it in one click. The arrival is
+  journaled as a `WorldAction` with what it produced, chronicled (`arrival`, with
+  the size and the day) and audited. 8 new tests (4 in `apps/server`, 4 in
+  `apps/web`), and `spawnBand` gained the `first` index that makes a later band a
+  different group of people rather than the first one reliving the same lives.
 - Added (2026-11-16, session 55): **a front is the land it crosses, and the sea
   does not burn.** The burn was one ellipse fixed at ignition and grown by one
   rate read at one head: it ran as fast upwind as downwind (a circle) and its
@@ -321,17 +337,12 @@ The sandbox rule is already enforced in CI: see the audits in §6.
 **Next units, requested by the owner on 2026-11-16** (not started; each is one
 session and each keeps Rule Zero — mechanisms, never content):
 
-1. **Extinction and repopulation.** If every body of a world dies, the world must
-   offer two ways out, once, in a **persistent** prompt: reset the world to day 1
-   exactly as the admin panel's reset does, or **repopulate at the current day** —
-   a new band spawns into the existing world with its seed, its resources, its
-   structures and its history untouched. No silent respawn, no hidden cap.
-2. **More natural disasters**, both random and placed by a hand: storms,
+1. **More natural disasters**, both random and placed by a hand: storms,
    hurricanes, meteorites, and whatever else the physical model can carry (a
    parametric event with an extent, a life, a measured effect on the state, a
    chronicle record, an audit and a take-back) — SimCity's breadth, without a
    single written name for a catastrophe in the engine.
-3. **Ground sculpting as a tool.** The dig form is a fixed circle nobody
+2. **Ground sculpting as a tool.** The dig form is a fixed circle nobody
    understands. It must become a real terrain tool: **drag with the mouse** to
    paint an area of the map, choose the operation (dig, raise, level, fill,
    smooth), choose the material (what the ground is made of) and what to raise
@@ -959,6 +970,72 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-16, session 55, second unit — an empty world can be given people again
+
+A world whose last body dies was a dead end: the map went on being drawn, the
+tick went on running, and the only way back was the Admin drawer's reset, which
+throws the world away. The owner asked for the other way out — **people, without
+losing the world** — offered once, in a prompt that cannot be missed.
+
+**What the window is** (`apps/web/src/ui/ExtinctPrompt.tsx`, `extinct.ts`):
+
+- **it appears when everybody is dead**, and only then: `extinctionOf` reads the
+  same `alive` the header counts, and a world that has *never* had bodies is not
+  an empty world (its band has not arrived yet), so the rule answers `false`
+  there. The two cases look alike and are not;
+- **two ways, each in its own terms.** *A band arrives, here and now* — a physical
+  act on the world that is here. *Back to the first day* — the Admin drawer's own
+  reset, so it is enabled only for the world's owner and the site administrator,
+  and a viewer reads whose act it is instead of pressing a button that would be
+  refused. The reset asks once (the card arms, the second press acts); an arrival
+  does not, because it adds people rather than destroying a world;
+- **it is persistent by construction.** Escape or *Look at the world as it is*
+  puts it aside into a strip on the map (44 px tall, red dot, the count, *Give it
+  people*) that reopens it in one click. Nothing can make the world dead and
+  silent: the choice stays on screen until it is taken, and the world stays as
+  dead as it was until then;
+- **it says what the world is**, not what the player should do: the day and the
+  year it died on, the bodies still lying there, and the fact that its weather,
+  water, ground and chronicle are unaffected. There is no score, no failure and
+  no "game over" — a world that dies out is a world, not a lost run.
+
+**What the act is** (`POST /api/world/repopulate`, `apps/server/src/app.ts`):
+
+- `BODY.BAND_SIZE` (18) people walk in at the spawn on the current tick, with the
+  individual variation the generator always gives: `spawnBand` takes a `first`
+  index, so the newcomers are drawn from `(seed, index)` at indices this world has
+  never used — not the first band reliving the same eighteen lives — and their ids
+  stay unique (`<seed36>-<n>`, which collides with nothing, since a child's id is
+  its mother's plus the minute it was born);
+- the dead are **not** erased (a world keeps its history), the seed, the clock,
+  the ground, the water, the weather and the chronicle are untouched;
+- refused with `409 NOT_EXTINCT` while anyone breathes, and `409 NO_BODIES` for a
+  world that has never had a band;
+- journaled as a `WorldAction` (`repopulate`, with the count and the ids it
+  produced), chronicled as `arrival` (size, place, day, year, the action's id) and
+  audited; the client is told through the same `tick` broadcast as everything
+  else, so no reload is needed.
+
+**Measured** (Chromium/SwiftShader on the Pi, the shipped stylesheet, a harness
+with 18 dead bodies — `docs/verification/extinct-*.png`):
+
+| shot | card | the two ways | aside button | overflow X |
+| --- | --- | --- | --- | --- |
+| desktop 1600×1000 | 470 × 398 | 428 × 95 / 78 | 36 px | **0** |
+| phone 390×844 | 364 × 429 | 330 × 94 / 77 | **44 px** | **0** |
+| phone, reset not allowed | 364 × 429 | second way disabled, says whose it is | 44 px | 0 |
+| phone, put aside | — | strip 261 × **44** at the bottom | opens the window | 0 |
+
+**Verification of this unit**: `npm run typecheck` clean; `apps/server/test/extinct.test.ts`
+4 tests (refused while somebody breathes; a band walks in and touches nothing but
+the people — same seed, same clock, one more event, a different digest, ids the
+run has never had; the arrival is chronicled with its day and journaled with what
+it produced; a second band refused), `apps/web/test/extinct.test.ts` 4 tests (no
+bodies is not extinction; one breathing body is not extinction; all dead counts
+them; the reset is the owner's act and neither way is offered while the world has
+people). The chronicle's own test now renders the `arrival` kind in both
+languages.
 
 ### 2026-11-16, session 55 — the front is the land it crosses, and the sea does not burn
 

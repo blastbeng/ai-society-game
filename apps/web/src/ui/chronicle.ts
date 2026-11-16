@@ -49,7 +49,8 @@ const T = {
     // kinds
     rain: 'Rain', snow: 'Snow', storm: 'Storm', fog: 'Fog', clear: 'The sky cleared',
     frost: 'Frost', heat: 'Heat', drought: 'Drought', wind: 'Wind', flood: 'Flooding',
-    fire: 'Fire', ground: 'The ground moved', death: 'Death', injury: 'Injury',
+    fire: 'Fire',
+    arrival: 'Arrival', ground: 'The ground moved', death: 'Death', injury: 'Injury',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     weather: 'Weather',
     // sentences
@@ -78,6 +79,7 @@ const T = {
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     groundMoved: 'The ground was moved from outside.',
+    bandArrived: 'A band arrived.',
     // labels
     facts: 'What was recorded',
     lbl: {
@@ -120,7 +122,7 @@ const T = {
   it: {
     rain: 'Pioggia', snow: 'Neve', storm: 'Tempesta', fog: 'Nebbia', clear: 'Il cielo si è aperto',
     frost: 'Gelo', heat: 'Caldo', drought: 'Siccità', wind: 'Vento', flood: 'Allagamento',
-    fire: 'Incendio', ground: 'La terra si è mossa', death: 'Morte', injury: 'Ferita',
+    fire: 'Incendio', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte', injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     weather: 'Meteo',
     began: {
@@ -148,6 +150,7 @@ const T = {
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
+    bandArrived: 'È arrivata una banda.',
     facts: 'Che cosa è stato registrato',
     lbl: {
       temperature: 'Temperatura', precipitation: 'Precipitazioni (mm/h)', precipitationKind: 'Cade come',
@@ -346,6 +349,14 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
     }
     case 'ground':
       return story(t.groundMoved, [where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    case 'arrival': {
+      // A band walks into a world that is already here: the size, the day it
+      // happened and the place. It says nothing about who they are, because
+      // nobody in this world has named them yet.
+      const size = typeof d.size === 'number' ? `${d.size} ${lang === 'it' ? 'persone' : 'people'}` : null;
+      const day = typeof d.day === 'number' ? `${lang === 'it' ? 'giorno' : 'day'} ${d.day}` : null;
+      return story(t.bandArrived, [[size, day].filter(Boolean).join(' · '), where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
     case 'birth': {
       const childName = names(String(d.bodyId ?? ''));
       const mother = typeof d.motherId === 'string' ? names(d.motherId) : null;

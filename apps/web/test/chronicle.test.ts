@@ -31,6 +31,9 @@ function rendered(lang: 'en' | 'it', e: ChronicleEvent, of = names): string {
 const KINDS = [
   'rain', 'snow', 'storm', 'fog', 'clear', 'frost', 'heat', 'drought', 'wind', 'flood',
   'fire', 'ground', 'birth', 'death', 'injury', 'technique', 'word', 'name', 'collective',
+  // A band walking into a world that has lost everybody: the other way out of an
+  // empty world, and an event like any other in the chronicle.
+  'arrival',
 ];
 
 describe('a record is never shown as a record', () => {

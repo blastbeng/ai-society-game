@@ -3536,6 +3536,48 @@ and 9.4×, and **0 scarred water tiles out of 45 323 and 1 929** inside the fire
 own boxes. `packages/world/test/fire.test.ts` proves each rule directly, including
 the regression the ellipse was: every sector grown by its own rate.
 
+## Session 55, second unit — an empty world is a state, not an end (2026-11-16)
+
+The world could lose everybody and there was no way back but the Admin drawer's
+reset, which throws the world away. Both the constitution's sandbox rule and the
+owner's instruction point the same way: **a world that has lost its people is
+still a world**, and giving it people again must be a *physical* act with a
+provenance, not a new game.
+
+Decisions taken here, binding:
+
+1. **Extinction is derived, never stored.** `extinctionOf` in
+   `apps/web/src/ui/extinct.ts` reads the `alive` flag of the body list the server
+   sent; the header, the window and the tests read the same function. A world with
+   *no bodies at all* is **not** extinct — its band has not arrived — and a
+   prompt that confused the two would offer people to a world that already has
+   them.
+2. **Two acts, and each keeps its own permission.** *A band arrives* is a physical
+   act on the world that is here and any account with access may take it
+   (`POST /api/world/repopulate`). *Back to the first day* is the Admin drawer's
+   reset — another world under the same name — and stays the owner's and the site
+   administrator's, so a viewer is told whose act it is rather than given a button
+   that would be refused. The rule is in `waysOut`.
+3. **An arrival touches people and nothing else**: not the seed, not the clock,
+   not the ground, not the water, not the weather, not the records, not the
+   chronicle. It is journaled as a `WorldAction` (`repopulate`, with the ids it
+   produced), chronicled as `arrival` (size, place, day, year) and audited.
+4. **A later band is a different group of people.** `spawnBand` takes a `first`
+   index and draws the newcomers from `(seed, index)` at indices this run has never
+   used: the alternative — restarting at 0 — is the same eighteen people reliving
+   the same lives, which is a reset wearing the mask of an arrival. Their ids stay
+   unique because a band's is `<seed36>-<n>` and a child's is its mother's plus the
+   minute it was born.
+5. **The prompt cannot be closed into nothing.** It is a window or a strip on the
+   map, never nothing: the choice stays visible until it is taken, because a world
+   nobody is told about is a world nobody returns to. This is the difference
+   between a *persistent* prompt and a toast, and it is what the owner asked for.
+6. **Nothing about it is a goal.** The window says what the world is (the day it
+   died on, the bodies still lying there, the fact that its systems go on) and
+   offers acts; it never says what a player *should* do, never grades a run and
+   never calls the extinction a defeat. A sandbox that died out is a sandbox with
+   no inhabitants, not a lost game.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

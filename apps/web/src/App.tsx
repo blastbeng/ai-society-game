@@ -13,6 +13,7 @@ import { TopBar } from './ui/TopBar';
 import { Drawer, type DrawerKind } from './ui/Drawers';
 import { BodySheet } from './ui/BodySheet';
 import { NpcChat } from './ui/NpcChat';
+import { ExtinctPrompt } from './ui/ExtinctPrompt';
 import { LlmSettingsModal } from './ui/LlmSettingsModal';
 import { SpeechLayer, type Bubble } from './ui/SpeechLayer';
 import { Compass } from './ui/Compass';
@@ -874,6 +875,21 @@ export default function App() {
         layers={layers}
         onLayers={setLayers}
       />
+
+      {/* The world can lose everybody. It is not an end of the game — the
+          weather, the water, the ground and the chronicle go on — so the prompt is
+          the one place the world can be given people again, and it stays. */}
+      {inGame && !preview && (
+        <ExtinctPrompt
+          bodies={bodies}
+          world={world}
+          lang={lang}
+          day={frame?.clock.dayOfYear ?? 1}
+          year={frame?.clock.year ?? 1}
+          canReset={canAdmin}
+          onChanged={refreshState}
+        />
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>
