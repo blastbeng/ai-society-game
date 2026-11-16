@@ -3276,7 +3276,70 @@ paid by the streamer, the harnesses and every future migration, and it is worth
 more than any feature; (2) then a place that belongs to a group, so that a band can
 travel *together*.
 
-## 3. Open questions## 3. Open questions
+
+## Session 52 — the world gives its people and its ideas a sound (2026-11-16)
+
+**The defect, in three parts, and the shape of the answer.** The chat answered
+every sentence with the same courtesy; nobody carried a name; every idea in the
+Codex was "not named yet". The three are one thing: the world had the mechanisms
+of speech and of words (`speech.ts`, `lexicon.ts`, `copyWord`, `nameIdea`) and
+nobody ever *asked* a mind to say anything — and where it did ask, it asked a
+model that could not hold the role.
+
+Decisions taken here, all binding for future sessions:
+
+1. **Naming is a capability, like eating** (`packages/world/src/naming.ts`). The
+   module knows the *question* (the observation a model is given), the *gate*
+   (what the world accepts as a name) and the *reflex* (what it says with no
+   model). It contains no name, no proper name, no syllable table of a language:
+   the reflex draws sounds from the identity of the namer and the named, and a
+   name it produces is `by.via = 'reflex'` for ever, so an archive can tell what
+   the world invented from what it fell back to. The model invents the sounds
+   *and the habit* — how many words a name has, what a child shares with a
+   parent — because a naming custom is culture and culture is the world's.
+2. **A name names one person.** `parseName` refuses a name another living body
+   carries (`taken`), a word of the machinery (`json`, `player`, `model`), a part
+   that is not letters, and more than `NAMING.PARTS_MAX` parts. The refusal is
+   part of the answer (`reason`), never a silent correction: the world never
+   trims a record it was given.
+3. **Naming an idea is a group act.** The question is asked about an idea
+   *weighted by its holders*, the one who last did the thing says the word
+   (`nameIdea`), and the other holders within `NAMING.SPREAD_TILES` hear it and
+   adopt it through `copyWord` — with the same drift as any other word. A word
+   that only one hermit says is a word; a word a band says is a name. Two groups
+   that never met keep two words for one idea, and the Codex shows both: a
+   divergence is not a defect.
+4. **A word waits for a use.** Only an idea whose rule has been really done
+   (`adoption.realisations ≥ ONTOLOGY.TRANSMIT_MIN_REALISATIONS`) is worth
+   naming: a word is for a thing the band does, not for a guess.
+5. **The chat is a person or it is nothing.** The question comes first in the
+   message and the body's state after it; a line the body already said is
+   refused (`repeated`, share of words, `PLAYER.SPEECH_REPEAT_SHARE`); a refused
+   line is retried on a *different* model (`PLAYER.SPEAK_MAX_ATTEMPTS`, an
+   `avoid` list, the cache bypassed so the retry cannot be served the same
+   courtesy); every verdict is recorded per model (`LlmClient.noteAnswer`) and a
+   model whose answers are kept less often than refused is offered last. The
+   body answers in the language of the sentence it was addressed in
+   (`languageOf`, function words, `unknown` rather than a guess) — the
+   interface's language is only the fallback when the sentence is too short to
+   tell.
+6. **The chronicle is read, not dumped** (`apps/web/src/ui/chronicle.ts`). An
+   event becomes a headline, one or two sentences and a labelled list of the
+   record. The sentences are built from the event's own fields and the names of
+   the bodies beside it; a kind nobody taught it renders as labelled fields,
+   which is the guarantee that `JSON.stringify` never reaches the screen again.
+
+**The sandbox is untouched by all of it.** A name is not a reward, a word is not
+an unlock, and the chronicle tells what happened without telling anybody what to
+do. Nothing here assigns anything to the player, and nothing ends the world.
+
+**Measured, on the deployed world** (18 bodies, 41 ideas recorded over 3 days):
+before, three different questions to three bodies gave three identical answers
+from `groq/allam-2-7b`; after the first deploy, the naming cadence named the
+band and the word cadence began naming the 41 ideas — see the closure notes in
+the README.
+
+## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
   answered 2026-11-13 in session 29).** The cause was measured, not guessed: the

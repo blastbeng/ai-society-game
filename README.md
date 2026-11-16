@@ -4349,7 +4349,7 @@ the art direction:
 event, spawn search validates solid ground around the feet, and the deployment
 (Dockerfiles, nginx, compose, build/deploy scripts) is back in the repository.
 
-### Session 51 — the world's own words (2026-11-16)
+### Session 52 — the world's own words (2026-11-16)
 
 **The four defects reported, and what each one was.**
 
