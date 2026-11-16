@@ -191,19 +191,6 @@ export function echoesPrompt(text: string, prompt: string): boolean {
 }
 
 /**
- * Validate and normalize what came back.
- *
- * A model that answers in JSON (`{"answer": "…"}`) is understood, because some
- * gateways honour a JSON mode whatever the prompt says; anything else is read as
- * the line itself. What is refused is an answer with no words in it, an answer
- * that leaves the world (the machinery, or the instruction handed back), and what
- * is cut is an answer longer than a line can be — cut at a word, never mid-word,
- * and never silently kept whole.
- *
- * `prompt` is optional so the validator stays usable on its own; when it is
- * given, an echo of it is refused.
- */
-/**
  * Whether a line is one this body has already said.
  *
  * A person says the same thing twice; a *recording* says only the same thing.
@@ -226,6 +213,51 @@ export function repeatsSaid(text: string, previous: readonly string[]): boolean 
   return false;
 }
 
+/**
+ * Whether a line answers the sentence it was given.
+ *
+ * Measured live on this deployment: a 7B model of the fast chain answered
+ * "chi sei e dove posso trovare acqua?" with "Ciao, sono bene, grazie e tu?" —
+ * a courtesy, in the right language, that says nothing about what was asked.
+ * The same model answered the same body's English question with the body's own
+ * remembered cold night. The difference is mechanical and needs no list of
+ * courtesies: a question that asks *about something* shares a long word with a
+ * line that answers it, and shares none with a line that does not. Length is
+ * the only judgement here: a word of five letters or more is what a sentence is
+ * about ("acqua", "trovare", "coldest"), and the short ones ("come", "stai",
+ * "ciao") are the grammar a greeting is made of — which is why a courtesy
+ * answering a greeting is not refused.
+ *
+ * It is used to choose *which mind* answers, never to silence one: a valid line
+ * that answers nothing is kept if no other model does better.
+ */
+export function answersQuestion(question: string, answer: string): boolean {
+  // An apostrophe is a join, not a letter: "l'acqua" says *acqua*, and a test
+  // that kept the join would say the answer shares nothing with the question.
+  const content = (text: string): string[] => String(text ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= PLAYER.ANSWER_WORD_MIN);
+  const asked = content(question);
+  if (!asked.length) return true;
+  const said = new Set(content(answer));
+  return asked.some((w) => said.has(w));
+}
+
+/**
+ * Validate and normalize what came back.
+ *
+ * A model that answers in JSON (`{"answer": "…"}`) is understood, because some
+ * gateways honour a JSON mode whatever the prompt says; anything else is read as
+ * the line itself. What is refused is an answer with no words in it, an answer
+ * that leaves the world (the machinery, or the instruction handed back), and what
+ * is cut is an answer longer than a line can be — cut at a word, never mid-word,
+ * and never silently kept whole.
+ *
+ * `prompt` is optional so the validator stays usable on its own; when it is
+ * given, an echo of it is refused.
+ */
 export function parseSpeech(
   raw: string,
   prompt?: string,

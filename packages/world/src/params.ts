@@ -1162,6 +1162,16 @@ export const PLAYER = {
    */
   SPEECH_REPEAT_SHARE: 0.7,
   /**
+   * Letters a word needs before it is *what a sentence is about*, for the test
+   * that asks whether an answer answers. Five, because the short words of a
+   * sentence are its grammar in every language this world has heard (Italian
+   * "come", "stai", "bene"; English "what", "your", "does") while the words a
+   * question is asked *about* are longer ("acqua", "trovare", "coldest",
+   * "night"). It is the threshold of a comparison of words, never of a corpus:
+   * there is no dictionary here, and no list of words a person may not say.
+   */
+  ANSWER_WORD_MIN: 5,
+  /**
    * The most a hand can carry in one act. Food is handed over as energy; the
    * body takes what fits in its own stores and the rest is not created.
    */

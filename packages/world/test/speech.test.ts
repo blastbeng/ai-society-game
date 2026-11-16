@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER, BodyWorld, findSpawn, spawnBand, type Body } from '../src/index';
 import { observe } from '../src/will';
-import { speechPrompt, parseSpeech, fallbackSpeech, echoesPrompt } from '../src/speech';
+import { speechPrompt, parseSpeech, fallbackSpeech, echoesPrompt, answersQuestion } from '../src/speech';
 
 /**
  * One person from outside the world addresses one body.
@@ -158,6 +158,35 @@ describe('an answer is validated before it is shown', () => {
     // Cut at a word, never mid-word: the last character before the ellipsis is
     // the end of a word, not a fragment of one.
     expect(cut.slice(0, -1).trimEnd().endsWith('word')).toBe(true);
+  });
+});
+
+describe('a courtesy is not an answer to a question about water', () => {
+  // The measurement this guard exists for, taken on this deployment: the same
+  // 7B model answered "chi sei e dove posso trovare acqua?" with the courtesy
+  // below, and the same body's English question with the body's own cold night.
+  const COURTESY = 'Ciao, sono bene, grazie e tu?';
+  const ABOUT_WATER = "L'acqua è oltre la collina, dove il ruscello scende.";
+
+  it('tells a line that answers from a line that only greets', () => {
+    expect(answersQuestion('chi sei e dove posso trovare acqua?', COURTESY)).toBe(false);
+    expect(answersQuestion('chi sei e dove posso trovare acqua?', ABOUT_WATER)).toBe(true);
+    expect(answersQuestion('what is the coldest night you remember?',
+      'The coldest night I remember is when my body temperature dropped.')).toBe(true);
+  });
+
+  it('leaves a greeting alone, because a greeting has nothing to answer', () => {
+    // "ciao, come stai?" is made of short words: there is nothing in it that a
+    // long word of the answer could match, and a courtesy is the right answer.
+    expect(answersQuestion('ciao, come stai?', COURTESY)).toBe(true);
+    expect(answersQuestion('hi', COURTESY)).toBe(true);
+    expect(answersQuestion('', COURTESY)).toBe(true);
+  });
+
+  it('reads a word joined by an apostrophe as the word', () => {
+    // "l'acqua" says acqua; a test that kept the join would have refused a good
+    // answer — measured while writing this guard.
+    expect(answersQuestion('dove trovo acqua?', ABOUT_WATER)).toBe(true);
   });
 });
 

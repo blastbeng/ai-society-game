@@ -857,6 +857,7 @@ nobody playing is unaffected.
 | `PLAYER.SPEAK_COOLDOWN_MINUTES` | `1` | simulated minutes before the same body can be addressed again |
 | `PLAYER.SPEAK_MAX_ATTEMPTS` | `2` | models one question may be asked of when the first line cannot be used (a line the body already said, a line that leaves the world, an empty line). The second attempt goes to a *different* model |
 | `PLAYER.SPEECH_REPEAT_SHARE` | `0.7` | how much of its words two lines may share before the second is the first said again: a body that answers every sentence with the same courtesy is refused, and the refusal is `repeated` in the log |
+| `PLAYER.ANSWER_WORD_MIN` | `5` | letters a word needs before it counts as *what a sentence is about*, for the test that asks whether a line answers the question (`answersQuestion`). Five, because the short words of a sentence are its grammar in every language this world has heard ("come", "stai", "bene"; "what", "your", "does") while the words a question is asked about are longer ("acqua", "trovare", "coldest"). No dictionary, no list of forbidden words: it only decides which mind is asked, and a valid line that answers nothing is kept when no other model does better |
 | `PLAYER.GIFT_KCAL_MAX` / `GIFT_WATER_L_MAX` | `1 200` / `1.5` | the most one hand can carry in one act |
 | `PLAYER.GIFT_KCAL` / `GIFT_WATER_L` | `600` / `0.8` | the default hand: one meal, one drink |
 | `PLAYER.GIFT_COOLDOWN_MINUTES` | `60` | simulated minutes before the same body can be given matter again (food or water alike) |
@@ -4358,7 +4359,7 @@ event, spawn search validates solid ground around the feet, and the deployment
    chain, and the chain was answering with `groq/allam-2-7b` — a 7B model that
    returns `Ciao, sto bene grazie e tu come stai?` whatever it is asked. Measured
    in `conversations` before the fix: three different questions, three identical
-   answers, `via = network`, the same model. Four changes, each one mechanical:
+   answers, `via = network`, the same model. Five changes, each one mechanical:
    the question now comes **first** in the message and the body's state after it
    (a small model answers the wall of JSON it finds first); a line that repeats
    one the body already said is refused as `repeated` (share of words shared,
@@ -4369,6 +4370,20 @@ event, spawn search validates solid ground around the feet, and the deployment
    than refused is offered last by the chain. The answer is in the language of
    the sentence that was spoken to the body (`languageOf`: function words, it /
    en / es / fr / de / pt, `unknown` rather than a guess), not the interface's.
+   **And the first live run showed the courtesy was still there.** Replayed
+   against the deployed gateway, the same body that answered an English question
+   with its own remembered cold night answered *"chi sei e dove posso trovare
+   acqua?"* with `Ciao, sono bene, grazie e tu?` — in the right language, in
+   character, and about nothing that was asked. Repetition alone did not catch
+   it, because a first courtesy is not a repeat. The chat now asks **whether the
+   line answers** (`answersQuestion`: a question that asks *about something*
+   shares a long word with an answer, and shares none with a courtesy — five
+   letters, no dictionary), keeps the first line that at least spoke, and asks a
+   *second* mind when the first only greeted: measured on the same state, the
+   player now reads `L'acqua è oltre la collina…` instead of the courtesy, and the
+   greeting "ciao, come stai?" is still answered once, by the first mind, because
+   a greeting has nothing in it to answer. `apps/server/test/chat.test.ts` holds
+   all three cases against a real OpenAI-compatible endpoint.
 2. **Nobody had a name.** A body carried an id and nothing else. Naming is now a
    capability of the world (`packages/world/src/naming.ts`): one question, asked
    outside the tick every `NAMING.CADENCE_MINUTES`, for everybody who has no
@@ -4469,7 +4484,7 @@ answers). Full suite: see §6.
 | Weather coherence | untouched: the chronicle's weather sentences read `temperature`, `windSpeed`, `windFrom`, `precipitation` and `soil` from the event record, which the engine writes from the one `weatherAt` the sky, the header and the body layer read. No weather formula was added |
 | Host | x86 `ops@192.0.2.12` **online**: typecheck clean, **60 files / 636 tests green**, `npm run build` green (web `index-*.js` 1 018 kB / 313 kB gzip, server bundle via esbuild). The tree was synced through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:main` → `git fetch origin && git merge --ff-only origin/main`), because that clone has no credentials for GitHub and its `origin` is the mirror |
 | Deploy | built and deployed **on the Pi** from this commit: `npm run build`, both arm64 images rebuilt, `sudo systemctl restart docker-compose@ai-society-game`, `/api/health` 200 and `/api/status` 200 with the world ticking |
-| Verdicts | `speech.ts`'s instruction — **rewritten** (the question first, the state after it, the language of the sentence, no fixed phrase allowed); `echoesPrompt`'s call — **fixed** (it was handed `system + user`, so a body answering about its own state was refused as an echo: now the instruction alone); two echo tests — **rewritten** to slice their passage out of the live instruction, because a hand-written one had already gone stale; `parseSpeech` — **kept, extended** (`repeated`, `{ previous }`); `LlmClient.complete` — **kept, extended** (`avoid`, cache bypass, `noteAnswer`); the naming path — **new** (`naming.ts`, `maybeName`, `maybeNameConcept`, `copyWord` spread); `nameIdea`/`lexicon`/`copyWord` — **kept** (the mechanism was right; nobody asked); the chronicle's `<pre>{JSON.stringify(event.data)}</pre>` — **deleted**, replaced by `describeEvent`; the generic fallback's **duplicated facts** (the numbers were written in the sentence *and* in the list underneath) — **fixed** in this session, caught by the new test; a body id standing where a name goes (`Inhabitant: b-9`) — **fixed** to the reader's "someone unnamed"; `languageOf`'s local `score` — **renamed** `tally`, because the sandbox audit reads the word, not the intent |
+| Verdicts | `answersQuestion` — **new**, and it decides only which mind is asked: a valid line that answers nothing is kept; `player.speak`'s attempt loop — **rewritten** to hold the first line that spoke, ask a second mind when the first only greeted, and record the verdict per model; `speech.ts`'s instruction — **rewritten** (the question first, the state after it, the language of the sentence, no fixed phrase allowed); `echoesPrompt`'s call — **fixed** (it was handed `system + user`, so a body answering about its own state was refused as an echo: now the instruction alone); two echo tests — **rewritten** to slice their passage out of the live instruction, because a hand-written one had already gone stale; `parseSpeech` — **kept, extended** (`repeated`, `{ previous }`); `LlmClient.complete` — **kept, extended** (`avoid`, cache bypass, `noteAnswer`); the naming path — **new** (`naming.ts`, `maybeName`, `maybeNameConcept`, `copyWord` spread); `nameIdea`/`lexicon`/`copyWord` — **kept** (the mechanism was right; nobody asked); the chronicle's `<pre>{JSON.stringify(event.data)}</pre>` — **deleted**, replaced by `describeEvent`; the generic fallback's **duplicated facts** (the numbers were written in the sentence *and* in the list underneath) — **fixed** in this session, caught by the new test; a body id standing where a name goes (`Inhabitant: b-9`) — **fixed** to the reader's "someone unnamed"; `languageOf`'s local `score` — **renamed** `tally`, because the sandbox audit reads the word, not the intent |
 
 ### Session 49 — a mind that learns
 

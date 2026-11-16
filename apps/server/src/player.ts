@@ -29,7 +29,9 @@ import {
   ignitionRefusal, levelOfHeight, tileAt, waterCapacity, waterCapacityForMass, weatherAt, weatherCategory,
   type Body, type ClimateField, type ClimateForcing, type Fire, type GroundShift,
 } from '@ais/world';
-import { fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang } from '@ais/world/speech';
+import {
+  answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
+} from '@ais/world/speech';
 import { observe } from '@ais/world/will';
 import type { LlmClient } from '@ais/llm';
 import type { Store, UserRow } from './db';
@@ -261,6 +263,10 @@ export class PlayerActions {
         // the second attempt goes to a *different* model, because the question is
         // fine and the model is the problem.
         const avoid: string[] = [];
+        // The first line that was valid but answered nothing. It is a real line of
+        // a real mind, so it is not thrown away: it is held, and kept only if no
+        // other model answers what was asked.
+        let silent: { answer: string; model: string } | null = null;
         for (let attempt = 0; attempt < PLAYER.SPEAK_MAX_ATTEMPTS && !answer; attempt++) {
           try {
             const completion = await this.client.complete(
@@ -280,16 +286,27 @@ export class PlayerActions {
             // exactly that — a person who says "I am looking for something to eat"
             // while looking for something to eat is not echoing anybody.
             const parsed = parseSpeech(completion.content, prompt.instruction, { previous: already });
+            // A courtesy answering a question about water is not an answer — seen
+            // live from the same 7B model that answers the same body's English
+            // question with the body's own cold night. The test is mechanical (see
+            // `answersQuestion`) and it decides only *which mind* answers: a valid
+            // line that says nothing is held, and another model is asked.
+            const answered = parsed.answer != null && answersQuestion(said, parsed.answer);
             // The verdict is recorded against the model, so the chain learns
             // which of its models can hold a role and offers the others last.
-            this.client.noteAnswer(completion.model, parsed.answer != null);
-            if (parsed.answer) {
+            this.client.noteAnswer(completion.model, answered);
+            if (parsed.answer && answered) {
               answer = parsed.answer;
               via = 'network';
               model = completion.model;
               reason = null;
             } else {
-              reason = parsed.reason;
+              if (parsed.answer) {
+                silent ??= { answer: parsed.answer, model: completion.model };
+                reason = 'unanswered';
+              } else {
+                reason = parsed.reason;
+              }
               draft = completion.content.replace(/\s+/g, ' ').trim().slice(0, 240);
               avoid.push(completion.model);
             }
@@ -302,6 +319,14 @@ export class PlayerActions {
             reason = err instanceof Error ? err.message : String(err);
             break;
           }
+        }
+        // No mind answered the question. The first line that at least spoke is
+        // better than a reflex, and it is shown with the provenance of the chain:
+        // what the player reads is what the world's minds said, verbatim.
+        if (!answer && silent) {
+          answer = silent.answer;
+          via = 'network';
+          model = silent.model;
         }
       } else {
         reason = 'no client';
