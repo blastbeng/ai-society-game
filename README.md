@@ -1037,6 +1037,17 @@ them; the reset is the owner's act and neither way is offered while the world ha
 people). The chronicle's own test now renders the `arrival` kind in both
 languages.
 
+**Deploy of this session.** The x86 build host was **offline** (`ssh
+ops@192.0.2.12` → connection timed out, 2026-11-16 22:16), so everything was
+built and tested on the Pi: `npm run typecheck` (5 projects), `npm test`
+(**64 files, 669 tests**, 2026-11-16 23:5x), `npm run build`, the two arm64 images
+(`blastbeng/ai-society-game-server:latest`, `-web:latest`) and
+`sudo systemctl restart docker-compose@ai-society-game`. `/api/health` answers
+`{"ok":true,...,"worlds":1}`, the served bundle is `index-D3ucf2e9.js` and it
+contains the new `extinct-strip` and `repopulate`, and `POST
+/api/world/repopulate` answers **401** without a session (the route is there and
+guarded, not missing).
+
 ### 2026-11-16, session 55 — the front is the land it crosses, and the sea does not burn
 
 The owner reported two defects of the fire, and both were the same defect seen
