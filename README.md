@@ -311,6 +311,16 @@ npm run dev:server     # API + tick on 8080
 builds only): useful for screenshots and for looking at the world without
 touching the database.
 
+**Every capture harness needs the dev server started with
+`NODE_ENV=development`**, or `import.meta.env.DEV` is `false` and both
+`?preview=1` and `window.__ais` are silently absent, so the harness waits for an
+engine that will never appear:
+
+```bash
+NODE_ENV=development npx vite --host 127.0.0.1 --port 5173 \
+  --config apps/web/vite.config.ts apps/web
+```
+
 ### Build, test, deploy
 
 ```bash
@@ -325,7 +335,7 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | the whole suite: **46 files, 477 tests** (471 + 6 skipped), threaded on two workers — **~21 minutes on the RPi5** (the heavy files are the world's own month-long simulations); on the x86 host it is minutes |
+| `npm test` | the whole suite: **51 files, 552 tests**, threaded on two workers — **~39 minutes on the RPi5** when it is also running the browser harnesses (2354.7 s, session 47; ~29 minutes alone), because the heavy files are the world's own month-long simulations; on the x86 host it is minutes |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
 | `npx vitest run packages/world/test/ground.test.ts apps/server/test/ground.test.ts` | the ground a hand moves (15 tests): matter conserved to the millimetre, no border and no chunk seam, the material laid on the planet's lowest ground and never on an earlier slide, the tile/level/water/air/walk reading it, the band's caches dropped, the act journaled with its before and after, the refusals, the take-back, and a dug basin holding a flat surface |
@@ -335,7 +345,8 @@ so there is never a second copy of the world.
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
-| `node scripts/gesture-check.mjs --url 'http://127.0.0.1:5173/?preview=1'` | **the map can be moved**: a browser presses, drags, holds, pinches, wheels and types at the canvas, reads the engine's own pointer state and **exits non-zero** if any of them is dead (11 assertions, session 45). Needs a WebGL2 browser — the Pi's chromium has none, so run it on the x86 host with `CHROMIUM_PATH=/usr/bin/google-chrome` against a `vite --host 127.0.0.1` dev server there |
+| `node scripts/measure-deck.mjs --time 480 --out /tmp/deck` | **where the weather layer actually is**: the same place and minute photographed twice (deck on, deck off) and subtracted, then printed as `{share, min, max, box}` plus each cloud's own position and its shade's offset. `min` is how much the layer darkens the grass (a positive `min` means it only brightens, i.e. no shade), `max` how bright the cloud is, `box` what part of the frame it touches. Options `--cloud --x --y --zoom --w --h --alpha --shadow-alpha`; session 47 used it to prove the shade follows the sun through one day |
+| `node scripts/gesture-check.mjs --url 'http://127.0.0.1:5173/?preview=1'` | **the map can be moved**: a browser presses, drags, holds, pinches, wheels and types at the canvas, reads the engine's own pointer state and **exits non-zero** if any of them is dead (11 assertions, session 45). Needs a WebGL2 browser; on the x86 host run it with `CHROMIUM_PATH=/usr/bin/google-chrome` against a `vite --host 127.0.0.1` dev server there (the Pi's `/usr/bin/chromium` **does** do WebGL2 through ANGLE/SwiftShader with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` — session 47 corrected the earlier "the Pi has no WebGL2" claim — it is slow, so a frame can take seconds) |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --panel llm-providers --login email:password --out docs/verification/x.png` | a **real-session** shot of a window instead of the map: it signs in through the API, opens Admin → the model gateway through the rail, shows that tab, and falls back to a CDP capture when the blurred veil over an animated canvas never gives Playwright a stable frame (`--panel llm-endpoint\|llm-providers\|llm-chains\|llm-health`) |
 
 ## 3. Environment
@@ -550,6 +561,21 @@ soft atlas; sampled LINEAR at every zoom):
 | `CLOUD.FOG_ALPHA` | `78/255` | peak of the fog brush (the sprite multiplies it by `smooth.fog × 0.35`) |
 | `MIN_ALPHA` | `2/255` | an alpha below this is not a cloud: the tail of a smoothstep must never draw a line |
 | `CLOUD.SEED` | `32416190071` | base of the five deterministic lobe layouts |
+
+The deck (`CLOUD_LAYER`, same module) — **where** the clouds are, as opposed to
+what one cloud looks like; it is a screen budget and a drawing scale, never a
+property of the simulated state:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `CLOUD_LAYER.COUNT` | `11` | sprite frames in the deck (the layout is a deterministic jittered lattice, so the same seed gives the same sky) |
+| `CLOUD_LAYER.DECK_PX` | `120` | height of the deck over the ground it shades, in screen px at 1×: the number the shade is thrown by (`DECK_PX / tan(altitude)`) |
+| `CLOUD_LAYER.TORUS_W` / `TORUS_H` | `2800` / `1600` | the ground the deck is spread over before it repeats; always raised at runtime to ≥ 2.5 screens so a wrap never happens inside the view |
+| `CLOUD_LAYER.PX_PER_MPS_S` | `16` | the drawing's horizontal scale at 1× (a 4 m tile is `TILE_W` across), used to turn the wind into a drift |
+| `CLOUD_LAYER.BASE_DRIFT_MPS` / `WIND_GAIN` | `1.1` / `1.6` | the air over the ground is never still; the deck feels the wind more strongly than a body in the grass |
+| `CLOUD_LAYER.ALPHA` / `SHADOW_ALPHA` | `0.42` / `0.26` | opacity of a cloud and of the shade it lays, at full cloud cover (both multiplied by `smooth.cloud` and, for the shade, by the light's strength) |
+| `CLOUD_LAYER.SEED` | `2246822519` | base of the deterministic deck layout |
+| `DECK_SHADOW_MAX_RUN` | `12` deck heights | the longest the shade is thrown: below ~5° the light is too weak to leave one, and an unbounded run is a number no screen can hold |
 
 Waterfall (`apps/web/src/render/textures.ts`): baked faces `1,2,3,4,6,8,12,16,24`
 terraces × 5 frames × 2 orientations; the sheet is stretched to the exact drop
@@ -818,6 +844,119 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-16, session 47 — the deck is a place, and its shade is where the light puts it
+
+Session 46 closed with one sentence in §8: *"a cloud's shadow does not obey the
+sun's azimuth"*, and with the acceptance criterion for whoever took it next:
+*"the shadow's offset from its cloud must be zero at the zenith and longest at
+sunrise, and must reverse with the afternoon."* This session took that sentence.
+
+**What was measured before anything was written.** `scripts/measure-deck.mjs`
+(new, kept: it is the harness of this layer) photographs the same minute of the
+same place twice — with the deck and without it — and subtracts the frames. On
+the running renderer, 1600 × 1000, coverage forced to 0.7:
+
+```
+the layer touched   22.4 % of the pixels
+the difference      min +1 / 255     max +77.7 / 255
+the box of it       y ∈ [0, 316]     — a strip at the top of the screen
+clouds              7 sprites, 7 shadows, each on its own pace and phase
+shadow scale        1.5 × its cloud, the SHADOW_SPREAD applied twice
+```
+
+`min = +1` is the whole verdict: **the shadows never darkened a single pixel**.
+They were brightening sprites of a pale texture drifting under clouds that were
+not where they were drawn — and they lived in screen space, so panning the map
+left them behind.
+
+**What replaced it is one object with one position.** The deck is now
+`CLOUD_LAYER.COUNT` clouds on a **deterministic jittered lattice** over a ground
+torus (`cloudSpots`, cached, seeded), drawn as children of the world layer: a
+cloud, its scale, its pace and its shade are properties of a *place on the map*,
+not of a place on the screen, so panning carries the deck with the ground. Its
+covering is the weather's (`smooth.cloud`), its colour is the weather's
+(`cloudTint`: white in sun, grey in rain), and its shade is a **translation on
+the ground plane**: the cloud's ground point displaced by its height over
+`tan(altitude)`, away from the source's azimuth, projected by the one
+projection (`deckShadow` → `groundRunToScreen`).
+
+**Two defects were found on the way, and both were the same defect.** The shade
+was computed as `deckShadow(src.altitude, src.azimuth, sky.moonlight, …)` — with
+`moonlight` in the illumination slot for *every* source. In daylight `moonlight`
+is 0, `shadowGeometry` reads 0 as "no light to cast a shadow with", and the deck
+therefore laid **no shade at all at eleven in the morning**: the layer's darkest
+pixel of a whole frame was again a brightening. The other two callers of the same
+expression (`overviewLight`, `repaintMaps`) re-derived "which light is up?" a
+second and a third time. The repair is structural rather than numeric: the sky
+already answers that question once (`SkyState.source`, `SkyState.shadow`), so
+`deckShadow` now takes **the geometry the sky chose** (`sky.shadow`) instead of an
+altitude, an azimuth and an illumination of its own, and a new `skyLight(sky)`
+gives the hillshade the one light that is actually above the ground (`null`
+otherwise — a set moon is not a dim sun).
+
+Measured after, same harness, same place, one simulated day (offset = the shade's
+displacement from the point straight under its cloud, in screen px at 1×; the
+layer's darkest pixel is how much the deck darkens the grass):
+
+| minute | sun alt / az | shade offset | darkest px of the layer |
+| --- | --- | --- | --- |
+| 240 | 14.4° / 61° | −633, −91 | −23.7 |
+| 331 | 32.8° / 50° | −263, −12 | −15.0 |
+| 480 | 52.3° / 11° | −109, +36 | −33.3 |
+| 600 | 47.0° / 329° | −39, +77 | −34.7 |
+| 720 | 26.7° / 305° | +57, +166 | −29.3 |
+| 1090 | −55.5° (no source) | 0, 0 | −2.3 (the cloud's own tint) |
+
+The offset walks round with the sun through the day, is longest at a low sun,
+shortest at its highest, and **changes side** between 600 and 720 — exactly the
+criterion. The numbers are not the function's opinion of itself: at 331 the rule
+gives `120 / tan(32.8°) = 186.2` px of ground, projected to
+`(−262.2, −11.7)`, and the running renderer reports `(−263, −12)`. Undoing the
+projection in the test gives the ground walk back to nine decimals, and the
+shade is asserted to point away from the source for all 24 azimuths. (Zero is
+reached only at a true zenith, which this latitude never sees — the unit test
+covers altitude 90; the field measurement covers a real day at 52° maximum.)
+
+**Tests.** `apps/web/test/sky.test.ts` +6 (the shade is under the cloud at the
+zenith, longest at sunrise, monotone with altitude, `1/tan` in ground units,
+direction recovered by inverting the projection and opposite the sun's ground
+vector for every azimuth, mirrored in the world between morning and afternoon,
+capped at `DECK_SHADOW_MAX_RUN`, absent below the horizon and on a new moon while
+lunar, and one whole simulated day agreeing with `skyState`), plus two that guard
+the defect itself: `skyLight` names the sun whenever the sun is up, and the deck
+lays a shade at 08:00, 11:00 and 15:00. `apps/web/test/clouds.test.ts` +4 (the
+layout is deterministic — the first spot is pinned in a snapshot — inside the
+torus, no two clouds closer than 60 px *on the torus*, all four quadrants
+occupied; `cloudTint` orders clear > overcast > rain > storm; `wrapInTorus`
+returns the nearest image). 32 tests in the two files, all green; `DECK` in the
+tests is now `CLOUD_LAYER.DECK_PX` rather than a number written in the test.
+
+**Verification of this session**
+
+- `npx tsc -p apps/web --noEmit` — clean; `npm run typecheck` (all four
+  projects) — clean.
+- `npx vitest run apps/web/test/{sky,clouds}.test.ts` — 32 passed, 2 files.
+- The whole suite on the Raspberry Pi: see §6 (the number is in the audits).
+- Screenshots, produced by `scripts/measure-deck.mjs` on the local Chromium
+  (SwiftShader — declared: **not** a GPU host, and not the deployed instance):
+  `docs/verification/s47-before-noon-1600.png` (the diff *before* the fix: pale
+  rectangles across the top strip), `s47-deck-shade-morning-1600.png`,
+  `s47-deck-shade-noon-1600.png`, `s47-deck-shade-afternoon-1600.png` (the same
+  layer's difference at 240 / 480 / 720 — red is darkening, blue is the cloud:
+  the shades lie to the west in the morning, under the clouds at their highest,
+  and to the east in the afternoon), `s47-deck-noon-1600.png` (the frame itself).
+- Determinism: no line of the simulation was touched. `packages/world` is
+  unchanged; the unit lives in the view, and the view derived from the state is
+  now *more* faithful (the same sky, the same shade).
+
+**Files.** Changed: `apps/web/src/render/iso.ts` (`groundRunToScreen`),
+`apps/web/src/render/sky.ts` (`runPerHeight` on the geometry, `deckShadow`,
+`skyLight`, `DECK_SHADOW_MAX_RUN`), `apps/web/src/render/clouds.ts`
+(`CLOUD_LAYER`, `cloudSpots`, `wrapInTorus`, `cloudTint`), `apps/web/src/render/world.ts`
+(the deck as world objects, the shade from `sky.shadow`, the hillshade from
+`skyLight`), `apps/web/test/sky.test.ts`, `apps/web/test/clouds.test.ts`.
+New: `scripts/measure-deck.mjs`.
 
 ### 2026-11-15, session 46 — a cloud is a field, and the fog joins itself
 
@@ -3831,6 +3970,28 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+### Session 47 — the deck is a place
+
+The audit roots of this repository are `packages/world`, `packages/llm`,
+`apps/server` and `apps/web`: the `packages/sim`, `packages/mcp`,
+`packages/memory`, `packages/shared` and `packages/policy` of the constitution's
+stack do not exist yet (they arrive with S2–S5), so `packages/sim` is read as
+`packages/world`, the package that holds the simulation.
+
+| Audit (session 47) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over the four trees → **139 hits, none new in this session's code except the constants of the layer, all shape or budget**: `MAX_*` in `params.ts` (14 `MAX_TILES`, 9 `MAX_CHARS`, 6 `MAX_M`, 4 `MAX_PER_DAY`, …) are the documented physical and interface parameters; `apps/server/src/app.ts` (26) and `player.ts` (19) are HTTP body sizes, page sizes and per-minute rates; `packages/llm/src/client.ts` (22) is the **engine's** budget, context size and cache — never the world; `body.ts` (17) is `STEP_CARRY_MAX_TILES` (how much a hand carries), `APPETITE_MAX_BELOW`, `HUDDLE_SHARERS` (how many bodies a decision may consider at once — attention, not existence) and `.slice()` **copies** of arrays (`seen.all.slice()`, `path.slice()`); `spawn.ts` (13) is the spawn search radius; `world.ts`/`bodysprite.ts`/`paint.ts` (7/9/8) are particle and atlas budgets. This session adds `CLOUD_LAYER.COUNT` (11 sprite frames), `TORUS_W/H` (a screen budget, widened at runtime to ≥ 2.5 screens) and `DECK_SHADOW_MAX_RUN` (how long a shade may be drawn) — all of them bounds of a drawing, none of the simulated state. **One finding, declared and not fixed**: `packages/world/src/ontology.ts:1013` truncates an invented concept's property bag (16 props, key 32 chars, string 48 chars) — see §8 and `project_vision.md`; it is the next unit |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the four trees → **264 hits, all legitimate**: 226 are the substring `quest` inside *request/question*, 29 are `mission` inside *permission/transmission*, 21 are `score` in `spawn.ts` (the **candidate quality of a spawn site**, a number of world generation, never of a player) and `apps/web/src/types.ts`/`App.tsx` which only carry that field, 3 are the word *ending* in a sprite comment ("instead of ending flat"), 1 is a comment in `app.ts` ("no rank that unlocks a conversation"). A second, tighter grep — `\bquests?\b\|\bmissions?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b` — returns **0**. No state machine ends the world (`packages/world` has no terminal state: the tick is `advance(state, minutes)` and a world is only *reset*, by a user), no UI element asks the player for a goal (the rail is World/Chronicle/Codex/Inhabitants/Admin; the only onboarding is the dismissible controls tutorial), and the idle run is unchanged by an art unit: the band, the inventions and the chronicle are produced by `advance` alone, which this session did not touch |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` and `packages/world/src` → **0**. The only renderer dependency is `pixi.js 7.4.2`. The unit *adds* 2D-ness: the deck is now a child of `worldLayer` (sprites at a fixed 2:1 isometric stage), so it pans and zooms with the ground and is drawn by the same sprite pipeline; the camera still pans/zooms/follows and never rotates or tilts; north stays up; the shade is layered between the objects and the clouds, so the painter's order is unchanged |
+| Scale | `TILE_W`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no change** (`64 × 32`, `64`, `28`, `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `1`), and no body, prop or tile was touched: the deck is sky. `apps/web/test/` keeps its floor tests green in the run below |
+| Art | the four frames of this session are measured *differences* of the layer, so they show exactly what the sky does: `s47-before-noon-1600.png` (before: pale rectangles across the top strip, `min +1/255` — nothing darkened), and `s47-deck-shade-{morning,noon,afternoon}-1600.png` (after: a soft cloud-shaped darkening, west of its cloud in the morning, under it at the sun's highest, east in the afternoon), plus `s47-deck-noon-1600.png` for the frame itself. Against the style bible §14 (new): a shade is its own cloud's silhouette, thrown by `h/tan(alt)`, one penumbra, one answer to "which light is up". Tiling: the frames are unchanged from session 46, whose 20-tile/2×2 seam tests still pass; the deck itself is a *torus*, so its repetition is measured by the "no two clouds closer than 60 px, all four quadrants occupied" test |
+| Purity | `npm run typecheck` clean on all four projects; the whole suite green on the Pi: **51 files, 552 tests, 2354.7 s** (baseline before the unit: 51 files, 540 tests, 1722.0 s — the session added 12 tests; the longer wall-clock is the Pi under the measurements of this session, not the unit, which touches no simulation file). No `@ais/llm` import, no `Date`, no `Math.random` added: `clouds.ts` stays import-free and `sky.ts` imports only `@ais/world`'s ephemeris and `iso.ts`'s projection |
+| Determinism | no line of `packages/world` changed: `SimState`, `stateDigest`, the RNG and the tick are untouched, so a replay is the same world to the hash. The deck's *layout* is a pure function of `CLOUD_LAYER.SEED` (pinned in a test), the shade is a pure function of `sky.shadow` and the deck height, and the layer's phase within the torus is declared as an animation (§8) |
+| Weather coherence | improved and now single-sourced: the shade reads the same `skyState` the tiles, the bodies and the compass read; the deck's tint reads the same `smooth.cloud`/precipitation the header reads. Before, `overviewLight` and `repaintMaps` chose the light themselves, so at deep night the hillshade was raked by a moon that had set |
+| Gateway off / replay | identical: no network, no MCP, no tick |
+| Host | x86 `ops@192.0.2.12` **offline** (ICMP answers, port 22 times out — the same state session 46 left it in), so the baseline, the unit, the measurements, the screenshots and the whole suite ran **on the Pi** (`NODE_ENV=development vite --host 127.0.0.1` + `/usr/bin/chromium` with ANGLE/SwiftShader — which **does** do WebGL2; the README claimed otherwise until this session). Declared: the screenshots are a software rasteriser, not a GPU host, and not the deployed instance |
+| Verdicts | the 7 screen-space clouds and 7 screen-space shadows — **deleted** (11 world-anchored ones instead); `shadow.scale = 1.5 ×` — **deleted** (the penumbra is painted once); `deckShadow(altitude, azimuth, illumination, lunar, px)` — **rewritten** to `deckShadow(geometry, px)`; `sun.altitude > 0 ? sun : moon` in `overviewLight` and `repaintMaps` — **deleted** (`skyLight`); the stale `DECK = 210` in the test — **replaced** by `CLOUD_LAYER.DECK_PX`; `skyState`, `shadowGeometry`, the ephemeris in `packages/world`, `Art.cloud`, the soft atlas — **kept, untouched**; `scripts/debug-boot.mjs` (a temporary probe of this session) — **deleted** |
+
 ### Session 46 — a cloud is a field
 
 | Audit (session 46) | Result |
@@ -5233,15 +5394,44 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   sprite and its old border was 28 % opaque. Verified by 10 tests, by the
   before/after pair in `docs/verification/s46-*.png`, and by the seam measured
   on the shipped tile (2/255 across the join).
-- **A cloud's shadow does not obey the sun's azimuth (declared 2026-11-15,
-  session 46).** The weather layer is seven screen-space sprites whose shadows
-  drift with the wind and with the camera plane; they are not projected from
-  the cloud's position through the sun's altitude and azimuth the way a body's
-  or a tree's shadow is. The two layers therefore agree about *how much* light
-  is blocked (`smooth.cloud`) but not about *where* a cloud's shadow falls. The
-  honest fix is to place each shadow at its cloud's ground point derived from
-  the one ephemeris (`altitude/azimuth` × a documented cloud-deck height), which
-  is a change of the layer's geometry, not of its paint: declared, not faked.
+- ~~**A cloud's shadow does not obey the sun's azimuth.**~~ **Closed 2026-11-16
+  (session 47).** The deck is now eleven clouds on a deterministic lattice over
+  the ground, children of the world layer, and each shade is its cloud's ground
+  point displaced by `min(DECK_SHADOW_MAX_RUN, 1/tan(altitude)) × CLOUD_LAYER.DECK_PX`
+  along `sky.shadow`'s own direction, through `groundRunToScreen`. Measured on
+  the running renderer over one simulated day: the offset runs −633 px at 14°,
+  −109 px at the sun's 52°, +57 px in the afternoon, and it is absent when no
+  source is above the ground. The mechanism was one expression read twice
+  (`sun.altitude > 0 ? sun : moon`), and the second reader passed `moonlight` as
+  the illumination, so the deck laid *no* shade in daylight; it is now
+  `skyLight(sky)` and `sky.shadow` everywhere. See §5 (session 47).
+- **The deck's phase within its torus is an animation, not state (declared
+  2026-11-16, session 47).** The clouds integrate the frame delta, exactly like
+  the water frames, the waterfall and the tree sway; the *state* fixes the sky
+  (coverage, wind, precipitation, the simulated minute) and therefore the shade,
+  but not where in the torus a given cloud is when the page loads. Terrain,
+  heights, vegetation and asset placement remain pure functions of the seed; this
+  is an overlay whose relationship — shade under cloud, at the sun's angle — *is*
+  deterministic. Declared so it is not mistaken for a leak of non-determinism
+  into the drawn world.
+- **The deck is drawn at the drawing's height scale, not at a physical altitude
+  (declared 2026-11-16, session 47).** `CLOUD_LAYER.DECK_PX` is 120 screen px,
+  which this projection puts at ~70 m of world height, not the 1.2 km of a real
+  cumulus base: the projection compresses height about ten times against the
+  ground, so a physical deck height would be drawn several screens above the map
+  and its shade would never be on screen. The deck and its shade share the same
+  (declared) height, so the geometry inside the layer is consistent; what is not
+  physical is the layer's altitude, and that is a choice, not a bug.
+- **`plainProps` truncates an invented concept's property bag (found 2026-11-16,
+  session 47 — declared, next unit).** `packages/world/src/ontology.ts:1013`
+  keeps at most **16** properties of one concept, cuts key names to 32 characters
+  and string values to **48** — three literal numbers, not documented parameters.
+  That is a silent cap on the world's own inventions, the one shape of cap the
+  constitution forbids, and the honest repair is to *reject* the proposal with a
+  reason (as `too-many-terms` already does) rather than trim it. Not patched in
+  session 47 because it changes what the simulation stores and needs its own
+  before/after and its own commit; recorded in `project_vision.md` with the same
+  sentence so it cannot be lost.
 - **The fog brush is one 256 px tile and a screen-space overlay (declared
   2026-11-15, session 46).** It joins itself now (measured: 2/255 across the
   seam), but at 1:1 it is a fixed-size pattern and it is not tied to the ground

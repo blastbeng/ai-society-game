@@ -589,3 +589,44 @@ darkening under ~10 % (it is an advanced blend: a backbuffer copy per sprite).
 `apps/web/test/clouds.test.ts` (ten tests: the border is transparent on every
 variant, no step between neighbouring texels, the shadow holds every point its
 cloud covers, the fog repeats exactly).
+
+## 14. A thing above the ground casts from where it is (2026-11-16, session 47)
+
+Four rules, because a deck of clouds is a *thing at a height*, not a screen
+overlay, and the difference is visible as soon as the sun moves.
+
+**1. A shadow cast from a height is a translation on the ground.** The shadow of
+something hanging `h` above the ground lands at `h / tan(altitude)` from the
+point straight under it, away from the source's azimuth — and that walk is
+projected by the same isometric matrix as a road (`groundRunToScreen`), so a
+shade running north is *drawn* shorter than the same shade running east. Do not
+normalise the direction on screen: that straightens the projection and puts the
+shade where the map's geometry does not allow it.
+
+**2. A height above the ground is drawn at the drawing's own scale, and that is
+declared.** This projection compresses height ~10× against the ground, so a
+cumulus base at 1.2 km would be drawn several screens above the map and its shade
+would never be on screen. `CLOUD_LAYER.DECK_PX` (120 px, ≈70 m of world height)
+is the layer's declared altitude: the cloud and its shade share it, so the
+geometry *inside* the layer is consistent; what is not physical is the number,
+and it is written down as such instead of being hidden.
+
+**3. The shade takes its cloud's own scale — one penumbra, not two.** The frame's
+`SHADOW_SPREAD` is part of the painted silhouette; applying it again to the
+sprite (`scale × 1.5`) doubles the edge and reads as fog on the grass.
+
+**4. One answer to "which light is up?".** `skyLight(sky)` → sun, moon or
+nothing; the shade is `deckShadow(sky.shadow, deckPx)`. A caller that writes
+`sun.altitude > 0 ? sun : moon` itself is the same bug as two sun formulas, and
+it has already cost a session: the deck passed `moonlight` in the illumination
+slot and laid **no shade at all** at 11:00, so the layer only ever *brightened*
+the meadow (measured: darkest pixel of a whole frame `+1/255`).
+
+**Checks.** `docs/verification/s47-deck-shade-{morning,noon,afternoon}-1600.png`
+(the layer's difference at minutes 240 / 480 / 720: red darkens, blue is the
+cloud — the shades lie west in the morning, under their clouds at the sun's
+highest, east in the afternoon), `s47-before-noon-1600.png` (the same diff before
+the fix: pale rectangles across the top strip, no darkening at all), and
+`apps/web/test/sky.test.ts` (the offset is zero at the zenith, longest at a low
+sun, monotone in altitude, mirrored across the meridian in the world, capped,
+absent with no source up, and one whole simulated day agrees with `skyState`).

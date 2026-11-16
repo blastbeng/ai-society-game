@@ -11,8 +11,9 @@ import {
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { burnClearDue, burnPaintDue } from './burn';
-import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
-import { SHADOW_MIN_LENGTH, skyState, type SkyState } from './sky';
+import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
+import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
+import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
@@ -436,8 +437,6 @@ export class WorldEngine {
   private targetWeather: Weather;
   private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0 };
   private lastWeather: Weather;
-  private windX = 0;
-  private windY = 0;
   private drag: { id: number; x: number; y: number } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: { dist: number; zoom: ZoomLevel; x: number; y: number } | null = null;
@@ -456,8 +455,16 @@ export class WorldEngine {
   private holdAt = 0;
   private rainDrops: { s: Sprite; vx: number; vy: number }[] = [];
   private snowFlakes: { s: Sprite; vx: number; vy: number; phase: number }[] = [];
-  private clouds: { s: Sprite; speed: number; phase: number }[] = [];
-  private cloudShadows: { s: Sprite; speed: number; phase: number }[] = [];
+  /**
+   * The deck (S10 art, session 47): every cloud with the shade it lays.
+   *
+   * A cloud is an object of the world at a documented height over the ground it
+   * belongs to, and its shadow is that ground point moved by the one ephemeris —
+   * not a second sprite drifting on its own paces. `x`/`y` are the cloud's own
+   * ground point in the world's projected pixels at 1×; the shadows are read
+   * from it every frame and never stored.
+   */
+  private deck: { cloud: Sprite; shadow: Sprite; spot: CloudSpot; x: number; y: number }[] = [];
   private started = false;
   private destroyed = false;
   private loading = true;
@@ -576,10 +583,15 @@ export class WorldEngine {
     this.worldLayer.addChild(this.groundLayer);
     this.worldLayer.addChild(this.shadowLayer);
     this.worldLayer.addChild(this.objectLayer);
+    // The deck is part of the world, not of the camera: a cloud hangs over a
+    // piece of ground, so it pans and zooms with it, and its shadow can never be
+    // left behind under a camera that moved. The shade lies over the things that
+    // stand on the ground (a cloud's shade darkens the canopy too) and the
+    // clouds are drawn above everything.
+    this.worldLayer.addChild(this.cloudShadowLayer);
+    this.worldLayer.addChild(this.cloudLayer);
     for (const band of [this.groundLayer, this.shadowLayer, this.objectLayer]) band.sortableChildren = true;
     app.stage.addChild(this.worldLayer);
-    app.stage.addChild(this.cloudShadowLayer);
-    app.stage.addChild(this.cloudLayer);
     this.app.stage.addChild(this.rainLayer);
     this.app.stage.addChild(this.snowLayer);
 
@@ -1014,9 +1026,6 @@ export class WorldEngine {
     this.worldLayer.x = Math.round(w / 2 - isoX(this.camX, this.camY) * this.zoom);
     const freeH = Math.max(120, h - this.viewInsetBottom);
     this.worldLayer.y = Math.round(freeH / 2 - (isoY(this.camX, this.camY, this.camLevel) + TILE_H / 2) * this.zoom);
-    this.cloudShadowLayer.scale.set(this.zoom);
-    this.cloudShadowLayer.x = this.worldLayer.x;
-    this.cloudShadowLayer.y = this.worldLayer.y;
   }
 
   focus(x: number, y: number, level?: number, instant = false): void {
@@ -2108,9 +2117,12 @@ export class WorldEngine {
    * one sun, one azimuth, one strength — never a second lighting rig. */
   private overviewLight(): MapLight {
     const sky = skyState(this.simMinutes, this.camX, this.camY);
-    const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
-    const strength = (sky.sun.altitude > 0 ? 0.055 : 0.02) * Math.min(1, sky.ambient + 0.25);
-    return mapLight(src.azimuth, src.altitude, strength);
+    const light = skyLight(sky);
+    // No sun and no moon above the ground: the relief keeps its colours and is
+    // raked by nothing. A set moon is not a dim sun.
+    if (!light) return mapLight(0, 90, 0);
+    const strength = (light.lunar ? 0.02 : 0.055) * Math.min(1, sky.ambient + 0.25);
+    return mapLight(light.azimuth, light.altitude, strength);
   }
 
   /**
@@ -2122,9 +2134,11 @@ export class WorldEngine {
   private repaintMaps(): void {
     if (!isOverviewZoom(this.zoom)) return;
     const sky = skyState(this.simMinutes, this.camX, this.camY);
-    const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
-    if (Number.isFinite(this.mapAngle) && Math.abs(src.azimuth - this.mapAngle) < MAP_REPAINT_DEGREES) return;
-    this.mapAngle = src.azimuth;
+    // The hillshade follows the one light the sky says is up; with none up it is
+    // unraked, and moving from light to no light is itself a repaint.
+    const angle = skyLight(sky)?.azimuth ?? 0;
+    if (Number.isFinite(this.mapAngle) && Math.abs(angle - this.mapAngle) < MAP_REPAINT_DEGREES) return;
+    this.mapAngle = angle;
     const light = this.overviewLight();
     for (const view of this.views.values()) {
       if (!view.map || !view.sprites.length) continue;
@@ -2245,26 +2259,29 @@ export class WorldEngine {
   // -------------------------------------------------------------------------
 
   private buildClouds(): void {
-    for (let i = 0; i < 7; i++) {
-      const s = new Sprite(this.art.cloud(i));
-      s.anchor.set(0.5);
-      s.alpha = 0;
-      s.scale.set(2.2 + (i % 3) * 0.9, 1.4 + (i % 2) * 0.5);
-      s.position.set((i / 7) * this.app.screen.width, 40 + (i % 4) * 70);
-      this.cloudLayer.addChild(s);
-      this.clouds.push({ s, speed: 8 + (i % 4) * 3, phase: i * 1.7 });
+    for (const spot of cloudSpots()) {
+      const cloud = new Sprite(this.art.cloud(spot.variant));
+      cloud.anchor.set(0.5);
+      cloud.alpha = 0;
+      cloud.scale.set(spot.scaleX, spot.scaleY);
+      cloud.position.set(spot.x, spot.y - CLOUD_LAYER.DECK_PX);
+      this.cloudLayer.addChild(cloud);
 
-      // The shadow is its cloud's own silhouette, painted soft (see
-      // `clouds.ts`), laid down with normal blending: a tinted cloud on
-      // MULTIPLY put Pixi through an advanced-blend pass — a copy of the whole
-      // frame — for a 6 % darkening, seven times a frame.
-      const sh = new Sprite(this.art.cloudShadow(i));
-      sh.anchor.set(0.5);
-      sh.alpha = 0;
-      sh.scale.set(3.4 + (i % 3) * 1.1, 2.2 + (i % 2) * 0.6);
-      sh.position.set((i / 7) * this.app.screen.width, 80 + (i % 3) * 100);
-      this.cloudShadowLayer.addChild(sh);
-      this.cloudShadows.push({ s: sh, speed: 9 + (i % 3) * 4, phase: i * 2.3 });
+      // The shadow is its cloud's own silhouette, painted soft (see `clouds.ts`),
+      // laid down with normal blending: a tinted cloud on MULTIPLY put Pixi
+      // through an advanced-blend pass — a copy of the whole frame — for a 6 %
+      // darkening, once per cloud per frame. Its sprite keeps its cloud's own
+      // scale: the wider penumbra is already painted into the frame
+      // (`CLOUD.SHADOW_SPREAD`), and scaling it a second time made the shade of a
+      // cloud 1.5× its size — a shadow of a bigger cloud, which is not a shadow.
+      const shadow = new Sprite(this.art.cloudShadow(spot.variant));
+      shadow.anchor.set(0.5);
+      shadow.alpha = 0;
+      shadow.scale.set(spot.scaleX, spot.scaleY);
+      shadow.position.set(spot.x, spot.y);
+      this.cloudShadowLayer.addChild(shadow);
+
+      this.deck.push({ cloud, shadow, spot, x: spot.x, y: spot.y });
     }
   }
 
@@ -2312,24 +2329,45 @@ export class WorldEngine {
     const w = this.app.screen.width;
     const h = this.app.screen.height;
     const wind = tw.windSpeed;
-    const toX = Math.cos(tw.windDir + Math.PI);
-    const toY = Math.sin(tw.windDir + Math.PI);
-    this.windX = toX * wind;
-    this.windY = toY * wind;
+    // Where the air goes: the opposite of where the weather says the wind comes
+    // *from* (the compass reading `windCompass` and `fire.ts` use), turned into
+    // a screen direction by the one projection. A cloud, its shade and the fog
+    // all drift along this one vector.
+    const windDirX = -Math.sin(tw.windDir);
+    const windDirY = Math.cos(tw.windDir);
 
-    for (const c of this.clouds) {
-      c.s.position.x += (c.speed + wind * 2.6) * dt * 0.012;
-      c.s.position.y += Math.sin((this.simMinutes / 60 + c.phase) * 0.2) * dt * 0.0015;
-      if (c.s.position.x > w + 260) c.s.position.x = -260;
-      if (c.s.position.x < -260) c.s.position.x = w + 260;
-      c.s.alpha = this.smooth.cloud * 0.34;
-    }
-    for (const c of this.cloudShadows) {
-      c.s.position.x += (c.speed + wind * 3.4) * dt * 0.012;
-      c.s.position.y += Math.sin((this.simMinutes / 60 + c.phase) * 0.16) * dt * 0.0012;
-      if (c.s.position.x > w + 360) c.s.position.x = -360;
-      if (c.s.position.x < -360) c.s.position.x = w + 360;
-      c.s.alpha = this.smooth.cloud * 0.1;
+    // The deck and the shade under it. A cloud is an object at a documented
+    // height over a piece of ground; the shade is that ground point displaced by
+    // the one ephemeris, so it is under the cloud at noon, long at sunrise and
+    // on the other side of it in the afternoon. `sky.shadow` is the geometry the
+    // trees, the boulders and the compass already read: the deck inherits the
+    // one answer instead of asking for a second one.
+    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const shade = deckShadow(sky.shadow, CLOUD_LAYER.DECK_PX);
+    const camPx = isoX(this.camX, this.camY);
+    const camPy = isoY(this.camX, this.camY, this.camLevel);
+    // A wrap that happened inside the view would be a cloud jumping across the
+    // screen, so the torus is always wider than what the camera can see.
+    const periodX = Math.max(CLOUD_LAYER.TORUS_W, (w / this.zoom) * 2.5);
+    const periodY = Math.max(CLOUD_LAYER.TORUS_H, (h / this.zoom) * 2.5);
+    const drift = (CLOUD_LAYER.BASE_DRIFT_MPS + wind * CLOUD_LAYER.WIND_GAIN) * CLOUD_LAYER.PX_PER_MPS_S;
+    for (const d of this.deck) {
+      // The cloud walks on the ground at the wind's own speed, projected like
+      // everything else that moves over the map.
+      const move = groundRunToScreen(windDirX, windDirY, drift * d.spot.pace * dt * 0.001);
+      d.x += move.x;
+      d.y += move.y;
+      const gx = wrapInTorus(d.x, camPx, periodX);
+      const gy = wrapInTorus(d.y, camPy, periodY);
+      d.cloud.position.set(gx, gy - CLOUD_LAYER.DECK_PX);
+      d.shadow.position.set(gx + shade.x, gy + shade.y);
+      d.cloud.alpha = this.smooth.cloud * CLOUD_LAYER.ALPHA;
+      // A deck that is raining is grey and lets less light through: the tint
+      // reads the same coverage and the same precipitation as the header.
+      d.cloud.tint = cloudTint(tw.cloud, tw.precipitation);
+      // A sun below the horizon has no shade to lay, and a moon lays a weak one:
+      // the strength is the one `shadowGeometry` gives every object.
+      d.shadow.alpha = shade.active ? this.smooth.cloud * CLOUD_LAYER.SHADOW_ALPHA * shade.strength : 0;
     }
 
     for (const d of this.rainDrops) {
@@ -2357,8 +2395,10 @@ export class WorldEngine {
 
     this.fogSprite.width = w;
     this.fogSprite.height = h;
-    this.fogSprite.tilePosition.x += this.windX * dt * 0.012;
-    this.fogSprite.tilePosition.y += this.windY * dt * 0.012;
+    // The fog flows the way the deck drifts — one wind, one projection.
+    const flow = groundRunToScreen(windDirX, windDirY, wind * dt * 0.012);
+    this.fogSprite.tilePosition.x += flow.x;
+    this.fogSprite.tilePosition.y += flow.y;
     this.fogSprite.alpha = this.smooth.fog * 0.35;
 
     if (this.smooth.rain > 0.4) {
@@ -2373,7 +2413,9 @@ export class WorldEngine {
     this.fogSprite.visible = this.showWeather;
     this.flash.visible = this.showWeather;
     this.cloudLayer.visible = this.showClouds;
-    this.cloudShadowLayer.visible = this.showClouds;
+    // The shade of the deck belongs to the shadows: the layer switch that turns
+    // off every other shadow turns this one off too.
+    this.cloudShadowLayer.visible = this.showClouds && this.showShadows;
   }
 
   // -------------------------------------------------------------------------
@@ -2382,6 +2424,16 @@ export class WorldEngine {
 
   setZoomLevel(z: ZoomLevel): void {
     this.zoomTo(clampZoom(z), this.app.screen.width / 2, this.app.screen.height / 2);
+  }
+
+  /**
+   * Verification hook: the sky the engine is drawing at this instant — the one
+   * ephemeris the shadows, the compass and the header read. A screenshot harness
+   * cannot re-derive it (it would be a second ephemeris, in the harness), so it
+   * asks the engine. Dev-only in practice: nothing in the game calls it.
+   */
+  sky(): SkyState {
+    return skyState(this.simMinutes, this.camX, this.camY);
   }
 
   /**
@@ -2807,8 +2859,6 @@ export class WorldEngine {
     this.drag.y = e.clientY;
     this.worldLayer.x += dx;
     this.worldLayer.y += dy;
-    this.cloudShadowLayer.x = this.worldLayer.x;
-    this.cloudShadowLayer.y = this.worldLayer.y;
     this.syncCameraFromLayer();
   };
 
@@ -2961,8 +3011,6 @@ export class WorldEngine {
   private panBy(dx: number, dy: number): void {
     this.worldLayer.x += dx;
     this.worldLayer.y += dy;
-    this.cloudShadowLayer.x = this.worldLayer.x;
-    this.cloudShadowLayer.y = this.worldLayer.y;
     this.syncCameraFromLayer();
     this.updateVisible(false);
   }
@@ -3007,9 +3055,6 @@ export class WorldEngine {
     this.worldLayer.scale.set(target);
     this.worldLayer.x = px - wx * target;
     this.worldLayer.y = py - wy * target;
-    this.cloudShadowLayer.scale.set(target);
-    this.cloudShadowLayer.x = this.worldLayer.x;
-    this.cloudShadowLayer.y = this.worldLayer.y;
     this.syncCameraFromLayer();
     this.applyDetailLod();
     if (bandChanged) this.rebuildForBand();

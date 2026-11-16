@@ -77,6 +77,128 @@ export const CLOUD = {
   SEED: 32416190071,
 } as const;
 
+/**
+ * The deck: where the clouds *are*, as opposed to what they look like.
+ *
+ * `CLOUD` above is the shape of one texture (texels); these are the layer's
+ * geometry (screen pixels at 1×). A cloud is an object of the world — it hangs
+ * over a piece of ground and drifts with the air — so the deck lives in the
+ * world's own coordinate space, not in the camera's: panning the map moves the
+ * clouds with the ground underneath them, and a shadow can never be left behind
+ * under a camera that moved.
+ */
+export const CLOUD_LAYER = {
+  /** Sprite frames in the deck: two or three of them are over a 1600 × 1000 view. */
+  COUNT: 11,
+  /**
+   * Height of the deck over the ground it shades, in screen px at 1×. This is
+   * the number that decides how far a shadow is thrown: `DECK_PX / tan(alt)`.
+   * A cumulus whose base is 1.2 km up would be drawn two screen-heights above
+   * the map in this projection (height is compressed ~10× against the ground),
+   * so the deck is set on the drawing's own scale and declared as such.
+   */
+  DECK_PX: 120,
+  /** The ground the deck is spread over before it repeats, at 1×. */
+  TORUS_W: 2800,
+  TORUS_H: 1600,
+  /** The drawing's horizontal scale at 1×: a 4 m tile is `TILE_W` across. */
+  PX_PER_MPS_S: 16,
+  /** A sky with no wind still moves; the air over the ground is never still. */
+  BASE_DRIFT_MPS: 1.1,
+  /** Wind at the deck is stronger than the wind a body feels in the grass. */
+  WIND_GAIN: 1.6,
+  /** Alpha of a cloud, and of the shade it lays, at full cloud cover. */
+  ALPHA: 0.42,
+  SHADOW_ALPHA: 0.26,
+  /** Base of the deterministic deck layout. */
+  SEED: 2246822519,
+} as const;
+
+export interface CloudSpot {
+  /** Ground point under the cloud, in screen px at 1× (the isometric ground plane). */
+  x: number;
+  y: number;
+  /** Which silhouette, and how big it is drawn. */
+  variant: number;
+  scaleX: number;
+  scaleY: number;
+  /** Own pace, so the deck is not one rigid sheet pushed by one wind. */
+  pace: number;
+}
+
+const SPOTS = new Map<number, CloudSpot[]>();
+
+/**
+ * The deck's ground points. Deterministic (a fixed seed, no state), spread over
+ * the torus in one even lattice and jittered inside their cells so the deck is
+ * not a grid: two runs of the game paint the same sky, which is what a replay
+ * and a screenshot need.
+ */
+export function cloudSpots(count: number = CLOUD_LAYER.COUNT): CloudSpot[] {
+  const hit = SPOTS.get(count);
+  if (hit) return hit;
+  const rnd = mulberry32(CLOUD_LAYER.SEED + count);
+  // A lattice of ceil(sqrt(n)) × ceil(n / cols) cells over the torus, one cloud
+  // per cell: even coverage without a visible pattern.
+  const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const spots: CloudSpot[] = [];
+  for (let i = 0; i < count; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const cx = ((col + 0.15 + rnd() * 0.7) / cols) * CLOUD_LAYER.TORUS_W;
+    const cy = ((row + 0.15 + rnd() * 0.7) / rows) * CLOUD_LAYER.TORUS_H;
+    spots.push({
+      x: cx,
+      y: cy,
+      variant: i % 5,
+      scaleX: 1.5 + rnd() * 1.1,
+      scaleY: 0.95 + rnd() * 0.35,
+      pace: 0.85 + rnd() * 0.4,
+    });
+  }
+  SPOTS.set(count, spots);
+  return spots;
+}
+
+/**
+ * The image of a point nearest to a centre, on a torus of `period`: the deck is
+ * everywhere, drawn with `count` sprites. A cloud that leaves the view is the
+ * same cloud that enters it on the other side — pixels, not state.
+ */
+export function wrapInTorus(v: number, centre: number, period: number): number {
+  const half = period / 2;
+  let d = (v - centre) % period;
+  // A point exactly half a period away has two images and no reason to prefer
+  // one: the tie always resolves to the positive side, so the same ground point
+  // is drawn at the same place however the number arrived.
+  if (d > half) d -= period;
+  else if (d <= -half) d += period;
+  return centre + d;
+}
+
+/**
+ * The colour of the deck seen from above, in one place.
+ *
+ * A sunlit cumulus is nearly white; a deck that is raining is grey and lets
+ * less light through. It reads the one `weatherAt` the header, the sky and the
+ * simulation read — the coverage and the precipitation of the same minute — so
+ * a bright white sky full of rain is impossible by construction, which is the
+ * same rule as a sun at midnight.
+ *
+ * The result is a tint, not an alpha: the shape and the amount of the layer stay
+ * where they were, and only the light on it moves.
+ */
+export function cloudTint(cloud: number, precipitation: number): number {
+  const wet = Math.min(1, Math.max(0, precipitation) / 3);
+  const cover = Math.min(1, Math.max(0, cloud));
+  const v = Math.round(255 - 64 * wet - 26 * cover * (0.35 + 0.65 * wet));
+  const r = Math.min(255, v);
+  const g = Math.min(255, Math.round(v * 0.985));
+  const b = Math.min(255, Math.round(v * 1.03));
+  return (r << 16) | (g << 8) | b;
+}
+
 export interface CloudBlob {
   cx: number;
   cy: number;

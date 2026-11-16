@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLOUD, cloudAlphaAt, cloudBlobs, cloudCoverage, cloudMass, cloudShadowCoverage,
-  envelope, fogAlphaAt, fogField, shadowAlphaAt,
+  CLOUD_LAYER, cloudSpots, cloudTint, envelope, fogAlphaAt, fogField, shadowAlphaAt, wrapInTorus,
 } from '../src/render/clouds';
 
 /**
@@ -182,5 +182,93 @@ describe('the fog brush joins itself', () => {
     const mean = sum / 4096;
     expect(mean).toBeGreaterThan(0.1);
     expect(mean).toBeLessThan(0.45);
+  });
+});
+
+/**
+ * The deck's *geometry* (session 47). The clouds used to be seven sprites laid
+ * across the top of the camera, drifting on their own paces: the sky moved when
+ * the map was panned, and a shadow that belonged to nothing drifted beside it.
+ * The deck is now a lattice of ground points over a torus, in the world's own
+ * coordinates, and these are the properties a replay depends on.
+ */
+describe('the deck is a place, not a strip of screen', () => {
+  it('is the same sky on every run', () => {
+    const a = cloudSpots();
+    const b = cloudSpots();
+    expect(b).toEqual(a);
+    // A guard on the layout, not on the cache: the first cloud of the deck is a
+    // known point of the torus, so an accidental change of the seed or of the
+    // lattice is caught (two runs of the game paint the same sky).
+    expect(a[0].x).toBeCloseTo(484.923, 3);
+    expect(a[0].y).toBeCloseTo(255.710, 3);
+    expect(a[0].variant).toBe(0);
+  });
+
+  it('never puts two clouds on the same ground, and covers the whole torus', () => {
+    const spots = cloudSpots();
+    expect(spots.length).toBe(CLOUD_LAYER.COUNT);
+    for (let i = 0; i < spots.length; i++) {
+      expect(spots[i].x).toBeGreaterThanOrEqual(0);
+      expect(spots[i].x).toBeLessThan(CLOUD_LAYER.TORUS_W);
+      expect(spots[i].y).toBeGreaterThanOrEqual(0);
+      expect(spots[i].y).toBeLessThan(CLOUD_LAYER.TORUS_H);
+      expect(spots[i].scaleX).toBeGreaterThan(1.4);
+      expect(spots[i].scaleX).toBeLessThan(2.8);
+      for (let j = i + 1; j < spots.length; j++) {
+        // Two clouds whose sprites would cover each other are the same cloud
+        // drawn twice. The distance is measured *on the torus*, because a cloud
+        // in the first row and one in the last are neighbours across the seam.
+        const dx = Math.abs(spots[i].x - spots[j].x);
+        const dy = Math.abs(spots[i].y - spots[j].y);
+        const tx = Math.min(dx, CLOUD_LAYER.TORUS_W - dx);
+        const ty = Math.min(dy, CLOUD_LAYER.TORUS_H - dy);
+        // Clouds may overlap — a deck is a mass of cloud, and the sprites are
+        // soft — but no two are *drawn on the same place*, which would be one
+        // cloud paying twice for the same pixels.
+        expect(Math.hypot(tx, ty), `clouds ${i} and ${j}`).toBeGreaterThan(60);
+      }
+    }
+    // The four quadrants of the torus all have clouds: a deck that favours one
+    // corner would leave a third of the sky empty wherever the camera went.
+    const quad = new Set(spots.map((s) => `${s.x < CLOUD_LAYER.TORUS_W / 2 ? 'w' : 'e'}${s.y < CLOUD_LAYER.TORUS_H / 2 ? 'n' : 's'}`));
+    expect(quad.size).toBe(4);
+  });
+
+  it('is lit by the weather it is made of: white in the sun, grey in the rain', () => {
+    const lum = (c: number): number => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11;
+    const clear = cloudTint(0.3, 0);
+    const overcast = cloudTint(0.9, 0);
+    const rain = cloudTint(0.9, 2.5);
+    const storm = cloudTint(1, 12);
+    expect(lum(clear)).toBeGreaterThan(230);
+    expect(lum(overcast)).toBeGreaterThan(lum(rain));
+    expect(lum(rain)).toBeGreaterThan(lum(storm));
+    // A white cloud over a rainstorm is the same defect as a sun at midnight:
+    // the deck may never be brighter than the light it is seen in.
+    expect(lum(storm)).toBeLessThan(190);
+    for (const c of [clear, overcast, rain, storm]) {
+      expect(c).toBeGreaterThanOrEqual(0);
+      expect(c).toBeLessThanOrEqual(0xffffff);
+    }
+  });
+
+  it('wraps around the camera, and only outside the view', () => {
+    const period = 1000;
+    expect(wrapInTorus(120, 500, period)).toBe(120);
+    // The nearest image, never the neighbour: 12 is 12 away going up and 988
+    // going down.
+    expect(wrapInTorus(1012, 500, period)).toBe(12);
+    expect(wrapInTorus(-488, 500, period)).toBe(512);
+    for (const v of [-5000, -260, 0, 499, 500, 501, 999, 1000, 2750]) {
+      const w = wrapInTorus(v, 500, period);
+      expect(Math.abs(w - 500)).toBeLessThanOrEqual(period / 2 + 1e-9);
+      // The same place, one period over, is the same cloud.
+      expect(wrapInTorus(v + period, 500, period)).toBeCloseTo(w, 9);
+      expect(wrapInTorus(v - 3 * period, 500, period)).toBeCloseTo(w, 9);
+      // And it really is on the lattice of images: a whole number of periods
+      // away from the point itself.
+      expect(((w - v) / period) % 1).toBeCloseTo(0, 9);
+    }
   });
 });

@@ -72,6 +72,27 @@ export function isoY(x: number, y: number, level = 0): number {
   return (x + y) * (TILE_H / 2) - level * LEVEL_PX;
 }
 
+/**
+ * A walk across the ground, projected onto the isometric screen.
+ *
+ * `dx`/`dy` are the direction in the world's own axes (x east, y south, as the
+ * map has them) and `run` is how far the walk goes in the drawing's ground
+ * units: the unit `isoX` counts in, `TILE_W / 2` of them per tile, i.e.
+ * `TILE_W / 2 / TILE_METRES` = 8 per metre at 1×. The result is the screen
+ * displacement at 1×: a walk of `run` due east moves the screen by `run` to the
+ * right and `run / 2` down, one due south by `run` left and `run / 2` down,
+ * exactly as the tiles above do (`dx = dy = 1` is a tile south-east).
+ *
+ * This is the only place that turns a bearing into a screen direction, and it
+ * does not normalise: a shadow, a cloud's drift or a river that runs north is
+ * *drawn* shorter than the same length running east, because the ground is a
+ * plane seen at an angle. Normalising here would straighten the projection and
+ * put a shadow where the map's own geometry does not allow it.
+ */
+export function groundRunToScreen(dx: number, dy: number, run: number): { x: number; y: number } {
+  return { x: (dx - dy) * run, y: ((dx + dy) * run) / 2 };
+}
+
 export function screenToTile(sx: number, sy: number): { x: number; y: number } {
   const a = sx / (TILE_W / 2);
   const b = sy / (TILE_H / 2);

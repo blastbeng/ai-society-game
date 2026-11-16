@@ -2922,12 +2922,93 @@ light is blocked and not about *where*. That is a change of geometry (a
 documented cloud-deck height and the one ephemeris), not of paint, and it is
 declared in the README's known limits rather than approximated here.
 
+*(Answered in session 47 — see the entry below.)*
+
 **Verdicts of this session**: the old `drawCloud`/`drawFog` — **deleted**; the
 one 4096² atlas — **split** (a soft atlas, and `setSampling` taught to leave it
 alone); `BLEND_MODES.MULTIPLY` on the shadow — **removed**; the cloud sprite's
 alpha — **retuned** 0.22 → 0.34 with the reason written in; `Art.cloud` and the
 seven drifting clouds/shadows — **kept**; the body, tile, prop and shadow art —
 **not touched**.
+
+### 2026-11-16, session 47 — the deck is a place, and there is one answer to "which light is up?"
+
+**Decision 1 (binding): a cloud lives at a place on the map, not at a place on
+the screen.** The deck is a deterministic jittered lattice over a ground torus
+(`CLOUD_LAYER`, `cloudSpots`), added as a child of the world layer, so a cloud,
+its scale, its pace, its colour and its shade are properties of a fixed piece of
+ground. Panning the map moves the deck with the ground; nothing of the layer is
+positioned in camera space any more. The torus is a screen budget (it is always
+widened to 2.5 screens so a wrap cannot happen inside the view), never a bound on
+the sky or on the simulated state.
+
+**Decision 2 (binding): a shadow cast from a height is a translation on the
+ground, and the only numbers in it are the one ephemeris and the one
+projection.** `deckShadow(geometry, deckPx)` takes the `ShadowGeometry` the sky
+has already chosen (`SkyState.shadow` — the same object the trees, the boulders
+and the compass read) and displaces the cloud's ground point by
+`min(DECK_SHADOW_MAX_RUN, 1/tan(altitude)) × deckPx`, in the direction opposite
+the source's azimuth, through `groundRunToScreen`. Consequence: the offset is
+zero at the zenith, longest at a low sun, walks round through the day and
+changes side between morning and afternoon — asserted in the tests and measured
+on the running renderer (README §5, the table of one day). The height is the
+*drawing's* deck height, not a physical altitude, because this projection
+compresses height about ten times against the ground; that is declared in the
+parameter's own docstring.
+
+**Decision 3 (binding): there is exactly one answer to "which light is up?", and
+it belongs to the sky.** `skyLight(sky)` returns the sun, the moon or nothing,
+from `SkyState.source`. Three call sites used to write
+`sun.altitude > 0 ? sun : moon` themselves and one of them passed
+`sky.moonlight` as the *illumination* for every source — so at eleven in the
+morning the deck computed its shade from a moon that was not up, laid none at
+all, and the layer's darkest pixel of a whole frame was a brightening (+1/255).
+The diagnosis is not "a wrong argument"; it is that a number was read a second
+time in a second place. A second reading is how two readings disagree, so the
+expression was removed, not corrected: `deckShadow` takes the geometry,
+`skyLight` serves the hillshade, and a set moon is now `null` rather than a dim
+sun. The regression is guarded by two tests (the sun is named whenever it is up;
+the deck lays a shade at 08:00, 11:00 and 15:00).
+
+**Declared degree of freedom (not a defect): the deck's phase within the torus is
+a presentation animation.** It integrates the frame delta, exactly like the water
+frames, the waterfall and the tree sway — the *state* fixes the sky (coverage,
+wind, precipitation, the simulated minute) and therefore the shade, and it does
+not fix where in the torus a given cloud happens to be at load. Declared so that
+no future session mistakes it for non-determinism of the drawn world: terrain,
+height levels, vegetation, props and asset placement remain pure functions of
+the seed, as the constitution requires, and this is an animated overlay whose
+relationship (shade under cloud, at the sun's angle) *is* deterministic.
+
+**Measured before/after (the reason the change is justified)**: before, the layer
+touched 22.4 % of the frame in a strip at the top (`y ∈ [0, 316]`), its darkest
+pixel was **+1/255** (a brightening: no shade at all) and its shadow was drawn
+1.5 × wider than its cloud (the texture's `SHADOW_SPREAD` applied a second time);
+after, the shade is a real darkening (−15 … −35/255 depending on the terrain
+under it), it sits where the sun puts it at every hour measured, and it reverses
+across the afternoon. Screenshots in `docs/verification/s47-*`.
+
+**Verdicts of this session**: the 7 screen-space clouds and 7 screen-space
+shadows — **deleted** (replaced by 11 world-anchored ones); `shadow.scale = 1.5 ×`
+— **deleted** (the shade now takes its cloud's own scale, so the penumbra is
+applied once); `deckShadow(altitude, azimuth, illumination, lunar, px)` —
+**rewritten** into `deckShadow(geometry, px)`; the duplicated
+`sun.altitude > 0 ? sun : moon` in `overviewLight` and `repaintMaps` — **deleted**
+(`skyLight`); `skyState`, `shadowGeometry`, the ephemeris in `packages/world` —
+**kept, untouched**; the draw order (deck above objects, shade among the
+shadows) — **kept**.
+
+**Finding of this session, declared and not fixed (next unit).**
+`packages/world/src/ontology.ts:1013` (`plainProps`) truncates an invented
+concept's property bag silently: at most **16** properties, key names cut to 32
+characters, string values cut to **48** characters — three literal numbers, not
+documented parameters. That is a cap on the simulated content (the world's own
+inventions) rather than on a payload, and it is exactly the shape the
+constitution forbids. It is *declared here* rather than patched at the end of an
+art session because the honest repair changes what the simulation stores (reject
+a proposal with a reason, like `too-many-terms`, instead of quietly trimming it),
+which needs its own before/after and its own commit. It is written into the
+README's known limits with the same sentence.
 
 ## 3. Open questions
 
