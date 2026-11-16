@@ -335,7 +335,7 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | the whole suite: **51 files, 552 tests**, threaded on two workers — **~39 minutes on the RPi5** when it is also running the browser harnesses (2354.7 s, session 47; ~29 minutes alone), because the heavy files are the world's own month-long simulations; on the x86 host it is minutes |
+| `npm test` | the whole suite: **57 files, 613 tests**, threaded on two workers — **~39 minutes on the RPi5** when it is also running the browser harnesses (2354.7 s, session 47; ~29 minutes alone), because the heavy files are the world's own month-long simulations; on the x86 host it is minutes |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
 | `npx vitest run packages/world/test/ground.test.ts apps/server/test/ground.test.ts` | the ground a hand moves (15 tests): matter conserved to the millimetre, no border and no chunk seam, the material laid on the planet's lowest ground and never on an earlier slide, the tile/level/water/air/walk reading it, the band's caches dropped, the act journaled with its before and after, the refusals, the take-back, and a dug basin holding a flat surface |
@@ -5196,6 +5196,23 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-16, session 51 — the x86 host online, the verification and the measurements there.**
+`ssh ops@192.0.2.12` was up (16 cores) for the whole session. The baseline it
+was asked for was **red** (`56 files, 610 tests: 609 passed, 1 failed` —
+`ontology.test.ts > a rule it paid for is in force`, `0.91` against `1.4`), which
+is a defect of session 50's commit and was fixed first. The tree was synced
+through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git
+main:main` → `git fetch origin && git merge --ff-only FETCH_HEAD`), because that
+clone has no credentials for GitHub. Twelve `scripts/measure-ground.ts` runs
+(3 seeds × 2 horizons × 2 arms), a CPU profile, and the whole suite: **57 files,
+613 tests, 165.5 s, all green** at commit `6f5a88a`. The Pi ran only the
+local typecheck and the two test files touched by the unit while the x86 host was
+carrying the suite. **Nothing was deployed this session** — see §5: the unit was
+taken back, so the running world is behaviourally the one already deployed; and a
+second agent was committing to this tree throughout the session (§5, the red
+baseline and `ac5ad68` are its work), so a `systemctl restart` was left to it
+rather than interrupting a live render.
 
 **2026-11-16, session 48 — the x86 host offline, the Pi for everything.**
 `ssh ops@192.0.2.12` answered `No route to host` on port 22 at the start of
