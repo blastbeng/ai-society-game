@@ -3339,6 +3339,43 @@ from `groq/allam-2-7b`; after the first deploy, the naming cadence named the
 band and the word cadence began naming the 41 ideas — see the closure notes in
 the README.
 
+### Session 52, second part — what the deployed world taught the mechanisms (2026-11-16)
+
+Every mechanism of this session was measured against the running world, and the
+measurement changed three of them. These are binding for future sessions, and they
+continue the list above:
+
+7. **A line that does not answer is not an answer, and the world may only change
+   *which mind* answers** (`answersQuestion` in `packages/world/src/speech.ts`,
+   `PLAYER.ANSWER_WORD_MIN`). The test is the share of *long* words (five letters
+   or more): a question that asks about something shares one with a line that
+   answers it and none with a courtesy, while the short words of a sentence are
+   its grammar in every language the world has heard. There is no dictionary, no
+   stop-word list and no list of things a person may not say. A valid line that
+   answers nothing is **kept**, not refused: it is the chain's own voice, and a
+   reflex would be the engine's. What the test decides is only whether a second
+   model is asked, and it feeds `noteAnswer`, so a model that only greets is
+   offered last by the chain.
+8. **No two questions of the world are asked in the same turn of the event
+   loop.** Measured: with the will, the invention, the group's decision, the
+   names and the word all fired at once, they walk one chain against one
+   per-question deadline, and the first naming question after a restart lost the
+   race — an entire band named by the reflex while a model was answering. The
+   naming questions now go out on the other turn (`counter % 2` in the ticker).
+   A cadence is twenty simulated minutes; a turn is 250 ms.
+9. **A naming answer is a batch and is given the room of a batch**
+   (`NAMING.ANSWER_TOKENS` 1200). At the engine's 700-token default a reasoning
+   model of the free chain spent everything it had thinking and answered
+   nothing, and the whole band came back `by.via = 'reflex'` while the chain was
+   healthy. The client's own growth-to-reasoning-floor covers one truncation; the
+   right fix is to ask with the room the question needs, in a documented
+   parameter, and to assert the request in a test rather than the outcome.
+
+What did **not** change, and must not: names, words and chat lines stay outside
+the tick, journaled, deterministic under replay, and marked with their
+provenance (`by.via`, `via: model|reflex`, `model`). A reflex is never renamed to
+look like a model's answer.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
