@@ -3009,6 +3009,61 @@ art session because the honest repair changes what the simulation stores (reject
 a proposal with a reason, like `too-many-terms`, instead of quietly trimming it),
 which needs its own before/after and its own commit. It is written into the
 README's known limits with the same sentence.
+**Closed 2026-11-16, session 48** — see the section below.
+
+## Session 48 — a bound belongs to the claim, not to the record
+
+**Found before it was fixed.** Two new tests were run against the shipped
+interpreter and failed on it: a claim with 17 properties came back
+`reason: null` and the concept was stored with 16; a claim with a 33-character
+key came back `reason: null` and was stored under a 32-character key. A nested
+value was dropped, an array sent as a bag became `{}` — and none of it was
+reported anywhere. That is the general shape of the defect: a validator that
+trims is a validator that *accepts a different record* from the one it was
+given, and the world can no longer tell which record it holds.
+
+**Decision (binding): a bound of a claim is a refusal, never a trim.** The
+interpreter (`interpretClaim`) either stores exactly the bag the mind said or
+refuses the claim with the reason: `props` (not a bag), `too-many-props`,
+`prop-key` (empty key after cleaning), `prop-key-length`, `prop-value-length`,
+`prop-type` (a value that is not a finite number, a boolean or a string),
+`duplicate-prop` (two keys that cleaning turns into one word would make the
+second overwrite the first, which is a property lost without a word). The
+three bounds are documented parameters (`ONTOLOGY.PROPS_MAX` 16,
+`PROP_KEY_MAX` 32, `PROP_VALUE_MAX` 48), and so are the four numbers the model
+claim schema had written as literals (`CLAIM_EFFECTS_MAX` 3, `CLAIM_COSTS_MAX`
+3, `CLAIM_PARENTS_MAX` 4, `CLAIM_PARENT_ID_MAX` 80) — one number, one place.
+Why refuse instead of trim is not a matter of taste: a trimmed record is a
+record the world never made, and every downstream reader (the Codex, the
+chronicle, a replay, a future transmission) would treat it as the mind's own
+claim. Why these numbers: a bag is what a mind *says about* an idea, past a
+page of numbers it is a table the interpreter cannot read; a key is a name; a
+text value is a phrase. They are bounds of a description, not of the number of
+concepts, holders or inventions, and that number stays unbounded.
+
+**Consequence measured, not argued.** On the shipped module the boundary table
+in README §5 (session 48): 16 properties accepted intact / 17 refused; 32-char
+key intact / 33 refused; 48-char text intact / 49 refused; a nested value
+refused; an array refused. Every one of the "before" cells was produced by the
+old code in the red run of the same test that now passes.
+
+**Verdicts.** `plainProps` — **deleted** (a filter); `parseProps` — **new** (a
+gate); the three literal bounds and the four schema literals — **rewritten** as
+parameters; `cleanWord`'s `LABEL_MAX` slice — **kept**, because a claim with a
+long label is refused earlier (`label-length`) and the only other caller copies a
+word already inside the bound, so the cut is unreachable from the world; the
+24-realisations window on `concept.evidence` — **kept, declared here again**: a
+record is not a log, and the record's trials, holders and archive entry are
+unbounded; `copyTechnique`'s empty property bag — **kept, declared** (a copy is
+the rule; a name travels as a word; carrying a bag would need its own drift
+model, which is S3's business).
+
+**What this session did not do.** It did not add a mechanism, a parameter of the
+simulation's physics or a byte of content: it made the ontology's gate honest.
+The next admissible unit is still S10's open half (a flood as a wave, an
+epidemic with contagion, a deposit that arrives from above, construction of what
+the society invented) or S5's policy — whichever the next session takes, the
+ontology now stores only records it can defend.
 
 ## 3. Open questions
 

@@ -612,11 +612,14 @@ export function interpretClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
     }
   }
 
+  const props = parseProps(raw.props);
+  if ('reason' in props) return { technique: null, lexeme: null, reason: props.reason };
+
   const concept: ConceptRecord = {
     id: `${ctx.id}:c`,
     kind,
     label,
-    props: isRecord(raw.props) ? plainProps(raw.props) : {},
+    props: props.props,
     parents,
     origin: { agent: ctx.agent, tick: ctx.tick, place: ctx.place, via: ctx.via },
     evidence: [],
@@ -1010,15 +1013,37 @@ function sanitize(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f]/g, '').trim();
 }
 
-function plainProps(props: Record<string, unknown>): Record<string, number | string | boolean> {
-  const out: Record<string, number | string | boolean> = {};
-  let count = 0;
-  for (const [key, value] of Object.entries(props)) {
-    if (count >= 16) break;
-    if (typeof value === 'number' && Number.isFinite(value)) out[key.slice(0, 32)] = value;
-    else if (typeof value === 'boolean') out[key.slice(0, 32)] = value;
-    else if (typeof value === 'string') out[key.slice(0, 32)] = sanitize(value).slice(0, 48);
-    count++;
+/**
+ * The property bag of a concept, read as the mind said it.
+ *
+ * This is a *gate*, not a filter: a bag outside its bounds is refused with the
+ * reason, because a record the interpreter quietly shortened would be a record
+ * the world never made — a silent cap on its own inventions, which is the one
+ * shape of cap the constitution forbids. At the bound nothing is cut: the
+ * longest allowed key and text are kept character for character.
+ */
+function parseProps(raw: unknown): { props: ConceptRecord['props'] } | { reason: string } {
+  if (raw == null) return { props: {} };
+  if (!isRecord(raw)) return { reason: 'props' };
+  const entries = Object.entries(raw);
+  if (entries.length > ONTOLOGY.PROPS_MAX) return { reason: 'too-many-props' };
+  const out: ConceptRecord['props'] = {};
+  for (const [rawKey, value] of entries) {
+    // A key is a word the world invented, so it is cleaned like one; what is
+    // left of it must still be a name of an allowed length.
+    const key = sanitize(rawKey);
+    if (!key) return { reason: 'prop-key' };
+    if (key.length > ONTOLOGY.PROP_KEY_MAX) return { reason: 'prop-key-length' };
+    // Cleaning two keys can make them one word; the second would overwrite the
+    // first, which is a property the mind said and the record would not hold.
+    if (key in out) return { reason: 'duplicate-prop' };
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+    else if (typeof value === 'boolean') out[key] = value;
+    else if (typeof value === 'string') {
+      const text = sanitize(value);
+      if (text.length > ONTOLOGY.PROP_VALUE_MAX) return { reason: 'prop-value-length' };
+      out[key] = text;
+    } else return { reason: 'prop-type' };
   }
-  return out;
+  return { props: out };
 }

@@ -287,7 +287,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | --- | --- | --- |
 | **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, §6) |
-| **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not |
+| **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
 | S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
 | S5 — individuals that learn | not started | `packages/policy` |
@@ -632,6 +632,11 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `FORGET_DAYS` | `60` | a technique nobody has used for this long is forgotten |
 | `REJECT_KEEP_DAYS` | `10` | a rejected rule is kept this long, so the Codex can show the refusal |
 | `LABEL_MAX` | `32` | the most characters of a name a model may write |
+| `PROPS_MAX` | `16` | properties one concept may carry: a bag past this is a table, not a record |
+| `PROP_KEY_MAX` | `32` | characters of one property's key |
+| `PROP_VALUE_MAX` | `48` | characters of one property's text value |
+| `CLAIM_EFFECTS_MAX` / `CLAIM_COSTS_MAX` | `3` / `3` | effects and costs one claim may state (the schema gate: more is a formula, not a decision) |
+| `CLAIM_PARENTS_MAX` / `CLAIM_PARENT_ID_MAX` | `4` / `80` | parents one claim may name, and the characters of a parent id |
 | `TRANSMIT_CHECK_MINUTES` | `60` | how often two bodies may learn from each other (simulated minutes) |
 | `TEACH_REACH_TILES` | `2.5` | how close a body must stand to show what it knows |
 | `TEACH_TRUST_MIN` | `0.2` | trust toward the learner below which a body does not show a record |
@@ -643,6 +648,13 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `TRANSMIT_THRESHOLD_DRIFT` | `0.25` | chance that one threshold of the condition moves by its own resolution |
 | `WORD_KEPT` | `0.9` | chance that a name said by a teacher reaches the learner at all |
 | `WORD_DRIFT_CHANCE` | `0.25` | chance that a heard word comes out one sound different (drop / swap / double) |
+
+A claim outside any of these bounds is **refused with the reason**
+(`too-many-terms`, `too-many-props`, `prop-key`, `prop-key-length`,
+`prop-value-length`, `prop-type`, `duplicate-prop`, `label-length`,
+`cost-range`, …) and never trimmed: from session 48
+the interpreter stores exactly what the mind said or nothing at all, because a
+record the validator quietly shortened would be a record the world never made.
 
 A decision taken together (`COLLECTIVE` in `packages/world/src/params.ts`, S4).
 The physical quantities of people acting as a group — never an institution, a
@@ -844,6 +856,90 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-16, session 48 — a record says what it says, and a bound is a refusal
+
+Session 47 closed with a finding and the sentence for whoever took it next:
+*"`plainProps` truncates an invented concept's property bag (16 props, key 32
+characters, string values 48) — a cap on the simulated content … the honest
+repair is to reject the proposal with a reason, as `too-many-terms` already
+does, rather than trim it."* This session took that sentence.
+
+**What was measured before anything was written.** The new tests were run
+against the shipped code first, and two of them failed on it — which is the
+defect stated in its own output: a claim carrying 17 properties was
+**accepted** (`reason: null`) and stored as 16 (the seventeenth gone); a claim
+whose key was 33 characters long was **accepted** and stored under a
+32-character key (its last character gone); a nested value was dropped and a
+bag sent as an array became `{}`. Nothing in the record, the chronicle or the
+decision journal said that anything had been cut.
+
+**What replaced it is a gate, not a filter.** `parseProps` in
+`packages/world/src/ontology.ts` reads the bag exactly as the mind said it and
+refuses the *claim* when the bag is outside its bounds, with the reason
+(`too-many-props`, `prop-key`, `prop-key-length`, `prop-value-length`,
+`prop-type`, `duplicate-prop`, `props`). At the bound nothing is cut: the
+longest allowed key and the longest allowed text are kept character for
+character. The three numbers are now
+parameters of `ONTOLOGY` (`PROPS_MAX`, `PROP_KEY_MAX`, `PROP_VALUE_MAX`), and so
+are the four that the model-claim schema in `will.ts` had written as literals
+(`CLAIM_EFFECTS_MAX`, `CLAIM_COSTS_MAX`, `CLAIM_PARENTS_MAX`,
+`CLAIM_PARENT_ID_MAX`, now read from the one place). A property key is cleaned
+like a word (control characters out) and an empty result is `prop-key`, never a
+nameless property.
+
+Measured on the shipped module, one row per boundary:
+
+| claim | before | after |
+| --- | --- | --- |
+| `PROPS_MAX` properties | accepted, 16 stored | accepted, 16 stored |
+| one property more | accepted, **16 stored** (one lost) | refused `too-many-props` |
+| a key of `PROP_KEY_MAX` | accepted, 32 stored | accepted, 32 stored |
+| a key one character longer | accepted, **32 stored** (one lost) | refused `prop-key-length` |
+| a text of `PROP_VALUE_MAX` | accepted, 48 stored | accepted, 48 stored |
+| a text one character longer | accepted, **48 stored** (one lost) | refused `prop-value-length` |
+| a nested object | accepted, **dropped silently** | refused `prop-type` |
+| a bag sent as an array | accepted as `{}` | refused `props` |
+| two keys that clean to one word | accepted, **one overwritten** | refused `duplicate-prop` |
+
+The "before" column is the old code's own behaviour — the red run that produced
+it is the same test that now passes — and the deterministic proposer is
+unaffected (it says `{ fact, step }`), so a band with the gateway off still
+invents unnamed records on its own (`apps/server/test/invent.test.ts`, green).
+
+**Where the same repair was not made, and why** (a verdict, not silence).
+`cleanWord` still bounds a word at `LABEL_MAX`: a claim whose label is longer is
+already refused by `interpretClaim` (`label-length`), and the only other caller,
+`copyWord`, copies a word that is already inside the bound, so the cut is
+unreachable from the world — it is the word's own resolution, and session 22's
+decision stands. `concept.evidence` still keeps the last 24 realisations: a
+record is not a log, and the record's trials, holders and archive entry are
+unbounded (§6, session 17). A copy still carries `props: {}`, which is *loss*
+and is declared: the copy is the rule and the name travels as a word, a
+property bag is not carried; this session does not change what a copy is.
+
+**Tests.** `packages/world/test/ontology.test.ts` +3: the bag at its bound is
+kept whole and one property more is refused; a long key, a long text, a nested
+value and a non-bag are refused with their own reasons; the longest allowed key
+and text survive character for character. The first two fail on the old code.
+
+**Verification of this session**
+
+- `npm run typecheck` (all four projects) — clean.
+- `npx vitest run` on the Raspberry Pi (the x86 host was offline): **51 files,
+  555 tests, 1295.3 s — all green**; the four files of this area first
+  (`ontology`, `will`, `transmit`, `lexicon`) — 60 passed.
+- `npm run build` — the web bundle and `apps/server/dist/server.cjs`, clean.
+- Determinism: `props` belongs to `ConceptRecord`, which is part of `SimState`
+  and of `stateDigest`; the unit changes *what is admitted* and touches no RNG,
+  clock or arithmetic, so the same seed and journal are still the same world to
+  the hash.
+
+**Files.** `packages/world/src/ontology.ts` (`parseProps` replaces `plainProps`;
+the call site in `interpretClaim`), `packages/world/src/params.ts` (seven new
+documented parameters), `packages/world/src/will.ts` (the claim schema reads
+them), `packages/world/test/ontology.test.ts` (+3), `README.md`,
+`project_vision.md`.
 
 ### 2026-11-16, session 47 — the deck is a place, and its shade is where the light puts it
 
@@ -3973,6 +4069,22 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+### Session 48 — a record says what it says
+
+| Audit (session 48) | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over `packages/world/src`, `packages/llm/src`, `apps/server/src`, `apps/web/src` → **263 hits, the annotated set of sessions 33–47 plus this session's seven parameters**. This session **removes three truncations** and adds none: `plainProps`' `break` at 16 properties, its two `slice(0, 32)` on keys and its `slice(0, 48)` on values are gone, and the new `parseProps` contains no `.slice(` at all (the file's hits are the forgetting window, the term bound, the modifier bounds and a comment). `params.ts` carries **42** `MAX_` hits (was 35): the seven new ones are `PROPS_MAX`, `PROP_KEY_MAX`, `PROP_VALUE_MAX` and the four `CLAIM_*` of the schema — bounds of **one claim**, refused with a reason, never applied to a stored record; `evidence.slice(-6)` is the window of a card and `evidence` keeps the last 24 realisations (a measurement log, declared in session 17); everything else is unchanged from the annotated set: HTTP body sizes and page sizes (`app.ts` 26, `player.ts` 19), the **engine's** budgets (`packages/llm/src/client.ts` 22), `body.ts` 17 (`STEP_CARRY_MAX_TILES`, `APPETITE_MAX_BELOW`, `HUDDLE_SHARERS` — attention, not existence — and `.slice()` copies of arrays), `spawn.ts` 13 (the spawn search radius), atlas and particle budgets (`bodysprite.ts` 9, `paint.ts` 8, `world.ts` 7). Nothing here limits population, duration, inventions or drawn distance |
+| Sandbox | `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the four trees → **303 hits, all legitimate**: 226 `quest` inside *request/question*, 43 `ending` inside *pending/sending/pretending/setTotpPending/setSending/blending/descending/spending/depending*, 29 `mission` inside *permission/transmission*, 21 `score` in `spawn.ts` and the two files that only carry its field (the **candidate quality of a spawn site**, a number of world generation), 1 `unlock` in an `app.ts` comment that says there is **no** rank that unlocks a conversation. The tight grep (`\bquests?\b\|\bmissions?\b\|\bobjectives?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b\|\bunlocks?\b`) returns only that comment and the spawn `score` field — **no objective, mission, quest, score of a player, unlock, win/lose condition or authored content exists**. No state machine ends the world (`advance` has no terminal state). No UI element asks the player for a goal: this session touched no UI file. The **idle run** is unchanged and still green in the suite (`apps/server/test/sim.test.ts`, `invent.test.ts`): the unit admits or refuses a claim; it does not decide anything in the tick |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` and `packages/world/src` → **0**. This unit touches no rendering file at all: no sprite, layer, tile, height level, y-sort, shadow or camera line changed, so the audits of session 47 stand unchanged |
+| Scale | `TILE_W`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no change** (`64 × 32`, `64`, `28`, `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `1`). No body, prop or sprite was touched |
+| Art | **not applicable and not skipped silently**: the unit draws nothing, adds no asset and changes no pixel. The frames of session 47 remain the current evidence of the sky layer; the tiling, palette and scale-chart checks are untouched by a validator |
+| Purity | `npm run typecheck` clean on all four projects; the whole suite on the Pi: **51 files, 555 tests, 1295.3 s** (the same 51 files as the session-47 baseline, +3 tests). `packages/world/src/ontology.ts` still imports only `params`, `noise` and `lexicon`: no `@ais/llm`, no `Date`, no `Math.random`, no `eval`, and the new gate is a loop over the mind's own object |
+| Determinism | `props` is part of `ConceptRecord` → of `SimState` → of `stateDigest`, so where the bag is admitted it is hashed as before; where it is now refused, the record does not exist in either implementation's *valid* set. No RNG, no clock, no arithmetic touched: replay is identical |
+| Gateway off / replay | identical: no network, no MCP, no LLM call added; the deterministic proposer's `{ fact, step }` is inside every bound |
+| Host | x86 `ops@192.0.2.12` **offline** (no route to host on port 22 at the start of the session), so the baseline, the unit, the suite and the build ran **on the Pi** (4 cores) |
+| Deploy | `npm run build` green (web `index-CQFlR5rK.js`, server `apps/server/dist/server.cjs` 2 481 291 B), both arm64 images rebuilt on the Pi (server `e87fbb15077b`), `sudo systemctl restart docker-compose@ai-society-game`: `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` 200 (world `society`, tick 5 344.0, 95 events, digest `48fd6153669dc350`), the wire serves the bundle just built. `scripts/build.sh` was **not** run (it re-runs the 21-minute suite); its three steps after the tests were run by hand, in order, on a tree whose only change since the green suite is documentation |
+| Verdicts | `plainProps` — **deleted**, replaced by `parseProps` (a gate that refuses, with reasons `props`, `too-many-props`, `prop-key`, `prop-key-length`, `prop-value-length`, `prop-type`, `duplicate-prop`); the three literal bounds — **rewritten** as `ONTOLOGY.PROPS_MAX`/`PROP_KEY_MAX`/`PROP_VALUE_MAX`; the four literals of the claim schema in `will.ts` — **rewritten** as `ONTOLOGY.CLAIM_*`; `cleanWord`'s bound — **kept** (unreachable from a claim, which is refused at `label-length` first); `evidence`'s 24-realisations window — **kept, declared** (a record is not a log); `copyTechnique`'s `props: {}` — **kept, declared** (a copy is the rule; a name travels as a word) |
+
 ### Session 47 — the deck is a place
 
 The audit roots of this repository are `packages/world`, `packages/llm`,
@@ -4805,6 +4917,27 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-16, session 48 — the x86 host offline, the Pi for everything.**
+`ssh ops@192.0.2.12` answered `No route to host` on port 22 at the start of
+the session (and was not retried, per the protocol: no wake-on-LAN), so the
+baseline (typecheck clean on the four projects; the four files of the ontology
+area green, 44 tests), the unit, the whole suite and both bundles ran on the Pi
+(`armhost`, `192.0.2.11`, 4 cores): `npx vitest run` **51 files / 555 tests,
+1295.3 s**, all green after the last change. `npm run build` produced the web
+bundle `index-CQFlR5rK.js` (947.6 kB — byte-identical to session 47's, because
+no file of the view changed) and `apps/server/dist/server.cjs` (2 481 291 B, 08:09, sha256
+`d4d96b43…`). Both `linux/arm64` images were rebuilt from it: server
+`e87fbb15077b` (08:09), web `715154cd1540` (a cache hit — the same bundle).
+`sudo systemctl restart docker-compose@ai-society-game` brought the containers
+up and the health endpoint answered after ~20 s: `/api/health`
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` **200**
+(world `society`, tick 5 344.0, **95 events**, digest `48fd6153669dc350`,
+`will.enabled true`, journal 170), and the wire serves
+`index-CQFlR5rK.js`. The tick is far below session 43's 121 101 because the
+world has been **reset by its owner** since (audit row 73, `world.reset`, seed
+1 100 606 562 — a reset is a new world under the same name), not because of the
+deploy: no deploy step touches `data/world.db`.
+
 **2026-11-15, session 46 — the x86 host for every measurement, then it went
 away.** `ssh ops@192.0.2.12` answered with 16 cores at 22:08 and carried the
 green baseline (`npm run typecheck` clean on four projects, **50 files / 530
@@ -5426,16 +5559,27 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   and its shade would never be on screen. The deck and its shade share the same
   (declared) height, so the geometry inside the layer is consistent; what is not
   physical is the layer's altitude, and that is a choice, not a bug.
-- **`plainProps` truncates an invented concept's property bag (found 2026-11-16,
-  session 47 — declared, next unit).** `packages/world/src/ontology.ts:1013`
-  keeps at most **16** properties of one concept, cuts key names to 32 characters
-  and string values to **48** — three literal numbers, not documented parameters.
-  That is a silent cap on the world's own inventions, the one shape of cap the
-  constitution forbids, and the honest repair is to *reject* the proposal with a
-  reason (as `too-many-terms` already does) rather than trim it. Not patched in
-  session 47 because it changes what the simulation stores and needs its own
-  before/after and its own commit; recorded in `project_vision.md` with the same
-  sentence so it cannot be lost.
+- ~~**`plainProps` truncates an invented concept's property bag.**~~ **Closed
+  2026-11-16 (session 48).** The function is gone. `parseProps` reads the bag as
+  the mind said it and refuses an over-bound claim with a reason
+  (`too-many-props`, `prop-key-length`, `prop-value-length`, `prop-type`,
+  `props`); the three bounds are documented parameters of `ONTOLOGY`
+  (`PROPS_MAX` 16, `PROP_KEY_MAX` 32, `PROP_VALUE_MAX` 48) and at the bound
+  nothing is cut. The before/after is the table in §5 (session 48): the old code
+  accepted a 17-property bag and stored 16, accepted a 33-character key and
+  stored 32, dropped a nested value, and turned an array bag into `{}` — all
+  without a word anywhere. It never needed to: no producer in the world writes a
+  bag that large (`proposeFromHistory` writes `{ fact, step }`), so the fix costs
+  nothing in inventions and closes the one place where the interpreter stored a
+  shorter record than it was given.
+- **A copy carries no property bag (declared 2026-11-16, session 48).** When a
+  record is learned (`copyTechnique`), the copy is the *rule* and starts with
+  `props: {}` and no name; the name travels separately as a word
+  (`copyWord`). The property bag is therefore knowledge that does not spread —
+  it stays with the mind that made the claim. This is declared rather than
+  changed: carrying a bag with a copy would need its own drift model (what
+  survives a lesson: nothing? the numbers? the keys?), which is a mechanism of
+  S3, not a truncation to repair.
 - **The fog brush is one 256 px tile and a screen-space overlay (declared
   2026-11-15, session 46).** It joins itself now (measured: 2/255 across the
   seam), but at 1:1 it is a fixed-size pattern and it is not tied to the ground

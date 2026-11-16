@@ -133,6 +133,49 @@ describe('a rule is data and the interpreter is its only meaning', () => {
   });
 });
 
+describe('a record says what it says: a bound is a refusal, never a trim', () => {
+  /** A bag of `n` properties, each a plain number: the simplest thing a mind can say. */
+  const bag = (n: number): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (let i = 0; i < n; i++) out[`p${i}`] = i;
+    return out;
+  };
+
+  it('keeps a bag at its bound whole, and refuses one property more', () => {
+    const atBound = interpretClaim(claim({ props: bag(ONTOLOGY.PROPS_MAX) }), ctx());
+    expect(atBound.reason).toBeNull();
+    // Every property the mind said is there: a record is not a shorter record.
+    expect(Object.keys(atBound.technique!.concept.props)).toHaveLength(ONTOLOGY.PROPS_MAX);
+    expect(atBound.technique!.concept.props.p15).toBe(15);
+
+    expect(interpretClaim(claim({ props: bag(ONTOLOGY.PROPS_MAX + 1) }), ctx()).reason).toBe('too-many-props');
+  });
+
+  it('refuses a key or a text past its bound, a value that is not a quantity, and a bag that is not a bag', () => {
+    const longKey = 'k'.repeat(ONTOLOGY.PROP_KEY_MAX + 1);
+    const longText = 'x'.repeat(ONTOLOGY.PROP_VALUE_MAX + 1);
+    expect(interpretClaim(claim({ props: { [longKey]: 1 } }), ctx()).reason).toBe('prop-key-length');
+    expect(interpretClaim(claim({ props: { k: longText } }), ctx()).reason).toBe('prop-value-length');
+    expect(interpretClaim(claim({ props: { k: { nested: 1 } } }), ctx()).reason).toBe('prop-type');
+    expect(interpretClaim(claim({ props: { k: null } }), ctx()).reason).toBe('prop-type');
+    expect(interpretClaim(claim({ props: ['a'] }), ctx()).reason).toBe('props');
+    // Two keys whose cleaning makes them one word would make the second
+    // overwrite the first: the claim is refused, not merged.
+    expect(interpretClaim(claim({ props: { 'a\u0000b': 1, ab: 2 } }), ctx()).reason).toBe('duplicate-prop');
+    expect(interpretClaim(claim({ props: { ' k ': 1, k: 2 } }), ctx()).reason).toBe('duplicate-prop');
+  });
+
+  it('keeps the longest key and the longest word exactly, with nothing cut off their ends', () => {
+    const key = 'k'.repeat(ONTOLOGY.PROP_KEY_MAX);
+    const text = 'x'.repeat(ONTOLOGY.PROP_VALUE_MAX);
+    const verdict = interpretClaim(claim({ props: { [key]: text, n: 3, b: true } }), ctx());
+    expect(verdict.reason).toBeNull();
+    expect(verdict.technique!.concept.props[key]).toBe(text);
+    expect(verdict.technique!.concept.props.n).toBe(3);
+    expect(verdict.technique!.concept.props.b).toBe(true);
+  });
+});
+
 describe('firing is effort paid out of the body, and never free', () => {
   it('starts the effect when the condition holds, and takes its price', () => {
     const h = host();

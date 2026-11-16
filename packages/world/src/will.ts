@@ -376,11 +376,11 @@ export function inventionPrompt(obs: InventionObservation): { system: string; us
 export const ConceptClaimSchema = z.object({
   kind: z.string().max(ONTOLOGY.LABEL_MAX).optional(),
   label: z.string().max(ONTOLOGY.LABEL_MAX).optional(),
-  props: z.record(z.union([z.number(), z.string().max(48), z.boolean()])).optional(),
+  props: z.record(z.union([z.number(), z.string().max(ONTOLOGY.PROP_VALUE_MAX), z.boolean()])).optional(),
   when: z.unknown(),
-  then: z.array(z.unknown()).min(1).max(3),
-  cost: z.array(z.unknown()).max(3).optional(),
-  parents: z.array(z.string().max(80)).max(4).optional(),
+  then: z.array(z.unknown()).min(1).max(ONTOLOGY.CLAIM_EFFECTS_MAX),
+  cost: z.array(z.unknown()).max(ONTOLOGY.CLAIM_COSTS_MAX).optional(),
+  parents: z.array(z.string().max(ONTOLOGY.CLAIM_PARENT_ID_MAX)).max(ONTOLOGY.CLAIM_PARENTS_MAX).optional(),
   because: z.string().max(240).optional(),
 });
 

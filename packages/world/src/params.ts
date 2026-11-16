@@ -821,6 +821,29 @@ export const ONTOLOGY = {
   /** A concept label the world (or a model) wrote is kept at most this long. */
   LABEL_MAX: 32,
   /*
+   * The property bag of a concept: what a mind says *about* an idea, beside the
+   * rule that makes it executable. These are bounds of one description, and a
+   * bag past them is refused with a reason (`too-many-props`, `prop-key`,
+   * `prop-key-length`, `prop-value-length`, `prop-type`, `duplicate-prop`) —
+   * never trimmed. A trimmed record would be a record the world never said.
+   */
+  /** Properties one concept may carry: a bag past this is a table, not a record. */
+  PROPS_MAX: 16,
+  /** Characters of one property's key. */
+  PROP_KEY_MAX: 32,
+  /** Characters of one property's text value. */
+  PROP_VALUE_MAX: 48,
+  /*
+   * The outer size of a claim, before any of it is interpreted. A claim states a
+   * few things about one action; a longer list is not a decision but a formula.
+   * These are the numbers of the schema gate (`reason: 'schema'`), and they are
+   * parameters here because a limit written twice drifts.
+   */
+  CLAIM_EFFECTS_MAX: 3,
+  CLAIM_COSTS_MAX: 3,
+  CLAIM_PARENTS_MAX: 4,
+  CLAIM_PARENT_ID_MAX: 80,
+  /*
    * Transmission (S3): how a record moves from one mind to another. These are
    * physical and cognitive quantities, never cultural ones: how far a lesson
    * carries, how much trust makes a body show what it knows, how often a
