@@ -41,18 +41,35 @@ const S_MESA = 0xf00d1;
 const S_TEMP = 0x7e11a;
 const S_MOIST = 0x3a11e;
 
+interface FieldParts {
+  /** Height after the terraces, metres. */
+  height: number;
+  /** Continentality in [0,1] (`cont`), read again by the aridity of the air. */
+  continent: number;
+  /** Mountain mask in [0,1] (`mountain`), read again by the rain shadow. */
+  mountain: number;
+  /** Ridged crest in [0,1]. */
+  ridge: number;
+  /** Mesa mask in [0,1] (`plateau`), before it is given a height. */
+  mesa: number;
+}
+
 /**
  * The height field: continents, mountain belts, mesas, hills and micro relief.
  * It is continuous and pure — every chunk on the planet samples the same field,
  * which is why neighbours never disagree at a chunk boundary.
+ *
+ * One function, not two: the parts of the field are read again by the climate
+ * of the same point (`sampleTerrain`), and computing them twice made half a
+ * megabyte of `fbm` per simulated day for nothing.
  */
-export function heightAt(seed: number, x: number, y: number): number {
+function fieldParts(seed: number, x: number, y: number): FieldParts {
   const cont = fbm(seed ^ S_CONT, x * 0.00085, y * 0.00085, 5);
   const shelf = smoothstep(0.28, 0.62, cont);
 
   const belt = fbm(seed ^ S_MOUNT, x * 0.00042 + 41.7, y * 0.00042 - 17.3, 3);
   const mountainBelt = smoothstep(0.5, 0.8, belt);
-  const mountainMask = mountainBelt * smoothstep(0.36, 0.55, cont);
+  const mountain = mountainBelt * smoothstep(0.36, 0.55, cont);
   const ridge = ridged(seed ^ S_RIDGE, x * 0.0026, y * 0.0026, 5);
 
   const hills = fbm(seed ^ S_HILLS, x * 0.012, y * 0.012, 4);
@@ -60,14 +77,15 @@ export function heightAt(seed: number, x: number, y: number): number {
 
   // Flat-topped uplifts give cliffs and terraces without a blocky artist table.
   const mesaNoise = fbm(seed ^ S_MESA, x * 0.0019 + 7.7, y * 0.0019 - 3.3, 3);
-  const mesa = smoothstep(0.56, 0.68, mesaNoise) * (18 + 34 * mountainMask);
+  const mesa = smoothstep(0.56, 0.68, mesaNoise);
+  const uplift = mesa * (18 + 34 * mountain);
 
   let h = (shelf - 0.6) * 240;
-  h += mesa;
-  h += mountainMask * Math.pow(ridge, 1.45) * 1550;
+  h += uplift;
+  h += mountain * Math.pow(ridge, 1.45) * 1550;
   h += (hills - 0.5) * 34;
   h += (micro - 0.5) * 3.4;
-  return terraceHeight(h);
+  return { height: terraceHeight(h), continent: cont, mountain, ridge, mesa };
 }
 
 /**
@@ -88,14 +106,90 @@ function terraceHeight(h: number): number {
   return h + (terraced - h) * blend;
 }
 
-export function sampleTerrain(seed: number, x: number, y: number): TerrainSample {
-  const height = heightAt(seed, x, y);
+/**
+ * The lattice memo of the ground.
+ *
+ * A tile reads its own height **and** the height of its four gradient
+ * neighbours, so the same lattice point is asked for five times and the field
+ * behind it costs twenty-two octaves of noise. The memo is a bounded table of
+ * answers to a pure function: it never changes a value, it only refuses to
+ * compute the same one twice, and it is not state — nothing reads it, nothing
+ * stores it, and a process that starts cold computes exactly the fields a warm
+ * one computes. It is the difference between a generated tile costing what it
+ * costs and costing five times that.
+ *
+ * Only lattice points are memoised: some callers ask for a height at a
+ * fractional position (the direction a slide runs in, see `ground.ts`), and a
+ * truncated key must never be mistaken for the point it truncates to.
+ */
+const MEMO_SIZE = (() => {
+  const want = Math.max(64, Math.floor(WORLD.HEIGHT_CACHE_CELLS));
+  let n = 1;
+  while (n * 2 <= want) n *= 2;
+  return n;
+})();
+const MEMO_MASK = MEMO_SIZE - 1;
+const memoSeed = new Int32Array(MEMO_SIZE);
+const memoX = new Int32Array(MEMO_SIZE);
+const memoY = new Int32Array(MEMO_SIZE);
+const memoValue = new Float64Array(MEMO_SIZE);
+const memoLive = new Uint8Array(MEMO_SIZE);
 
-  const cont = fbm(seed ^ S_CONT, x * 0.00085, y * 0.00085, 5);
-  const belt = fbm(seed ^ S_MOUNT, x * 0.00042 + 41.7, y * 0.00042 - 17.3, 3);
-  const mountain = smoothstep(0.5, 0.8, belt) * smoothstep(0.36, 0.55, cont);
-  const ridge = ridged(seed ^ S_RIDGE, x * 0.0026, y * 0.0026, 5);
-  const mesa = smoothstep(0.56, 0.68, fbm(seed ^ S_MESA, x * 0.0019 + 7.7, y * 0.0019 - 3.3, 3));
+function memoSlot(seed: number, x: number, y: number): number {
+  return (Math.imul(seed, 0x9e3779b1) ^ Math.imul(x, 0x85ebca6b) ^ Math.imul(y, 0xc2b2ae35)) & MEMO_MASK;
+}
+
+/** Forget every answer. The values are the same cold or warm; this is for tests. */
+export function clearTerrainCache(): void {
+  memoLive.fill(0);
+}
+
+/** How many lattice answers the memo holds (a documented bound, evicted on collision). */
+export function terrainCacheCells(): number {
+  return MEMO_SIZE;
+}
+
+/**
+ * The height of the ground at a lattice point, memoised.
+ *
+ * `heightAt` is the world's one answer to "how high is the ground here": the
+ * tiles, the water, the walk, the air and the drawn world all read it.
+ */
+export function heightAt(seed: number, x: number, y: number): number {
+  const s = seed | 0;
+  const xi = x | 0;
+  const yi = y | 0;
+  if (x !== xi || y !== yi) return fieldParts(seed, x, y).height;
+  const i = memoSlot(s, xi, yi);
+  if (memoLive[i] === 1 && memoSeed[i] === s && memoX[i] === xi && memoY[i] === yi) return memoValue[i];
+  const value = fieldParts(seed, xi, yi).height;
+  memoLive[i] = 1;
+  memoSeed[i] = s;
+  memoX[i] = xi;
+  memoY[i] = yi;
+  memoValue[i] = value;
+  return value;
+}
+
+export function sampleTerrain(seed: number, x: number, y: number): TerrainSample {
+  // One walk over the field for this point: its height and the masks its
+  // climate needs. The height is written into the memo, so the four gradient
+  // reads below — and the neighbours' own reads — find it there.
+  const parts = fieldParts(seed, x, y);
+  const height = parts.height;
+  const xi = x | 0;
+  const yi = y | 0;
+  if (x === xi && y === yi) {
+    const i = memoSlot(seed | 0, xi, yi);
+    memoLive[i] = 1;
+    memoSeed[i] = seed | 0;
+    memoX[i] = xi;
+    memoY[i] = yi;
+    memoValue[i] = height;
+  }
+  const cont = parts.continent;
+  const mountain = parts.mountain;
+  const ridge = parts.ridge;
 
   const latitude = latitudeAt(y);
   const polar = Math.pow(Math.abs(latitude) / 90, 1.15);
@@ -123,7 +217,7 @@ export function sampleTerrain(seed: number, x: number, y: number): TerrainSample
   const slope = Math.hypot(hx, hy) / (2 * e);
 
   return {
-    height, temperature, moisture, continent: cont, mountain, ridge, plateau: mesa, latitude, slope,
+    height, temperature, moisture, continent: cont, mountain, ridge, plateau: parts.mesa, latitude, slope,
     gradX: hx / (2 * e), gradY: hy / (2 * e),
   };
 }

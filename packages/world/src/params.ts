@@ -32,6 +32,16 @@ export const WORLD = {
   /** Chunk size in tiles (a chunk is a streaming unit, never a world border). */
   CHUNK_TILES: 32,
 
+  /**
+   * Entries of the ground's lattice memo (see `terrain.ts`). A tile reads its
+   * own height and four gradient neighbours, and the field behind each read is
+   * twenty-two octaves of noise; the memo answers a repeated question instead of
+   * computing it again. It is a cache of a pure function, rounded down to a
+   * power of two, evicted by collision: it bounds *memory*, never the world, and
+   * a cold process computes exactly the fields a warm one computes.
+   */
+  HEIGHT_CACHE_CELLS: 16_384,
+
   /** Coarse hydrology: one flow cell is 8x8 tiles. */
   HYDRO_CELL_TILES: 8,
   /** Hydrology blocks are 512 tiles; each chunk samples its own block. */

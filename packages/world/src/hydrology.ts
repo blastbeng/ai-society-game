@@ -55,6 +55,41 @@ function blockKey(seed: number, bx: number, by: number, sig: string): string {
   return `${seed}:${bx}:${by}:${sig}`;
 }
 
+/**
+ * The block last answered, and the key it answered for.
+ *
+ * A block covers 512 tiles and a chunk asks about 1 024 of them, so the same
+ * question is put thousands of times in a row. Building the cache key is a
+ * string allocation and a hash per tile — measured at 21 ms per block, a fifth
+ * of the block's own cost — and it bought nothing: the answer for (seed, block,
+ * ground) is one object. The map is still the store; this only remembers which
+ * door was used last.
+ */
+let lastSeed = Number.NaN;
+let lastBx = Number.NaN;
+let lastBy = Number.NaN;
+let lastSig = '\u0000';
+let lastBlock: HydroBlock | null = null;
+
+/** The cell map of a world, resolved once per block instead of once per cell. */
+let cellMapSeed = Number.NaN;
+let cellMapSig = '\u0000';
+let cellMap: Map<number, number> | null = null;
+
+function cellsOf(seed: number, sig: string): Map<number, number> {
+  if (cellMap && cellMapSeed === seed && cellMapSig === sig) return cellMap;
+  const key = `${seed}|${sig}`;
+  let map = CELLS.get(key);
+  if (!map) {
+    map = new Map<number, number>();
+    CELLS.set(key, map);
+  }
+  cellMapSeed = seed;
+  cellMapSig = sig;
+  cellMap = map;
+  return map;
+}
+
 export function hydrologyBlockCoord(tile: number): number {
   return Math.floor(tile / WORLD.HYDRO_BLOCK_TILES);
 }
@@ -68,22 +103,36 @@ export function getHydrologyBlock(
   // A block is a pure function of the seed *and of the ground this world has*:
   // moved ground is a different basin, and a cached surface from before the
   // slide would be water standing in the air over the new bed.
-  const key = blockKey(seed, bx, by, groundSignature(shifts));
+  const sig = groundSignature(shifts);
+  if (lastBlock && lastSeed === seed && lastBx === bx && lastBy === by && lastSig === sig) return lastBlock;
+  const key = blockKey(seed, bx, by, sig);
   const hit = BLOCKS.get(key);
   if (hit) {
     BLOCKS.delete(key);
     BLOCKS.set(key, hit);
+    lastSeed = seed;
+    lastBx = bx;
+    lastBy = by;
+    lastSig = sig;
+    lastBlock = hit;
     return hit;
   }
   const block = computeBlock(seed, bx, by, shifts);
   BLOCKS.set(key, block);
   if (BLOCKS.size > BLOCK_CACHE_MAX) BLOCKS.delete(BLOCKS.keys().next().value as string);
+  lastSeed = seed;
+  lastBx = bx;
+  lastBy = by;
+  lastSig = sig;
+  lastBlock = block;
   return block;
 }
 
 export function clearHydrologyCache(): void {
   BLOCKS.clear();
   CELLS.clear();
+  lastBlock = null;
+  cellMap = null;
 }
 
 /**
@@ -92,18 +141,13 @@ export function clearHydrologyCache(): void {
  * keeps a block boundary from costing a full field evaluation.
  */
 function cellHeight(
+  map: Map<number, number>,
   seed: number,
   cx: number,
   cy: number,
   cellTiles: number,
   shifts?: readonly GroundShift[],
 ): number {
-  const cellKey = `${seed}|${groundSignature(shifts)}`;
-  let map = CELLS.get(cellKey);
-  if (!map) {
-    map = new Map<number, number>();
-    CELLS.set(cellKey, map);
-  }
   const key = cx * 67_108_864 + cy;
   const hit = map.get(key);
   if (hit !== undefined) return hit;
@@ -214,10 +258,11 @@ function computeBlock(seed: number, bx: number, by: number, shifts?: readonly Gr
   const H = new Float32Array(total);
   const filled = new Float32Array(total);
 
+  const cells = cellsOf(seed, groundSignature(shifts));
   for (let j = 0; j < N; j++) {
     const cy = windowCellY + j;
     for (let i = 0; i < N; i++) {
-      H[j * N + i] = cellHeight(seed, windowCellX + i, cy, cellTiles, shifts);
+      H[j * N + i] = cellHeight(cells, seed, windowCellX + i, cy, cellTiles, shifts);
     }
   }
 

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  WORLD, chunkKey, clearHydrologyCache, generateChunk, heightAt, heightOfLevel, levelOfHeight,
-  levelCount, sampleTerrain, tileAt, hashSeed, hash2,
+  WORLD, chunkKey, clearHydrologyCache, clearTerrainCache, generateChunk, heightAt, heightOfLevel,
+  levelOfHeight, levelCount, sampleTerrain, terrainCacheCells, tileAt, hashSeed, hash2,
 } from '../src/index';
 
 const SEEDS = [0, 1, 42, 12345, -7, 999_999];
@@ -91,5 +91,58 @@ describe('the world is a pure function of (seed, coordinates)', () => {
     expect(sampleTerrain(55, 123.5, -87.25).height).toBeCloseTo(a, 12);
     expect(heightAt(55, 123.5, -87.25)).toBe(a);
     expect(chunkKey(1, 2)).toBe('1,2');
+  });
+
+  it('answers cold and warm with the same ground: the memo is not state', () => {
+    const points: [number, number][] = [];
+    for (let k = 0; k < 400; k++) points.push([((k * 137) % 900) - 450, ((k * 271) % 900) - 450]);
+
+    clearTerrainCache();
+    const coldSamples = points.map(([x, y]) => JSON.stringify(sampleTerrain(1234, x, y)));
+    const coldHeights = points.map(([x, y]) => heightAt(1234, x, y));
+
+    // The same questions again, every answer now read from the lattice memo
+    // (each point's height was written there by the sample above, and by the
+    // gradient reads of its neighbours).
+    const warmSamples = points.map(([x, y]) => JSON.stringify(sampleTerrain(1234, x, y)));
+    const warmHeights = points.map(([x, y]) => heightAt(1234, x, y));
+
+    expect(warmSamples).toEqual(coldSamples);
+    expect(warmHeights).toEqual(coldHeights);
+  });
+
+  it('never serves a fractional point the lattice point it truncates to', () => {
+    // `heightAt` memoises lattice points only; a caller that asks for a height
+    // halfway between two tiles (the direction a slide runs in) must get the
+    // field at that place, not the answer standing next to it.
+    let differ = 0;
+    for (let k = 0; k < 60; k++) {
+      const x = (k * 61) % 400;
+      const y = (k * 89) % 400;
+      heightAt(1234, x, y);
+      const lattice = heightAt(1234, x, y);
+      const half = heightAt(1234, x + 0.5, y);
+      if (Math.abs(half - lattice) > 1e-6) differ++;
+    }
+    expect(differ).toBeGreaterThanOrEqual(55);
+  });
+
+  it('keeps the lattice memo a bounded table, not a growing record', () => {
+    const cells = terrainCacheCells();
+    expect(cells).toBeGreaterThanOrEqual(64);
+    expect(cells).toBeLessThanOrEqual(WORLD.HEIGHT_CACHE_CELLS);
+    expect(cells & (cells - 1)).toBe(0);
+  });
+
+  it('draws a chunk the same with the memo warm, cold, and cleared in between', () => {
+    clearHydrologyCache();
+    clearTerrainCache();
+    const cold = chunkDigest(7, -3, 4);
+    const warm = chunkDigest(7, -3, 4);
+    clearTerrainCache();
+    clearHydrologyCache();
+    const cleared = chunkDigest(7, -3, 4);
+    expect(warm).toBe(cold);
+    expect(cleared).toBe(cold);
   });
 });
