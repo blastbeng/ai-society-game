@@ -2,8 +2,8 @@ import {
   BODY, BodyWorld, FIRE, WORLD, bodyView, burntAreaTiles, findSpawn, freshWorldPolicy, learningOf, normalizeBody,
   normalizeWorldPolicy, ruleSignature, spawnBand, spreadRate,
   stepBodies, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
-  type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type SpawnPoint,
-  type Technique, type Weather, type WeatherCategory,
+  type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
+  type SpawnPoint, type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
@@ -75,6 +75,15 @@ export interface SimState {
   fires: Fire[];
   /** The next fire's number, for the same reason as `forceSeq`. */
   fireSeq: number;
+  /**
+   * The ground the band has eaten (S0/S4). It is state, not a cache of the seed:
+   * the biosphere is a flow — a patch gives what is standing on it and grows
+   * back at its biome's pace — so the food a body senses on a tile it stripped
+   * yesterday is a fact about the world's history, not about its geology. In the
+   * snapshot, in the digest, and the object the body layer indexes, so the visit
+   * a body pays for is the visit the state records.
+   */
+  foraged: PickMark[];
   /**
    * What the band has learned from living (S5): one network, shared by every
    * body, and the training pool its steps are drawn from.
@@ -149,6 +158,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     groundSeq: 1,
     fires: [],
     fireSeq: 1,
+    // Nobody has eaten yet, so no ground is thinner: the world at t=0 is the
+    // biosphere the seed grew.
+    foraged: [],
     // The band's policy at t=0: the seed's tabula rasa. Every body of the band
     // proposes from it, and the first quiet hour any of them lives changes it.
     policy: freshWorldPolicy(seed),
@@ -195,6 +207,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         // never did, which is what it was.
         fires: Array.isArray(parsed.fires) ? parsed.fires : [],
         fireSeq: typeof parsed.fireSeq === 'number' ? parsed.fireSeq : 1,
+        // A snapshot written before the ground could be eaten is a band that had
+        // never eaten there: the past is not invented, and the first patch it
+        // strips is its first mark.
+        foraged: Array.isArray(parsed.foraged) ? parsed.foraged : [],
         // A snapshot written before the band learned from its own life is a
         // band at its first weights: the past is not invented, and the next hour
         // it lives is its first experience.
@@ -417,6 +433,10 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // The fronts the world has: the ground a body forages on, the canopy it
   // shelters under and the heat that burns it are read from these records.
   rt.bodyWorld.setFires(rt.sim.fires);
+  // The ground the band has eaten: handed in by reference, like the fires, so a
+  // take inside the tick is written to the list the snapshot saves — the world
+  // cannot eat a patch and forget that it did.
+  rt.bodyWorld.setPicks(rt.sim.foraged);
   // The band decides from the policy the snapshot holds (S5): the same weights
   // the digest covers, so a replay decides the same lives. A training step taken
   // inside the tick mutates this very record, which is why it is handed in by

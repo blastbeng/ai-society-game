@@ -222,6 +222,43 @@ describe('the physical chronicle', () => {
     expect(now.some((v) => Math.abs(v.coreC - 37) > 0.05)).toBe(true);
   });
 
+  it('keeps the ground the band has eaten: in the state, in the digest, across a save', () => {
+    const rt = createRuntime(worldRow(5));
+    // A day of the band's own foraging: nobody is told where to eat.
+    for (let i = 0; i < 1440; i++) stepRuntime(rt);
+    const marks = rt.sim.foraged;
+    expect(marks.length).toBeGreaterThan(0);
+    for (const m of marks) {
+      expect(Number.isInteger(m.x)).toBe(true);
+      expect(Number.isInteger(m.y)).toBe(true);
+      // A take is a share of what stands: never the whole patch, never nothing.
+      expect(m.picked).toBeGreaterThan(0);
+      expect(m.picked).toBeLessThanOrEqual(1);
+      expect(m.at).toBeLessThanOrEqual(rt.row.tick);
+    }
+    // The same mark is not written twice for one tile: the index is by tile.
+    const keys = marks.map((m) => `${m.x},${m.y}`);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    const saved = prepareSave(rt);
+    const reloaded = createRuntime(saved);
+    expect(reloaded.sim.foraged).toEqual(marks);
+    // The ground a body stands on is the ground the snapshot kept: the same feet
+    // on the same tile sense the same patch after a reload.
+    const body = reloaded.sim.bodies[0];
+    const mine = reloaded.sim.foraged.find((m) => m.x === Math.round(body.x) && m.y === Math.round(body.y));
+    if (mine) expect(reloaded.bodyWorld.pickedHere(mine.x, mine.y)).toBeCloseTo(rt.bodyWorld.pickedHere(mine.x, mine.y), 9);
+    expect(stateDigest(reloaded.row, reloaded.sim, 10)).toBe(stateDigest(rt.row, rt.sim, 10));
+
+    // A snapshot written before the ground could be eaten is a band that had
+    // never eaten there: an empty list, never an invented past.
+    const legacy = JSON.parse(JSON.stringify(saved)) as WorldRow;
+    const parsed = JSON.parse(legacy.sim_state) as SimState;
+    delete (parsed as unknown as Record<string, unknown>).foraged;
+    legacy.sim_state = JSON.stringify(parsed);
+    expect(createRuntime(legacy).sim.foraged).toEqual([]);
+  });
+
   it('has a spawn in the same green place at t=0', () => {
     const spawn = spawnFor(1);
     expect(['grassland', 'meadow', 'forest']).toContain(spawn.biome);
@@ -248,11 +285,14 @@ describe('the physical chronicle', () => {
     // `policy` is the band's shared network at its first weights: a policy of
     // zero steps is a policy, not knowledge — every body proposes from it and the
     // first quiet hour any of them lives is what changes it.
+    // `foraged` is the ground nobody has eaten yet: the biosphere at t=0 is the
+    // one the seed grew, and a mark is the record of a meal, never of a plant.
     expect(keys).toEqual([
-      'bodies', 'codexHistory', 'fireSeq', 'fires', 'forceSeq', 'forcings', 'ground', 'groundSeq',
+      'bodies', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings', 'ground', 'groundSeq',
       'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory', 'prevTemp',
       'prevWind', 'soil', 'wetRun',
     ]);
+    expect(rt.sim.foraged).toEqual([]);
     expect(rt.sim.fires).toEqual([]);
     expect(rt.sim.fireSeq).toBe(1);
     expect(rt.sim.ground).toEqual([]);

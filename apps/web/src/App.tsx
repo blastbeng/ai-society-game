@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PublicWorld, Session, ShiftView,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PickMarkView, PublicWorld, Session, ShiftView,
 } from './types';
 import type { FrameInfo } from './render/world';
 import type { WorldEngine } from './render/world';
@@ -77,6 +77,8 @@ export default function App() {
   const [ground, setGround] = useState<ShiftView[]>([]);
   /** The fronts the world has burning: the scar the map paints is this list. */
   const [fires, setFires] = useState<FireView[]>([]);
+  /** The ground the band has eaten: the map draws the cover it has taken. */
+  const [foraged, setForaged] = useState<PickMarkView[]>([]);
   /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
   const [stateSeq, setStateSeq] = useState(0);
   const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
@@ -355,6 +357,10 @@ export default function App() {
     engineRef.current?.setFires(fires);
   }, [fires]);
 
+  useEffect(() => {
+    engineRef.current?.setPicks(foraged);
+  }, [foraged]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).
@@ -377,6 +383,9 @@ export default function App() {
           // The fronts are state: the burnt ground on the map is the ground the
           // bodies forage on, read from the same records.
           if (Array.isArray(st.fires)) setFires(st.fires);
+          // The eaten ground is state too: the thinning on the map is the ground
+          // the feet find, read from the same marks the body layer senses.
+          if (Array.isArray(st.foraged)) setForaged(st.foraged);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };

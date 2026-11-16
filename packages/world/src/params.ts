@@ -312,6 +312,13 @@ export const BODY = {
   /** Drinking and foraging take this long once the body has arrived. */
   DRINK_MINUTES: 2,
   FORAGE_MINUTES: 20,
+  /**
+   * How often the list of picked ground is swept of the marks that have grown
+   * back (simulated minutes). It is a sweep of a *compaction*, not a cap: a mark
+   * that is complete changes no sense anywhere, but sweeping on every take would
+   * charge the whole list to every meal.
+   */
+  PICK_SWEEP_MINUTES: 60,
   /** An idle / wandering spell before the body re-evaluates. */
   WANDER_MINUTES: 9,
   /** A body stands in a windbreak this long, then weighs its needs again. */
@@ -908,6 +915,58 @@ export const COLLECTIVE = {
    * body is merely wanting, and a group of people merely wanting is not news.
    */
   TRIGGER_DEPTH: 1,
+} as const;
+
+/**
+ * What grows on the ground, and what taking it costs the ground (S0/S4).
+ *
+ * The biosphere is a **flow, not a pool**: `groundFood` says how much a tile can
+ * hold, and every gathering act takes a share of what is standing there, which
+ * then grows back. Without this a meadow is a bottomless bowl — measured
+ * 2026-11-16 on the shipped band: eighteen people spent ten days at 0.975 of
+ * their glycogen capacity and at the ceiling of their fat reserve, walking 131
+ * tiles a day between them, and never had a reason to move. Scarcity is not
+ * authored here; it is what taking something away means.
+ */
+export const FLORA = {
+  /**
+   * The share of what stands on a tile that one gathering act takes. A person
+   * strips a patch rather than mowing it: two or three passes leave it bare and
+   * the next meal is a walk away.
+   */
+  TAKE_SHARE: 0.35,
+  /**
+   * Days for picked ground to grow back to what its biome can hold. It is the
+   * time constant of the flora the biome already models, and it is what makes a
+   * band roam instead of standing still: the range a band needs is its daily
+   * appetite times this number of days.
+   *
+   * Tuned on the measured world, not by taste (`npx tsx
+   * scripts/measure-ground.ts --days 10 --seeds 1234,7 --regrow N`, the same
+   * harness that reads `--take 0` as the world before this unit). Every row is
+   * the same world with one number moved; walking is the range across the seeds
+   * tried, `forages` and `roam` are seed 1234, and the deaths are seeds
+   * 1234 / 13 / 7 over thirty simulated days:
+   *
+   *   regrow  tiles/body/day   forages   roam   dead after 30 days (3 seeds)
+   *   0       131–144          5 791    9.6    0 / 0 / 0
+   *   3       180–193          5 152    10.3   —
+   *   6       200–214          4 970    10.4   0 / 0 / 0
+   *   12      166–253          4 844    10.9   4 / 1 / 0  (hypothermia)
+   *   20      177–286          4 703    13.2   7 / 1 / 0  (hypothermia)
+   *
+   * The curve is monotone in one direction and saturates: a longer regrowth
+   * buys more walking, more ground stripped and fewer meals per walk, and past
+   * about a fortnight it starts to cost lives — not of hunger but of exposure,
+   * because a band that must walk twice as far meets the cold fronts away from
+   * its windbreak. This world has no shelter, no clothing and no fire yet (S1–S2),
+   * so the shipped value is the one that keeps the first month survivable on
+   * every seed tried while the ground still visibly thins (mean loss under the
+   * band 0.53 of what the biome can hold). When a body can pay for its exposure,
+   * raising this number is the knob that makes the world scarce — one number, no
+   * new mechanism.
+   */
+  REGROWTH_DAYS: 6,
 } as const;
 
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */

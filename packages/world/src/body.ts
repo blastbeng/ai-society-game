@@ -1,4 +1,4 @@
-import { BODY, FIRE, POLICY, WORLD } from './params';
+import { BODY, FIRE, FLORA, POLICY, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -8,6 +8,7 @@ import { weatherAt, type ClimateForcing, type Weather } from './weather';
 import { heightWith, type GroundShift } from './ground';
 import { groundFood } from './biomes';
 import { burntAt, fireHeatAt, type Fire } from './fire';
+import { lossAt, type PickMark } from './pick';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
@@ -402,6 +403,14 @@ export class BodyWorld {
    * burns it are the same fire the map draws and the chronicle records.
    */
   private fires: readonly Fire[] = [];
+  /**
+   * The ground the band has eaten (S0/S4). Like the fires, it is state the
+   * *world* hands in — the server passes the list the snapshot holds, a replay
+   * passes the same one — so the food a body senses is the food that is there.
+   */
+  private picks = new Map<string, PickMark>();
+  /** The canonical list of the marks above: the same objects, for the state. */
+  private pickList: PickMark[] = [];
   /** The simulated minute the senses are read at: a scar regrows with it. */
   now = 0;
   /**
@@ -524,6 +533,86 @@ export class BodyWorld {
     // have had: a body standing in a bowl the hand dug breathes the bowl's air.
     const height = this.shifts.length ? heightWith(this.seed, x, y, this.shifts) : undefined;
     return weatherAt(this.seed, tick, x, y, height, this.forcings);
+  }
+
+  /**
+   * Take the ground the band has eaten. Comparison by reference, like the air and
+   * the fires: the state replaces the list and the body layer indexes it, and the
+   * objects in it are the ones the snapshot will write.
+   */
+  setPicks(picks: readonly PickMark[] | undefined): void {
+    const next = (picks ?? []) as PickMark[];
+    if (next === this.pickList) return;
+    this.pickList = next;
+    this.picks.clear();
+    for (const m of next) this.picks.set(`${m.x},${m.y}`, m);
+  }
+
+  /**
+   * What is missing from this tile now, 0..1. The regrowth itself is `lossAt` in
+   * `pick.ts`, shared with the map: the ground a body feels and the ground the
+   * screen draws thin cannot be two different grounds.
+   */
+  pickedHere(x: number, y: number): number {
+    if (!this.picks.size) return 0;
+    const m = this.picks.get(`${x},${y}`);
+    return m ? lossAt(m, this.now) : 0;
+  }
+
+  /**
+   * Take what a gathering act takes from the tile the body stands on.
+   *
+   * The take is a **share of what is standing there at this minute**, so a patch
+   * that has been picked three times is bare and the fourth meal on it is nothing
+   * — which is the whole mechanism of a band that roams. Marks that have grown
+   * back completely are dropped when the list is compacted: they can change no
+   * sense anywhere, so keeping them would be memory of a meal the ground has
+   * already forgotten (compaction, never a cap: the state keeps every mark that
+   * still means something).
+   */
+  takeFrom(x: number, y: number, tick: number): void {
+    const key = `${x},${y}`;
+    const known = this.picks.get(key);
+    // What the patch has already lost, 0..1: the take is a share of what is
+    // standing at this minute, so it is applied to the part still there.
+    const gone = known ? lossAt(known, tick) : 0;
+    const picked = 1 - (1 - gone) * (1 - FLORA.TAKE_SHARE);
+    if (known) {
+      known.picked = picked;
+      known.at = tick;
+    } else {
+      const mark: PickMark = { x, y, at: tick, picked };
+      this.picks.set(key, mark);
+      this.pickList.push(mark);
+    }
+    this.compactPicks(tick);
+  }
+
+  /** The marks the state carries, in the order they were made. */
+  picksOf(): readonly PickMark[] {
+    return this.pickList;
+  }
+
+  /**
+   * Drop the marks that have grown back completely. It is compaction, not a cap:
+   * a mark whose regrowth is complete changes no sense anywhere, and the list is
+   * swept at most once an hour so the tick never pays for it twice.
+   */
+  private lastSweep = -Infinity;
+
+  private compactPicks(tick: number): void {
+    if (!this.pickList.length || tick - this.lastSweep < BODY.PICK_SWEEP_MINUTES) return;
+    this.lastSweep = tick;
+    const minutes = FLORA.REGROWTH_DAYS * WORLD.MINUTES_PER_DAY;
+    let write = 0;
+    for (const m of this.pickList) {
+      if (tick - m.at >= minutes) {
+        this.picks.delete(`${m.x},${m.y}`);
+        continue;
+      }
+      this.pickList[write++] = m;
+    }
+    this.pickList.length = write;
   }
 
   routeFor(bodyId: string): { goal: string; path: Array<{ x: number; y: number }> } | null {
@@ -777,15 +866,22 @@ export class BodyWorld {
 
   local(x: number, y: number): LocalSense {
     const key = `${x},${y}`;
-    const hit = this.locals.get(key);
-    if (hit) return hit;
-    const sense = localSense(this, x, y);
-    this.locals.set(key, sense);
-    if (this.locals.size > BODY.LOCAL_CACHE) {
-      const oldest = this.locals.keys().next().value as string;
-      this.locals.delete(oldest);
+    let sense = this.locals.get(key);
+    if (!sense) {
+      sense = localSense(this, x, y);
+      this.locals.set(key, sense);
+      if (this.locals.size > BODY.LOCAL_CACHE) {
+        const oldest = this.locals.keys().next().value as string;
+        this.locals.delete(oldest);
+      }
     }
-    return sense;
+    // What the band has eaten is applied over the ground the seed gives, never
+    // cached with it: the same tile grows back while a body stands there, so the
+    // pure sense stays the pure sense and the meal is read at the minute it is
+    // read. A tile nobody has eaten costs nothing.
+    if (!this.picks.size) return sense;
+    const picked = this.pickedHere(x, y);
+    return picked > 0 ? { ...sense, food: sense.food * (1 - picked) } : sense;
   }
 }
 
@@ -2257,6 +2353,9 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
       body.fatKcal += Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
     }
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
+    // The ground gave what grew on it, and taking it costs the ground: the patch
+    // a body has just eaten from is thinner the next time (S0/S4).
+    world.takeFrom(Math.round(body.x), Math.round(body.y), tick);
     noteOutcome(body, 'forage.kcal', gained, tick);
   }
   body.action = 'idle';

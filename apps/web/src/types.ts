@@ -225,6 +225,16 @@ export interface ShiftView {
  * derives its scar from these, so the burnt ground on the screen is the ground
  * the bodies forage on.
  */
+/** One tile the band has taken from: the record of a meal, not of the seed. */
+export interface PickMarkView {
+  x: number;
+  y: number;
+  /** The simulated minute of the last take. */
+  at: number;
+  /** What is missing from the tile, 0..1 of what the biome can hold there. */
+  picked: number;
+}
+
 export interface FireView {
   id: string;
   x: number;
@@ -255,6 +265,8 @@ export interface WorldState {
   ground?: ShiftView[];
   /** The fronts this world has: the scar the map tints is the scar that is real. */
   fires?: FireView[];
+  /** The ground the band has eaten: what the map thins, and how far it has grown back. */
+  foraged?: PickMarkView[];
   events: number;
   digest: string;
 }

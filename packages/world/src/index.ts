@@ -3,6 +3,7 @@ export * from './noise';
 export * from './terrain';
 export * from './ground';
 export * from './fire';
+export * from './pick';
 export * from './biomes';
 export * from './hydrology';
 export * from './chunk';

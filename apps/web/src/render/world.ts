@@ -3,14 +3,15 @@ import {
 } from 'pixi.js';
 import {
   BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireHeatAt, fireShape, fireSignature, generateChunk,
-  groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, smoothstep,
+  groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
-  type Chunk, type ClimateForcing, type Fire, type GroundShift, type SpawnPoint, type Tile, type Weather, type WorldClock,
-  type Ephemeris, type BiomeId,
+  type Chunk, type ClimateForcing, type Fire, type GroundShift, type PickMark, type SpawnPoint, type Tile, type Weather,
+  type WorldClock, type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { burnClearDue, burnPaintDue } from './burn';
+import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
@@ -579,6 +580,30 @@ export class WorldEngine {
   private firePaintedCamY = Number.NaN;
   private firePaintedZoom = 0;
   private firePaintedReal = 0;
+  /**
+   * The ground the band has eaten (S0/S4). The same marks the body layer senses,
+   * drawn as the ground cover the band has taken: a wash of sun-dried straw over
+   * the tiles a patch has been stripped of, thinning as the patch grows back.
+   *
+   * An overlay and not a repaint of the tiles, for the reason the scar is an
+   * overlay too: a mark changes every simulated minute and rebuilding the chunks
+   * of a whole meadow that often is how a map drops frames. It sits *under* the
+   * ash, because a burnt meadow is the fire's and not the band's.
+   */
+  private picks: readonly PickMark[] = [];
+  private picksSig = '';
+  /** The marks indexed by tile: the plants are thinned by the same reading. */
+  private pickIdx = new Map<string, PickMark>();
+  private pickGfx!: Graphics;
+  /** The simulated minute the eaten ground was last painted: it grows back. */
+  private pickPaintedMinute = Number.NaN;
+  /** Whether a mark arrived or was taken again since the last paint. */
+  private pickDirty = true;
+  /** Where the camera was when the patches were last painted, and when, in ms. */
+  private pickPaintedCamX = Number.NaN;
+  private pickPaintedCamY = Number.NaN;
+  private pickPaintedZoom = 0;
+  private pickPaintedReal = 0;
 
   constructor(app: Application, opts: EngineOptions) {
     this.app = app;
@@ -637,13 +662,18 @@ export class WorldEngine {
     // The burnt ground: above the tiles it discolours, below the shadows and the
     // things that stand on it. It is painted per tile, at the tile's own level,
     // so a scar on a hillside follows the hill instead of floating over it.
+    // The eaten ground first, then the ash over it: a burnt meadow is the fire's
+    // and not the band's, and the two layers must not fight for the same tile.
+    this.pickGfx = new Graphics();
+    this.pickGfx.eventMode = 'none';
+    this.worldLayer.addChildAt(this.pickGfx, 1);
     this.fireGfx = new Graphics();
     this.fireGfx.eventMode = 'none';
-    this.worldLayer.addChildAt(this.fireGfx, 1);
+    this.worldLayer.addChildAt(this.fireGfx, 2);
     this.fireGlow = new Graphics();
     this.fireGlow.eventMode = 'none';
     this.fireGlow.blendMode = BLEND_MODES.ADD;
-    this.worldLayer.addChildAt(this.fireGlow, 2);
+    this.worldLayer.addChildAt(this.fireGlow, 3);
     this.cloudShadowLayer.eventMode = 'none';
     this.cloudLayer.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
@@ -743,6 +773,64 @@ export class WorldEngine {
     this.firesSig = sig;
     this.fires = next;
     this.fireDirty = true;
+  }
+
+  /**
+   * Take the ground the band has eaten.
+   *
+   * The marks are the world's state, and the thinning is `lossAt`, the same
+   * function the body layer senses with: the map cannot show a meadow full of
+   * grass that the feet standing on it find bare. A mark that has grown back is
+   * not drawn at all, so a world where nobody has eaten costs one empty layer.
+   */
+  setPicks(picks: readonly PickMark[] | undefined): void {
+    const next = picks ?? [];
+    const sig = pickSignature(next);
+    if (sig === this.picksSig) {
+      this.picks = next;
+      return;
+    }
+    this.picksSig = sig;
+    this.picks = next;
+    this.pickIdx = pickIndex(next);
+    this.pickDirty = true;
+  }
+
+  /**
+   * Paint the eaten ground: a wash of sun-dried straw over the tiles a patch has
+   * been stripped of, faded by how much is missing and by the tile's own seed so
+   * the edge of a patch is ragged the way ground edges are.
+   *
+   * The colour is the palette's own dry-straw ground (`#c8aa73`) darkened, and
+   * the weight is capped well below the ash: eaten ground is thinner and drier,
+   * it is not a hole in the world and it must never read as a fire scar.
+   */
+  private paintPicks(): void {
+    const g = this.pickGfx;
+    if (!g) return;
+    g.clear();
+    if (this.picks.length === 0) return;
+    const tick = this.simMinutes;
+    const box = this.viewBox(TILE_W * 2);
+    // The marks that still have something to show: ground that has grown back is
+    // not drawn at all, and the threshold is the one the layer shares with the
+    // plants rather than a second number invented here.
+    for (const mark of visibleMarks(this.picks, tick)) {
+      const loss = lossAt(mark, tick);
+      const tile = this.loadedTile(mark.x, mark.y);
+      if (!tile) continue;
+      const sx = isoX(mark.x, mark.y);
+      const sy = isoY(mark.x, mark.y, tile.level);
+      if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H || sy > box.y1 + TILE_H) continue;
+      const n = seedAt(tile.seed, 61);
+      // The tile's own diamond, exactly as the ground and the ash are drawn: a
+      // jittered polygon leaves a hairline gap against its neighbour, and a
+      // seam between two eaten tiles is a grid showing through the meadow.
+      const diamond = [sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2];
+      g.beginFill(0xb59a6c, Math.min(0.5, groundWash(loss) * (0.85 + 0.3 * n)));
+      g.drawPolygon(diamond);
+      g.endFill();
+    }
   }
 
   /**
@@ -876,7 +964,10 @@ export class WorldEngine {
   private charPlants(tick: number): void {
     for (const view of this.views.values()) {
       for (const v of view.vege) {
-        const b = burntAt(this.fires, v.x, v.y, tick);
+        // What the ground has lost, from the two things that take it: a front
+        // that crossed it and a band that ate it. The heavier of the two, because
+        // a plant on burnt ground is not greener for a meal beside it.
+        const b = Math.max(burntAt(this.fires, v.x, v.y, tick), pickedIn(this.pickIdx, v.x, v.y, tick));
         if (b <= 0.02) {
           if (v.s.alpha !== 1) v.s.alpha = 1;
           if (v.s.tint !== 0xffffff) v.s.tint = 0xffffff;
@@ -2547,6 +2638,37 @@ export class WorldEngine {
       this.fireGfx?.clear();
       this.fireGlow?.clear();
       // The ground is the seed's again, and so are the plants on it.
+      this.charPlants(this.simMinutes);
+    }
+
+    // The ground the band has eaten, on the same terms and for the same reason:
+    // painted on the simulated minute, when a mark changes, and after a pan that
+    // took the layer off the ground it covers.
+    const pickCamMoved = Math.abs(this.camX - this.pickPaintedCamX) > 1.5
+      || Math.abs(this.camY - this.pickPaintedCamY) > 1.5
+      || this.zoom !== this.pickPaintedZoom;
+    const pickDue = pickPaintDue({
+      marks: this.picks.length,
+      dirty: this.pickDirty,
+      paintedMinute: this.pickPaintedMinute,
+      minute: this.simMinutes,
+      camMoved: pickCamMoved,
+      sincePaintMs: real - this.pickPaintedReal,
+    });
+    if (pickDue) {
+      this.pickDirty = false;
+      this.pickPaintedMinute = this.simMinutes;
+      this.pickPaintedCamX = this.camX;
+      this.pickPaintedCamY = this.camY;
+      this.pickPaintedZoom = this.zoom;
+      this.pickPaintedReal = real;
+      this.paintPicks();
+      // The plants on eaten ground are grazed down by the same reading.
+      this.charPlants(this.simMinutes);
+    } else if (pickClearDue(this.picks.length, this.pickDirty, this.pickPaintedMinute)) {
+      this.pickDirty = false;
+      this.pickPaintedMinute = Number.NaN;
+      this.pickGfx?.clear();
       this.charPlants(this.simMinutes);
     }
 

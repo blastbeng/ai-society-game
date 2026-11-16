@@ -589,6 +589,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // tints the tiles from these records, so the scar on the screen is the
       // scar the bodies forage on.
       fires: player.fires(rt),
+      // The ground the band has eaten: the map thins the ground cover from these
+      // marks with the same regrowth the body layer senses, so a meadow on the
+      // screen is a meadow the feet standing on it would find.
+      foraged: rt.sim.foraged,
       // What the band has learned from living (S5): the state of the shared
       // policy and, per body, whether its own outcomes prove it has changed.
       // The journal rows are the witness of the last steps, not a copy of them.
