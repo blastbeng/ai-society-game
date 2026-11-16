@@ -99,12 +99,13 @@ export function languageOf(text: string): { code: string; name: string } {
     .replace(/[^\p{L}\s']+/gu, ' ')
     .split(/\s+/)
     .filter(Boolean);
-  const score = LANGUAGE_MARKERS.map((entry) => ({
+  // A *tally* of the small words each language uses, never a grade of anybody:
+  // the highest count wins and two words are already more than a coincidence.
+  const tally = LANGUAGE_MARKERS.map((entry) => ({
     name: entry.name,
     hits: words.filter((w) => entry.words.includes(w)).length,
   })).sort((a, b) => b.hits - a.hits);
-  // Two words of a language is already more than a coincidence; one is noise.
-  return score[0] && score[0].hits >= 2 ? { code: score[0].name, name: score[0].name } : { code: 'unknown', name: '' };
+  return tally[0] && tally[0].hits >= 2 ? { code: tally[0].name, name: tally[0].name } : { code: 'unknown', name: '' };
 }
 
 /**

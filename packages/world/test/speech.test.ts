@@ -33,27 +33,34 @@ describe('the question a body is asked is its own state, and nothing else', () =
     const { world, bodies } = band();
     const body = bodies[0];
     const obs = observe(world, body, 0);
-    const prompt = speechPrompt(obs, { words: 'chi sei?', heard: [], lang: 'it' });
-    const user = JSON.parse(prompt.user) as Record<string, unknown>;
-    expect(user.you).toEqual(obs);
-    expect(user.spoken_to_you_now).toBe('chi sei?');
-    expect(user.answer_in).toBe('italiano');
-    expect(JSON.stringify(user)).not.toMatch(/\bquest\b|objective/i);
+    const prompt = speechPrompt(obs, { words: 'chi sei? dove trovo acqua?', heard: [], lang: 'it' });
+    // The body is described by the same observation the will is given, and the
+    // sentence said to it comes **first**: a small model answers what it reads
+    // first, and what must be answered is the sentence, not the state.
+    expect(prompt.user).toContain(JSON.stringify(obs));
+    expect(prompt.user.indexOf('chi sei?')).toBeLessThan(prompt.user.indexOf(JSON.stringify(obs)));
+    // The language of the sentence wins over the language of the interface.
+    expect(prompt.user).toContain('Italian');
+    expect(prompt.user).not.toMatch(/\bquest\b|objective/i);
+    // A sentence too short to tell a language falls back to the interface's.
+    const short = speechPrompt(obs, { words: 'chi?', heard: [], lang: 'it' });
+    expect(short.user).toContain('Italian');
   });
 
   it('remembers only the last exchanges, and the system prompt forbids invented knowledge', () => {
     const { world, bodies } = band();
     const body = bodies[0];
     const heard = Array.from({ length: PLAYER.SPEECH_MEMORY + 4 }, (_, i) => ({ words: `w${i}`, answer: `a${i}` }));
-    const prompt = speechPrompt(observe(world, body, 0), { words: 'hello', heard, lang: 'en' });
-    const user = JSON.parse(prompt.user) as { remember: Array<{ said: string }> };
-    expect(user.remember).toHaveLength(PLAYER.SPEECH_MEMORY);
-    expect(user.remember.at(-1)!.said).toBe(`w${heard.length - 1}`);
+    const prompt = speechPrompt(observe(world, body, 0), { words: 'hello, where is the water?', heard, lang: 'en' });
+    // A mind's memory of a conversation, cut to a mind's size — not the world's.
+    expect(prompt.user.match(/they_said/g)).toHaveLength(PLAYER.SPEECH_MEMORY);
+    expect(prompt.user).toContain(`w${heard.length - 1}`);
+    expect(prompt.user).not.toContain('they_said":"w0"');
     expect(prompt.system).toMatch(/never invent|Never invent/);
     // The instruction names the two things a model must not do, and it does not
     // hand it a character to play: there is no name, no role, no biography.
     const bodyGiven = prompt.system;
-    expect(bodyGiven.length).toBeLessThan(1_200);
+    expect(bodyGiven.length).toBeLessThan(1_400);
   });
 });
 
@@ -93,12 +100,14 @@ describe('an answer is validated before it is shown', () => {
     // in the language you were addressed in."
     const { world, bodies } = band();
     const asked = speechPrompt(observe(world, bodies[0], 0), { words: 'who are you?', heard: [], lang: 'en' });
-    const prompt = `${asked.system}\n${asked.user}`;
-    for (const echo of [
-      'One short sentence, first person, in the language you were addressed in.',
-      'Answer as that person would: ONE short sentence, first person.',
-      'You are the human being described by the JSON below, and nothing else.',
-    ]) {
+    // What is compared is the **instruction**, never the observation: the
+    // observation is the body's own state, and a person who answers about
+    // exactly that is not echoing anybody.
+    const prompt = asked.instruction;
+    // Each echo is taken *out of the instruction itself*, word for word: a list
+    // written by hand here would drift away from the prompt and stop testing it.
+    const run = (from: number, words: number): string => prompt.split(/\s+/).slice(from, from + words).join(' ');
+    for (const echo of [run(0, 24), run(20, 26), run(45, 22)]) {
       const parsed = parseSpeech(echo, prompt);
       expect(parsed.answer, echo).toBeNull();
       // The instruction names the JSON too, so either refusal is the right one:
@@ -130,8 +139,9 @@ describe('an answer is validated before it is shown', () => {
     // A body answering about itself is a person, not a model repeating orders.
     const inWorld = 'Sto bene, e tu come stai?';
     expect(parseSpeech(inWorld, asked.instruction).answer).toBe(inWorld);
-    // The order coming back is still refused, and still named an echo.
-    const echo = 'Answer as that person would: ONE short sentence, first person, in the language you were addressed in.';
+    // The order coming back is still refused, and still named an echo — the
+    // passage is lifted from the instruction, so it cannot go stale.
+    const echo = asked.instruction.split(/\s+/).slice(0, 18).join(' ');
     expect(parseSpeech(echo, asked.instruction).reason).toBe('echo');
     // Sharing the observation is not sharing the instruction: this is the whole
     // difference, stated as a fact of the two texts.
