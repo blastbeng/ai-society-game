@@ -3376,6 +3376,58 @@ the tick, journaled, deterministic under replay, and marked with their
 provenance (`by.via`, `via: model|reflex`, `model`). A reflex is never renamed to
 look like a model's answer.
 
+## Session 53 — the ground is one function, and a memo is not state (2026-11-16)
+
+Session 51 left one sentence as the next unit: *"make the terrain path cheap"*,
+with a figure attached (≈ 1.2 ms a tile, 53 of 74 s of an 8-day run). This
+session measured the figure before believing it, and found two things: the price
+was mostly **repetition**, and the figure itself was a profile's share of a run
+rather than a tile's price.
+
+1. **A tile asked the height field five times.** It needs its own height and the
+   four neighbours two tiles away for its gradient (`x±2`, `y±2` — the slope the
+   sun shades with, the step a body must climb), and `sampleTerrain` then
+   recomputed the continent, the mountain mask, the ridge and the mesa of the
+   same point to build the climate. The field is now **one function**
+   (`fieldParts`, `packages/world/src/terrain.ts`) that returns the height and
+   the four masks together, so the climate costs nothing extra and a point is
+   evaluated once. Decision: no third copy of a field formula ever again — the
+   parts a second reader needs are returned, not recomputed.
+2. **The lattice memo is a cache of a pure function, not state.** `heightAt`
+   answers from a fixed table (`WORLD.HEIGHT_CACHE_CELLS` 16 384 entries, power
+   of two, evicted by collision) keyed by (seed, x, y). It never enters the
+   snapshot, the digest or the journal; nothing reads it; a cold process computes
+   exactly the fields a warm one computes, and four tests say so (cold = warm to
+   the digit, a fractional point never served its lattice neighbour, a chunk
+   digest identical with the memo cleared in between, the table bounded). Only
+   **lattice points** are memoised: some callers ask for a height at a fractional
+   position (the direction a slide runs in, `ground.ts`), and a truncated key must
+   never be mistaken for the point it truncates to.
+3. **A cache key is not worth building 1 024 times.** The hydrology built a
+   `${seed}:${bx}:${by}:${sig}` string per tile and a `${seed}|${sig}` string per
+   cell — 36 864 of them per block, about a fifth of the block's own cost — and
+   both answered one object. The cell map is resolved once per block, the block
+   key once per ask, and the last block is remembered by (seed, block, ground) so
+   the tiles of a chunk hit it without hashing anything.
+
+**Measured** (`scripts/measure-terrain.ts`, added here so the next session reads
+the same three prices instead of remembering another number): x86 host, seed
+424242 — a tile in flooded ground **0.0028 → 0.0013 ms** (2.2×), a tile in fresh
+ground **0.0292 → 0.0255 ms**, one fresh hydrology block 29.7 → 28.1 ms. Pi:
+0.0125 → 0.0057 ms and 178 → 161 ms. The world is **bit-identical** (heights,
+samples, chunks and hydrology blocks hash the same before and after on the same
+machine), which is the only acceptable result for a change that is supposed to be
+invisible.
+
+**What this does not fix, and the decision it implies.** A fresh hydrology block
+is still 28 ms on x86 and 161 ms on the Pi: 36 864 cells of the height field, each
+a place nobody has asked about before, which no memo can halve. A travelling band therefore still pays a stall of that size per
+512 tiles, and the next unit is **not** a faster flood — it is a block (and the
+chunk a camera is about to cross) generated *before* the tick asks for it, with its
+ordering and its place in the snapshot decided. A pinned band pays nothing either
+way: the same 30-day run costs the same 5 s of CPU before and after, which is why
+this defect is invisible today and blocks the unit session 51 had to take back.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

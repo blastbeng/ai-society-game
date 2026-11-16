@@ -335,7 +335,8 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | the whole suite: **57 files, 613 tests**, threaded on two workers — **~39 minutes on the RPi5** when it is also running the browser harnesses (2354.7 s, session 47; ~29 minutes alone), because the heavy files are the world's own month-long simulations; on the x86 host it is minutes |
+| `npm test` | the whole suite: **61 files, 648 tests**, threaded on two workers — **~39 minutes on the RPi5** when it is also running the browser harnesses (2354.7 s, session 47; ~29 minutes alone), because the heavy files are the world's own month-long simulations; on the x86 host it is **160 s** (session 52) |
+| `npx tsx scripts/measure-terrain.ts` | **what the ground costs**: the same harness the generator's price is read with — a tile in flooded ground, a tile in fresh ground, one fresh hydrology block, the memo's size and a chunk digest. Session 53 measured 0.0028 → 0.0013 ms (flooded, x86) and 0.0292 → 0.0255 ms (fresh) at digest `02e5eefcd50c`; the next session reads the same three numbers instead of remembering a different one |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
 | `npx vitest run packages/world/test/ground.test.ts apps/server/test/ground.test.ts` | the ground a hand moves (15 tests): matter conserved to the millimetre, no border and no chunk seam, the material laid on the planet's lowest ground and never on an earlier slide, the tile/level/water/air/walk reading it, the band's caches dropped, the act journaled with its before and after, the refusals, the take-back, and a dug basin holding a flat surface |
@@ -907,8 +908,77 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `NAMING.WORD_PARTS_MAX` | `3` | words one word for an idea may hold ("red water", "cold sleep") |
 | `NAMING.SPREAD_TILES` | `14` | how far from the mind that named an idea the other holders hear the word (56 m) |
 | `NAMING.BAND_TILES` | `60` | the reach of a band's speech: two groups further apart keep two vocabularies |
+| `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-16, session 53 — the ground is computed once, and a tile costs half
+
+Session 51 ended with a defect named and a number attached: "a generated tile
+costs ≈ 1.2 ms, which is slow for the one thing an infinite map makes for ever",
+with **53 of 74 s of an 8-day run** in the terrain path (`fbm` 24.3 s,
+`valueNoise` 11.2 s, `heightAt` 6.1 s, `makeTile` 3.5 s, the flood 3.4 s). This
+session asked the generator what it does *per tile* and found the cost was not the
+noise: it was asking for the same noise more often than a body needs.
+
+**What a tile asked for, and what it asks for now.** A tile reads its own height
+*and* the four neighbours its gradient needs (`x±2`, `y±2` — the slope the sun
+shades with and the step a body must climb), and `sampleTerrain` then recomputed
+the continent, the mountain mask, the ridge and the mesa of the *same point* to
+build its climate: a second formula over the same octaves. One tile therefore
+evaluated the height field five times (110 octaves of value noise) plus sixteen
+more octaves for the climate masks. The field is now one function (`fieldParts`)
+that returns the height and the masks together, and a bounded lattice memo answers
+a point that has already been evaluated — a tile's neighbour two tiles east is the
+next tile's own centre, the row two tiles north was generated two rows ago. A tile
+now evaluates the field once instead of five times, and its climate costs nothing
+extra. The hydrology stopped building a cache-key *string* per tile and per cell
+(36 864 strings per block): the block's key is built once, its cell map is
+resolved once per block, and the last block answered is remembered by
+(seed, block, ground), so the 1 024 tiles of a chunk ask without hashing a key
+1 024 times.
+
+**Measured** (`scripts/measure-terrain.ts`, the same harness on both sides, seed
+424242, 24 chunks, x86 reference host):
+
+| price | before (session 51 code) | after |
+| --- | --- | --- |
+| a tile in flooded ground | 0.0028 ms (2.90 ms a chunk) | **0.0013 ms** (1.29 ms a chunk) — 2.2× |
+| a tile in fresh ground | 0.0292 ms (29.9 ms a chunk) | **0.0255 ms** (26.1 ms a chunk) — 1.15× |
+| one fresh hydrology block | 29.7 ms | 28.1 ms |
+
+On the Pi the same harness reads 0.0125 → 0.0057 ms in flooded ground and
+178 → 161 ms for a block: the ARM SBC is ~6× slower at this field and the shape of
+the win is the same. The session-51 figure of "≈ 1.2 ms a tile" was the profiler's
+share of a whole run divided by the tiles it touched (cold caches, GC and the
+spawn search included); the harness here measures generation by itself, which is
+why the absolute numbers are smaller and why `scripts/measure-terrain.ts` exists
+— the next session must read the same three prices, not remember a different one.
+
+**The world did not move.** Heights, samples, chunks and hydrology blocks hash
+identically before and after on the same machine (`heights eea95184`,
+`samples 4e4e6977`, `chunks 594b1999`, `hydro c7e002be`), a 30-day band walks the
+same 110 834 tiles and leaves the same 692 marks, and the same 30-day run costs
+the same 5 s of CPU on the x86 host — which is the point: a *pinned* band never
+regenerates ground, so the gain is not for today's world but for the one that
+travels (the unit session 51 had to take back).
+
+**A cache is not state, and the tests say so.** Four tests in
+`packages/world/test/determinism.test.ts`: the same 400 points answered cold and
+warm are equal to the digit; a fractional point (`x + 0.5`, the direction a slide
+runs in) is never served the lattice answer it truncates to; a chunk digest is
+identical with the memo cleared between two generations; and the table is a power
+of two no larger than `WORLD.HEIGHT_CACHE_CELLS`. The memo is not in the snapshot,
+not in the digest, and nothing reads it: it only refuses to compute the same
+number twice.
+
+**What is left where the cost still is.** A fresh hydrology block is still 28 ms
+on x86 and 161 ms on the Pi — the noise of 36 864 cells, which no memo can halve
+because every cell is a new place. A band that travels therefore still pays a
+stall of that size per 512 tiles, and the fix is not a faster flood but a block
+generated *before* the tick asks for it. That is the next unit, and it is a design
+decision (background generation, its ordering, its place in the snapshot), not an
+optimisation.
 
 ### 2026-11-16, session 51 — the band is pinned, and why it stays pinned
 
@@ -4485,6 +4555,24 @@ world. Full suite: see §6.
 
 ## 6. Audits of this session
 
+### Session 53 — the ground is computed once
+
+| Audit (session 53) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over the five files touched → **48 hits**: 46 pre-existing ones in `hydrology.ts`/`params.ts` (documented parameters — `RIVER_MAX_WIDTH_TILES`, `HYDRO_WINDOW_TILES`, `BLOCK_CACHE_MAX`, `CELL_CACHE_MAX` — and index geometry, `Math.floor((x - origin) / cellTiles)`), and 2 `.slice` in this session's own test and script, each cutting a **hash digest** to 12/24 hex digits for printing. The one new symbol is `WORLD.HEIGHT_CACHE_CELLS`, and it bounds **memory**, never the world: a memo entry is a repeated question and a block is 512 tiles of a pure function — evicting either recomputes the same values. No `slice` of `SimState`, no cap on population, settlements, ideas, events or duration |
+| Sandbox | no player-facing surface changed: the diff is the ground's arithmetic and one measuring script. `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|game over\|campaign\|chapter\|ending"` over the three files → **0**. Nothing ends, nothing assigns, nothing is graded; the world that a pinned band lives in measured identical (110 834 tiles, 692 marks, same deaths) |
+| 2D isometric | no tile, sprite, layer, height level, y-sort, shadow or camera line changed — the *values* the renderer draws are bit-identical (`chunks 594b1999` before and after), which is the strongest form of this audit: the drawn world cannot have moved |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no occurrence in the diff**. No sprite, body or zoom level changed size; `follow.test.ts`, `iso.test.ts`, `bodysprite.test.ts` green in the suite below |
+| Art | nothing on screen changed: the same chunk digest produces the same tiles, therefore the same art, the same elevation faces and the same seams. The 20-tile tiling test (`terrain.test.ts`) and the seam tests are green |
+| Purity | `npm run typecheck` clean on all five projects on the x86 host; the whole suite there: **61 files, 648 tests green** (644 before, +4 new). `terrain.ts` still imports only `params` and `noise` — no `@ais/llm`, no `Date`, no `Math.random`, no `eval` |
+| Determinism | heights, samples, chunks and hydrology blocks hash **identically** before and after on the same machine (one 12–24 hex digest each, cold and warm); the memo is not in the snapshot nor in `stateDigest`; four new tests pin cold=warm, the fractional guard, a chunk identical with the memo cleared in between, and the table's bound |
+| Gateway off / replay | untouched: no LLM path was edited, and `packages/world` still imports no `@ais/llm`. A replay that had a journal still draws and simulates the same world, because the ground is the same field |
+| No LLM in the tick | `advance` was not edited; the changed functions are pure field evaluation |
+| Weather | untouched, and provably consistent: the air is read from the same `sampleTerrain`/`heightAt` this session made cheaper, with the same values (`samples 4e4e6977`), so sky, shadows, header and the body layer read exactly the same temperature and moisture as before |
+| Host | x86 `ops@192.0.2.12` **online**: typecheck clean, **61 files / 648 tests green**, `scripts/measure-terrain.ts` run on both the baseline commit and this one with the same harness |
+| Deploy | **deferred, deliberately** (2026-11-16). A second task was editing `apps/web/src` — `chat.ts`, `NpcChat.tsx`, `Icons.tsx`, `App.tsx`, `styles.css`, a `chat.test.ts` — in this same working tree while this session ran, and both `scripts/build.sh` and the two `docker build` contexts take that tree: a deploy from here would have shipped another task's work in progress, and `scripts/deploy.sh`'s `npm install`/`npm test`/`docker build` would also have compiled it. The change is pushed (`4a2a8f6`) and verified; it alters no drawn or simulated value (bit-identical digests), so the deployed world loses nothing by waiting. **The next deploy carries it**: whoever closes that UI unit runs `./scripts/deploy.sh` from a clean tree, and nothing else is needed |
+| Verdicts | `sampleTerrain`'s duplicated field evaluation — **rewritten** (one `fieldParts`, the masks returned with the height); `heightAt` — **rewritten** to answer from a bounded lattice memo; `cellHeight` — **fixed** (a Map lookup per cell with a string key built per cell; the map is resolved once per block); `getHydrologyBlock` — **fixed** (a key string per tile; last block remembered); `cellHeight`'s `map.clear()`-on-overflow — **kept** (the cache is a hint, and recomputing is the same value); the block's 28 ms and the Pi's 161 ms — **declared** as debt in §8 rather than hidden; the session-51 figure "≈ 1.2 ms a tile" — **corrected** in §8 with the harness that produced the new numbers, because it was a profile share and not a tile price |
+
 ### Session 52 — the world's own words
 
 | Audit (session 52) | Result |
@@ -5369,6 +5457,28 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-16, session 53 — the x86 host online, and the deploy deliberately left alone.**
+`ssh ops@192.0.2.12` was up (16 cores, load 0.35) for the whole session: the
+baseline first (`npm run typecheck` clean, **61 files / 648 tests green** at
+`242e5dc`), then, at this session's commit `4a2a8f6`, typecheck clean and the
+whole suite green again — **61 files / 648 tests** (644 before, +4 new), plus
+`scripts/measure-terrain.ts` run on both the baseline commit and this one with
+the same harness, and `scripts/measure-ground.ts --days 30 --seeds 1234,7` on
+both (5 s of CPU, 109 160 / 121 214 tiles walked, 655 / 782 marks: identical).
+The tree was synced through the bare mirror, because that clone has no GitHub
+credentials. **Nothing was deployed this session, and that is a decision** — see
+§6 (deploy row): a second task was editing `apps/web/src` in this same working
+tree from 20:22 onward (`chat.ts`, `NpcChat.tsx`, `Icons.tsx`, `App.tsx`,
+`styles.css`, `apps/web/test/chat.test.ts`, `scripts/capture.mjs`), and
+`scripts/build.sh` builds the working tree: a deploy would have shipped another
+task's unfinished UI and interrupted whatever it was verifying against the
+deployed build. The change is pushed and alters no drawn or simulated value
+(bit-identical digests on the same machine), so the running world loses nothing
+by waiting for the next clean deploy. This session's own tests therefore write
+**no screenshots**: nothing on the screen changed, and the two frames any claim
+about this unit would need already exist in `docs/verification/` for the tiles it
+did not move.
+
 **2026-11-16, session 51 — the x86 host online, the verification and the measurements there.**
 `ssh ops@192.0.2.12` was up (16 cores) for the whole session. The baseline it
 was asked for was **red** (`56 files, 610 tests: 609 passed, 1 failed` —
@@ -5975,8 +6085,14 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   travelling band pays for every chunk it visits. Both blockers are named with
   their numbers in §5; the next unit is a home that belongs to the *group* and a
   terrain path cheaper than the ≈ 1.2 ms a generated tile costs today.
-- **A generated tile costs ≈ 1.2 ms, and the map's streamer pays it too
-  (declared 2026-11-16, session 51).** A CPU profile (`--cpu-prof`) of an
+- ~~**A generated tile costs ≈ 1.2 ms, and the map's streamer pays it too**~~
+  **Closed 2026-11-16 (session 53).** A tile is now evaluated once instead of
+  five times and its climate masks come out of the same call: 0.0028 → 0.0013 ms
+  in flooded ground and 0.0292 → 0.0255 ms in fresh ground on the x86 host, the
+  world bit-identical (§5, `scripts/measure-terrain.ts`). The figure below is
+  how the defect was found and is kept as the record — it was a profile's share of
+  a whole run, not a tile's price, which is why session 53 added the harness.
+  *(declared 2026-11-16, session 51).* A CPU profile (`--cpu-prof`) of an
   8-simulated-day run puts **53 of its 74 s in the terrain path** — `fbm` 24.3 s,
   `valueNoise` 11.2 s, `heightAt` 6.1 s, `makeTile` 3.5 s, the hydrology flood
   3.4 s — against ~5 s in `body.ts`. Nothing in the shipped world walks far enough
@@ -5984,6 +6100,16 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   that travelled cost **75 s of CPU for 30 simulated days against 10 s**, and the
   same cost would appear the first time the camera or a migration crosses ground
   nobody has generated. It is a defect of the generator, not of the bodies.
+- **One fresh hydrology block still costs 28 ms on x86 and 161 ms on the Pi, and
+  a travelling band meets it as a stall (declared 2026-11-16, session 53).** A
+  block is 36 864 cells of the height field — a new place each, so no memo helps
+  — and the flood on top of it; the harness reads 28.1 ms on the reference host
+  and 161 ms on the ARM SBC, per 512-tile square. A pinned band never pays it
+  (the 30-day run measured bit-identical, 5 s of CPU before and after), but a band
+  that leaves its range pays it once per square, in the tick. The fix is not a
+  faster flood: it is a block (and the chunk a camera is about to cross) generated
+  *before* the tick asks for it, with its ordering and its place in the snapshot
+  decided — a design unit, and the next one after the group's home.
 - **The training batch is a queue, not a curriculum (declared 2026-11-16,
   session 49).** The constitution lets the LLM chain curate the batches (credit
   assignment, priority, curriculum) with a deterministic fallback when the chain
