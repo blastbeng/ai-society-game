@@ -4415,6 +4415,18 @@ gateway answered in one model:
 The two naming calls now ask for that room (`apps/server/test/naming.test.ts`
 asserts the request, so the regression cannot come back silently).
 
+**And the questions no longer compete for one deadline.** The ticker asked all
+five questions — the will, the invention, the group's decision, the names, the
+word — in the same turn of the event loop. Five calls fired together walk the
+same chain against the same per-question deadline, and on this deployment the
+first naming question after a restart lost that race: the `name` event said
+`via: reflex` while the chain was busy accepting the will. The two naming
+questions are now asked on the other turn of the counter (`counter % 2`). It
+costs nothing — a cadence is twenty simulated minutes, a turn is 250 ms — and
+the measurement that proves it is the same Deliberator, on the same snapshot,
+with the same chain: `via: model`, word `Kraen`, after `groq` spent its attempt
+truncating and `openrouter/free` answered.
+
 **Writing the test found two defects of the new formatter, fixed here.** The
 generic fallback wrote the numbers twice — once as a sentence, once in the list
 of facts underneath it, because the panel renders the facts already; the headline

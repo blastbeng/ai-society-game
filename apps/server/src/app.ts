@@ -1168,7 +1168,26 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // of the world, and the world never waits on one. The answer, if it ever
       // comes, lands on a body and in the journal between two ticks.
       setImmediate(() => {
+        // The questions are asked in two turns of the event loop, and the reason
+        // is measured: five calls fired together walk the same chain against the
+        // same per-question deadline, and on this deployment the first naming
+        // question after a restart lost that race — a whole band was named by the
+        // reflex while the chain was answering the will. Splitting them by the
+        // counter costs nothing (a cadence is twenty simulated minutes, a turn is
+        // 250 ms) and no two questions compete for the same deadline.
+        const askTheWill = counter % 2 === 0;
         for (const rt of runtimes.values()) {
+          if (!askTheWill) {
+            // The fourth and fifth questions are about words, and they are the
+            // oldest ones a band asks: "what do we call you" and "what do we call
+            // this thing we have worked out". Both are asked of a model outside the
+            // tick and both fall back to a reflex of the world's own sounds, so a
+            // world with the gateway off still has people who can be named and
+            // ideas that can be spoken of.
+            void deliberator.maybeName(rt);
+            void deliberator.maybeNameConcept(rt);
+            continue;
+          }
           void deliberator.maybe(rt);
           // The second question — "is there something here I have not worked
           // out" — is asked on its own, rarer cadence, and equally outside the
@@ -1180,14 +1199,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
           // rarer cadence and equally outside the tick. With no model the group
           // agrees on what most of its own bodies were about to do.
           void deliberator.maybeConvene(rt);
-          // The fourth and fifth questions are about words, and they are the
-          // oldest ones a band asks: "what do we call you" and "what do we call
-          // this thing we have worked out". Both are asked of a model outside the
-          // tick and both fall back to a reflex of the world's own sounds, so a
-          // world with the gateway off still has people who can be named and
-          // ideas that can be spoken of.
-          void deliberator.maybeName(rt);
-          void deliberator.maybeNameConcept(rt);
         }
       });
       if (counter % 4 === 0) {
