@@ -244,6 +244,17 @@ function labelOf(lang: Lang, key: string): string {
   return (T[lang].lbl as Record<string, string>)[key] ?? humanise(key);
 }
 
+/**
+ * Whether a field holds a person.
+ *
+ * A camel-case `…Id` is a body id (`bodyId`, `motherId`, `fatherId`), and the
+ * handful of other names an event uses for one. A plain `id` is not: it is the
+ * record's own key, and calling it a person would be a lie about the record.
+ */
+function isPersonKey(key: string): boolean {
+  return /Id$/.test(key) || /^(from|by|giver|source|target)$/.test(key);
+}
+
 /** Every field of the record, labelled: the details panel, never a JSON dump. */
 function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact[] {
   const out: Fact[] = [];
@@ -253,7 +264,10 @@ function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact
   for (const [key, raw] of Object.entries(data)) {
     if (skip.has(key)) continue;
     let value: unknown = raw;
-    if (typeof raw === 'string' && /(^|_)Id$|^id$/.test(key)) value = names(raw) ?? raw;
+    // A body is a person, so a field that holds one is shown as the name the
+    // world gave — and as "someone unnamed" when the world has not named them
+    // yet. The id is the engine's, and it is never what a reader is shown.
+    if (typeof raw === 'string' && isPersonKey(key)) value = names(raw) ?? T[lang].unnamed;
     if (key === 'signature' && typeof raw === 'string') {
       // A signature is a rule's fingerprint: it is shown short, never whole.
       out.push({ key, label: labelOf(lang, key), value: raw.slice(0, 28) });
@@ -268,9 +282,6 @@ function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact
       });
       out.push({ key, label: labelOf(lang, key), value: list.join(', ') });
       continue;
-    }
-    if (typeof raw === 'string' && /^(bodyId|motherId|fatherId|from|by|giver|source|target)$/.test(key)) {
-      value = names(raw) ?? raw;
     }
     const text = valueText(lang, key, value);
     if (!text) continue;
@@ -400,9 +411,11 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       return story(`${size} ${t.decided}`, [action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null, need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
     }
     default:
-      // A kind this file has never seen: the record, said in words. It is never a
-      // JSON dump and it is never empty — the numbers are the story.
-      return story(kindLabel(lang, event.kind), facts.slice(0, 3).map((f) => `${f.label}: ${f.value}`));
+      // A kind this file has never seen: the headline is the kind, read as words,
+      // and the record is the labelled list underneath it. The facts are not
+      // repeated in the lines — the panel shows them already, and saying them
+      // twice makes a record look like a record.
+      return story(kindLabel(lang, event.kind), []);
   }
 }
 

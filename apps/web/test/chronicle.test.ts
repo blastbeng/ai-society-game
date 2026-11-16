@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { describeEvent, kindLabel } from '../src/ui/chronicle';
+import type { ChronicleEvent } from '../src/types';
+
+/**
+ * The chronicle is what the world says about itself, and it is read by a person.
+ *
+ * What is proven here is that no record reaches the screen as a record: every
+ * event kind the engine writes, and every kind it has not written yet, becomes a
+ * headline, a sentence and a list of labelled numbers — never `{`, never
+ * `undefined`, never an id where a name exists. The sentences come from the
+ * event's own fields, so a new kind of event cannot fall off the chronicle.
+ */
+
+const event = (kind: string, data: Record<string, unknown> = {}): ChronicleEvent => ({
+  id: 1,
+  tick: 60,
+  kind,
+  severity: 1,
+  data,
+});
+
+const names = (id: string): string | null => ({ 'b-1': 'Aru', 'b-2': 'Nemi', 'b-3': 'Savo' } as Record<string, string>)[id] ?? null;
+
+/** Everything a reader would see, as one string. */
+function rendered(lang: 'en' | 'it', e: ChronicleEvent, of = names): string {
+  const story = describeEvent(lang, e, of);
+  return [story.title, ...story.lines, ...story.facts.map((f) => `${f.label}: ${f.value}`)].join(' | ');
+}
+
+const KINDS = [
+  'rain', 'snow', 'storm', 'fog', 'clear', 'frost', 'heat', 'drought', 'wind', 'flood',
+  'fire', 'ground', 'birth', 'death', 'injury', 'technique', 'word', 'name', 'collective',
+];
+
+describe('a record is never shown as a record', () => {
+  it('says something in words for every kind the engine writes, in both languages', () => {
+    const data: Record<string, unknown> = {
+      bodyId: 'b-1', motherId: 'b-2', fatherId: 'b-3', from: 'b-2',
+      x: 120.4, y: -34.2, biome: 'temperateForest',
+      temperature: 12.34, soil: 0.42, precipitation: 3.1, windSpeed: 8.2, windFrom: 'N',
+      tiles: 4, massKg: 3.2, ageYears: 34.7, size: 5, action: 'move', need: 'water',
+      diverged: 2, holders: 7, word: 'tara', label: 'tara', cause: 'exposure',
+      names: [{ name: 'Aru' }, { name: 'Nemi' }], signature: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
+      state: 'named', clock: 61, weather: { cloud: 0.4, wind: 2 },
+    };
+    for (const kind of KINDS) {
+      for (const lang of ['en', 'it'] as const) {
+        const text = rendered(lang, event(kind, data));
+        expect(text.length, `${kind}/${lang}`).toBeGreaterThan(0);
+        // No JSON, no `undefined`, no `[object Object]`, no empty field.
+        expect(text, `${kind}/${lang}`).not.toMatch(/[{}[\]"]|undefined|null|object Object/);
+      }
+    }
+  });
+
+  it('tells a kind it has never seen by its fields, not by a dump', () => {
+    const text = rendered('en', event('riverFell', { x: 10, y: 20, dropM: 1.25 }));
+    // The kind is humanised ("River Fell") and the numbers are the story, once.
+    expect(text).toContain('River Fell');
+    expect(text).toContain('1.25');
+    expect(text.match(/1\.25/g)).toHaveLength(1);
+    expect(text).not.toMatch(/[{}[\]"]/);
+  });
+
+  it('says where, and never twice, and never with a bare id', () => {
+    const text = rendered('en', event('death', { bodyId: 'b-1', cause: 'exposure', ageYears: 34, x: 12, y: 8, clock: 9 }));
+    expect(text).toContain('Aru died');
+    expect(text).toContain('exposure');
+    expect(text).toContain('12, 8');
+    // The clock is in the headline of the list and `y` is half a position.
+    expect(text).not.toContain('Clock');
+    expect(text).not.toContain('b-1');
+  });
+
+  it('reads a birth with the names the world gave, and not-named when it has none', () => {
+    const born = event('birth', { bodyId: 'b-3', motherId: 'b-2', fatherId: 'b-1', massKg: 3.1, sex: 'female' });
+    expect(rendered('en', born)).toContain('Savo was born');
+    expect(rendered('en', born)).toContain('Nemi and Aru');
+    expect(rendered('it', born)).toContain('una bambina');
+    const unnamed = event('birth', { bodyId: 'b-9', motherId: 'b-2', massKg: 3.1, sex: 'male' });
+    // A body born before anybody named it says so, in the reader's words — and
+    // its id is never what stands where a name would go.
+    expect(rendered('en', unnamed)).toContain('someone unnamed was born');
+    expect(rendered('it', unnamed)).toContain('qualcuno senza nome');
+    expect(rendered('en', unnamed)).not.toContain('b-9');
+  });
+
+  it('reads the weather from the same numbers the header reads', () => {
+    const text = rendered('en', event('rain', { temperature: 11.4, windSpeed: 6.2, windFrom: 'NW' }));
+    expect(text).toContain('11.4 °C');
+    expect(text).toContain('6.2 m/s NW');
+    expect(rendered('en', event('rain', { temperature: 11.4 }))).toContain('Rain');
+  });
+
+  it('names a kind in the reader\'s language', () => {
+    expect(kindLabel('en', 'birth')).toBe('Birth');
+    expect(kindLabel('it', 'birth')).toBe('Nascita');
+    // A kind nobody mapped is still a word, not a key.
+    expect(kindLabel('en', 'riverFell')).toBe('River Fell');
+    expect(kindLabel('it', 'riverFell')).toBe('River Fell');
+  });
+
+  it('does not shorten what it has no reason to shorten', () => {
+    // A signature is a fingerprint and is shown short on purpose; a sentence the
+    // world wrote is not a fingerprint and is shown whole.
+    const long = 'the band went down to the water and came back with nothing';
+    const text = rendered('en', event('word', { bodyId: 'b-1', note: long }));
+    expect(text).toContain(long);
+  });
+});
