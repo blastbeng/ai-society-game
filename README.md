@@ -461,12 +461,22 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.05 min at 1×) |
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
-| `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter |
+| `SCAN_RADII` / `SCAN_BEARINGS` | `2…72` tiles / `12` | how far a body looks for water, food and shelter. Two ways to read the same rings (session 51): `near` stops at the first ring that has anything, `rich` sweeps every ring and keeps the tile that gives the most — what a hungry body does when nothing it can see is worth eating |
 | `ARRIVE_TILES` | `0.35` | the radius at which a body **stands on** a place instead of near it: below half a tile, so the walk puts it into the tile it named. The walk and the arrival test read the same number — with `REACH_TILES` (1.3) they disagreed and a thirsty body stopped a tile short of the bank, drank from the aim point or from nothing, and died there (session 30) |
 | `WATER_COVER_RADIUS_TILES` | `48` | one flood of the ground serves the whole band; `WATER_PATH_STEPS` 600 |
 | `WATER_COVER_GROW_TILES` | `96` | how far the water disc grows when it comes up empty before a body is told it stands in a desert. A budget of the flood, not a property of the ground: 37 of 41 measured stranded places needed 49–96 steps (session 32). The cost is paid only where the small disc failed (0.66 s against 0.15 s at 48), and the wider field is kept for every body standing in it |
 | `SENSE_CELL_TILES` | `8` | the weather the body feels is the weather field, sampled per cell |
 | `TILE_CACHE` / `WEATHER_CACHE` / `LOCAL_CACHE` | `24 000` / `4 096` / `8 192` | render/sampling caches: evictable, never state |
+| `PICK_SWEEP_MINUTES` | `60` | how often the eaten-ground list is swept of the marks that have grown back — a compaction, not a cap (session 50) |
+| `EDIBLE_FOOD` | `0.16` | the standing productivity at or above which ground is worth stopping for: one number, read by the reflex that looks for food, by the policy's own `forage` verb and by `atWorkHere`, which ends a walk. Before session 51 it was the literal `0.16` written in three places |
+| `HOME_MEAL_KCAL` | `200` | the meal, in kcal actually swallowed by one gathering act, that carries a body's **home** to the tile it ate on (session 51). A nibble moves nothing, because a body that is nearly full eats little of what it finds. `POSITIVE_INFINITY` is the ablation `scripts/measure-ground.ts --home fixed` runs |
+
+**Flora** (`packages/world/src/params.ts` → `FLORA`, session 50). What grows on the ground, and what taking it costs the ground:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `TAKE_SHARE` | `0.35` | the share of what stands on a tile that one gathering act takes; applied to the part still there, so three passes leave a patch bare |
+| `REGROWTH_DAYS` | `6` | days for picked ground to come back to what its biome can hold. Tuned on measured runs (`scripts/measure-ground.ts`, table in `params.ts`): 6 keeps the first month survivable on every seed tried while the ground under the band still thins to 0.53 of capacity; 12 and 20 buy more walking and start to cost lives of exposure, which is the knob a later session turns when a body can pay for its exposure |
 
 **Perception** (`packages/world/src/perception.ts` → `BODY`, session 11). The eye and the ear, never a social rule:
 
@@ -878,6 +888,135 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-16, session 51 — a home is the ground that feeds you
+
+Session 50 took the bottom out of the meadow; this session found out what the band
+does on ground it has already eaten, and it was the loop the mechanism implied. A
+home range was the *spawn*, for life: a body ate its range down, walked out to
+what was left, ate there, and the leash it keeps for safety called it back to the
+stripped place. Measured on the shipped world before this unit
+(`scripts/measure-ground.ts`, seeds 1234/7/8, 30 **and** 60 simulated days):
+**6.6–11.0 tiles from where it started at either length**, 167–226 tiles walked
+per body per day — a band pacing a circle ten tiles wide, all day, for ever.
+
+Two halves, no content, one sentence each:
+
+- **A hungry body goes to the richest ground it can see.** `scan` gained a second
+  way to read its rings: `near` (the nearest thing worth eating, unchanged) and
+  `rich` (every ring, the tile that gives the most). When nothing inside the reach
+  passes `BODY.EDIBLE_FOOD` the reflex no longer abstains and fall through to the
+  walk home — it aims at the frontier of what it has eaten.
+- **A meal carries the home with it.** `BODY.HOME_MEAL_KCAL` (200 kcal actually
+  swallowed by one gathering act) moves the body's home to the tile it ate on, so
+  the leash, the windbreak it sleeps in and the range it wanders are anchored to
+  ground that has fed it. A nibble moves nothing; `POSITIVE_INFINITY` is the
+  ablation.
+
+**Measured, one parameter moved** (`--home fixed` is the same code with the meal
+at infinity — it reproduces the pre-unit numbers to the digit on seed 1234, so the
+ablation isolates exactly the mechanism):
+
+| seed, days | tiles from home (fixed → moves) | home drift | tiles walked / body / day | ground marks | dead |
+| --- | --- | --- | --- | --- | --- |
+| 1234, 30 | 9.8 → **69.3** | 0 → **70.0** | 214.1 → **154.6** | 655 → **2 037** | 1 → **0** |
+| 7, 30 | 10.6 → **24.9** | 0 → 24.8 | 224.5 → **174.8** | 782 → **1 269** | 0 → 0 |
+| 8, 30 | 7.7 → **24.5** | 0 → 24.6 | 167.3 → **120.3** | 846 → **1 590** | 0 → 0 |
+| 7, 60 | 11.0 → **24.0** | 0 → 23.2 | 226.6 → **172.9** | 800 → **1 383** | 0 → 0 |
+| 8, 60 | 6.6 → **45.7** | 0 → 45.0 | 167.5 → **115.9** | 781 → **1 545** | 0 → 0 |
+| 1234, 60 | 10.0 → **128.4** | 0 → **128.5** | 213.2 → **157.5** | 738 → **2 224** | 1 → **0** |
+
+Read what it says: the band covers **2.5–13× the ground** while walking **20–30 %
+less**, and the ground under it is thinner on average (mean loss 0.53 → 0.25 on
+seed 1234) because its pressure is spread instead of concentrated — a band that
+moves on is *cheaper* than one that circles, and this is the first time the world
+has shown that. The one death of the old world (hypothermia, seed 1234) does not
+happen: a band that keeps moving keeps finding windbreaks.
+
+**Verdicts.** `scan` — **rewritten** (one sweep with a comparator, not two copies
+of the loop); the literal `0.16` in three places — **deleted**, `BODY.EDIBLE_FOOD`
+is the one number; `atWorkHere`, the fuel branch and `takeQuietVerb` — **kept,
+re-pointed** at the parameter; the frontier sweep — **new**, and *not measured
+binding* here (with the home fixed it never fired at these horizons, which is why
+the `fixed` column equals the pre-unit world); the home move — **new**, measured
+above. The test session 50 committed red (`ontology.test.ts`, a ratio of 0.91
+where the technique's factor is 1.4) is **fixed**: the second arm read the food
+tile in the first arm's world and was placed on a poorer one, exactly
+`TAKE_SHARE`'s 0.65 arriving through the search.
+
+**Declared, not done.** A body's home is its own, not the band's: eighteen bodies
+that ate in three patches have three homes, and what keeps the band together is
+still the huddle, the cry and the bonds, not a place. A *place* that a group
+carries — the thing S6 will call a camp — is a record the world does not have yet.
+And a band that has eaten everything it can see still dies where it stands: the
+frontier sweep aims at the best tile in 72 tiles, not at ground it has never
+visited, because a body has no memory of places (the unit session 50 built and
+measured inert, and this session did not re-open).
+
+### 2026-11-16, session 50 — the ground gives what grows on it
+
+The unit is the first scarcity of this world. It is not content and it is not a
+rule about people: it is what taking something away *means*. `groundFood` says
+how much a tile can hold; a gathering act now takes **a share of what is standing
+there** (`FLORA.TAKE_SHARE` 0.35, applied to the part still there) and the ground
+grows back in `FLORA.REGROWTH_DAYS` (6). One formula (`lossAt` in
+`packages/world/src/pick.ts`) is read by the body that smells the patch, by the
+take that charges the next meal and by the map that draws it thin, because three
+copies of a regrowth would be three worlds.
+
+**The defect it fixes, measured.** A meadow was a bottomless bowl: eighteen
+people, ten simulated days, seeds 1234/7, at 0.92 of their glycogen and at the
+ceiling of their fat reserve, walking 131–144 tiles a day between them and never
+having a reason to be anywhere. Every gathering act took the whole product of the
+tile, for ever, from the same tile.
+
+**Measured after the unit** (`npx tsx scripts/measure-ground.ts --days 10 --seeds
+1234,7`, the server's own `createRuntime`/`stepRuntime`, gateway off):
+
+| | `--take 0` (before) | shipped |
+| --- | --- | --- |
+| tiles walked by the band, 10 d | 23 646 / 25 861 | **36 052 / 38 507** |
+| meals per walk (forages) | 5 791 / 6 067 | **4 970 / 5 311** |
+| ground stripped | 457 marks, mean loss 0.000 | **770 marks, mean loss 0.530** |
+| mean glycogen / fat reserve | 0.919 / 0.984 | 0.878 / 0.969 |
+| CPU per simulated day | 0.7 s | 0.7–0.9 s |
+
+Half again as much walking, 14 % fewer meals per walk, the ground under the band
+at 53 % of what the biome can hold, at no measurable cost in time.
+
+**The parameter was chosen on the measured world.** `--regrow` is the knob, and
+the table is in `params.ts` and §4: three days walks 180 tiles/body/day, six
+200–214, twelve 166–253, twenty 177–286, and past a fortnight it starts to kill —
+**of exposure, never of hunger** (7 of 18 hypothermia on seed 1234 in thirty days,
+against 0 on every seed at six). This world has no shelter, no clothing and no
+fire yet, so the shipped value is the one that keeps the first month survivable
+while the ground visibly thins; when a body can pay for its exposure, raising it
+is the whole of making the world scarce.
+
+**It is state, and the screen reads the same state.** `SimState.foraged` is in the
+snapshot, in `stateDigest` and handed to the body layer by reference, so a take
+inside the tick is the take the save records and a replay eats the same ground. A
+mark that has grown back completely is swept, at most once an hour — a compaction
+of what changes no sense anywhere, never a cap. The map paints the same marks as a
+wash of dried straw under the ash, on the tile's own diamond at the tile's own
+level, and thins the plants standing on them by the same `lossAt`.
+
+**What it bought, and what it did not.** A band now pays for eating and spreads
+its meals over 68 % more ground, but it does **not** yet roam further (9.6 → 10.4
+tiles from home) and it does **not** go hungry (fat reserve 0.969): the cost is
+paid in walking, because the reserve is a month of food and the scan looks 72
+tiles out. That is the measured starting point of the next unit, not a defect of
+this one.
+
+**A negative result, kept so no session repeats it.** This session's first attempt
+was a *place memory* (remembered places, the deliberator aiming at them, the sheet
+showing them), built end to end and measured with an A/B harness: **no behavioural
+change at all** — the same 23 646 tiles and 811 854 kcal with the memory on and
+off. Two causes, both measured: `moveToward`'s `feetCanWork()` short-circuits
+walking whenever a body stands on ground that still gives, and in this world a
+cluster only ever decides `drink`, where one bank is another. The unit was
+reverted whole; place memory becomes meaningful only once the ground under a band
+can be stripped, which is this commit.
 
 ### 2026-11-16, session 49 — the mind that learns, measured against a world that does not
 
@@ -5631,6 +5770,22 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A home is each body's own, so a band has as many homes as it has people
+  (declared 2026-11-16, session 51).** `HOME_MEAL_KCAL` moves the home of the
+  body that ate, not of the group it belongs to. What still holds a band together
+  is the huddle, the cry and the bonds — and a *place the group carries* (the camp
+  S6 will need) is a record the world does not have. Measured consequence: at 30
+  days on seeds 7 and 8 the band is 24.5–24.9 tiles from where it started while
+  each body's own home is 24.6–24.8 from its own start — the group moves as a
+  group *because it eats together*, not because it has a place.
+- **The frontier sweep is a capability with no measurement behind it (declared
+  2026-11-16, session 51).** `scan`'s `rich` mode exists for the case where
+  nothing in reach passes `BODY.EDIBLE_FOOD`; with the home fixed it never fired
+  in the 12 runs of `scripts/measure-ground.ts` (the `--home fixed` column equals
+  the pre-unit world to the digit), so the number that would justify it — a band
+  surviving on ground stripped below the threshold — has not been produced. It
+  does what the reflex abstaining did not, and it is tested in
+  `packages/world/test/home.test.ts`, and that is all that can be said.
 - **The training batch is a queue, not a curriculum (declared 2026-11-16,
   session 49).** The constitution lets the LLM chain curate the batches (credit
   assignment, priority, curriculum) with a deterministic fallback when the chain

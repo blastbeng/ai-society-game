@@ -3131,6 +3131,159 @@ its own network: two bodies diverge through their situations and histories while
 reading the same weights, which is the constitution's shape, but the sheet must
 never imply more than that.
 
+## Session 50 — the ground gives what grows on it, and the first thing scarcity buys
+
+**Decision (binding): the biosphere is a flow, not a pool.** `groundFood` says
+what a tile *can* hold; a gathering act now takes a **share of what is standing
+there** (`FLORA.TAKE_SHARE` 0.35, applied to the part still there) and the ground
+grows back in `FLORA.REGROWTH_DAYS` (6). Before this unit a meadow was a
+bottomless bowl — measured on the shipped band, seeds 1234/7, ten simulated days:
+eighteen people at 0.92 of glycogen and at the ceiling of their fat reserve,
+131–144 tiles walked per body per day, no reason ever to be anywhere else. A body
+that eats does not move because the world never charges it for eating; scarcity is
+not something to author, it is what taking something away *means*.
+
+**The one formula.** `packages/world/src/pick.ts` holds `lossAt(mark, tick)` and
+nothing else computes a regrowth: the body layer's `local()` sense, the take that
+charges the next meal, the map's straw wash and the plants' thinning all read it.
+Three copies would be three worlds — a body standing on ground the screen shows
+bare while its feet smell it full.
+
+**The marks are state.** `SimState.foraged` is in the snapshot, in `stateDigest`
+and handed to the body layer *by reference*, so a take inside the tick is the take
+the save writes and a replay eats the same ground. Marks that have grown back
+completely are swept at most once an hour: compaction of what changes no sense
+anywhere, never a cap.
+
+**The parameter was chosen by measurement, not by taste** — the table is in
+`params.ts` and the README. Ten days, one number moved:
+
+| | take 0 (before) | take 0.35 (shipped) |
+| --- | --- | --- |
+| tiles walked (band, 10 d) | 23 646 | 36 052 |
+| forages | 5 791 | 4 970 |
+| ground stripped | 457 marks, loss 0.00 | 770 marks, loss 0.53 |
+| fat reserve | 0.984 | 0.969 |
+
+and with the regrowth as the knob, thirty days on seeds 1234/13/7: 6 days →
++50 % walking, **0 deaths**; 12 days → 4/1/0 dead; 20 days → 7/1/0 dead, all of
+**hypothermia, never hunger** — a band that must walk twice as far meets the cold
+fronts away from its windbreak. So the shipped value is the one that keeps the
+first month survivable while the ground visibly thins; past a fortnight the world
+gets scarce and lethal at once, which is the right knob for a session in which a
+body can pay for its exposure (shelter, fire, clothing: S1–S2).
+
+**What scarcity bought, and what it did not.** A body now pays for eating and the
+band spreads its meals over 68 % more ground. It does **not yet** roam further
+(9.6 → 10.4 tiles from home) and it does **not** go hungry (reserve 0.969): the
+cost is paid in walking, not in famine, because the fat reserve is a month of food
+and the scan looks 72 tiles out. That is the honest limit of this unit and the
+measured starting point of the next one: a band that must leave its home range is
+a band that meets the world (S4's settlements, S6's migration).
+
+**A negative result, recorded so no session repeats it (this session's first
+attempt).** A *place memory* was built end to end — remembered places, the
+deliberator aiming at them, the sheet showing them — and measured with an A/B
+harness: **exactly zero behavioural change** (23 646 tiles, 811 854 kcal harvested,
+identical to the digit with the memory switched off). Two causes, both measured:
+`moveToward`'s `feetCanWork()` short-circuits walking whenever the body stands on
+ground that still gives, so *changing where a body aims is inert while it stands
+on food*; and in this world a cluster of bodies only ever decides `drink`, where
+one bank is another. The whole unit was reverted. Place memory becomes meaningful
+only after the ground under a band can be stripped — which is this session's unit.
+
+**Verdicts.** `packages/world/src/pick.ts` — **new**, one formula; `BodyWorld`'s
+`setPicks`/`pickedHere`/`takeFrom`/`picksOf`/`compactPicks` and the `local()`
+overlay — **new**; `local()`'s cache — **rewritten** (it caches the pure sense and
+applies the meal at the minute it is read, never caching the depletion);
+`FLORA` and `BODY.PICK_SWEEP_MINUTES` — **new parameters**, documented and
+measured; the drawn layer `apps/web/src/render/pick.ts` and `paintPicks` —
+**new**, an overlay under the ash with the same diamond geometry as the ground;
+`visibleMarks` — **kept and wired into the paint** (it was production-dead for one
+turn of this session); `scripts/measure-ground.ts` — **new**, `--take` as the
+ablation and `--regrow`/`--band` as the knobs. The place-memory unit —
+**deleted**, with its reason above.
+
+**Declared, not done.** The regrowth is one number for every biome: `groundFood`
+already differs by biome, so the *capacity* is physical while the *pace* is the
+world's, and a per-biome pace (a rainforest faster than a tundra) is a refinement
+that needs the biome's own flora model to be measured first. A patch is stripped
+by *foraging* only: a fire still removes the ground cover through `burntAt`, but
+the two do not yet add up (a meadow burnt and then eaten is the heavier of the two
+in the drawing and the product of the two in the sense) — declared, with the
+number that would show it: the sense on burnt-and-eaten ground must be
+`food × (1 − burn) × (1 − pick)`, and it is not.
+
+## Session 51 — a home is the ground that feeds you
+
+**Found by measurement, not by reading.** Session 50 closed the biosphere and
+handed over one sentence: "a band that must leave its home range is a band that
+meets the world". This session asked the shipped code what it actually did with
+the ground it had eaten, on three seeds and two horizons
+(`scripts/measure-ground.ts --days 30|60`): the band stayed **6.6–11.0 tiles**
+from where it started at *thirty and at sixty days alike*, walking **167–226
+tiles per body per day**. A band walking 10 km a day inside a circle 40 m wide is
+not foraging: it is eating its own range, walking out to what is left, being
+called home by the leash and starting again.
+
+**Decision (binding): a home is the ground that feeds you, and hunger follows the
+ground.** Two halves, and neither is content:
+
+1. **The home moves with the meal.** A gathering act that puts
+   `BODY.HOME_MEAL_KCAL` (200) kcal into the body's own store moves its
+   `homeX/homeY` to the tile it ate on. The home is what the leash
+   (`HOME_RADIUS_TILES`), the windbreak a body sleeps in and the ground it wanders
+   are anchored to, so anchoring them to ground already eaten is the defect. A
+   nibble does not move a home: a body that is nearly full eats little of what it
+   finds, and a home that follows every mouthful is not a place.
+2. **A hungry body never abstains.** `scan` reads its rings two ways now — `near`
+   (the nearest thing worth eating, unchanged, what a body with food around it
+   wants) and `rich` (every ring, the tile that gives the most). When nothing in
+   reach passes `BODY.EDIBLE_FOOD`, the reflex aims at the richest ground it can
+   see instead of falling through to the walk home. `EDIBLE_FOOD` is the literal
+   `0.16` that was written in three places, made one parameter.
+
+**Measured (`--home fixed` is the ablation: the same code with the meal at
+infinity, which reproduces the pre-unit numbers to the digit on seed 1234).**
+
+| seed, days | tiles from home (fixed → moves) | tiles walked / body / day | ground marks | dead |
+| --- | --- | --- | --- | --- |
+| 1234, 30 | 9.8 → 69.3 | 214.1 → 154.6 | 655 → 2 037 | 1 → 0 |
+| 7, 30 | 10.6 → 24.9 | 224.5 → 174.8 | 782 → 1 269 | 0 → 0 |
+| 8, 30 | 7.7 → 24.5 | 167.3 → 120.3 | 846 → 1 590 | 0 → 0 |
+| 7, 60 | 11.0 → 24.0 | 226.6 → 172.9 | 800 → 1 383 | 0 → 0 |
+| 8, 60 | 6.6 → 45.7 | 167.5 → 115.9 | 781 → 1 545 | 0 → 0 |
+| 1234, 60 | 10.0 → 128.4 | 213.2 → 157.5 | 738 → 2 224 | 1 → 0 |
+
+The result worth keeping: the band covers **2.5–13× the ground while walking 20–30 %
+less**. Moving on is *cheaper* than circling, because a circle is re-eaten ground.
+The old world's single death (hypothermia, seed 1234) disappears.
+
+**What this session also found and fixed.** The baseline was **red**: session 50
+committed `ontology.test.ts` failing (`expected 0.91 to be close to 1.4`). The
+cause is a side effect of session 50's own unit — the second arm of the test read
+the food tile in the *first* arm's world, so it was placed on a poorer tile, and
+the ratio it asserts was `TAKE_SHARE`'s 0.65 arriving through the search. The two
+arms are two worlds with one seed: identical ground, one rule between them. A red
+commit is a defect of the session that made it, and this is the second time the
+suite has caught one (`§ Session 48` was the first).
+
+**Verdicts.** `scan` — **rewritten** as one sweep with a comparator (the first
+draft of this session had two copies of the loop; two copies of a sweep is how
+one of them drifts); the three `0.16` literals — **deleted**; `atWorkHere`, the
+fuel branch, `takeQuietVerb` — **kept and re-pointed**; the frontier sweep —
+**new, and declared not measured binding** (with the home fixed it never fired at
+these horizons); the home move — **new, measured above**; `measure-ground.ts` —
+**extended** with `--home` and `homeDriftTiles`, the number that tells a band
+that left from one that circles.
+
+**Declared, not done.** A home is each body's own, not the band's: eighteen bodies
+that ate in three patches have three homes, and what holds the band together is
+still the huddle, the cry and the bonds — a *place* a group carries (the camp S6
+will need) is a record the world does not have. And a body has no memory of places
+(the unit session 50 built, measured inert, and reverted); the frontier sweep aims
+at the best tile within 72 tiles, not at ground it has never seen.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
