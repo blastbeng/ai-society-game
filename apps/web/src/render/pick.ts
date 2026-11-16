@@ -54,7 +54,7 @@ export function pickClearDue(marks: number, dirty: boolean, paintedMinute: numbe
  */
 export function groundWash(loss: number): number {
   if (loss <= 0) return 0;
-  return Math.min(0.42, loss * 0.42);
+  return Math.min(0.55, loss * 0.55);
 }
 
 /**

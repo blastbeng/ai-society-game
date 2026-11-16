@@ -823,11 +823,20 @@ export class WorldEngine {
       const sy = isoY(mark.x, mark.y, tile.level);
       if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H || sy > box.y1 + TILE_H) continue;
       const n = seedAt(tile.seed, 61);
-      // The tile's own diamond, exactly as the ground and the ash are drawn: a
-      // jittered polygon leaves a hairline gap against its neighbour, and a
-      // seam between two eaten tiles is a grid showing through the meadow.
-      const diamond = [sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2];
-      g.beginFill(0xb59a6c, Math.min(0.5, groundWash(loss) * (0.85 + 0.3 * n)));
+      // The tile's own diamond, grown a little past its edges so that neighbours
+      // that were both eaten *merge* instead of reading as a lattice of separate
+      // diamonds: a grazing patch is a patch, not a chequerboard. Grown rather
+      // than jittered, because a jittered polygon leaves a hairline gap against
+      // its neighbour and a seam is a grid showing through the meadow.
+      const k = 1.18;
+      const cx = sx;
+      const cy = sy + TILE_H / 2;
+      const grow = (px: number, py: number): [number, number] => [cx + (px - cx) * k, cy + (py - cy) * k];
+      const diamond = [
+        ...grow(sx, sy), ...grow(sx + TILE_W / 2, sy + TILE_H / 2),
+        ...grow(sx, sy + TILE_H), ...grow(sx - TILE_W / 2, sy + TILE_H / 2),
+      ];
+      g.beginFill(0xbfa273, Math.min(0.62, groundWash(loss) * (0.85 + 0.3 * n)));
       g.drawPolygon(diamond);
       g.endFill();
     }

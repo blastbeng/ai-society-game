@@ -58,7 +58,10 @@ describe('the wash is thinner than a scar, at every loss', () => {
     expect(groundWash(0)).toBe(0);
     expect(groundWash(-1)).toBe(0);
     expect(groundWash(0.5)).toBeGreaterThan(0);
-    expect(groundWash(1)).toBeLessThanOrEqual(0.42);
+    // Readable on the meadow and still a wash: measured on the two frames of
+    // `docs/verification/s50-ground-{before,after}-1600.png`, a cap of 0.42 was
+    // +3 R over the ground and could not be told from the tiles' own variation.
+    expect(groundWash(1)).toBeLessThanOrEqual(0.55);
     // Monotone: a patch that is more eaten is never drawn lighter.
     expect(groundWash(1)).toBeGreaterThan(groundWash(0.5));
     expect(groundWash(0.5)).toBeGreaterThan(groundWash(0.1));
