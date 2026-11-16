@@ -4188,6 +4188,24 @@ event, spawn search validates solid ground around the feet, and the deployment
 
 ## 6. Audits of this session
 
+### Session 49 — a mind that learns
+
+| Audit (session 49) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b\|POOL"` over the files this session touched (`packages/policy/src/net.ts`, `packages/policy/test/net.test.ts`, `packages/world/src/policy.ts`, `packages/world/src/params.ts`, `packages/world/src/body.ts`, `apps/server/src/{sim,db,app}.ts`, `apps/server/test/policy.test.ts`, `scripts/measure-policy.ts`) → **23 hits, all annotated**: `POLICY.POOL` 256 with `pool.splice(0, len − POOL)` is the **window of a mind** (an experience is a training sample; the history is the chronicle, unbounded), `pool.slice(-POLICY.BATCH)` is the **payload of one step**, `recent.slice`/`PROOF_WINDOW` bound a **rolling statistic for the sheet** while the proof reads running sums over the whole life, `WEIGHT_MAX` 1e4 is the divergence threshold that triggers the **rollback**, `normalizePolicy`/`normalizeBodyPolicy` slice only to **copy** an array they have already size-checked, `listPolicySteps(limit)` is HTTP **pagination** clamped to 1..200, and `JOURNAL_STEPS` 24 is the telemetry cadence. Nothing in this unit caps population, duration, ideas, events or the simulated state: the policy is a fixed-size network (a documented shape, not a limit on what the world may do) and its pool is a training window |
+| Sandbox | `grep -rniE "\bobjective\b\|\bquest\b\|\bmission\b\|victory\|defeat\|\bscore\b\|achievement\|unlock\|level up\|game over\|campaign\|\bchapter\b\|\bending\b"` over `packages/world/src`, `packages/policy/src`, `apps/server/src`, `apps/web/src` → **17 hits, all legitimate**: 16 `score` in `spawn.ts` (the **candidate quality of a spawn site**, a number of world generation, carried by two files that only hold its field) and 1 `ending` in a `bodysprite.ts` comment about the geometry of a shoulder. **0** objective/quest/mission/victory/defeat/achievement/unlock/campaign/chapter. The only new UI element is a section of the inhabitant sheet that *states* what a body's own outcomes show ("learning demonstrated / learning not yet demonstrated" with acts and outcomes measured) — it assigns nothing, grades nobody, and a body with too little evidence is shown saying so. No state machine ends the world. The idle run is unchanged and green (`apps/server/test/sim.test.ts`), and the policy runs **inside the tick on outcomes the world produced by itself**: a world nobody touches still learns, because learning is not gated on the player or on a model |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over `apps/web/src`, `packages/world/src`, `packages/policy/src` → **0**; the only renderer dependency is still `pixi.js 7.4.2`. This unit draws nothing: no tile, sprite, layer, camera or shadow was touched, north stays up, and the map's pan/zoom/follow is unchanged. Evidence: the two frames below, taken after the change |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no occurrence** in the diff: no sprite, no body and no zoom level changed size. `apps/web/test/follow.test.ts`, `iso.test.ts` and the sprite-height floors are green in the suite below |
+| Art | `docs/verification/s49-map-1600.png` (1600×1000, default zoom, 14:54 summer daylight) and `s49-map-mobile-390.png` (390×844, compact header, bottom rail, 44 px controls). Both are the shipped bundle's dev twin — the map shader, water, trees, rocks, flowers, per-object shadows, compass and minimap are the ones the previous sessions left, with nothing regressed. **Declared**: the inhabitant sheet's new section is **not** in a screenshot, because the deployed world needs a session and no account credentials were available to this session; it is verified by `npx tsc -p apps/web --noEmit`, by the API shape in `apps/server/test/api.test.ts`, and by the `learning` field in `bodyView` |
+| Purity | `npm run typecheck` clean on all four projects (Pi and x86). Whole suite: **54 files, 592 tests green** on the Pi, and **54 files, 592 tests green on the x86 host in 198 s wall** (373 s of test work across 16 cores). `packages/policy/src/net.ts` imports **nothing** — no `@ais/llm`, no `Date`, no `Math.random`, no world; the only RNG is `mulberry32` seeded from the world's seed |
+| Determinism | the policy is state: `SimState.policy` is in the snapshot and in `stateDigest` (`apps/server/test/policy.test.ts`: two runs of seed 42 at the same minute have the same weights hash and the same digest; a different seed has another). The step is taken **after** the whole band has acted, once per `TRAIN_EVERY_MINUTES`, and the sample a body is trained on is its own recorded situation — no clock, no network. Rollback verified: a non-finite gain rejects the step, restores `w1/b1/w2/b2` and the baseline, and leaves the nodes deciding with the last good weights |
+| Gateway off / replay | identical: the unit imports no `@ais/llm` and no `@ais/mcp`, and `scripts/measure-policy.ts` steps the world with no model at all. A world whose gateway is down learns exactly the same weights from the same outcomes |
+| No LLM in the tick | the tick calls `world.trainIfDue(tick)` — a local gradient step over numbers already in the state. The LLM-curated batch the constitution allows is **not implemented**, and its deterministic fallback is what ships (declared in §8) |
+| Weather coherence | untouched; the situation features read the one `weatherAt` the sky, the header and the body layer read, so a body's policy sees the same rain the player does |
+| Host | x86 `ops@192.0.2.12` **online**: typecheck clean, full suite green in 198 s; the tree was synced through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:main` → `git fetch origin && git reset --hard FETCH_HEAD`), because that clone has no credentials for GitHub and its `origin` is the mirror. The **measurements** ran on the Pi (`scripts/measure-policy.ts`, 30 and 60 simulated days × 2 seeds), and so did the screenshots (`NODE_ENV=development vite --host 127.0.0.1` with `AIS_API` pointing at the deployed server, `/usr/bin/chromium` with ANGLE/SwiftShader) — a software rasteriser, not the GPU host |
+| Deploy | built and deployed on the Pi from this commit: `npm run build` (web bundle `index-Cj6ACg44.js`, 948 kB / 296 kB gzip; server bundle via esbuild), both arm64 images rebuilt, then `sudo systemctl restart docker-compose@ai-society-game` — `/api/health` **200**, `/api/status` `{"ok":true, …,"tick":1962,"digest":"f90e5d31e28e9e1b"}`, the two containers up (server `healthy`), and the server's log clean (0 errors, 0 exceptions) after two minutes of ticking |
+| Verdicts | `packages/policy` — **written, then rewritten in three places in the same session** (`train`'s options object, `forward`'s documented `explore` and its throw instead of a silent NaN, `baseline` from an array to one number); `trainPolicy`'s priority batch — **deleted** (a queue instead); `learningOf`'s twelve-against-twelve — **rewritten** (Welch against every later outcome); this session's own entropy term — **deleted before it was committed**; the quiet tier of `body.ts`, `SimState.policy`, `setPolicy`, the `policy_steps` journal, `BodySheet`, the i18n strings — **kept** |
+
 ### Session 48 — a record says what it says
 
 | Audit (session 48) | Result |
@@ -5613,6 +5631,29 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **The training batch is a queue, not a curriculum (declared 2026-11-16,
+  session 49).** The constitution lets the LLM chain curate the batches (credit
+  assignment, priority, curriculum) with a deterministic fallback when the chain
+  is off. What ships is the fallback alone: the newest `POLICY.BATCH`
+  experiences, one step per simulated hour. It is honest and it learns (3/18 and
+  6/18 bodies demonstrated in 30 days), but a model's reading of *why* an outcome
+  happened is not used, and the batch has no notion of a rare-but-important case.
+- **Rollback is a rejected step, not a history of checkpoints (declared
+  2026-11-16, session 49).** A step that leaves the world of finite numbers
+  restores the previous weights exactly, and the journal keeps the hash before
+  and after. There is no stored series of past snapshots to go back to, so
+  "restore the policy of day 400" is not possible — only "the last good weights"
+  and the export of the record the snapshot holds.
+- **"Learning demonstrated" is a claim about a body's outcomes, not about its
+  own network (declared 2026-11-16, session 49).** There is one shared record of
+  weights, as the constitution asks; two bodies diverge because their situations
+  and histories differ. The sheet must never be read as "this person's weights
+  changed alone", and the next unit that decomposes a policy per body will have
+  to change what that panel says.
+- **The inhabitant sheet's learning section has no screenshot (declared
+  2026-11-16, session 49).** The deployed world needs a session, and no
+  credentials were available to this session; the panel is verified by the API
+  shape, by typecheck and by the two languages' strings, not by a frame.
 - **Two providers on this deployment cannot answer (declared 2026-11-15, session
   44).** `ollama-cloud/*` (all 24 ids) answers `HTTP 402`: the account has no
   credit, so the whole surface rests for two minutes at a time and is retried;
