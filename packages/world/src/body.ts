@@ -1364,9 +1364,22 @@ function scan(
   test: (sense: LocalSense) => boolean,
   originX = body.x,
   originY = body.y,
+  by: 'near' | 'rich' = 'near',
 ): { x: number; y: number; sense: LocalSense } | null {
+  /**
+   * Two ways to look at the same ground, and the difference is what a body is
+   * doing. `near` walks the radii outward and stops at the first ring that has
+   * anything: the nearest thing worth eating, which is what a body with ground
+   * around it wants. `rich` sweeps every ring it can see and keeps the tile that
+   * gives the most — what a body wants when *nothing* it can see is worth
+   * eating, because the ground it stands on has been eaten: the frontier it can
+   * reach is the one that gives the most, however far it is (session 51).
+   */
+  /** The best tile of the ring being walked, before the rings compare. */
+  type Hit = { x: number; y: number; sense: LocalSense };
+  let richest: Hit | null = null;
   for (const radius of BODY.SCAN_RADII) {
-    let best: { x: number; y: number; sense: LocalSense; rank: number } | null = null;
+    let ring: { x: number; y: number; sense: LocalSense; rank: number } | null = null;
     for (let i = 0; i < BODY.SCAN_BEARINGS; i++) {
       const angle = body.bearing + (i / BODY.SCAN_BEARINGS) * Math.PI * 2 + radius * 0.37;
       const x = Math.round(originX + Math.cos(angle) * radius);
@@ -1374,13 +1387,18 @@ function scan(
       const sense = world.local(x, y);
       if (!test(sense)) continue;
       // Prefer the nearest, then the richest ground; the tie-break is the
-      // body's own bearing, so two bodies choose differently.
+      // body's own bearing, so two bodies choose differently. A ring has one
+      // radius, so inside it this is exactly "the richest of the ring".
       const rank = radius - sense.food * 0.8;
-      if (!best || rank < best.rank) best = { x, y, sense, rank };
+      if (!ring || rank < ring.rank) ring = { x, y, sense, rank };
     }
-    if (best) return { x: best.x, y: best.y, sense: best.sense };
+    if (!ring) continue;
+    if (by === 'near') return { x: ring.x, y: ring.y, sense: ring.sense };
+    // `rich`: the richest ring seen; the first (nearest) wins a tie, because the
+    // rings are walked outward.
+    if (!richest || ring.sense.food > richest.sense.food) richest = { x: ring.x, y: ring.y, sense: ring.sense };
   }
-  return null;
+  return richest;
 }
 
 /**
@@ -1567,9 +1585,9 @@ function takeQuietVerb(
     case 'idle':
       return { action: 'idle', goalX: null, goalY: null, minutes: BODY.WANDER_MINUTES };
     case 'forage': {
-      const spot = here.walkable && here.food > 0.16
+      const spot = here.walkable && here.food > BODY.EDIBLE_FOOD
         ? { x: Math.round(body.x), y: Math.round(body.y) }
-        : scan(world, body, (s) => s.walkable && s.food > 0.16);
+        : scan(world, body, (s) => s.walkable && s.food > BODY.EDIBLE_FOOD);
       if (!spot) return null;
       return { action: 'forage', goalX: spot.x, goalY: spot.y, minutes: BODY.DECISION_MINUTES };
     }
@@ -1989,7 +2007,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     // A group that agreed on where to eat walks there together, while that
     // ground still has food on it.
     const agreed = sharedSpot('forage');
-    if (agreed && world.local(agreed.x, agreed.y).food > 0.16) {
+    if (agreed && world.local(agreed.x, agreed.y).food > BODY.EDIBLE_FOOD) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = 'forage';
       body.goalX = agreed.x;
@@ -1997,7 +2015,22 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       body.actionUntil = tick + BODY.DECISION_MINUTES;
       return;
     }
-    const spot = scan(world, body, (s) => s.walkable && s.food > 0.16);
+    const edible = (s: LocalSense): boolean => s.walkable && s.food > BODY.EDIBLE_FOOD;
+    const spot = scan(world, body, edible)
+      /**
+       * Nothing worth eating anywhere the eyes reach. This is not "no food": a
+       * patch that has been eaten three times still grows a little, and the
+       * ground the band stands on is the thinnest of all. A hungry body goes to
+       * the richest ground it can see, however far — the frontier of what it has
+       * eaten rather than the middle of it.
+       *
+       * Without this the reflex abstained and fell through to the walk home, so a
+       * band on ground it had stripped spent its day circling a place with nothing
+       * on it: measured on the shipped world before this unit (seeds 1234/7/8,
+       * 30 and 60 days) **6.6–11.0 tiles** from where it started at either length
+       * and **167–226 tiles walked per body per day** — the same ground, for ever.
+       */
+      ?? scan(world, body, (s) => s.walkable && s.food > 0, body.x, body.y, 'rich');
     if (spot) {
       body.action = 'forage';
       body.goalX = spot.x;
@@ -2098,7 +2131,7 @@ function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
 export function atWorkHere(world: BodyWorld, action: BodyAction, x: number, y: number): boolean {
   const here = world.local(Math.round(x), Math.round(y));
   if (action === 'drink') return here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M);
-  if (action === 'forage') return here.walkable && here.food > 0.16;
+  if (action === 'forage') return here.walkable && here.food > BODY.EDIBLE_FOOD;
   return false;
 }
 
@@ -2353,6 +2386,21 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
       body.fatKcal += Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
     }
     body.waterL = Math.min(waterCapacity(body), body.waterL + BODY.FORAGE_WATER_L);
+    /**
+     * A home is the ground that feeds you (session 51).
+     *
+     * A body that has just made a real living here carries its home here. The
+     * leash a body keeps — the radius it wanders in when nothing is failing — is
+     * then anchored to ground that has actually fed it, instead of to the place
+     * it was born; without this, a band that stripped its own range walked out to
+     * the food, ate, and was called back to the place with nothing on it, for as
+     * long as it lived. A nibble does not move a home: a fed body has no reason
+     * to relocate, and the home would then follow every mouthful it took.
+     */
+    if (eaten >= BODY.HOME_MEAL_KCAL) {
+      body.homeX = Math.round(body.x);
+      body.homeY = Math.round(body.y);
+    }
     // The ground gave what grew on it, and taking it costs the ground: the patch
     // a body has just eaten from is thinner the next time (S0/S4).
     world.takeFrom(Math.round(body.x), Math.round(body.y), tick);

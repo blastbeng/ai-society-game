@@ -56,6 +56,14 @@ const REGROW = Number(arg('regrow', String(FLORA.REGROWTH_DAYS)));
  */
 const BAND = Number(arg('band', '0'));
 if (BAND > 0) (BODY as { BAND_SIZE: number }).BAND_SIZE = BAND;
+/**
+ * Whether a meal carries a body's home with it (session 51). `fixed` is the
+ * ablation: `HOME_MEAL_KCAL` at infinity is the world before this unit, where a
+ * home was the spawn for ever. It is one number of the world's own parameters,
+ * so the two arms differ in the mechanism and in nothing else.
+ */
+const HOME = arg('home', 'moves');
+if (HOME === 'fixed') (BODY as { HOME_MEAL_KCAL: number }).HOME_MEAL_KCAL = Number.POSITIVE_INFINITY;
 
 function run(seed: number): void {
   const rt: WorldRuntime = createRuntime({
@@ -104,6 +112,14 @@ function run(seed: number): void {
     const from = home.get(body.id);
     if (from) roam += Math.hypot(body.x - from.x, body.y - from.y);
   }
+  // How far the ground each body calls home has moved from where it was born
+  // (session 51): the number that tells a band that has left its range from one
+  // that still returns to the same eaten ground every night.
+  let homeDrift = 0;
+  for (const body of alive) {
+    const from = home.get(body.id);
+    if (from) homeDrift += Math.hypot(body.homeX - from.x, body.homeY - from.y);
+  }
   console.log(JSON.stringify({
     seed,
     take: TAKE,
@@ -130,6 +146,7 @@ function run(seed: number): void {
     marksPerDay: Number((marks.length / Math.max(1, rt.row.tick / WORLD.MINUTES_PER_DAY)).toFixed(1)),
     meanLoss: Number(meanLoss.toFixed(3)),
     roamTiles: alive.length ? Number((roam / alive.length).toFixed(1)) : 0,
+    homeDriftTiles: alive.length ? Number((homeDrift / alive.length).toFixed(1)) : 0,
     forages: alive.reduce((sum, b) => sum + (b.baselines['forage.kcal']?.n ?? 0), 0),
   }));
 }

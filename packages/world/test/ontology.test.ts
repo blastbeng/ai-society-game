@@ -283,12 +283,22 @@ describe('a technique changes what a foraging body gets', () => {
   const spawn = findSpawn(SEED);
   const world = new BodyWorld(SEED);
 
-  /** A walkable tile with something growing on it, near the spawn. */
-  function foodTile(): { x: number; y: number; food: number } {
+  /**
+   * A walkable tile with something growing on it, near the spawn, read in the
+   * world the body will actually eat in.
+   *
+   * It must be read in *that* world: since the ground gives a share of what
+   * stands on it (session 50), the tile the first arm of a test eats is thinner
+   * afterwards, so a search that read the first world twice would put the second
+   * arm on a *different, poorer* tile and compare two grounds instead of two
+   * rules (measured: a ratio of 0.91 where the technique's own factor is 1.4 —
+   * exactly `TAKE_SHARE`'s 0.65, arriving through the tile the search moved to).
+   */
+  function foodTile(into: BodyWorld = world): { x: number; y: number; food: number } {
     for (let r = 0; r < 16; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dy = -r; dy <= r; dy++) {
-          const sense = world.local(spawn.x + dx, spawn.y + dy);
+          const sense = into.local(spawn.x + dx, spawn.y + dy);
           if (sense.walkable && sense.food > 0.3) return { x: spawn.x + dx, y: spawn.y + dy, food: sense.food };
         }
       }
@@ -298,7 +308,7 @@ describe('a technique changes what a foraging body gets', () => {
 
   function forager(into: BodyWorld = world): ReturnType<typeof spawnBand>[number] {
     const body = spawnBand(SEED, spawn, 0, into)[0];
-    const spot = foodTile();
+    const spot = foodTile(into);
     body.x = spot.x;
     body.y = spot.y;
     body.action = 'forage';
