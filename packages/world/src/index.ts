@@ -19,3 +19,4 @@ export * from './collective';
 export * from './transmit';
 export * from './lexicon';
 export * from './waterreach';
+export * from './naming';

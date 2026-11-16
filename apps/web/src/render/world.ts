@@ -229,6 +229,12 @@ export interface FrameInfo {
 /** One inhabitant as the map needs it: a body on the ground, nothing more. */
 export interface BodyView {
   id: string;
+  /**
+   * What the world calls this body, or null while nobody has named it. It is
+   * the name a band gave, printed as it was said — the id is the engine's, this
+   * is the world's.
+   */
+  name?: string | null;
   x: number;
   y: number;
   level: number;

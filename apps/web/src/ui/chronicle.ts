@@ -1,0 +1,411 @@
+/**
+ * The chronicle, told in sentences.
+ *
+ * An event is a record: a kind and a bag of numbers, which is what the simulation
+ * writes down and what a replay reads. A *person* cannot read that, and a
+ * chronicle nobody can read is a chronicle nobody has. This module turns a record
+ * into the one thing it means — what happened, to whom, where — and keeps the
+ * numbers underneath, labelled, for whoever wants them.
+ *
+ * Two rules it exists to keep:
+ *
+ * - **nothing is authored here.** The sentences are built from the event's own
+ *   fields: an event kind is an engine kind (`rain`, `birth`, `technique`), never
+ *   a cultural one, and the names in the sentences are the world's own names,
+ *   read from the bodies the chronicle is shown beside. A kind this file has
+ *   never seen still renders — as its fields, labelled — because the chronicle
+ *   must never show `undefined` or a wall of JSON.
+ * - **no JSON ever reaches the screen.** Unknown keys are humanised
+ *   (`windSpeed` → "Wind"), numbers are rounded for reading, and nested objects
+ *   are walked one level deep with their path as a label.
+ */
+
+import type { ChronicleEvent } from '../types';
+import type { Lang } from '../i18n';
+
+/** One labelled number of a record, as the details panel shows it. */
+export interface Fact {
+  label: string;
+  value: string;
+  /** The engine's own key, so the panel can group and order if it ever needs to. */
+  key: string;
+}
+
+/** One event, as a person reads it. */
+export interface Story {
+  /** The headline: what happened. */
+  title: string;
+  /** What the headline does not say: who, where, how. */
+  lines: string[];
+  /** Everything the record holds, labelled and formatted. */
+  facts: Fact[];
+}
+
+/** How the caller resolves a body id to the name the world gave it. */
+export type NameOf = (id: string) => string | null;
+
+const T = {
+  en: {
+    // kinds
+    rain: 'Rain', snow: 'Snow', storm: 'Storm', fog: 'Fog', clear: 'The sky cleared',
+    frost: 'Frost', heat: 'Heat', drought: 'Drought', wind: 'Wind', flood: 'Flooding',
+    fire: 'Fire', ground: 'The ground moved', death: 'Death', injury: 'Injury',
+    birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
+    weather: 'Weather',
+    // sentences
+    began: {
+      rain: 'It began to rain over the place the band lives.',
+      snow: 'It began to snow over the place the band lives.',
+      storm: 'A storm broke over the place the band lives.',
+      fog: 'Fog came down over the place the band lives.',
+      clear: 'The rain stopped and the sky cleared.',
+    },
+    born: 'was born',
+    bornOf: 'to',
+    died: 'died',
+    wasHurt: 'was hurt',
+    invented: 'worked something out:',
+    rediscovered: 'brought back something the world had lost:',
+    adopted: 'kept doing something that works:',
+    learned: 'learned by watching:',
+    rejected: 'gave up on something that did not work:',
+    forgot: 'forgot',
+    saidWord: 'learned the word',
+    wordLost: 'and the word for it is gone',
+    namedWord: 'named a thing the band does',
+    namedPeople: 'named the people who had no name',
+    decided: 'people decided together',
+    fireOut: 'A fire went out.',
+    fireBurning: 'A fire is spreading.',
+    groundMoved: 'The ground was moved from outside.',
+    // labels
+    facts: 'What was recorded',
+    lbl: {
+      temperature: 'Temperature', precipitation: 'Precipitation (mm/h)', precipitationKind: 'Falling as',
+      humidity: 'Humidity (%)', pressure: 'Pressure (hPa)', cloud: 'Cloud cover (%)',
+      windSpeed: 'Wind (m/s)', windFrom: 'Wind from', visibility: 'Visibility (km)',
+      category: 'Sky', soil: 'Soil moisture', bodyId: 'Inhabitant', motherId: 'Mother',
+      fatherId: 'Father', from: 'Learned from', mode: 'Learned by', fidelity: 'How much survived',
+      wordFidelity: 'How much of the word survived', labelLost: 'Word lost in the telling',
+      word: 'Word', kind: 'Kind', label: 'Name', signature: 'The idea', ruleId: 'Rule',
+      conceptId: 'Concept', via: 'Decided by', realisations: 'Tries', wins: 'Successes',
+      losses: 'Failures', net: 'Net (kcal)', state: 'State', cause: 'Cause', ageYears: 'Age (years)',
+      heightM: 'Height (m)', massKg: 'Mass (kg)', adultHeightM: 'Adult height (m)',
+      sex: 'Sex', x: 'Position', y: '', level: 'Height level', tiles: 'Area (tiles)',
+      radiusTiles: 'Radius (tiles)', minutes: 'Minutes', at: 'Place', by: 'By', need: 'Need',
+      action: 'Action', size: 'Minds', members: 'Who', diverged: 'Who disagreed',
+      because: 'Why', holders: 'Minds holding it', heardBy: 'Minds that heard it',
+      count: 'Named', names: 'Names', depth: 'How badly it was needed', giver: 'Given by',
+      amount: 'Amount', reason: 'Reason', crop: 'Ground', biome: 'Land', height: 'Height (m)',
+      slope: 'Slope', suspected: 'Suspected', unwitnessed: 'Nobody saw it', phase: 'Day',
+      hour: 'Hour', totalMinutes: 'Minute', rediscoveredFrom: 'Lost since', lostAt: 'Lost in',
+      since: 'Since', model: 'Mind that answered', source: 'From', target: 'Of',
+      factor: 'Factor', outcome: 'Outcome', place: 'Place', clock: 'Moment',
+    } as Record<string, string>,
+    // values
+    val: {
+      model: 'a mind', outcome: 'the band itself', network: 'a mind', cache: 'a mind',
+      teaching: 'by being shown', imitation: 'by watching', invented: 'worked out',
+      rediscovered: 'brought back', adopted: 'in use', rejected: 'given up',
+      learned: 'learned', forgotten: 'forgotten', lost: 'lost', named: 'named',
+      decided: 'decided', out: 'out', burning: 'burning', female: 'female', male: 'male',
+      rain: 'rain', snow: 'snow', storm: 'storm', fog: 'fog', clear: 'clear sky',
+      hail: 'hail', drizzle: 'drizzle', dry: 'dry', frost: 'frost', heat: 'heat',
+      dehydration: 'thirst', starvation: 'hunger', hypothermia: 'cold', hyperthermia: 'heat',
+      cold: 'cold', fire: 'fire', injury: 'an injury', age: 'old age', illness: 'illness',
+      unknown: 'unknown', none: '—',
+    } as Record<string, string>,
+    yes: 'yes', no: 'no', unnamed: 'someone unnamed',
+  },
+  it: {
+    rain: 'Pioggia', snow: 'Neve', storm: 'Tempesta', fog: 'Nebbia', clear: 'Il cielo si è aperto',
+    frost: 'Gelo', heat: 'Caldo', drought: 'Siccità', wind: 'Vento', flood: 'Allagamento',
+    fire: 'Incendio', ground: 'La terra si è mossa', death: 'Morte', injury: 'Ferita',
+    birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
+    weather: 'Meteo',
+    began: {
+      rain: 'Ha cominciato a piovere sul posto dove vive la banda.',
+      snow: 'Ha cominciato a nevicare sul posto dove vive la banda.',
+      storm: 'Si è scatenata una tempesta sul posto dove vive la banda.',
+      fog: 'La nebbia è scesa sul posto dove vive la banda.',
+      clear: 'La pioggia è finita e il cielo si è aperto.',
+    },
+    born: 'è nato',
+    bornOf: 'da',
+    died: 'è morto',
+    wasHurt: 'si è ferito',
+    invented: 'ha capito qualcosa:',
+    rediscovered: 'ha ritrovato qualcosa che il mondo aveva perso:',
+    adopted: 'continua a fare una cosa che funziona:',
+    learned: 'ha imparato guardando:',
+    rejected: 'ha rinunciato a una cosa che non funzionava:',
+    forgot: 'ha dimenticato',
+    saidWord: 'ha imparato la parola',
+    wordLost: 'e la parola per dirlo non c’è più',
+    namedWord: 'ha dato un nome a una cosa che la banda fa',
+    namedPeople: 'ha dato un nome alle persone che non ne avevano',
+    decided: 'persone hanno deciso insieme',
+    fireOut: 'Un incendio si è spento.',
+    fireBurning: 'Un incendio si sta allargando.',
+    groundMoved: 'La terra è stata mossa dall’esterno.',
+    facts: 'Che cosa è stato registrato',
+    lbl: {
+      temperature: 'Temperatura', precipitation: 'Precipitazioni (mm/h)', precipitationKind: 'Cade come',
+      humidity: 'Umidità (%)', pressure: 'Pressione (hPa)', cloud: 'Nuvole (%)',
+      windSpeed: 'Vento (m/s)', windFrom: 'Vento da', visibility: 'Visibilità (km)',
+      category: 'Cielo', soil: 'Umidità del suolo', bodyId: 'Abitante', motherId: 'Madre',
+      fatherId: 'Padre', from: 'Imparato da', mode: 'Imparato', fidelity: 'Quanto è sopravvissuto',
+      wordFidelity: 'Quanto è sopravvissuta la parola', labelLost: 'Parola persa nel racconto',
+      word: 'Parola', kind: 'Tipo', label: 'Nome', signature: 'L’idea', ruleId: 'Regola',
+      conceptId: 'Concetto', via: 'Deciso da', realisations: 'Prove', wins: 'Riuscite',
+      losses: 'Fallite', net: 'Saldo (kcal)', state: 'Stato', cause: 'Causa', ageYears: 'Età (anni)',
+      heightM: 'Altezza (m)', massKg: 'Peso (kg)', adultHeightM: 'Altezza da adulto (m)',
+      sex: 'Sesso', x: 'Posizione', y: '', level: 'Livello', tiles: 'Area (celle)',
+      radiusTiles: 'Raggio (celle)', minutes: 'Minuti', at: 'Luogo', by: 'Da', need: 'Bisogno',
+      action: 'Azione', size: 'Menti', members: 'Chi', diverged: 'Chi non era d’accordo',
+      because: 'Perché', holders: 'Menti che la tengono', heardBy: 'Menti che l’hanno sentita',
+      count: 'Nominati', names: 'Nomi', depth: 'Quanto mancava', giver: 'Dato da',
+      amount: 'Quantità', reason: 'Motivo', crop: 'Terreno', biome: 'Ambiente', height: 'Quota (m)',
+      slope: 'Pendenza', suspected: 'Sospetto', unwitnessed: 'Nessuno l’ha visto', phase: 'Momento',
+      hour: 'Ora', totalMinutes: 'Minuto', rediscoveredFrom: 'Persa da', lostAt: 'Persa in',
+      since: 'Da', model: 'Mente che ha risposto', source: 'Da', target: 'Di',
+      factor: 'Fattore', outcome: 'Esito', place: 'Luogo', clock: 'Momento',
+    } as Record<string, string>,
+    val: {
+      model: 'una mente', outcome: 'la banda stessa', network: 'una mente', cache: 'una mente',
+      teaching: 'mostrandolo', imitation: 'guardando', invented: 'capito',
+      rediscovered: 'ritrovato', adopted: 'in uso', rejected: 'abbandonato',
+      learned: 'imparato', forgotten: 'dimenticato', lost: 'persa', named: 'dato un nome',
+      decided: 'deciso', out: 'spento', burning: 'attivo', female: 'femmina', male: 'maschio',
+      rain: 'pioggia', snow: 'neve', storm: 'tempesta', fog: 'nebbia', clear: 'cielo sereno',
+      hail: 'grandine', drizzle: 'pioggerella', dry: 'asciutto', frost: 'gelo', heat: 'caldo',
+      dehydration: 'sete', starvation: 'fame', hypothermia: 'freddo', hyperthermia: 'caldo',
+      cold: 'freddo', fire: 'fuoco', injury: 'una ferita', age: 'vecchiaia', illness: 'malattia',
+      unknown: 'sconosciuto', none: '—',
+    } as Record<string, string>,
+    yes: 'sì', no: 'no', unnamed: 'qualcuno senza nome',
+  },
+};
+
+/** The label of an event kind, in the reader's language. */
+export function kindLabel(lang: Lang, kind: string): string {
+  const table = T[lang] as Record<string, unknown>;
+  const direct = table[kind];
+  if (typeof direct === 'string') return direct;
+  if (kind === 'drought' || kind === 'wind' || kind === 'flood' || kind === 'frost' || kind === 'heat') {
+    return (T[lang].lbl as Record<string, string>)[kind] ?? humanise(kind);
+  }
+  return humanise(kind);
+}
+
+/** `windSpeed` → "Wind speed": the last resort label of a field nobody mapped. */
+function humanise(key: string): string {
+  const text = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function num(v: unknown, digits = 1): string {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return String(v);
+  const rounded = Math.round(v * 10 ** digits) / 10 ** digits;
+  return String(rounded);
+}
+
+/** A value as it is read: a number, a word of the world, a list, a place. */
+function valueText(lang: Lang, key: string, v: unknown): string {
+  const table = T[lang];
+  if (v == null) return (table.val as Record<string, string>).none;
+  if (typeof v === 'boolean') return v ? table.yes : table.no;
+  if (typeof v === 'number') return num(v, Math.abs(v) >= 100 ? 0 : 2);
+  if (Array.isArray(v)) {
+    // A list of members is a list of people: their names, not their ids.
+    return v.map((entry) => (typeof entry === 'object' && entry && 'name' in (entry as Record<string, unknown>)
+      ? String((entry as Record<string, unknown>).name)
+      : valueText(lang, key, entry))).join(', ');
+  }
+  if (typeof v === 'object') {
+    const obj = v as Record<string, unknown>;
+    if ('x' in obj && 'y' in obj) {
+      const where = `${num(obj.x)}, ${num(obj.y)}`;
+      const biome = typeof obj.biome === 'string' ? ` · ${obj.biome}` : '';
+      return where + biome;
+    }
+    return Object.entries(obj).map(([k, val]) => `${humanise(k)}: ${valueText(lang, k, val)}`).join(' · ');
+  }
+  const text = String(v);
+  if (!text) return (table.val as Record<string, string>).none;
+  return (table.val as Record<string, string>)[text] ?? text;
+}
+
+/** The label of a field, or the humanised key when nobody mapped it. */
+function labelOf(lang: Lang, key: string): string {
+  return (T[lang].lbl as Record<string, string>)[key] ?? humanise(key);
+}
+
+/** Every field of the record, labelled: the details panel, never a JSON dump. */
+function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact[] {
+  const out: Fact[] = [];
+  // `clock` is the moment of the event and it is already in the headline; `y`
+  // is half of a position and is folded into `x`.
+  const skip = new Set(['clock', 'y']);
+  for (const [key, raw] of Object.entries(data)) {
+    if (skip.has(key)) continue;
+    let value: unknown = raw;
+    if (typeof raw === 'string' && /(^|_)Id$|^id$/.test(key)) value = names(raw) ?? raw;
+    if (key === 'signature' && typeof raw === 'string') {
+      // A signature is a rule's fingerprint: it is shown short, never whole.
+      out.push({ key, label: labelOf(lang, key), value: raw.slice(0, 28) });
+      continue;
+    }
+    if (Array.isArray(raw) && raw.length && typeof raw[0] === 'object' && raw[0] !== null) {
+      const list = raw.map((entry) => {
+        const obj = entry as Record<string, unknown>;
+        const id = typeof obj.bodyId === 'string' ? obj.bodyId : typeof obj.id === 'string' ? obj.id : null;
+        if (id) return names(id) ?? id;
+        return Object.entries(obj).map(([k, v]) => `${humanise(k)} ${valueText(lang, k, v)}`).join(' ');
+      });
+      out.push({ key, label: labelOf(lang, key), value: list.join(', ') });
+      continue;
+    }
+    if (typeof raw === 'string' && /^(bodyId|motherId|fatherId|from|by|giver|source|target)$/.test(key)) {
+      value = names(raw) ?? raw;
+    }
+    const text = valueText(lang, key, value);
+    if (!text) continue;
+    out.push({ key, label: labelOf(lang, key), value: text });
+  }
+  return out;
+}
+
+/**
+ * What an event means, in the reader's language.
+ *
+ * The headline is the act, the lines are what turns it into a story — who did
+ * it, of whom, where — and the facts are the record underneath. Fields the
+ * sentences already used are still shown in the facts: a chronicle is for the
+ * reader who wants the number too, and hiding it would be a second truth.
+ */
+export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf): Story {
+  const t = T[lang];
+  const d = event.data as Record<string, unknown>;
+  const who = (key: string): string => {
+    const id = d[key];
+    if (typeof id !== 'string') return t.unnamed;
+    return names(id) ?? t.unnamed;
+  };
+  const facts = factsOf(lang, d, names);
+  const where = typeof d.x === 'number' && typeof d.y === 'number'
+    ? `${num(d.x)}, ${num(d.y)}`
+    : null;
+  const story = (title: string, lines: Array<string | null>): Story => ({
+    title,
+    lines: lines.filter((l): l is string => !!l && l.length > 0),
+    facts,
+  });
+  const state = typeof d.state === 'string' ? d.state : '';
+
+  switch (event.kind) {
+    case 'rain':
+    case 'snow':
+    case 'storm':
+    case 'fog':
+    case 'clear': {
+      const began = (t.began as Record<string, string>)[event.kind] ?? '';
+      const temp = typeof d.temperature === 'number' ? `${num(d.temperature)} °C` : null;
+      const wind = typeof d.windSpeed === 'number' ? `${num(d.windSpeed)} m/s ${typeof d.windFrom === 'string' ? d.windFrom : ''}` : null;
+      return story(kindLabel(lang, event.kind), [began, [temp, wind].filter(Boolean).join(' · ')]);
+    }
+    case 'frost':
+    case 'heat':
+    case 'drought':
+    case 'wind':
+    case 'flood': {
+      const temp = typeof d.temperature === 'number' ? `${num(d.temperature)} °C` : null;
+      const soil = typeof d.soil === 'number' ? `${lang === 'it' ? 'suolo' : 'soil'} ${Math.round(soil01(d.soil) * 100)}%` : null;
+      const rain = typeof d.precipitation === 'number' ? `${num(d.precipitation)} mm/h` : null;
+      const speed = typeof d.windSpeed === 'number' ? `${num(d.windSpeed)} m/s` : null;
+      return story(kindLabel(lang, event.kind), [[temp, soil, rain, speed].filter(Boolean).join(' · ')]);
+    }
+    case 'fire': {
+      const title = state === 'out' ? t.fireOut : t.fireBurning;
+      const area = typeof d.tiles === 'number' ? `${num(d.tiles, 0)} ${lang === 'it' ? 'celle' : 'tiles'}` : null;
+      return story(title, [area, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'ground':
+      return story(t.groundMoved, [where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    case 'birth': {
+      const childName = names(String(d.bodyId ?? ''));
+      const mother = typeof d.motherId === 'string' ? names(d.motherId) : null;
+      const father = typeof d.fatherId === 'string' ? names(d.fatherId) : null;
+      const sex = d.sex === 'female' ? (lang === 'it' ? 'una bambina' : 'a girl') : (lang === 'it' ? 'un bambino' : 'a boy');
+      const mass = typeof d.massKg === 'number' ? `${num(d.massKg)} kg` : null;
+      return story(
+        `${childName ?? t.unnamed} ${t.born}`,
+        [
+          mother ? `${t.bornOf} ${mother}${father ? ` ${lang === 'it' ? 'e' : 'and'} ${father}` : ''}` : null,
+          [sex, mass].filter(Boolean).join(' · '),
+        ],
+      );
+    }
+    case 'death': {
+      const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : null;
+      const age = typeof d.ageYears === 'number' ? `${num(d.ageYears, 0)} ${lang === 'it' ? 'anni' : 'years'}` : null;
+      return story(`${who('bodyId')} ${t.died}`, [[cause, age].filter(Boolean).join(' · '), where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'injury': {
+      const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : (lang === 'it' ? 'una caduta' : 'a fall');
+      return story(`${who('bodyId')} ${t.wasHurt}`, [cause, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'technique': {
+      const word = typeof d.word === 'string' && d.word ? d.word : (typeof d.label === 'string' && d.label ? d.label : null);
+      const verb = state === 'rediscovered' ? t.rediscovered
+        : state === 'adopted' ? t.adopted
+          : state === 'learned' ? t.learned
+            : state === 'rejected' ? t.rejected
+              : t.invented;
+      return story(`${who('bodyId')} ${verb}`, [word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : (lang === 'it' ? 'senza nome' : 'no name yet')]);
+    }
+    case 'word': {
+      const word = typeof d.word === 'string' ? d.word : '';
+      if (state === 'named') {
+        return story(
+          `${who('bodyId')} ${t.namedWord}`,
+          [
+            word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null,
+            typeof d.holders === 'number' ? `${d.holders} ${lang === 'it' ? 'menti' : 'minds'}` : null,
+          ],
+        );
+      }
+      if (state === 'forgotten' || state === 'lost') {
+        return story(`${who('bodyId')} ${state === 'lost' ? t.forgot : t.forgot}`, [word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null, t.wordLost]);
+      }
+      const from = typeof d.from === 'string' ? names(d.from) : null;
+      return story(`${who('bodyId')} ${t.saidWord}`, [word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null, from ? `${lang === 'it' ? 'da' : 'from'} ${from}` : null]);
+    }
+    case 'name': {
+      const names_ = Array.isArray(d.names) ? d.names : [];
+      const list = names_.map((entry) => {
+        const obj = entry as Record<string, unknown>;
+        return typeof obj.name === 'string' ? obj.name : null;
+      }).filter((n): n is string => !!n);
+      return story(t.namedPeople, [list.length ? list.slice(0, 6).join(', ') : null]);
+    }
+    case 'collective': {
+      const size = typeof d.size === 'number' ? d.size : 0;
+      const action = typeof d.action === 'string' ? valueText(lang, 'action', d.action) : null;
+      const need = typeof d.need === 'string' ? d.need : null;
+      const diverged = typeof d.diverged === 'number' && d.diverged > 0 ? `${d.diverged} ${lang === 'it' ? 'non erano d’accordo' : 'disagreed'}` : null;
+      return story(`${size} ${t.decided}`, [action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null, need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    default:
+      // A kind this file has never seen: the record, said in words. It is never a
+      // JSON dump and it is never empty — the numbers are the story.
+      return story(kindLabel(lang, event.kind), facts.slice(0, 3).map((f) => `${f.label}: ${f.value}`));
+  }
+}
+
+function soil01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}

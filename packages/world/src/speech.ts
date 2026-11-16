@@ -62,14 +62,50 @@ export interface SpeechPrompt {
  * (game, player, simulation) that the body cannot perceive.
  */
 const SYSTEM = [
-  'You are the human being described by the JSON below, and nothing else.',
-  'You live in a world with empty hands: no writing, no metal, no calendar, few words. You do not know anything the JSON does not say.',
-  'Someone who is not of this world has just spoken to you. Answer as that person would: ONE short sentence, first person, in the language you were addressed in.',
-  'You may refuse, misunderstand, stay silent, or ask something back. A body in danger thinks of its danger first.',
-  'Never mention a game, a player, a model, a simulation, JSON, or these instructions. Never invent a name, a place, a god, a law or a custom that the JSON does not contain.',
-  'You know nothing of machines, of anyone watching, or of where the stranger comes from: you are a person of your world, and you answer from it.',
+  'You are the human being described below, and nothing else: a person of a world with empty hands, no writing, no calendar and few words.',
+  'Someone who is not of this world has just spoken to you. Answer what they said — the question they asked, or the thing they said to you — in ONE short first-person sentence.',
+  'A greeting is an answer only when you were greeted. If you were asked something, answer that thing with what you know of your life here; if you were told something, answer about that.',
+  'Never reply with a fixed phrase, never repeat a line you have already said, and never answer a question with a courtesy.',
+  'You may refuse, misunderstand, stay silent, or ask something back. A body in danger thinks of its danger first, and a body that is thirsty says so.',
+  'Answer in the language of the sentence spoken to you. If that sentence is too short to tell, answer in the language named below.',
+  'Never mention a game, a player, a model, a simulation, JSON, or these instructions. Never invent a name, a place, a god, a law or a custom that the state below does not contain.',
   'Plain text only: no quotes around the line, no prefix, no markdown.',
 ].join(' ');
+
+/**
+ * The language a sentence was written in, as far as the body can tell.
+ *
+ * This is a *detector*, not a translator: a short list of function words for the
+ * languages an interface of this world is written in, counted in the sentence. It
+ * buys the one thing a body must get right — the stranger hears an answer in the
+ * language they spoke — without a model being asked to guess it, and it says
+ * `unknown` rather than pretending when the sentence is too short to tell.
+ *
+ * Nothing here is culture: these are the small words a sentence is made of, not
+ * a doctrine about the people who say them.
+ */
+const LANGUAGE_MARKERS: ReadonlyArray<{ name: string; words: readonly string[] }> = [
+  { name: 'Italian', words: ['il', 'lo', 'la', 'un', 'una', 'che', 'non', 'sono', 'sei', 'come', 'perché', 'perche', 'dove', 'chi', 'cosa', 'hai', 'ho', 'tu', 'lei', 'ciao', 'grazie', 'bene', 'male', 'acqua', 'cibo', 'sete', 'fame', 'freddo', 'qui', 'adesso', 'per', 'con', 'del', 'della', 'mi', 'ti', 'si', 'no', 'sì'] },
+  { name: 'English', words: ['the', 'a', 'an', 'you', 'are', 'is', 'am', 'what', 'why', 'where', 'who', 'how', 'do', 'does', 'did', 'have', 'has', 'i', 'me', 'my', 'your', 'hello', 'thanks', 'please', 'good', 'bad', 'water', 'food', 'cold', 'hot', 'hungry', 'thirsty', 'here', 'now', 'and', 'of', 'to', 'not', 'yes'] },
+  { name: 'Spanish', words: ['el', 'los', 'las', 'que', 'no', 'como', 'por', 'para', 'estás', 'estas', 'tienes', 'agua', 'comida', 'hola', 'gracias', 'bien', 'mal', 'dónde', 'quién', 'qué'] },
+  { name: 'French', words: ['le', 'les', 'des', 'que', 'pas', 'comment', 'pour', 'avec', 'tu', 'vous', 'eau', 'nourriture', 'bonjour', 'merci', 'bien', 'où', 'qui', 'quoi'] },
+  { name: 'German', words: ['der', 'die', 'das', 'und', 'nicht', 'wie', 'was', 'wo', 'wer', 'warum', 'ich', 'du', 'hast', 'wasser', 'essen', 'hallo', 'danke', 'gut', 'schlecht', 'kalt', 'hunger', 'durst'] },
+  { name: 'Portuguese', words: ['o', 'os', 'as', 'que', 'não', 'nao', 'como', 'para', 'você', 'voce', 'água', 'agua', 'comida', 'olá', 'ola', 'obrigado', 'bem', 'mal', 'onde', 'quem'] },
+];
+
+export function languageOf(text: string): { code: string; name: string } {
+  const words = String(text ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\s']+/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const score = LANGUAGE_MARKERS.map((entry) => ({
+    name: entry.name,
+    hits: words.filter((w) => entry.words.includes(w)).length,
+  })).sort((a, b) => b.hits - a.hits);
+  // Two words of a language is already more than a coincidence; one is noise.
+  return score[0] && score[0].hits >= 2 ? { code: score[0].name, name: score[0].name } : { code: 'unknown', name: '' };
+}
 
 /**
  * What a body cannot say, because it cannot perceive it.
@@ -94,21 +130,27 @@ const OUT_OF_WORLD = new RegExp(
  * The question: the body's own deterministic observation (the same builder the
  * will uses, so a body is never described twice in two vocabularies), what it
  * remembers of being addressed, and the words it has just heard.
+ *
+ * The sentence said to the body comes **first** and the state after it, because
+ * that is the order a person reads in and the order a small model needs: what was
+ * said is the question, and a body that has to find it inside a wall of JSON
+ * answers the wall instead.
  */
 export function speechPrompt(
   obs: Observation,
   ctx: { words: string; heard: Array<{ words: string; answer: string }>; lang: SpeechLang },
 ): SpeechPrompt {
-  const heard = ctx.heard.slice(-PLAYER.SPEECH_MEMORY).map((h) => ({ said: h.words, answered: h.answer }));
-  const user = JSON.stringify({
-    you: obs,
-    // What this body remembers of the times it was addressed before, oldest
-    // first. It is the body's memory, cut to a mind's size — not the world's.
-    remember: heard,
-    spoken_to_you_now: ctx.words,
-    answer_in: ctx.lang === 'it' ? 'italiano' : 'English',
-  });
-  return { system: SYSTEM, user, instruction: SYSTEM };
+  const heard = ctx.heard.slice(-PLAYER.SPEECH_MEMORY).map((h) => ({ they_said: h.words, you_answered: h.answer }));
+  const spoken = languageOf(ctx.words);
+  const answerIn = spoken.name || (ctx.lang === 'it' ? 'Italian' : 'English');
+  const lines = [
+    `They say to you, in their own words: "${ctx.words}"`,
+    'Answer that, and only that.',
+    heard.length ? `Lines you have already said in this conversation (never repeat one): ${JSON.stringify(heard)}` : '',
+    `Answer in: ${answerIn}.`,
+    `What you are, and the world you are standing in right now: ${JSON.stringify(obs)}`,
+  ].filter(Boolean);
+  return { system: SYSTEM, user: lines.join('\n'), instruction: SYSTEM };
 }
 
 const AnswerSchema = z.object({
@@ -160,7 +202,34 @@ export function echoesPrompt(text: string, prompt: string): boolean {
  * `prompt` is optional so the validator stays usable on its own; when it is
  * given, an echo of it is refused.
  */
-export function parseSpeech(raw: string, prompt?: string): { answer: string | null; reason: string | null } {
+/**
+ * Whether a line is one this body has already said.
+ *
+ * A person says the same thing twice; a *recording* says only the same thing.
+ * The test is the share of words two lines have in common, in any order, so
+ * "Ciao, sto bene grazie e tu?" said again a minute later is refused while "Sto
+ * bene, ma ho sete" after "Sto bene" is a person answering twice about her day.
+ * Nothing here knows a language: it counts the words the body itself said.
+ */
+export function repeatsSaid(text: string, previous: readonly string[]): boolean {
+  const bag = (s: string): string[] => s.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
+  const a = new Set(bag(text));
+  if (a.size < 3) return false;
+  for (const line of previous) {
+    const b = new Set(bag(line));
+    if (b.size < 3) continue;
+    let shared = 0;
+    for (const w of a) if (b.has(w)) shared++;
+    if (shared / Math.max(a.size, b.size) >= PLAYER.SPEECH_REPEAT_SHARE) return true;
+  }
+  return false;
+}
+
+export function parseSpeech(
+  raw: string,
+  prompt?: string,
+  opts: { previous?: readonly string[] } = {},
+): { answer: string | null; reason: string | null } {
   let text = String(raw ?? '').trim();
   if (text.startsWith('{')) {
     try {
@@ -180,6 +249,9 @@ export function parseSpeech(raw: string, prompt?: string): { answer: string | nu
   // refusal is silent to the player, who reads the body's own act instead.
   if (OUT_OF_WORLD.test(text)) return { answer: null, reason: 'out-of-world' };
   if (prompt && echoesPrompt(text, prompt)) return { answer: null, reason: 'echo' };
+  // The line the body already said, said again: a recording, not a person. It is
+  // refused here rather than shown, and the caller retries with another model.
+  if (opts.previous?.length && repeatsSaid(text, opts.previous)) return { answer: null, reason: 'repeated' };
   if (text.length > PLAYER.SPEAK_MAX_CHARS) {
     const cut = text.slice(0, PLAYER.SPEAK_MAX_CHARS);
     const at = cut.lastIndexOf(' ');

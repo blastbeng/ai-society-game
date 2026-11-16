@@ -91,14 +91,17 @@ export function BodySheet({
       <div className="sheet-head">
         <div>
           <div className="eyebrow">{body.alive ? t.aliveNow : t.deadNow}</div>
-          {/* Who this is, in the same words the world menu uses: "Male · 44
-              years" — the age itself, because "Adults" is a life phase and a
-              panel that answers "adults" to the question "who?" answers
-              nothing. */}
+          {/* Who this is: the name the world gave it, and under it the body
+              that carries that name — the age itself, because "Adults" is a life
+              phase and a panel that answers "adults" to the question "who?"
+              answers nothing. */}
           <div className="sheet-title">
+            {body.name ?? <span className="unnamed">{t.unnamedPerson}</span>}
+          </div>
+          <div className="sheet-sub">
             {body.sex === 'female' ? t.female : t.male} · {Math.floor(body.ageYears)} {t.years}
           </div>
-          <div className="sheet-id mono">#{body.id}</div>
+          <div className="sheet-id mono">#{body.id.split('-').pop()}</div>
         </div>
         <button className="icon-btn ghost" onClick={onClose} aria-label={t.close} title={t.close}>
           <CloseIcon />

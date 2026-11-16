@@ -19,8 +19,8 @@
  */
 
 import {
-  BODY, COLLECTIVE, ONTOLOGY, agreedDecision, applyCollective, collectiveCandidate, factsOfBody,
-  nameIdea, proposeFromHistory, reflexChoices, ruleSignature,
+  BODY, COLLECTIVE, NAMING, ONTOLOGY, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate, copyWord,
+  factsOfBody, nameIdea, nameText, proposeFromHistory, reflexChoices, ruleSignature, wordFor,
   type CollectiveCluster, type Lexeme, type ReflexChoice, type Technique,
 } from '@ais/world';
 // The will lives behind its own entry point so that the browser bundle never
@@ -30,6 +30,10 @@ import {
   parseConceptClaim, parseIntention, willPrompt,
   type Intention,
 } from '@ais/world/will';
+import {
+  conceptNamingPrompt, conditionsOfRule, inheritedParts, nameFor, namingPrompt, parseConceptWord, parseName,
+  reflexName, type BandHabit, type PersonName, type PersonToName,
+} from '@ais/world/naming';
 import { LlmClient, jsonFromText, type LlmMetrics } from '@ais/llm';
 import { noteProduced, type SimEvent, type WorldRuntime } from './sim';
 
@@ -43,7 +47,7 @@ export interface JournalEntry {
    * together (`collective`). Absent in a snapshot written before the open
    * ontology existed, where every entry was an intention.
    */
-  kind?: 'intention' | 'concept' | 'collective';
+  kind?: 'intention' | 'concept' | 'collective' | 'name';
   /**
    * The minds a collective answer bound, when the question was asked of a group:
    * the seed body's own id is `bodyId`, the rest are here. Kept because replay
@@ -93,6 +97,18 @@ export interface WillStatus {
   lastConveneTick: number | null;
   /** Answers a model gave for a group that the validator refused. */
   conveneRefused: number;
+  /** How often the world asks for a name for somebody who has none. */
+  nameMinutes: number;
+  /** Bodies named since the world began, and names a validator refused. */
+  named: number;
+  refusedNames: number;
+  lastNameTick: number | null;
+  /** How often the world asks for a word for an idea nobody has named yet. */
+  wordMinutes: number;
+  /** Ideas named since the world began, and words a validator refused. */
+  namedIdeas: number;
+  refusedWords: number;
+  lastNameConceptTick: number | null;
   llm: LlmMetrics;
 }
 
@@ -102,6 +118,10 @@ export interface DeliberatorOptions {
   inventMinutes?: number;
   /** How often the world asks a group what to do (simulated minutes). */
   conveneMinutes?: number;
+  /** How often the world asks for a name for somebody who has none. */
+  namingMinutes?: number;
+  /** How often the world asks for a word for an idea nobody has named yet. */
+  wordMinutes?: number;
   /**
    * Where an idea that arrived from outside the tick goes into the chronicle.
    * The ticker owns the event store; the will must not reach into it, and the
@@ -116,6 +136,8 @@ export class Deliberator {
   private readonly cadence: number;
   private readonly inventCadence: number;
   private readonly conveneCadence: number;
+  private readonly namingCadence: number;
+  private readonly wordCadence: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
   private lastAskTick: number | null = null;
   private lastInventTick: number | null = null;
@@ -132,6 +154,14 @@ export class Deliberator {
   private refusedClaims = 0;
   private convened = 0;
   private conveneRefused = 0;
+  private lastNameTick: number | null = null;
+  private lastNameConceptTick: number | null = null;
+  private nameInFlight = false;
+  private wordInFlight = false;
+  private named = 0;
+  private refusedNames = 0;
+  private namedIdeas = 0;
+  private refusedWords = 0;
   private lastError: string | null = null;
 
   constructor(opts: DeliberatorOptions = {}) {
@@ -144,6 +174,10 @@ export class Deliberator {
     // several people walk to, and one every two simulated hours is already a
     // world in which people keep meeting.
     this.conveneCadence = opts.conveneMinutes ?? COLLECTIVE.CADENCE_MINUTES;
+    // Names come first: a band with no words for its people is a band nobody can
+    // speak about, so this is the shortest cadence in the engine.
+    this.namingCadence = opts.namingMinutes ?? NAMING.CADENCE_MINUTES;
+    this.wordCadence = opts.wordMinutes ?? NAMING.CONCEPT_CADENCE_MINUTES;
     this.emit = opts.emit ?? null;
   }
 
@@ -170,6 +204,14 @@ export class Deliberator {
       convened: this.convened,
       lastConveneTick: this.lastConveneTick,
       conveneRefused: this.conveneRefused,
+      nameMinutes: this.namingCadence,
+      named: this.named,
+      refusedNames: this.refusedNames,
+      lastNameTick: this.lastNameTick,
+      wordMinutes: this.wordCadence,
+      namedIdeas: this.namedIdeas,
+      refusedWords: this.refusedWords,
+      lastNameConceptTick: this.lastNameConceptTick,
       llm: this.client
         ? this.client.metrics()
         : {
@@ -530,4 +572,359 @@ export class Deliberator {
       intention: null, technique, accepted: true, reason: null,
     });
   }
+  /* ------------------------------------------------------------------------ */
+  /* Naming (S2/S3): the sounds a world puts on its people and its ideas      */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Ask for the names of the people who have none, if it is time.
+   *
+   * A name is the first thing a band needs and the last thing the engine may
+   * decide: the question is asked of a model (outside the tick, like every other
+   * question), the answer is validated by the same gates a record passes, and
+   * with the chain off the reflex speaks instead — a name of the band's own
+   * sounds, marked as such, that a child may inherit from its mother. Nothing
+   * here writes a name into the code.
+   */
+  maybeName(rt: WorldRuntime): Promise<void> | null {
+    if (this.nameInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastNameTick != null && tick - this.lastNameTick < this.namingCadence) return null;
+    const unnamed = rt.sim.bodies.filter((b) => !b.cause && !b.name);
+    if (!unnamed.length) return null;
+    this.lastNameTick = tick;
+    this.nameInFlight = true;
+    return this.nameBand(rt, unnamed, tick).finally(() => { this.nameInFlight = false; });
+  }
+
+  /**
+   * Who says the name of whom.
+   *
+   * The namer is a real person of the band and not the engine: the mother of a
+   * newborn while she lives, else the father the world recorded, else the oldest
+   * adult that already has a name, and — in a band nobody has named yet — the
+   * band itself, which is what `'band'` means. Provenance is not decoration: the
+   * sheet can say who called this person by that name, and a replay keeps it.
+   */
+  private namerOf(rt: WorldRuntime, body: { id: string; motherId: string | null; pregnant?: unknown }): string {
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    const mother = body.motherId ? living.find((b) => b.id === body.motherId && b.name) : null;
+    if (mother) return mother.id;
+    const youngest = living
+      .filter((b) => b.name && b.id !== body.id)
+      .sort((a, b) => ageYearsAt(a, rt.row.tick) - ageYearsAt(b, rt.row.tick));
+    return youngest.length ? youngest[youngest.length - 1].id : 'band';
+  }
+
+  private async nameBand(rt: WorldRuntime, unnamed: Array<WorldRuntime['sim']['bodies'][number]>, tick: number): Promise<void> {
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    const batch = unnamed.slice(0, NAMING.QUESTION_PEOPLE);
+    const byId = new Map(living.map((b) => [b.id, b]));
+    const habit: BandHabit = {
+      names: living
+        .filter((b) => b.name)
+        .slice(-NAMING.HABIT_EXAMPLES)
+        .map((b) => ({
+          id: b.id,
+          name: nameText(b.name),
+          sex: b.sex,
+          ageYears: Math.round(ageYearsAt(b, tick) * 10) / 10,
+          shared: b.name && b.motherId && byId.get(b.motherId)?.name
+            ? b.name.parts.filter((p) => byId.get(b.motherId!)!.name!.parts.includes(p))
+            : [],
+        })),
+    };
+    const people: PersonToName[] = batch.map((b) => {
+      const kin: PersonToName['kin'] = [];
+      const mother = b.motherId ? byId.get(b.motherId) : undefined;
+      if (mother) kin.push({ id: mother.id, relation: 'mother', name: mother.name ? nameText(mother.name) : null });
+      if (b.pregnant?.fatherId) {
+        const father = byId.get(b.pregnant.fatherId);
+        if (father) kin.push({ id: father.id, relation: 'father', name: father.name ? nameText(father.name) : null });
+      }
+      for (const other of living) {
+        if (other.pregnant?.fatherId === b.id) kin.push({ id: other.id, relation: 'child', name: other.name ? nameText(other.name) : null });
+        if (other.motherId === b.id) kin.push({ id: other.id, relation: 'child', name: other.name ? nameText(other.name) : null });
+      }
+      return { id: b.id, sex: b.sex, ageYears: Math.round(ageYearsAt(b, tick) * 10) / 10, kin };
+    });
+
+    const taken: string[] = living.map((b) => (b.name ? nameText(b.name) : '')).filter(Boolean);
+    const applied: Array<{ bodyId: string; name: string }> = [];
+    let model: string | null = null;
+    let answer = '';
+    let via: 'model' | 'reflex' = 'reflex';
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const prompt = namingPrompt({ people, habit, lang: 'en' });
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true },
+        );
+        model = completion.model;
+        answer = completion.content;
+        const parsed = jsonFromText(completion.content);
+        for (const body of batch) {
+          const verdict = parseName(nameFor(parsed, body.id), { taken });
+          if (!verdict.parts) { this.refusedNames++; reason = verdict.reason; continue; }
+          this.giveName(rt, body, verdict.parts, this.namerOf(rt, body), 'model', tick);
+          taken.push(verdict.parts.join(' '));
+          applied.push({ bodyId: body.id, name: verdict.parts.join(' ') });
+        }
+        if (applied.length) { via = 'model'; reason = null; }
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+        reason = this.lastError;
+      }
+    }
+
+    // Whoever the model did not name is named by the reflex: the equivalent
+    // fallback, marked as one, so a world without a chain is still a world whose
+    // people can be spoken of — and a child may share a sound with its mother
+    // because a sound is inherited the way a face is.
+    for (const body of batch) {
+      if (body.name) continue;
+      const parts = this.reflexParts(rt, body, taken);
+      this.giveName(rt, body, parts, this.namerOf(rt, body), 'reflex', tick);
+      taken.push(parts.join(' '));
+      applied.push({ bodyId: body.id, name: parts.join(' ') });
+    }
+    if (!applied.length) return;
+    this.named += applied.length;
+    this.emit?.({
+      kind: 'name',
+      severity: 0.2,
+      data: {
+        state: 'named',
+        via,
+        count: applied.length,
+        names: applied,
+        model,
+        x: batch[0] ? Math.round(batch[0].x * 10) / 10 : null,
+        y: batch[0] ? Math.round(batch[0].y * 10) / 10 : null,
+      },
+    }, rt);
+    rt.sim.journal.push({
+      tick,
+      bodyId: batch[0].id,
+      kind: 'name',
+      model,
+      latencyMs: 0,
+      via: via === 'model' ? 'network' : 'outcome',
+      input: { people: people.map((p) => p.id), names_in_use: habit.names.map((n) => n.name) },
+      answer,
+      intention: null,
+      accepted: via === 'model',
+      reason,
+    });
+  }
+
+  /** The sounds of a name when no mind was there to make one. */
+  private reflexParts(rt: WorldRuntime, body: WorldRuntime['sim']['bodies'][number], taken: string[]): string[] {
+    const mother = body.motherId ? rt.sim.bodies.find((b) => b.id === body.motherId) : undefined;
+    const inherited = inheritedParts(mother?.name ?? null);
+    if (inherited.length) {
+      // A sound of the mother's name is the first word, and a new sound the
+      // second: the child is recognisable as hers and is still its own person.
+      const rest = reflexName(`${body.id}:${Math.round(rt.row.tick)}`, taken);
+      const combined = parseName([...inherited, ...rest], { taken });
+      if (combined.parts) return combined.parts;
+      const alone = parseName(inherited, { taken });
+      if (alone.parts) return alone.parts;
+    }
+    return reflexName(body.id, taken);
+  }
+
+  private giveName(
+    rt: WorldRuntime,
+    body: WorldRuntime['sim']['bodies'][number],
+    parts: string[],
+    agent: string,
+    via: 'model' | 'reflex',
+    tick: number,
+  ): void {
+    body.name = { parts, since: tick, by: { agent, via } } satisfies PersonName;
+  }
+
+  /**
+   * Ask for a word for an idea the band holds and has never named.
+   *
+   * Naming an idea is a group act, so the question is asked of the people who
+   * hold it and the word is adopted by them: the one who speaks it first says it
+   * out loud (`nameIdea`), and everybody else holding the same idea and standing
+   * within earshot hears it (`copyWord`, which drifts like any other word). Two
+   * groups that never met keep two words for the same thing, and the Codex shows
+   * both — that is a divergence, not a defect.
+   */
+  maybeNameConcept(rt: WorldRuntime): Promise<void> | null {
+    if (this.wordInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastNameConceptTick != null && tick - this.lastNameConceptTick < this.wordCadence) return null;
+    const living = rt.sim.bodies.filter((b) => !b.cause);
+    // One idea, grouped by signature: the holders are the group that names it.
+    const groups = new Map<string, { signature: string; holders: Array<WorldRuntime['sim']['bodies'][number]>; technique: Technique }>();
+    for (const body of living) {
+      for (const technique of body.techniques) {
+        if (technique.rule.until != null) continue;
+        // A record nobody has done is a guess; a word is for a thing the band
+        // does. The bar is the transmission bar, so an idea that is still being
+        // tried out is named only once it is in use.
+        if (technique.rule.adoption.realisations < ONTOLOGY.TRANSMIT_MIN_REALISATIONS) continue;
+        const signature = ruleSignature(technique.rule);
+        if (wordFor(body, signature)) continue;
+        const held = groups.get(signature);
+        if (held) held.holders.push(body);
+        else groups.set(signature, { signature, holders: [body], technique });
+      }
+    }
+    if (!groups.size) return null;
+    // The idea with the most holders, then the oldest: naming is a use, not a
+    // whim, and the widest-held unnamed idea is the one a band would say first.
+    const group = [...groups.values()].sort((a, b) =>
+      b.holders.length - a.holders.length
+      || a.technique.rule.since - b.technique.rule.since
+      || (a.signature < b.signature ? -1 : 1))[0];
+    this.lastNameConceptTick = tick;
+    this.wordInFlight = true;
+    return this.nameIdeaOf(rt, group, tick).finally(() => { this.wordInFlight = false; });
+  }
+
+  private async nameIdeaOf(
+    rt: WorldRuntime,
+    group: { signature: string; holders: Array<WorldRuntime['sim']['bodies'][number]>; technique: Technique },
+    tick: number,
+  ): Promise<void> {
+    // The one who says it is whoever last did the thing: a word is put on
+    // something by somebody who was doing it, not by a committee of one.
+    const speaker = [...group.holders].sort((a, b) =>
+      (b.techniques.find((t) => ruleSignature(t.rule) === group.signature)?.rule.lastUsed ?? 0)
+      - (a.techniques.find((t) => ruleSignature(t.rule) === group.signature)?.rule.lastUsed ?? 0))[0];
+    if (!speaker) return;
+    const used = new Set<string>();
+    for (const body of group.holders) for (const lexeme of body.lexicon) if (lexeme.until == null) used.add(lexeme.word);
+    const taken = [...used];
+    const bandWords = new Map<string, { word: string; kind: string; holders: number }>();
+    for (const body of rt.sim.bodies) {
+      for (const lexeme of body.lexicon) {
+        if (lexeme.until != null || !lexeme.word) continue;
+        const held = bandWords.get(lexeme.word);
+        if (held) held.holders++;
+        else bandWords.set(lexeme.word, { word: lexeme.word, kind: lexeme.kind, holders: 1 });
+      }
+    }
+    const words = [...bandWords.values()].sort((a, b) => b.holders - a.holders || (a.word < b.word ? -1 : 1));
+
+    let model: string | null = null;
+    let answer = '';
+    let via: 'model' | 'reflex' = 'reflex';
+    let word: string | null = null;
+    let kind = '';
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const prompt = conceptNamingPrompt({
+          idea: {
+            signature: group.signature,
+            kind: group.technique.concept.kind,
+            conditions: conditionsOfRule(group.technique.rule.when),
+            effects: group.technique.rule.then,
+            cost: group.technique.rule.cost,
+            holders: group.holders.length,
+            held_by: group.holders.slice(0, NAMING.QUESTION_PEOPLE).map((b) => ({
+              id: b.id,
+              name: b.name ? nameText(b.name) : null,
+              ageYears: Math.round(ageYearsAt(b, tick) * 10) / 10,
+              sex: b.sex,
+              shares_a_sound_with: b.name ? [] : [],
+            })),
+          },
+          words: words.slice(0, NAMING.HABIT_EXAMPLES),
+          lang: 'en',
+        });
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true },
+        );
+        model = completion.model;
+        answer = completion.content;
+        const verdict = parseConceptWord(jsonFromText(completion.content), { taken });
+        if (verdict.word) { word = verdict.word; kind = verdict.kind; via = 'model'; }
+        else { reason = verdict.reason; this.refusedWords++; }
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+        reason = this.lastError;
+      }
+    }
+    if (!word) {
+      // No mind, no invented word: the reflex says a sound of the band's own,
+      // marked as a reflex, so the archive can tell an invented word from a
+      // fallen-back one for ever.
+      word = reflexName(group.signature, taken).join(' ');
+      reason = reason ?? 'no-model';
+      this.refusedWords++;
+    }
+    const named = nameIdea(speaker, {
+      id: `${speaker.id}:${Math.round(tick)}:w`,
+      signature: group.signature,
+      word,
+      kind,
+      origin: { agent: speaker.id, tick, place: { x: speaker.x, y: speaker.y }, via: via === 'model' ? 'model' : 'outcome' },
+      tick,
+    });
+    if (!named) return;
+    this.namedIdeas++;
+    // The band hears it: everybody holding the same idea within earshot adopts
+    // it, with the loss of hearing it (the word drifts like any other word).
+    const heard: string[] = [];
+    for (const body of group.holders) {
+      if (body.id === speaker.id) continue;
+      if (Math.hypot(body.x - speaker.x, body.y - speaker.y) > NAMING.SPREAD_TILES) continue;
+      const copied = copyWord(named, body, {
+        id: `${body.id}:${Math.round(tick)}:w`,
+        tick,
+        place: { x: speaker.x, y: speaker.y },
+        via: 'teaching',
+      }, Math.floor(tick / ONTOLOGY.TRANSMIT_CHECK_MINUTES));
+      if (copied) heard.push(body.id);
+    }
+    this.emit?.({
+      kind: 'word',
+      severity: 0.25,
+      data: {
+        state: 'named',
+        signature: group.signature,
+        word: named.word,
+        kind: named.kind,
+        holders: group.holders.length,
+        heardBy: heard.length,
+        bodyId: speaker.id,
+        via,
+        model,
+        x: Math.round(speaker.x * 10) / 10,
+        y: Math.round(speaker.y * 10) / 10,
+        because: typeof (jsonFromText(answer) as { because?: unknown } | null)?.because === 'string'
+          ? (jsonFromText(answer) as { because: string }).because.slice(0, 200)
+          : null,
+      },
+    }, rt);
+    rt.sim.journal.push({
+      tick,
+      bodyId: speaker.id,
+      kind: 'name',
+      model,
+      latencyMs: 0,
+      via: via === 'model' ? 'network' : 'outcome',
+      input: { signature: group.signature, holders: group.holders.map((b) => b.id) },
+      answer,
+      intention: null,
+      accepted: via === 'model',
+      reason,
+    });
+  }
+
 }

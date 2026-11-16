@@ -13,6 +13,7 @@ import { biomeLabel, dict, type Lang } from '../i18n';
 import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon, TalkIcon } from './Icons';
+import { describeEvent, kindLabel, type NameOf } from './chronicle';
 import { SpeedMenu } from './SpeedMenu';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -80,7 +81,16 @@ export function Drawer({
           retry={t.panelRetry}
         >
         {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
-        {kind === 'chronicle' && <ChronicleDrawer lang={lang} events={chronicle} />}
+        {kind === 'chronicle' && (
+          <ChronicleDrawer
+            lang={lang}
+            events={chronicle}
+            /* The chronicle says the names the world gave, not the ids the
+               engine wrote: an event recorded before somebody was named shows
+               `someone unnamed` and the sheet is where the name appears. */
+            names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+          />
+        )}
         {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} collectives={collectives} />}
         {kind === 'inhabitants' && (
           <InhabitantsDrawer
@@ -192,27 +202,8 @@ function WorldDrawer({
   );
 }
 
-const eventKey: Record<string, string> = {
-  rain: 'eventRain',
-  snow: 'eventSnow',
-  storm: 'eventStorm',
-  fog: 'eventFog',
-  frost: 'eventFrost',
-  heat: 'eventHeat',
-  wind: 'eventWind',
-  clear: 'eventClear',
-  flood: 'eventFlood',
-  climate: 'eventClimate',
-  ground: 'eventGround',
-  fire: 'eventFire',
-  death: 'eventDeath',
-  injury: 'eventInjury',
-  birth: 'eventBirth',
-  technique: 'eventTechnique',
-  word: 'eventWord',
-};
 
-function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[] }) {
+function ChronicleDrawer({ lang, events, names }: { lang: Lang; events: ChronicleEvent[]; names: NameOf }) {
   const t = dict(lang);
   const [filter, setFilter] = useState('all');
   const shown = events.filter((e) => filter === 'all' || e.kind === filter);
@@ -223,7 +214,7 @@ function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[
           <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t.filter}>
             <option value="all">{t.filter}: all</option>
             {[...new Set(events.map((e) => e.kind))].map((k) => (
-              <option key={k} value={k}>{t[eventKey[k] ?? k] ?? k}</option>
+              <option key={k} value={k}>{kindLabel(lang, k)}</option>
             ))}
           </select>
           <span className="count-pill">{shown.length}</span>
@@ -238,19 +229,37 @@ function ChronicleDrawer({ lang, events }: { lang: Lang; events: ChronicleEvent[
         <div className="timeline">
           {shown.map((e) => {
             const time = worldTime(e.tick);
+            // What happened, in a sentence, and the record underneath it. The
+            // chronicle is for a reader: a wall of JSON is not a chronicle.
+            const story = describeEvent(lang, e, names);
             return (
               <article className="event" key={e.id}>
                 <div className="event-dot" data-kind={e.kind} />
                 <div className="event-main">
-                  <div className="event-title">{t[eventKey[e.kind] ?? e.kind] ?? e.kind}</div>
+                  <div className="event-kind">{kindLabel(lang, e.kind)}</div>
+                  <div className="event-title">{story.title}</div>
+                  {story.lines.length > 0 && (
+                    <div className="event-lines">
+                      {story.lines.map((line, i) => <p key={i}>{line}</p>)}
+                    </div>
+                  )}
                   <div className="event-meta">
                     {t.year} {time.year} · {t.today} {time.dayOfYear} · {String(time.hour).padStart(2, '0')}:{String(time.minute).padStart(2, '0')}
-                    <span className="severity">{Math.round(e.severity * 100)}%</span>
+                    <span className="severity" title={t.severityHint}>{Math.round(e.severity * 100)}%</span>
                   </div>
-                  <details>
-                    <summary>{t.details}</summary>
-                    <pre>{JSON.stringify(e.data, null, 2)}</pre>
-                  </details>
+                  {story.facts.length > 0 && (
+                    <details>
+                      <summary>{t.details}</summary>
+                      <dl className="event-facts">
+                        {story.facts.map((f) => (
+                          <div className="fact-row" key={f.key}>
+                            <dt>{f.label}</dt>
+                            <dd>{f.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  )}
                 </div>
               </article>
             );
@@ -408,9 +417,9 @@ function InhabitantsDrawer({
       if (life !== phase) return false;
     }
     if (!query.trim()) return true;
-    // A body has no name to search: the query matches its identity and its
-    // state, which is all the world holds.
-    const hay = `${b.id} ${b.sex} ${b.action} ${b.ageYears.toFixed(0)}`;
+    // The name the world gave is the first thing anybody searches for; the id,
+    // the sex and what the body is doing are the rest of what it can be found by.
+    const hay = `${b.name ?? ''} ${b.id} ${b.sex} ${b.action} ${b.ageYears.toFixed(0)}`;
     return hay.toLowerCase().includes(query.trim().toLowerCase());
   });
   const open = bodies.find((b) => b.id === openId) ?? null;
@@ -452,6 +461,8 @@ function InhabitantsDrawer({
                   <span className={`body-dot ${worst < 0.25 ? 'bad' : worst < 0.55 ? 'warn' : 'good'}`} />
                   <span className="body-lines">
                     <span className="body-line-1">
+                      <span className={b.name ? 'body-name' : 'body-name unnamed'}>{b.name ?? t.unnamedPerson}</span>
+                      {' · '}
                       {b.sex === 'female' ? t.female : t.male} · {Math.floor(b.ageYears)} {t.years} · {life}
                       {b.pregnancyDays != null ? ` · ${t.pregnancy}` : ''}
                     </span>
@@ -461,13 +472,15 @@ function InhabitantsDrawer({
                       {b.water < 0.3 ? `${t.bodyWater} ${Math.round(b.water * 100)}%` : `${Math.round(b.energy * 100)}%`}
                     </span>
                   </span>
-                  <span className="body-id mono">#{b.id}</span>
+                  {/* The id is the engine's name for a body; it is shown small,
+                      because the world's own name is the one on the line above. */}
+                  <span className="body-id mono">#{b.id.split('-').pop()}</span>
                 </button>
                 {b.alive ? (
                   <button
                     className={`icon-btn ghost ${b.id === talkingId ? 'active' : ''}`}
                     title={t.talk}
-                    aria-label={`${t.talk} #${b.id}`}
+                    aria-label={`${t.talk} ${b.name ?? `#${b.id}`}`}
                     onClick={() => onTalk(b.id)}
                   >
                     <TalkIcon width={16} height={16} />
@@ -476,7 +489,7 @@ function InhabitantsDrawer({
                 <button
                   className={`icon-btn ghost ${b.id === followingId ? 'active' : ''}`}
                   title={t.follow}
-                  aria-label={`${t.follow} #${b.id}`}
+                  aria-label={`${t.follow} ${b.name ?? `#${b.id}`}`}
                   onClick={() => onFollow(b.id === followingId ? null : b.id)}
                 >
                   <TargetIconMini />

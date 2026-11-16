@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./will": "./src/will.ts",
-    "./speech": "./src/speech.ts"
+    "./speech": "./src/speech.ts",
+    "./naming": "./src/naming.ts"
   },
   "scripts": {
     "test": "vitest run"

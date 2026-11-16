@@ -933,6 +933,63 @@ export const COLLECTIVE = {
 } as const;
 
 /**
+ * Naming: how a world gets the sounds its people call each other and its ideas.
+ *
+ * Nothing here is a language and nothing here is a name. These are the bounds of
+ * one naming act — how many words can be in a name, how long a word can be, how
+ * often the world asks, how far a word travels when it is said — plus the
+ * cadence of the reflex that speaks when no model answers. The names themselves
+ * are produced at runtime by a model, out of the band's own state; the reflex is
+ * the equivalent fallback of §"Determinism, LLM, replay", never authored content.
+ */
+export const NAMING = {
+  /**
+   * How often the world looks for somebody with no name and asks for one
+   * (simulated minutes). Names are the first thing a band needs, so this is the
+   * shortest cadence in the engine: a newborn is named in the hour it is born.
+   */
+  CADENCE_MINUTES: 20,
+  /** How often the world asks for a word for an idea nobody has named yet. */
+  CONCEPT_CADENCE_MINUTES: 45,
+  /**
+   * How many people are described in one naming question. A context budget of a
+   * single request, never a limit on who can be named: the next cadence names
+   * the rest, and a world with a band of forty names forty people in five asks.
+   */
+  QUESTION_PEOPLE: 12,
+  /** Parts one name may hold: one word, or a name and a family word, or three. */
+  PARTS_MIN: 1,
+  PARTS_MAX: 3,
+  /** Characters of one part of a name. A name is a short sound, not a sentence. */
+  PART_MIN: 2,
+  PART_MAX: 20,
+  /** Characters of the whole name as it is written down by the world. */
+  NAME_MAX: 64,
+  /**
+   * How many of the band's names a naming question is shown, so the new name
+   * sounds like the names already in use: a habit is visible in its examples.
+   */
+  HABIT_EXAMPLES: 12,
+  /** Words one idea may be named with, and their length (see `ONTOLOGY.LABEL_MAX`). */
+  WORD_MIN: 2,
+  WORD_MAX: 24,
+  /** Parts one word for an idea may hold ("red water", "cold sleep"). */
+  WORD_PARTS_MAX: 3,
+  /**
+   * How far from the mind that named an idea the word is adopted by the other
+   * holders of the same idea, in tiles. A word is heard by the people standing
+   * near the one who said it, and nobody else.
+   */
+  SPREAD_TILES: 14,
+  /**
+   * The geographic reach of a band's naming habit, in tiles: two groups further
+   * apart than this are shown each other's words only as a divergence, never as
+   * one vocabulary.
+   */
+  BAND_TILES: 60,
+} as const;
+
+/**
  * What grows on the ground, and what taking it costs the ground (S0/S4).
  *
  * The biosphere is a **flow, not a pool**: `groundFood` says how much a tile can
@@ -1077,6 +1134,22 @@ export const PLAYER = {
   SPEECH_MEMORY: 6,
   /** Simulated minutes before the same body can be addressed again. */
   SPEAK_COOLDOWN_MINUTES: 1,
+  /**
+   * How many models one question may be asked of when the first answer cannot be
+   * used (a line that repeats one this body already said, an answer that leaves
+   * the world, an empty line). Two: one second opinion, drawn from a *different*
+   * model, and then the body speaks with its own state. A person is waiting, and
+   * a person waits for an answer, not for a search.
+   */
+  SPEAK_MAX_ATTEMPTS: 2,
+  /**
+   * How much two lines may share before the second is the first said again. The
+   * comparison is on the words the two lines have in common, in any order: a
+   * body that answers "Ciao, sto bene grazie e tu?" to every sentence it is ever
+   * addressed with is not a person, it is a recording, and the world says so
+   * instead of showing the recording.
+   */
+  SPEECH_REPEAT_SHARE: 0.7,
   /**
    * The most a hand can carry in one act. Food is handed over as energy; the
    * body takes what fits in its own stores and the rest is not created.

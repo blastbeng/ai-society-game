@@ -1180,6 +1180,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
           // rarer cadence and equally outside the tick. With no model the group
           // agrees on what most of its own bodies were about to do.
           void deliberator.maybeConvene(rt);
+          // The fourth and fifth questions are about words, and they are the
+          // oldest ones a band asks: "what do we call you" and "what do we call
+          // this thing we have worked out". Both are asked of a model outside the
+          // tick and both fall back to a reflex of the world's own sounds, so a
+          // world with the gateway off still has people who can be named and
+          // ideas that can be spoken of.
+          void deliberator.maybeName(rt);
+          void deliberator.maybeNameConcept(rt);
         }
       });
       if (counter % 4 === 0) {

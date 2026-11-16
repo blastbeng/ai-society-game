@@ -140,13 +140,14 @@ export function NpcChat({
   const worst = worstOf(body);
 
   return (
-    <section className="npc-chat" aria-label={`${t.npcChatTitle} #${body.id}`}>
+    <section className="npc-chat" aria-label={`${t.npcChatTitle} ${body.name ?? `#${body.id}`}`}>
       <header className="npc-chat-head">
         <span className={`body-dot ${toneOf(worst)}`} aria-hidden />
         <div className="npc-chat-id">
           <div className="npc-chat-name">
-            {body.sex === 'female' ? t.female : t.male} · {Math.floor(body.ageYears)} {t.years}
-            <span className="mono npc-chat-number">#{body.id}</span>
+            {body.name ?? <span className="unnamed">{t.unnamedPerson}</span>}
+            <span className="npc-chat-who">{body.sex === 'female' ? t.female : t.male} · {Math.floor(body.ageYears)} {t.years}</span>
+            <span className="mono npc-chat-number">#{body.id.split('-').pop()}</span>
           </div>
           <div className="npc-chat-state">
             {dead

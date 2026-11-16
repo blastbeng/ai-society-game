@@ -21,6 +21,7 @@ import {
   type ActiveEffect, type Baseline, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import { forgetWord, type Lexeme } from './lexicon';
+import { nameText, type PersonName } from './naming';
 import type { PolicyRecord, PolicySample } from '@ais/policy';
 import {
   chooseDiscretionary, learningOf, newBodyPolicy, normalizeBodyPolicy, noteGain, recordSituation, settlePolicy,
@@ -48,6 +49,14 @@ export type Sex = 'female' | 'male';
 export interface Body {
   /** Deterministic identity inside the world: seed and ordinal, never a name. */
   id: string;
+  /**
+   * What this body is called, as it was said by whoever named it — or null while
+   * nobody has named it. A name is a thing a mind says (see `naming.ts`): it is
+   * not derived from the id, it is not a label the engine owns, and a world with
+   * no model and nobody to speak keeps its people unnamed rather than numbering
+   * them.
+   */
+  name: PersonName | null;
   /** Fractional tile coordinates. A body walks a continuous ground. */
   x: number;
   y: number;
@@ -220,6 +229,8 @@ export interface Body {
 /** The part of a body another body or the client can perceive. */
 export interface BodyView {
   id: string;
+  /** The name others say, or null while nobody has named this body. */
+  name: string | null;
   x: number;
   y: number;
   level: number;
@@ -2957,6 +2968,9 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
   const lifespan = (BODY.LIFESPAN_YEARS.min + r(6) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
   return {
     id,
+    // Nobody is born with a name: the people around it name it, and until then
+    // the world says so instead of inventing one.
+    name: null,
     x: mother.x,
     y: mother.y,
     level: mother.level,
@@ -3216,6 +3230,9 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
   const lifespan = (BODY.LIFESPAN_YEARS.min + r(8) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
   return {
     id: `${(seed >>> 0).toString(36)}-${index}`,
+    // A band arrives with empty hands and no names: who they are is what the
+    // first naming act of the world will say, not what the seed wrote down.
+    name: null,
     // A body's position is a point; the tile under it is the nearest lattice
     // point (`Math.round(x)`), and the map draws it at that lattice point's
     // centre. A body is therefore *inside* a tile after every arrival
@@ -3314,6 +3331,7 @@ function learningView(state: BodyPolicyState): NonNullable<BodyView['learning']>
 export function bodyView(body: Body, tick: number): BodyView {
   return {
     id: body.id,
+    name: body.name ? nameText(body.name) : null,
     x: round(body.x, 3),
     y: round(body.y, 3),
     level: body.level,
@@ -3406,6 +3424,9 @@ export function normalizeBody(body: Body, tick: number): Body {
     const t = span > 1e-6 ? clamp((body.heightM - BODY.HEIGHT_AT_BIRTH_M) / span, 0, 1) : 1;
     body.adultMassKg = Math.max(28, BODY.MASS_AT_BIRTH_KG + (body.massKg - BODY.MASS_AT_BIRTH_KG) / Math.max(0.02, Math.pow(t, BODY.MASS_HEIGHT_EXPONENT)));
   }
+  // A snapshot written before names existed is a band nobody has named yet: the
+  // past is not invented, and the next naming cadence gives them their names.
+  if (body.name === undefined) body.name = null;
   if (body.pregnant === undefined) body.pregnant = null;
   if (body.motherId === undefined) body.motherId = null;
   if (body.carriedBy === undefined) body.carriedBy = null;

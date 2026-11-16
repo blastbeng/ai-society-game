@@ -252,40 +252,56 @@ export class PlayerActions {
     this.inFlight.add(key);
     try {
       if (this.client) {
-        try {
-          const prompt = speechPrompt(observe(rt.bodyWorld, body, tick), { words: said, heard, lang });
-          const completion = await this.client.complete(
-            [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-            // The fast chain: somebody is waiting for this line, and a body's
-            // one sentence is not a deliberation. 20 s is the time a person
-            // waits for an answer, and 320 tokens is room for a model that
-            // thinks before it speaks — at 160 every reasoning model in the
-            // chain answered with an empty body and the chat was all reflex.
-            { chain: 'fast', maxTokens: 320, deadlineMs: 20_000 },
-          );
-          // The instruction goes back in, so a line that merely repeats the
-          // order (what a small model does instead of playing the person) is
-          // refused as an echo and the body answers as its state says. What is
-          // compared is the **instruction**, never the observation: the
-          // observation is the body's own state, and a good line speaks about
-          // exactly that — a person who says "I am looking for something to eat"
-          // while looking for something to eat is not echoing anybody.
-          const parsed = parseSpeech(completion.content, prompt.instruction);
-          if (parsed.answer) {
-            answer = parsed.answer;
-            via = 'network';
-            model = completion.model;
-          } else {
-            reason = parsed.reason;
-            draft = completion.content.replace(/\s+/g, ' ').trim().slice(0, 240);
+        const prompt = speechPrompt(observe(rt.bodyWorld, body, tick), { words: said, heard, lang });
+        // The lines this body already said, which it may not say again: a person
+        // answers, a recording repeats. They are the body's own memory of the
+        // conversation, not the world's history of it.
+        const already = heard.map((h) => h.answer);
+        // A model that answered but played the wrong role is not asked twice:
+        // the second attempt goes to a *different* model, because the question is
+        // fine and the model is the problem.
+        const avoid: string[] = [];
+        for (let attempt = 0; attempt < PLAYER.SPEAK_MAX_ATTEMPTS && !answer; attempt++) {
+          try {
+            const completion = await this.client.complete(
+              [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+              // The fast chain: somebody is waiting for this line, and a body's
+              // one sentence is not a deliberation. 20 s is the time a person
+              // waits for an answer, and 320 tokens is room for a model that
+              // thinks before it speaks — at 160 every reasoning model in the
+              // chain answered with an empty body and the chat was all reflex.
+              { chain: 'fast', maxTokens: 320, deadlineMs: 20_000, avoid },
+            );
+            // The instruction goes back in, so a line that merely repeats the
+            // order (what a small model does instead of playing the person) is
+            // refused as an echo and the body answers as its state says. What is
+            // compared is the **instruction**, never the observation: the
+            // observation is the body's own state, and a good line speaks about
+            // exactly that — a person who says "I am looking for something to eat"
+            // while looking for something to eat is not echoing anybody.
+            const parsed = parseSpeech(completion.content, prompt.instruction, { previous: already });
+            // The verdict is recorded against the model, so the chain learns
+            // which of its models can hold a role and offers the others last.
+            this.client.noteAnswer(completion.model, parsed.answer != null);
+            if (parsed.answer) {
+              answer = parsed.answer;
+              via = 'network';
+              model = completion.model;
+              reason = null;
+            } else {
+              reason = parsed.reason;
+              draft = completion.content.replace(/\s+/g, ' ').trim().slice(0, 240);
+              avoid.push(completion.model);
+            }
+          } catch (err) {
+            // The chain is off, slow or broken: the world does not care and the
+            // body answers as its state says. Nothing was written, so nothing is
+            // journaled as a model's answer. The *code* travels with the sentence,
+            // because "no model answered" and "the budget for this minute is gone"
+            // are two different evenings for whoever is watching.
+            reason = err instanceof Error ? err.message : String(err);
+            break;
           }
-        } catch (err) {
-          // The chain is off, slow or broken: the world does not care and the
-          // body answers as its state says. Nothing was written, so nothing is
-          // journaled as a model's answer. The *code* travels with the sentence,
-          // because "no model answered" and "the budget for this minute is gone"
-          // are two different evenings for whoever is watching.
-          reason = err instanceof Error ? err.message : String(err);
         }
       } else {
         reason = 'no client';

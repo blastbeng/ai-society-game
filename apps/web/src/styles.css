@@ -518,12 +518,24 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .event-dot[data-kind="death"] { background: #8d8397; }
 .event-dot[data-kind="injury"] { background: #a86b5a; }
 .event-dot[data-kind="birth"] { background: #c9a86a; box-shadow: 0 0 0 3px rgba(201,168,106,.16); }
-.event-title { font-size: 13px; color: #e4edf2; }
-.event-meta { font-size: 10.5px; color: var(--faint); margin-top: 3px; }
+.unnamed { color: var(--faint); font-style: italic; }
+.npc-chat-who { color: var(--faint); font-size: 11px; margin-left: 8px; font-weight: 400; }
+.sheet-sub { font-size: 11.5px; color: #b9ccd8; margin-top: 2px; }
+.event-kind { font-size: 9.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); margin-bottom: 2px; }
+.event-title { font-size: 13px; color: #e4edf2; line-height: 1.35; }
+.event-lines { margin: 4px 0 0; }
+.event-lines p { margin: 0 0 2px; font-size: 12px; line-height: 1.45; color: #b9ccd8; }
+.event-meta { font-size: 10.5px; color: var(--faint); margin-top: 4px; }
 .severity { margin-left: 8px; color: #8aa1b4; }
 .event details { margin-top: 7px; }
 .event summary { font-size: 10px; color: var(--faint); cursor: pointer; }
 .event pre { font-size: 10px; background: rgba(0,0,0,.28); padding: 8px; border-radius: 8px; overflow: auto; color: #b9ccd8; }
+/* The record under the story: a labelled list, never a wall of JSON. */
+.event-facts { margin: 6px 0 0; padding: 8px 10px; background: rgba(0,0,0,.24); border-radius: 8px; }
+.event-facts .fact-row { display: flex; gap: 8px; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+.event-facts .fact-row:last-child { border-bottom: 0; }
+.event-facts dt { font-size: 10.5px; color: var(--faint); flex: 0 0 auto; }
+.event-facts dd { font-size: 10.5px; color: #cfdee8; margin: 0; text-align: right; word-break: break-word; }
 
 .empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 34px 14px; color: var(--muted); }
 .empty-state.compact { padding: 18px 8px 8px; }
@@ -883,6 +895,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .body-dot.warn { background: #e8b86d; }
 .body-dot.bad { background: #e07a78; }
 .body-lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.body-name { color: #e8f1f6; }
+.body-name.unnamed { color: var(--faint); font-style: italic; }
 .body-line-1 { font-size: 12.5px; color: #e4ecf6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body-line-2 { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body-id { font-size: 10.5px; color: var(--faint); flex: none; }

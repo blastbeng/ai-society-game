@@ -855,6 +855,8 @@ nobody playing is unaffected.
 | `PLAYER.SPEAK_MAX_CHARS` | `240` | characters of one spoken line (validated server-side, mirrored by the input's `maxLength`) |
 | `PLAYER.SPEECH_MEMORY` | `6` | how many past exchanges go back to a body as its own memory of being addressed (a mind's context, not the world's) |
 | `PLAYER.SPEAK_COOLDOWN_MINUTES` | `1` | simulated minutes before the same body can be addressed again |
+| `PLAYER.SPEAK_MAX_ATTEMPTS` | `2` | models one question may be asked of when the first line cannot be used (a line the body already said, a line that leaves the world, an empty line). The second attempt goes to a *different* model |
+| `PLAYER.SPEECH_REPEAT_SHARE` | `0.7` | how much of its words two lines may share before the second is the first said again: a body that answers every sentence with the same courtesy is refused, and the refusal is `repeated` in the log |
 | `PLAYER.GIFT_KCAL_MAX` / `GIFT_WATER_L_MAX` | `1 200` / `1.5` | the most one hand can carry in one act |
 | `PLAYER.GIFT_KCAL` / `GIFT_WATER_L` | `600` / `0.8` | the default hand: one meal, one drink |
 | `PLAYER.GIFT_COOLDOWN_MINUTES` | `60` | simulated minutes before the same body can be given matter again (food or water alike) |
@@ -885,6 +887,24 @@ nobody playing is unaffected.
 | `PLAYER.FIRE_ACTIVE_MAX` | `6` | fronts one world may carry at the same time — a limit of the hand, not of the world |
 | `PLAYER.FIRE_MAX_PER_DAY` | `6` | sparks one hand may give in one simulated day, counted from `world_actions` |
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
+Naming (`NAMING` in `packages/world/src/params.ts`, sessions S2/S3). A name is a
+thing a mind says: these are the bounds of one naming act, never a list of names.
+Nothing in the engine contains a name, a syllable table of a language or a proper
+name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay".
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `NAMING.CADENCE_MINUTES` | `20` | simulated minutes between two naming questions: a newborn is named inside the hour it is born |
+| `NAMING.CONCEPT_CADENCE_MINUTES` | `45` | simulated minutes between two questions for a word for an idea |
+| `NAMING.QUESTION_PEOPLE` | `12` | people described in one question (a context budget: the rest are named by the next cadence) |
+| `NAMING.PARTS_MIN` / `PARTS_MAX` | `1` / `3` | words one name may hold — one is a name, three are a longer name; the world does not decide which of them is a "given" or a "family" name, because that distinction is a custom |
+| `NAMING.PART_MIN` / `PART_MAX` | `2` / `20` | characters of one part of a name (letters of any script, an inner hyphen or apostrophe) |
+| `NAMING.NAME_MAX` | `64` | characters of the whole name as it is written down |
+| `NAMING.HABIT_EXAMPLES` | `12` | names of the band shown in a naming question, so a new name sounds like the ones in use |
+| `NAMING.WORD_MIN` / `WORD_MAX` | `2` / `24` | characters of a word for an idea (`ONTOLOGY.LABEL_MAX` is the ceiling) |
+| `NAMING.WORD_PARTS_MAX` | `3` | words one word for an idea may hold ("red water", "cold sleep") |
+| `NAMING.SPREAD_TILES` | `14` | how far from the mind that named an idea the other holders hear the word (56 m) |
+| `NAMING.BAND_TILES` | `60` | the reach of a band's speech: two groups further apart keep two vocabularies |
 
 ## 5. What changed
 
@@ -4329,6 +4349,68 @@ the art direction:
 event, spawn search validates solid ground around the feet, and the deployment
 (Dockerfiles, nginx, compose, build/deploy scripts) is back in the repository.
 
+### Session 51 — the world's own words (2026-11-16)
+
+**The four defects reported, and what each one was.**
+
+1. **Every body answered the same courtesy.** The chat *was* asking the fast
+   chain, and the chain was answering with `groq/allam-2-7b` — a 7B model that
+   returns `Ciao, sto bene grazie e tu come stai?` whatever it is asked. Measured
+   in `conversations` before the fix: three different questions, three identical
+   answers, `via = network`, the same model. Four changes, each one mechanical:
+   the question now comes **first** in the message and the body's state after it
+   (a small model answers the wall of JSON it finds first); a line that repeats
+   one the body already said is refused as `repeated` (share of words shared,
+   `PLAYER.SPEECH_REPEAT_SHARE`); a refused line is retried on a **different**
+   model (`PLAYER.SPEAK_MAX_ATTEMPTS`, `avoid` on the client, cache bypassed so
+   the retry is not served the same answer); and every verdict is recorded per
+   model (`LlmClient.noteAnswer`), so a model whose answers are kept less often
+   than refused is offered last by the chain. The answer is in the language of
+   the sentence that was spoken to the body (`languageOf`: function words, it /
+   en / es / fr / de / pt, `unknown` rather than a guess), not the interface's.
+2. **Nobody had a name.** A body carried an id and nothing else. Naming is now a
+   capability of the world (`packages/world/src/naming.ts`): one question, asked
+   outside the tick every `NAMING.CADENCE_MINUTES`, for everybody who has no
+   name yet; the answer is validated (one to three short sounds of letters, no
+   machinery word, no name two living people carry) and written on the body as
+   `name: { parts, since, by: { agent, via } }`; the namer is a person (the
+   mother, else the oldest named adult, else the band). With the chain off the
+   reflex names them from the sounds of the world, and a child shares a sound
+   with its mother. Nothing in the engine holds a name; the model invents both
+   the sounds and the habit (how many words a name has, what is shared with kin),
+   because the band's custom is the world's to invent.
+3. **Every concept was "not named yet".** `nameIdea`/`lexicon`/`copyWord` were
+   all there: nobody ever *asked*. Now, every `NAMING.CONCEPT_CADENCE_MINUTES`,
+   the world looks for an idea the band holds, has used
+   (`adoption.realisations ≥ TRANSMIT_MIN_REALISATIONS`) and has never named,
+   and asks the people who hold it for the word — the rule described in the
+   interpreter's own physical terms, the band's existing words beside it. The
+   speaker is whoever last did the thing; the other holders within
+   `NAMING.SPREAD_TILES` hear the word and adopt it with the same drift as any
+   other word. Two groups that never met keep two words for one idea, which the
+   Codex shows as a divergence.
+4. **The chronicle showed JSON.** `apps/web/src/ui/chronicle.ts` turns an event
+   into a headline, one or two sentences and a labelled list of the record
+   underneath — in IT and EN — for every engine kind (weather, fire, ground,
+   birth, death, injury, technique, word, naming, collective) with a generic
+   fallback that labels and formats *any* field, so `JSON.stringify` never
+   reaches the screen again. Names are resolved from the bodies beside it: an
+   event recorded before somebody was named says `someone unnamed`, because that
+   is what happened.
+
+**The screen, in the same session**: the name is the first line of an inhabitant
+in the drawer, the title of the sheet, and the header of the chat; the id is
+small beside it, because it is the engine's and not the world's.
+
+**Verification.** `tsc` on `packages/world`, `packages/llm`, `apps/server`,
+`apps/web` green. New suites: `packages/world/test/naming.test.ts` (10 tests: the
+gate a name passes, the reflex, the language detector, the repeated line) and
+`apps/server/test/naming.test.ts` (6 tests: the band named by a model and
+journaled, a name that names two people refused, everybody named by the reflex
+with a child sharing its mother's sound, an idea named by its holders and heard
+by them, no word for something nobody has done, a word of the world when no mind
+answers). Full suite: see §6.
+
 ## 6. Audits of this session
 
 ### Session 49 — a mind that learns
@@ -6562,3 +6644,28 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   networks for S2/S9.
 - The `chunkCache`/`BLOCK_CACHE` are per process; a restart rebuilds them from the
   seed without loss.
+
+- **Names depend on the chain for invention, and the world says so.** With the
+  gateway off every name comes from the reflex (`by.via = 'reflex'`), which knows
+  heredity and phonetics and no taste: a band named without a model has names
+  that sound like one language and no habit the band chose. This is the
+  equivalent fallback of §"Determinism, LLM, replay" and it is marked in the
+  record, never hidden. Declared debt: a reflex cannot invent a custom (two
+  words for a name, a word that says what the thing does).
+- **A band is named one question at a time** (`NAMING.QUESTION_PEOPLE` 12): a
+  band of forty people takes four cadences — eighty simulated minutes — to be
+  named, and whoever is named last is `not named yet` on the screen until then.
+  On the deployed world (18 bodies, 41 unnamed ideas) that is two naming
+  cadences and one word every 45 simulated minutes.
+- **A word for an idea waits for the idea to be used** (`adoption.realisations ≥
+  ONTOLOGY.TRANSMIT_MIN_REALISATIONS`). An idea that exists on a body and was
+  never done stays unnamed on purpose: a word is for a thing a band does.
+- **Chat quality is a property of the models the gateway offers.** The world now
+  refuses the line a body already said, retries on another model and demotes the
+  model that produced it, but a model that has never been asked anything can
+  still answer plausibly and wrongly once. The ledger is per model, in memory,
+  and it is visible in Admin → LLM (`refused` / `kept` per model).
+- **The chronicle knows the engine's kinds by name.** A new event kind renders as
+  its labelled fields until a sentence is written for it — by design: the
+  generic fallback is what keeps the chronicle readable for a kind nobody has
+  taught it, and no sentence ever names a culture.

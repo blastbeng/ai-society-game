@@ -114,6 +114,16 @@ export interface ModelHealth {
   /** Consecutive attributable failures since the last success. */
   failures: number;
   successes: number;
+  /**
+   * Answers this model gave that the caller could not use — a line that repeated
+   * itself, an answer that left the world, a schema it never filled. It is not a
+   * failure of the protocol (the gateway answered 200) but a failure of the
+   * *role*, and it is measured per model so that the chain stops offering the
+   * task to a model that cannot do it. Two counters, both kept: a model with one
+   * refusal is not demoted, a model that refuses as often as it is kept is.
+   */
+  refused: number;
+  kept: number;
   blacklistedUntil: number;
   /** The sentence last served, in ms. */
   ttlMs: number;
@@ -460,6 +470,27 @@ export class LlmClient {
     this.window = [];
   }
 
+  /**
+   * Record a verdict on an answer a caller already has.
+   *
+   * The gateway answers, the protocol is right, and the answer is still not the
+   * one the question asked for: a body that replies with a stock greeting to
+   * every sentence, a name that is not a name. Only the caller can tell, because
+   * only the caller knows what the answer was for; what the client does with the
+   * verdict is general — a model whose answers are refused more often than kept
+   * is offered last, so the chain learns which model can hold a role.
+   *
+   * It is in memory, like the health of a model: a measurement of the engine's
+   * routing, never state of the world, and never in the snapshot.
+   */
+  noteAnswer(model: string, usable: boolean): void {
+    if (!model) return;
+    const health = this.health.get(model) || this.freshHealth();
+    if (usable) health.kept++;
+    else health.refused++;
+    this.health.set(model, health);
+  }
+
   /** The configuration as it may be shown: the key is masked, the rest is exact. */
   summary(): LlmSummary {
     const models = new Map<string, LlmModelView>();
@@ -546,7 +577,17 @@ export class LlmClient {
    */
   async complete(
     messages: ChatMessage[],
-    opts: { json?: boolean; maxTokens?: number; chain?: ChainName; images?: string[]; deadlineMs?: number } = {},
+    opts: {
+      json?: boolean; maxTokens?: number; chain?: ChainName; images?: string[];
+      deadlineMs?: number;
+      /**
+       * Models this ask must not be offered to. It is how a caller retries a
+       * question after an answer it could not use: the gateway is fine, the
+       * protocol is fine, and the model simply played another role — asking it
+       * again is asking the same model to be somebody else.
+       */
+      avoid?: readonly string[];
+    } = {},
   ): Promise<Completion> {
     const chainName: ChainName =
       opts.chain === 'fast' ? 'fast' : opts.chain === 'vision' ? 'vision' : 'primary';
@@ -562,7 +603,11 @@ export class LlmClient {
     // An answer already in hand costs nothing: it is not a model request, so it
     // does not spend the budget and it is not stopped by an open breaker.
     const key = JSON.stringify([chainName, this.config.maxTokens, opts.json ?? false, asked]);
-    const hit = this.cache.get(key);
+    // A retry that excludes a model is a retry *because the first answer could
+    // not be used*: serving the same answer out of the cache would ask the same
+    // model to be somebody else. The cache is read and written only when the
+    // question is being asked of the whole chain.
+    const hit = opts.avoid?.length ? undefined : this.cache.get(key);
     if (hit) {
       this.cacheHits++;
       this.log({ kind: 'ask', chain: chainName, model: hit.model, tried: [hit.model], ok: true, latencyMs: 0, status: null, via: 'cache', reason: null });
@@ -621,6 +666,7 @@ export class LlmClient {
       for (const model of this.ordered(group)) {
         if (used.has(model.id)) continue;
         used.add(model.id);
+        if (opts.avoid?.includes(model.id)) continue;
         if (attempts >= this.policy.attemptsPerAsk) {
           stopped = 'ceiling';
           break walk;
@@ -646,7 +692,7 @@ export class LlmClient {
           this.lastModel = model.id;
           this.recordSuccess(model.id);
           this.closeBreaker();
-          this.remember(key, out.content, model.id);
+          if (!opts.avoid?.length) this.remember(key, out.content, model.id);
           this.log({ kind: 'ask', chain: chainName, model: model.id, tried, ok: true, latencyMs: out.latencyMs, status: 200, via: 'network', reason: null });
           return { content: out.content, model: model.id, latencyMs: out.latencyMs, via: 'network', tried };
         } catch (err) {
@@ -961,11 +1007,17 @@ export class LlmClient {
     const tiers: LlmModel[][] = [[], [], []];
     for (const model of group) {
       const health = this.health.get(model.id);
-      const tier = health && health.successes > 0 && health.failures === 0
-        ? 0
-        : !health || (health.failures === 0 && health.strikes === 0)
-          ? 1
-          : 2;
+      // A model that answers but plays the wrong role is demoted like a model
+      // that fails: the chain is ordered by what the world measured, not by the
+      // order an operator typed once. Two refusals and nothing kept is enough.
+      const wrongRole = !!health && health.refused >= 2 && health.refused > health.kept;
+      const tier = wrongRole
+        ? 2
+        : health && health.successes > 0 && health.failures === 0
+          ? 0
+          : !health || (health.failures === 0 && health.strikes === 0)
+            ? 1
+            : 2;
       tiers[tier].push(model);
     }
     return tiers.flatMap((tier) => this.interleave(this.shuffled(tier)));
@@ -1013,7 +1065,10 @@ export class LlmClient {
   }
 
   private freshHealth(): ModelHealth {
-    return { failures: 0, successes: 0, blacklistedUntil: 0, ttlMs: 0, strikes: 0, lastFailureAt: 0, reason: '' };
+    return {
+      failures: 0, successes: 0, refused: 0, kept: 0,
+      blacklistedUntil: 0, ttlMs: 0, strikes: 0, lastFailureAt: 0, reason: '',
+    };
   }
 
   private recordSuccess(id: string): void {

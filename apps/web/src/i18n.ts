@@ -17,6 +17,9 @@ const EN: Dict = {
   body: 'Body',
   bodies: 'Bodies',
   sex: 'Sex',
+  /** A body nobody has named yet: a fact about the world, never a placeholder name. */
+  unnamedPerson: 'not named yet',
+  severityHint: 'How heavy the event is, as the simulation measured it',
   female: 'Female',
   male: 'Male',
   age: 'Age',
@@ -545,6 +548,8 @@ const IT: Dict = {
   body: 'Corpo',
   bodies: 'Corpi',
   sex: 'Sesso',
+  unnamedPerson: 'senza nome',
+  severityHint: 'Quanto pesa l’evento, come lo ha misurato la simulazione',
   female: 'Femmina',
   male: 'Maschio',
   age: 'Età',
