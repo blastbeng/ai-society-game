@@ -179,3 +179,64 @@ describe('the band names what it has worked out', () => {
     expect(body.lexicon[0].word.length).toBeGreaterThan(1);
   });
 });
+
+/**
+ * The room a naming answer is given.
+ *
+ * Measured on the deployed world: the chain was answering, the will was being
+ * accepted, and yet *every* name in the band came back as a reflex — because a
+ * naming answer is a batch and the engine's default budget was spent thinking
+ * before a single name was written. What is proven here is the request, not a
+ * model's taste: a naming question asks for more room than the default, and a
+ * word for an idea asks for the same.
+ */
+describe('a naming question asks for room to answer', () => {
+  /** A client that answers every call the same way and remembers what it was asked. */
+  function asked(): { client: LlmClient; bodies: Array<Record<string, unknown>> } {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchImpl = (async (_url: string, init: { body?: string }) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = new LlmClient(
+      {
+        baseUrl: 'http://gateway.invalid/v1',
+        apiKey: 'test-key',
+        timeoutMs: 1_000,
+        budgetPerMinute: 100,
+        maxTokens: 200,
+        chain: [[{ id: 'fake-model' }]],
+        jsonMode: true,
+      },
+      { fetchImpl, random: () => 0.99, now: () => 1_000_000 },
+    );
+    return { client, bodies };
+  }
+
+  it('asks for the batch\'s room, not the default of the engine', async () => {
+    const rt = runtime();
+    const recorder = asked();
+    const deliberator = new Deliberator({ client: recorder.client });
+
+    await deliberator.maybeName(rt);
+
+    expect(recorder.bodies.length).toBeGreaterThan(0);
+    for (const body of recorder.bodies) {
+      expect(body.max_tokens).toBe(NAMING.ANSWER_TOKENS);
+      expect(Number(body.max_tokens)).toBeGreaterThan(200);
+    }
+  });
+
+  it('asks for the same room for the word of an idea', async () => {
+    const rt = runtime();
+    const body = rt.sim.bodies[0];
+    body.techniques.push(held(rt, body.id));
+    const recorder = asked();
+    const deliberator = new Deliberator({ client: recorder.client });
+
+    await deliberator.maybeNameConcept(rt);
+
+    expect(recorder.bodies.length).toBeGreaterThan(0);
+    expect(recorder.bodies[0].max_tokens).toBe(NAMING.ANSWER_TOKENS);
+  });
+});

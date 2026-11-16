@@ -957,6 +957,17 @@ export const NAMING = {
    * the rest, and a world with a band of forty names forty people in five asks.
    */
   QUESTION_PEOPLE: 12,
+  /**
+   * Room the answer to a naming question is given, in tokens.
+   *
+   * A naming answer is a *batch*: an id and one to three sounds for every person
+   * in the question, in JSON. Measured on this deployment, a reasoning model
+   * given the engine's default 700 tokens spent all of them thinking and
+   * answered nothing — the band came back named by the reflex while a model was
+   * answering. 1200 tokens is the room one batch needs. It is the budget of a
+   * *request*, never of the world.
+   */
+  ANSWER_TOKENS: 1200,
   /** Parts one name may hold: one word, or a name and a family word, or three. */
   PARTS_MIN: 1,
   PARTS_MAX: 3,

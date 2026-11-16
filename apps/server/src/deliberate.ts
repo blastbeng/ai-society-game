@@ -659,9 +659,12 @@ export class Deliberator {
     if (this.client?.enabled) {
       try {
         const prompt = namingPrompt({ people, habit, lang: 'en' });
+        // A naming answer is a batch, and a batch needs room: see
+        // `NAMING.ANSWER_TOKENS`. Measured on this deployment, the default budget
+        // was spent thinking and the whole band came back named by the reflex.
         const completion = await this.client.complete(
           [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-          { json: true },
+          { json: true, maxTokens: NAMING.ANSWER_TOKENS },
         );
         model = completion.model;
         answer = completion.content;
@@ -847,7 +850,7 @@ export class Deliberator {
         });
         const completion = await this.client.complete(
           [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-          { json: true },
+          { json: true, maxTokens: NAMING.ANSWER_TOKENS },
         );
         model = completion.model;
         answer = completion.content;

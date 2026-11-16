@@ -897,6 +897,7 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `NAMING.CADENCE_MINUTES` | `20` | simulated minutes between two naming questions: a newborn is named inside the hour it is born |
 | `NAMING.CONCEPT_CADENCE_MINUTES` | `45` | simulated minutes between two questions for a word for an idea |
 | `NAMING.QUESTION_PEOPLE` | `12` | people described in one question (a context budget: the rest are named by the next cadence) |
+| `NAMING.ANSWER_TOKENS` | `1200` | room the **answer** to a naming question is given. A naming answer is a batch (an id and one to three sounds per person, in JSON); at the engine's default 700 a reasoning model spent everything it had thinking and answered nothing, and the band came back named by the reflex while a model was answering |
 | `NAMING.PARTS_MIN` / `PARTS_MAX` | `1` / `3` | words one name may hold — one is a name, three are a longer name; the world does not decide which of them is a "given" or a "family" name, because that distinction is a custom |
 | `NAMING.PART_MIN` / `PART_MAX` | `2` / `20` | characters of one part of a name (letters of any script, an inner hyphen or apostrophe) |
 | `NAMING.NAME_MAX` | `64` | characters of the whole name as it is written down |
@@ -4401,6 +4402,18 @@ event, spawn search validates solid ground around the feet, and the deployment
 **The screen, in the same session**: the name is the first line of an inhabitant
 in the drawer, the title of the sheet, and the header of the chat; the id is
 small beside it, because it is the engine's and not the world's.
+
+**The deployed world, measured.** The first live run named all 18 bodies — but
+the `name` events said `via: reflex`: the chain was answering (the will was
+accepted twice), and the naming question was still being refused. The reason was
+the *request*, not the world: a naming answer is a batch, and at the engine's
+default 700 tokens the free reasoning models spent everything thinking and
+returned nothing (`truncated before answering`, then the question's 12-second
+deadline). Asked with `NAMING.ANSWER_TOKENS`, the same prompt against the same
+gateway answered in one model:
+`{"names":[{"id":"b1","parts":["quv","yrr"]},…]}` — validated by the same gate.
+The two naming calls now ask for that room (`apps/server/test/naming.test.ts`
+asserts the request, so the regression cannot come back silently).
 
 **Writing the test found two defects of the new formatter, fixed here.** The
 generic fallback wrote the numbers twice — once as a sentence, once in the list
