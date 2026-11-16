@@ -296,8 +296,8 @@ describe('a technique changes what a foraging body gets', () => {
     throw new Error('no food near the spawn');
   }
 
-  function forager(): ReturnType<typeof spawnBand>[number] {
-    const body = spawnBand(SEED, spawn, 0, world)[0];
+  function forager(into: BodyWorld = world): ReturnType<typeof spawnBand>[number] {
+    const body = spawnBand(SEED, spawn, 0, into)[0];
     const spot = foodTile();
     body.x = spot.x;
     body.y = spot.y;
@@ -314,17 +314,24 @@ describe('a technique changes what a foraging body gets', () => {
   }
 
   it('gains more from the same ground when a rule it paid for is in force', () => {
+    // Two worlds with one seed, so that the *ground* is the same in both arms:
+    // since the ground gives a share of what stands on it (session 50), two
+    // bodies gathering the same patch in the same minute would not be a
+    // comparison of a rule but of who ate first — the second would find 0.65 of
+    // the first's harvest, and the ratio this test asserts would be 0.91
+    // instead of the technique's own factor.
+    const other = new BodyWorld(SEED);
     const plain = forager();
-    const learner = forager();
+    const learner = forager(other);
     learner.baselines['forage.kcal'] = { mean: 60, n: 8 };
     // A condition that holds for this body now: the trial starts here.
     withRule(learner, { cost: [], when: { fact: 'body.health', op: 'gt', value: 0.1 } });
-    expect(fireTechniques(learner, factsOfBody(world, learner, 1), 1)).toHaveLength(1);
+    expect(fireTechniques(learner, factsOfBody(other, learner, 1), 1)).toHaveLength(1);
 
     const plainBefore = plain.energyKcal;
     const learnerBefore = learner.energyKcal;
     stepBodies(world, [plain], 2, 0.05);
-    stepBodies(world, [learner], 2, 0.05);
+    stepBodies(other, [learner], 2, 0.05);
     const plainGain = plain.energyKcal - plainBefore;
     const learnerGain = learner.energyKcal - learnerBefore;
 
