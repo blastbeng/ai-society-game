@@ -4469,8 +4469,19 @@ question is given room to answer), `apps/server/test/chat.test.ts` (3 tests
 against a real OpenAI-compatible endpoint: a courtesy that answers nothing is
 replaced by the second mind's line, the first line that at least spoke is kept
 when no mind answers, and a greeting is answered once) and three tests in
-`packages/world/test/speech.test.ts` for `answersQuestion` itself. Full suite:
-see §6.
+`packages/world/test/speech.test.ts` for `answersQuestion` itself.
+
+**The world, after the deploy** (`society`, 2026-11-16 17:4x–18:1x UTC):
+`/api/health` 200; all **18 bodies named** (`["Shaerben","Khurte"]`, `["Zua"]`,
+…, every one with `by.agent` = the person who named them and `by.via`); the
+first `word` event with `via: model` (`Sorilix` at tick 5564.85) after the two
+questions stopped sharing a deadline; `/api/status` ticking, 82 events, digest
+`f74bd396052ffd73`. The chat, replayed on the deployed gateway against the same
+bodies: `chi sei e dove posso trovare acqua?` → *"Sono un bambino di cinque anni
+e l'acqua è dentro di me, ma non so dove trovarla."* (`openrouter/free`), and
+`ciao, come stai?` → *"Io sono una donna, qui nel prato."*
+(`groq/qwen/qwen3.8-27b`) — neither is the courtesy, both are the body's own
+world. Full suite: see §6.
 
 ## 6. Audits of this session
 
@@ -6757,10 +6768,14 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   ONTOLOGY.TRANSMIT_MIN_REALISATIONS`). An idea that exists on a body and was
   never done stays unnamed on purpose: a word is for a thing a band does.
 - **Chat quality is a property of the models the gateway offers.** The world now
-  refuses the line a body already said, retries on another model and demotes the
-  model that produced it, but a model that has never been asked anything can
-  still answer plausibly and wrongly once. The ledger is per model, in memory,
-  and it is visible in Admin → LLM (`refused` / `kept` per model).
+  refuses the line a body already said, asks a second mind when the first only
+  greeted, and demotes the models that do not answer, but a model that has never
+  been asked anything can still answer plausibly and wrongly once. The chain is
+  also *thin*: measured on the deployed gateway on 2026-11-16, one question lost
+  every model it was offered (ollama-cloud `HTTP 402`, groq `timeout after
+  6073 ms`, then the question's own deadline), and the body answered from its
+  own state — the contract, and not an answer. The ledger is per model, in
+  memory, and it is visible in Admin → LLM (`refused` / `kept` per model).
 - **The chronicle knows the engine's kinds by name.** A new event kind renders as
   its labelled fields until a sentence is written for it — by design: the
   generic fallback is what keeps the chronicle readable for a kind nobody has
