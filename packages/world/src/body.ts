@@ -1,4 +1,4 @@
-import { BODY, FIRE, WORLD } from './params';
+import { BODY, FIRE, POLICY, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -20,6 +20,11 @@ import {
   type ActiveEffect, type Baseline, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import { forgetWord, type Lexeme } from './lexicon';
+import type { PolicyRecord, PolicySample } from '@ais/policy';
+import {
+  chooseDiscretionary, learningOf, newBodyPolicy, normalizeBodyPolicy, noteGain, recordSituation, settlePolicy,
+  situationVector, trainPolicy, type BodyPolicyState, type LearningVerdict, type NeedsAt, type PolicySituation,
+} from './policy';
 
 /**
  * The body of a human being with empty hands.
@@ -170,6 +175,15 @@ export interface Body {
    * names.
    */
   lexicon: Lexeme[];
+  /**
+   * What this body has learned from living (S5). The policy itself is one and
+   * shared by the world (`BodyWorld.policy`), because the architecture is shared
+   * and the *situations* are what differ; what belongs to the individual is its
+   * own situation at the last discretionary act, the needs it had then, and the
+   * running record of what its acts gave it — which is what makes "learning
+   * demonstrated" a claim about a person and never about the world.
+   */
+  policy: BodyPolicyState | null;
   /** The rules in force on this body right now, with the trial they are paying for. */
   effects: ActiveEffect[];
   /** The body's own running mean of what an outcome gives it, per outcome. */
@@ -254,6 +268,20 @@ export interface BodyView {
   distress: number;
   /** How much harm it expects from what it can see, 0..1. */
   fear: number;
+  /**
+   * What this body has learned from its own life (S5): the pre/post comparison
+   * of what its own acts gave it, and the explicit verdict. "Learning not yet
+   * demonstrated" is an answer, not an empty field — a body without enough
+   * evidence is declared exactly that, never "learned".
+   */
+  learning: {
+    acts: number;
+    samples: number;
+    first: number;
+    recent: number;
+    demonstrated: boolean;
+    verdict: 'learning demonstrated' | 'learning not yet demonstrated';
+  } | null;
   /** The will in force on this body, as the sheet shows it: an order, not a goal. */
   intent: { action: BodyAction; until: number; because: string; sharedBy: number } | null;
   /**
@@ -376,9 +404,49 @@ export class BodyWorld {
   private fires: readonly Fire[] = [];
   /** The simulated minute the senses are read at: a scar regrows with it. */
   now = 0;
+  /**
+   * The policy the band proposes from (S5).
+   *
+   * It is **one and shared**, as the constitution requires: every body of the
+   * world reads these weights and no body has its own. It is state of the
+   * *world* — the server hands in the record the snapshot holds, a replay hands
+   * in the same one — and `null` is a band that has no policy at all (the body
+   * layer without S5), which is what every world built before this existed is
+   * until it is given one.
+   */
+  policy: PolicyRecord | null = null;
 
   constructor(readonly seed: number) {
     this.water = new WaterReach(seed);
+  }
+
+  /** Take the world's policy. Comparison by reference, like the air and the ground. */
+  setPolicy(policy: PolicyRecord | null | undefined): void {
+    this.policy = policy ?? null;
+  }
+
+  /**
+   * File one experience in the policy's training pool.
+   *
+   * The pool is a **training window**, not the world's memory: a mind keeps what
+   * it can learn from, and the oldest sample leaves when the window is full.
+   * Nothing about the world is lost by it — the chronicle is the record of what
+   * happened, and the body's own situation and outcomes are kept whole on the
+   * body.
+   */
+  learn(sample: PolicySample): void {
+    const policy = this.policy;
+    if (!policy) return;
+    policy.pool.push(sample);
+    if (policy.pool.length > POLICY.POOL) policy.pool.splice(0, policy.pool.length - POLICY.POOL);
+  }
+
+  /** Take one training step if the cadence is due. Outside every body's decision. */
+  trainIfDue(tick: number): boolean {
+    const policy = this.policy;
+    if (!policy) return false;
+    const step = trainPolicy(policy, tick);
+    return !!step && !step.rejected;
   }
 
   /**
@@ -1251,6 +1319,188 @@ export function factsOfBody(world: BodyWorld, body: Body, tick: number): FactShe
  * they search, how cautious they are and how much reserve they keep before
  * acting — all continuous, all from their own state.
  */
+/** The five numbers an act of this body is measured on when its window closes. */
+function needsNow(body: Body): NeedsAt {
+  return {
+    energy: energyFraction(body),
+    water: waterFraction(body),
+    warmth: warmthFraction(body),
+    fatigue: body.fatigue,
+    injury: body.injury,
+  };
+}
+
+/**
+ * Close the act this body took last and file what it gave (S5).
+ *
+ * The experience is *this body's*: its situation, its act, the change in its own
+ * stores, and the minute it happened. It goes to the shared training pool with
+ * the body's id as its provenance, and the body's own statistics carry the
+ * gain so that "learning demonstrated" can be asked of a person.
+ */
+function settleAct(world: BodyWorld, body: Body, tick: number, alive: boolean): void {
+  const state = body.policy;
+  if (!state) return;
+  const sample = settlePolicy(state, needsNow(body), tick, alive);
+  if (!sample) return;
+  sample.bodyId = body.id;
+  noteGain(state, sample.gain);
+  world.learn(sample);
+}
+
+/**
+ * What a body does with its time when nothing it needs is failing (S5): the one
+ * tier of the decision the reflexes leave to the mind.
+ *
+ * The verb is proposed by the shared policy from *this body's* situation, and it
+ * is only taken if the ground can actually support it: `forage` needs something
+ * growing within reach, `shelter` needs a windbreak, and a verb that cannot be
+ * taken at all falls back to the most probable one that can. Nothing is invented
+ * here — the vocabulary is the body's own four quiet actions.
+ *
+ * Returns true when it ordered an action; false when the body has no policy or
+ * nothing the policy proposed can be done where it stands, in which case the
+ * caller's own fallback speaks.
+ */
+function chooseQuietly(world: BodyWorld, body: Body, tick: number, seen: ReturnType<typeof perceive>, needs: NeedsAt): boolean {
+  const policy = world.policy;
+  const state = body.policy;
+  if (!policy || !state) return false;
+  const here = world.local(Math.round(body.x), Math.round(body.y));
+  const env = environmentFor(world, body, tick);
+  const daylight = daylightAt(body, tick);
+  const known = seen.all.filter((other) => other.posture !== 'dead');
+  let trust = 0;
+  let fear = 0;
+  let company = 0;
+  for (const other of known) {
+    trust = Math.max(trust, warmthPreference(body, other.id));
+    fear = Math.max(fear, fearOf(body, other.id));
+    if (other.distance < BODY.HUDDLE_RADIUS_TILES) company++;
+  }
+  const leash = BODY.HOME_RADIUS_TILES * (0.45 + 0.35 * (1 - body.caution) + 0.3 * body.endurance);
+  const drift = Math.hypot(body.x - body.homeX, body.y - body.homeY);
+  const situation: PolicySituation = {
+    water: needs.water,
+    energy: needs.energy,
+    reserve: reserveFraction(body),
+    warmth: needs.warmth,
+    fatigue: body.fatigue,
+    injury: body.injury,
+    health: body.health,
+    daylight,
+    night: daylight < BODY.NIGHT_DAYLIGHT ? 1 : 0,
+    rain: env.wetness > 0.15 ? 1 : 0,
+    airC: clamp((env.airC + 20) / 55, 0, 1),
+    wind: clamp(env.windSpeed / 20, 0, 1),
+    wetness: env.wetness,
+    shade: env.shade,
+    shelter: env.shelter,
+    foodHere: clamp(here.food, 0, 1),
+    waterHere: here.waterNear ? 1 : 0,
+    drift: clamp(drift / Math.max(1, leash), 0, 1),
+    known: clamp(known.length / 6, 0, 1),
+    trust: clamp(trust, 0, 1),
+    fear: clamp(fear, 0, 1),
+    distress: clamp(body.distress, 0, 1),
+    caution: clamp(body.caution, 0, 1),
+    endurance: clamp(body.endurance, 0, 1),
+    company: clamp(company / BODY.HUDDLE_SHARERS, 0, 1),
+    techniques: clamp(body.techniques.length / 8, 0, 1),
+    female: body.sex === 'female' ? 1 : 0,
+    crowding: clamp(body.crowding, 0, 1),
+  };
+  const features = situationVector(situation);
+  // The draw that makes a mind explore comes from the body's own identity and
+  // the minute, never from a clock: the same world at the same minute proposes
+  // the same thing.
+  const u = hash2(hashId(body.id) ^ Math.imul(state.acts + 1, 0x9e3779b1), Math.round(tick), 3);
+  const choice = chooseDiscretionary(policy, features, u);
+  // What the ground allows, in the order of the distribution: the proposed verb
+  // first, then the others by how probable the mind held them.
+  const order = choice.probs
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => b.p - a.p || a.i - b.i)
+    .map((entry) => entry.i);
+  if (order[0] !== choice.index) {
+    order.splice(order.indexOf(choice.index), 1);
+    order.unshift(choice.index);
+  }
+  for (const index of order) {
+    const verb = POLICY_ACTION_ORDER[index];
+    const taken = takeQuietVerb(world, body, tick, verb, here);
+    if (!taken) continue;
+    recordSituation(state, features, index, needs, tick);
+    body.action = taken.action;
+    body.goalX = taken.goalX;
+    body.goalY = taken.goalY;
+    body.actionUntil = tick + taken.minutes;
+    if (verb === 'idle') {
+      const watch = seen.nearest;
+      if (watch) body.facing = facingToward(watch.bearing);
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The policy's verbs in the order the network was built for. It is a mapping
+ * from an index to a primitive action of this file, not a table of behaviours:
+ * each one is executed by the same branch of `stepBodies` it always was.
+ */
+const POLICY_ACTION_ORDER: readonly BodyAction[] = ['idle', 'wander', 'forage', 'shelter'];
+
+/**
+ * Do one of the quiet verbs where the body stands, or say it cannot be done.
+ *
+ * The three that need ground — a place to gather, a place out of the wind, a
+ * place to walk to — are searched with the same `scan` and the same step the
+ * reflexes use, so a proposal the policy makes is exactly as possible as a
+ * reflex would be. `null` means "here, not now", and the caller tries the next
+ * verb the mind held probable.
+ */
+function takeQuietVerb(
+  world: BodyWorld,
+  body: Body,
+  tick: number,
+  verb: BodyAction,
+  here: { walkable: boolean; food: number; shelter: number; water: boolean },
+): { action: BodyAction; goalX: number | null; goalY: number | null; minutes: number } | null {
+  switch (verb) {
+    case 'idle':
+      return { action: 'idle', goalX: null, goalY: null, minutes: BODY.WANDER_MINUTES };
+    case 'forage': {
+      const spot = here.walkable && here.food > 0.16
+        ? { x: Math.round(body.x), y: Math.round(body.y) }
+        : scan(world, body, (s) => s.walkable && s.food > 0.16);
+      if (!spot) return null;
+      return { action: 'forage', goalX: spot.x, goalY: spot.y, minutes: BODY.DECISION_MINUTES };
+    }
+    case 'shelter': {
+      const spot = here.shelter > 0.28 && !here.water
+        ? { x: Math.round(body.x), y: Math.round(body.y) }
+        : scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
+      if (!spot) return null;
+      return { action: 'shelter', goalX: spot.x, goalY: spot.y, minutes: BODY.SHELTER_MINUTES };
+    }
+    case 'wander': {
+      const roll = hash2(world.seed ^ 0x51ee1, Math.round(body.x * 3), Math.round(tick / BODY.DECISION_MINUTES));
+      const leash = BODY.HOME_RADIUS_TILES * (0.45 + 0.35 * (1 - body.caution) + 0.3 * body.endurance);
+      const angle = body.bearing + roll * Math.PI * 2;
+      const r = 3 + roll * 6;
+      return {
+        action: 'wander',
+        goalX: clamp(body.homeX + Math.cos(angle) * r, body.homeX - leash, body.homeX + leash),
+        goalY: clamp(body.homeY + Math.sin(angle) * r, body.homeY - leash, body.homeY + leash),
+        minutes: BODY.WANDER_MINUTES,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] = [], grid?: BodyGrid<Body>): void {
   if (body.cause) return;
   body.lastDecision = tick;
@@ -1265,6 +1515,14 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   const energy = energyFraction(body);
   const daylight = daylightAt(body, tick);
   const night = daylight < BODY.NIGHT_DAYLIGHT;
+  /**
+   * The act this body took last is closed here, before it takes the next one,
+   * with what it gave its own stores (S5). This is the only place an experience
+   * is born: a body learns from what happened to it between two decisions, and
+   * from nothing else.
+   */
+  const needs = needsNow(body);
+  settleAct(world, body, tick, true);
   // The eyes reach further by day than by night, and further under a full moon
   // than under a new one: the ears do not care about either.
   const sightTiles = sightTilesOf(body, tick, daylight);
@@ -1668,6 +1926,18 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     body.actionUntil = tick + BODY.WANDER_MINUTES;
     return;
   }
+  /**
+   * 6a. The mind's own tier (S5).
+   *
+   * Everything above is a body keeping itself alive; this is what the same body
+   * does with an hour in which nothing is failing. The shared policy proposes
+   * one of the four quiet verbs from *this* body's situation — its stores, the
+   * light, the air, what grows under its feet, the people it holds in mind and
+   * what it feels toward them — and the proposal is carried out only where the
+   * ground allows it. A band that has no policy keeps the fallback below, which
+   * is the body layer as it was before this tier existed.
+   */
+  if (chooseQuietly(world, body, tick, seen, needs)) return;
   const roll = hash2(world.seed ^ 0x51ee1, Math.round(body.x * 3), Math.round(tick / BODY.DECISION_MINUTES));
   if (roll < 0.45) {
     body.action = 'idle';
@@ -2107,6 +2377,9 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       body.diedAt = tick;
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
+      // The last act this body took still has an outcome, and it is the last one
+      // it can teach: death closes the window it opened (S5).
+      settleAct(world, body, tick, false);
       events.push(deathEvent(body, tick, 'age'));
       continue;
     }
@@ -2120,6 +2393,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       body.diedAt = tick;
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
+      settleAct(world, body, tick, false);
       events.push(deathEvent(body, tick, body.cause));
       continue;
     }
@@ -2328,6 +2602,14 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // Bodies occupy volume: two of them cannot stand in the same place. This runs
   // after everybody has moved, so a step never puts a body inside another one.
   resolveSpacing(world, bodies, tick);
+  /**
+   * The policy takes its step once the whole band has acted, never in the middle
+   * of a decision: a body proposes with the weights of the minute it decided, and
+   * the step is a function of the outcomes of the minutes that ended. It is one
+   * step per `POLICY.TRAIN_EVERY_MINUTES`, local, deterministic and journaled,
+   * and nothing in the world waits for it.
+   */
+  if (bodies.length) world.trainIfDue(tick);
   return events;
 }
 
@@ -2629,6 +2911,9 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     lexicon: [],
     effects: [],
     baselines: {},
+    // A mind that has lived nothing: no proposal pending, nothing measured. It
+    // starts learning from the first quiet hour it takes.
+    policy: newBodyPolicy(),
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -2890,6 +3175,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     lexicon: [],
     effects: [],
     baselines: {},
+    policy: newBodyPolicy(),
     action: 'idle',
     engaged: false,
     actionUntil: tick,
@@ -2905,6 +3191,19 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     facing: Math.floor(r(19) * 8),
     cause: null,
     diedAt: null,
+  };
+}
+
+/** What the interface shows of a body's own learning: the numbers, rounded. */
+function learningView(state: BodyPolicyState): NonNullable<BodyView['learning']> {
+  const verdict: LearningVerdict = learningOf(state);
+  return {
+    acts: verdict.acts,
+    samples: verdict.samples,
+    first: round(verdict.first, 4),
+    recent: round(verdict.recent, 4),
+    demonstrated: verdict.demonstrated,
+    verdict: verdict.verdict,
   };
 }
 
@@ -2959,6 +3258,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     })),
     distress: round(body.distress, 2),
     fear: round(body.fear, 2),
+    learning: body.policy ? learningView(body.policy) : null,
     intent: body.intent
       ? { action: body.intent.action, until: round(body.intent.until, 1), because: body.intent.because, sharedBy: body.intent.sharedBy ?? 0 }
       : null,
@@ -3037,6 +3337,10 @@ export function normalizeBody(body: Body, tick: number): Body {
   if (!Array.isArray(body.lexicon)) body.lexicon = [];
   if (!Array.isArray(body.effects)) body.effects = [];
   if (!body.baselines || typeof body.baselines !== 'object' || Array.isArray(body.baselines)) body.baselines = {};
+  // A snapshot written before a body learned from its own life has no policy
+  // state. The past is not invented: it starts with an empty situation and the
+  // next quiet act it takes is its first experience.
+  body.policy = normalizeBodyPolicy(body.policy);
   // A home range is a place, and a place is a tile. A snapshot written before
   // session 33 carries a home on the corner where four tiles meet, because the
   // band was spawned at `tile + 0.5`; it is snapped to the tile its own read

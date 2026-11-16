@@ -290,7 +290,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
 | S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
-| S5 — individuals that learn | not started | `packages/policy` |
+| S5 — individuals that learn | **in progress (session 49: the mechanism, measured)** | `packages/policy`: one shared network (28 physical features → 12 ReLU → the body's 4 quiet verbs), one REINFORCE step with a running baseline and a documented exploration floor, a rollback that keeps the last good weights, a digest in the state hash, a training pool that is a window of a mind. Experiences are born only from a measured window of the body's own stores (`gainOf`), the step is taken once per hour of simulated time after the whole band has acted, and the proof is per body: its first `PROOF_WINDOW` outcomes against everything since, with a Welch confidence interval. Measured: 30 simulated days on seeds 1234 and 7 → **3 and 6 of 18 bodies "learning demonstrated"**, all four verbs still lived, the shared policy on the verb that pays (gathering, −0.06/h against −0.19 for idling), and the band's mean outcome turned from −0.22/h (collapsed weights) to +0.05/h at 60 days on seed 1234. Still open: the LLM chain as the curator of batches (deterministic fallback is what ships), per-body checkpoints beyond the shared record, and the S5 clause "two individuals diverge" beyond outcomes (their *situations* differ; the weights are one by design) |
 | S6 — widening world | not started | migration, settlements, conflict |
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
@@ -669,6 +669,28 @@ role or a procedure:
 | `QUESTION_MEMBERS` | `8` | members described in full in the question a model is asked — a request budget, never a limit on who takes part |
 | `TRIGGER_DEPTH` | `1` | how far past the body layer's own threshold a need must be, in resolution steps of its own fact, before its group is worth asking |
 
+An individual's own policy (`POLICY` in `packages/world/src/params.ts`, S5). The
+cadence of the step, the weights of an outcome measured on a body's own stores,
+and the size of the memory a mind trains on — never a behaviour, never a gain
+handed to the player:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `TRAIN_EVERY_MINUTES` | `60` | how often the shared policy takes one step, in simulated minutes |
+| `BATCH` | `32` | experiences one step is taken on: the newest of the pool, a queue, never the same extremes replayed |
+| `MIN_SAMPLES` | `4` | fewer than this in the pool and the step waits — a batch is not one story |
+| `POOL` | `256` | experiences kept for training: the window of a mind, not the history of the world (that is the chronicle) |
+| `LR` | `0.05` | how far a step of the normalised gradient moves the weights |
+| `BASELINE_TAU` | `24` | time constant, in samples, of the running gain baseline — one number, never one per action |
+| `EXPLORE` | `0.1` | share of a discretionary decision left to chance; it is what keeps the mean **2.5 %** on every verb and the gradient alive at saturation |
+| `MIN_WINDOW_MINUTES` | `1` | an act whose outcome window is shorter than this is not an outcome |
+| `W_ENERGY` / `W_WATER` / `W_WARMTH` / `W_REST` / `W_INJURY` | `1.6` / `1.4` / `1.2` / `0.5` / `1` | what a fraction of a store is worth per simulated hour — the shape of the gain |
+| `DEATH_PENALTY` | `6` | the price of death in the same units: the end of the possibility of acting |
+| `PROOF_WINDOW` | `12` | outcomes in the "before" — and the minimum in the "after", which is every outcome since |
+| `PROOF_MARGIN` | `0.02` | how much better the "after" must be, in gain per hour |
+| `PROOF_Z` | `1.96` | how many standard errors of the difference that improvement must also exceed |
+| `JOURNAL_STEPS` | `24` | steps between two rows of `policy_steps` — the journal is a witness, never an input |
+
 **The subject of a hypothesis is not a parameter, it is the body's state**
 (2026-11-13, session 26). `proposeFromHistory` conditions a rule on the most
 acute need past its physiological threshold — `FAILING_NEEDS` in
@@ -856,6 +878,103 @@ nobody playing is unaffected.
 | `PLAYER.ACTIONS_PER_MINUTE` | `20` | acts one account may make per real minute, across every body; in memory, never in the snapshot (a rate is a property of the process and the moment) |
 
 ## 5. What changed
+
+### 2026-11-16, session 49 — the mind that learns, measured against a world that does not
+
+The unit was S5's mechanism: `packages/policy` (a shared network, one gradient
+step, a rollback, a digest) and its glue in `packages/world`, so that a body's
+quiet hour — the tier the reflexes leave free — is proposed by a policy that
+changes with what that body lived. It shipped uncommitted at the end of the
+previous turn with three defects that only measurement could have found, and all
+three were found the same way: by running the band for thirty simulated days and
+reading the numbers the mechanism produced.
+
+**What was wrong, in the order the runs exposed it.**
+
+1. **The policy collapsed onto a single verb.** After 719 training steps the
+   band's training pool held **exactly one** verb on both seeds tried (all
+   wander on seed 1234, all idle on seed 7), and the mean outcome of its acts had
+   fallen from −0.11 to **−0.22** per hour. Cause: a softmax policy has a fixed
+   point at a point mass — as one verb's probability `p` reaches 1 its own
+   gradient `(1 − p)` vanishes, so the mind stops trying the others *and* stops
+   learning. An entropy term was tried first and measured: at 0.3 it dragged the
+   policy all the way back to uniform, and at 0.05 or below it still collapsed.
+   What fixes both halves with one number is a **mixed policy**,
+   `π = (1 − EXPLORE)·softmax(z) + EXPLORE/n` — the floor keeps every verb of the
+   body's own repertoire reachable *and* keeps `log π` finite at saturation, so
+   the gradient never dies. `EXPLORE` 0.1 (2.5 % on each of the four verbs).
+2. **The baseline was per action, which makes the gradient zero.** Measured
+   directly: the baselines tracked each verb's own mean (+0.67 for gathering
+   against a real +0.35, −0.45 for wandering against −0.23) and the advantage
+   collapsed to nothing. With `B_a = Q(a)` the estimate is
+   `Σ π_a (Q_a − Q_a) ∇log π_a = 0` — identically zero whatever the policy is, so
+   the mind froze wherever noise had pushed it, which was onto the *worst* verb.
+   A baseline must not depend on the action: it is now **one running number**,
+   `gain − baseline` being the advantage. A snapshot that carries the old array is
+   given the mean of its entries, which is the level it held.
+3. **The batch was the same thirty-two extremes for the whole run.** The trainer
+   preferred the largest |gain| on the grounds that those are where the world
+   speaks loudest, but the pool barely moves between two steps an hour apart, so
+   a death here and a bad night there were replayed every hour for thirty days
+   while everything else was never seen twice. The batch is now the **newest**
+   `BATCH` experiences: a queue, representative of what the policy is doing, and
+   exactly as reproducible, because the pool is state.
+4. **The proof could never reach significance.** "First 12 outcomes against the
+   last 12" has a standard error near `0.4·sd` and never falls however long the
+   body lives, so a real improvement was invisible and the sheet would have said
+   "not yet" for ever. The "after" is now **every outcome since the first window**
+   (a Welch comparison, still against `PROOF_Z`), so evidence accumulates the way
+   a life does: a body whose acts got better by 0.35 with a spread of ±0.8 is not
+   demonstrated at 12 + 12 samples and is demonstrated at 12 + 240 (`packages/
+   world/test/policy.test.ts`).
+
+**Measured, before and after, same harness** (`npx tsx scripts/measure-policy.ts
+--days 30 --seeds 1234,7`, the server's own `createRuntime` + `stepRuntime`):
+
+| | collapsed (all four defects) | floor only | shipped |
+| --- | --- | --- | --- |
+| verbs left in the pool | **1** (wander / idle) | 4, but onto the worst | 4, onto the best |
+| mean outcome of an act | −0.22 / h | −0.19 / h | **−0.07 / h** |
+| bodies "learning demonstrated" (of 18) | 0 / 0 | 0 / 0 | **3 / 6** |
+| the verb the policy prefers | wander (−0.19) | wander / idle (−0.19 / −0.21) | **forage (−0.06)** |
+
+At 60 simulated days on the same two seeds: 3 and 6 of 18 still demonstrated
+(persistent, not a fluctuation), and seed 1234's band has a **positive** mean
+outcome for the first time at **+0.05 / h** — its acts now add to its stores
+instead of draining them. Cost: 1.06–1.09 s of CPU per simulated day for 18
+bodies, one step per simulated hour, and the world does not wait for it.
+
+**What it is.** One shared network (`POLICY_SHAPE`: 28 physical features → 12
+ReLU units → the body's four quiet verbs), one REINFORCE step per simulated hour
+taken *after* the whole band has acted, weights in the snapshot and in the state
+digest, a rejected step that restores the previous weights exactly, and a
+`policy_steps` journal with the hash before and after (one row per
+`JOURNAL_STEPS`, a witness and never an input — a world with the gateway off
+learns exactly the same way). The experiences are the body's own: the situation
+it decided in, the verb it took, the change in its own five stores over the
+window, the minute, the id. The sheet shows, per body, "learning demonstrated"
+or "learning not yet demonstrated" with its quiet acts, its outcomes measured and
+the gain it came from — a claim about a person, never a score for the player.
+
+**Verdicts of this session.** `packages/policy` — **kept and rewritten** (the
+package was written this session; `train`'s signature became
+`(record, samples, { lr, baselineTau, explore })`, `forward` gained the
+documented `explore` and throws rather than returning NaN when it is missing,
+`baseline` became a scalar, `normalizePolicy` accepts the old array as its mean);
+`trainPolicy`'s priority batch — **deleted** (a queue instead);
+`learningOf`'s twelve-against-twelve — **rewritten**; `body.ts`'s quiet tier,
+`SimState.policy`, `setPolicy`, `BodySheet`, the i18n strings — **kept**; the
+seven `POLICY.PROOF_*` and cadence numbers — **kept**, and `ENTROPY` — **deleted
+before it was ever committed** (it was this session's own wrong first answer).
+
+**Known limits, declared.** The batch is curated by "newest", not by the LLM
+chain — the deterministic fallback the constitution allows, with the model-driven
+curriculum (credit assignment by a model's reading of the outcomes) still to
+come. There is one shared record of weights, as the constitution asks; the
+*checkpoints and rollback* are the rejected-step restore, not a stored series of
+historical snapshots. The demonstration is about outcomes, not about the network
+decomposing an individual's policy: two bodies diverge through their situations
+and their histories, and their numbers differ, but they read the same weights.
 
 ### 2026-11-16, session 48 — a record says what it says, and a bound is a refusal
 

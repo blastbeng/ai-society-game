@@ -18,6 +18,10 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const SOURCES = [
   ...walk(join(ROOT, 'packages/world/src')),
+  // The policy network (S5) is part of the simulation: it decides, inside the
+  // tick, from the body's own situation. It is audited like the rest of the
+  // closed core — no clock, no unseeded randomness, no network, no goal.
+  ...walk(join(ROOT, 'packages/policy/src')),
   ...walk(join(ROOT, 'apps/server/src')),
   ...walk(join(ROOT, 'apps/web/src')),
 ];
@@ -84,13 +88,17 @@ describe('sandbox audit', () => {
 
 describe('purity audit', () => {
   it('keeps the simulation free of wall clock and unseeded randomness', () => {
-    const files = walk(join(ROOT, 'packages/world/src'));
+    const files = [...walk(join(ROOT, 'packages/world/src')), ...walk(join(ROOT, 'packages/policy/src'))];
     const hits = linesOf(files).filter((l) => /Math\.random|Date\.now|new Date\(|performance\.now/.test(l.text));
     expect(hits.map((h) => `${h.file.replace(ROOT, '')}:${h.line} ${h.text.trim()}`)).toEqual([]);
   });
 
   it('keeps the tick free of network, LLM and MCP calls', () => {
-    const files = [...walk(join(ROOT, 'packages/world/src')), join(ROOT, 'apps/server/src/sim.ts')];
+    const files = [
+      ...walk(join(ROOT, 'packages/world/src')),
+      ...walk(join(ROOT, 'packages/policy/src')),
+      join(ROOT, 'apps/server/src/sim.ts'),
+    ];
     const hits = linesOf(files).filter((l) =>
       /fetch\(|axios|http\.request|https\.request|litellm|openai|anthropic|mcp|spawnSync|execSync|writeFile|appendFile/i.test(l.text),
     );

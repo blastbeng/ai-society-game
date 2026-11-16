@@ -1,9 +1,11 @@
 import {
-  BODY, BodyWorld, FIRE, WORLD, bodyView, burntAreaTiles, findSpawn, normalizeBody, ruleSignature, spawnBand, spreadRate,
+  BODY, BodyWorld, FIRE, WORLD, bodyView, burntAreaTiles, findSpawn, freshWorldPolicy, learningOf, normalizeBody,
+  normalizeWorldPolicy, ruleSignature, spawnBand, spreadRate,
   stepBodies, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type SpawnPoint,
   type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
+import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
 import type { Store, WorldRow } from './db';
 import type { JournalEntry } from './deliberate';
@@ -73,6 +75,16 @@ export interface SimState {
   fires: Fire[];
   /** The next fire's number, for the same reason as `forceSeq`. */
   fireSeq: number;
+  /**
+   * What the band has learned from living (S5): one network, shared by every
+   * body, and the training pool its steps are drawn from.
+   *
+   * It is state — in the snapshot, in the digest, and handed to the body layer
+   * on every tick — because the same seed plus the same outcomes must decide the
+   * same lives on a replay. A world whose people have not lived enough yet has a
+   * policy at its first weights (`steps: 0`), which is a policy, not a gap.
+   */
+  policy: PolicyRecord;
 }
 
 /** One idea the world has produced, whether or not anybody holds it now. */
@@ -137,6 +149,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     groundSeq: 1,
     fires: [],
     fireSeq: 1,
+    // The band's policy at t=0: the seed's tabula rasa. Every body of the band
+    // proposes from it, and the first quiet hour any of them lives changes it.
+    policy: freshWorldPolicy(seed),
   };
 }
 
@@ -180,6 +195,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         // never did, which is what it was.
         fires: Array.isArray(parsed.fires) ? parsed.fires : [],
         fireSeq: typeof parsed.fireSeq === 'number' ? parsed.fireSeq : 1,
+        // A snapshot written before the band learned from its own life is a
+        // band at its first weights: the past is not invented, and the next hour
+        // it lives is its first experience.
+        policy: normalizeWorldPolicy(parsed.policy, row.seed),
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -398,6 +417,11 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // The fronts the world has: the ground a body forages on, the canopy it
   // shelters under and the heat that burns it are read from these records.
   rt.bodyWorld.setFires(rt.sim.fires);
+  // The band decides from the policy the snapshot holds (S5): the same weights
+  // the digest covers, so a replay decides the same lives. A training step taken
+  // inside the tick mutates this very record, which is why it is handed in by
+  // reference and saved with the world.
+  rt.bodyWorld.setPolicy(rt.sim.policy);
   rt.bodyWorld.now = rt.row.tick;
   out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
@@ -568,6 +592,47 @@ function settleCodex(rt: WorldRuntime, events: SimEvent[], tick: number): void {
 /** The band as the client sees it: what a person standing next to them sees. */
 export function bodiesView(rt: WorldRuntime): BodyView[] {
   return rt.sim.bodies.map((b) => bodyView(b, rt.row.tick));
+}
+
+/**
+ * What the band's policy is doing, as a fact about the world and never a score.
+ *
+ * The numbers are the mechanism's own: how many training steps have really
+ * changed the weights, the digest of those weights, the spread of what the last
+ * batch's acts gave, how many experiences the pool holds, and — per body — how
+ * many of them have enough evidence to be called learning and how many are
+ * honestly "not yet demonstrated".
+ */
+export function policySummary(rt: WorldRuntime): {
+  steps: number;
+  hash: string;
+  advantage: number;
+  samples: number;
+  trainedAt: number;
+  acts: number;
+  demonstrated: number;
+  notYet: number;
+} {
+  let demonstrated = 0;
+  let notYet = 0;
+  let acts = 0;
+  for (const body of rt.sim.bodies) {
+    if (!body.policy) continue;
+    acts += body.policy.acts;
+    const verdict = learningOf(body.policy);
+    if (verdict.demonstrated) demonstrated++;
+    else if (verdict.samples > 0) notYet++;
+  }
+  return {
+    steps: rt.sim.policy.steps,
+    hash: rt.sim.policy.hash,
+    advantage: round(rt.sim.policy.advantage, 4),
+    samples: rt.sim.policy.pool.length,
+    trainedAt: round(rt.sim.policy.trainedAt, 1),
+    acts,
+    demonstrated,
+    notYet,
+  };
 }
 
 export function tickIntervalMs(): number {

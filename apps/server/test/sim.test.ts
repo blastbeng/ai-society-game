@@ -245,10 +245,13 @@ describe('the physical chronicle', () => {
     // same for the elevation field: no record means the planet's own ground, and
     // `fires` / `fireSeq` are the same for the burn — a world nobody has lit has
     // no front at all, because nothing in the engine starts one.
+    // `policy` is the band's shared network at its first weights: a policy of
+    // zero steps is a policy, not knowledge — every body proposes from it and the
+    // first quiet hour any of them lives is what changes it.
     expect(keys).toEqual([
       'bodies', 'codexHistory', 'fireSeq', 'fires', 'forceSeq', 'forcings', 'ground', 'groundSeq',
-      'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'prevCategory', 'prevTemp', 'prevWind',
-      'soil', 'wetRun',
+      'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory', 'prevTemp',
+      'prevWind', 'soil', 'wetRun',
     ]);
     expect(rt.sim.fires).toEqual([]);
     expect(rt.sim.fireSeq).toBe(1);

@@ -278,6 +278,19 @@ export interface BodyView {
   /** How far it is from what it needs, and how much harm it expects. 0..1. */
   distress: number;
   fear: number;
+  /**
+   * What this body has learned from its own life (S5): its own before/after
+   * comparison and the explicit verdict. "Not yet demonstrated" is a state of
+   * the world, not an empty field.
+   */
+  learning: {
+    acts: number;
+    samples: number;
+    first: number;
+    recent: number;
+    demonstrated: boolean;
+    verdict: string;
+  } | null;
   /** What it has learned about the people it met, strongest bond first. */
   bonds: Array<{
     id: string;

@@ -162,6 +162,21 @@ export function BodySheet({
       <Bar label={t.distress} value={1 - body.distress} tone={tone(1 - body.distress)} />
       <Bar label={t.fearAffect} value={1 - body.fear} tone={tone(1 - body.fear)} />
 
+      <div className="section-title">{t.learned}</div>
+      {body.learning ? (
+        <>
+          <p className="sheet-will">
+            <span className="will-action">{body.learning.demonstrated ? t.learningYes : t.learningNot}</span>
+            <span className="will-because">
+              {' '}— {body.learning.acts} {t.learningActs}, {body.learning.samples} {t.learningSamples}
+            </span>
+          </p>
+          <p className="sheet-hint">{t.learningHint}</p>
+        </>
+      ) : (
+        <p className="sheet-empty">{t.learnedNone}</p>
+      )}
+
       <div className="section-title">
         {t.knows}
         {body.knows > 0 ? <span className="section-count">{body.knows} {t.knowsCount}</span> : null}

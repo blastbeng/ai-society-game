@@ -1110,6 +1110,78 @@ export const PLAYER = {
 } as const;
 
 /**
+ * A body's own policy (S5).
+ *
+ * This is the mechanism by which an individual changes because of what it lived
+ * through: one shared network, the *situation* of each body as its input, and a
+ * step of policy gradient taken on the outcomes the bodies actually measured.
+ * Nothing here names a behaviour: the numbers are the cadence of the step, the
+ * weights of an outcome measured on a store, and the size of the memory a mind
+ * trains on. The proof of learning — "demonstrated / not yet demonstrated" — is
+ * `PROOF_WINDOW`, `PROOF_MARGIN` and `PROOF_Z`, and it is a *claim about a body*,
+ * never a gain handed to the player.
+ */
+export const POLICY = {
+  /** How often the shared policy takes one step of training (simulated minutes). */
+  TRAIN_EVERY_MINUTES: 60,
+  /** Experiences one step is taken on. */
+  BATCH: 32,
+  /** Fewer experiences than this in the pool and the step waits: a batch is not one story. */
+  MIN_SAMPLES: 4,
+  /**
+   * Experiences kept for training. This is the *window of a mind*, not the
+   * history of the world (that is the chronicle): an experience is a training
+   * sample, and the pool is the memory the trainer can draw from.
+   */
+  POOL: 256,
+  /** Learning rate of one step, in weight units (the batch is normalised by its spread). */
+  LR: 0.05,
+  /** Time constant, in samples, of the per-action gain baseline. */
+  BASELINE_TAU: 24,
+  /**
+   * The share of a body's discretionary decision left to chance.
+   *
+   * Not a tuning nicety: a softmax policy has a fixed point at a point mass, and
+   * as one verb's probability reaches 1 its own gradient `(1 − p)` vanishes — the
+   * mind then stops trying the other three *and* stops learning at all. Measured
+   * in session 49 on the weights without this floor: after 719 steps a band's
+   * training pool held exactly **one** verb for each seed tried, and the mean
+   * outcome of its acts had fallen from −0.11 to −0.22 per hour, because the one
+   * verb left was not the one that served it. At 0.1 a body keeps 2.5 % on every
+   * one of its four quiet verbs, which is enough for the world to go on living
+   * all of them and for the gradient to keep its footing.
+   */
+  EXPLORE: 0.1,
+  /** An act whose outcome window is shorter than this is not an outcome (simulated minutes). */
+  MIN_WINDOW_MINUTES: 1,
+  /*
+   * What an outcome is worth: the weights of the fractions of a store a body
+   * gained or lost over the window, per simulated hour. They are the *shape* of
+   * the gain and they are declared, because a gain that can be maximised
+   * without living well would teach a body to do exactly that.
+   */
+  W_ENERGY: 1.6,
+  W_WATER: 1.4,
+  W_WARMTH: 1.2,
+  W_REST: 0.5,
+  W_INJURY: 1,
+  /** The price of death in the same units: the end of the possibility of acting. */
+  DEATH_PENALTY: 6,
+  /*
+   * The proof. A body's first `PROOF_WINDOW` outcomes are the "before"; its most
+   * recent window is the "after". Learning is demonstrated only when the
+   * difference is positive by `PROOF_MARGIN` *and* larger than `PROOF_Z` standard
+   * errors of the difference — otherwise the body is declared "not yet
+   * demonstrated", which is the honest answer and the one the sheet shows.
+   */
+  PROOF_WINDOW: 12,
+  PROOF_MARGIN: 0.02,
+  PROOF_Z: 1.96,
+  /** Training steps between two rows of the journal (telemetry, never the state). */
+  JOURNAL_STEPS: 24,
+} as const;
+
+/**
  * Who may do what. A viewer observes; every account with access to a world is a
  * player in it, because the world is a sandbox and not a ladder.
  */

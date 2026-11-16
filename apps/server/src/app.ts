@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import {
-  BodyWorld, PLAYER, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris,
+  BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris, moonIllumination, sunEphemeris,
   weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
@@ -18,7 +18,7 @@ import {
   hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, prepareSave, publicWorld, spawnFor,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, policySummary, prepareSave, publicWorld, spawnFor,
   stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
 } from './sim';
 
@@ -589,6 +589,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // tints the tiles from these records, so the scar on the screen is the
       // scar the bodies forage on.
       fires: player.fires(rt),
+      // What the band has learned from living (S5): the state of the shared
+      // policy and, per body, whether its own outcomes prove it has changed.
+      // The journal rows are the witness of the last steps, not a copy of them.
+      policy: { ...policySummary(rt), journal: store.listPolicySteps(rt.row.id, 8) },
     };
   });
 
@@ -1126,6 +1130,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   });
 
   let ticker: NodeJS.Timeout | null = null;
+  /**
+   * The last training step written to the journal, per world. It is a note of
+   * the *writer*, not state of the world: the same world replayed writes its own
+   * rows again from its own steps, and a restart simply starts the note at zero.
+   */
+  const policyJournals = new Map<string, number>();
   const startTicker = (): (() => void) => {
     if (ticker) return () => undefined;
     let counter = 0;
@@ -1133,6 +1143,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       counter++;
       for (const rt of runtimes.values()) {
         for (const event of stepRuntime(rt)) record(event, rt);
+        // A training step changed the weights: the journal keeps the witness of
+        // it (step count, size of the batch, what it gave, hash before and
+        // after). One row per `POLICY.JOURNAL_STEPS` steps — the journal is
+        // evidence, and evidence does not need a row per hour.
+        const policy = rt.sim.policy;
+        const written = policyJournals.get(rt.row.id) ?? 0;
+        if (policy.steps > written && policy.steps - written >= POLICY.JOURNAL_STEPS) {
+          try {
+            store.recordPolicyStep(
+              rt.row.id, rt.row.tick, policy.steps, policy.pool.length, policy.advantage,
+              policy.prevHash, policy.hash,
+            );
+            policyJournals.set(rt.row.id, policy.steps);
+          } catch { /* the journal is a witness: a failed write must never stop the world */ }
+        }
       }
       // The will is asked *after* the tick has completed, in its own turn of the
       // event loop, and never awaited: no model call happens inside the stepping

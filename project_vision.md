@@ -3065,6 +3065,72 @@ epidemic with contagion, a deposit that arrives from above, construction of what
 the society invented) or S5's policy — whichever the next session takes, the
 ontology now stores only records it can defend.
 
+## Session 49 — a mind that learns, and the three reasons it did not
+
+**Decision (binding): a policy's gradient is taken through the policy the body
+actually decides with, and its baseline must not know the action.** Three defects
+were found the same way — by stepping a band thirty simulated days through the
+server's own tick and reading the numbers — and each one is a rule for every
+future learner in this world:
+
+1. **A baseline that depends on the action is not a baseline.** With `B_a = Q(a)`
+   the estimate becomes `Σ π_a (Q_a − Q_a) ∇log π_a = 0`: the gradient of a
+   softmax policy is *identically zero whatever the policy is*, so the mind freezes
+   wherever noise last pushed it. Measured: the per-action baselines tracked each
+   verb's own mean (+0.67 for gathering against a real +0.35, −0.45 for wandering
+   against −0.23), and the shared policy drifted onto the worst verb and stayed
+   there. `PolicyRecord.baseline` is now **one running number**; a snapshot
+   carrying the old array is given its mean, which is the level it held.
+2. **A softmax has a fixed point at a point mass, and an entropy bonus is not the
+   way out.** As `p → 1` the taken action's own gradient `(1 − p) → 0`, so the
+   mind stops trying the other verbs *and* stops learning; the pool held one verb
+   for thirty days and the band's mean outcome fell from −0.11 to −0.22/h. An
+   entropy term was implemented and measured before being discarded: at 0.3 it
+   dragged the policy to uniform, at ≤0.05 it still collapsed. What holds both
+   ends with one number is a **mixed policy** —
+   `π = (1 − EXPLORE)·softmax(z) + EXPLORE/n` — which keeps every verb of the
+   body's repertoire reachable *and* keeps `log π` finite so the gradient never
+   vanishes. `POLICY.EXPLORE` 0.1, i.e. 2.5 % on each of the four verbs.
+3. **A batch that is the same extremes every hour is not a training set.** The
+   trainer preferred the largest |gain|; the pool barely moves between two steps
+   an hour apart, so a handful of catastrophic windows were replayed for the whole
+   run and everything else was never seen twice. The batch is the **newest**
+   `BATCH` experiences — a queue, representative of what the policy is doing, and
+   still a pure function of the state, hence reproducible on a replay.
+4. **A proof that cannot accumulate evidence is honest and useless.** "First 12
+   outcomes against the last 12" has a standard error near `0.4·sd` that never
+   falls however long the body lives; a real improvement of 0.35 with a spread of
+   ±0.8 is invisible forever. The "after" is now **every outcome since the first
+   window**, compared with a Welch interval against the same `PROOF_Z`, so the
+   verdict is "not yet" until a life has produced enough evidence — and only
+   then "demonstrated".
+
+**Measured outcome (the justification, not a taste).** Same harness
+(`scripts/measure-policy.ts`, 30 days, seeds 1234/7, 18 bodies): one verb in the
+pool → four; mean outcome of an act −0.22/h → **−0.07/h**; bodies demonstrated
+0/18 → **3/18 and 6/18**; the preferred verb the worst one → **the one that pays**
+(gathering −0.06/h against −0.19 for idling). At 60 days the demonstration holds
+and seed 1234's band has a positive mean outcome (**+0.05/h**). Cost 1.06–1.09 s
+of CPU per simulated day, one step per simulated hour, taken after the band has
+acted: nothing in the world waits for it.
+
+**Verdicts.** `packages/policy` — written and then **rewritten in three places**
+in the same session (`train`'s options object, `forward`'s documented `explore`
+with a throw instead of a silent NaN, `baseline` scalar); `trainPolicy`'s
+priority batch — **deleted**; `learningOf` — **rewritten**; the quiet tier of
+`body.ts`, `SimState.policy`, `setPolicy`, the `policy_steps` journal, the sheet
+and its two languages — **kept**; this session's own entropy term —
+**deleted before it was committed**, recorded here so that no later session
+re-invents it.
+
+**Declared, not done.** The batch is curated by "newest", not by the LLM chain
+(the constitution's deterministic fallback; the model-driven curriculum is
+still to come). Rollback is the rejected-step restore, not a stored history of
+checkpoints. The demonstration is about a body's outcomes, not a decomposition of
+its own network: two bodies diverge through their situations and histories while
+reading the same weights, which is the constitution's shape, but the sheet must
+never imply more than that.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

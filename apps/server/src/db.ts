@@ -207,6 +207,24 @@ export class Store {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS world_actions_world ON world_actions(world_id, id);
+      -- The journal of the policy's training steps (S5): when a step was taken,
+      -- on how many experiences, the spread of what they gave, and the weights
+      -- hash before and after. It is *history*, not state: the weights live in
+      -- the snapshot, and a replay is the same function of the same outcomes.
+      -- A world with the gateway, the models and this table gone learns exactly
+      -- the same way, which is why the journal is a witness and not an input.
+      CREATE TABLE IF NOT EXISTS policy_steps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id TEXT NOT NULL,
+        tick REAL NOT NULL,
+        steps INTEGER NOT NULL,
+        samples INTEGER NOT NULL,
+        advantage REAL NOT NULL,
+        hash_before TEXT NOT NULL,
+        hash_after TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS policy_steps_world ON policy_steps(world_id, id);
     `);
     // A database written before the master admin existed keeps its users: the
     // column is added in place, never with a table rebuild.
@@ -377,6 +395,29 @@ export class Store {
   audit(worldId: string | null, userId: string | null, action: string, details: unknown): void {
     this.db.prepare('INSERT INTO audit (world_id, user_id, action, details, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(worldId, userId, action, JSON.stringify(details ?? {}), Date.now());
+  }
+
+  /** One row of the policy's training journal (S5): a witness of a step, never an input. */
+  recordPolicyStep(
+    worldId: string, tick: number, steps: number, samples: number, advantage: number,
+    hashBefore: string, hashAfter: string,
+  ): void {
+    this.db.prepare(`
+      INSERT INTO policy_steps (world_id, tick, steps, samples, advantage, hash_before, hash_after, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(worldId, tick, steps, samples, advantage, hashBefore, hashAfter, Date.now());
+  }
+
+  /** The last steps of a world's training, newest first. */
+  listPolicySteps(worldId: string, limit = 20): Array<{
+    id: number; world_id: string; tick: number; steps: number; samples: number;
+    advantage: number; hash_before: string; hash_after: string; created_at: number;
+  }> {
+    return this.db.prepare('SELECT * FROM policy_steps WHERE world_id = ? ORDER BY id DESC LIMIT ?')
+      .all(worldId, Math.max(1, Math.min(200, limit))) as unknown as Array<{
+        id: number; world_id: string; tick: number; steps: number; samples: number;
+        advantage: number; hash_before: string; hash_after: string; created_at: number;
+      }>;
   }
 
   /**
