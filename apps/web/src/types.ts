@@ -226,7 +226,7 @@ export interface ShiftView {
   /** The ground the hand painted, when it painted one: flat `[x, y, …]` tiles. */
   cells?: number[];
   /** Which way the painted ground moved. Absent means the circle tool's `dig`. */
-  mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+  mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth' | 'pour' | 'drain';
   /** The plane a levelling or a filling worked to, metres, read at the act. */
   planeM?: number;
   /** How hard a rake took the relief away, 0..1. */
@@ -235,6 +235,20 @@ export interface ShiftView {
   biasM?: number;
   /** The matter the act moved, m³, measured at the act. */
   volumeM3?: number;
+  /**
+   * The water the act carried, when it carried water: a `pour` set a body down,
+   * a `drain` took one away, and the ground under it is the ground it was.
+   */
+  pool?: {
+    verb: 'pour' | 'drain';
+    surfaceM: number;
+    heldM3: number;
+    spilledM3: number;
+    removedM3: number;
+    tookFromM?: number;
+    rimM: number;
+    bedM: number;
+  };
 }
 
 /**
@@ -369,11 +383,16 @@ export interface PlayerView {
     brushShapes: Array<'disc' | 'square'>;
     groundPresets: Array<{
       id: string;
-      mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+      mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth' | 'pour' | 'drain';
       radiusTiles: number;
       depthM: number;
       spreadTiles: number;
     }>;
+    /** The water the same hand may carry: the volumes it offers itself. */
+    waterPresets: Array<{ id: string; verb: 'pour' | 'drain'; volumeM3: number }>;
+    waterVolumeMinM3: number;
+    waterVolumeMaxM3: number;
+    waterVolumeM3: number;
     fireCooldownMinutes: number;
     fireOverlapTiles: number;
     fireActiveMax: number;

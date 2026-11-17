@@ -113,7 +113,7 @@ export const api = {
     /** Which of the two brushes: a round one, or one with edges. */
     shape?: 'disc' | 'square';
     /** The verb: it goes down, comes up, is levelled, filled or raked. */
-    mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+    mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth' | 'pour' | 'drain';
     /** How hard a rake takes the relief away, 0..1. */
     strength?: number;
   }): Promise<GroundView> =>

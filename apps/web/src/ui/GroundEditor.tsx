@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  PLAYER, WORLD, basinOf, brushCells, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith,
-  shiftVolumeM3, strokeTiles, waterEdges,
-  type BasinReading, type BrushShape, type GroundMode, type GroundShift,
+  PLAYER, WORLD, basinOf, brushCells, drainFrom, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith,
+  isWaterMode, poolLine, pourInto, shiftVolumeM3, strokeTiles, waterEdges,
+  type BasinReading, type BrushShape, type GroundMode, type GroundShift, type PoolLine,
 } from '@ais/world';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
@@ -60,6 +60,8 @@ interface WaterReading {
   reading: BasinReading;
   wet: number[];
   drained: number[];
+  /** The pool a water act measured, so the panel and the budget can quote it. */
+  pool?: PoolLine;
 }
 
 /** How long the hand must be still before the water is read (it costs a block). */
@@ -83,6 +85,8 @@ export function GroundEditor({
   const [depth, setDepth] = useState<number>(limits?.shiftDepthM ?? PLAYER.SHIFT_DEPTH_M);
   const [spread, setSpread] = useState<number>(limits?.shiftSpreadTiles ?? PLAYER.SHIFT_SPREAD_TILES);
   const [strength, setStrength] = useState<number>(PLAYER.BRUSH_STRENGTH);
+  /** Metres cubed of water a pour sets down or a drain takes away. */
+  const [volume, setVolume] = useState<number>(PLAYER.WATER_VOLUME_M3);
   const [preset, setPreset] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -114,6 +118,8 @@ export function GroundEditor({
 
   /** A levelling, a filling and a rake have no depth: the ground decides. */
   const reads = mode === 'level' || mode === 'fill' || mode === 'smooth';
+  /** The two verbs that move water and no ground. */
+  const waterMode = isWaterMode(mode);
 
   // The act as the world would record it, with the plane and the rake's bias read
   // by the **same** functions the server reads them with.
@@ -139,9 +145,12 @@ export function GroundEditor({
       base.strength = strength;
       base.biasM = groundBiasOf(seed, ground, used);
     }
-    base.volumeM3 = shiftVolumeM3(seed, ground, base);
+    // A water act moves no ground, so its volume is the water it carries and
+    // nothing here: the pool is measured after the hand is still (it reads the
+    // hydrology), in the effect below, and the budget follows it.
+    base.volumeM3 = waterMode ? 0 : shiftVolumeM3(seed, ground, base);
     return base;
-  }, [used, seed, ground, depth, spread, mode, strength, reads]);
+  }, [used, seed, ground, depth, spread, mode, strength, reads, waterMode]);
 
   /** The shape of the act: where the matter goes, how wide, how deep. */
   const shapeOf = useMemo(() => (probe ? groundShapeOf(seed, probe as GroundShift) : null), [probe, seed]);
@@ -166,14 +175,24 @@ export function GroundEditor({
   const budget = limits?.shiftBudgetM3PerDay ?? PLAYER.SHIFT_BUDGET_M3_PER_DAY;
   const spent = limits?.shiftSpentTodayM3 ?? 0;
   const left = Math.max(0, budget - spent);
-  const overBudget = readout != null && readout.volumeM3 > left;
+  /**
+   * The matter the act spends, whichever state it is in: ground moved for the
+   * five ground verbs, water carried for the two water ones — the budget is of
+   * matter, and the journal counts both (`SHIFT_BUDGET_M3_PER_DAY`).
+   */
+  const movedM3 = waterMode
+    ? (water?.pool
+      ? (mode === 'pour' ? water.pool.heldM3 + water.pool.spilledM3 : water.pool.removedM3)
+      : 0)
+    : (readout?.volumeM3 ?? 0);
+  const overBudget = readout != null && movedM3 > left;
 
   // The water, read after the hand has been still: it costs one hydrology block
   // (~105 ms measured on the desktop host), and a readout that stuttered on
   // every pointer sample would make the brush unusable.
   const probeKey = probe
     ? `${probe.x}:${probe.y}:${probe.mode}:${probe.dropM}:${probe.planeM ?? ''}:${probe.cells?.length}`
-      + `:${probe.cells?.[0]}:${probe.volumeM3 ?? 0}`
+      + `:${probe.cells?.[0]}:${probe.volumeM3 ?? 0}:${waterMode ? volume : ''}`
     : '';
   const waterTimer = useRef<number | null>(null);
   useEffect(() => {
@@ -182,14 +201,30 @@ export function GroundEditor({
     // stroke would be the tool lying about water it has not asked about.
     setWater(null);
     if (!probe) return;
-    const record = probe as GroundShift;
+    let record = probe as GroundShift;
     waterTimer.current = window.setTimeout(() => {
       // The read runs in its own task so a frame is painted first: the wash of
       // the footprint must be on the screen before the main thread goes quiet
       // for the length of a block.
+      //
+      // A water act is measured here, once, by the same functions the server
+      // measures it with: the level the water stands at comes from the ground
+      // and the volume, and the record the preview is read with is the record
+      // the act would write. The map, the sentence and the act cannot disagree
+      // because they are the same three lines of arithmetic.
+      let pool: PoolLine | undefined;
+      if (waterMode) {
+        const measured = mode === 'pour'
+          ? pourInto(seed, ground as GroundShift[], used!, volume)
+          : drainFrom(seed, ground as GroundShift[], used!, volume);
+        if (measured) {
+          pool = poolLine(mode as 'pour' | 'drain', measured);
+          record = { ...record, pool, volumeM3: mode === 'pour' ? pool.heldM3 + pool.spilledM3 : pool.removedM3 };
+        }
+      }
       const edges = waterEdges(seed, ground as GroundShift[], record);
       const reading = basinOf(seed, ground as GroundShift[], record);
-      setWater({ reading, wet: edges.wet, drained: edges.drained });
+      setWater({ reading, wet: edges.wet, drained: edges.drained, pool });
     }, WATER_DELAY_MS);
     return () => {
       if (waterTimer.current != null) window.clearTimeout(waterTimer.current);
@@ -223,17 +258,33 @@ export function GroundEditor({
         x: probe.x, y: probe.y, depthM: depth, spreadTiles: spread,
         stroke, brushRadius: radius, shape, mode,
         ...(mode === 'smooth' ? { strength } : {}),
+        ...(waterMode ? { volumeM3: volume } : {}),
       });
       setUndo((prev) => [...prev, { id: result.shift.id, at: Date.now(), volumeM3: result.volumeM3 }]);
-      const said = mode === 'raise' ? t.groundRaisedDone
-        : mode === 'level' ? t.groundLevelDone
-          : mode === 'fill' ? t.groundFillDone
-            : mode === 'smooth' ? t.groundSmoothDone
-              : t.groundDone;
-      setMsg(said
-        .replace('{from}', `${result.before.height}`)
-        .replace('{to}', `${result.after.height}`)
-        .replace('{deposit}', `${result.deposit.height}`));
+      const pool = result.shift.pool;
+      if (mode === 'pour' && pool) {
+        setMsg(t.groundPourDone
+          .replace('{held}', `${pool.heldM3.toLocaleString()}`)
+          .replace('{surface}', `${Math.round(pool.surfaceM * 10) / 10}`)
+          .replace('{area}', `${Math.round(result.water.areaM2).toLocaleString()}`)
+          .replace('{spilled}', `${pool.spilledM3.toLocaleString()}`));
+      } else if (mode === 'drain' && pool) {
+        setMsg(t.groundDrainDone
+          .replace('{removed}', `${pool.removedM3.toLocaleString()}`)
+          .replace('{from}', `${Math.round((pool.tookFromM ?? pool.surfaceM) * 10) / 10}`)
+          .replace('{to}', `${Math.round(pool.surfaceM * 10) / 10}`)
+          .replace('{held}', `${pool.heldM3.toLocaleString()}`));
+      } else {
+        const said = mode === 'raise' ? t.groundRaisedDone
+          : mode === 'level' ? t.groundLevelDone
+            : mode === 'fill' ? t.groundFillDone
+              : mode === 'smooth' ? t.groundSmoothDone
+                : t.groundDone;
+        setMsg(said
+          .replace('{from}', `${result.before.height}`)
+          .replace('{to}', `${result.after.height}`)
+          .replace('{deposit}', `${result.deposit.height}`));
+      }
       onClearStroke();
       // The budget the panel shows is the budget the world has left, so it is
       // asked again rather than decremented here.
@@ -300,13 +351,33 @@ export function GroundEditor({
     { mode: 'level', label: t.groundLevelMode },
     { mode: 'fill', label: t.groundFillMode },
     { mode: 'smooth', label: t.groundSmoothMode },
+    { mode: 'pour', label: t.groundPour },
+    { mode: 'drain', label: t.groundDrain },
   ];
-  const presets = limits?.groundPresets ?? PLAYER.GROUND_PRESETS;
+  const groundPresets = limits?.groundPresets ?? PLAYER.GROUND_PRESETS;
+  const waterPresets = limits?.waterPresets ?? PLAYER.WATER_PRESETS;
   const shapes = limits?.brushShapes ?? ['disc', 'square'];
 
   /** What the water said, in one sentence. */
   const waterLine = (areaM2: number): string => {
     const r = water!.reading;
+    const pool = water!.pool;
+    // A water act answers in its own ledger — what stands, what ran off, what
+    // was taken — because that is the whole of what it decided.
+    if (waterMode && pool) {
+      return mode === 'pour'
+        ? t.groundPourDone
+          .replace('{held}', pool.heldM3.toLocaleString())
+          .replace('{surface}', `${Math.round(pool.surfaceM * 10) / 10}`)
+          .replace('{area}', Math.round(areaM2).toLocaleString())
+          .replace('{spilled}', pool.spilledM3.toLocaleString())
+        : t.groundDrainDone
+          .replace('{removed}', pool.removedM3.toLocaleString())
+          .replace('{from}', `${Math.round((pool.tookFromM ?? pool.surfaceM) * 10) / 10}`)
+          .replace('{to}', `${Math.round(pool.surfaceM * 10) / 10}`)
+          .replace('{held}', pool.heldM3.toLocaleString());
+    }
+    if (waterMode) return mode === 'drain' ? t.groundNoWater : t.groundWaterReading;
     if (r.kind) {
       const area = Math.round(r.wetShare * areaM2);
       return t.groundWaterHolds
@@ -357,22 +428,37 @@ export function GroundEditor({
       </div>
 
       <div className="ge-presets" role="group" aria-label={t.groundPreset}>
-        {presets.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className={preset === p.id ? 'ge-chip active' : 'ge-chip'}
-            aria-pressed={preset === p.id}
-            data-preset={p.id}
-            onClick={() => {
-              setPreset(p.id);
-              setMode(p.mode);
-              setRadius(p.radiusTiles);
-              setSpread(p.spreadTiles);
-              if (p.depthM > 0) setDepth(p.depthM);
-            }}
-          >{t[`preset_${p.id}` as keyof typeof t] ?? p.id}</button>
-        ))}
+        {waterMode
+          ? waterPresets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={preset === p.id ? 'ge-chip active' : 'ge-chip'}
+              aria-pressed={preset === p.id}
+              data-preset={p.id}
+              onClick={() => {
+                setPreset(p.id);
+                setMode(p.verb);
+                setVolume(p.volumeM3);
+              }}
+            >{t[`preset_${p.id}` as keyof typeof t] ?? p.id}</button>
+          ))
+          : groundPresets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={preset === p.id ? 'ge-chip active' : 'ge-chip'}
+              aria-pressed={preset === p.id}
+              data-preset={p.id}
+              onClick={() => {
+                setPreset(p.id);
+                setMode(p.mode);
+                setRadius(p.radiusTiles);
+                setSpread(p.spreadTiles);
+                if (p.depthM > 0) setDepth(p.depthM);
+              }}
+            >{t[`preset_${p.id}` as keyof typeof t] ?? p.id}</button>
+          ))}
       </div>
 
       <div className="ge-tools">
@@ -403,7 +489,7 @@ export function GroundEditor({
         </label>
       </div>
 
-      {reads ? null : (
+      {reads || waterMode ? null : (
         <label className="ge-slider">
           <span>{t.groundDepth}</span>
           <input
@@ -435,7 +521,23 @@ export function GroundEditor({
         </label>
       ) : null}
 
-      {mode === 'level' || mode === 'smooth' ? null : (
+      {waterMode ? (
+        <label className="ge-slider">
+          <span>{t.groundWaterVolume}</span>
+          <input
+            type="range"
+            data-slider="water"
+            min={limits?.waterVolumeMinM3 ?? PLAYER.WATER_VOLUME_MIN_M3}
+            max={limits?.waterVolumeMaxM3 ?? PLAYER.WATER_VOLUME_MAX_M3}
+            step={100}
+            value={volume}
+            onChange={(e) => { setVolume(Number(e.target.value)); setPreset(null); }}
+          />
+          <b>{volume.toLocaleString()} m³</b>
+        </label>
+      ) : null}
+
+      {mode === 'level' || mode === 'smooth' || waterMode ? null : (
         <label className="ge-slider">
           <span>{t.groundSpread}</span>
           <input
@@ -469,9 +571,9 @@ export function GroundEditor({
           </div>
           <div className={overBudget ? 'ge-budget over' : 'ge-budget'}>
             {overBudget
-              ? t.groundOverBudget.replace('{need}', readout.volumeM3.toLocaleString()).replace('{left}', left.toLocaleString())
+              ? t.groundOverBudget.replace('{need}', movedM3.toLocaleString()).replace('{left}', left.toLocaleString())
               : t.groundBudgetLeft
-                .replace('{used}', readout.volumeM3.toLocaleString())
+                .replace('{used}', movedM3.toLocaleString())
                 .replace('{left}', left.toLocaleString())}
           </div>
         </div>
@@ -488,7 +590,7 @@ export function GroundEditor({
         <button
           className="primary-btn"
           data-apply
-          disabled={busy || tiles === 0 || overBudget}
+          disabled={busy || tiles === 0 || overBudget || (waterMode && water != null && !water.pool)}
           onClick={() => void apply()}
         >{t.groundApply}</button>
         <button className="ghost-btn" disabled={!stroke} onClick={onClearStroke}>{t.groundClear}</button>

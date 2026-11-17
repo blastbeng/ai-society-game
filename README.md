@@ -6160,6 +6160,56 @@ the place button under it.
 | Purity | `packages/world/test/purity.test.ts` green. The only simulated change is `Transmission.place` — a coordinate, not a word — and the new UI vocabulary names **physical facts only** (`energia`, `raccolta`, `kcal`, `giorno`, `anno`). No cultural concept is named anywhere |
 | UI gate | The card, the event and (this pass) **the whole inhabitant sheet** were rendered from `apps/web/src/styles.css` by `react-dom/server` + system Chromium (`/tmp/panel-en.png`, `/tmp/panel-it.png`, from the commit's own sources): the place chip is a pin with its coordinates on its face, names are quiet underlined links, and the mobile rule (`pointer: coarse`) grows both targets to 38 px without touching the map. `panel-names.test.ts` (5 tests) is the automated half of the same gate: it reads the markup of the sheet in both languages — including the bond list and the perceived list, each with a real entry — and forbids the engine key in text, in `title` and in `aria-label`. The one place a key is still printed on purpose is the **Admin** drawer's Will panel (`#<bodyId>` beside each journal entry, next to the model's own name): the diagnostics surface, which is where the decision puts it |
 
+### Session 66b — the hand carries water: `pour` and `drain` (2026-11-17)
+
+**What was missing.** Session 66 turned the dig into a mode of the map and taught
+it to *report* what water would do, but the hand could not **move** water: no way
+to set a body down where the ground did not already hold one, and no way to take
+one away. That is what the editor was still short of, and it is now two verbs of
+the same tool.
+
+**The unit, end to end.**
+
+- `packages/world/src/pool.ts` — `pourInto` / `drainFrom` / `poolLine`. A pour
+  reads the **lowest pass** out of the painted ground (a bounded, lowest-first
+  flood of `max(h(n), F(from))`; the first tile at the window edge is the shore),
+  floods the basin under it, and solves the level that holds the volume the hand
+  brought. `drain` reads what stands there from `waterAt`, takes the hand's
+  volume, and leaves the level that remains — or a dry bed when nothing is left.
+- `GroundShift.pool` + `GroundMode = 'pour' | 'drain'` — the record is the same
+  ledger as a moved hill, so the snapshot, the digest, the journal, the budget and
+  the take-back already cover it; `groundDeltaAt` skips it, so the elevation field
+  does not move (asserted tile by tile in the tests).
+- `waterAt` reads the pools before the flood (`poolAt`, a `WeakMap` index keyed by
+  the array identity): the drawn water, the wet ground, the bodies and the layers
+  have one source. A drained lake answers dry — a bed, not a lake.
+- Server: `POST /api/world/ground` with `mode: 'pour' | 'drain'` and `volumeM3`;
+  the record keeps the **basin** tiles (capped by `PLAYER.POUR_MAX_TILES = 2 500`);
+  refusals `NO_CONTAINER` (with the rim and the floor it measured),
+  `BASIN_TOO_WIDE`, `NO_WATER`, `WATER_VOLUME`, `GROUND_NEEDS_STROKE`.
+- Web: the editor gains the two verbs, a water-volume slider (m³) and the volumes
+  the hand offers itself (`spring`, `pool`, `pond`, `lake`, `dry`, `empty`); the
+  panel quotes the act's own ledger (*held / ran off / taken / from → to*) and the
+  budget counts the water moved. The preview is the same arithmetic as the act,
+  debounced behind the same 420 ms water reading.
+
+**Verification.**
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` (5 projects) | green |
+| `packages/world/test/pool.test.ts` | **7 passed** — pour stands at the recorded surface for every tile; held volume equals the ground's own integral; the ledger closes (`held + spilled = poured`); a drain leaves 0 wet tiles; the elevation field is identical before/after; the later record wins; the shore is the pass |
+| `apps/server/test/water.test.ts` | **3 passed** — pour over HTTP records the body and moves no ground, the record is in the state and can be taken back; a drain with nothing to drain answers `NO_WATER`; out-of-range volume and missing stroke are refused with their own codes |
+| Regression | `packages/world/test` + `ground.test.ts` + `water.test.ts` + `apps/web/test` → **59 files / 651 tests passed** |
+
+**Measured.** The tests had to *search* for ground that closes, and that is the
+mechanism working: a 6 m scrape on the spawn slope holds **0 m³** and spills all
+8 000, because the pass out of it is 3 cm above the floor; a 10 m bowl dug on
+ground that really closes holds the full 20 000 m³ at a surface below its pass.
+The ring-of-lowest-ground shore that was tried first reported 19.4 m at the spawn
+(the sea, twelve tiles away) and was rejected: a wall between the bowl and the sea
+is not a shore.
+
 ### Session 66 — the dig is a mode of the map, and water is what the ground does (2026-11-17)
 
 **The problem, in the owner's words.** *«la funzionalità di scavo … non è completa

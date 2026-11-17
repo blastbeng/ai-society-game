@@ -4176,6 +4176,48 @@ generator (`ground.ts` → `eruption.ts` is a path every tile of every chunk tak
 `ventFires` sits in `fire.ts` beside the ignition rules it uses — the same reason
 `ventFieldOf` returns geometry and never spawns anything.
 
+## Session 66b — the hand carries water (`pour`, `drain`) (2026-11-17)
+
+*The owner asked for the editor to be "molto più complessa" and, explicitly, to
+be able to move water, remove it, and make lakes and rivers. Water is now a
+quantity the hand moves, and the decisions below are binding.*
+
+**Water is matter the hand moves, and it is a record of the same ledger
+(2026-11-17).** `pour` and `drain` are two more `GroundMode`s, written as
+`GroundShift` records with a `pool` field, so the snapshot, the digest, the
+chronicle, the journal, the budget and the take-back are the ones that already
+existed — one route (`POST /api/world/ground`), one daily budget of matter
+(`SHIFT_BUDGET_M3_PER_DAY`), one `DELETE`. They move **no ground**: `groundDeltaAt`
+skips a pool record and `groundShapeOf` returns a zero-delta shape for it, so the
+elevation field is untouched and only the water is different.
+
+**The water stands where the ground holds it, and the shore is the pass, not the
+nearest low ground (`pool.ts`, 2026-11-17).** A pour reads the level needed to
+reach each tile out of the painted ground (`F(n) = max(h(n), F(from))`, lowest
+first) and stops at the window edge: the first tile reached is the lowest pass
+out of the bowl, which is where water leaves. A ring of "lowest ground around"
+was measured and rejected — it reported 19 m on the spawn because the sea lies
+twelve tiles away, and the wall of a bowl is not a shore. The basin is then every
+tile reachable below the pass; its volume is solved by bisection between floor
+and pass, and what the bowl cannot hold is reported as `spilledM3`, never hidden
+in a level above the shore. A pour on open ground is therefore not refused as a
+rule: it is *measured*, and almost all of it is water that left.
+
+**A body of water is in the state as the ground it covers (`2026-11-17`).** The
+record keeps the **basin** tiles (sorted, deterministic), not the brush, capped
+by `PLAYER.POUR_MAX_TILES = 2 500` — a limit of the *tool*, a sea being refused
+as `BASIN_TOO_WIDE`. `waterAt` consults the pools before the flood, so the drawn
+water, the wet ground, the bodies and the map layers read one source. `waterAt`
+therefore also answers "the water was taken away" with dry land: a drained lake
+is a bed, which is a place.
+
+**Water does not settle, so it has no cooldown (`2026-11-17`).** The
+`SHIFT_COOLDOWN_MINUTES` rule exists because the material of one slide is still
+moving when the next begins; a body of water set down is where it is at once, and
+the natural sequence — dig a bowl, then pour — must not be refused by the
+settling time of soil. The budget still binds both, and the volume is still the
+measurement the map promised.
+
 ## Session 66 — the dig is a mode of the map, and water is what the ground does (2026-11-17)
 
 *The tool the owner reported as «incompleta e buggata»: a form with a strange

@@ -1,5 +1,5 @@
 import { WORLD } from './params';
-import { groundSignature, heightWith, type GroundShift } from './ground';
+import { groundSignature, heightWith, poolAt, type GroundShift } from './ground';
 import type { WaterSample } from './biomes';
 
 /**
@@ -617,6 +617,20 @@ export function waterAt(
     return { kind: 'sea', surface: WORLD.SEA_LEVEL_M, depth: -h };
   }
 
+  // The hand may have carried water here or carried it away, and that act is
+  // later than any flood: a body of water the hand set down stands at the level
+  // it was given, and a body it emptied stands empty — the ground under it is
+  // dry land, a lake bed, not a lake. Everything else about the tile (its
+  // height, its slope, the air above it) is untouched, because a pool moved
+  // water and no ground.
+  const pool = poolAt(shifts, x, y);
+  if (pool) {
+    if (h < pool.surfaceM - WORLD.LAKE_MIN_DEPTH_M) {
+      return { kind: 'lake', surface: pool.surfaceM, depth: pool.surfaceM - h };
+    }
+    return { kind: null, surface: h, depth: 0 };
+  }
+
   const bx = hydrologyBlockCoord(x);
   const by = hydrologyBlockCoord(y);
   const block = getHydrologyBlock(seed, bx, by, shifts);
@@ -663,6 +677,32 @@ export function waterAt(
   }
 
   return { kind: null, surface: h, depth: 0 };
+}
+
+/**
+ * The level a hollow at this tile fills to before it spills — the water table of
+ * the ground, read from the same filled field the lakes stand on.
+ *
+ * It is what a hand needs to know before it pours: water set down in a hollow
+ * stands up to the level at which the ground lets it go, and no higher. The
+ * answer is the hydrology's own fill surface, not a second computation, so the
+ * level a poured body stands at and the level a natural lake stands at cannot
+ * disagree. `null` where the block does not reach the tile.
+ */
+export function fillLevelAt(
+  seed: number,
+  x: number,
+  y: number,
+  shifts?: readonly GroundShift[],
+): number | null {
+  const bx = hydrologyBlockCoord(x);
+  const by = hydrologyBlockCoord(y);
+  const block = getHydrologyBlock(seed, bx, by, shifts);
+  const ci = Math.floor((x - block.coreOriginX) / block.cellTiles);
+  const cj = Math.floor((y - block.coreOriginY) / block.cellTiles);
+  if (ci < 0 || cj < 0 || ci >= block.coreCells || cj >= block.coreCells) return null;
+  const level = block.cellSurface[cj * block.coreCells + ci];
+  return Number.isFinite(level) ? level : null;
 }
 
 export interface HydrologyStats {

@@ -1660,6 +1660,45 @@ export const PLAYER = {
   ] as readonly { id: string; mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth'; radiusTiles: number; depthM: number; spreadTiles: number }[],
 
   /**
+   * The volumes a hand offers itself for water, in metres cubed.
+   *
+   * Same idea as `GROUND_PRESETS` and the same reason: a hand that wants a pond
+   * should not have to know that a pond is twelve thousand cubic metres. They
+   * are **sizes of matter**, not kinds of place — the world is told how much
+   * water arrives and the ground decides where it stands.
+   */
+  WATER_PRESETS: [
+    { id: 'spring', verb: 'pour', volumeM3: 800 },
+    { id: 'pool', verb: 'pour', volumeM3: 4_000 },
+    { id: 'pond', verb: 'pour', volumeM3: 12_000 },
+    { id: 'lake', verb: 'pour', volumeM3: 40_000 },
+    { id: 'dry', verb: 'drain', volumeM3: 4_000 },
+    { id: 'empty', verb: 'drain', volumeM3: 40_000 },
+  ] as readonly { id: string; verb: 'pour' | 'drain'; volumeM3: number }[],
+
+  /**
+   * How wide a body of water one pour may set down, in tiles.
+   *
+   * It is the size of the **tool**, not of the world: a hand carries a lake or a
+   * pond, not a sea, and a basin wider than this is refused with the rim it
+   * would have had. `PLAYER.BRUSH_MAX_TILES` is the same kind of number for the
+   * brush, and the simulated state is never truncated by either.
+   */
+  POUR_MAX_TILES: 2_500,
+  /**
+   * How far out the hand looks for the shore of the bowl it pours into, in
+   * tiles: water leaves over the lowest ground around it, and this is the ring
+   * that ground is read on. A shore beyond the ring is under-measured — the
+   * body stands lower than it would — which is the safe direction.
+   */
+  POUR_RIM_TILES: 12,
+  /** The smallest and largest body of water one act may move, in metres cubed. */
+  WATER_VOLUME_MIN_M3: 100,
+  WATER_VOLUME_MAX_M3: 60_000,
+  /** The volume a water act starts with, metres cubed. */
+  WATER_VOLUME_M3: 12_000,
+
+  /**
    * How many tiles a *report* of the water reads over one act's own ground.
    *
    * The act moves every tile the hand painted; this is only the resolution at

@@ -172,9 +172,11 @@ const groundSchema = z.object({
   brushRadius: z.number().finite().optional(),
   /** Which of the two brushes the hand holds: a disc, or a square with edges. */
   shape: z.enum(['disc', 'square']).optional(),
-  mode: z.enum(['dig', 'raise', 'level', 'fill', 'smooth']).optional(),
+  mode: z.enum(['dig', 'raise', 'level', 'fill', 'smooth', 'pour', 'drain']).optional(),
   /** How hard a `smooth` rakes, 0..1: `PLAYER.BRUSH_STRENGTH_MIN..MAX`. */
   strength: z.number().finite().optional(),
+  /** Metres cubed of water a `pour` sets down or a `drain` takes away. */
+  volumeM3: z.number().finite().optional(),
 });
 
 /**
@@ -1100,6 +1102,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         // new shape or a retuned size needs no second copy in the browser.
         brushShapes: BRUSH_SHAPES,
         groundPresets: PLAYER.GROUND_PRESETS,
+        // The water the same hand may carry: volumes, and the two verbs that
+        // move water and no ground.
+        waterPresets: PLAYER.WATER_PRESETS,
+        waterVolumeMinM3: PLAYER.WATER_VOLUME_MIN_M3,
+        waterVolumeMaxM3: PLAYER.WATER_VOLUME_MAX_M3,
+        waterVolumeM3: PLAYER.WATER_VOLUME_M3,
         fireCooldownMinutes: PLAYER.FIRE_COOLDOWN_MINUTES,
         fireOverlapTiles: PLAYER.FIRE_OVERLAP_TILES,
         fireActiveMax: PLAYER.FIRE_ACTIVE_MAX,

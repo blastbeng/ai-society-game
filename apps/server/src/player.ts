@@ -31,10 +31,10 @@ import {
   blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
   faultFieldOf, faultHits, faultSeverity, faultShift, strikeAt,
   eruptionSeverity, ventFieldOf, ventFires, ventHits, ventShift,
-  basinOf,
+  basinOf, isWaterMode, pourInto, drainFrom, poolLine,
   type BasinReading, type BlastHit, type Body, type BrushShape, type ClimateField, type ClimateForcing,
   type Crater, type Eruption, type Fall,
-  type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type Quake, type Storm,
+  type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type PoolLine, type Quake, type Storm,
   type VentField, type VentHit, type WaterSample,
 } from '@ais/world';
 import {
@@ -109,6 +109,11 @@ export interface GroundRequest {
   mode?: GroundMode;
   /** How hard a `smooth` takes the relief away, 0..1. Omitted means the default. */
   strength?: number;
+  /**
+   * Metres cubed of water a `pour` sets down or a `drain` takes away. It is the
+   * hand's quantity; where the water stands is the ground's answer.
+   */
+  volumeM3?: number;
 }
 
 /** The moved ground as the interface and the chronicle see it. */
@@ -1097,8 +1102,11 @@ export class PlayerActions {
     // that ground is a property of the ground, not of a slider. The other two
     // are the hand's depth, and it is checked.
     const reads = mode === 'level' || mode === 'fill' || mode === 'smooth';
-    const depthM = reads ? 0 : Number(req.depthM ?? PLAYER.SHIFT_DEPTH_M);
-    if (!reads
+    // The two water verbs move water and no ground: there is no depth to give
+    // and no heap to lay, and the quantity they take is a volume, below.
+    const waterMode = isWaterMode(mode);
+    const depthM = reads || waterMode ? 0 : Number(req.depthM ?? PLAYER.SHIFT_DEPTH_M);
+    if (!reads && !waterMode
       && (!Number.isFinite(depthM) || depthM < PLAYER.SHIFT_DEPTH_MIN_M || depthM > PLAYER.SHIFT_DEPTH_MAX_M)) {
       throw new PlayerError(400, 'SHIFT_DEPTH', { min: PLAYER.SHIFT_DEPTH_MIN_M, max: PLAYER.SHIFT_DEPTH_MAX_M });
     }
@@ -1109,9 +1117,9 @@ export class PlayerActions {
         min: PLAYER.BRUSH_STRENGTH_MIN, max: PLAYER.BRUSH_STRENGTH_MAX,
       });
     }
-    const spreadTiles = Math.round(Number(req.spreadTiles ?? PLAYER.SHIFT_SPREAD_TILES));
-    if (!Number.isFinite(spreadTiles)
-      || spreadTiles < PLAYER.SHIFT_SPREAD_MIN_TILES || spreadTiles > PLAYER.SHIFT_SPREAD_MAX_TILES) {
+    const spreadTiles = waterMode ? 0 : Math.round(Number(req.spreadTiles ?? PLAYER.SHIFT_SPREAD_TILES));
+    if (!waterMode && (!Number.isFinite(spreadTiles)
+      || spreadTiles < PLAYER.SHIFT_SPREAD_MIN_TILES || spreadTiles > PLAYER.SHIFT_SPREAD_MAX_TILES)) {
       throw new PlayerError(400, 'SHIFT_SPREAD', { min: PLAYER.SHIFT_SPREAD_MIN_TILES, max: PLAYER.SHIFT_SPREAD_MAX_TILES });
     }
 
@@ -1188,20 +1196,65 @@ export class PlayerActions {
       wetBefore = 1;
     }
     // The material of one slide is still settling while the next begins.
+    // Water does not settle: the cooldown exists because the material of one
+    // slide is still moving while the next begins, and a body of water set down
+    // is where it is at once. The budget still binds both, and so does the
+    // world's answer about the ground.
     const last = this.store.lastPlaceActionTick(rt.row.id, 'shift', x, y, radiusTiles + PLAYER.SHIFT_OVERLAP_TILES, tick);
-    if (last != null && tick - last < PLAYER.SHIFT_COOLDOWN_MINUTES) {
+    if (!waterMode && last != null && tick - last < PLAYER.SHIFT_COOLDOWN_MINUTES) {
       throw new PlayerError(429, 'TOO_SOON', { minutes: Math.ceil(PLAYER.SHIFT_COOLDOWN_MINUTES - (tick - last)) });
     }
 
     // The three verbs that read the ground cannot be painted on nothing: there
     // is no plane to level, no hollow to fill and no relief to rake in a place
     // nobody pointed at.
-    if (reads && !cells) throw new PlayerError(400, 'GROUND_NEEDS_STROKE', { mode });
+    if ((reads || waterMode) && !cells) throw new PlayerError(400, 'GROUND_NEEDS_STROKE', { mode });
+
+    // The water is measured before it is written, on the ground as it stands:
+    // a pour that the bowl cannot hold is a hand that poured water away, and a
+    // drain with nothing to drain does not exist. Neither is a mode the world
+    // grants or forbids — both are what `pool.ts` measured.
+    let pool: PoolLine | undefined;
+    let movedM3 = 0;
+    if (waterMode && cells) {
+      const volumeM3 = Number(req.volumeM3 ?? PLAYER.WATER_VOLUME_M3);
+      if (!Number.isFinite(volumeM3)
+        || volumeM3 < PLAYER.WATER_VOLUME_MIN_M3 || volumeM3 > PLAYER.WATER_VOLUME_MAX_M3) {
+        throw new PlayerError(400, 'WATER_VOLUME', {
+          min: PLAYER.WATER_VOLUME_MIN_M3, max: PLAYER.WATER_VOLUME_MAX_M3,
+        });
+      }
+      if (mode === 'pour') {
+        const poured = pourInto(rt.row.seed, rt.sim.ground, cells, volumeM3);
+        // A basin wider than the tool carries is a sea: the hand would be
+        // pouring water into water, and the record would be hundreds of
+        // thousands of tiles. The refusal says which body it found.
+        if (poured.capped) throw new PlayerError(409, 'BASIN_TOO_WIDE', { maxTiles: PLAYER.POUR_MAX_TILES });
+        if (poured.heldM3 <= 0) {
+          throw new PlayerError(409, 'NO_CONTAINER', {
+            rimM: round(poured.rimM, 1), bedM: round(poured.bedM, 1), spilledM3: poured.spilledM3,
+          });
+        }
+        pool = poolLine('pour', poured);
+        movedM3 = poured.heldM3 + poured.spilledM3;
+        // The water stands over the **basin**, not over the brush: the record
+        // keeps the ground the water covers, which is what the map draws and
+        // what the bodies drink from.
+        cells = poured.cells;
+      } else {
+        const drained = drainFrom(rt.row.seed, rt.sim.ground, cells, volumeM3);
+        if (!drained) throw new PlayerError(409, 'NO_WATER', { mode });
+        pool = poolLine('drain', drained);
+        movedM3 = drained.removedM3;
+        cells = drained.cells;
+      }
+    }
 
     const probe: GroundShift = {
       id: `ground-${rt.sim.groundSeq}`,
       x, y, radiusTiles, dropM: depthM, spreadTiles, tick, by: user.id,
       ...(cells ? { cells, mode } : {}),
+      ...(pool ? { pool } : {}),
       ...(reads && cells && mode !== 'smooth'
         ? { planeM: groundPlaneOf(mode, rt.row.seed, rt.sim.ground, cells) ?? undefined }
         : {}),
@@ -1215,7 +1268,9 @@ export class PlayerActions {
     // How much matter the act moves, on the ground as it stands: the same
     // measurement the map promised before the hand pressed, so the budget and
     // the preview cannot disagree.
-    probe.volumeM3 = shiftVolumeM3(rt.row.seed, rt.sim.ground, probe);
+    // The matter a water act spends is the water it moved, and the ground it
+    // moved is nothing: the budget is of matter, whichever state it is in.
+    probe.volumeM3 = waterMode ? movedM3 : shiftVolumeM3(rt.row.seed, rt.sim.ground, probe);
     const shape = groundShapeOf(rt.row.seed, probe);
     const dayStart = Math.floor(tick / WORLD.MINUTES_PER_DAY) * WORLD.MINUTES_PER_DAY;
     const spent = this.store.shiftedVolumeSince(rt.row.id, dayStart);
@@ -1257,6 +1312,7 @@ export class PlayerActions {
       rt.row.id, user.id, tick, 'shift', null,
       {
         x, y, radiusTiles, depthM, spreadTiles, ...(cells ? { cells, mode } : {}),
+        ...(pool ? { volumeM3: round(movedM3, 0) } : {}),
         ...(probe.planeM != null ? { planeM: round(probe.planeM, 2) } : {}),
         ...(mode === 'smooth' ? { strength, biasM: round(probe.biasM ?? 0, 3) } : {}),
       }, outcome, true,
@@ -1288,6 +1344,20 @@ export class PlayerActions {
           surfaceM: outcome.water.surfaceM,
         },
         wetBefore,
+        // A water act says what the water became, in the record's own numbers:
+        // how much stands, how much ran off, how much was taken and from what.
+        ...(pool
+          ? {
+            pool: {
+              verb: pool.verb,
+              heldM3: pool.heldM3,
+              spilledM3: pool.spilledM3,
+              removedM3: pool.removedM3,
+              surfaceM: round(pool.surfaceM, 1),
+              tookFromM: pool.tookFromM == null ? null : round(pool.tookFromM, 1),
+            },
+          }
+          : {}),
         by: user.display_name,
       },
     }, rt);

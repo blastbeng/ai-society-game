@@ -8,6 +8,7 @@ export * from './pick';
 export * from './biomes';
 export * from './hydrology';
 export * from './basin';
+export * from './pool';
 export * from './chunk';
 export * from './spawn';
 export * from './clock';

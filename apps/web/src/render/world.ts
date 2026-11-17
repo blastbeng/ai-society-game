@@ -385,7 +385,7 @@ export interface GroundPreview {
   /** The tiles the brush will take: the footprint the act will record. */
   cells: readonly number[];
   /** Which way the painted ground moves; the paint follows it. */
-  mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+  mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth' | 'pour' | 'drain';
   /**
    * The tiles of the act's own ground that will stand under water after it.
    *

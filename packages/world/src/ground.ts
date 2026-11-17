@@ -64,7 +64,42 @@ import type { VentField, VentLine } from './eruption';
  * of the act is then a pure function of (seed, record), and a replay is exact
  * whatever order the hand moved things in.
  */
-export type GroundMode = 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+export type GroundMode = 'dig' | 'raise' | 'level' | 'fill' | 'smooth' | 'pour' | 'drain';
+
+/**
+ * Water the hand moved: the two verbs that move no ground at all.
+ *
+ * A hand can carry water as it can carry soil — it can set a body of water down
+ * where the ground did not already hold one (`pour`) and it can take one away
+ * from where it did (`drain`). Both are the same fact as a moved hill — a
+ * quantity of matter changed place — so both are `GroundShift` records and
+ * every reader of the world already receives them; what they are **not** is a
+ * change of the elevation field, so the record states the water and the ground
+ * under it stays exactly the ground it was.
+ *
+ * The physics is not a permission, it is a measurement (`pool.ts`): water
+ * stands where the ground can hold it, up to the rim of the ground the hand
+ * painted, and what does not fit runs off and is reported as spilled. A hand
+ * that pours on a hillside has poured water that ran away, which is what a
+ * hand on a hillside would see.
+ */
+export interface PoolLine {
+  /** Which way the water went. */
+  verb: 'pour' | 'drain';
+  /** The level the water stands at afterwards, metres. */
+  surfaceM: number;
+  /** Metres cubed standing in the painted ground after the act. */
+  heldM3: number;
+  /** Metres cubed poured and not held: it ran off over the rim. */
+  spilledM3: number;
+  /** Metres cubed the hand took away (`drain`), never more than stood there. */
+  removedM3: number;
+  /** The level the water stood at before a `drain`, metres; absent for a pour. */
+  tookFromM?: number;
+  /** The rim the water could not pass, and the lowest bed it stands on, metres. */
+  rimM: number;
+  bedM: number;
+}
 
 export interface GroundShift {
   id: string;
@@ -138,6 +173,12 @@ export interface GroundShift {
    * and walks it.
    */
   vent?: VentLine;
+  /**
+   * The record moves **water and no ground**: a body of water set down where the
+   * ground holds it (`pour`) or taken away from where it stood (`drain`). The
+   * elevation field ignores it; the water every reader asks for does not.
+   */
+  pool?: PoolLine;
 }
 
 /**
@@ -222,7 +263,12 @@ const RUN_MIN_DROP_M = 0.5;
 const GRADIENT_HALO_TILES = 2;
 
 /** Every way a hand may move the painted ground, in the order a hand meets them. */
-export const GROUND_MODES: readonly GroundMode[] = ['dig', 'raise', 'level', 'fill', 'smooth'];
+export const GROUND_MODES: readonly GroundMode[] = ['dig', 'raise', 'level', 'fill', 'smooth', 'pour', 'drain'];
+
+/** The modes that move water instead of ground. */
+export function isWaterMode(mode: GroundMode | undefined): boolean {
+  return mode === 'pour' || mode === 'drain';
+}
 
 
 
@@ -586,6 +632,42 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
   // volumes cancel across the line, so the bowl fields below are only the box
   // the shape occupies — `groundDeltaAt` asks `fault.ts` for the offset itself.
   // None of the brush's three verbs applies to it: there is no painted plane.
+  // A pool is the fourth geometry, and the only one that moves no ground at
+  // all: the water stood where the record says and the elevation field is the
+  // planet's alone. Its box is the painted ground, so the readers that ask
+  // "does this record touch here" still get an answer — and every one of the
+  // ground deltas below contributes exactly nothing.
+  const pool = shift.pool;
+  if (pool) {
+    const paint = shift.cells && shift.cells.length >= 2 ? paintedFieldOf(shift.cells) : null;
+    const shape: GroundShape = {
+      bowlX: paint ? paint.cx : shift.x,
+      bowlY: paint ? paint.cy : shift.y,
+      bowlR: paint ? Math.max(1, paint.reach) : Math.max(1, shift.radiusTiles),
+      depositX: paint ? paint.cx : shift.x,
+      depositY: paint ? paint.cy : shift.y,
+      depositR: 0,
+      dropM: 0,
+      bowlDepthM: 0,
+      depositM: 0,
+      // What the act moved is water, and the budget of the hand is spent on
+      // matter moved: a pour spends what it poured, a drain what it took.
+      volumeM3: shift.volumeM3 ?? pool.heldM3 + pool.spilledM3,
+      minX: paint ? paint.x0 : Math.floor(shift.x) - 1,
+      minY: paint ? paint.y0 : Math.floor(shift.y) - 1,
+      maxX: paint ? paint.x0 + paint.w - 1 : Math.ceil(shift.x) + 1,
+      maxY: paint ? paint.y0 + paint.h - 1 : Math.ceil(shift.y) + 1,
+      mode: pool.verb,
+      planeM: null,
+      strength: 0,
+      pitM: 0,
+      biasM: 0,
+    };
+    SHAPES.set(key, shape);
+    if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
+    return shape;
+  }
+
   const field = faultFieldOf(shift);
   if (field) {
     const box = faultBounds(field);
@@ -827,6 +909,8 @@ export function groundDeltaAt(
   }
   let delta = 0;
   for (const s of shifts) {
+    // A pool moved water, not ground: the elevation field does not know it.
+    if (s.pool) continue;
     const shape = groundShapeOf(seed, s);
     if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) continue;
     // A rupture offsets the ground across its line and nowhere else: the side
@@ -961,10 +1045,53 @@ export function groundMovesAt(
 ): boolean {
   if (!shifts || shifts.length === 0) return false;
   for (const s of shifts) {
+    // A pool changed the water and left the ground alone.
+    if (s.pool) continue;
     const shape = groundShapeOf(seed, s);
     if (x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY) return true;
   }
   return false;
+}
+
+/** What the hand did to the water over a tile, if it did anything at all. */
+export interface PoolAt {
+  verb: 'pour' | 'drain';
+  /** The level the water stands at, metres. */
+  surfaceM: number;
+}
+
+/**
+ * The pools over the tiles they were painted on, as one lookup.
+ *
+ * The water of a world is read per tile by everything that draws, drinks,
+ * walks or floats, so it cannot be a scan of every record per tile. The records
+ * are never mutated (the world replaces the list when the hand acts), which
+ * makes the array itself the identity of a set of pools: the index is built
+ * once per list and thrown away with it. A later record wins over an earlier
+ * one on the same ground, because that is the order the hand acted in.
+ */
+const POOL_INDEX = new WeakMap<readonly GroundShift[], Map<number, PoolAt>>();
+const POOL_OFFSET = 1_000_000;
+const POOL_STRIDE = 4_194_304;
+
+function poolKey(x: number, y: number): number {
+  return (y + POOL_OFFSET) * POOL_STRIDE + (x + POOL_OFFSET);
+}
+
+export function poolAt(shifts: readonly GroundShift[] | undefined, x: number, y: number): PoolAt | null {
+  if (!shifts || shifts.length === 0) return null;
+  let index = POOL_INDEX.get(shifts);
+  if (!index) {
+    index = new Map<number, PoolAt>();
+    for (const s of shifts) {
+      if (!s.pool || !s.cells || s.cells.length < 2) continue;
+      const at: PoolAt = { verb: s.pool.verb, surfaceM: s.pool.surfaceM };
+      for (let i = 0; i + 1 < s.cells.length; i += 2) index.set(poolKey(s.cells[i], s.cells[i + 1]), at);
+    }
+    POOL_INDEX.set(shifts, index);
+  }
+  if (index.size === 0) return null;
+  return index.get(poolKey(x, y)) ?? null;
 }
 
 /** The elevation field of this world: the planet's, plus everything that moved. */
@@ -1040,6 +1167,27 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
       fold(n >> 8);
       fold(n >> 16);
       fold(n >> 24);
+    }
+    // A pool changes no height and does change what the world holds, so the
+    // caches keyed by "the ground this world has" hear about it here: the level
+    // the water stands at is what the drawn water and the wet ground are made
+    // of, and a pour that did not move this signature would be a lake nobody saw.
+    if (s.pool) {
+      for (const v of [s.pool.surfaceM, s.pool.heldM3, s.pool.spilledM3, s.pool.removedM3, s.pool.verb === 'drain' ? 1 : 0]) {
+        const n = Math.round(v * 1_000);
+        fold(n);
+        fold(n >> 8);
+        fold(n >> 16);
+        fold(n >> 24);
+      }
+      const cells = s.cells ?? [];
+      fold(cells.length & 0xff);
+      for (let i = 0; i < cells.length; i += 2) {
+        fold(cells[i] & 0xff);
+        fold(cells[i] >> 8);
+        fold(cells[i + 1] & 0xff);
+        fold(cells[i + 1] >> 8);
+      }
     }
     // A rupture's line is part of the shape of the world too: two faults with
     // the same middle and the same throw but different strikes are different
