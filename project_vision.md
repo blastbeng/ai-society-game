@@ -4175,3 +4175,64 @@ generator (`ground.ts` → `eruption.ts` is a path every tile of every chunk tak
 `fire.ts` → `chunk.ts` → `ground.ts` would close a cycle through it). So
 `ventFires` sits in `fire.ts` beside the ignition rules it uses — the same reason
 `ventFieldOf` returns geometry and never spawns anything.
+
+## Session 66 — the dig is a mode of the map, and water is what the ground does (2026-11-17)
+
+*The tool the owner reported as «incompleta e buggata»: a form with a strange
+circle, which could not touch water. The decisions below are binding.*
+
+**The ground tool is a mode, never a form (2026-11-17).** A form over the map
+cannot be an editor: it must be opened, filled and closed per act, so the brush
+never stays in the hand and the map is never the place where the act happens.
+`GroundEditor` is docked to a corner, keeps the brush in the hand for as long as
+it is open, paints on every stroke of the map, and offers the take-back of the
+last stroke without leaving. **Entering the mode is the confirmation** the acts
+already required — a two-step button per stroke is incompatible with a mode — and
+the header says so *before* anything is painted. Consequence: the panel is a
+state of the map, so any future editing tool (flora, fires, matter) is a mode of
+the same shape, not a dialog.
+
+**A preview is a footprint or it is not drawn (2026-11-17).** `GroundPreview`
+requires `cells` and `mode`; `strokeRing` and its branch were deleted. The
+"strange circle" the owner saw was an ellipse drawn where the matter would land,
+with nothing tying it to the stroke: a shape floating in the middle of the map.
+The map now washes the tiles `brushCells` returns — the same function the server
+records the act with — and shows the deposit as the bell's own tiles at a lower
+alpha. **Rule for the future**: a preview may only draw ground it can name tile by
+tile; a decorative outline is not a promise about a place.
+
+**Water is measured, never painted, and never refused for being wet
+(2026-11-17).** The old `409 SHIFT_UNDERWATER` made a lake impossible to deepen
+and impossible to take away — the two things a hand most wants with water — and
+it forced the preview to be silent about water. It is replaced by
+`basinOf`/`waterEdges` (`packages/world/src/basin.ts`), which read the field
+*after* the act with the world's own `waterAt`: area, wet share, flooded share,
+drained share, max depth, surface, kind, volume, plus the tiles for the wash. The
+act reports `water` and `waterAtCentre`, the chronicle carries the water, and
+nothing in the tool decides that a hollow *is* a lake: the water arrives because
+the field says so. **Rule for the future**: an outcome the hand cannot see in the
+ground (water, fire, air) is reported by the reader the rest of the world uses,
+never by a second formula written for the panel.
+
+**A preset is a size of matter, not a promise (2026-11-17).** `PLAYER.GROUND_PRESETS`
+are (mode, radius, depth, spread) and nothing else: the name of a preset is a word
+the interface uses to talk to the player, and the world decides what stands there.
+Every preset was measured against the daily budget and retuned to ≤ 79 % of it;
+the first tuning had three presets over 100 %, which is a preset that cannot be
+applied. **Rule for the future**: any parameter the interface offers is measured
+against the world's limits before it is offered.
+
+**The budget is the world's, and the tool asks it (2026-11-17).**
+`/api/world/player` serves `shiftSpentTodayM3`, the brush shapes and the presets,
+so the panel's remaining budget is read from the store rather than decremented in
+the browser. A number that the interface maintains about the world is a number
+that will disagree with the world.
+
+**The verifications of this session were run in an isolated clone on the build
+host (2026-11-17).** `/home/ops/ai-society-game` on `192.0.2.12` is on an
+unpublished sibling lineage whose `origin` is a local bare mirror; it does not
+contain the published commits. Rather than resetting somebody else's tree, the
+session pushed to a separate bare repository (`/home/ops/ais-verify65.git`) and
+verified in `/home/ops/ais-verify65`. **Rule for the future**: verify on the
+build host in a clone pinned to the commit under test; never make the build host's
+working tree the only copy of a branch, and never assume its checkout is `main`.

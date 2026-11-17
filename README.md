@@ -5892,6 +5892,103 @@ world. Full suite: see §6.
 
 ## 6. Audits of this session
 
+### Session 66 — the dig is a mode of the map, and water is what the ground does (2026-11-17)
+
+**The problem, in the owner's words.** *«la funzionalità di scavo … non è completa
+ed è buggata, appare un cerchio strano … deve essere tipo una modalità editor del
+terreno e deve anche esser possibile spostare acqua rimuoverla o creare laghi o
+fiumi o montagne»*. Two defects were behind that sentence, and neither was
+cosmetic:
+
+1. **The strange circle.** `drawForcePreview` drew the deposit as an *ellipse*
+   (`strokeRing`) at the place the matter would land, and the circle tool drew the
+   same ring around the act's centre. Beside a painted stroke the ellipse had
+   nothing tying it to the ground the hand had pointed at: a shape floating in the
+   middle of the map.
+2. **Water was a refusal, not a question.** `moveGround` answered
+   `409 SHIFT_UNDERWATER` to every act whose stroke touched a shore. A hand could
+   therefore neither deepen a lake nor take one away — the two things a hand most
+   wants to do with water — and no preview could show water because the server
+   would never accept the act that would produce it.
+
+**The unit.** The tool becomes a **mode of the map**, and water becomes a
+*measurement of the ground*.
+
+- `apps/web/src/ui/GroundEditor.tsx` (486 lines) replaces `GroundForm` (280 lines
+  in `ActPanels.tsx`, deleted). It is docked to a corner, the brush stays in the
+  hand while it is open, five verbs (dig / raise / level / fill / smooth) are one
+  keystroke each (`1`–`5`), two brush shapes (`disc`, `square`), the radius,
+  depth, spread and rake-strength sliders, ten presets, Apply, Clear and **Take
+  the last stroke back** without leaving the mode. The header states, before
+  anything is painted, that every stroke moves the ground, is recorded and can be
+  taken back: **entering the mode is the confirmation** the acts already needed.
+  Opening it from the world menu seeds the stroke with the tile it was opened on,
+  so a preset is usable with a single press.
+- `packages/world/src/basin.ts` (new, 193 lines) answers *what will the water do*:
+  `basinOf(seed, priorGround, act)` reads the field **after** the act with the
+  world's own `waterAt` — sampled area, wet share, flooded share, drained share,
+  max depth, surface, kind, volume — and `waterEdges` returns the tiles the map
+  washes blue and sand at full resolution. There is no second hydrology: one
+  reader, one flood, the same numbers as the tiles and the bodies.
+- **The preview is a footprint, never a ring.** `GroundPreview.cells` and `.mode`
+  are required and `strokeRing` is deleted, so a ground preview without tiles can
+  no longer be drawn. The map washes `brushCells` — the function the server
+  records the act with — and the deposit is the bell's own tiles at a lower alpha.
+- **The wet-ground refusal is gone**, replaced by the measurement: the act reports
+  `water` (over its own ground) and `waterAtCentre` (before/after, at the tile the
+  stroke began), the chronicle's `ground` event carries the water, and the panel
+  says *«un lago di 4.4 m, 96 % della superficie bagnata»* before the hand presses.
+
+**Measured** (`./node_modules/.bin/tsx scripts/measure-editor.ts`, spawn
+−3744,−864 at 54.0 m, tile 4 m):
+
+| preset | tiles | m³ | % of the day | water after the act |
+|---|---|---|---|---|
+| `channel` r1 d4 | 19 | 3 333 | 4 % | none |
+| `pond` r4 d8 | 81 | 29 674 | 37 % | **lake 4.45 m, 96 % wet** |
+| `lake` r8 d5 | 240 | 52 820 | 66 % | lake 1.39 m, 12 % |
+| `bay` r12 d3 | 561 | 63 484 | 79 % | lake 4.14 m |
+| `mound` r5 d5 | 97 | 25 153 | 31 % | none |
+| `hill` r7 d6 | 173 | 50 940 | 64 % | none |
+| `ridge` r4 d16 | 81 | 59 348 | 74 % | deposit lands in a lake |
+| `terrace` r6 | 129 | 10 999 | 14 % | **river on 9 % of its ground** |
+| `reclaim` r8 | 225 | 22 682 | 28 % | none |
+| `rake` r7 | 177 | 414 | 1 % | none |
+
+The first tuning had `lake` at 106 %, `bay` at 529 % and `hill` at 196 % of the
+daily budget: a preset that cannot be applied is a lie, so every preset was
+re-measured on a grid of (radius × depth) and retuned to **≤ 79 %**. On a real
+lake bed (−3760,−873, 3.0 m) a `dig` leaves a 4 m lake with 20 % of its ground
+drained and 17 % flooded, and a `fill` leaves a 0.35 m river with 10 % drained —
+the acts report what they did, both ways. A hydrology block costs **105.3 ms**
+cold (192×192 window), which is why the water read is debounced by `WATER_DELAY_MS`
+= 420 ms and runs in its own task: the wash of the footprint is on the screen
+before the main thread goes quiet for the length of a block.
+
+**Verification.** `packages/world/test/basin.test.ts` (15) and
+`apps/server/test/groundedit.test.ts` (7) are new; `apps/server/test/ground.test.ts`
+(16) needed three tests changed, because they asserted the 409 that no longer
+exists — the water is now proved as a measurement, early in the file while the
+day's budget is unspent, and on real lakes in `groundedit`. `tsc --noEmit` clean
+on `packages/world`, `apps/server`, `apps/web`. **Host status (2026-11-17):**
+`ops@192.0.2.12` online (16 cores), but its own checkout
+`/home/ops/ai-society-game` is on an **unpublished sibling lineage** whose
+`origin` is a local bare mirror; it does not contain this session's commits. It
+was not touched. Verification ran in an isolated clone (bare
+`/home/ops/ais-verify65.git` → `/home/ops/ais-verify65`, `node_modules`
+copied) pinned to this session's commit: `npm run typecheck` and the full
+`vitest run` there (numbers in the audit table below).
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep` over the new code: `GroundEditor` has `slice(0, -1)` (popping the undo stack) and the `PLAYER.BRUSH_*_MAX` / `SHIFT_*_MAX` slider bounds; `player.ts` has only the act's documented maxima (`BRUSH_STROKE_MAX_TILES`, `BRUSH_RADIUS_MAX_TILES`, `SHIFT_DEPTH_MAX_M`, …) which are **refusals with a reason**, never a cap on what the world may contain; `basin.ts` has `PLAYER.BASIN_SAMPLE_TILES` (4 096), which bounds **how many tiles a readout samples**, not the water. `populationCap` / `MAX_ENTITIES`: 0 |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|game over\|level up)\b"` over `apps/web/src`, `apps/server/src`, `packages/sim/src`, `packages/world/src` → **1 hit**: `ui/extinct.ts:4` "a band that dies out is **not a game over**". `\bscore\b` → 18 hits, all the **spawn-candidate suitability** (`spawn.ts`, `types.ts:15`, `App.tsx`) and two comments that say "never a score". No state machine ends the world; the editor is a set of physical means and the panel asks the player for nothing. Idle run unchanged and green (`sim.test.ts`, `invent.test.ts`) |
+| 2D isometric | `grep -rniE "from 'three\|babylon\|voxel\|THREE\.\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0** (the only match in the repo is `purity.test.ts`, which forbids them). The editor's preview is tile polygons over the existing ground pipeline; no projection, camera, y-sort or elevation change |
+| Scale | `apps/web/test/bodysprite.test.ts` (human height per `ZOOM_LEVELS`) and `follow.test.ts` unchanged and green; nothing in this session touches sprite scale, the camera or the LOD |
+| Purity | `packages/world/test/purity.test.ts` green: `basin.ts` and the editor name no cultural concept, and the presets are **sizes of matter** (a radius and a depth), not promises about what will stand there |
+
 ### Session 65 — an eruption is matter that arrives from below (2026-11-17)
 
 **The problem.** The ground could move in two geometries: a bowl that takes from
