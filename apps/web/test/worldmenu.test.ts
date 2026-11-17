@@ -211,7 +211,7 @@ describe('where the menu stands', () => {
 });
 
 describe('the words of the menu', () => {
-  it('names the body physically: a sex and an age, never an invented name', () => {
+  it('names the body physically: the world\'s name when it gave one, a sex and an age always', () => {
     expect(menuTitle({ hit: hit(), lang: 'en', body: woman() })).toBe('Female · 34 years');
     expect(menuTitle({ hit: hit(), lang: 'it', body: woman() })).toBe('Femmina · 34 anni');
     expect(menuTitle({ hit: hit(), lang: 'en', body: woman({ alive: false }) })).toBe('Dead · Female · 34 years');
@@ -221,7 +221,14 @@ describe('the words of the menu', () => {
     expect(menuTitle({ hit: hit(), lang: 'en', body: null })).toBe('Temperate forest');
     expect(menuSubtitle({ hit: hit(), lang: 'en', body: null })).toBe('62 m · 10, -4');
     expect(menuSubtitle({ hit: hit({ water: true }), lang: 'en', body: null })).toContain('under water');
-    expect(menuSubtitle({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman() })).toBe('#body-7 · 62 m · 10, -4');
+    // A body is named, or is honestly said to have no name: the engine's key is
+    // never what the menu reads out.
+    expect(menuSubtitle({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman() }))
+      .toBe('not named yet · 62 m · 10, -4');
+    expect(menuSubtitle({ hit: hit({ bodyId: 'body-7' }), lang: 'it', body: woman({ name: 'Aru' }) }))
+      .toBe('62 m · 10, -4');
+    expect(menuTitle({ hit: hit(), lang: 'en', body: woman({ name: 'Aru' }) })).toBe('Aru · Female · 34 years');
+    expect(menuTitle({ hit: hit(), lang: 'it', body: woman({ name: 'Aru' }) })).toBe('Aru · Femmina · 34 anni');
   });
 
   it('does not speak of pushing the air any more, in either language', () => {

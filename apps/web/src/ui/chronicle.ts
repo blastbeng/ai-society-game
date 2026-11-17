@@ -31,6 +31,14 @@ export interface Fact {
   key: string;
 }
 
+/** A person the record names, so the reader can be taken to them. */
+export interface PersonRef {
+  /** The engine's own key. It is what the map is asked for, never what is read. */
+  id: string;
+  /** The name the world gave, or null when nobody has named this body yet. */
+  name: string | null;
+}
+
 /** One event, as a person reads it. */
 export interface Story {
   /** The headline: what happened. */
@@ -39,6 +47,18 @@ export interface Story {
   lines: string[];
   /** Everything the record holds, labelled and formatted. */
   facts: Fact[];
+  /**
+   * Where it happened, in tiles, when the record carries a place. It is what
+   * lets the reader go there: a chronicle that says *a fire* and not *where*
+   * leaves the only question a reader of a world map has, unanswered.
+   */
+  place: { x: number; y: number } | null;
+  /**
+   * The people the record names, in the order it names them. The screen draws
+   * their names as things to press; a body nobody has named yet is in the list
+   * with `name: null`, because it is still one of the people it happened to.
+   */
+  cast: PersonRef[];
 }
 
 /** How the caller resolves a body id to the name the world gave it. */
@@ -280,18 +300,28 @@ function isPersonKey(key: string): boolean {
 }
 
 /** Every field of the record, labelled: the details panel, never a JSON dump. */
-function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact[] {
+function factsOf(lang: Lang, data: Record<string, unknown>, who: (id: string) => string): Fact[] {
   const out: Fact[] = [];
-  // `clock` is the moment of the event and it is already in the headline; `y`
-  // is half of a position and is folded into `x`.
-  const skip = new Set(['clock', 'y']);
+  // `clock` is the moment of the event and it is already in the headline. The
+  // position is not a *fact of the record* in this panel: it is the door above
+  // the sentence, where it is a place to go to. Listing `x: 98` under it printed
+  // the same ground a second time, in the engine's own shape, which is exactly
+  // what a reader cannot use. A field that happens to be a position (`at`,
+  // `place`) is dropped only when it really is one, so a record whose `at` is
+  // something else keeps it.
+  const skip = new Set(['clock', 'x', 'y']);
+  const isPlace = (v: unknown): boolean => {
+    const o = v as { x?: unknown; y?: unknown } | undefined;
+    return !!o && typeof o.x === 'number' && typeof o.y === 'number';
+  };
   for (const [key, raw] of Object.entries(data)) {
     if (skip.has(key)) continue;
+    if ((key === 'at' || key === 'place') && isPlace(raw)) continue;
     let value: unknown = raw;
     // A body is a person, so a field that holds one is shown as the name the
     // world gave — and as "someone unnamed" when the world has not named them
     // yet. The id is the engine's, and it is never what a reader is shown.
-    if (typeof raw === 'string' && isPersonKey(key)) value = names(raw) ?? T[lang].unnamed;
+    if (typeof raw === 'string' && isPersonKey(key)) value = who(raw);
     if (key === 'signature' && typeof raw === 'string') {
       // A signature is a rule's fingerprint: it is shown short, never whole.
       out.push({ key, label: labelOf(lang, key), value: raw.slice(0, 28) });
@@ -301,7 +331,7 @@ function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact
       const list = raw.map((entry) => {
         const obj = entry as Record<string, unknown>;
         const id = typeof obj.bodyId === 'string' ? obj.bodyId : typeof obj.id === 'string' ? obj.id : null;
-        if (id) return names(id) ?? id;
+        if (id) return who(id);
         return Object.entries(obj).map(([k, v]) => `${humanise(k)} ${valueText(lang, k, v)}`).join(' ');
       });
       out.push({ key, label: labelOf(lang, key), value: list.join(', ') });
@@ -315,6 +345,28 @@ function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact
 }
 
 /**
+ * Where the record happened, when it says.
+ *
+ * The engine writes a position two ways — `x`/`y` at the top level for anything
+ * that happens to a body, and `at` for the systems that have their own centre —
+ * and this is the one place the two are read as one answer. A kind that carries
+ * no place returns null, and the screen then offers no map button instead of a
+ * button that goes nowhere.
+ */
+export function placeOf(data: Record<string, unknown>): { x: number; y: number } | null {
+  const at = data.at as { x?: unknown; y?: unknown } | undefined;
+  const place = data.place as { x?: unknown; y?: unknown } | undefined;
+  for (const source of [data, at, place]) {
+    if (!source) continue;
+    if (typeof source.x === 'number' && typeof source.y === 'number'
+      && Number.isFinite(source.x) && Number.isFinite(source.y)) {
+      return { x: source.x, y: source.y };
+    }
+  }
+  return null;
+}
+
+/**
  * What an event means, in the reader's language.
  *
  * The headline is the act, the lines are what turns it into a story — who did
@@ -325,19 +377,35 @@ function factsOf(lang: Lang, data: Record<string, unknown>, names: NameOf): Fact
 export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf): Story {
   const t = T[lang];
   const d = event.data as Record<string, unknown>;
+  // The people of the record, once each, in the order the record names them:
+  // the sheet knows a body by the name the world gave it, and a body the world
+  // has not named yet is still somebody it can be said to have happened to.
+  const cast: PersonRef[] = [];
+  const seen = new Set<string>();
   const who = (key: string): string => {
     const id = d[key];
     if (typeof id !== 'string') return t.unnamed;
-    return names(id) ?? t.unnamed;
+    return person(id);
   };
-  const facts = factsOf(lang, d, names);
-  const where = typeof d.x === 'number' && typeof d.y === 'number'
-    ? `${num(d.x)}, ${num(d.y)}`
-    : null;
+  /** The name the world gave, or null: registered in the cast either way. */
+  const named = (id: string): string | null => {
+    const name = names(id);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      cast.push({ id, name });
+    }
+    return name;
+  };
+  const person = (id: string): string => named(id) ?? t.unnamed;
+  const facts = factsOf(lang, d, person);
+  const place = placeOf(d);
+  const where = place ? `${num(place.x)}, ${num(place.y)}` : null;
   const story = (title: string, lines: Array<string | null>): Story => ({
     title,
     lines: lines.filter((l): l is string => !!l && l.length > 0),
     facts,
+    place,
+    cast: [...cast],
   });
   const state = typeof d.state === 'string' ? d.state : '';
 
@@ -497,9 +565,9 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       return story(t.bandArrived, [[size, day].filter(Boolean).join(' · '), where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
     }
     case 'birth': {
-      const childName = names(String(d.bodyId ?? ''));
-      const mother = typeof d.motherId === 'string' ? names(d.motherId) : null;
-      const father = typeof d.fatherId === 'string' ? names(d.fatherId) : null;
+      const childName = typeof d.bodyId === 'string' ? named(d.bodyId) : null;
+      const mother = typeof d.motherId === 'string' ? named(d.motherId) : null;
+      const father = typeof d.fatherId === 'string' ? named(d.fatherId) : null;
       const sex = d.sex === 'female' ? (lang === 'it' ? 'una bambina' : 'a girl') : (lang === 'it' ? 'un bambino' : 'a boy');
       const mass = typeof d.massKg === 'number' ? `${num(d.massKg)} kg` : null;
       return story(
@@ -542,7 +610,7 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       if (state === 'forgotten' || state === 'lost') {
         return story(`${who('bodyId')} ${state === 'lost' ? t.forgot : t.forgot}`, [word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null, t.wordLost]);
       }
-      const from = typeof d.from === 'string' ? names(d.from) : null;
+      const from = typeof d.from === 'string' ? named(d.from) : null;
       return story(`${who('bodyId')} ${t.saidWord}`, [word ? (lang === 'it' ? `«${word}»` : `“${word}”`) : null, from ? `${lang === 'it' ? 'da' : 'from'} ${from}` : null]);
     }
     case 'name': {

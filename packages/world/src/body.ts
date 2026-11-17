@@ -2446,8 +2446,11 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           fidelity: round(learned.fidelity, 3),
           wordFidelity: learned.word ? round(learned.word.fidelity, 3) : 0,
           labelLost: learned.labelLost,
-          x: round(learned.technique.rule.origin.place.x, 1),
-          y: round(learned.technique.rule.origin.place.y, 1),
+          // Where the lesson happened, not where the idea was first thought:
+          // a copy is an event of this place, and the chronicle sends a reader
+          // there. The rule's own origin place is on the record it copied.
+          x: round(learned.place.x, 1),
+          y: round(learned.place.y, 1),
         },
       });
     }
@@ -2464,8 +2467,10 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           from: learned.from,
           mode: learned.mode,
           fidelity: round(learned.word.fidelity, 3),
-          x: round(learned.word.lexeme.origin.place.x, 1),
-          y: round(learned.word.lexeme.origin.place.y, 1),
+          // The place the word was said, not the place the word was made: a
+          // name travelling is an event of the ground it crossed.
+          x: round(learned.place.x, 1),
+          y: round(learned.place.y, 1),
         },
       });
     }

@@ -72,7 +72,11 @@ export function WorldMenu({
   const [pos, setPos] = useState({ left: hit.clientX + MENU_GAP_PX, top: hit.clientY + MENU_GAP_PX });
 
   const body = bodies.find((b) => b.id === hit.bodyId) ?? null;
-  const who = body ? { id: body.id, sex: body.sex, ageYears: body.ageYears, alive: body.alive } : null;
+  // The menu says the name the world gave, never the engine's key for the body:
+  // a person is who they are called, and a body nobody has named yet says so.
+  const who = body
+    ? { id: body.id, sex: body.sex, ageYears: body.ageYears, alive: body.alive, name: body.name }
+    : null;
   const title = menuTitle({ hit, lang, body: who });
   const subtitle = menuSubtitle({ hit, lang, body: who });
 

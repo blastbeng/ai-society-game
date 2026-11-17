@@ -298,14 +298,17 @@ export function NpcChat({
     [t.bodyWater, body.water], [t.energy, body.energy], [t.warmth, body.warmth], [t.health, body.health],
   ];
   const need = needs.reduce((low, cur) => (cur[1] < low[1] ? cur : low));
-  const name = body.name ?? `#${body.id.split('-').pop()}`;
+  // The header says the name the world gave. A body nobody has named yet says
+  // so, in the reader's words: the engine's key is not a name, and it is not
+  // shown to somebody who came here to talk to a person.
+  const name = body.name ?? t.unnamedPerson;
   const initial = body.name ? body.name.trim().slice(0, 1).toUpperCase() : '·';
 
   return (
     <section
       className={`npc-chat${dragY > 0 ? ' dragging' : ''}`}
       style={{ '--chat-drag': `${dragY}px` } as CSSProperties}
-      aria-label={`${t.npcChatTitle} ${body.name ?? `#${body.id}`}`}
+      aria-label={`${t.npcChatTitle} ${name}`}
     >
       <div
         className="npc-chat-grip"
@@ -331,7 +334,9 @@ export function NpcChat({
             <span className={`npc-chat-title ${body.name ? '' : 'unnamed'}`}>
               {body.name ?? t.unnamedPerson}
             </span>
-            <span className="npc-chat-number mono">#{body.id.split('-').pop()}</span>
+            {/* The engine's key for this body is not a name: it stays the
+                React key of the row and what search is asked for, never a
+                thing a person is called. */}
           </div>
           <div className="npc-chat-state">
             <span className={`body-dot ${toneOf(worst)}`} aria-hidden />

@@ -5890,7 +5890,150 @@ e l'acqua è dentro di me, ma non so dove trovarla."* (`openrouter/free`), and
 (`groq/qwen/qwen3.8-27b`) — neither is the courtesy, both are the body's own
 world. Full suite: see §6.
 
+### Session 67 — a person is called by their name, and a place is a door (2026-11-17)
+
+**The problem, in the owner's words.** *«Perché sul Codex i concetti si vedono
+come se fosse un 'codice'? … `copiata osservando #98x735-13` … `chiamata da
+#98x735-0` … questo codici strani non devono apparire, deve essere chiaro
+all'utente finale che cosa sta succedendo leggendo il codex … in maniera concisa
+e descrittiva e sintetica. Inoltre i 'dettagli' nella cronaca … ci vuole anche il
+luogo effettivo di dove è successo, deve esserci un bottone … che mi riporta al
+luogo … e se è stato fatto da una persona … cliccando sul loro nome deve essere
+possibile selezionare gli npc.»* Three defects behind it, all of them about the
+same thing: the panels were written for whoever wrote the engine, not for a reader
+of the world.
+
+1. **The Codex read as a record dump.** `Technique.tsx` printed
+   `#{view.namedBy.agent}`, `#{view.transmission.from}` and `#{origin.agent}` —
+   the engine's key for a body — and it printed the *same* provenance twice
+   (`chiamata da X · proposta dalla propria esperienza` directly above
+   `X · proposta dalla propria esperienza`). Nothing said what the rule *does* in
+   one sentence: a reader had to assemble the meaning out of four labelled
+   fragments.
+2. **The chronicle said the numbers and not the place.** `describeEvent` carried
+   `x, y` inside sentences, but nothing on the panel could take a reader there,
+   and the people a record named were inert text.
+3. **The body's key leaked everywhere else too** — the world menu's subtitle
+   (`#body-7 · 62 m`), the inhabitants list (`#13` beside every name), the chat
+   header and the gift toast.
+
+**The unit: a record names people, and every place is a door.**
+
+- `apps/web/src/ui/technique.ts` (new, pure) turns a record into a *sentence*:
+  `Quando Energia ≥ 51%, la raccolta rende ×1.55 per 90 min, al costo di 37.9
+  kcal.` — conditions, effect, price, then `29 prove · 9 riuscite · 3 fallite ·
+  27 corpi la possiedono`, then who and when (`Proposta da Aru, giorno 4
+  dell'anno 1`), then the name's own arrival only when another mind gave it, then
+  the copy's fidelity, then the words. No `#`, no key anywhere: a body nobody has
+  named is *una persona senza nome*, and the key is not on the control either —
+  not in a `title=`, not in an `aria-label`. `panel-names.test.ts` renders the
+  sheet whole and reads the markup to prove it.
+- `apps/web/src/ui/links.tsx` (new) holds the two doors every record now has:
+  `LinkedText` — every occurrence of a cast name becomes a button that opens that
+  body's sheet, longest name first, the sentence otherwise untouched — and
+  `PlaceLink`, a pin with the place on its face that centres the camera there.
+- `Story` (`ui/chronicle.ts`) gains `place` and `cast`; `placeOf` reads the two
+  ways the engine writes a position (`x`/`y` for a body, `at` for a system) as
+  one answer, and a record that happened nowhere gets **no** button instead of
+  one that goes nowhere. **The details list stopped repeating the place**: it
+  printed `x: 12` (and, for a system, `place: x 3 y 4`) under a door that already
+  said the same ground in a form a reader can use; the list now drops a position
+  and keeps every other field, `at` included when it is not a position.
+- **The lesson now carries the ground it happened on** (`transmit.ts`,
+  `Transmission.place`): a `learned` event used to be stamped with the copied
+  rule's *origin* place, so every reader of every copy was sent to the same spot —
+  the one place the lesson did not happen. `body.ts` writes the learner's place
+  for the technique and for the word.
+- `WorldEngine.centreOn(x, y)` is the map side: it centres at the zoom in use, on
+  the tile that is really there, and breaks the follow lock like any pan. `App`
+  passes `locateAt` down; on a narrow screen the drawer closes so the place is
+  visible instead of covered.
+- **The ids are gone from the interface**: the world menu says the name the world
+  gave (or `not named yet`) above the metres and tiles, the inhabitants list no
+  longer prints `#13`, the chat header and the gift toast say the name — read from
+  a `bodiesRef`, so a toast does not re-subscribe the screen to the frame rate.
+- **The inhabitant sheet has the same two doors** (`names`, `onPick`, `onLocate`
+  on `BodySheet`, wired in both places it is drawn — the drawer and the map): the
+  mother's line is her name as a link, and every record a body holds is a card
+  with its place chip, so a reader who opens a person from the chronicle is not
+  dropped into a panel where names are dead again.
+- i18n: `viste · meglio · peggio` became `prove · riuscite · fallite` (and
+  `trials · wins · losses`), with the new wording of the Codex.
+
+**Verification.** `npm run typecheck` clean on all five projects (`tsc -b` on
+`apps/web`, `apps/server`, `packages/world`); `npx vitest run` on
+`ops@192.0.2.12` in an isolated worktree pinned to this commit: **78 files /
+826 tests green in 136.0 s** (820 before this session's six), `npm run build`
+green (vite 586 modules, `assets/index-LB6LGIU9.js` 1 089.07 kB / 335.15 kB gzip,
+CSS 70.70 kB, esbuild clean). New: `apps/web/test/technique.test.ts` (10 tests —
+no engine key in either language, the name or its absence, the sentence in IT and
+EN, `always`, the trial wording, the place, the origin stamped as a date and not
+repeating how it arose, the deduplicated name line, two words kept, a condition
+read alone), `apps/web/test/panel-names.test.ts` (4 tests on the **rendered
+markup** of the sheet: no `98x735` and no `#` anywhere in either language, the
+mother drawn as `person-link`, `not named yet` instead of a number, the place chip
+with its coordinates and its map action) and one test in
+`packages/world/test/transmit.test.ts` (a copy carries the learner's ground, not
+the record's origin); `apps/web/test/chronicle.test.ts` grew two (the place from
+either shape, the cast of a record with the names the world gave) and
+`worldmenu.test.ts` one, which now asserts `not named yet · 62 m · 10, -4`
+instead of `#body-7 · …` — the old assertion was the defect written down.
+
+**The markup test earned its keep, three times.** First it failed twice: the
+sheet was still printing `aria-label="Body 98x735-13"` on its container, and every
+`person-link` still carried the engine key in a `title=` tooltip — the residue of
+the *first* pass, which had decided that a key on hover is a key nobody reads. It
+is not: a tooltip is a surface the reader looks at, and a screen reader announces
+an `aria-label`. Both are gone; the panel's container is now named by the name the
+world gave (`Body: Nemi`, `Body: not named yet`) and the person buttons carry no
+title at all. Then, reading the screenshot of the finished panel, the two lists at
+the bottom still said `#98x735-0`: **the bond list and the perceived list printed
+the key of the person they were about**, in the one panel a reader opens after
+clicking a name in the chronicle. The fixture had `bonds: []` and `aware: []`, so
+the test could not see it; both lists now carry one entry in the fixture, and both
+render a `Who` — the name, pressable, or `not named yet`. The decisions are
+recorded in `project_vision.md` (§session 67).
+
+**Deployed** from this commit, images built on the Pi from the commit's own
+`dist` produced on the x86 host (`git status` of that worktree showed nothing but
+untracked scratch files): `blastbeng/ai-society-game-server:latest` (2 654 025 B,
+`learned.place` ×4) and `blastbeng/ai-society-game-web:latest`
+(`assets/index-LB6LGIU9.js`, `person-link` present), `sudo systemctl restart
+docker-compose@ai-society-game`, health `ok` after 10 probes, `/api/status`
+`tick 7996.3, events 332, digest 6600fec815e1f556`, and the
+served bundle fetched back over HTTP is the commit's own (`grep person-link` → 1).
+**Coordination**: the shared tree was held by another task all session, so the work
+was done in a worktree and the images were built from a worktree — the pattern of
+session 64. That task's uncommitted files (`packages/llm/*`,
+`apps/server/src/deliberate.ts`, `apps/web/src/ui/GroundEditor.tsx`) are **not** in
+these images; if it deploys from the shared tree it will overwrite them with its
+own build, which is its own unit's call, not a conflict of this one.
+
+**The picture** (rendered from the app's own stylesheet by
+`react-dom/server` + system Chrome on the x86 host, *not* a live session: the
+deployed world needs a password to open a drawer): the Codex card reads
+`Mnollas · mantenuta` / `Quando Energia ≥ 51%, la raccolta rende ×1.55 per 90
+min, al costo di 37.9 kcal.` / `29 prove · 9 riuscite · 3 fallite · 27 corpi la
+possedono` / `copiata osservando Nemi · conservata 89%` / `chiamata da Aru ·
+giorno 3` / `Proposta da una persona senza nome, giorno 4 dell'anno 1` +
+`Mostra sulla mappa 98, 735`, and a second card with no name reads `senza nome`.
+The chronicle event shows `Aru e Nemi sono morti` with both names as links and
+the place button under it.
+
 ## 6. Audits of this session
+
+### Session 67 — a person is called by their name, and a place is a door (2026-11-17)
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -rn "populationCap\|MAX_ENTITIES" apps packages` → **2 hits, both in `packages/world/test/purity.test.ts`**, the test that forbids them; the code has none. `slice(` in the files this session touched: `ui/links.tsx` and `ui/Technique.tsx` slice a **sentence** to put a button in it, `ui/chronicle.ts` keeps two pre-existing display-only slices (`slice(0, 28)` of a rule signature, `slice(0, 6)` of the list of people a `name` event named) and neither reads the state; `Drawers.tsx`'s `charAt/slice` is the `waterKind` label. No new cap, no truncation of simulated state |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|game over\|level up)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **1 hit**: `ui/extinct.ts:4` "a band that dies out is not a game over". `\bscore\b` → **16**: 13 in `spawn.ts`, 1 in `types.ts` (`SpawnPoint.score`), 1 in `App.tsx` (`s.score`), 1 comment in `sim.ts` ("never a score") — all the **spawn-candidate suitability**. No state machine ends the world; the new buttons open a sheet and move a camera and ask the player for nothing. The idle run is unchanged: this session alters no event's frequency, only the place stamped on two of them, and `sim.test.ts` / `invent.test.ts` are green in the suite above. **A place is a door, never a task**. **Idle run on the deployed stack, nobody touching it**: `/api/status` `events 323, tick 7791.9` -> after 90 s of real time `events 324, tick 7809.9`: the chronicle grew by an event the simulation produced on its own. |
+| 2D isometric | `grep -rniE "from 'three\|from \"three\|babylon\|voxel\|THREE\.\|OrbitControls\|perspectiveCamera"` over the runtime sources → **1 hit**, a false positive in a comment (`params.ts:1214`, "one word, or a name and a family word, or three"). `centreOn` changes only where the existing 2D camera looks; no projection, y-sort, elevation or sprite scale is touched |
+| Scale | Untouched: `bodysprite.test.ts` (human height per `ZOOM_LEVELS`) and `follow.test.ts` are in the green suite. `centreOn` **breaks the follow lock**, as the constitution requires of any manual camera move, and does not change the zoom |
+| Purity | `packages/world/test/purity.test.ts` green. The only simulated change is `Transmission.place` — a coordinate, not a word — and the new UI vocabulary names **physical facts only** (`energia`, `raccolta`, `kcal`, `giorno`, `anno`). No cultural concept is named anywhere |
+| UI gate | The card, the event and (this pass) **the whole inhabitant sheet** were rendered from `apps/web/src/styles.css` by `react-dom/server` + system Chromium (`/tmp/panel-en.png`, `/tmp/panel-it.png`, from the commit's own sources): the place chip is a pin with its coordinates on its face, names are quiet underlined links, and the mobile rule (`pointer: coarse`) grows both targets to 38 px without touching the map. `panel-names.test.ts` (5 tests) is the automated half of the same gate: it reads the markup of the sheet in both languages — including the bond list and the perceived list, each with a real entry — and forbids the engine key in text, in `title` and in `aria-label`. The one place a key is still printed on purpose is the **Admin** drawer's Will panel (`#<bodyId>` beside each journal entry, next to the model's own name): the diagnostics surface, which is where the decision puts it |
 
 ### Session 66 — the dig is a mode of the map, and water is what the ground does (2026-11-17)
 
@@ -7650,6 +7793,23 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A place is named by its coordinates, because the world has not named one yet
+  (declared 2026-11-17, session 67).** Every record that happened somewhere now
+  carries a door onto the map, and the door says `812, 640`. That is honest and
+  it is temporary: a place has no name until the world invents a concept of place,
+  and inventing one here would be authored content. `PlaceLink` reads its label
+  from the dictionary, so the day a `Concept` names a place, the button shows the
+  name and keeps doing the same thing. **The same convention is what every future
+  record must follow**: a `WorldAction`, a `Concept`, an institution and an event
+  all carry a place, and any panel that shows one renders `PlaceLink` — declared
+  here so that the next unit does not invent a second way to say *where*.
+- **The chronicle is a page, not a map layer (declared 2026-11-17, session 67).**
+  Pressing a place centres the camera; it does not draw a marker, a trail or a
+  footprint of what happened there, and pressing a person selects them without
+  following. Both are one step away (the map's own marker layer, `followBody`
+  beside `selectBody`) and were left out on purpose: this session's unit was that
+  the panels *say* who and where, and a half-built overlay on the map would have
+  been a second, unmeasured thing.
 - **The sixth ground verb — `material` — is not built (declared 2026-11-17,
   session 64).** The tool changes *how high* the ground stands (`dig`, `raise`,
   `level`, `fill`, `smooth`, all conserving matter) and cannot yet change *what

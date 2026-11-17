@@ -73,6 +73,10 @@ export default function App() {
   const [mapVersion, setMapVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [bodies, setBodies] = useState<BodyView[]>([]);
+  /** The bodies of the last frame, for the callbacks that must not re-subscribe
+   *  to the frame rate just to say somebody's name. */
+  const bodiesRef = useRef<BodyView[]>([]);
+  bodiesRef.current = bodies;
   const [codex, setCodex] = useState<ConceptView[]>([]);
   const [collectives, setCollectives] = useState<CollectiveView[]>([]);
   /** The perturbations of the air in force: the screen's sky is the simulated sky. */
@@ -340,6 +344,20 @@ export default function App() {
   }, []);
 
   /**
+   * Take the map to a place a record is about.
+   *
+   * The chronicle and the Codex are windows, not maps: a reader who reads *a
+   * fire at 812, 640* wants the world to show them that ground. The camera moves
+   * and the drawer closes where the screen is too narrow to hold both — on a
+   * phone the map is the whole screen, and a panel that stayed open would hide
+   * the place it just went to.
+   */
+  const locateAt = useCallback((place: { x: number; y: number }) => {
+    engineRef.current?.centreOn(place.x, place.y);
+    if (narrowScreen()) setDrawer(null);
+  }, [narrowScreen]);
+
+  /**
    * Speaking with a body implies seeing it: the chat takes the right column of
    * the map and the body becomes the selected one, so the words in the panel and
    * the bubble over the head belong to the same person.
@@ -363,9 +381,12 @@ export default function App() {
   const onGift = useCallback((gift: GiftView) => {
     const amount = gift.absorbed >= 10 ? String(Math.round(gift.absorbed)) : gift.absorbed.toFixed(2);
     const unit = gift.unit === 'kcal' ? 'kcal' : 'L';
+    // Who took it is the name the world gave, read from the frame the map is
+    // already drawing — never the engine's key, which is not a person's name.
+    const name = bodiesRef.current.find((b) => b.id === gift.bodyId)?.name ?? dict(lang).unnamedPerson;
     setToast(lang === 'it'
-      ? `Il corpo #${gift.bodyId} ha preso ${amount} ${unit}.`
-      : `Body #${gift.bodyId} took ${amount} ${unit}.`);
+      ? `${name} ha preso ${amount} ${unit}.`
+      : `${name} took ${amount} ${unit}.`);
   }, [lang]);
 
   useEffect(() => {
@@ -796,6 +817,7 @@ export default function App() {
               collectives={collectives}
               selectedId={selectedId}
               followingId={followingId}
+              onLocate={locateAt}
               onSelect={selectBody}
               onFollow={followBody}
               onClose={() => setDrawer(null)}
@@ -891,6 +913,9 @@ export default function App() {
                   onFollow={() => followBody(body.id === followingId ? null : body.id)}
                   onClose={() => selectBody(null)}
                   onTalk={body.alive ? () => openTalk(body.id) : undefined}
+                  names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+                  onPick={(id) => selectBody(id)}
+                  onLocate={locateAt}
                 />
               </div>
             );

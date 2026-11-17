@@ -54,6 +54,13 @@ export interface Transmission {
   to: string;
   tick: number;
   /**
+   * Where the lesson happened: the ground the learner was standing on when it
+   * saw the thing done. It is the learner's place and not the record's, because
+   * a copy is an event of the world — somebody showed somebody else something,
+   * here — and the chronicle sends a reader back to the ground it happened on.
+   */
+  place: { x: number; y: number };
+  /**
    * How much of the record's numeric content survived the copy, 0..1. One is a
    * copy faithful to the last decimal; below one the learner got a version that
    * may be better or worse, and only its own trials can say which.
@@ -149,6 +156,7 @@ export function transmissions(bodies: TransmitBody[], tick: number, dtMinutes: n
           from: teacher.id,
           to: learner.id,
           tick,
+          place: { x: learner.x, y: learner.y },
           fidelity: 1,
           labelLost: false,
           signature,
@@ -272,6 +280,7 @@ export function copyTechnique(
     from: teacher.id,
     to: learner.id,
     tick,
+    place: { x: learner.x, y: learner.y },
     fidelity,
     // Filled in by `transmissions`: whether the teacher had a name that the
     // learner did not receive.

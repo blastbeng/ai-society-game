@@ -14,6 +14,7 @@ import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon, TalkIcon } from './Icons';
 import { describeEvent, kindLabel, type NameOf } from './chronicle';
+import { LinkedText, PlaceLink } from './links';
 import { SpeedMenu } from './SpeedMenu';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -30,6 +31,7 @@ interface Common {
 export function Drawer({
   kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
+  onLocate,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
   chronicle: ChronicleEvent[];
@@ -51,6 +53,12 @@ export function Drawer({
   talkingId: string | null;
   /** The gateway is deployment configuration: it opens in its own window. */
   onOpenLlm: () => void;
+  /**
+   * Take the camera to a place, in tiles. Every record the world writes down
+   * somewhere is a door onto the map: the chronicle and the Codex both use it,
+   * and a new drawer that shows a place uses the same one.
+   */
+  onLocate: (place: { x: number; y: number }) => void;
 }) {
   const t = dict(lang);
   const titles: Record<Exclude<DrawerKind, null>, string> = {
@@ -89,9 +97,20 @@ export function Drawer({
                engine wrote: an event recorded before somebody was named shows
                `someone unnamed` and the sheet is where the name appears. */
             names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+            onSelect={onSelect}
+            onLocate={onLocate}
           />
         )}
-        {kind === 'codex' && <CodexDrawer lang={lang} codex={codex} collectives={collectives} />}
+        {kind === 'codex' && (
+          <CodexDrawer
+            lang={lang}
+            codex={codex}
+            collectives={collectives}
+            names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+            onSelect={onSelect}
+            onLocate={onLocate}
+          />
+        )}
         {kind === 'inhabitants' && (
           <InhabitantsDrawer
             lang={lang}
@@ -102,6 +121,7 @@ export function Drawer({
             onFollow={onFollow}
             onTalk={onTalk}
             talkingId={talkingId}
+            onLocate={onLocate}
           />
         )}
         {kind === 'admin' && (
@@ -203,7 +223,15 @@ function WorldDrawer({
 }
 
 
-function ChronicleDrawer({ lang, events, names }: { lang: Lang; events: ChronicleEvent[]; names: NameOf }) {
+function ChronicleDrawer({
+  lang, events, names, onSelect, onLocate,
+}: {
+  lang: Lang;
+  events: ChronicleEvent[];
+  names: NameOf;
+  onSelect: (id: string | null) => void;
+  onLocate: (place: { x: number; y: number }) => void;
+}) {
   const t = dict(lang);
   const [filter, setFilter] = useState('all');
   const shown = events.filter((e) => filter === 'all' || e.kind === filter);
@@ -232,15 +260,32 @@ function ChronicleDrawer({ lang, events, names }: { lang: Lang; events: Chronicl
             // What happened, in a sentence, and the record underneath it. The
             // chronicle is for a reader: a wall of JSON is not a chronicle.
             const story = describeEvent(lang, e, names);
+            // People the record names but the visible sentences do not: they are
+            // one press away all the same, because being in the details is not
+            // being hidden.
+            const sentences = [story.title, ...story.lines].join(' ');
+            const onlyInFacts = story.cast.filter((p) => p.name && !sentences.includes(p.name));
             return (
               <article className="event" key={e.id}>
                 <div className="event-dot" data-kind={e.kind} />
                 <div className="event-main">
                   <div className="event-kind">{kindLabel(lang, e.kind)}</div>
-                  <div className="event-title">{story.title}</div>
+                  <div className="event-title"><LinkedText text={story.title} cast={story.cast} onPick={(id) => onSelect(id)} /></div>
                   {story.lines.length > 0 && (
                     <div className="event-lines">
-                      {story.lines.map((line, i) => <p key={i}>{line}</p>)}
+                      {story.lines.map((line, i) => (
+                        <p key={i}><LinkedText text={line} cast={story.cast} onPick={(id) => onSelect(id)} /></p>
+                      ))}
+                    </div>
+                  )}
+                  {(story.place || onlyInFacts.length > 0) && (
+                    <div className="event-doors">
+                      {story.place ? <PlaceLink lang={lang} place={story.place} onLocate={onLocate} /> : null}
+                      {onlyInFacts.map((p) => (
+                        <button key={p.id} className="person-chip" onClick={() => onSelect(p.id)}>
+                          {p.name}
+                        </button>
+                      ))}
                     </div>
                   )}
                   <div className="event-meta">
@@ -254,7 +299,7 @@ function ChronicleDrawer({ lang, events, names }: { lang: Lang; events: Chronicl
                         {story.facts.map((f) => (
                           <div className="fact-row" key={f.key}>
                             <dt>{f.label}</dt>
-                            <dd>{f.value}</dd>
+                            <dd><LinkedText text={f.value} cast={story.cast} onPick={(id) => onSelect(id)} /></dd>
                           </div>
                         ))}
                       </dl>
@@ -279,7 +324,16 @@ function ChronicleDrawer({ lang, events, names }: { lang: Lang; events: Chronicl
  * the body that proposed it. The sections that have no mechanism yet say so
  * instead of pretending to be a list.
  */
-function CodexDrawer({ lang, codex, collectives }: { lang: Lang; codex: ConceptView[]; collectives: CollectiveView[] }) {
+function CodexDrawer({
+  lang, codex, collectives, names, onSelect, onLocate,
+}: {
+  lang: Lang;
+  codex: ConceptView[];
+  collectives: CollectiveView[];
+  names: NameOf;
+  onSelect: (id: string | null) => void;
+  onLocate: (place: { x: number; y: number }) => void;
+}) {
   const t = dict(lang);
   // The lexicon is folded out of the words the bodies actually say; there is no
   // separate list and nothing is filled in by hand. A word nobody says does not
@@ -311,7 +365,16 @@ function CodexDrawer({ lang, codex, collectives }: { lang: Lang; codex: ConceptV
           </div>
           <ul className="technique-list">
             {codex.map((record) => (
-              <TechniqueCard key={record.id} lang={lang} view={record} holders={record.holders} origin={record.origin} />
+              <TechniqueCard
+                key={record.id}
+                lang={lang}
+                view={record}
+                holders={record.holders}
+                origin={record.origin}
+                names={names}
+                onPick={onSelect}
+                onLocate={onLocate}
+              />
             ))}
           </ul>
           <p className="sheet-hint">{t.inventedHint}</p>
@@ -395,7 +458,7 @@ function CodexDrawer({ lang, codex, collectives }: { lang: Lang; codex: ConceptV
  * player and nothing is graded.
  */
 function InhabitantsDrawer({
-  lang, bodies, selectedId, followingId, onSelect, onFollow, onTalk, talkingId,
+  lang, bodies, selectedId, followingId, onSelect, onFollow, onTalk, talkingId, onLocate,
 }: {
   lang: Lang;
   bodies: BodyView[];
@@ -405,6 +468,8 @@ function InhabitantsDrawer({
   onFollow: (id: string | null) => void;
   onTalk: (bodyId: string) => void;
   talkingId: string | null;
+  /** Where a record's place is pressed: the map, centred on it. */
+  onLocate: (place: { x: number; y: number }) => void;
 }) {
   const t = dict(lang);
   const [query, setQuery] = useState('');
@@ -472,15 +537,16 @@ function InhabitantsDrawer({
                       {b.water < 0.3 ? `${t.bodyWater} ${Math.round(b.water * 100)}%` : `${Math.round(b.energy * 100)}%`}
                     </span>
                   </span>
-                  {/* The id is the engine's name for a body; it is shown small,
-                      because the world's own name is the one on the line above. */}
-                  <span className="body-id mono">#{b.id.split('-').pop()}</span>
+                  {/* The list says the name the world gave, and nothing else: a
+                      key of the engine standing where a name would go read as a
+                      person called `#13`. The id is still the row's key and is
+                      still what search is asked for; it is not a thing to read. */}
                 </button>
                 {b.alive ? (
                   <button
                     className={`icon-btn ghost ${b.id === talkingId ? 'active' : ''}`}
                     title={t.talk}
-                    aria-label={`${t.talk} ${b.name ?? `#${b.id}`}`}
+                    aria-label={`${t.talk} ${b.name ?? t.unnamedPerson}`}
                     onClick={() => onTalk(b.id)}
                   >
                     <TalkIcon width={16} height={16} />
@@ -489,7 +555,7 @@ function InhabitantsDrawer({
                 <button
                   className={`icon-btn ghost ${b.id === followingId ? 'active' : ''}`}
                   title={t.follow}
-                  aria-label={`${t.follow} ${b.name ?? `#${b.id}`}`}
+                  aria-label={`${t.follow} ${b.name ?? t.unnamedPerson}`}
                   onClick={() => onFollow(b.id === followingId ? null : b.id)}
                 >
                   <TargetIconMini />
@@ -508,6 +574,9 @@ function InhabitantsDrawer({
           onFollow={() => onFollow(open.id === followingId ? null : open.id)}
           onClose={() => setOpenId(null)}
           onTalk={open.alive ? () => onTalk(open.id) : undefined}
+          names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+          onPick={onSelect}
+          onLocate={onLocate}
         />
       ) : null}
     </>

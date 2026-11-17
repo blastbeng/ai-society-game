@@ -32,6 +32,16 @@ export function ChronicleIcon(p: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A place on the map: the mark a record carries when it happened somewhere. */
+export function PinIcon(p: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base} {...p}>
+      <path d="M12 21s6-6.1 6-10.6a6 6 0 1 0-12 0C6 14.9 12 21 12 21Z" />
+      <circle cx="12" cy="10.2" r="2.2" />
+    </svg>
+  );
+}
+
 export function CodexIcon(p: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base} {...p}>

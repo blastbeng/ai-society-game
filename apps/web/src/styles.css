@@ -1079,7 +1079,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   align-items: center; gap: 2px 8px; padding: 5px 8px; border-radius: 6px;
   background: rgba(148, 163, 184, 0.07); font-size: 11px; color: var(--text);
 }
-.aware-row > .mono:first-child { grid-area: id; color: var(--faint); }
+/* The first column is a person, not a key: the name the world gave, and a door
+   to that body when it has one. */
+.aware-row > .who, .aware-row > .unnamed { grid-area: id; white-space: nowrap; }
+.aware-row > .who { color: var(--text); }
 .aware-posture { grid-area: posture; }
 .aware-posture.posture-dead { color: #e07a78; }
 .aware-posture.posture-lying { color: #d7b06a; }
@@ -1093,7 +1096,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   font-size: 11px; color: var(--text);
 }
 .bond-row.bond-dead { opacity: 0.62; }
-.bond-id { color: var(--faint); }
+.bond-row > .who { color: var(--text); white-space: nowrap; }
+.bond-row > .unnamed { white-space: nowrap; }
 .bond-chips { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .bond-chip { color: var(--faint); white-space: nowrap; }
 .bond-chip.tone-trust { color: #8fc9a0; }
@@ -1175,6 +1179,49 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 /* The line that says where a record came from is read, not decoration: at
    10 px on the panel it needs AA, and --faint is 4.48:1 (below 4.5). */
 .technique-note { margin-top: 5px; color: var(--muted); font-size: 10px; }
+/* A record is a sentence before it is a table: what it does, then who and
+   where. The reader gets the meaning without assembling four fragments. */
+.technique-summary { margin: 5px 0 0; font-size: 12px; line-height: 1.5; color: var(--text); }
+.technique-origin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* The two doors a record has onto the world: the people in it, and the place.
+   A name is pressable and quiet — a link inside a sentence, never a button that
+   shouts over the sentence it lives in. */
+.person-link {
+  font: inherit; font-size: inherit; color: var(--accent); background: none; border: 0;
+  border-bottom: 1px dashed rgba(87, 199, 184, 0.45); border-radius: 3px;
+  padding: 0 1px; margin: 0; cursor: pointer; line-height: inherit;
+}
+.person-link:hover { color: var(--text); background: var(--accent-soft); border-bottom-color: var(--accent); }
+.person-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Where it happened: a door onto the map, with the coordinates on its face —
+   the day this world names its places, the name goes here and the door stays. */
+.place-link {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 26px;
+  padding: 3px 9px; font: inherit; font-size: 10.5px; line-height: 1.2;
+  color: var(--muted); background: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 999px; cursor: pointer;
+}
+.place-link:hover { color: var(--text); background: rgba(148, 163, 184, 0.16); border-color: var(--border-strong); }
+.place-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.place-link .place-coords { color: var(--faint); font-size: 10px; }
+.place-link:hover .place-coords { color: var(--muted); }
+.event-doors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.person-chip {
+  font: inherit; font-size: 10.5px; min-height: 26px; padding: 3px 9px;
+  color: var(--accent); background: var(--accent-soft);
+  border: 1px solid rgba(87, 199, 184, 0.3); border-radius: 999px; cursor: pointer;
+}
+.person-chip:hover { color: var(--text); border-color: var(--accent); }
+.person-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* A finger is not a mouse: the same two doors, grown to a target that can be
+   hit without aiming. The world behind them is never what changes. */
+@media (pointer: coarse) {
+  .place-link, .person-chip { min-height: 38px; padding: 7px 12px; font-size: 12px; }
+  .person-link { padding: 4px 2px; }
+}
 
 /* The lexicon: the words the world says, with how many minds say each one. It is
    a list of words and nothing else — no definition, no dictionary, no content. */

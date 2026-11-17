@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeEvent, kindLabel } from '../src/ui/chronicle';
+import { describeEvent, kindLabel, placeOf } from '../src/ui/chronicle';
 import type { ChronicleEvent } from '../src/types';
 
 /**
@@ -102,6 +102,47 @@ describe('a record is never shown as a record', () => {
     // A kind nobody mapped is still a word, not a key.
     expect(kindLabel('en', 'riverFell')).toBe('River Fell');
     expect(kindLabel('it', 'riverFell')).toBe('River Fell');
+  });
+
+  it('carries the place of the event, so the reader can be taken there', () => {
+    // Two ways the engine writes a position, one answer: a body's place at the
+    // top level, a system's own centre in `at`.
+    expect(placeOf({ x: 120.4, y: -34.2 })).toEqual({ x: 120.4, y: -34.2 });
+    expect(placeOf({ at: { x: 812, y: 640 }, radiusTiles: 3 })).toEqual({ x: 812, y: 640 });
+    expect(placeOf({ place: { x: 5, y: 6 } })).toEqual({ x: 5, y: 6 });
+    // No place is no door: a record that happened nowhere gets no map button.
+    expect(placeOf({ bodyId: 'b-1' })).toBeNull();
+    expect(placeOf({ x: 'left', y: 4 })).toBeNull();
+    // And the story carries it, from either shape.
+    expect(describeEvent('en', event('fire', { x: 12, y: 8 }), names).place).toEqual({ x: 12, y: 8 });
+    expect(describeEvent('en', event('quake', { at: { x: 3, y: 4 } }), names).place).toEqual({ x: 3, y: 4 });
+  });
+
+  it('does not print the place a second time in the list under the door', () => {
+    // The ground is the door above the sentence. Listing `x: 12` and
+    // `place: x 3 y 4` under it told the reader the same thing twice, in the
+    // engine's own shape — which is what a reader cannot use.
+    const facts = (data: Record<string, unknown>) =>
+      describeEvent('en', event('fire', data), names).facts.map((f) => f.key);
+    expect(facts({ x: 12, y: 8, radiusTiles: 3 })).toEqual(['radiusTiles']);
+    expect(facts({ at: { x: 3, y: 4 }, magnitude: 5 })).toEqual(['magnitude']);
+    expect(facts({ place: { x: 3, y: 4 }, fidelity: 0.89 })).toEqual(['fidelity']);
+    // A field called `at` that is *not* a position is still a fact.
+    expect(facts({ at: 60, what: 'rain' })).toEqual(['at', 'what']);
+  });
+
+  it('lists the people it names, with the name the world gave and never a key', () => {
+    const story = describeEvent('en', event('birth', { bodyId: 'b-9', motherId: 'b-2', fatherId: 'b-1' }), names);
+    // The cast carries the engine's shape (the map is asked for an id) and the
+    // name the reader is shown. A body nobody named is in it with `name: null`.
+    expect(story.cast).toEqual([
+      { id: 'b-9', name: null },
+      { id: 'b-2', name: 'Nemi' },
+      { id: 'b-1', name: 'Aru' },
+    ]);
+    // Nobody is named twice, however many fields name them.
+    const two = describeEvent('en', event('technique', { bodyId: 'b-1', from: 'b-1' }), names);
+    expect(two.cast).toEqual([{ id: 'b-1', name: 'Aru' }]);
   });
 
   it('does not shorten what it has no reason to shorten', () => {

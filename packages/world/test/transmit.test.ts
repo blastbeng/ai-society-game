@@ -190,6 +190,22 @@ describe('a record that changes hands', () => {
   });
 });
 
+describe('a lesson happened somewhere', () => {
+  it('carries the ground the learner stood on, not the ground the idea came from', () => {
+    // The chronicle sends a reader back to the place of the event: a copy whose
+    // place was the record's origin would take every reader to the same spot,
+    // which is the one place the lesson did *not* happen.
+    const src = technique('b-1:0');
+    src.rule.origin.place = { x: 4, y: 9 };
+    const teacher = holder('b-1', [src]);
+    const pupil = learner('b-2', { x: 812.4, y: 640.6 });
+    pupil.aware = sees('b-1', 0.5);
+    const copy = copyTechnique(teacher, pupil, src, 'imitation', 40, 3);
+    expect(copy).not.toBeNull();
+    expect(copy!.place).toEqual({ x: 812.4, y: 640.6 });
+  });
+});
+
 describe('a copy is never the thing itself', () => {
   /** Every pair of distinct ids, so that the draws that drift are all exercised. */
   function allPairs(count = 24) {

@@ -41,6 +41,8 @@ export interface MenuBody {
   sex: 'female' | 'male';
   ageYears: number;
   alive: boolean;
+  /** The name the world gave it, when it has one. Never shown as the id. */
+  name?: string | null;
 }
 
 export interface MenuInput {
@@ -194,7 +196,10 @@ export function menuTitle({ hit, lang, body }: Pick<MenuInput, 'hit' | 'lang' | 
   const t = dict(lang);
   if (body) {
     const who = `${body.sex === 'female' ? t.female : t.male} · ${Math.floor(body.ageYears)} ${t.years}`;
-    return body.alive ? who : `${t.deadNow} · ${who}`;
+    // The name the world gave comes first, when there is one: sex and age are
+    // what a person is, a name is who they are.
+    const named = body.name ? `${body.name} · ${who}` : who;
+    return body.alive ? named : `${t.deadNow} · ${named}`;
   }
   return biomeLabel(hit.biome, lang);
 }
@@ -204,5 +209,6 @@ export function menuSubtitle({ hit, lang, body }: Pick<MenuInput, 'hit' | 'lang'
   const t = dict(lang);
   const where = `${Math.round(hit.height)} m${hit.water ? ` · ${t.actWet}` : ''} · ${hit.x}, ${hit.y}`;
   if (!body) return where;
-  return `#${body.id} · ${where}`;
+  if (!body.name) return `${t.unnamedPerson} · ${where}`;
+  return where;
 }

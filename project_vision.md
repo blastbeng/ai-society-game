@@ -4236,3 +4236,104 @@ session pushed to a separate bare repository (`/home/ops/ais-verify65.git`) and
 verified in `/home/ops/ais-verify65`. **Rule for the future**: verify on the
 build host in a clone pinned to the commit under test; never make the build host's
 working tree the only copy of a branch, and never assume its checkout is `main`.
+
+## Session 67 — the panel names people, and a place is a door (2026-11-17)
+
+*The Codex was written for whoever wrote the engine. The decisions below are
+binding for every panel that shows a record.*
+
+**An engine key is never read (2026-11-17).** A body has an id (`98x735-13`), a
+rule has a signature, a record has a tick: these are what the engine asks the map
+and the store for, and none of them is a thing a reader of the world can use. The
+three that leaked into the Codex (`namedBy.agent`, `transmission.from`,
+`origin.agent`) now read as the name the world gave, or as *una persona senza
+nome* — and the key is nowhere in the panel at all: not in the sentence, not in a
+`title=`, not in an `aria-label`. A key that appears when the pointer rests on a
+name is still a key the reader has to decode, and a screen reader announcing
+"body 98x735-13" is the same defect only quieter. The same rule was applied where
+the key had leaked outside the Codex: the world menu's subtitle, the inhabitants
+list, the chat header, the gift toast, the sheet's own id chip and its container
+label. **Consequence for the future**: a panel that shows the world says the name
+(or its absence); whoever needs the key finds it in the Admin drawer, in the API
+payload or in the engine's logs, never on a surface the world's reader looks at.
+`apps/web/test/technique.test.ts` asserts the absence of the key in both
+languages, and `worldmenu.test.ts` no longer accepts `#body-7`.
+
+**A record is one sentence before it is a table (2026-11-17).** A concept used to
+be four labelled fragments (`Quando …`, `Allora ×1.55 · 90 min`, `Costo …`,
+`viste 29 · 9 meglio · 3 peggio`) that a reader had to assemble into meaning. It
+is now a sentence built from the same fields — `Quando Energia ≥ 51%, la raccolta
+rende ×1.55 per 90 min, al costo di 37.9 kcal.` — with the trials under it in the
+reader's words (`29 prove · 9 riuscite · 3 fallite`), and the provenance below
+that. Nothing is authored: the sentence comes from the condition, the effect
+(`forage.kcal` is the one measured outcome the body layer has), the price and the
+names. **A provenance line that repeats itself is a defect**: `chiamata da X ·
+proposta dalla propria esperienza` directly above `X · proposta dalla propria
+esperienza` said the same thing twice, so the *via* is now a word only when it is
+not the author's own experience (`via: model`), and the name's own line appears
+only when another mind gave it.
+
+**Every record that happened somewhere is a door onto the map (2026-11-17).** The
+chronicle carried `x, y` inside its sentences and offered no way to go there; the
+Codex carried `origin.place` and did not show it. Both now render `PlaceLink`
+(`ui/links.tsx`): a pin with the place on its face that calls
+`WorldEngine.centreOn(x, y)` — a manual camera move that centres at the current
+zoom, lands on the tile that is really there and **breaks the follow lock**, as
+any pan does. A record with no place gets **no** button rather than a button that
+goes nowhere. `placeOf` reads the two shapes the engine writes (`x`/`y` for a
+body, `at` for a system) as one answer. **Consequence for the future and the
+reason this is written down**: a `WorldAction`, a `Concept`, an institution, an
+event — anything the world does — must carry a place, and any panel that shows it
+renders this same door. A place has no name until the world invents one; the
+label comes from the dictionary, so the day the world names a place, the button
+shows the name and does the same thing.
+
+**A person in a sentence is a person you can reach (2026-11-17).** `Story.cast`
+carries the people a record names, once each, in the order it names them, with
+the name the world gave or `null`. The screen turns every occurrence of a cast
+name into a button that selects that body (longest name first, so a two-word name
+is found before the one word inside it) and the copy in the details panel is
+linked the same way. This is the chronicle and the Codex sharing one gesture
+instead of four: `LinkedText` and `PlaceLink` live in `ui/links.tsx`, not in the
+drawer that happened to need them first.
+
+**The guarantee is about the markup, not only the wording (2026-11-17).** The
+first pass of this session proved the key was gone by testing the pure function
+that builds the sentence, and two leaks survived it: `aria-label="Body
+98x735-13"` on the sheet's container and the key in each person button's `title=`.
+The lesson is written here because it will recur: **a guarantee about a phrase
+that never reaches the rendered markup is not a guarantee about what a reader
+sees**, so `apps/web/test/panel-names.test.ts` renders `BodySheet` whole with
+`react-dom/server` and asserts the absence of the key — and the presence of the
+mother as a link, of `not named yet`, and of the place chip — in both languages.
+The sheet now carries the same two doors as every other record (`names`,
+`onPick`, `onLocate`), wired in the drawer **and** on the map, so opening a person
+from the chronicle never lands in a panel where names are dead again. The same
+mistake had a second floor: the bond list and the perceived list printed
+`#98x735-0` where the person they were about belongs, and the fixture that was
+supposed to catch it had `bonds: []` and `aware: []` — **an empty list in a
+fixture is a hole in a test**. Both lists now carry one real entry and both say a
+name (`Who`), and the rule is general: a list of bodies is a list of people.
+**Where a key is still allowed**: the Admin drawer, in the Will panel's journal,
+beside the model's own name — the diagnostics surface, never a panel that tells
+the story of the world.
+
+**A lesson happened where it was taught, not where the idea was born
+(2026-11-17).** The chronicle's `learned` event was stamped with the *copied
+rule's origin place*, so every reader of every copy was sent to the same spot —
+the one place the lesson did not happen, now that a place is a door. A
+`Transmission` carries `place` (the learner's ground, which is where the thing was
+seen; teacher and learner are within `ONTOLOGY.TEACH_REACH_TILES`), and `body.ts`
+writes it for the technique and for the word. **Rule**: a record's place is where
+the event happened, never where its content came from — the content's origin is
+on the record it copied.
+
+**Concurrency note (2026-11-17).** Session 66 (`the dig is a mode of the map`) and
+the LLM-chain unit that followed it were running on this host while this session
+ran, and both held the shared tree. This session therefore worked only in an
+isolated `git worktree` at the publish base (`git worktree add --detach`, then
+rebased onto session 66's committed docs) with its own `npm ci` on the build host,
+took the shared tree for nothing, and never opened a file the other task held
+(`GroundEditor.tsx`, `llm-chain.ts`, `packages/llm/src/client.ts` and their
+tests). **Rule, again**: when another task is writing in the shared tree, edit in
+a worktree and build/test from it — `build.sh` builds a tree, not a commit.

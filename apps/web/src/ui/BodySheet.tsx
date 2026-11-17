@@ -67,13 +67,40 @@ function tone(value: number): 'good' | 'warn' | 'bad' {
   return value < 0.25 ? 'bad' : value < 0.55 ? 'warn' : 'good';
 }
 
+/**
+ * A body named in a list: the name the world gave, as a door to that body.
+ *
+ * The bond list and the perceived list are lists of *people*, and they used to
+ * print `#98x735-0` where a person goes — the same defect the Codex had, in the
+ * one panel a reader opens after clicking a name in the chronicle. A body the
+ * world has not named yet is said to be unnamed, never numbered.
+ */
+function Who({
+  id, names, onPick, unnamed,
+}: {
+  id: string;
+  names?: (id: string) => string | null;
+  onPick?: (id: string) => void;
+  /** What this language says about a body the world has not named. */
+  unnamed: string;
+}) {
+  const name = names?.(id) ?? null;
+  if (!name) return <span className="unnamed">{unnamed}</span>;
+  if (!onPick) return <span className="who">{name}</span>;
+  return (
+    <button className="who person-link" onClick={() => onPick(id)}>
+      {name}
+    </button>
+  );
+}
+
 /** A bond quantity as a percentage: it is a fraction of the most it can be. */
 function pct(value: number): string {
   return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
 }
 
 export function BodySheet({
-  lang, body, following, onFollow, onClose, onTalk, talking = false,
+  lang, body, following, onFollow, onClose, onTalk, talking = false, names, onPick, onLocate,
 }: {
   lang: Lang;
   body: BodyView;
@@ -84,10 +111,19 @@ export function BodySheet({
   onTalk?: () => void;
   /** Whether the chat window is already open on this body. */
   talking?: boolean;
+  /** The names the world gave, so a kin is a person and not an engine key. */
+  names?: (id: string) => string | null;
+  /** Where a kin is pressed: their own sheet. */
+  onPick?: (id: string) => void;
+  /** Where a record's place is pressed: the map, centred on it. */
+  onLocate?: (place: { x: number; y: number }) => void;
 }) {
   const t = dict(lang);
   return (
-    <aside className="body-sheet" aria-label={`${t.body} ${body.id}`}>
+    // The panel is named by the name the world gave, never by the engine's key:
+    // a screen reader announcing "body 98x735-13" is the same defect as printing
+    // it, only quieter.
+    <aside className="body-sheet" aria-label={`${t.body}: ${body.name ?? t.unnamedPerson}`}>
       <div className="sheet-head">
         <div>
           <div className="eyebrow">{body.alive ? t.aliveNow : t.deadNow}</div>
@@ -101,7 +137,9 @@ export function BodySheet({
           <div className="sheet-sub">
             {body.sex === 'female' ? t.female : t.male} · {Math.floor(body.ageYears)} {t.years}
           </div>
-          <div className="sheet-id mono">#{body.id.split('-').pop()}</div>
+          {/* The engine's key for this body is not a name and is not read: it
+              stays in the panel's `aria-label`'s place nowhere. Search still
+              finds a body by its id. */}
         </div>
         <button className="icon-btn ghost" onClick={onClose} aria-label={t.close} title={t.close}>
           <CloseIcon />
@@ -134,7 +172,18 @@ export function BodySheet({
           <div className="stat"><div className="stat-label">{t.pregnancy}</div><div className="stat-value">{Math.round(body.pregnancyDays)} / {body.gestationDays} {t.days}</div></div>
         ) : null}
         {body.motherId ? (
-          <div className="stat"><div className="stat-label">{t.nursedBy}</div><div className="stat-value mono">#{body.motherId}</div></div>
+          <div className="stat">
+            <div className="stat-label">{t.nursedBy}</div>
+            <div className="stat-value">
+              {onPick && names?.(body.motherId) ? (
+                <button className="person-link" onClick={() => onPick(body.motherId!)}>
+                  {names(body.motherId)}
+                </button>
+              ) : (
+                names?.(body.motherId) ?? <span className="unnamed">{t.unnamedPerson}</span>
+              )}
+            </div>
+          </div>
         ) : null}
       </div>
 
@@ -190,7 +239,7 @@ export function BodySheet({
         <ul className="bond-list">
           {body.bonds.map((bond) => (
             <li key={bond.id} className={`bond-row${bond.dead ? ' bond-dead' : ''}`}>
-              <span className="mono bond-id">#{bond.id}</span>
+              <Who id={bond.id} names={names} onPick={onPick} unnamed={t.unnamedPerson} />
               <span className="bond-chips">
                 <span className="bond-chip tone-trust">{t.bondTrust} {pct(bond.trust)}</span>
                 <span className="bond-chip tone-affection">{t.bondAffection} {pct(bond.affection)}</span>
@@ -215,7 +264,14 @@ export function BodySheet({
       ) : (
         <ul className="technique-list">
           {body.techniques.map((record) => (
-            <TechniqueCard key={record.id} lang={lang} view={record} />
+            <TechniqueCard
+              key={record.id}
+              lang={lang}
+              view={record}
+              names={names}
+              onPick={onPick}
+              onLocate={onLocate}
+            />
           ))}
         </ul>
       )}
@@ -228,7 +284,7 @@ export function BodySheet({
         <ul className="aware-list">
           {body.aware.map((seen) => (
             <li key={seen.id} className="aware-row">
-              <span className="mono">#{seen.id}</span>
+              <Who id={seen.id} names={names} onPick={onPick} unnamed={t.unnamedPerson} />
               <span className={`aware-posture posture-${seen.posture}`}>
                 {seen.cry > 0.15 ? `${t.crying}` : postureLabel(lang, seen.posture)}
               </span>

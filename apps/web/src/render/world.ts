@@ -3545,6 +3545,24 @@ export class WorldEngine {
     this.emitStatus();
   }
 
+  /**
+   * Take the camera to a place, in tiles, at the zoom it is already at.
+   *
+   * It is a manual move of the camera and nothing more: the lock on a followed
+   * body breaks, as it breaks on any pan, and the world is not touched — no
+   * selection is forced, nothing is asked of the server. The level under the
+   * centre comes from the tile that is loaded there when one is, so the camera
+   * lands on the ground that is really there instead of on a guessed height,
+   * and a place far outside the loaded ring is streamed like any other pan.
+   */
+  centreOn(x: number, y: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (this.followId) this.followBody(null);
+    this.focus(Math.round(x), Math.round(y), undefined, false);
+    this.syncCameraFromLayer();
+    this.emitStatus();
+  }
+
   pan(dx: number, dy: number): void {
     this.panBy(dx, dy);
   }

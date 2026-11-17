@@ -216,6 +216,31 @@ Rules:
   and the trials as a quiet note (`seen 6 · 1 better · 0 worse`). A record
   without a name reads **not named yet** — never a placeholder name, never a
   grey block. Nothing in the card may invent a word for a thing.
+- **The two doors of a record** (2026-11-17, session 67). A record names people
+  and happens somewhere, and both are things to press:
+  - **a person** is a link inside the sentence — accent `--accent`, a 1 px
+    dashed underline at 45 % of it, no box, no bold — so the sentence keeps its
+    rhythm and the eye still finds the door. Hover fills with `--accent-soft`
+    and solidifies the underline; focus is the standard 2 px ring. It never
+    becomes a chip *inside* prose.
+  - **a place** is a chip: `PinIcon` 14 px, the words `Show on the map`, the
+    coordinates in `--faint` mono on its face, 26 px high, a 999 px radius, a
+    `rgba(148,163,184,0.08)` fill and a 1 px `rgba(148,163,184,0.22)` border —
+    the same quiet material as a record's own row, because a place is a fact of
+    the record and not an action of the player. On a coarse pointer both doors
+    grow to 38 px and the inline link gains vertical padding: the target grows,
+    the type does not.
+  - The coordinates are on the face *because this world has no place names yet*.
+    When it invents one, the name takes that slot and nothing else changes.
+  - **A key of the engine is never a name.** `#98x735-13` on a card was the
+    defect that produced all of this: if a body has no name the card says
+    *an unnamed person*. The engine key is not on the face of the control, in its
+    `aria-label`, nor in its `title=`: a key that appears when the pointer rests
+    on a name is still a key the reader has to decode.
+  - **A list of bodies is a list of people.** The sheet's bonds and its perceived
+    bodies are rows of names (pressable, or *not named yet*), never `#id` rows
+    with the numbers beside them. The only surface where a key is printed is the
+    Admin drawer's diagnostics.
 
 ## 7. Forbidden shortcuts
 
