@@ -78,6 +78,8 @@ export function NpcChat({
   const [exchanges, setExchanges] = useState<ExchangeView[]>([]);
   const [words, setWords] = useState('');
   const [sending, setSending] = useState(false);
+  /** The line said whose answer has not come back: it is in the thread already. */
+  const [pending, setPending] = useState<string | null>(null);
   const [gifting, setGifting] = useState<'food' | 'water' | null>(null);
   const [airing, setAiring] = useState(false);
   /** The climate act waiting for its second tap: +1 warmer, −1 colder. */
@@ -98,6 +100,7 @@ export function NpcChat({
     setError(null);
     setNote(null);
     setArmed(null);
+    setPending(null);
     api.conversation(bodyId, 30)
       .then((r) => { if (aliveRef.current) setExchanges(r.exchanges ?? []); })
       .catch(() => { /* an empty transcript is a body it has not spoken to */ });
@@ -143,7 +146,7 @@ export function NpcChat({
   // offers to jump instead.
   useEffect(() => {
     if (atBottom) scrollToEnd();
-  }, [exchanges.length, sending, note, error, atBottom, scrollToEnd]);
+  }, [exchanges.length, pending, sending, note, error, atBottom, scrollToEnd]);
 
   useEffect(() => () => setArmed(null), []);
 
@@ -180,12 +183,17 @@ export function NpcChat({
     setSending(true);
     setError(null);
     setNote(null);
+    // The words are said the moment they leave the hand: the box empties and
+    // the line enters the thread, so the wait for an answer happens *under*
+    // something already said and the composer no longer holds it hostage.
+    setPending(line);
+    setWords('');
+    setAtBottom(true);
     try {
       const out = await api.speak(bodyId, line, lang);
       if (!aliveRef.current) return;
       setExchanges((rows) => [...rows, { tick: out.tick, said: out.said, answer: out.answer, via: out.via, model: out.model }]);
-      setWords('');
-      setAtBottom(true);
+      setPending(null);
       onAnswer(bodyId, out.answer);
       // A line from the body layer is not a refusal: it is the body doing
       // something else, and the window says so once so nobody mistakes it for
@@ -197,7 +205,12 @@ export function NpcChat({
         setNote(why ? `${t.talkOffline} — ${why}.` : t.talkOffline);
       }
     } catch (err) {
-      if (aliveRef.current) setError(refusalText(lang, err));
+      if (!aliveRef.current) return;
+      // Nothing said is lost: the line leaves the thread and goes back into the
+      // box, unless the hand has already begun another one.
+      setPending(null);
+      setWords((kept) => (kept.trim() ? kept : line));
+      setError(refusalText(lang, err));
     } finally {
       if (aliveRef.current) setSending(false);
     }
@@ -279,7 +292,7 @@ export function NpcChat({
     setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
   }, []);
 
-  const rows = useMemo(() => chatRows(exchanges), [exchanges]);
+  const rows = useMemo(() => chatRows(exchanges, pending), [exchanges, pending]);
   const dead = !body.alive;
   const worst = worstOf(body);
   // The line under the name says what the body is doing and which of its needs is
@@ -357,22 +370,39 @@ export function NpcChat({
           </div>
         ) : (
           <ul className="npc-thread" role="log" aria-live="polite" aria-relevant="additions">
-            {rows.map((row) => row.kind === 'day' ? (
-              <li key={row.key} className="npc-day" aria-label={`${t.today} ${row.dayOfYear}`}>
-                <span>{t.year} {row.year} · {t.today} {row.dayOfYear}</span>
-              </li>
-            ) : (
-              <li key={row.key} className={`npc-turn${row.startsGroup ? ' opens' : ''}`}>
-                <div className="npc-bubble mine">
-                  <p>{row.exchange.said}</p>
-                  <span className="npc-stamp mono">{clockLabel(row.clock)}</span>
-                </div>
-                <div className={`npc-bubble theirs via-${row.exchange.via}`}>
-                  <p>{row.exchange.answer}</p>
-                  <span className="npc-stamp mono">{clockLabel(row.clock)}</span>
-                </div>
-              </li>
-            ))}
+            {rows.map((row) => {
+              if (row.kind === 'day') {
+                return (
+                  <li key={row.key} className="npc-day" aria-label={`${t.today} ${row.dayOfYear}`}>
+                    <span>{t.year} {row.year} · {t.today} {row.dayOfYear}</span>
+                  </li>
+                );
+              }
+              // The line that has just been said: it is in the thread before
+              // the body has answered, with the hour left blank because the
+              // world has not stamped it yet.
+              if (row.kind === 'said') {
+                return (
+                  <li key={row.key} className="npc-turn opens">
+                    <div className="npc-bubble mine waiting" aria-label={t.talkWaiting}>
+                      <p>{row.said}</p>
+                    </div>
+                  </li>
+                );
+              }
+              return (
+                <li key={row.key} className={`npc-turn${row.startsGroup ? ' opens' : ''}`}>
+                  <div className="npc-bubble mine">
+                    <p>{row.exchange.said}</p>
+                    <span className="npc-stamp mono">{clockLabel(row.clock)}</span>
+                  </div>
+                  <div className={`npc-bubble theirs via-${row.exchange.via}`}>
+                    <p>{row.exchange.answer}</p>
+                    <span className="npc-stamp mono">{clockLabel(row.clock)}</span>
+                  </div>
+                </li>
+              );
+            })}
             {sending ? (
               <li className="npc-turn">
                 <div className="npc-bubble theirs pending" aria-label={t.talkWaiting}>

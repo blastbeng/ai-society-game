@@ -5,6 +5,7 @@ import type {
   BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PickMarkView, PublicWorld, Session, ShiftView,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
+import { nightGrade, nightGradient, stormColor, stormGrade } from './render/grade';
 import { appendStrokeSample } from './ui/stroke';
 import type { WorldEngine } from './render/world';
 import type { WorldHit } from './render/hit';
@@ -655,7 +656,7 @@ export default function App() {
   const light = Math.max(day, moonLight * 0.55);
   const cloud = frame?.weather.cloud ?? 0;
   const fog = frame?.weather.fog ?? 0;
-  const stormy = frame ? Math.min(1, frame.weather.precipitation / 8) : 0;
+  const precipitation = frame?.weather.precipitation ?? 0;
   const warmth = frame ? Math.max(0, 1 - Math.abs(Math.min(20, Math.max(-3, frame.sun.altitude)) - 7) / 13) : 0;
   const azimuth = frame?.sun.azimuth ?? 180;
   const glowX = 50 + Math.sin((azimuth * Math.PI) / 180) * 62;
@@ -663,8 +664,13 @@ export default function App() {
   const atmosphereStyle = {
     '--sun-x': `${glowX}%`,
     '--sun-y': `${glowY}%`,
-    '--night': `${(1 - light) * 0.62}`,
-    '--storm': `${cloud * 0.2 + stormy * 0.5}`,
+    // The two veils are capped against one measured floor of legibility
+    // (`render/grade.ts`): a moonless storm is the darkest the screen is ever
+    // allowed to be, and it still leaves the world readable.
+    '--night': `${nightGrade(light)}`,
+    '--night-gradient': nightGradient(),
+    '--storm': `${stormGrade(cloud, precipitation)}`,
+    '--storm-color': stormColor(),
     '--warm': `${warmth * 0.5}`,
     '--fog': `${fog * 0.45}`,
   } as CSSProperties;

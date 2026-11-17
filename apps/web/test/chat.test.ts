@@ -60,6 +60,27 @@ describe('the conversation window', () => {
 
   it('carries no row for an empty transcript', () => {
     expect(chatRows([])).toEqual([]);
+    expect(chatRows([], null)).toEqual([]);
+    expect(chatRows([], '   ')).toEqual([]);
+  });
+
+  it('shows a line that has been said before the body has answered', () => {
+    // The wait for an answer is the moment the words matter: the composer is
+    // empty and the thread already holds the line, under the last turn.
+    const rows = chatRows([line(100)], 'where is the river?');
+    // day separator, the turn already in the transcript, then the new line.
+    expect(rows.map((r) => r.kind)).toEqual(['day', 'turn', 'said']);
+    expect(rows[2]).toEqual({ kind: 'said', key: 'pending-said', said: 'where is the river?' });
+    // It is not a turn: it has no exchange and no clock until the world stamps it.
+    expect(rows.filter((r) => r.kind === 'turn')).toHaveLength(1);
+  });
+
+  it('keeps one line only while it waits, and drops it when the answer lands', () => {
+    const waiting = chatRows([line(100), line(101)], 'hello again');
+    expect(waiting[waiting.length - 1].kind).toBe('said');
+    const answered = chatRows([line(100), line(101), line(102, 'hello again', 'i hear you')], null);
+    expect(answered.every((r) => r.kind !== 'said')).toBe(true);
+    expect(answered[answered.length - 1].kind).toBe('turn');
   });
 
   it('warms the air with the smallest gesture the documented limits allow', () => {

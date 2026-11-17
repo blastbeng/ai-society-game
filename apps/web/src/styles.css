@@ -155,8 +155,11 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .atmosphere { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .grade { position: absolute; inset: 0; transition: opacity 900ms ease; }
-.grade-night { background: linear-gradient(180deg, #6d7fa6 0%, #53678e 55%, #62759c 100%); opacity: var(--night); mix-blend-mode: multiply; }
-.grade-storm { background: #17233a; opacity: var(--storm); mix-blend-mode: multiply; }
+/* The colours and the caps of the two veils are `render/grade.ts`, measured
+   there against a floor of legibility: the CSS only paints what it is given, so
+   there is no second set of numbers that could disagree with the test. */
+.grade-night { background: var(--night-gradient); opacity: var(--night); mix-blend-mode: multiply; }
+.grade-storm { background: var(--storm-color); opacity: var(--storm); mix-blend-mode: multiply; }
 .grade-warm {
   background: radial-gradient(circle at var(--sun-x) var(--sun-y), rgba(255, 186, 108, 0.62), rgba(255, 143, 80, 0.16) 34%, transparent 66%);
   opacity: var(--warm);
@@ -416,6 +419,19 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 /* Two ways for one act (the ground goes down, the ground comes up): a pair of
    buttons, never a select — a select hides the other way behind a click. */
 .act-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/*
+ * The five verbs of the ground tool. Two rows of chips rather than one line of
+ * five: a chip a thumb can hit is 44 px, and five of those do not fit in the
+ * width a phone gives a form. Nothing is hidden — an act that cannot be taken
+ * in this place is explained, never removed.
+ */
+.act-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+.act-modes .pair-btn { min-height: 36px; font-size: 12px; }
 .pair-btn {
   min-height: 34px; padding: 0 10px; border-radius: 9px; cursor: pointer;
   border: 1px solid var(--border); background: rgba(13, 25, 42, 0.7);
@@ -442,6 +458,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
      sliders stacked as three blocks are what made the sheet taller than the
      screen where it is drawn. */
   .act-row { grid-template-columns: 1fr auto; }
+  .act-modes .pair-btn { min-height: 44px; }
   .act-row input[type='range'] { grid-column: 1 / -1; }
   .act-row b { text-align: right; }
   /* The sheet's head already carries the way out, twice over (the back arrow and
@@ -1461,6 +1478,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 /* A line the body layer said instead of a model is marked, not hidden. */
 .npc-bubble.theirs.via-fallback { font-style: italic; color: #d3dee7; }
 .npc-bubble.pending { padding-bottom: 7px; }
+/* A line just said whose hour the world has not stamped yet: said and shown,
+   with the wait carried by the typing bubble under it, not by the composer. */
+.npc-bubble.mine.waiting { padding-bottom: 7px; opacity: 0.86; }
 .npc-typing { display: inline-flex; gap: 3px; align-items: center; height: 14px; }
 .npc-typing i {
   width: 5px; height: 5px; border-radius: 50%; background: var(--muted);

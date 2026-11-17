@@ -1081,7 +1081,102 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `NAMING.BAND_TILES` | `60` | the reach of a band's speech: two groups further apart keep two vocabularies |
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
+Grade of the screen (`apps/web/src/render/grade.ts`, session 59). The two
+`multiply` veils the interface paints over the map, and the floor they may not
+cross. They are the only place the hour and the weather are allowed to darken the
+world, and the CSS receives them as variables (`--night`, `--night-gradient`,
+`--storm`, `--storm-color`), so the stylesheet holds no second copy of these
+numbers.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `NIGHT_GRADE_MAX` | `0.40` | the most opaque the night veil may be, as the opacity of a `multiply` layer (was `0.62`, cap-less, written in the CSS) |
+| `STORM_GRADE_MAX` | `0.24` | the most opaque the storm veil may be (was `0.70` with no cap) |
+| `NIGHT_GRADE_STOPS` | `rgb(148,163,191)` → `rgb(131,147,175)` → `rgb(141,157,183)` | the night veil's gradient top → bottom. The cold blue of the sky at 3 a.m., and light enough that the world survives it |
+| `STORM_GRADE_RGB` | `rgb(30, 44, 70)` | the storm veil's one slate |
+| `STORM_FULL_MM_H` | `8` | precipitation at which the storm veil is at its strongest |
+| `MIN_BRIGHTNESS` | `0.55` | **the floor of legibility**: the fraction of the darkest channel that must survive *both* veils at their worst (`darkestSurvivor()`, tested). Below it a screen brightness cannot put the colour back |
+| night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
+
 ## 5. What changed
+
+### 2026-11-17, session 59 — two things the owner's eye caught: a line that waited, and a night that took the world away
+
+Two defects reported from playing, both fixed here: **the chat held the words in
+the composer until the body answered**, and **the night (and, worse, a night
+storm) multiplied the map so far down that no screen brightness brought it
+back**.
+
+**1. A line is said when it is said** (`apps/web/src/ui/chat.ts`,
+`apps/web/src/ui/NpcChat.tsx`).
+
+The composer used to clear *after* `api.speak` returned: for the seconds a model
+takes — or the ninety a fallback takes — the words stayed in the box and the
+thread showed nothing but a typing bubble, which reads as "the hand has not
+spoken". Now the line enters the thread **the moment it leaves the hand**:
+
+- the box empties at once, and the thread gains a `said` row
+  (`chatRows(exchanges, pending)`) under the last turn: the player's bubble,
+  dimmed, with the hour left blank because the world has not stamped it yet;
+- the typing bubble stays under it — the wait is now *visible as a wait under
+  something already said*;
+- when the answer lands, the row is replaced by the real turn (its `tick`, `via`
+  and model from the server); **the text is never shown twice**;
+- if the send fails, the line leaves the thread and goes back into the box
+  (unless the hand has already begun another), so nothing said is lost.
+
+The row logic is tested without a browser (`apps/web/test/chat.test.ts`, 3 new
+cases): a said line is in the transcript before any answer, exactly one exists
+while it waits, and none survives once the answer is in.
+
+**2. The grade of the screen is capped against a floor of legibility**
+(`apps/web/src/render/grade.ts`, new; `App.tsx`, `styles.css`).
+
+Night and storm are two `multiply` veils over the map. They were painted from
+numbers written in the CSS (`--night` up to 0.62, storm up to 0.70) with no
+ceiling and no floor: a clear night left the map at **65 %** of its noon
+luminance, a **night storm at 36 %** — a black screen with a header on it.
+
+- the colours and the caps now live in one module, and **the CSS only paints what
+  that module hands it** (`--night-gradient`, `--storm-color`, `--night`,
+  `--storm`): there is no second set of numbers that could drift from the test;
+- `NIGHT_GRADE_MAX` 0.40 and `STORM_GRADE_MAX` 0.24, with the night painted in
+  lighter sky blues (`rgb(148,163,191)` → `rgb(131,147,175)` → `rgb(141,157,183)`);
+- `MIN_BRIGHTNESS` 0.55 is the contract: the darkest channel of the darkest stop,
+  through **both** veils at their worst (`darkestSurvivor()`), must still return
+  more than half of what the ground is at noon. It returns 0.63;
+- measured on a real map capture (`docs/verification/day-1x.png`, composited with
+  the exact CSS colours and opacities; the checker is in this session's notes and
+  the picture is `docs/verification/night-grade-before-after.png`):
+
+  | hour | before | after |
+  |---|---|---|
+  | clear night | 65 % of noon luma | **84 %** |
+  | night storm | 36 % | **67 %** |
+
+  The night is still unmistakably night — every colour is the cold blue of a sky
+  at 3 a.m. — but a stream, a road, a stone and a tree are readable without
+  touching the monitor.
+
+**Also**: `apps/web/dist` was owned by root (a `docker build` had written it), so
+`npm run build` failed with `EACCES` on the deploy host. Removed and rebuilt; the
+build no longer needs `sudo`.
+
+**Verification**: `npm run typecheck` (all packages) green; **741 tests / 70
+files green** before the change and after, plus the 15 cases of the two touched
+suites in a clean `HEAD + these files` worktree; `apps/web` production build and
+the `game-web` image built from **that worktree**, so the image is exactly the last
+commit plus these two fixes (the ground-mode work in progress in the tree was not
+shipped); deployed through `sudo systemctl restart docker-compose@ai-society-game`
+and `/api/health` answered `{"ok":true}`; the served bundle was checked to
+contain `grade-night{background:var(--night-gradient)…}` and the `pending-said`
+row, so the two fixes are what the browser is running.
+
+**Declared**: the chat fix is verified at the data level and by the deployed
+bundle, not by a live screenshot — the two seed accounts have passwords this
+session does not have, so no authenticated chat shot was taken. The night numbers
+come from a real map capture composited with the exact CSS the browser receives,
+not from a screenshot of a live nocturnal frame.
 
 ### 2026-11-17, session 58 — the sky can fall, and it is only matter
 

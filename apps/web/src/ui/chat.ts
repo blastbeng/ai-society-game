@@ -33,7 +33,18 @@ export function chatClock(tick: number): ChatClock {
 
 export type ChatRow =
   | { kind: 'day'; key: string; year: number; dayOfYear: number }
-  | { kind: 'turn'; key: string; exchange: ExchangeView; clock: ChatClock; startsGroup: boolean };
+  | { kind: 'turn'; key: string; exchange: ExchangeView; clock: ChatClock; startsGroup: boolean }
+  /**
+   * A line the hand has already said whose answer has not come back yet.
+   *
+   * It is in the thread from the instant it is sent, not when the world
+   * answers: a composer that keeps the words until the body replies is a
+   * composer that looks as if the hand had not spoken at all, and the wait for
+   * an answer is exactly when the words matter most. It carries no clock —
+   * there is no world minute in it yet, because the server stamps the exchange
+   * it will make of it.
+   */
+  | { kind: 'said'; key: string; said: string };
 
 /**
  * The transcript, flattened with its day separators.
@@ -44,7 +55,7 @@ export type ChatRow =
  * breath — the first of a day, or one that comes after a silence — so the window
  * shows the speaker's name once instead of on every bubble.
  */
-export function chatRows(exchanges: readonly ExchangeView[]): ChatRow[] {
+export function chatRows(exchanges: readonly ExchangeView[], pending?: string | null): ChatRow[] {
   const rows: ChatRow[] = [];
   let previous: ExchangeView | null = null;
   for (let i = 0; i < exchanges.length; i++) {
@@ -70,6 +81,11 @@ export function chatRows(exchanges: readonly ExchangeView[]): ChatRow[] {
     });
     previous = exchange;
   }
+  // The line that is on its way to the world sits under the last turn, where
+  // the eye already is: a day separator of its own would name a day it does not
+  // know yet.
+  const line = pending?.trim();
+  if (line) rows.push({ kind: 'said', key: 'pending-said', said: line });
   return rows;
 }
 

@@ -3842,3 +3842,44 @@ Decisions taken here, binding:
    a throw and a length — and an eruption is matter that *arrives* as well as
    leaves. Writing either as a crater would be the shortcut this project forbids,
    so both are the next unit and are recorded as such.
+
+## Session 59 — the screen may say night, it may not say nothing (2026-11-17)
+
+Two defects the owner found by playing, and the two decisions they force.
+
+1. **A line is in the world the instant it is said.** The chat cleared its
+   composer only after the answer came back, so for however long a model (or the
+   deterministic fallback) took, the words sat in the box and the thread showed
+   nothing but a typing bubble — indistinguishable, on screen, from a hand that
+   had not spoken at all. Binding from here: **an input the player has committed
+   leaves the composer immediately and appears in the transcript**, in a state
+   that says "said, not yet answered", and is replaced by the server's own record
+   when the answer lands. If the send fails the line goes back to the box, because
+   losing what a person typed is worse than a failed send. The same rule applies
+   to every composer this interface grows: the world may be slow, the screen may
+   not pretend the player was silent.
+2. **The grade of the screen is capped against a measured floor, and the numbers
+   live where they can be tested.** Night and storm were two `multiply` veils
+   painted from constants written directly in the CSS, with no ceiling: a clear
+   night left the map at 65 % of its noon luminance and a **night storm at 36 %**
+   — a black screen with a header on it, unrecoverable by raising the monitor's
+   brightness, because the colour had already been multiplied away. Binding from
+   here:
+   - the colours and the caps of the veils are **one module**
+     (`apps/web/src/render/grade.ts`) and the CSS receives them as variables;
+     the stylesheet holds no copy of a number that a test could disagree with;
+   - the cap is chosen against `MIN_BRIGHTNESS` (0.55): the darkest channel of the
+     darkest veil, through **both** veils at their worst, must survive above it,
+     and a test proves it from the same constants the browser is given. Measured
+     after the fix: clear night 84 % of noon luminance, night storm 67 %;
+   - the night keeps its hue (the cold blue of a sky at 3 a.m.) and gives up its
+     darkness. This is §"Beautiful graphics" applied as written: *readability
+     beats decoration* — an effect that hides the simulation goes, and a night the
+     player cannot read is a bug of the same priority as a simulation bug.
+   - the general rule, binding for every future overlay: **an atmospheric effect
+     is a veil with a documented strength and a documented floor of legibility,
+     measured, never a number typed into a stylesheet.**
+
+Also fixed here, as hygiene: `apps/web/dist` had been left owned by `root` by an
+earlier `docker build`, which made `npm run build` fail with `EACCES` on the
+deploy host. A build artifact must never need `sudo`.
