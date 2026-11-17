@@ -6247,6 +6247,35 @@ was not touched. Verification ran in an isolated clone (bare
 copied) pinned to this session's commit: `npm run typecheck` and the full
 `vitest run` there (numbers in the audit table below).
 
+**What the art gate found, and what it cost.** Two defects were invisible to the
+unit tests and obvious in the first capture:
+
+1. **The deposit came out as a lattice.** `lineStyle` persists in Pixi until it is
+   changed, so the fill drawn *after* the footprint's rim — the deposit at 0.16,
+   then the wet and drained washes — was stroked too: every tile of the deposit
+   was outlined and the preview read as a white mesh of diamonds over half the
+   map. The fix is one helper (`wash()` resets the stroke to width 0 before each
+   fill) and one order (deposit, water, footprint, rim last), so the footprint
+   reads as **one shape with one edge**. `apps/web/src/render/world.ts`.
+2. **The phone's sheet was a dead end.** At 390 × 844 the editor's content is
+   taller than its 58 vh sheet, and the primary action fell below the fold: a mode
+   whose Apply cannot be reached is not a mode. The panel is now a flex column
+   with a scrollable middle (`.ge-body`) and the actions pinned at its foot —
+   measured on the capture, the three buttons are inside the viewport.
+
+Both were found by driving the real interface, so the harness itself was brought
+up to the mode: **`scripts/paint-check.mjs` was rewritten** for `.ground-editor`
+(the harness that drove the deleted form would have been a lie), every selector is
+a `data-` attribute (`data-act`, `data-verb`, `data-slider`, `data-apply`,
+`data-close`, `data-preset`, `data-shape`) so a translation cannot break it, a
+phone's menu is opened by a **real touch long-press through CDP** (a synthetic
+`PointerEvent` cannot be captured, so the engine's hold never starts) and the map
+points are filtered by `elementFromPoint` so a press never lands on the header or
+the rail. On the run that produced the captures: **dig 59 tiles and raise 62
+tiles**, each equal to the record the world kept, the footprint on the map equal
+to the record, the water line read off the panel (`A lake 0.63 m deep will stand
+over 32 m² of it`), desktop 1600 × 1000 and 390 × 844, both exit 0.
+
 **Audit of this session**
 
 | Audit | Result |

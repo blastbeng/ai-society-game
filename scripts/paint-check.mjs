@@ -9,11 +9,18 @@
  * the server what the world now holds.
  *
  * This script signs in through the API, opens the world menu on the map, presses
- * its ground act, paints two strokes (a dig and a raise), reads the footprint the
- * form reports and the elevation the preview promises, applies them, and then
+ * its ground act — which puts the map in *editor mode*, the brush in the hand —
+ * paints two strokes (a dig and a raise), reads the footprint the panel reports
+ * and the water the world says the stroke will hold, applies them, and then
  * checks the **state** the server returns: the record carries the tiles the hand
  * painted, the depth it chose and its mode — or the run is a failure and the
  * process exits non-zero.
+ *
+ * The tool is a *mode*, not a form (session 66): there is no per-stroke
+ * confirmation and no `.act-form`. What the harness drives is what a player has —
+ * the menu's entry, the editor's own chips and sliders, the brush on the canvas,
+ * the single Apply — and every selector is a `data-` attribute so a translation
+ * cannot break the run.
  *
  *   node scripts/paint-check.mjs --url http://127.0.0.1:5173/?preview=1 \
  *     --login email:password --out docs/verification/brush-painted-1600.png
@@ -189,14 +196,16 @@ async function press(selector, index = 0) {
 }
 
 /**
- * Set a range on the form.
+ * Set one of the editor's ranges by the name it carries.
  *
  * React tracks an input's value through its own property descriptor, so assigning
  * `el.value` leaves the component convinced nothing changed. Running the native
  * setter and then saying `input` is what a hand on the slider does.
  */
-async function setSlider(index, value) {
-  await page.locator('.act-form input[type=range]').nth(index).evaluate((el, v) => {
+async function setSlider(name, value) {
+  const slider = page.locator(`[data-slider="${name}"]`).first();
+  if (!(await slider.count())) return;
+  await slider.evaluate((el, v) => {
     const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     set.call(el, String(v));
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -204,28 +213,82 @@ async function setSlider(index, value) {
   }, value);
 }
 
-/** Open the world menu on a point of the map, the way a right button does. */
+/**
+ * Open the world menu on a point of the map.
+ *
+ * A mouse asks the question with its right button; a phone has none, so the
+ * question is a finger held still. That has to be a *real* touch: the engine
+ * captures the pointer and starts its own hold timer, and a synthetic
+ * `PointerEvent` cannot be captured (the capture throws and the hold never
+ * starts). So on a phone the press is dispatched through CDP, which Chromium
+ * turns into the pointer events a finger really makes.
+ */
 async function openMenu(x, y) {
-  await page.mouse.click(x, y, { button: 'right' });
-  await page.waitForSelector('.world-menu', { timeout: 30_000 });
+  if (mobile) {
+    const cdp = await context.newCDPSession(page);
+    // A press that arrives as the second half of a double tap is a *centre the
+    // camera*, not a question, and the engine drops it on purpose. So the press
+    // is retried, after a pause long enough for the tap window to close.
+    for (let i = 0; i < 3; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x, y, id: 1, radiusX: 6, radiusY: 6, force: 1 }],
+      });
+      await page.waitForTimeout(1000);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const open = await page.locator('.world-menu').count();
+      if (open) break;
+      await page.waitForTimeout(700);
+    }
+  } else {
+    await page.mouse.click(x, y, { button: 'right' });
+  }
+  // *Attached*, not *visible*: a menu that fades in never holds still across two
+  // frames on a software rasteriser, and this harness has waited for pixels that
+  // were already there before (session 39). The press below is the page's own.
+  await page.waitForSelector('.world-menu', { state: 'attached', timeout: 30_000 });
 }
 
-/** The footprint the form reports, as a number of tiles. */
-async function paintedTiles() {
-  const text = await page.locator('.act-preview').first().innerText().catch(() => '');
-  const m = text.replace(/[.  ]/g, '').match(/(\d+)\s*(tiles|tassell|casell)/i);
-  return m ? Number(m[1]) : 0;
-}
 
 const found = [];
 
 /**
- * Dry ground, asked of the engine.
+ * An editor verb, pressed by the name it carries.
  *
- * The act is refused where the footprint touches water, and a stroke is several
- * tiles wide, so the hand looks for a tile the world itself says is dry — the
- * engine's own `hitAt`, the same answer the menu is built from — instead of
- * assuming the middle of the screen is land.
+ * The five verbs are one keystroke each in the interface (`1`–`5`); the harness
+ * presses the chip, because that is the control a player with a mouse uses.
+ */
+async function chooseVerb(mode) {
+  const chip = page.locator(`[data-verb="${mode}"]`).first();
+  if (!(await chip.count())) throw new Error(`${mode}: the editor offers no such verb`);
+  await chip.evaluate((node) => node.click());
+  await page.waitForTimeout(150);
+}
+
+/**
+ * The footprint the panel reports, as a number of tiles.
+ *
+ * Read from the editor's own read row — the line that also says the height
+ * before → after, the plane and the area — so the number the harness compares
+ * with the record is the number the player was shown.
+ */
+async function paintedTiles() {
+  const row = page.locator('.ground-editor .ge-read-row').first();
+  if (!(await row.count())) return 0;
+  const text = await row.innerText().catch(() => '');
+  // "<n> tiles · <m> m²": the tiles count is the first number of the three
+  // groups the row shows, and the thousands separator is the page's own.
+  const m = text.replace(/[.\u00a0\u202f ]/g, '').match(/(\d+)\s*(tiles|tassell|caselle|casell)/i);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * Ground a stroke can be drawn on, asked of the engine.
+ *
+ * A stroke needs tiles a hand can paint, and the camera is looking at a screen
+ * whose middle may be water or a cliff; so the hand asks the engine's own
+ * `hitAt` — the same answer the menu is built from — instead of assuming the
+ * middle of the screen is land. Water is no longer a refusal (session 66), but it
+ * is still a place where a stroke should be *looked at* before it is painted.
  */
 async function drySpots() {
   // A spot is dry when the ground the whole act would cover is: the brush is a
@@ -248,48 +311,68 @@ async function drySpots() {
       return true;
     };
     const out = [];
+    const any = [];
     // A phone's act sheet is anchored to the bottom edge (54 vh), so the ground a
     // finger can paint is the part of the map above it: the stroke is looked for
     // there, never under the sheet, where no press can begin.
-    for (let gy = phone ? 0.10 : 0.28; gy <= (phone ? 0.38 : 0.76); gy += 0.04) {
+    for (let gy = phone ? 0.20 : 0.28; gy <= (phone ? 0.42 : 0.76); gy += 0.04) {
       for (let gx = 0.24; gx <= 0.76; gx += 0.04) {
         const cx = rect.left + rect.width * gx;
         const cy = rect.top + rect.height * gy;
+        // The point must be the *map*: a phone's header, its rail and its act
+        // sheet are DOM over the canvas, and a press that lands on one of them
+        // never reaches the engine. `hitAt` answers about the world, not about
+        // what the browser put on top of it.
+        const top = document.elementFromPoint(cx, cy);
+        if (top && top.tagName !== 'CANVAS') continue;
         let ok = true;
         for (let t = 0; t <= 1.0001; t += 0.25) {
           if (!dry(cx + sx * t, cy + sy * t)) { ok = false; break; }
         }
-        if (!ok) continue;
         const hit = e.hitAt(cx, cy);
-        out.push({ x: cx, y: cy, tile: [hit.x, hit.y] });
+        if (!hit) continue;
+        const spot = { x: cx, y: cy, tile: [hit.x, hit.y] };
+        // Dry ground is tried first because it is the ordinary case, but it is no
+        // longer the *only* case: a hand may work a bed (session 66), and a
+        // phone's smaller window can hold nothing but shore. What must never
+        // happen is a stroke drawn where the engine has no tile at all.
+        if (!ok) { any.push(spot); continue; }
+        out.push(spot);
       }
     }
-    return out;
+    return out.length ? out : any;
   }, [reach, dx, dy, mobile]);
 }
 
-/** One stroke, one act. `wet` when the world refuses the footprint as water. */
+/**
+ * One stroke, one act.
+ *
+ * There is no `wet` outcome any more: a stroke that reaches water is taken and
+ * the editor says what the water did with it (session 66). What can still send
+ * the hand elsewhere is the world's own cooldown on a place.
+ */
 async function attempt(mode, spot) {
   await openMenu(spot.x, spot.y);
   // The entry the menu offers for the ground, pressed by the act it names — not
-  // by a label, which changes with the language.
+  // by a label, which changes with the language. It puts the map in editor mode:
+  // from here every press on the map is a stroke until the mode is left.
   await press('[data-act="dig"]');
-  await page.waitForSelector('.act-form', { timeout: 60_000 });
+  await page.waitForSelector('.ground-editor', { state: 'attached', timeout: 60_000 });
   // The verb chosen the way a player chooses it — the chip that names the act,
-  // never a label — and the width of the brush on the form's own slider. The
-  // rows below the brush are the ones the verb actually reads: a levelling has
-  // no depth and no distance, a rake has a strength instead.
-  const chip = VERBS.indexOf(mode);
-  if (chip < 0) throw new Error(`${mode}: not a verb of the tool`);
-  await press('.act-modes .pair-btn', chip);
-  await setSlider(0, radius ?? 2).catch(() => {});
-  const rows = mode === 'dig' || mode === 'raise' ? { depth: 1, spread: 2 }
-    : mode === 'fill' ? { spread: 1 }
-      : mode === 'smooth' ? { strength: 1 }
-        : {};
-  if (rows.depth !== undefined) await setSlider(rows.depth, depth).catch(() => {});
-  if (rows.spread !== undefined) await setSlider(rows.spread, spread).catch(() => {});
-  if (rows.strength !== undefined) await setSlider(rows.strength, 0.6).catch(() => {});
+  // and the sliders by their own names. The rows below the brush are the ones the
+  // verb actually reads: a levelling has no depth and no distance, a rake has a
+  // strength instead.
+  if (!VERBS.includes(mode)) throw new Error(`${mode}: not a verb of the tool`);
+  await chooseVerb(mode);
+  await setSlider('brush', radius ?? 2);
+  if (mode === 'dig' || mode === 'raise') {
+    await setSlider('depth', depth);
+    await setSlider('spread', spread);
+  } else if (mode === 'fill') {
+    await setSlider('spread', spread);
+  } else if (mode === 'smooth') {
+    await setSlider('strength', 0.6);
+  }
   await page.waitForTimeout(300);
 
   // The stroke: a press on the map, a drag, a lift. On a phone the press is a
@@ -315,7 +398,7 @@ async function attempt(mode, spot) {
   await page.waitForTimeout(800);
 
   const tiles = await paintedTiles();
-  if (tiles <= 0) throw new Error(`${mode}: the stroke painted nothing (the form still says "paint it")`);
+  if (tiles <= 0) throw new Error(`${mode}: the stroke painted nothing (the editor still says there is no stroke)`);
 
   // The footprint must be on the map when the shot is taken: a preview nobody
   // can see is not a preview, and the harness refuses to photograph nothing.
@@ -327,10 +410,16 @@ async function attempt(mode, spot) {
     const p = window.__ais && window.__ais.groundPreview;
     return p && Array.isArray(p.cells) ? p.cells.length / 2 : 0;
   });
-  if (onMap <= 0) throw new Error(`${mode}: the form has ${tiles} tiles but the map is not showing the footprint`);
+  if (onMap <= 0) throw new Error(`${mode}: the editor says ${tiles} tiles but the map is not showing the footprint`);
+
+  // The water the world says this stroke will hold, read off the editor's own
+  // line. It is the second thing the mode adds: the hand learns what the ground
+  // will do before it presses, and the harness records the sentence it read.
+  const water = await page.locator('.ground-editor .ge-water').first().innerText().catch(() => '');
 
   // The shot is of the footprint before the act: the hole the hand painted, the
-  // ground the same matter will be laid on, and the numbers the form promises.
+  // ground the same matter will be laid on, the water the world says it will
+  // hold, and the numbers the editor promises.
   const shotFile = out.replace(/\.png$/, `-${mode}.png`);
   await page.screenshot({ path: shotFile, timeout: 180_000 }).catch(async () => {
     const cdp = await context.newCDPSession(page);
@@ -338,12 +427,10 @@ async function attempt(mode, spot) {
     writeFileSync(shotFile, Buffer.from(shot.data, 'base64'));
   });
 
-  // Apply: the button asks once, then acts on the second press.
-  await press('.act-apply');
-  await page.waitForTimeout(500);
-  await press('.act-apply');
-  await page.waitForTimeout(3500);
-  const msg = await page.locator('.act-msg').first().innerText().catch(() => '');
+  // Apply: one press. Entering the mode was the confirmation, so the button acts.
+  await press('[data-apply]');
+  await page.waitForTimeout(4000);
+  const msg = await page.locator('.ground-editor .act-msg').first().innerText().catch(() => '');
   const answer = answers[answers.length - 1];
   const ok = (!answer || answer.status === 200 || answer.status === 201) && !!msg;
   if (ok) {
@@ -359,7 +446,7 @@ async function attempt(mode, spot) {
     if (!rec) throw new Error(`${mode}: the world took the act but kept no record of it`);
     if ((rec.mode ?? 'dig') !== mode) throw new Error(`${mode}: the world recorded "${rec.mode}" instead`);
     if (!Array.isArray(rec.cells) || rec.cells.length / 2 !== tiles) {
-      throw new Error(`${mode}: the record keeps ${(rec.cells ?? []).length / 2} tiles, the form painted ${tiles}`);
+      throw new Error(`${mode}: the record keeps ${(rec.cells ?? []).length / 2} tiles, the editor painted ${tiles}`);
     }
     if ((mode === 'level' || mode === 'fill') && typeof rec.planeM !== 'number') {
       throw new Error(`${mode}: the record does not say which plane it read`);
@@ -367,26 +454,32 @@ async function attempt(mode, spot) {
     if (mode === 'smooth' && (typeof rec.strength !== 'number' || typeof rec.biasM !== 'number')) {
       throw new Error('smooth: the record does not say how hard it raked, nor the bias that conserves it');
     }
-    return { ok: true, tiles, spot, msg, onMap, rec };
+    return { ok: true, tiles, spot, msg, onMap, water, rec };
   }
-  // The one refusal that is a fact about the place, not a defect: the footprint
-  // reaches water. The form is closed and the hand tries drier ground.
-  const wet = !!answer && answer.status === 409 && /SHIFT_UNDERWATER/.test(answer.body);
   // The ground of one place settles before the next act there: a minute of the
-  // world, not a refusal — the hand waits it out and paints.
+  // world, not a refusal — the hand waits it out and paints. (Water is no longer
+  // a refusal: session 66 replaced `409 SHIFT_UNDERWATER` with a measurement, so
+  // a stroke that reaches a shore is taken and says what the water did.)
   const soon = !!answer && answer.status === 429 && /TOO_SOON/.test(answer.body);
-  await page.locator('.act-form .act-back').first().evaluate((node) => node.click()).catch(() => {});
-  await page.waitForTimeout(400);
-  if (wet) {
-    console.log(`  ${mode}: refused as water at ${spot.tile}: ${answer.body}`);
-    return { ok: false, wet: true, tiles };
-  }
+  await leaveEditor();
   if (soon) {
     const minutes = Number((answer.body.match(/"minutes":\s*(\d+)/) || [])[1] || 30);
     console.log(`  ${mode}: the material of this place is settling, ${minutes} simulated minutes to wait`);
     return { ok: false, soon: minutes, tiles };
   }
-  throw new Error(`${mode}: the world did not take the act — ${answer ? `${answer.status} ${answer.body}` : 'no request'} — the form says "${msg}"`);
+  throw new Error(`${mode}: the world did not take the act — ${answer ? `${answer.status} ${answer.body}` : 'no request'} — the editor says "${msg}"`);
+}
+
+/**
+ * Leave the editor mode.
+ *
+ * The mode stays open after an act (that is the point of a mode), so the harness
+ * leaves it the way a player does — the ✕ — before asking the menu again.
+ */
+async function leaveEditor() {
+  const close = page.locator('.ground-editor [data-close]').first();
+  if (await close.count()) await close.evaluate((node) => node.click()).catch(() => {});
+  await page.waitForTimeout(400);
 }
 
 for (const mode of modes) {
@@ -412,9 +505,8 @@ for (const mode of modes) {
     biasM: taken.rec?.biasM ?? null, volumeM3: taken.rec?.volumeM3 ?? null,
     before: taken.rec ? null : null,
   });
-  // Close the form, so the next act starts from the menu again.
-  await page.locator('.act-form .act-back').first().evaluate((node) => node.click()).catch(() => {});
-  await page.waitForTimeout(500);
+  // Leave the mode, so the next act starts from the menu again.
+  await leaveEditor();
 }
 
 // The state the world now holds: the record must carry the painted tiles.

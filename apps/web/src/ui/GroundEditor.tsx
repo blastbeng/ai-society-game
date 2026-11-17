@@ -327,9 +327,15 @@ export function GroundEditor({
           <div className="ge-title">{t.groundEditorTitle}</div>
           <div className="ge-sub">{t.groundEditorArmed}</div>
         </div>
-        <button className="icon-btn ghost" onClick={onClose} aria-label={t.close} title={t.close}>✕</button>
+        <button className="icon-btn ghost" onClick={onClose} aria-label={t.close} title={t.close} data-close>✕</button>
       </div>
 
+      {/* Everything between the title and the actions scrolls; the actions are
+          pinned to the foot of the panel. On a phone the sheet is 58 vh and the
+          content is taller than that, so a scrollable middle with the primary
+          action always in sight is the difference between a mode and a dead end
+          (measured at 390 × 844 in session 66's art gate). */}
+      <div className="ge-body">
       <details className="act-help" open={help} onToggle={(e) => setHelp(e.currentTarget.open)}>
         <summary>{t.groundHow}</summary>
         <p className="act-hint">{hint}</p>
@@ -343,6 +349,7 @@ export function GroundEditor({
             type="button"
             className={`ge-verb ge-${verb.mode} ${mode === verb.mode ? 'active' : ''}`}
             aria-pressed={mode === verb.mode}
+            data-verb={verb.mode}
             title={`${verb.label} · ${i + 1}`}
             onClick={() => { setMode(verb.mode); setPreset(null); }}
           >{verb.label}</button>
@@ -356,6 +363,7 @@ export function GroundEditor({
             type="button"
             className={preset === p.id ? 'ge-chip active' : 'ge-chip'}
             aria-pressed={preset === p.id}
+            data-preset={p.id}
             onClick={() => {
               setPreset(p.id);
               setMode(p.mode);
@@ -375,6 +383,7 @@ export function GroundEditor({
               type="button"
               className={shape === s ? 'pair-btn active' : 'pair-btn'}
               aria-pressed={shape === s}
+              data-shape={s}
               onClick={() => setShape(s)}
             >{s === 'square' ? t.groundShapeSquare : t.groundShapeDisc}</button>
           ))}
@@ -383,6 +392,7 @@ export function GroundEditor({
           <span>{t.groundBrush}</span>
           <input
             type="range"
+            data-slider="brush"
             min={limits?.brushRadiusMinTiles ?? PLAYER.BRUSH_RADIUS_MIN_TILES}
             max={limits?.brushRadiusMaxTiles ?? PLAYER.BRUSH_RADIUS_MAX_TILES}
             step={1}
@@ -398,6 +408,7 @@ export function GroundEditor({
           <span>{t.groundDepth}</span>
           <input
             type="range"
+            data-slider="depth"
             min={limits?.shiftDepthMinM ?? PLAYER.SHIFT_DEPTH_MIN_M}
             max={limits?.shiftDepthMaxM ?? PLAYER.SHIFT_DEPTH_MAX_M}
             step={0.5}
@@ -413,6 +424,7 @@ export function GroundEditor({
           <span>{t.groundStrength}</span>
           <input
             type="range"
+            data-slider="strength"
             min={PLAYER.BRUSH_STRENGTH_MIN}
             max={PLAYER.BRUSH_STRENGTH_MAX}
             step={0.05}
@@ -428,6 +440,7 @@ export function GroundEditor({
           <span>{t.groundSpread}</span>
           <input
             type="range"
+            data-slider="spread"
             min={limits?.shiftSpreadMinTiles ?? PLAYER.SHIFT_SPREAD_MIN_TILES}
             max={limits?.shiftSpreadMaxTiles ?? PLAYER.SHIFT_SPREAD_MAX_TILES}
             step={2}
@@ -469,10 +482,12 @@ export function GroundEditor({
       )}
 
       {msg ? <div className="act-msg">{msg}</div> : null}
+      </div>
 
       <div className="ge-actions">
         <button
           className="primary-btn"
+          data-apply
           disabled={busy || tiles === 0 || overBudget}
           onClick={() => void apply()}
         >{t.groundApply}</button>

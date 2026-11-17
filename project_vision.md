@@ -4437,3 +4437,13 @@ checked against a live provider whose whole surface is sick (the deployment has
 Whether a chain should hedge two providers **in parallel** when a person is
 waiting on a line of chat — session 63 named it and it is still the only way to
 make the 6–22 s of the cheap model shorter without asking a paid model first.
+**A fill never inherits a stroke, and the actions of a mode are never below the
+fold (2026-11-17).** Two defects found by capturing the shipped interface rather
+than by testing it: `lineStyle` persists in the 2D pipeline, so every wash drawn
+after the footprint's rim was outlined and the deposit read as a lattice of
+diamonds — the preview is now drawn deposit → water → footprint → rim, and each
+fill resets the stroke first; and at 390 × 844 the editor's primary action fell
+outside its sheet, so the panel is a flex column with a scrollable middle and the
+actions pinned. **Rule for the future**: a preview is one shape with one edge, and
+a mode's primary action is always in sight on the smallest screen the project
+supports.

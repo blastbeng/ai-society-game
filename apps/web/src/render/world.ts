@@ -1252,24 +1252,27 @@ export class WorldEngine {
       };
       const shape = groundShapeOf(this.seed, preview);
       const tint = GROUND_TINTS[gp.mode];
-      // The footprint the hand painted, tile by tile: the map shows the hole
-      // it is about to make where the hole will be, not a ring around it.
-      //
-      // Each verb has its own colour, and the choice is legibility, not
-      // decoration: on grass a hole reads dark navy, a bank warm amber, a
-      // terrace and a filling as two pale washes of different hue and rim, and
-      // a rake violet — five acts a player must be able to tell apart
-      // **before** pressing.
-      g.beginFill(tint.wash, tint.alpha);
-      this.washTiles(g, gp.cells);
-      g.endFill();
-      g.lineStyle({ width: 2.5, color: tint.rim, alpha: 1 });
-      this.strokeCells(g, gp.cells);
+      /**
+       * A wash, with no stroke.
+       *
+       * `lineStyle` persists in Pixi until it is changed, so a fill drawn after
+       * the rim is *also* stroked: every tile of the deposit came out outlined
+       * and the preview read as a lattice of diamonds across half the map —
+       * measured on the captures of session 66, and the reason this helper
+       * exists. A fill never inherits a rim.
+       */
+      const wash = (cells: readonly number[], colour: number, alpha: number): void => {
+        if (!cells.length) return;
+        g.lineStyle({ width: 0, color: 0, alpha: 0 });
+        g.beginFill(colour, alpha);
+        this.washTiles(g, cells);
+        g.endFill();
+      };
       // Where the matter comes to rest, drawn as the ground it covers and not as
       // a ring around its middle: the bell has an extent, the map has tiles, and
       // a lone ellipse beside a stroke was the one part of this preview a player
       // could not read. The wash is the same verb's colour at a lower alpha —
-      // the same act, the other end of it.
+      // the same act, the other end of it. Drawn first because it is the quietest.
       if (shape.depositR > 0) {
         const deposit: number[] = [];
         const r = shape.depositR;
@@ -1279,24 +1282,27 @@ export class WorldEngine {
             deposit.push(Math.round(shape.depositX) + dx, Math.round(shape.depositY) + dy);
           }
         }
-        g.beginFill(tint.wash, 0.16);
-        this.washTiles(g, deposit);
-        g.endFill();
+        wash(deposit, tint.wash, 0.16);
       }
       // The water, and the only loud thing on the map: where the ground the hand
       // is about to move will stand under water, and where water standing on it
-      // now will be gone. Painted after everything else because it is the one
-      // outcome the hand cannot see in the ground itself.
-      if (gp.wet && gp.wet.length) {
-        g.beginFill(0x2f6ea8, 0.55);
-        this.washTiles(g, gp.wet);
-        g.endFill();
-      }
-      if (gp.drained && gp.drained.length) {
-        g.beginFill(0xc9a86a, 0.34);
-        this.washTiles(g, gp.drained);
-        g.endFill();
-      }
+      // now will be gone. It is the one outcome the hand cannot see in the ground
+      // itself, so it is painted over the ground and under the rim.
+      wash(gp.wet ?? [], 0x2f6ea8, 0.55);
+      wash(gp.drained ?? [], 0xc9a86a, 0.34);
+      // The footprint the hand painted, tile by tile: the map shows the hole
+      // it is about to make where the hole will be, not a ring around it.
+      //
+      // Each verb has its own colour, and the choice is legibility, not
+      // decoration: on grass a hole reads dark navy, a bank warm amber, a
+      // terrace and a filling as two pale washes of different hue and rim, and
+      // a rake violet — five acts a player must be able to tell apart
+      // **before** pressing.
+      wash(gp.cells, tint.wash, tint.alpha);
+      // The rim last and only once, so the footprint reads as one shape: the
+      // edges that separate painted ground from unpainted, and nothing else.
+      g.lineStyle({ width: 2.5, color: tint.rim, alpha: 1 });
+      this.strokeCells(g, gp.cells);
     }
     // The spark and the way the wind will carry it: the same air the server will
     // read at the act, drawn where the hand is pointing. A fire that will not

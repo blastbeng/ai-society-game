@@ -1693,7 +1693,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   width: 340px;
   max-width: calc(100% - 28px);
   max-height: calc(100% - 28px);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 12px 14px 14px;
   border-radius: 16px;
   border: 1px solid var(--border);
@@ -1702,6 +1704,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   box-shadow: 0 22px 60px rgba(2, 8, 18, 0.55);
   font-family: var(--font-ui);
   color: var(--text);
+}
+
+/* The middle of the editor scrolls; the actions do not. A mode whose primary
+   action can fall below the fold is a dead end on a phone. */
+.ge-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ge-head { display: flex; align-items: flex-start; gap: 10px; }
