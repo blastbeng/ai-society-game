@@ -1635,6 +1635,42 @@ export const PLAYER = {
   SHIFT_OVERLAP_TILES: 2,
 
   /**
+   * The sizes a hand offers itself, as a starting point and never as a rule.
+   *
+   * Each is a `(mode, radius, depth, spread)` the sliders can be set to with one
+   * press, so a hand that wants a pond does not have to know that a pond is a
+   * bowl of four tiles and three metres. They are **sizes of matter**, not
+   * kinds of place: the world is not told "here is a lake", it is told "take
+   * this ground down this far", and whether water stands in it afterwards is
+   * the hydrology's answer (see `basin.ts`). Every one of them is measured
+   * against `SHIFT_BUDGET_M3_PER_DAY` in the tests, because a preset that cannot
+   * be applied is a button that lies.
+   */
+  GROUND_PRESETS: [
+    { id: 'channel', mode: 'dig', radiusTiles: 1, depthM: 4, spreadTiles: 6 },
+    { id: 'pond', mode: 'dig', radiusTiles: 4, depthM: 8, spreadTiles: 8 },
+    { id: 'lake', mode: 'dig', radiusTiles: 8, depthM: 5, spreadTiles: 16 },
+    { id: 'bay', mode: 'dig', radiusTiles: 12, depthM: 3, spreadTiles: 24 },
+    { id: 'mound', mode: 'raise', radiusTiles: 5, depthM: 5, spreadTiles: 10 },
+    { id: 'hill', mode: 'raise', radiusTiles: 7, depthM: 6, spreadTiles: 14 },
+    { id: 'ridge', mode: 'raise', radiusTiles: 4, depthM: 16, spreadTiles: 8 },
+    { id: 'terrace', mode: 'level', radiusTiles: 6, depthM: 0, spreadTiles: 12 },
+    { id: 'reclaim', mode: 'fill', radiusTiles: 8, depthM: 0, spreadTiles: 16 },
+    { id: 'rake', mode: 'smooth', radiusTiles: 7, depthM: 0, spreadTiles: 12 },
+  ] as readonly { id: string; mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth'; radiusTiles: number; depthM: number; spreadTiles: number }[],
+
+  /**
+   * How many tiles a *report* of the water reads over one act's own ground.
+   *
+   * The act moves every tile the hand painted; this is only the resolution at
+   * which the map tells the hand what the water will do, because the hydrology
+   * of a whole basin costs a block (~105 ms measured) and a preview that
+   * stuttered would be a preview nobody drags. Above this many tiles the box is
+   * read on a stride and the report says so (`BasinReading.sampled`).
+   */
+  BASIN_SAMPLE_TILES: 4_096,
+
+  /**
    * The fire a hand may light: one place, no size — the front makes its own size
    * out of the air and the ground it crosses, which is the whole point of it
    * being a mechanism. What the hand controls is how often, where and how many

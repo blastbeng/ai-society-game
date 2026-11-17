@@ -36,6 +36,12 @@ interface GroundOut {
   after: { height: number; level: number };
   deposit: { x: number; y: number; height: number };
   volumeM3: number;
+  /** The water the act's own ground holds after it, read by the world. */
+  water: { sampled: number; kind: string | null; wetShare: number; drainedShare: number };
+  waterAtCentre: {
+    before: { kind: string | null; depth: number };
+    after: { kind: string | null; depth: number };
+  };
 }
 
 /**
@@ -149,6 +155,48 @@ describe('the ground moves, and the world reads it', () => {
     expect((moved!.data as { volumeM3: number }).volumeM3).toBe(out.volumeM3);
   });
 
+  /**
+   * A stroke that crosses a shore is *taken*, and the act says what the water
+   * made of it.
+   *
+   * It used to be a 409 that named one wet tile. That refusal made two of the
+   * four things a hand most wants to do with water impossible — deepen a bed,
+   * take a lake away — so it was replaced by a measurement: the painted tiles
+   * that stand under water before, and the hydrology of the act's own ground
+   * after. This test is placed early, while the day's budget is not spent, and
+   * `groundedit.test.ts` proves the measurement is the world's own on a real
+   * lake.
+   */
+  it('takes a stroke that crosses water, and says what the water did', async () => {
+    let pair: { dry: { x: number; y: number }; wet: { x: number; y: number } } | null = null;
+    for (let r = 4; r <= 300 && !pair; r += 2) {
+      for (let a = 0; a < 32 && !pair; a++) {
+        const ang = (a / 32) * Math.PI * 2;
+        const x = Math.round(spawn.x + Math.cos(ang) * r);
+        const y = Math.round(spawn.y + Math.sin(ang) * r);
+        if (waterAt(seed, x, y).kind) continue;
+        if (used.some((u) => Math.hypot(u.x - x, u.y - y) < 90)) continue;
+        for (const [dx, dy] of [[3, 0], [0, 3], [-3, 0], [0, -3]]) {
+          if (waterAt(seed, x + dx, y + dy).kind) {
+            pair = { dry: { x, y }, wet: { x: x + dx, y: y + dy } };
+            break;
+          }
+        }
+      }
+    }
+    expect(pair).toBeTruthy();
+    const res = await moveGround({
+      x: pair!.dry.x, y: pair!.dry.y,
+      stroke: [pair!.dry.x, pair!.dry.y, pair!.wet.x, pair!.wet.y], brushRadius: 1, depthM: 1,
+    });
+    expect(res.statusCode, JSON.stringify(res.json())).toBe(200);
+    const out = res.json() as GroundOut;
+    // The report is the world's: it sampled the act's ground and it says what
+    // the water was at the place the hand began.
+    expect(out.water.sampled).toBeGreaterThan(0);
+    expect(out.water).toHaveProperty('kind');
+  });
+
   it('is what the band stands on: its own tiles are the moved ones', async () => {
     const rt = server.runtimes.get('society');
     expect(rt).toBeTruthy();
@@ -164,19 +212,21 @@ describe('the ground moves, and the world reads it', () => {
   it('shows the moved ground in the digest, and takes it back', async () => {
     const rt = server.runtimes.get('society')!;
     const withGround = stateDigest(rt.row, rt.sim, 0);
-    const shiftId = rt.sim.ground[0].id;
-    const shiftAt = { x: rt.sim.ground[0].x, y: rt.sim.ground[0].y };
+    const shift = rt.sim.ground[0];
+    const shiftAt = { x: shift.x, y: shift.y };
     const before = heightAt(seed, shiftAt.x, shiftAt.y);
 
     const res = await server.app.inject({
-      method: 'DELETE', url: `/api/world/ground/${shiftId}`, cookies: { ais_session: cookie },
+      method: 'DELETE', url: `/api/world/ground/${shift.id}`, cookies: { ais_session: cookie },
     });
     expect(res.statusCode).toBe(200);
-    expect(rt.sim.ground.length).toBe(0);
-    // The planet is the seed's again, exactly.
+    // The act is gone from the state, and only that act: a take-back that took
+    // every moved ground would be a reset of the planet, not an undo.
+    expect(rt.sim.ground.some((g) => g.id === shift.id)).toBe(false);
+    // The planet is the seed's again, exactly, at the place the act moved.
     expect(heightWith(seed, shiftAt.x, shiftAt.y, rt.sim.ground)).toBeCloseTo(before, 6);
     expect(stateDigest(rt.row, rt.sim, 0)).not.toBe(withGround);
-    expect((await state()).ground?.length).toBe(0);
+    expect((await state()).ground?.some((g) => g.id === shift.id)).toBe(false);
   });
 
   it('refuses what it cannot do, and says why', async () => {
@@ -198,7 +248,10 @@ describe('the ground moves, and the world reads it', () => {
     });
     expect(huge.statusCode).toBe(429);
     expect((huge.json() as { error: string }).error).toBe('BUDGET_SPENT');
-    // Water is not ground: matter is taken from ground a hand can stand on.
+    // Water is not a refusal any more: the hand may work a bed (that is how a
+    // lake is made deeper) and the world reports what the water did instead of
+    // forbidding it. The old 409 `SHIFT_UNDERWATER` is gone on purpose — see
+    // `groundedit.test.ts` for the measurement that replaced it.
     let wet: { x: number; y: number } | null = null;
     for (let r = 4; r <= 160 && !wet; r += 4) {
       for (let a = 0; a < 16 && !wet; a++) {
@@ -210,8 +263,8 @@ describe('the ground moves, and the world reads it', () => {
     }
     expect(wet).toBeTruthy();
     const underwater = await moveGround({ x: wet!.x, y: wet!.y, radiusTiles: 6, depthM: 2 });
-    expect(underwater.statusCode).toBe(409);
-    expect((underwater.json() as { error: string }).error).toBe('SHIFT_UNDERWATER');
+    expect(underwater.statusCode).toBe(200);
+    expect(underwater.json()).toHaveProperty('water');
   });
 
   it('refuses the same ground twice while the material is still settling', async () => {
@@ -326,32 +379,11 @@ describe('the brush paints the footprint the hand drew', () => {
     expect(tooWide.statusCode).toBe(400);
     expect((tooWide.json() as { error: string }).error).toBe('BRUSH_RADIUS');
 
-    // A stroke that crosses water: the act names the painted tile that is wet,
-    // not only the place where the hand began.
-    let pair: { dry: { x: number; y: number }; wet: { x: number; y: number } } | null = null;
-    for (let r = 4; r <= 200 && !pair; r += 4) {
-      for (let a = 0; a < 16 && !pair; a++) {
-        const ang = (a / 16) * Math.PI * 2;
-        const x = Math.round(spawn.x + Math.cos(ang) * r);
-        const y = Math.round(spawn.y + Math.sin(ang) * r);
-        if (waterAt(seed, x, y).kind) continue;
-        for (const [dx, dy] of [[3, 0], [0, 3], [-3, 0], [0, -3]]) {
-          if (waterAt(seed, x + dx, y + dy).kind) {
-            pair = { dry: { x, y }, wet: { x: x + dx, y: y + dy } };
-            break;
-          }
-        }
-      }
-    }
-    expect(pair).toBeTruthy();
-    const wet = await moveGround({
-      x: pair!.dry.x, y: pair!.dry.y,
-      stroke: [pair!.dry.x, pair!.dry.y, pair!.wet.x, pair!.wet.y], brushRadius: 1,
-    });
-    expect(wet.statusCode).toBe(409);
-    const body = wet.json() as { error: string; at?: { x: number; y: number } };
-    expect(body.error).toBe('SHIFT_UNDERWATER');
-    expect(body.at).toBeTruthy();
+    // A stroke that crosses water is not a refusal: it was a 409 naming one wet
+    // tile, and the tool became a mode, so the water became a measurement. That
+    // measurement is proved in "takes a stroke that crosses water" above, and on
+    // a real lake in `groundedit.test.ts`; this test is only about the three
+    // shapes the hand cannot draw.
   });
 });
 
@@ -401,7 +433,7 @@ describe('the ground can be levelled, filled and raked', () => {
     expect(out.volumeM3).toBeGreaterThanOrEqual(0);
   });
 
-  it('fills water: the one verb a hand may use on a flooded hollow', async () => {
+  it('fills a flooded hollow, and says what the water did', async () => {
     // A standing hollow (a lake, never the open sea), found by the same
     // deterministic ring search as dry ground.
     let pond: { x: number; y: number; depth: number } | null = null;
@@ -421,11 +453,10 @@ describe('the ground can be levelled, filled and raked', () => {
     used.push({ x: pond!.x, y: pond!.y });
     const beforeState = await state();
     const beforeGround = beforeState.ground as never;
-    // The digging verbs refuse this ground and name the reason.
-    const digRefused = await moveGround({ ...pond!, radiusTiles: 6, depthM: 2, spreadTiles: 12 });
-    expect(digRefused.statusCode).toBe(409);
-    expect((digRefused.json() as { error?: string }).error).toBe('SHIFT_UNDERWATER');
-    // A fill does not: matter is added to this ground, never taken from it.
+    // Every verb may work this ground now — a digging on a bed is how a lake is
+    // made deeper, and `groundedit.test.ts` proves it moves the bed and reports
+    // the water. This test asks the other half: a fill adds matter to a flooded
+    // hollow and takes no water away by refusing it.
     const res = await moveGround({
       x: pond!.x, y: pond!.y, stroke: [pond!.x, pond!.y, pond!.x + 3, pond!.y + 2],
       brushRadius: 2, spreadTiles: 12, mode: 'fill',
@@ -434,6 +465,10 @@ describe('the ground can be levelled, filled and raked', () => {
     const out = res.json() as GroundOut & { shift: { cells?: number[]; mode?: string; planeM?: number } };
     expect(out.shift.mode).toBe('fill');
     expect(out.shift.cells).toEqual(brushCells(strokeTiles([pond!.x, pond!.y, pond!.x + 3, pond!.y + 2]), 2));
+    // The act says what the water made of it, whether or not anything changed:
+    // an act on a flooded hollow that reported no water would be a report of the
+    // ground with the reason the hand wanted it left out.
+    expect(out.water.sampled).toBeGreaterThan(0);
     // No tile the act fills is dug: the pit that lent the matter is beyond the
     // bell's reach of the painted ground. (That the bed does come up where the
     // banks are higher is proven on the engine's own field in

@@ -31,9 +31,11 @@ import {
   blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
   faultFieldOf, faultHits, faultSeverity, faultShift, strikeAt,
   eruptionSeverity, ventFieldOf, ventFires, ventHits, ventShift,
-  type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Eruption, type Fall,
+  basinOf,
+  type BasinReading, type BlastHit, type Body, type BrushShape, type ClimateField, type ClimateForcing,
+  type Crater, type Eruption, type Fall,
   type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type Quake, type Storm,
-  type VentField, type VentHit,
+  type VentField, type VentHit, type WaterSample,
 } from '@ais/world';
 import {
   answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
@@ -101,6 +103,8 @@ export interface GroundRequest {
   stroke?: number[];
   /** Tiles the brush is wide. Omitted means the default. */
   brushRadius?: number;
+  /** Which of the two brushes the hand holds. Omitted means `disc`. */
+  shape?: BrushShape;
   /** Which way the painted ground moves. Omitted means `dig`. */
   mode?: GroundMode;
   /** How hard a `smooth` takes the relief away, 0..1. Omitted means the default. */
@@ -116,6 +120,18 @@ export interface GroundResult {
   /** Where the removed matter came to rest, and how high it stands now. */
   deposit: { x: number; y: number; height: number };
   volumeM3: number;
+  /**
+   * What the water did to the ground the act moved, read from the hydrology the
+   * world already had plus the record just written (`basin.ts`). It is the
+   * *outcome* of the act as much as the height is: a hand that sinks a hollow
+   * has made a lake, and a hand that lays ground into a lake has taken it away.
+   */
+  water: BasinReading;
+  /** The water at the centre, before and after — the other half of the outcome. */
+  waterAtCentre: {
+    before: { kind: WaterSample['kind']; depth: number };
+    after: { kind: WaterSample['kind']; depth: number };
+  };
 }
 
 /** Where the hand sets the ground alight. */
@@ -1129,7 +1145,8 @@ export class PlayerActions {
           throw new PlayerError(400, 'BRUSH_REACH', { maxTiles: PLAYER.BRUSH_REACH_TILES });
         }
       }
-      cells = brushCells(strokeTiles(samples), brushRadius);
+      const shape: BrushShape = req.shape === 'square' ? 'square' : 'disc';
+      cells = brushCells(strokeTiles(samples), brushRadius, shape);
       if (cells.length < 2 || cells.length / 2 > PLAYER.BRUSH_MAX_TILES) {
         throw new PlayerError(400, 'BRUSH_AREA', { maxTiles: PLAYER.BRUSH_MAX_TILES });
       }
@@ -1149,29 +1166,26 @@ export class PlayerActions {
     }
 
     const tick = rt.row.tick;
-    // Dry ground only: matter is taken from ground a hand can stand on. The
-    // refusal names the reason instead of saying nothing — and on a painted act
-    // it names the first painted tile that is under water, not only the place
-    // where the hand began.
+    // **The hand may work on wet ground, and the world says what the water did.**
     //
-    // A filling is the one exception, and it is not an exception but the point
-    // of the verb: a hollow full of water is exactly what a hand fills it for,
-    // and a pit that refused to be filled because the world had already filled
-    // it with rain would be a tool that cannot do its own job.
-    const wet = mode !== 'fill';
+    // This used to be a refusal: matter was taken only from ground a hand could
+    // stand on. The refusal was defensible and it made two of the four things a
+    // hand most wants to do with water impossible — deepening a bed and taking a
+    // lake away — so it was replaced by measurement rather than by permission.
+    //
+    // Nothing about the water is decided here. `waterAt` is the one reader of
+    // the field every other part of the world uses; the act reports what the
+    // water was at its centre before and the hydrology of `basinOf` reports what
+    // the whole of its ground holds after. A hand that sinks a hollow has made a
+    // lake because the water arrived, not because a mode said `lake`.
     const here = tileAt(rt.row.seed, x, y, rt.sim.ground);
-    if (wet && here.water) {
-      throw new PlayerError(409, 'SHIFT_UNDERWATER', { kind: here.water.kind, depth: round(here.water.depth, 2) });
-    }
-    if (wet && cells) {
+    let wetBefore = 0;
+    if (cells) {
       for (let i = 0; i < cells.length; i += 2) {
-        const w = waterAt(rt.row.seed, cells[i], cells[i + 1], undefined, rt.sim.ground);
-        if (w.kind) {
-          throw new PlayerError(409, 'SHIFT_UNDERWATER', {
-            at: { x: cells[i], y: cells[i + 1] }, kind: w.kind, depth: round(w.depth, 2),
-          });
-        }
+        if (waterAt(rt.row.seed, cells[i], cells[i + 1], undefined, rt.sim.ground).kind) wetBefore++;
       }
+    } else if (here.water) {
+      wetBefore = 1;
     }
     // The material of one slide is still settling while the next begins.
     const last = this.store.lastPlaceActionTick(rt.row.id, 'shift', x, y, radiusTiles + PLAYER.SHIFT_OVERLAP_TILES, tick);
@@ -1212,21 +1226,31 @@ export class PlayerActions {
     this.spend(user.id);
 
     const beforeHeight = heightWith(rt.row.seed, x, y, rt.sim.ground);
+    // The ground as it stands *before* the act: the water report reads the
+    // hydrology of this field plus this one record, which is exactly what the
+    // world will have one line below.
+    const prior = rt.sim.ground;
     // Replaced, never mutated: the body layer compares by reference to know that
     // the ground of the band is no longer the ground of the seed.
-    rt.sim.ground = [...rt.sim.ground, probe];
+    rt.sim.ground = [...prior, probe];
     rt.sim.groundSeq += 1;
     rt.bodyWorld.setShifts(rt.sim.ground);
 
     const afterHeight = heightWith(rt.row.seed, x, y, rt.sim.ground);
     const depositX = Math.round(shape.depositX);
     const depositY = Math.round(shape.depositY);
+    const waterThence = waterAt(rt.row.seed, x, y, undefined, rt.sim.ground);
     const outcome: GroundResult = {
       shift: probe,
       before: { height: round(beforeHeight, 1), level: levelOfHeight(beforeHeight) },
       after: { height: round(afterHeight, 1), level: levelOfHeight(afterHeight) },
       deposit: { x: depositX, y: depositY, height: round(heightWith(rt.row.seed, depositX, depositY, rt.sim.ground), 1) },
       volumeM3: Math.round(shape.volumeM3),
+      water: basinOf(rt.row.seed, prior, probe),
+      waterAtCentre: {
+        before: { kind: here.water?.kind ?? null, depth: round(here.water?.depth ?? 0, 2) },
+        after: { kind: waterThence.kind, depth: round(waterThence.depth, 2) },
+      },
     };
     const painted = cells ? { tiles: cells.length / 2, mode } : {};
     const actionId = this.store.insertWorldAction(
@@ -1252,6 +1276,18 @@ export class PlayerActions {
         deposit: outcome.deposit,
         volumeM3: outcome.volumeM3,
         ...painted,
+        // The water is part of what happened, not a decoration on the report: a
+        // hollow that filled and a lake that was taken away are both events of
+        // the world, and a chronicle that recorded only the heights would say
+        // the ground moved and leave out why it matters.
+        water: {
+          kind: outcome.water.kind,
+          floodedShare: round(outcome.water.floodedShare, 3),
+          drainedShare: round(outcome.water.drainedShare, 3),
+          maxDepthM: outcome.water.maxDepthM,
+          surfaceM: outcome.water.surfaceM,
+        },
+        wetBefore,
         by: user.display_name,
       },
     }, rt);

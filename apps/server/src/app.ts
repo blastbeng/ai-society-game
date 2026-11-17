@@ -5,8 +5,8 @@ import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import {
-  BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris, moonIllumination, spawnBand,
-  sunEphemeris, weatherAt, weatherCategory, worldTime,
+  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris,
+  moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -170,6 +170,8 @@ const groundSchema = z.object({
   /** The path the hand dragged, flat pairs of tiles: the brush's footprint. */
   stroke: z.array(z.number().finite()).optional(),
   brushRadius: z.number().finite().optional(),
+  /** Which of the two brushes the hand holds: a disc, or a square with edges. */
+  shape: z.enum(['disc', 'square']).optional(),
   mode: z.enum(['dig', 'raise', 'level', 'fill', 'smooth']).optional(),
   /** How hard a `smooth` rakes, 0..1: `PLAYER.BRUSH_STRENGTH_MIN..MAX`. */
   strength: z.number().finite().optional(),
@@ -1078,12 +1080,26 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         shiftSpreadTiles: PLAYER.SHIFT_SPREAD_TILES,
         shiftCooldownMinutes: PLAYER.SHIFT_COOLDOWN_MINUTES,
         shiftBudgetM3PerDay: PLAYER.SHIFT_BUDGET_M3_PER_DAY,
+        // What today has already spent, so the editor says "3 200 of 80 000 m³
+        // left today" instead of finding out with a refusal.
+        shiftSpentTodayM3: Math.round(
+          store.shiftedVolumeSince(
+            rt.row.id,
+            Math.floor(rt.row.tick / WORLD.MINUTES_PER_DAY) * WORLD.MINUTES_PER_DAY,
+          ),
+        ),
         brushRadiusMinTiles: PLAYER.BRUSH_RADIUS_MIN_TILES,
         brushRadiusMaxTiles: PLAYER.BRUSH_RADIUS_MAX_TILES,
         brushRadiusTiles: PLAYER.BRUSH_RADIUS_TILES,
         brushStrokeMaxTiles: PLAYER.BRUSH_STROKE_MAX_TILES,
         brushReachTiles: PLAYER.BRUSH_REACH_TILES,
         brushMaxTiles: PLAYER.BRUSH_MAX_TILES,
+        // The tool's own vocabulary, served and not written into the screen: a
+        // brush with two shapes and a set of sizes is the world's answer to
+        // "what can this hand do", and the interface reads it from here so a
+        // new shape or a retuned size needs no second copy in the browser.
+        brushShapes: BRUSH_SHAPES,
+        groundPresets: PLAYER.GROUND_PRESETS,
         fireCooldownMinutes: PLAYER.FIRE_COOLDOWN_MINUTES,
         fireOverlapTiles: PLAYER.FIRE_OVERLAP_TILES,
         fireActiveMax: PLAYER.FIRE_ACTIVE_MAX,

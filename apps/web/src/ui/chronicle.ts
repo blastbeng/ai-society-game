@@ -81,6 +81,8 @@ const T = {
     stormFormed: 'A storm formed.',
     fallStruck: 'The ground was struck from the sky.',
     groundMoved: 'The ground was moved from outside.',
+    groundWaterRose: 'water rose {depth} m over {share}% of it',
+    groundWaterFell: 'water left {share}% of it',
     quakeStruck: 'The ground broke along a line.',
     ventOpened: 'The ground opened: a cone came up from below.',
     groundLevelled: 'The ground was levelled from outside.',
@@ -161,6 +163,8 @@ const T = {
     stormFormed: 'Si è formata una tempesta.',
     fallStruck: 'Il suolo è stato colpito dal cielo.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
+    groundWaterRose: 'l’acqua è salita di {depth} m sul {share}% di quel terreno',
+    groundWaterFell: 'l’acqua ha lasciato il {share}% di quel terreno',
     quakeStruck: 'Il suolo si è rotto lungo una linea.',
     ventOpened: 'Il suolo si è aperto: un cono è salito da sotto.',
     groundLevelled: 'La terra è stata spianata dall’esterno.',
@@ -471,6 +475,17 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         lines.push(`${d.tiles} ${lang === 'it' ? 'tessere' : 'tiles'}`);
       }
       if (typeof d.volumeM3 === 'number') lines.push(`${num(d.volumeM3, 0)} m³`);
+      // What the water did is part of what happened: a hollow that filled and a
+      // lake that was taken away are both events of the world, and the chronicle
+      // is the only place they are written down.
+      const water = d.water as { kind?: string | null; floodedShare?: number; drainedShare?: number; maxDepthM?: number } | undefined;
+      if (water && typeof water.floodedShare === 'number' && water.floodedShare > 0.005) {
+        lines.push(t.groundWaterRose
+          .replace('{depth}', `${num(water.maxDepthM ?? 0, 1)}`)
+          .replace('{share}', `${Math.round(water.floodedShare * 100)}`));
+      } else if (water && typeof water.drainedShare === 'number' && water.drainedShare > 0.005) {
+        lines.push(t.groundWaterFell.replace('{share}', `${Math.round(water.drainedShare * 100)}`));
+      }
       return story(verb, lines);
     }
     case 'arrival': {

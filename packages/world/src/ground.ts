@@ -272,21 +272,43 @@ export function strokeTiles(samples: readonly number[]): number[] {
 }
 
 /**
- * Where a brush of `radiusTiles` touches the ground when dragged along a stroke:
- * the union of a disc of that radius around every tile of the path. Pure, and
- * the same function on the hand's side and on the world's side, so the shape the
- * map draws before the act is the shape the act really takes.
+ * The two shapes a brush has, and why there are two.
+ *
+ * A disc is a hand smoothing something over; a square is a hand laying a strip
+ * of ground with clean edges — a bank along a field, a channel that should
+ * follow a line, a foundation. On a slope of a hillside the difference is
+ * visible at the corners, which is where a disc rounds and a square does not.
+ * Neither creates matter: both choose *which* tiles the act takes, and the
+ * lattice does the rest.
  */
-export function brushCells(stroke: readonly number[], radiusTiles: number): number[] {
+export type BrushShape = 'disc' | 'square';
+
+/** Every shape a hand may hold, in the order a hand meets them. */
+export const BRUSH_SHAPES: readonly BrushShape[] = ['disc', 'square'];
+
+/**
+ * Where a brush of `radiusTiles` touches the ground when dragged along a stroke:
+ * the union of a disc (or a square) of that radius around every tile of the
+ * path. Pure, and the same function on the hand's side and on the world's side,
+ * so the shape the map draws before the act is the shape the act really takes.
+ */
+export function brushCells(
+  stroke: readonly number[],
+  radiusTiles: number,
+  shape: BrushShape = 'disc',
+): number[] {
   const r = Math.max(1, Math.round(radiusTiles));
   const seen = new Set<string>();
+  // The disc is `dx² + dy² ≤ r² + r`, which is the lattice's own answer to "a
+  // circle of this radius" and not a table of offsets; the square is the whole
+  // box, which is the same thing with the corners kept.
   const span = r * r + r;
   for (let i = 0; i + 1 < stroke.length; i += 2) {
     const sx = Math.round(stroke[i]);
     const sy = Math.round(stroke[i + 1]);
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
-        if (dx * dx + dy * dy > span) continue;
+        if (shape !== 'square' && dx * dx + dy * dy > span) continue;
         seen.add(`${sx + dx},${sy + dy}`);
       }
     }

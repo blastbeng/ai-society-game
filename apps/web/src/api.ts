@@ -110,6 +110,8 @@ export const api = {
     x: number; y: number; radiusTiles?: number; depthM?: number; spreadTiles?: number;
     /** The path the hand painted, flat tile pairs: the brush's footprint. */
     stroke?: number[]; brushRadius?: number;
+    /** Which of the two brushes: a round one, or one with edges. */
+    shape?: 'disc' | 'square';
     /** The verb: it goes down, comes up, is levelled, filled or raked. */
     mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
     /** How hard a rake takes the relief away, 0..1. */

@@ -1627,3 +1627,117 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .npc-send svg { width: 20px; height: 20px; }
   .npc-arm, .npc-chat-hint { font-size: 11.5px; }
 }
+/*
+ * The ground editor: a docked tool, not a window over the map.
+ *
+ * It is a *mode*: the brush is in the hand while it is open, so the panel must
+ * leave the ground under the hand in sight. On a desk it stands in the lower
+ * left corner of the map, narrow enough that the camera is not boxed in; on a
+ * phone it becomes a bottom sheet whose sliders stay 44 px tall and whose
+ * readout still says what the water will do. Nothing in it is a form to submit:
+ * the verbs are chips, the sizes are chips, and the two things that change the
+ * world are Apply and Take back.
+ */
+.ground-editor {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 24;
+  width: 340px;
+  max-width: calc(100% - 28px);
+  max-height: calc(100% - 28px);
+  overflow-y: auto;
+  padding: 12px 14px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 22px 60px rgba(2, 8, 18, 0.55);
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+
+.ge-head { display: flex; align-items: flex-start; gap: 10px; }
+.ge-titles { flex: 1; min-width: 0; }
+.ge-title { font-family: var(--font-display); font-size: 14.5px; letter-spacing: 0.02em; color: #e8f2f6; }
+.ge-sub { margin-top: 3px; font-size: 10.5px; line-height: 1.45; color: var(--faint); }
+
+/* The five verbs, each in the colour the map washes its preview with: the chip
+   and the ground it paints are the same act, and a player must be able to find
+   the one from the other. */
+.ge-verbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 8px; }
+.ge-verb {
+  min-height: 40px; padding: 6px 8px; border-radius: 11px;
+  border: 1px solid var(--border); background: rgba(13, 25, 42, 0.62);
+  color: var(--muted); font-size: 11px; letter-spacing: 0.02em; cursor: pointer;
+}
+.ge-verb:hover { color: #e7f1f4; border-color: rgba(118, 160, 190, 0.4); }
+.ge-verb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ge-verb.active { color: #0a1422; font-weight: 700; border-color: transparent; }
+.ge-dig.active { background: #bfe8f6; }
+.ge-raise.active { background: #f7dc9a; }
+.ge-level.active { background: #9fc6de; }
+.ge-fill.active { background: #bfe0b0; }
+.ge-smooth.active { background: #cbb8e8; }
+
+.ge-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.ge-chip {
+  min-height: 34px; padding: 5px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(13, 25, 42, 0.5);
+  color: var(--muted); font-size: 11px; cursor: pointer;
+}
+.ge-chip:hover { color: #e7f1f4; }
+.ge-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ge-chip.active { background: var(--accent-soft); border-color: var(--accent); color: #d7f3ee; }
+
+.ge-tools { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
+.ge-shapes { display: flex; gap: 4px; }
+
+.ge-slider { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; align-items: center; margin: 5px 0; font-size: 11px; color: var(--muted); }
+.ge-slider input[type='range'] { width: 100%; height: 34px; accent-color: var(--accent); }
+.ge-slider b { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; color: #dbe7ee; font-size: 11px; }
+
+.ge-read { margin: 10px 0 8px; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--border); background: rgba(10, 20, 34, 0.55); }
+.ge-read-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); }
+.ge-read-row b { color: #e7f1f4; font-variant-numeric: tabular-nums; }
+
+/* The water is the one outcome the hand cannot read off the ground, so it gets
+   its own line and its own colour: blue when water arrives, sand when it goes. */
+.ge-water { margin-top: 7px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.ge-water.wet { color: #a8d6f5; }
+.ge-water.dry { color: #e6cf9c; }
+
+.ge-budget { margin-top: 6px; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ge-budget.over { color: #f0a8a0; }
+
+.ge-actions { display: grid; grid-template-columns: 1fr auto auto; gap: 7px; align-items: center; margin-top: 8px; }
+.ge-actions .primary-btn { min-height: 44px; border-radius: 12px; }
+.ghost-btn {
+  min-height: 44px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--border); background: rgba(13, 25, 42, 0.55);
+  color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap;
+}
+.ghost-btn:hover:not([disabled]) { color: #e7f1f4; }
+.ghost-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.ghost-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/*
+ * On a phone the map is the screen, so the tool is a sheet along the bottom:
+ * full width, two columns of verbs, and the sliders still 44 px. It must not
+ * cover the ground being painted, so it is capped at just over half the height
+ * and scrolls inside itself.
+ */
+@media (max-width: 620px) {
+  .ground-editor {
+    left: 8px; right: 8px; bottom: 8px; width: auto;
+    max-height: 58vh; padding: 10px 11px 12px; border-radius: 14px;
+  }
+  .ge-verbs { grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .ge-verb { min-height: 44px; font-size: 10.5px; }
+  .ge-presets { gap: 5px; }
+  .ge-chip { min-height: 36px; padding: 5px 9px; font-size: 10.5px; }
+  .ge-slider { grid-template-columns: 66px 1fr auto; }
+  .ge-actions { grid-template-columns: 1fr 1fr; }
+  .ge-actions .primary-btn { grid-column: 1 / -1; }
+  .ghost-btn { min-height: 44px; }
+}

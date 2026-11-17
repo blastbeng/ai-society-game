@@ -7,6 +7,7 @@ import type {
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { nightGrade, nightGradient, stormColor, stormGrade } from './render/grade';
 import { appendStrokeSample } from './ui/stroke';
+import { GroundEditor } from './ui/GroundEditor';
 import type { WorldEngine } from './render/world';
 import type { WorldHit } from './render/hit';
 import { MapCanvas } from './ui/MapCanvas';
@@ -84,6 +85,15 @@ export default function App() {
    * until the act is taken, and then it is the record's footprint.
    */
   const [stroke, setStroke] = useState<number[] | null>(null);
+  /**
+   * The tile the ground editor is open on, or null when it is closed.
+   *
+   * The editor is a *mode*: while it is open the brush is in the hand and every
+   * stroke on the map is ground moving. It is not a window over the map and it
+   * does not close after a stroke — that was the tool it replaces, and a mode is
+   * the only shape in which a hand can keep painting.
+   */
+  const [editorAt, setEditorAt] = useState<{ x: number; y: number } | null>(null);
   /** The fronts the world has burning: the scar the map paints is this list. */
   const [fires, setFires] = useState<FireView[]>([]);
   /** The ground the band has eaten: the map draws the cover it has taken. */
@@ -502,6 +512,31 @@ export default function App() {
   }, []);
 
   /**
+   * The menu hands the ground over to the editor and gets out of the way.
+   *
+   * Opening it on a place is the confirmation the act needs, and the panel says
+   * so in its own header: every stroke from here moves the ground, is recorded,
+   * and can be taken back. A two-step button on every stroke cannot be a mode.
+   *
+   * The stroke starts as the tile the editor was opened on, so a preset is
+   * usable with a single press: the panel answers about that ground at once
+   * instead of waiting for a drag. The first sample of the next gesture begins a
+   * new stroke (`appendStrokeSample`), so nothing is joined to it.
+   */
+  const openEditor = useCallback((point: { x: number; y: number }) => {
+    setMenu(null);
+    setStroke([Math.round(point.x), Math.round(point.y)]);
+    setEditorAt({ x: Math.round(point.x), y: Math.round(point.y) });
+  }, []);
+  const closeEditor = useCallback(() => {
+    // The editor's own effect puts the brush down when it unmounts; this only
+    // drops the mode and the shape of a stroke nobody is drawing any more.
+    setEditorAt(null);
+    setStroke(null);
+    engineRef.current?.setGroundPreview(null);
+  }, []);
+
+  /**
    * The world was asked what it has under the pointer.
    *
    * Asking about a body *marks* it, and does not open its sheet: the menu is the
@@ -798,10 +833,26 @@ export default function App() {
               onChanged={refreshState}
               onWeatherPreview={onAirPreview}
               onGroundPreview={onGroundPreview}
-              onBrush={onBrush}
-              stroke={stroke}
-              onClearStroke={onClearStroke}
               onFirePreview={onFirePreview}
+              onOpenEditor={openEditor}
+            />
+          )}
+
+          {/* The ground editor is a *mode* of the map, not a window over it: it
+              is docked to a corner so the ground under the hand stays visible,
+              the brush stays in the hand while it is open, and every stroke is a
+              record the panel can take back. */}
+          {editorAt && session && (
+            <GroundEditor
+              lang={lang}
+              seed={world?.seed ?? 0}
+              ground={ground}
+              stroke={stroke}
+              onChanged={refreshState}
+              onClose={closeEditor}
+              onPreview={onGroundPreview}
+              onBrush={onBrush}
+              onClearStroke={onClearStroke}
             />
           )}
 

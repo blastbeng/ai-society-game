@@ -369,18 +369,39 @@ const GROUND_TINTS: Record<string, { wash: number; alpha: number; rim: number }>
 
 /**
  * What the map draws where a hand is about to move ground: the painted
- * footprint (a brush stroke), or the ring of the circle tool, and where the
- * matter will be laid.
+ * footprint, where the matter will be laid, and what the water will do.
+ *
+ * `cells` and `mode` are required, and that is a decision, not a detail: a
+ * preview without a footprint was the circle tool's bowl — a ring drawn in the
+ * middle of the map with nothing tying it to the ground the hand had pointed at,
+ * which is exactly the "strange circle" a player reported. There is no longer a
+ * shape that can be previewed without the tiles it will take.
  */
 export interface GroundPreview {
   x: number;
   y: number;
   radiusTiles: number;
   spreadTiles: number;
-  /** The tiles the brush will take, when the hand painted a stroke. */
-  cells?: readonly number[];
+  /** The tiles the brush will take: the footprint the act will record. */
+  cells: readonly number[];
   /** Which way the painted ground moves; the paint follows it. */
-  mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+  mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+  /**
+   * The tiles of the act's own ground that will stand under water after it.
+   *
+   * It is what replaced the ring. The old preview drew an ellipse where the
+   * matter would land — a circle in the middle of the map with nothing to
+   * connect it to the stroke the hand had drawn, which is exactly the "strange
+   * circle" a player reported. A shape is not a promise about a *place*; the
+   * water is a promise about *this ground*, and it is painted where it will be,
+   * brighter than anything else on the map because it is the only thing the
+   * hand cannot see for itself.
+   */
+  wet?: readonly number[];
+  /** The surface that water will stand at, in metres: the line the shore makes. */
+  waterM?: number | null;
+  /** The tiles that are under water now and will be dry after the act. */
+  drained?: readonly number[];
 }
 
 /** One report of a hand drawing on the ground: where, and in which phase. */
@@ -1137,6 +1158,23 @@ export class WorldEngine {
     return level;
   }
 
+  /** The tiles themselves, as the diamonds they are — the body of a preview. */
+  private washTiles(g: Graphics, cells: readonly number[]): void {
+    for (let i = 0; i + 1 < cells.length; i += 2) {
+      const tx = cells[i];
+      const ty = cells[i + 1];
+      const level = this.previewLevel(tx, ty);
+      const sx = isoX(tx, ty);
+      const sy = isoY(tx, ty, level);
+      g.drawPolygon([
+        sx, sy,
+        sx + TILE_W / 2, sy + TILE_H / 2,
+        sx, sy + TILE_H,
+        sx - TILE_W / 2, sy + TILE_H / 2,
+      ]);
+    }
+  }
+
   /**
    * The outline of a painted footprint: only the edges that separate a painted
    * tile from an unpainted one, so the hand sees one shape and not a grid.
@@ -1164,21 +1202,6 @@ export class WorldEngine {
       if (!isPainted(tx, ty + 1)) { g.moveTo(S.x, S.y); g.lineTo(W.x, W.y); }
       if (!isPainted(tx - 1, ty)) { g.moveTo(W.x, W.y); g.lineTo(N.x, N.y); }
     }
-  }
-
-  /** One ring of the ground preview: where a bowl will be, or where it will land. */
-  private strokeRing(g: Graphics, tx: number, ty: number, level: number, radiusTiles: number, gold: boolean): void {
-    const sx = isoX(tx, ty);
-    const sy = isoY(tx, ty, level) + TILE_H / 2;
-    const rx = (radiusTiles * TILE_W) / Math.SQRT2;
-    const ry = (radiusTiles * TILE_H) / Math.SQRT2;
-    // The ground the matter lands on is the second half of the act, not the act:
-    // darker and thinner than the footprint, and drawn over the whole reach it
-    // covers. The bowl's own ring is the loud one.
-    g.lineStyle({ width: gold ? 7 : 5, color: 0x0b1622, alpha: gold ? 0.4 : 0.22 });
-    g.drawEllipse(sx, sy, rx, ry);
-    g.lineStyle({ width: gold ? 3 : 2, color: gold ? 0xf7dc9a : 0x9ad7b4, alpha: gold ? 0.95 : 0.55 });
-    g.drawEllipse(sx, sy, rx, ry);
   }
 
   /**
@@ -1225,52 +1248,54 @@ export class WorldEngine {
       const preview: GroundShift = {
         id: 'preview', x: gp.x, y: gp.y, radiusTiles: gp.radiusTiles, dropM: 1,
         spreadTiles: gp.spreadTiles, tick: 0, by: '',
-        ...(gp.cells && gp.cells.length ? { cells: [...gp.cells], mode: gp.mode } : {}),
+        cells: [...gp.cells], mode: gp.mode,
       };
       const shape = groundShapeOf(this.seed, preview);
-      if (gp.cells && gp.cells.length) {
-        // The footprint the hand painted, tile by tile: the map shows the hole
-        // it is about to make where the hole will be, not a ring around it.
-        //
-        // The wash is *dark* for a hole and *warm* for a bank, because the two
-        // acts must be told apart at a glance on grass: a pale tint at a fifth of
-        // an alpha reads as nothing, and a preview nobody can see is not a
-        // preview (measured on the first capture of this session).
-        // Each verb has its own colour, and the choice is legibility, not
-        // decoration: on grass a hole reads dark navy, a bank warm amber, a
-        // terrace and a filling as two pale washes of different hue and rim, and
-        // a rake violet — five acts a player must be able to tell apart
-        // **before** pressing.
-        const tint = GROUND_TINTS[gp.mode ?? 'dig'];
-        g.beginFill(tint.wash, tint.alpha);
-        for (let i = 0; i + 1 < gp.cells.length; i += 2) {
-          const tx = gp.cells[i];
-          const ty = gp.cells[i + 1];
-          const level = this.previewLevel(tx, ty);
-          const sx = isoX(tx, ty);
-          const sy = isoY(tx, ty, level);
-          g.drawPolygon([
-            sx, sy,
-            sx + TILE_W / 2, sy + TILE_H / 2,
-            sx, sy + TILE_H,
-            sx - TILE_W / 2, sy + TILE_H / 2,
-          ]);
-        }
-        g.endFill();
-        g.lineStyle({ width: 2.5, color: tint.rim, alpha: 1 });
-        this.strokeCells(g, gp.cells);
-      } else {
-        const bowlLevel = tileAt(this.seed, gp.x, gp.y, this.shifts).level;
-        this.strokeRing(g, gp.x, gp.y, bowlLevel, gp.radiusTiles, true);
-      }
-      // The ring on the ground the matter crosses to belongs to the verbs that
-      // carry matter: a levelling and a rake move it inside the stroke, and a
-      // ring elsewhere would promise a heap the act does not build.
+      const tint = GROUND_TINTS[gp.mode];
+      // The footprint the hand painted, tile by tile: the map shows the hole
+      // it is about to make where the hole will be, not a ring around it.
+      //
+      // Each verb has its own colour, and the choice is legibility, not
+      // decoration: on grass a hole reads dark navy, a bank warm amber, a
+      // terrace and a filling as two pale washes of different hue and rim, and
+      // a rake violet — five acts a player must be able to tell apart
+      // **before** pressing.
+      g.beginFill(tint.wash, tint.alpha);
+      this.washTiles(g, gp.cells);
+      g.endFill();
+      g.lineStyle({ width: 2.5, color: tint.rim, alpha: 1 });
+      this.strokeCells(g, gp.cells);
+      // Where the matter comes to rest, drawn as the ground it covers and not as
+      // a ring around its middle: the bell has an extent, the map has tiles, and
+      // a lone ellipse beside a stroke was the one part of this preview a player
+      // could not read. The wash is the same verb's colour at a lower alpha —
+      // the same act, the other end of it.
       if (shape.depositR > 0) {
-        const dx = Math.round(shape.depositX);
-        const dy = Math.round(shape.depositY);
-        const depositLevel = tileAt(this.seed, dx, dy, this.shifts).level;
-        this.strokeRing(g, dx, dy, depositLevel, Math.round(shape.depositR), false);
+        const deposit: number[] = [];
+        const r = shape.depositR;
+        for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) {
+          for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+            if (Math.hypot(dx, dy) > r) continue;
+            deposit.push(Math.round(shape.depositX) + dx, Math.round(shape.depositY) + dy);
+          }
+        }
+        g.beginFill(tint.wash, 0.16);
+        this.washTiles(g, deposit);
+        g.endFill();
+      }
+      // The water, and the only loud thing on the map: where the ground the hand
+      // is about to move will stand under water, and where water standing on it
+      // now will be gone. Painted after everything else because it is the one
+      // outcome the hand cannot see in the ground itself.
+      if (gp.wet && gp.wet.length) {
+        g.beginFill(0x2f6ea8, 0.55);
+        this.washTiles(g, gp.wet);
+        g.endFill();
+      }
+      if (gp.drained && gp.drained.length) {
+        g.beginFill(0xc9a86a, 0.34);
+        this.washTiles(g, gp.drained);
+        g.endFill();
       }
     }
     // The spark and the way the wind will carry it: the same air the server will

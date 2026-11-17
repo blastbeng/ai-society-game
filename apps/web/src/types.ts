@@ -357,6 +357,23 @@ export interface PlayerView {
     shiftSpreadTiles: number;
     shiftCooldownMinutes: number;
     shiftBudgetM3PerDay: number;
+    /** What the world has already moved today: the budget is a rate, not a wall. */
+    shiftSpentTodayM3: number;
+    brushRadiusMinTiles: number;
+    brushRadiusMaxTiles: number;
+    brushRadiusTiles: number;
+    brushStrokeMaxTiles: number;
+    brushReachTiles: number;
+    brushMaxTiles: number;
+    /** The two brushes, and the sizes the tool offers itself. */
+    brushShapes: Array<'disc' | 'square'>;
+    groundPresets: Array<{
+      id: string;
+      mode: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+      radiusTiles: number;
+      depthM: number;
+      spreadTiles: number;
+    }>;
     fireCooldownMinutes: number;
     fireOverlapTiles: number;
     fireActiveMax: number;
@@ -388,10 +405,29 @@ export interface ForceView {
 }
 
 /** What moving the ground did: the heights, the levels and the moved volume. */
+/** What the water did to the ground an act moved (`basinOf` on the server). */
+export interface BasinView {
+  sampled: number;
+  areaM2: number;
+  wetShare: number;
+  floodedShare: number;
+  drainedShare: number;
+  maxDepthM: number;
+  surfaceM: number | null;
+  kind: 'sea' | 'lake' | 'river' | null;
+  volumeM3: number;
+}
+
 export interface GroundView {
   shift: ShiftView;
   before: { height: number; level: number };
   after: { height: number; level: number };
   deposit: { x: number; y: number; height: number };
   volumeM3: number;
+  /** The other half of the outcome: what the water did. */
+  water: BasinView;
+  waterAtCentre: {
+    before: { kind: 'sea' | 'lake' | 'river' | null; depth: number };
+    after: { kind: 'sea' | 'lake' | 'river' | null; depth: number };
+  };
 }

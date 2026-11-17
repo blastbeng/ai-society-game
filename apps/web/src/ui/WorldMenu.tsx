@@ -5,7 +5,7 @@ import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld,
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
-import { EruptForm, FireForm, GroundForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
+import { EruptForm, FireForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
 import { CloseIcon } from './Icons';
 
@@ -20,7 +20,7 @@ import { CloseIcon } from './Icons';
  * the three that change the world open their own short form inside the menu, on
  * the same tile, with the preview drawn where the change will land.
  */
-type Step = 'menu' | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt';
+type Step = 'menu' | 'burn' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt';
 
 interface Props {
   hit: WorldHit;
@@ -44,18 +44,19 @@ interface Props {
   onWeatherPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
   onGroundPreview: (preview: GroundPreview | null) => void;
   onFirePreview: (preview: { x: number; y: number } | null) => void;
-  /** The brush is in the hand: the map paints instead of panning. */
-  onBrush: (on: boolean) => void;
-  /** The path the hand has drawn, flat `[x, y, …]` tiles. */
-  stroke: number[] | null;
-  /** Start the stroke over. */
-  onClearStroke: () => void;
+  /**
+   * Open the ground editor on this tile. Moving ground is a *mode*, not a form
+   * inside this menu: the brush has to stay in the hand, the readout has to keep
+   * answering while the hand drags, and a panel that closes after every stroke
+   * cannot be a tool. The menu hands the place over and gets out of the way.
+   */
+  onOpenEditor: (point: { x: number; y: number }) => void;
 }
 
 export function WorldMenu({
   hit, lang, world, user, frame, bodies, forcings, ground, fires, following,
   onClose, onTalk, onSelect, onFollow, onGift, onChanged,
-  onWeatherPreview, onGroundPreview, onFirePreview, onBrush, stroke, onClearStroke,
+  onWeatherPreview, onGroundPreview, onFirePreview, onOpenEditor,
 }: Props) {
   const t = dict(lang);
   const [step, setStep] = useState<Step>('menu');
@@ -183,7 +184,7 @@ export function WorldMenu({
         setStep('burn');
         break;
       case 'dig':
-        setStep('dig');
+        onOpenEditor({ x: hit.x, y: hit.y });
         break;
       case 'weather':
         setStep('weather');
@@ -227,7 +228,6 @@ export function WorldMenu({
       : step === 'meteor' ? t.fallTitle
       : step === 'quake' ? t.quakeTitle
       : step === 'erupt' ? t.eruptTitle
-      : step === 'dig' ? t.groundTitle
         : step === 'burn' ? t.fireTitle : title;
   const seed = world?.seed ?? 0;
   const minute = frame?.simMinutes ?? 0;
@@ -351,20 +351,6 @@ export function WorldMenu({
             onChanged={onChanged}
             onDone={onClose}
             onPreview={onWeatherPreview}
-          />
-        ) : null}
-        {step === 'dig' ? (
-          <GroundForm
-            lang={lang}
-            seed={seed}
-            point={point}
-            ground={ground}
-            stroke={stroke}
-            onChanged={onChanged}
-            onDone={onClose}
-            onPreview={onGroundPreview}
-            onBrush={onBrush}
-            onClearStroke={onClearStroke}
           />
         ) : null}
         {step === 'burn' ? (
