@@ -5,7 +5,7 @@ import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld,
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
-import { FireForm, GroundForm, MeteorForm, StormForm, WeatherForm } from './ActPanels';
+import { FireForm, GroundForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
 import { CloseIcon } from './Icons';
 
@@ -20,7 +20,7 @@ import { CloseIcon } from './Icons';
  * the three that change the world open their own short form inside the menu, on
  * the same tile, with the preview drawn where the change will land.
  */
-type Step = 'menu' | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor';
+type Step = 'menu' | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake';
 
 interface Props {
   hit: WorldHit;
@@ -194,6 +194,9 @@ export function WorldMenu({
       case 'meteor':
         setStep('meteor');
         break;
+      case 'quake':
+        setStep('quake');
+        break;
       case 'unfire':
       case 'unground':
       case 'unforce':
@@ -219,6 +222,7 @@ export function WorldMenu({
   const heading = step === 'weather' ? t.weatherTitle
     : step === 'storm' ? t.stormTitle
       : step === 'meteor' ? t.fallTitle
+      : step === 'quake' ? t.quakeTitle
       : step === 'dig' ? t.groundTitle
         : step === 'burn' ? t.fireTitle : title;
   const seed = world?.seed ?? 0;
@@ -324,6 +328,15 @@ export function WorldMenu({
             onChanged={onChanged}
             onDone={onClose}
             onPreview={onWeatherPreview}
+          />
+        ) : null}
+        {step === 'quake' ? (
+          <QuakeForm
+            lang={lang}
+            seed={seed}
+            point={point}
+            onChanged={onChanged}
+            onDone={onClose}
           />
         ) : null}
         {step === 'dig' ? (

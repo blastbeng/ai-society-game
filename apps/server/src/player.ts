@@ -29,8 +29,9 @@ import {
   groundBiasOf, groundPlaneOf, groundShapeOf, headOf, shiftVolumeM3,
   heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
   blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
-  type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Fall, type Fire,
-  type GroundMode, type GroundShift, type Storm,
+  faultFieldOf, faultHits, faultSeverity, faultShift, strikeAt,
+  type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Fall, type FaultField,
+  type FaultHit, type Fire, type GroundMode, type GroundShift, type Quake, type Storm,
 } from '@ais/world';
 import {
   answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
@@ -173,6 +174,27 @@ export interface MeteorResult {
   fires: Fire[];
   crater: Crater;
   hits: BlastHit[];
+}
+
+/** A rupture a hand raises: where, how hard and how long. */
+export interface QuakeRequest {
+  x: number;
+  y: number;
+  throwM?: number;
+  lengthTiles?: number;
+}
+
+/**
+ * What breaking the ground produced: the quake, the record it became, its
+ * geometry and the bodies the jolt reached. The strike is *not* in the request:
+ * a hand says where and how hard, and the grain of the ground says which way
+ * the line runs — the same division of labour a storm has with the wind.
+ */
+export interface QuakeResult {
+  quake: Quake;
+  shift: GroundShift;
+  field: FaultField;
+  hits: FaultHit[];
 }
 
 /** A storm a hand raises: where, how hard, how wide and for how long. */
@@ -789,6 +811,104 @@ export class PlayerActions {
     this.broadcast({ type: 'ground', shift, at: tick });
     for (const fire of fires) this.broadcast({ type: 'fire', fire, at: tick });
     return { fall, shift, fires, crater, hits };
+  }
+
+  /**
+   * Break the ground: a **line** of it that moves, one side down and the other
+   * up by the same amount (`fault.ts`).
+   *
+   * The hand chooses where, how hard and how long, and nothing else: the strike
+   * is the grain of the ground at that point, read from the relief exactly as
+   * the wind of a place decides where a storm goes. What it leaves behind is a
+   * `GroundShift` with a line in it — the same record the dragged brush writes —
+   * so the scarp is walkable, wettable, drawn and **reversible through
+   * `/api/world/ground/:id`**, and the bodies the jolt reached carry the wound.
+   */
+  quake(rt: WorldRuntime, user: UserRow, req: QuakeRequest): QuakeResult {
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+    const throwM = Number(req.throwM ?? PLAYER.FAULT_THROW_M);
+    if (!Number.isFinite(throwM) || throwM < PLAYER.FAULT_THROW_MIN_M || throwM > PLAYER.FAULT_THROW_MAX_M) {
+      throw new PlayerError(400, 'FAULT_THROW', {
+        min: PLAYER.FAULT_THROW_MIN_M, max: PLAYER.FAULT_THROW_MAX_M,
+      });
+    }
+    const lengthTiles = Number(req.lengthTiles ?? PLAYER.FAULT_LENGTH_TILES);
+    if (
+      !Number.isFinite(lengthTiles)
+      || lengthTiles < PLAYER.FAULT_LENGTH_MIN_TILES
+      || lengthTiles > PLAYER.FAULT_LENGTH_MAX_TILES
+    ) {
+      throw new PlayerError(400, 'FAULT_LENGTH', {
+        min: PLAYER.FAULT_LENGTH_MIN_TILES, max: PLAYER.FAULT_LENGTH_MAX_TILES,
+      });
+    }
+    const away = Math.hypot(x - rt.spawn.x, y - rt.spawn.y);
+    if (away > PLAYER.FAULT_REACH_TILES) {
+      throw new PlayerError(400, 'FAULT_TOO_FAR', { max: PLAYER.FAULT_REACH_TILES, tiles: Math.round(away) });
+    }
+    const tick = rt.row.tick;
+    this.spend(user.id);
+
+    const quake: Quake = {
+      x,
+      y,
+      bearing: strikeAt(rt.row.seed, x, y),
+      lengthTiles: round(lengthTiles, 1),
+      throwM: round(throwM, 2),
+      tick,
+      by: user.display_name,
+    };
+    const shift = faultShift(quake, `ground-${rt.sim.groundSeq}`);
+    rt.sim.groundSeq += 1;
+    rt.sim.ground = [...rt.sim.ground, shift];
+    const field = faultFieldOf(shift);
+    if (!field) throw new PlayerError(400, 'INVALID_INPUT', { field: 'fault' });
+
+    const hits = faultHits(field, rt.sim.bodies);
+    for (const hit of hits) {
+      const body = rt.sim.bodies.find((b) => b.id === hit.bodyId);
+      if (!body) continue;
+      body.injury = Math.min(1, body.injury + hit.injury);
+      body.health = Math.max(0, body.health - hit.health);
+    }
+    const bearingDeg = round((quake.bearing * 180) / Math.PI, 0);
+
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'quake', null,
+      { x, y, throwM: quake.throwM, lengthTiles: quake.lengthTiles },
+      {
+        shiftId: shift.id,
+        bearingDeg,
+        widthTiles: round(field.widthTiles, 2),
+        halfTiles: round(field.halfTiles, 1),
+        hurt: hits.length,
+        worst: hits.reduce((worst, h) => Math.max(worst, h.injury), 0),
+      },
+      // Reversible where it is physical: the ground goes back, a wound does not.
+      true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.quake', {
+      x, y, throwM: quake.throwM, lengthTiles: quake.lengthTiles,
+      bearingDeg, shiftId: shift.id, hurt: hits.length, actionId,
+    });
+    this.emit({
+      kind: 'quake',
+      severity: faultSeverity(quake.throwM, quake.lengthTiles),
+      data: {
+        at: { x, y },
+        throwM: quake.throwM,
+        lengthTiles: quake.lengthTiles,
+        widthTiles: round(field.widthTiles, 1),
+        bearingDeg,
+        hurt: hits.length,
+        groundId: shift.id,
+        by: user.display_name,
+      },
+    }, rt);
+    this.broadcast({ type: 'ground', shift, at: tick });
+    return { quake, shift, field, hits };
   }
 
   /**

@@ -265,6 +265,70 @@ export const WORLD = {
    */
   FALL_WORLD_ENERGY_MIN_T: 40,
   FALL_WORLD_ENERGY_MAX_T: 4_000,
+
+  /**
+   * A rupture of the ground (`fault.ts`): the other geometry in which matter
+   * moves — not a bowl, but a **line** with one side gone down and the other
+   * gone up. Nothing is created: across the line the two sides carry opposite
+   * offsets of `throw / 2`, so the volume one loses is the volume the other
+   * gains, and the belt fades back to nothing so a rupture stays a place.
+   *
+   * The belt is a share of the throw, because a bigger slip breaks a wider
+   * ground; the tips close over a share of the half-length, because a rupture
+   * that ended in a wall of ground would be a rupture stopped by nothing.
+   */
+  FAULT_WIDTH_PER_M: 1.2,
+  FAULT_WIDTH_MIN_TILES: 2,
+  FAULT_WIDTH_MAX_TILES: 14,
+  /** Tiles of fade beyond the belt, per tile of belt. */
+  FAULT_FADE_OF_WIDTH: 1.6,
+  /** Where the step itself happens: a share of the belt, measured from the line. */
+  FAULT_CORE_OF_WIDTH: 0.45,
+  /** How much of the rupture's half-length it takes to close at a tip. */
+  FAULT_TIP_FADE_OF_HALF: 0.25,
+  /** The lattice halo the moved ground needs: a tile's gradient is read two tiles out. */
+  FAULT_GRADIENT_HALO_TILES: 2,
+
+  /** Tiles over which the grain of the ground is read to find the strike. */
+  FAULT_STRIKE_READ_TILES: 6,
+  /** A gradient flatter than this is no grain at all, and the seed picks the strike. */
+  FAULT_FLAT_GRADIENT: 1e-4,
+  /** Tiles over which the local relief of a place is measured. */
+  FAULT_RELIEF_READ_TILES: 8,
+  FAULT_RELIEF_READ_DIRECTIONS: 8,
+  /**
+   * Relief under which the ground does not break. This is what keeps the world's
+   * own quakes on the broken ground: a plain has no rupture, a range has them.
+   */
+  FAULT_MIN_RELIEF_M: 12,
+
+  /** How often the world considers a rupture: one draw per bucket of minutes. */
+  FAULT_BUCKET_MINUTES: 240,
+  /**
+   * The share of buckets that carry one, before the relief of the place has its
+   * say. With six buckets a day and half the places too flat to break, this is a
+   * rupture every three weeks of simulated time: the ground is patient, and a
+   * world that shook every day would have nothing to notice.
+   */
+  FAULT_CHANCE: 0.008,
+  /** Places inside the reach the world weighs against each other: it breaks the most broken. */
+  FAULT_CANDIDATES: 10,
+  /** Tiles from the place the band lives within which the world breaks the ground. */
+  FAULT_REACH_TILES: 520,
+  /** The world's own throws, from a scarp a body steps over to one a region remembers. */
+  FAULT_WORLD_THROW_MIN_M: 0.4,
+  FAULT_WORLD_THROW_MAX_M: 9,
+  /** Tiles of rupture per metre of throw: a bigger slip breaks a longer line. */
+  FAULT_LENGTH_PER_THROW: 18,
+  FAULT_LENGTH_MIN_TILES: 12,
+  FAULT_LENGTH_MAX_TILES: 220,
+
+  /** What the jolt adds to the injury of a body on the line, at the very line. */
+  FAULT_INJURY: 0.45,
+  /** And what it takes off its health there: a rupture in open ground throws, it does not bury. */
+  FAULT_HEALTH: 0.2,
+  /** The divisor of the chronicle's weight: a large rupture reads as a full event. */
+  FAULT_SEVERITY_LOG: 3.4,
 } as const;
 
 export type WorldParams = typeof WORLD;
@@ -1409,6 +1473,22 @@ export const PLAYER = {
   FALL_ENERGY_T: 5_000,
   /** The most distance a hand may put between itself and the ground it strikes. */
   FALL_REACH_TILES: 2_400,
+
+  /**
+   * A rupture a hand raises (`fault.ts`). The hand chooses only the force and
+   * the length of it; the strike is the ground's answer, read from the grain of
+   * the relief where it points, exactly as the wind decides where a storm goes.
+   * The range runs from a crack a body steps over to a scarp a region walks
+   * around — the confirmation and the preview exist for that.
+   */
+  FAULT_THROW_M: 2.5,
+  FAULT_THROW_MIN_M: 0.2,
+  FAULT_THROW_MAX_M: 25,
+  FAULT_LENGTH_TILES: 60,
+  FAULT_LENGTH_MIN_TILES: 8,
+  FAULT_LENGTH_MAX_TILES: 400,
+  /** The most distance a hand may put between itself and the ground it breaks. */
+  FAULT_REACH_TILES: 2_400,
 
   /**
    * The ground a hand may move. One act takes matter out of a bowl of ground and

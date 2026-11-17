@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PLAYER, WORLD, brushCells, craterOf, fuelAt, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith, levelOfHeight,
-  shiftVolumeM3, stormForcings, strokeTiles, weatherAt,
+  PLAYER, WORLD, beltOf, brushCells, craterOf, fuelAt, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith,
+  levelOfHeight, shiftVolumeM3, stormForcings, strikeAt, strokeTiles, weatherAt,
   weatherCategory, windCompass,
   type ClimateField, type GroundMode, type WeatherCategory,
 } from '@ais/world';
@@ -461,6 +461,114 @@ const GROUND_VERBS: Array<{ mode: GroundMode; label: (t: ReturnType<typeof dict>
   { mode: 'fill', label: (t) => t.groundFillMode },
   { mode: 'smooth', label: (t) => t.groundSmoothMode },
 ];
+
+/**
+ * A rupture: a line of ground that moves, one side down and the other up.
+ *
+ * The hand gives two numbers — how far the ground slips and how long the line
+ * runs — and the form says what those numbers mean in the world: the belt the
+ * slip opens, the two ends of the line and the strike the **ground** chose,
+ * read with `strikeAt`, the same function the act reads on the server. It is not
+ * a crater and the form does not pretend otherwise: nothing is taken out of the
+ * world here, the two sides of the line carry the same volume in opposite
+ * signs, so the preview talks about a scarp and not about a hole.
+ */
+export function QuakeForm({
+  lang, seed, point, onChanged, onDone,
+}: ActCommon) {
+  const t = dict(lang);
+  const [throwM, setThrow] = useState<number>(PLAYER.FAULT_THROW_M);
+  const [lengthTiles, setLength] = useState<number>(PLAYER.FAULT_LENGTH_TILES);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  // The strike is the ground's answer: the form reads the same field the act
+  // reads, so what it promises is the line the world will break.
+  const strike = useMemo(() => strikeAt(seed, point.x, point.y), [seed, point.x, point.y]);
+  const belt = useMemo(() => beltOf(throwM), [throwM]);
+  const bearingDeg = Math.round((((strike * 180) / Math.PI) % 360 + 360) % 360);
+  const half = lengthTiles / 2;
+  const ends = {
+    ax: Math.round(point.x - Math.cos(strike) * half),
+    ay: Math.round(point.y - Math.sin(strike) * half),
+    bx: Math.round(point.x + Math.cos(strike) * half),
+    by: Math.round(point.y + Math.sin(strike) * half),
+  };
+  const metres = (tiles: number): number => Math.round(tiles * WORLD.TILE_METRES);
+
+  const apply = async (): Promise<void> => {
+    if (busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.quake({ x: point.x, y: point.y, throwM, lengthTiles });
+      setMsg(t.quakeDone
+        .replace('{tiles}', String(Math.round(result.quake.lengthTiles)))
+        .replace('{m}', String(Math.round(result.field.throwM)))
+        .replace('{n}', String(result.hits.length)));
+      setConfirm(false);
+      onChanged();
+    } catch (err) {
+      setMsg(refusalText(lang, err, t.quakeRefused));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="act-form">
+      <p className="act-hint">{t.quakeHint}</p>
+
+      <label className="act-row">
+        <span>{t.quakeSlip}</span>
+        <input
+          type="range"
+          min={PLAYER.FAULT_THROW_MIN_M}
+          max={PLAYER.FAULT_THROW_MAX_M}
+          step={0.1}
+          value={throwM}
+          onChange={(e) => { setThrow(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{Math.round(throwM * 10) / 10} m</b>
+      </label>
+
+      <label className="act-row">
+        <span>{t.quakeLength}</span>
+        <input
+          type="range"
+          min={PLAYER.FAULT_LENGTH_MIN_TILES}
+          max={PLAYER.FAULT_LENGTH_MAX_TILES}
+          step={1}
+          value={lengthTiles}
+          onChange={(e) => { setLength(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{lengthTiles} {t.tiles} · {metres(lengthTiles)} m</b>
+      </label>
+
+      <div className="act-preview">
+        <span>{t.quakeStrike}</span>
+        <b>{bearingDeg}°</b>
+        <span className="act-arrow">·</span>
+        <span>{t.quakeBelt}</span>
+        <b>{Math.round(belt.widthTiles * 10) / 10} {t.tiles}</b>
+      </div>
+      <div className="act-preview">
+        <span>{t.quakeEnds}</span>
+        <b>({ends.ax}, {ends.ay}) → ({ends.bx}, {ends.by})</b>
+      </div>
+      <p className="act-hint">{t.quakeSides.replace('{m}', String(Math.round(throwM * 5) / 10))}</p>
+
+      <ConfirmButton confirm={confirm} busy={busy} label={t.quakeApply} confirmLabel={t.quakeConfirm} onAct={() => void apply()} />
+      {msg ? <div className="act-msg">{msg}</div> : null}
+      <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
+    </div>
+  );
+}
 
 export function GroundForm({
   lang, seed, point, ground, stroke, onChanged, onDone, onPreview, onBrush, onClearStroke,

@@ -105,7 +105,7 @@ describe('what the menu offers for it', () => {
     // The acts on the place are always there, so a menu never looks empty: a
     // spark, the ground, the air of a place, the weather that travels, and the
     // matter that arrives from outside the world.
-    expect(sections[1].entries.map((e) => e.act)).toEqual(['burn', 'dig', 'weather', 'storm', 'meteor']);
+    expect(sections[1].entries.map((e) => e.act)).toEqual(['burn', 'dig', 'weather', 'storm', 'meteor', 'quake']);
   });
 
   it('says why the dead cannot be spoken to instead of hiding the entry', () => {

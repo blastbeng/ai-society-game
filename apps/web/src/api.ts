@@ -79,6 +79,15 @@ export const api = {
     fires: Array<{ id: string }>;
     hits: Array<{ bodyId: string; injury: number }>;
   }> => request('/api/world/meteor', { method: 'POST', body: JSON.stringify(req) }),
+  // The ground of a place, broken by a hand: a line of it that moves, one side
+  // down and the other up. The hand gives the throw and the length; the strike
+  // is the grain of the ground, and the act reports the one it took.
+  quake: (req: { x: number; y: number; throwM?: number; lengthTiles?: number }): Promise<{
+    quake: { x: number; y: number; bearing: number; lengthTiles: number; throwM: number };
+    shift: { id: string };
+    field: { halfTiles: number; widthTiles: number; fadeTiles: number; throwM: number };
+    hits: Array<{ bodyId: string; injury: number }>;
+  }> => request('/api/world/quake', { method: 'POST', body: JSON.stringify(req) }),
   // A storm raised by a hand: a strength, a radius and a life. Where it goes is
   // the wind's answer — the act reports the pace the world gave it.
   storm: (req: { x: number; y: number; strength?: number; radiusTiles?: number; minutes?: number }): Promise<{
