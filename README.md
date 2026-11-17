@@ -5894,6 +5894,7 @@ world. Full suite: see §6.
 | Art gate | Four captures against `docs/art/style-bible.md`: `brush-painted-1600-{level,fill,smooth}.png` (same seed 424242, same place, one act each, so the five washes are compared on *one* ground) and `brush-painted-390-level.png`. What the gate found **wrong and this session fixed** is recorded above: three of the five washes were an outline and nothing else; the verdict on the re-capture is *kept* (distinct by luminance and hue, world readable through them, no veil). The previews are **tile-honest** (one polygon per tile of the stroke, no smoothing across the seam), so the 20-tile tiling test is unaffected |
 | Purity | Green (`packages/world/test/purity.test.ts`, in the full run: 72 files / 764 tests) |
 | Determinism | Unchanged and re-proved: the acts are records in the state and in `stateDigest`; the new `world.reset` journal row carries no simulation input (the cooldown it bounds is a rate limit of a hand, not a rule of the world), and `apps/server/test/ground.test.ts` re-reads the state after every act |
+| Deploy | `scripts/deploy.sh` (build + tests **72 files / 764 tests** green, systemd restart, health `ok`), then **re-done from a clean worktree of the commit**: the first build had picked up another task's uncommitted eruption files (26 `eruption` references in the served server bundle, 0 in the commit) — see §7. The artifact now served (`assets/index-DUnBjvOW.js`) is the commit's own, verified by grep for this session's three tint constants (**present**) and for the other task's symbol (**absent**) |
 | Verdicts of this session | **`db.ts lastPlaceActionTick`** — *fixed* (it read a dead world's clock as a cooldown: a hard stop right after a reset, measured at 113 simulated minutes). **`resetWorld`** — *fixed* (a reset is now journaled as an act of the world, so history is preserved **and** unreadable as this world's clock). **`GROUND_TINTS`** — *rewritten* (three mid-tone washes that read as nothing on grass). **`packages/world/src/ground.ts`** — *kept* (audited again: the five verbs conserve matter, and the sequential read is what `level`/`fill` mean). Nothing known-wrong was left in place, and nothing was silently rewritten |
 
 ### Session 56 — the ground is painted
@@ -6829,6 +6830,28 @@ worth recording: (1) a `vite build` of another task was running at the same time
 (`/tmp/wt-deploy`, pid 2 474 677) and shared the four cores, which is one reason
 the first harness run was cut by CPU contention rather than by a defect; (2) the
 40-minute wall time of the harness for four acts is a Pi tax, not a regression.
+
+**The deploy that raced another task, and how it was put right (2026-11-17,
+session 64).** `scripts/deploy.sh` builds the **working tree**, and a second task
+began the eruption unit in that same tree between the start of the build and its
+`npm run build` step (`packages/world/src/eruption.ts` 15:11, `bell.ts` 15:08,
+`npm run build` 15:19). The image that came out of it therefore contained
+**uncommitted** code: measured on the served bundle (`grep -c eruption` on
+`apps/server/dist/server.cjs` → **26**, while commit `973859f` contains **zero**
+mentions of it). Detected by grepping the artifact rather than trusting the
+script, and put right the only way that respects the other task: the images were
+rebuilt from a **clean checkout of the commit** (a temporary worktree at
+`973859f` with its own `node_modules` — a first attempt that symlinked the main
+`node_modules` was still contaminated, because `@ais/world` in it resolves to the
+*main* tree: caught by the same grep, `6` hits instead of `0`), then
+`systemctl restart`. The deployed artifact now reports the commit's own bundle
+hash and **0** eruption references in both the web bundle and the server
+container. Nothing of the other task was stashed, reverted or deleted; its files
+are untouched and uncommitted, waiting for its own commit. **Lesson recorded:**
+`build.sh` builds a tree, not a commit — when another task is writing in the
+shared tree, build from a worktree of the commit, and always verify the artifact
+(`grep` for a symbol that only this session's commit brought, and one it must not
+bring) instead of trusting a green script.
 
 
 **2026-11-16, session 53 — the x86 host online, and the deploy deliberately left alone.**
