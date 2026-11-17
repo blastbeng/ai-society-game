@@ -349,16 +349,22 @@ export interface EngineOptions {
  *
  * Five acts land on the same ground and a player must tell them apart **before**
  * pressing: what goes down is dark navy, what comes up warm amber, a terrace
- * steel blue, a filling pale green, a rake violet. Every one of them sits at a
- * third to a half of an alpha over grass — measured on the first capture of the
- * brush, a pale tint at a fifth reads as nothing at all.
+ * chalky blue, a filling pale mint, a rake violet.
+ *
+ * The separation is of **luminance**, not only of hue, because the ground under
+ * the preview is grass: a mid-tone blue or a mid-green at a third of an alpha
+ * vanishes into it, and a preview nobody can see is not a preview (measured on
+ * the captures of this session — the first three tints read as an outline and
+ * nothing else). So the two acts that *quiet* the ground are dark, the two that
+ * *lift* it are pale, and the rake is the one saturated hue of the five. A pale
+ * wash takes a dark rim and a dark wash a light one, for the same reason.
  */
 const GROUND_TINTS: Record<string, { wash: number; alpha: number; rim: number }> = {
   dig: { wash: 0x0d2436, alpha: 0.42, rim: 0xbfe8f6 },
-  raise: { wash: 0xe8c07a, alpha: 0.34, rim: 0xf7dc9a },
-  level: { wash: 0x3f6f92, alpha: 0.38, rim: 0xcbe7f5 },
-  fill: { wash: 0x5f9e6a, alpha: 0.36, rim: 0xd8f0c8 },
-  smooth: { wash: 0x7a6a9c, alpha: 0.34, rim: 0xe0d4f5 },
+  raise: { wash: 0xe8c07a, alpha: 0.4, rim: 0xf7dc9a },
+  level: { wash: 0xd6e8f5, alpha: 0.42, rim: 0x2f6f96 },
+  fill: { wash: 0xdcf3d2, alpha: 0.42, rim: 0x3f7a45 },
+  smooth: { wash: 0x9a7fc4, alpha: 0.46, rim: 0xf0e6ff },
 };
 
 /**
@@ -1231,9 +1237,10 @@ export class WorldEngine {
         // an alpha reads as nothing, and a preview nobody can see is not a
         // preview (measured on the first capture of this session).
         // Each verb has its own colour, and the choice is legibility, not
-        // decoration: on grass at 0.4 alpha a hole reads dark navy, a bank warm
-        // amber, a terrace steel blue, a filling pale green and a rake violet —
-        // five acts a player must be able to tell apart **before** pressing.
+        // decoration: on grass a hole reads dark navy, a bank warm amber, a
+        // terrace and a filling as two pale washes of different hue and rim, and
+        // a rake violet — five acts a player must be able to tell apart
+        // **before** pressing.
         const tint = GROUND_TINTS[gp.mode ?? 'dig'];
         g.beginFill(tint.wash, tint.alpha);
         for (let i = 0; i + 1 < gp.cells.length; i += 2) {

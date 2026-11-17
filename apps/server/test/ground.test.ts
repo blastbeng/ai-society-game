@@ -481,3 +481,35 @@ describe('the ground can be levelled, filled and raked', () => {
     expect(kinds).toContain('level');
   });
 });
+
+/**
+ * The last act of the file, because it is the one that destroys the ground the
+ * rest of it has been building.
+ *
+ * A reset throws the world away and puts the clock back to zero, while the
+ * journal keeps what the hands of the world that is gone did. Read as a
+ * cooldown, those rows say the earth is "still settling" for the minutes of a
+ * life the world no longer has — and the hand that has just started again is
+ * exactly the hand that must find the ground free.
+ */
+describe('a reset world is a new world, and its ground is free', () => {
+  it('does not keep the brush cooling from the world before a reset', async () => {
+    const place = dryPlace(used);
+    used.push(place);
+    const once = await moveGround({ ...place, radiusTiles: 6, depthM: 1, spreadTiles: 10 });
+    expect(once.statusCode).toBe(200);
+    const again = await moveGround({ ...place, radiusTiles: 6, depthM: 1, spreadTiles: 10 });
+    expect(again.statusCode).toBe(429);
+
+    // Same seed: the planet is the same planet, so the place is still dry ground
+    // and the only thing that changed is which world is asking.
+    const reset = await server.app.inject({
+      method: 'POST', url: '/api/world/reset', cookies: { ais_session: cookie }, payload: { seed },
+    });
+    expect(reset.statusCode).toBe(200);
+
+    const after = await moveGround({ ...place, radiusTiles: 6, depthM: 1, spreadTiles: 10 });
+    expect(after.statusCode).toBe(200);
+    expect((await state()).ground?.length ?? 0).toBe(1);
+  });
+});

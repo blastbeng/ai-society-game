@@ -683,7 +683,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // the old seed — the spawn, the tile and weather caches of the band — is
     // rebuilt here, so the running simulation never reads a tile of the world
     // that no longer exists.
-    store.resetWorld(rt.row.id, seed);
+    store.resetWorld(rt.row.id, seed, req.user!.id);
     rt.row = store.getWorld(rt.row.id)!;
     rt.spawn = spawnFor(seed);
     rt.bodyWorld = new BodyWorld(seed);

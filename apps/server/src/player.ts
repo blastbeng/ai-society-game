@@ -1053,7 +1053,7 @@ export class PlayerActions {
       }
     }
     // The material of one slide is still settling while the next begins.
-    const last = this.store.lastPlaceActionTick(rt.row.id, 'shift', x, y, radiusTiles + PLAYER.SHIFT_OVERLAP_TILES);
+    const last = this.store.lastPlaceActionTick(rt.row.id, 'shift', x, y, radiusTiles + PLAYER.SHIFT_OVERLAP_TILES, tick);
     if (last != null && tick - last < PLAYER.SHIFT_COOLDOWN_MINUTES) {
       throw new PlayerError(429, 'TOO_SOON', { minutes: Math.ceil(PLAYER.SHIFT_COOLDOWN_MINUTES - (tick - last)) });
     }
@@ -1181,7 +1181,7 @@ export class PlayerActions {
     if (running >= PLAYER.FIRE_ACTIVE_MAX) {
       throw new PlayerError(429, 'TOO_MANY_FIRES', { max: PLAYER.FIRE_ACTIVE_MAX });
     }
-    const last = this.store.lastPlaceActionTick(rt.row.id, 'fire', x, y, PLAYER.FIRE_OVERLAP_TILES);
+    const last = this.store.lastPlaceActionTick(rt.row.id, 'fire', x, y, PLAYER.FIRE_OVERLAP_TILES, tick);
     if (last != null && tick - last < PLAYER.FIRE_COOLDOWN_MINUTES) {
       throw new PlayerError(429, 'TOO_SOON', { minutes: Math.ceil(PLAYER.FIRE_COOLDOWN_MINUTES - (tick - last)) });
     }

@@ -355,10 +355,20 @@ export class Store {
    * and clearing the state — what this did before — was a rewind of the same
    * people to their first day, not a new world.
    */
-  resetWorld(worldId: string, seed: number): void {
+  resetWorld(worldId: string, seed: number, by: string | null = null): void {
     this.db.prepare('DELETE FROM events WHERE world_id = ?').run(worldId);
     this.db.prepare('UPDATE worlds SET seed = ?, tick = 0, speed = 1, paused = 0, sim_state = \'{}\', updated_at = ? WHERE id = ?')
       .run(seed, Date.now(), worldId);
+    // The journal keeps what the world that is gone did — the audit reads it, and
+    // a reset does not rewrite history. But it must not be read as this world's
+    // clock either: a place that was painted in the world before the reset is not
+    // "still settling" in the world after it. So the reset is itself journaled as
+    // an act of the world, and every cooldown reads only what comes after the
+    // last one. `user_id` may be empty when the store resets itself.
+    this.db.prepare(`
+      INSERT INTO world_actions (world_id, user_id, tick, kind, body_id, params, outcome, reversible, created_at)
+      VALUES (?, ?, 0, 'world.reset', NULL, ?, '{}', 1, ?)
+    `).run(worldId, by ?? '', JSON.stringify({ seed }), Date.now());
   }
 
   insertEvent(worldId: string, tick: number, kind: string, severity: number, data: unknown): EventRow {
@@ -477,13 +487,25 @@ export class Store {
    * of a point. An act on the ground has no body to be keyed by — its place is
    * its target — so the place is read out of the parameters the act was stored
    * with, which is the same journal that makes the act auditable.
+   *
+   * The read stops at the last reset of this world, and ignores any row the
+   * clock has not reached: a reset puts the clock back to zero and throws the
+   * ground away, while the journal keeps what the old world's hands did. Without
+   * those two sentences a hand that reset its world would be told the earth is
+   * "still settling" for the minutes of a life the world no longer has — a dead
+   * end right after the one act whose meaning is *start again*. The rows are
+   * still history (the audit reads them); they are simply not this world's clock.
    */
-  lastPlaceActionTick(worldId: string, kind: string, x: number, y: number, radius: number): number | null {
+  lastPlaceActionTick(worldId: string, kind: string, x: number, y: number, radius: number, now: number): number | null {
     const rows = this.db.prepare(`
-      SELECT tick, params FROM world_actions WHERE world_id = ? AND kind = ? ORDER BY id DESC LIMIT 200
-    `).all(worldId, kind) as unknown as Array<{ tick: number; params: string }>;
+      SELECT tick, params FROM world_actions
+       WHERE world_id = ? AND kind = ?
+         AND id > COALESCE((SELECT MAX(id) FROM world_actions WHERE world_id = ? AND kind = 'world.reset'), 0)
+       ORDER BY id DESC LIMIT 200
+    `).all(worldId, kind, worldId) as unknown as Array<{ tick: number; params: string }>;
     let last: number | null = null;
     for (const row of rows) {
+      if (row.tick > now) continue;
       try {
         const p = JSON.parse(row.params) as { x?: number; y?: number; radiusTiles?: number };
         if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
