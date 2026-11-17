@@ -3884,6 +3884,67 @@ Also fixed here, as hygiene: `apps/web/dist` had been left owned by `root` by an
 earlier `docker build`, which made `npm run build` fail with `EACCES` on the
 deploy host. A build artifact must never need `sudo`.
 
+## Session 62 — an earthquake is a line of ground that moves (2026-11-17)
+
+The third of the owner's three disasters was the earthquake, and it is the one
+that could not be done by reusing the geometry already in the tree. Decisions
+taken here, binding:
+
+1. **A rupture is a line, and it is a variant of the ground record, not a new
+   kind of state.** `packages/world/src/fault.ts` gives `GroundShift` an optional
+   `fault` (half-vector to one end, belt, fade) and `groundShapeOf`,
+   `groundDeltaAt`, `shiftCoversAt` and `groundSignature` delegate to it. There is
+   no `Fault` table in the snapshot: the scarp is the ground the engine already
+   moves, so it is drawn by the tile pipeline, walked by the band, wetted by the
+   hydrology, offered *put this ground back* by the existing hit test, reversible
+   through `DELETE /api/world/ground/:id` and covered by the state digest **with
+   no new route, no new store and no second truth**. A crater stays a bowl and a
+   rupture stays a line: one record, two geometries, chosen by which one the act
+   is.
+2. **Nothing is created across the line.** The two sides carry the same volume in
+   opposite signs — the offset is `∓throw/2` — and the pair cancels exactly over a
+   window (tested). An earthquake is the one act of the three that must not
+   produce or remove matter: it moves it from one side of a line to the other.
+3. **The strike belongs to the ground, never to the hand.** A rupture runs along
+   the **contour of the relief** (perpendicular to its gradient, read over six
+   tiles) and never up the slope; where there is no gradient at all the seed
+   picks the strike. The hand gives the force and the length — exactly as it gives
+   a storm its strength and lets the wind decide the path (session 57). A
+   parameter for "which way the fault runs" would be a hand drawing a line on the
+   planet, which is the thing this project does not do.
+4. **The world breaks where the ground is already broken.** A bucket of four hours
+   draws once (`FAULT_CHANCE`), then the world weighs `FAULT_CANDIDATES` places
+   inside its reach and breaks the **most broken** (local relief over eight
+   directions); under `FAULT_MIN_RELIEF_M` nothing breaks. The distribution of
+   earthquakes is therefore a property of the terrain, not of a random walk: a
+   plain is quiet, a range keeps its earthquakes. Measured over 3 seeds × 400
+   days: 55 ruptures, one every 21.8 days, relief at the rupture 12–90 m.
+5. **The belt scales with the slip, and the step is the two sides' business.**
+   Width is `FAULT_WIDTH_PER_M` tiles per metre of throw (2–14), the offset is
+   gated smoothly to zero *on* the line and at full strength from
+   `FAULT_CORE_OF_WIDTH` out to the belt, then fades; the tips close over
+   `FAULT_TIP_FADE_OF_HALF` of the half-length. A rupture that ended in a one-tile
+   wall would be a terrace, not a fault.
+6. **The wounds a rupture causes are the bodies' own and are not undone.** Taking
+   the scarp back (`DELETE /api/world/ground/:id`) puts the ground where it was
+   and leaves the injury and the health it took: undoing ground is a physical act,
+   not a rewind of history. Declared in the README rather than hidden.
+7. **Cost stays outside the tick.** The world's own throws are bounded
+   (`FAULT_WORLD_THROW_MIN_M` / `MAX_M`) because the belt and the hits are derived
+   across the whole rupture; a hand may call 0.2–25 m outside the tick. This
+   extends the session-58 rule — *a mechanism that is expensive to derive is paid
+   for by the hand, not by the clock* — to every act of moved ground.
+8. **Declared limit, not a hidden one.** The rupture's line is **not previewed on
+   the map**: the form prints the strike the ground chose, the two ends and the
+   belt, and the scarp is drawn as soon as the ground moves. Previewing it needs a
+   preview geometry for a non-circular act (the brush's footprint logic is
+   circular); it is the first refinement of this unit, and until it ships the form
+   says the numbers instead of pretending to show them.
+9. **The eruption is still open, and still may not be faked.** It is matter that
+   *arrives* as well as leaves — the third geometry, and the only one the ground
+   machinery cannot yet express. Answering it with a crater or a fault would be
+   the shortcut this project forbids; it is the next unit of the disaster line.
+
 ## Session 60 — the chain must reach the model that answers, and the player never hears about models (2026-11-17)
 
 The owner reported that the one-to-one chat answers "no model answered" and that

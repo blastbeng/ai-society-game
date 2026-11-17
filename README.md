@@ -11,6 +11,30 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-17, session 62): **an earthquake is a line of ground that
+  moves.** The world had two geometries for matter moving — a bowl that takes and
+  a heap that gives — and a rupture is the third: a **line**, one side of it gone
+  down and the other up by the same amount, with nothing created anywhere (across
+  the line the offsets are opposite and equal; their sum over a 140 × 40 tile
+  window is zero, tested). `packages/world/src/fault.ts` owns that geometry and
+  nothing else: a `GroundShift` carries an optional `fault` (half-vector, belt,
+  fade) and `groundShapeOf`, `groundDeltaAt`, `shiftCoversAt` and
+  `groundSignature` delegate to it, so a scarp is **drawn by the tile pipeline,
+  walked by the band, wetted by the hydrology, reversible through
+  `/api/world/ground/:id` and covered by the digest with no new kind of state**.
+  The world breaks its own ground **where the ground is already broken** — it
+  weighs ten places inside its reach and breaks the most broken of them, and under
+  12 m of relief nothing breaks — and the **grain of the relief** decides the
+  strike, so a hand gives the force and the length and never the direction:
+  **55 ruptures over 3 seeds × 400 days, one every 21.8 days**, throws 0.4–9 m,
+  lengths 12–184 tiles (48–736 m), relief at the rupture 12–90 m. A body on the
+  line is thrown down (+0.45 injury, −0.2 health) and the injury falls with the
+  square of its distance to the line. `POST /api/world/quake`, a two-slider form
+  that shows the scarp's own numbers before the act, the `quake` chronicle record,
+  the journal and the audit. 18 new tests (12 in `packages/world`, 6 in
+  `apps/server`). Declared limit: the line is not previewed on the map yet — the
+  form gives its strike, its ends and its belt, and the scarp is drawn as soon as
+  the ground moves (§"Next units").
 - Added (2026-11-17, session 58): **the sky can fall, and it is only matter.** A
   meteorite adds no new kind of thing: the impact writes the records the world
   already keeps — a `GroundShift` (a bowl where the matter left, the same ground
@@ -413,19 +437,22 @@ keeps Rule Zero — mechanisms, never content):
    the world raises its own from the seed and the sky's own instability) and the
    **fall from the sky** (session 58: an impact is a `GroundShift` + `Fire`s +
    the bodies' own wounds, one energy and the cube-root law, raised by the world
-   and callable by a hand). **Still to come in this line**: the **earthquake** — a
-   fault, not a bowl: a line of ground that moves, with a throw and a length — and
-   the **eruption**, which is matter that *arrives* as well as leaves. Both need
-   the ground machinery to express a non-circular displacement, and neither may be
-   faked with a crater.
+   and callable by a hand), and the **earthquake** (2026-11-17, session 62: a
+   fault, not a bowl — a line of ground that moves, one side down and the other
+   up by the same amount, with a throw, a length, the grain of the relief for a
+   strike and the world breaking the most broken place it can reach).
+   **Still to come in this line**: the **eruption**, which is matter that
+   *arrives* as well as leaves — the one geometry of the three that the ground
+   machinery still cannot express, and it may not be faked with a crater either.
 2. **Ground sculpting as a tool** — **started and shipped in its first half**
    (2026-11-17, session 56, §5): the ground is now **painted by dragging**, with
    dig and raise, a brush width, the depth, the distance the matter is laid, and
    the moved volume, the resulting heights, the level and the area shown before
    the act, on a desk and on a phone (held finger, then drag). **Still to come in
-   this line, as the owner asked**: the remaining operations — *level*, *fill*,
-   *smooth* — and the **material** the ground is made of (what the hand takes and
-   what it lays, so a causeway and a basin are not the same earth).
+   this line, as the owner asked**: the five verbs (**dig**, **raise**, **level**,
+   **fill**, **smooth**) shipped in session 61, and **the material** the ground is
+   made of is still open — what the hand takes and what it lays, so a causeway and
+   a basin are not the same earth.
 
 ## 2. Run it
 
@@ -1044,6 +1071,17 @@ nobody playing is unaffected.
 | `WORLD.FALL_WORLD_ENERGY_MIN_T` / `MAX_T` | `40` / `4 000` | the energy of the world's own falls. Bounded on purpose: a crater is derived across its whole bowl and the tick has 50 ms — a hand calls a big one outside the tick |
 | `PLAYER.FALL_ENERGY_MIN_T` / `MAX_T` / `FALL_ENERGY_T` | `100` / `500 000` / `5 000` | the energy a hand may bring, and its default (a logarithmic slider from a pit to a scar a region remembers) |
 | `PLAYER.FALL_REACH_TILES` | `2 400` | how far from the band a hand may strike the ground |
+| `WORLD.FAULT_WIDTH_PER_M` / `MIN_TILES` / `MAX_TILES` | `1.2` / `2` / `14` | the belt a throw breaks open: tiles of disturbed ground per metre of slip, with a floor and a ceiling — the world's own clock never paints a belt a chunk wide |
+| `WORLD.FAULT_FADE_OF_WIDTH` / `FAULT_CORE_OF_WIDTH` | `1.6` / `0.45` | how far the offset fades beyond the belt, and where the step itself happens inside it: the ground closes on itself instead of ending in a wall |
+| `WORLD.FAULT_TIP_FADE_OF_HALF` | `0.25` | how much of the half-length a rupture takes to close at each tip |
+| `WORLD.FAULT_MIN_RELIEF_M` | `12` | the relief under which the ground does not break at all: a plain stays quiet, a range keeps its earthquakes |
+| `WORLD.FAULT_BUCKET_MINUTES` / `FAULT_CHANCE` / `FAULT_CANDIDATES` / `FAULT_REACH_TILES` | `240` / `0.008` / `10` / `520` | how often the world considers a rupture, the share of buckets that carry one, how many places it weighs against each other (it breaks the most broken) and how far from the band it looks |
+| `WORLD.FAULT_WORLD_THROW_MIN_M` / `MAX_M` / `LENGTH_PER_THROW` | `0.4` / `9` / `18` | the world's own throws (heavy-tailed between the two) and the tiles of rupture per metre of slip |
+| `WORLD.FAULT_INJURY` / `FAULT_HEALTH` | `0.45` / `0.2` | what the jolt adds to a body's injury and takes off its health at the very line: a rupture in open ground throws, it does not bury |
+| `WORLD.FAULT_STRIKE_READ_TILES` / `FAULT_RELIEF_READ_TILES` / `FAULT_RELIEF_READ_DIRECTIONS` | `6` / `8` / `8` | how far the grain of the ground is read to find the strike, and how the local relief of a place is measured |
+| `PLAYER.FAULT_THROW_MIN_M` / `MAX_M` / `THROW_M` | `0.2` / `25` / `2.5` | the slip a hand may ask for, and its default |
+| `PLAYER.FAULT_LENGTH_MIN_TILES` / `MAX_TILES` / `LENGTH_TILES` | `8` / `400` / `60` | the rupture's length tip to tip, and its default |
+| `PLAYER.FAULT_REACH_TILES` | `2 400` | how far from the band a hand may break the ground |
 | `PLAYER.BRUSH_RADIUS_MIN_TILES` / `BRUSH_RADIUS_MAX_TILES` | `1` / `12` | the width of the brush: the ground a stroke paints is the path the hand dragged, grown by this radius on each side (4 m – 48 m) |
 | `PLAYER.BRUSH_RADIUS_TILES` | `3` | the brush's default width (12 m half-width) |
 | `PLAYER.BRUSH_STROKE_MAX_TILES` | `512` | how far one gesture may wander from where it began — a bound of one *act*, never of the world (a stroke across the map would be a terrain generator, not a hand) |
@@ -1103,6 +1141,103 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-17, session 62 — an earthquake is a line of ground that moves
+
+The owner's list of disasters had three items left; this is the first of them,
+and the one that could not be done by stretching what was already there.
+
+**What was missing, and why a crater would have been a lie.** The ground
+machinery knew exactly one geometry: a bowl of ground goes down and the same
+matter is laid downhill as a heap (`GroundShift` → `groundShapeOf` →
+`groundDeltaAt`, since session 56). A rupture is not a bowl. It is a **line**
+with one side of it gone down and the other gone up — the two sides carry the
+same volume in opposite signs, nothing leaves the world, and two points equally
+far from the middle of the line are displaced in *opposite* directions. A world
+that answered an earthquake with a crater would have answered a different
+question with the right vocabulary.
+
+**The unit of work: the other geometry, and nothing else.** `packages/world/src/
+fault.ts` (new, ~430 lines with its tests' subject) owns it:
+
+- a `GroundShift` gains an optional `fault` — the half-vector from the act's own
+  point to one end (the other mirrors it), the belt, the fade — so **a fault is a
+  record of ground that moved like any other**, not a second kind of state;
+- `groundShapeOf`, `groundDeltaAt`, `shiftCoversAt` and `groundSignature` in
+  `ground.ts` delegate to it (four short branches), which is why the scarp is
+  drawn by the existing tile pipeline, walked by the band, wetted by the
+  hydrology, offered *put this ground back* by the existing hit test, reversible
+  through `/api/world/ground/:id`, and covered by the state digest;
+- the offset across the line is `∓throw/2`, gated smoothly to zero on the line
+  itself (the step is the two sides' business, not the line's), at full strength
+  from `FAULT_CORE_OF_WIDTH · belt` out to the belt, then fading to nothing over
+  `fade`; the tips close over `FAULT_TIP_FADE_OF_HALF` of the half-length, so a
+  rupture does not end in a wall of ground one tile high;
+- the belt scales with the throw (`FAULT_WIDTH_PER_M`), because a bigger slip
+  breaks a wider ground.
+
+**Where the world breaks its own ground, and which way.** Two decisions, both
+mechanical:
+
+1. **Not everywhere.** A bucket of four hours draws once (`FAULT_CHANCE`); if it
+   draws, the world weighs `FAULT_CANDIDATES` places inside its reach and breaks
+   the **most broken** of them, measured as local relief over eight directions;
+   ground under `FAULT_MIN_RELIEF_M` (12 m) does not break at all. A plain stays
+   quiet and a range keeps its earthquakes — the distribution is a property of
+   the terrain, not of a random walk.
+2. **The strike is the ground's answer.** A rupture runs along the **grain** of
+   the relief — the contour of the height field, perpendicular to its gradient,
+   read over six tiles — and never up the slope. A hand therefore chooses the
+   force and the length and never the direction, exactly as it gives a storm its
+   strength and lets the wind decide where it goes. On ground with no gradient at
+   all the seed picks the strike, so a plain can still break.
+
+**Measured** (`scripts/measure-quake.ts`, 3 seeds × 400 simulated days):
+
+| | value |
+|---|---|
+| ruptures | **55**, one every **21.8 days** (throws 0.4–9 m, median 0.88, mean 2.1) |
+| lengths | 12–184 tiles (48–736 m) |
+| relief at the rupture | 12.2–90.1 m, median 36 — never under the floor |
+| a hand's scarp | 0.5 m → 1 tile of terrace; 10 m → 10 m across the line, 1 terrace; 25 m → 2 terraces |
+| each side | exactly half the throw (0.25 / 1.25 / 5 / 12.5 m) |
+| a body on the line | +0.45 injury, −0.2 health; at 3.6 tiles +0.29 / −0.13; at 7.2 tiles +0.17 / −0.08; nothing beyond the belt |
+
+**What a hand gets.** `POST /api/world/quake` (`{x, y, throwM?, lengthTiles?}`,
+`PLAYER.FAULT_*` bounds, `FAULT_THROW` / `FAULT_LENGTH` / `FAULT_TOO_FAR`
+refusals), a `WorldAction` of kind `quake` with the record's id and the geometry
+it produced, an audit line, a `quake` chronicle event, and the context menu's
+**Break the ground here**. The form (`QuakeForm`) has two sliders — the slip and
+the length — and prints what the act will do with the same functions the server
+reads: the belt, the two ends of the line and the strike the ground chose.
+The act is **reversible**: `DELETE /api/world/ground/:id` puts the scarp back;
+the wounds it caused are the bodies' own business and are not undone, and that is
+declared here rather than hidden.
+
+**Closure of this unit**
+
+| gate | result |
+|---|---|
+| unit of work | complete: `fault.ts`, four delegations in `ground.ts`, the act and its route, the form and the menu entry, the chronicle, 18 tests, the measurement script |
+| tests | `packages/world` 32 files / 379 tests; `apps/server` 18 / 131; `apps/web` 20 / 183 — **70 files / 693 tests green**, including the brush's own `ground.test.ts` on both sides after the rebase onto session 61 |
+| determinism | the quake is drawn from `(seed, bucket)` alone; `quakeInBucket` is equal to itself and `quakesBorn` equals the per-bucket calls (tested); the record is in the digest |
+| reload | the record is a `GroundShift`, saved with the world; a world restored before its own rupture does not break the same ground twice (tested) |
+| cap audit | `grep` over the touched files: the only ceilings are `FAULT_*_MAX_TILES` / `_MAX_M` (the size of **one act**, and the world's own bounded so the tick never paints a belt a chunk wide) and `FAULT_CANDIDATES` (how many places one draw weighs). Nothing limits how many ruptures a world has had or how long its record grows |
+| sandbox audit | no `objective` / `quest` / `mission` / `victory` / `defeat` / `score` / `achievement` / `unlock` / `game over` / `campaign` / `chapter` / `ending` in the new or touched code; the only hits are the words "question" and "ending in a wall" in prose. No state machine ends the world; the form asks for nothing but two numbers, and there is no reward |
+| idle run | the world breaks its own ground with nobody playing: the test drives `stepRuntime` across a bucket with no hand in it and finds the `quake` event and the record (`by: 'world'`), and the journal is not written by the world |
+| 2D isometric audit | no new rendering code: the scarp is terrain, drawn by the existing tile/chunk pipeline through `heightWith`/`applyGround`, y-sorted like every other tile; elevation levels are in the state |
+| scale audit | untouched by this unit — no sprite, camera or zoom changes |
+| art gate | no new asset; the scarp is a change of the terrain the style bible already governs (the terraces of §"The world is a true 2D isometric") |
+| purity tests | green (no `eval`, no code generation, no cultural noun in the new module) |
+| docs | this README (§1 bullet, §4 rows, §5 this section, §"Next units") and `project_vision.md` (a dated decision) |
+| declared limits | the rupture's **line is not previewed on the map** — the form gives its strike, its ends and its belt, and the scarp appears as soon as the ground moves. The eruption (matter that arrives) and the material the ground is made of are still open, in §"Next units" |
+
+**Audit verdicts on what this session touched.** `ground.ts`: *kept and
+extended* — the bowl/heap geometry is correct and tested, so the fault is a
+delegation beside it and not a rewrite. `fall.ts`, `front.ts`: *kept*, read as
+the pattern the new module follows. `player.ts` / `app.ts` / `WorldMenu.tsx` /
+`ActPanels.tsx`: *kept and extended* with one act each. Nothing was deleted in
+this session and no known-wrong code was preserved.
 
 ### 2026-11-17, session 60 — the walk reaches the model that answers, and the chat stops talking about models
 

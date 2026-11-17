@@ -16,7 +16,7 @@ import type { WorldHit } from '../render/hit';
  */
 export type MenuAct =
   | 'talk' | 'follow' | 'release' | 'giftFood' | 'giftWater' | 'sheet'
-  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor'
+  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake'
   | 'unfire' | 'unground' | 'unforce';
 
 export type MenuTone = 'talk' | 'act' | 'undo';
@@ -89,6 +89,9 @@ export function menuSections({ hit, lang, body, following, undo }: MenuInput): M
       { act: 'storm', label: t.actRaiseStorm, reason: null, tone: 'act' },
       // Matter from outside the world: a fall that moves the ground it strikes.
       { act: 'meteor', label: t.actCallFall, reason: null, tone: 'act' },
+      // The ground breaking along a line: the same matter, moved in the other
+      // geometry — one side down and the other up, along the grain of the place.
+      { act: 'quake', label: t.actBreakGround, reason: null, tone: 'act' },
     ],
   });
 

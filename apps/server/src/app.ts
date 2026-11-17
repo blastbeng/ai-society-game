@@ -212,6 +212,19 @@ const meteorSchema = z.object({
   energyT: z.number().finite().optional(),
 });
 
+/**
+ * A rupture called by a hand: a place, a throw and how long the line runs. The
+ * strike is deliberately absent — the grain of the ground at that point decides
+ * which way it breaks, as the wind of a place decides where a storm goes — and
+ * the ceilings are `PLAYER.FAULT_*`, checked by the act itself.
+ */
+const quakeSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  throwM: z.number().finite().optional(),
+  lengthTiles: z.number().finite().optional(),
+});
+
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
@@ -885,6 +898,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
     try {
       const result = player.meteor(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /**
+   * Break the ground. A rupture is a line of it that moves — one side down, the
+   * other up by the same amount — written as the record the ground already
+   * keeps (`GroundShift`), so the scarp is drawn, walked, wetted and taken back
+   * by the machinery that was already there. The hand gives the force and the
+   * length; the strike is the ground's answer.
+   */
+  app.post('/api/world/quake', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = quakeSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.quake(rt, req.user!, parsed.data);
       applySavedWorld(store, rt);
       return result;
     } catch (err) {

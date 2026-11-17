@@ -81,6 +81,7 @@ const T = {
     stormFormed: 'A storm formed.',
     fallStruck: 'The ground was struck from the sky.',
     groundMoved: 'The ground was moved from outside.',
+    quakeStruck: 'The ground broke along a line.',
     groundLevelled: 'The ground was levelled from outside.',
     groundFilled: 'A hollow was filled from outside.',
     groundSmoothed: 'The ground was raked from outside.',
@@ -159,6 +160,7 @@ const T = {
     stormFormed: 'Si è formata una tempesta.',
     fallStruck: 'Il suolo è stato colpito dal cielo.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
+    quakeStruck: 'Il suolo si è rotto lungo una linea.',
     groundLevelled: 'La terra è stata spianata dall’esterno.',
     groundFilled: 'Una cavità è stata riempita dall’esterno.',
     groundSmoothed: 'La terra è stata levigata dall’esterno.',
@@ -404,6 +406,27 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         lines.push(`${d.fires} ${lang === 'it' ? 'incendi' : 'fires'}`);
       }
       return story(t.fallStruck, lines);
+    }
+    case 'quake': {
+      // A rupture is a line, and the chronicle says so in the words of the line:
+      // where it broke, which way it ran, how far the ground slipped and how
+      // many people it threw down.
+      const at = d.at as { x?: number; y?: number } | undefined;
+      const place = at && typeof at.x === 'number' && typeof at.y === 'number'
+        ? `${lang === 'it' ? 'a' : 'at'} ${num(at.x)}, ${num(at.y)}`
+        : null;
+      const lines: Array<string | null> = [place];
+      if (typeof d.lengthTiles === 'number') {
+        lines.push(`${num(d.lengthTiles, 0)} ${lang === 'it' ? 'tessere' : 'tiles'}` +
+          (typeof d.throwM === 'number' ? ` · ${num(d.throwM, 1)} m ${lang === 'it' ? 'di scivolamento' : 'of slip'}` : ''));
+      }
+      if (typeof d.bearingDeg === 'number') {
+        lines.push(`${num(d.bearingDeg, 0)}°`);
+      }
+      if (typeof d.hurt === 'number' && d.hurt > 0) {
+        lines.push(`${d.hurt} ${lang === 'it' ? 'persone gettate a terra' : 'people thrown down'}`);
+      }
+      return story(t.quakeStruck, lines);
     }
     case 'ground': {
       // Which verb moved it is part of what happened: ground that was levelled,

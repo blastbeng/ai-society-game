@@ -1,6 +1,7 @@
 import {
   BODY, BodyWorld, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
+  faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
   learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
@@ -523,6 +524,65 @@ function advanceFalls(rt: WorldRuntime, prevTick: number): SimEvent[] {
 }
 
 /**
+ * The ground the world breaks itself.
+ *
+ * A rupture is the other geometry of matter moving (`fault.ts`): the record it
+ * leaves in `rt.sim.ground` is a `GroundShift` like a bowl is, so the tiles, the
+ * water, the walk and the drawing read it with no idea that it was a line. What
+ * is new here is only *where* it happens: the world weighs the places inside its
+ * reach and breaks the most broken of them, which is why its quakes are on the
+ * ranges and a plain has none.
+ *
+ * It is decided on the bucket of simulated time the clock crosses into, from the
+ * seed alone, so a replay breaks the same ground at the same minute. The world's
+ * own throws are bounded (`FAULT_WORLD_THROW_*`) because a rupture is derived
+ * from the seed's own field along its whole band and the tick has fifty
+ * milliseconds; a hand raises a bigger one outside the tick.
+ */
+function advanceFaults(rt: WorldRuntime, prevTick: number): SimEvent[] {
+  const B = WORLD.FAULT_BUCKET_MINUTES;
+  const tick = rt.row.tick;
+  const bucket = Math.floor(tick / B);
+  if (Math.floor(prevTick / B) === bucket) return [];
+  const quake = quakeInBucket(rt.row.seed, bucket, rt.spawn);
+  if (!quake) return [];
+  // The id is the bucket's: a world restored just before its own rupture cannot
+  // break the same ground twice.
+  const shiftId = `fault-${rt.row.seed.toString(36)}-${bucket}`;
+  if (rt.sim.ground.some((s) => s.id === shiftId)) return [];
+  const shift = faultShift(quake, shiftId);
+  const field = faultFieldOf(shift);
+  if (!field) return [];
+  // Replaced, never mutated: the body layer, the renderer and the browser
+  // compare these lists by content.
+  rt.sim.ground = [...rt.sim.ground, shift];
+  const hits = faultHits(field, rt.sim.bodies);
+  for (const hit of hits) {
+    const body = rt.sim.bodies.find((b) => b.id === hit.bodyId);
+    if (!body) continue;
+    // The jolt adds a wound and takes health; whether the body dies of it is its
+    // own physiology's business, on the ticks that follow.
+    body.injury = Math.min(1, body.injury + hit.injury);
+    body.health = Math.max(0, body.health - hit.health);
+  }
+  return [{
+    kind: 'quake',
+    severity: faultSeverity(quake.throwM, quake.lengthTiles),
+    data: {
+      at: { x: quake.x, y: quake.y },
+      throwM: round(quake.throwM, 2),
+      lengthTiles: round(quake.lengthTiles, 1),
+      widthTiles: round(field.widthTiles, 1),
+      bearingDeg: round((quake.bearing * 180) / Math.PI, 0),
+      hurt: hits.length,
+      groundId: shift.id,
+      by: 'world',
+      clock: worldTime(tick),
+    },
+  }];
+}
+
+/**
  * One server tick. It advances the simulated clock by a *fraction* of a minute:
  * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
  * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
@@ -547,6 +607,10 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // an impact are the same records a hand's act writes, so everything that walks,
   // drinks, burns or is drawn reads them without knowing who called them down.
   out.push(...advanceFalls(rt, prevTick));
+  // And it breaks its own ground, where the ground was already broken: a
+  // rupture is a `GroundShift` like a bowl, so the scarp is drawn, walked and
+  // wetted by machinery that never learns there was an earthquake.
+  out.push(...advanceFaults(rt, prevTick));
   // The band breathes the air of the world, perturbations included: handed in
   // once per tick, and the body layer sees the same weather as the sky.
   out.push(...advanceFires(rt));

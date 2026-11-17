@@ -1,6 +1,8 @@
 import { clamp, smoothstep } from './noise';
 import { PLAYER, WORLD } from './params';
+import { faultBounds, faultCoversAt, faultDeltaAt, faultFieldOf } from './fault';
 import { heightAt, LAPSE_PER_M, MOISTURE_PER_M, type TerrainSample } from './terrain';
+import type { FaultField, FaultLine } from './fault';
 
 /**
  * The ground can move, and the world reads the ground it stands on.
@@ -115,6 +117,14 @@ export interface GroundShift {
    * they carry it, and a `fill` cuts its pit to exactly this volume.
    */
   volumeM3?: number;
+  /**
+   * The record is a **rupture** and not a bowl: a line of ground that broke,
+   * with one side gone down and the other gone up. It is the same fact — matter
+   * moved — in the other geometry, so a fault is a `GroundShift` like any other
+   * and every reader of the elevation field already draws, wets and walks it.
+   * `fault.ts` owns the geometry; this field is only what it needs to say.
+   */
+  fault?: FaultLine;
 }
 
 /**
@@ -173,6 +183,13 @@ export interface GroundShape {
   pitM: number;
   /** Metres a `smooth` takes out of its rake, so the act cannot create matter. */
   biasM: number;
+  /**
+   * The rupture this record is, when it is one: the geometry the fault module
+   * derived from the record. A shape with this field has no bowl and no heap —
+   * its two ends are the two sides of a line — and the readers below say so
+   * before they ask it for a bowl's volumes.
+   */
+  fault?: FaultField;
 }
 
 /** How far the deposit's centre sits from the bowl, in deposit radii. */
@@ -527,8 +544,13 @@ function shapeKey(seed: number, s: GroundShift): string {
   const strength = s.strength == null ? '-' : s.strength.toFixed(3);
   const volume = s.volumeM3 == null ? '-' : s.volumeM3.toFixed(1);
   const bias = s.biasM == null ? '-' : s.biasM.toFixed(3);
+  // A rupture is a different shape for the same numbers, so the line it runs
+  // along is part of what makes a shape this shape.
+  const line = s.fault
+    ? `f:${s.fault.dxTiles}:${s.fault.dyTiles}:${s.fault.widthTiles}:${s.fault.fadeTiles}`
+    : 'b';
   return `${seed}:${s.x}:${s.y}:${s.radiusTiles}:${s.dropM}:${s.spreadTiles}:${s.mode ?? 'dig'}:`
-    + `${plane}:${strength}:${bias}:${volume}:${paint}`;
+    + `${plane}:${strength}:${bias}:${volume}:${paint}:${line}`;
 }
 
 /**
@@ -540,6 +562,41 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
   const key = shapeKey(seed, shift);
   const hit = SHAPES.get(key);
   if (hit) return hit;
+
+  // A rupture is the other geometry of the same fact: a line, with a side that
+  // goes down and a side that goes up. It has no bowl and no heap, and its two
+  // volumes cancel across the line, so the bowl fields below are only the box
+  // the shape occupies — `groundDeltaAt` asks `fault.ts` for the offset itself.
+  // None of the brush's three verbs applies to it: there is no painted plane.
+  const field = faultFieldOf(shift);
+  if (field) {
+    const box = faultBounds(field);
+    const shape: GroundShape = {
+      bowlX: field.cx,
+      bowlY: field.cy,
+      bowlR: field.halfTiles,
+      depositX: field.cx,
+      depositY: field.cy,
+      depositR: 0,
+      dropM: field.throwM,
+      bowlDepthM: field.throwM,
+      depositM: 0,
+      volumeM3: 0,
+      minX: box.minX,
+      minY: box.minY,
+      maxX: box.maxX,
+      maxY: box.maxY,
+      mode: 'dig',
+      planeM: null,
+      strength: 0,
+      pitM: 0,
+      biasM: 0,
+      fault: field,
+    };
+    SHAPES.set(key, shape);
+    if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
+    return shape;
+  }
 
   const mode: GroundMode = GROUND_MODES.includes(shift.mode as GroundMode)
     ? (shift.mode as GroundMode)
@@ -721,6 +778,13 @@ export function groundDeltaAt(
   for (const s of shifts) {
     const shape = groundShapeOf(seed, s);
     if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) continue;
+    // A rupture offsets the ground across its line and nowhere else: the side
+    // that goes down and the side that comes up carry the same volume in
+    // opposite signs, so nothing here is taken from or laid on another place.
+    if (shape.fault) {
+      delta += faultDeltaAt(shape.fault, x, y);
+      continue;
+    }
     delta += deltaOfShift(shape, planet + delta, neighbourMean, x, y);
   }
   return delta;
@@ -814,6 +878,10 @@ export function shiftVolumeM3(
  * over the point where the hand began.
  */
 export function shiftCoversAt(seed: number, shift: GroundShift, x: number, y: number): boolean {
+  // A rupture covers its belt: the ground it took and the ground it broke, in
+  // both directions along the line and nowhere off it.
+  const field = faultFieldOf(shift);
+  if (field) return faultCoversAt(field, x, y);
   const shape = groundShapeOf(seed, shift);
   if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) return false;
   if (shape.paint && paintedWeightAt(shape.paint, x, y) > 0) return true;
@@ -913,6 +981,18 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
       fold(n >> 8);
       fold(n >> 16);
       fold(n >> 24);
+    }
+    // A rupture's line is part of the shape of the world too: two faults with
+    // the same middle and the same throw but different strikes are different
+    // grounds for every cache keyed by this signature.
+    if (s.fault) {
+      for (const v of [s.fault.dxTiles, s.fault.dyTiles, s.fault.widthTiles, s.fault.fadeTiles]) {
+        const n = Math.round(v * 100);
+        fold(n);
+        fold(n >> 8);
+        fold(n >> 16);
+        fold(n >> 24);
+      }
     }
     // A painted footprint is part of the shape of the world: two strokes that
     // took different ground are two different grounds for every cache that is
