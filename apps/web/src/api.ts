@@ -91,7 +91,11 @@ export const api = {
   ground: (req: {
     x: number; y: number; radiusTiles?: number; depthM?: number; spreadTiles?: number;
     /** The path the hand painted, flat tile pairs: the brush's footprint. */
-    stroke?: number[]; brushRadius?: number; mode?: 'dig' | 'raise';
+    stroke?: number[]; brushRadius?: number;
+    /** The verb: it goes down, comes up, is levelled, filled or raked. */
+    mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+    /** How hard a rake takes the relief away, 0..1. */
+    strength?: number;
   }): Promise<GroundView> =>
     request('/api/world/ground', { method: 'POST', body: JSON.stringify(req) }),
   unground: (id: string): Promise<{ id: string; tick: number }> =>

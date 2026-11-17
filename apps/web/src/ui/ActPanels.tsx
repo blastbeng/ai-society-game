@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PLAYER, WORLD, brushCells, craterOf, fuelAt, groundShapeOf, heightWith, levelOfHeight, stormForcings, strokeTiles, weatherAt,
+  PLAYER, WORLD, brushCells, craterOf, fuelAt, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith, levelOfHeight,
+  shiftVolumeM3, stormForcings, strokeTiles, weatherAt,
   weatherCategory, windCompass,
-  type ClimateField, type WeatherCategory,
+  type ClimateField, type GroundMode, type WeatherCategory,
 } from '@ais/world';
 import type { FireLitView, ForcingView, ShiftView } from '../types';
 import type { GroundPreview } from '../render/world';
@@ -444,6 +445,23 @@ export function MeteorForm({
   );
 }
 
+
+/**
+ * The five verbs of the tool, in the order a hand meets them.
+ *
+ * The labels are the acts themselves and nothing cultural: the ground goes down,
+ * comes up, is levelled, filled or raked. Which one a player needs is the
+ * world's question, not the interface's — so all five are always here, and the
+ * form shows only the numbers that verb actually reads.
+ */
+const GROUND_VERBS: Array<{ mode: GroundMode; label: (t: ReturnType<typeof dict>) => string }> = [
+  { mode: 'dig', label: (t) => t.groundDig },
+  { mode: 'raise', label: (t) => t.groundRaise },
+  { mode: 'level', label: (t) => t.groundLevelMode },
+  { mode: 'fill', label: (t) => t.groundFillMode },
+  { mode: 'smooth', label: (t) => t.groundSmoothMode },
+];
+
 export function GroundForm({
   lang, seed, point, ground, stroke, onChanged, onDone, onPreview, onBrush, onClearStroke,
 }: ActCommon & {
@@ -460,7 +478,8 @@ export function GroundForm({
   const [radius, setRadius] = useState<number>(PLAYER.BRUSH_RADIUS_TILES);
   const [depth, setDepth] = useState<number>(PLAYER.SHIFT_DEPTH_M);
   const [spread, setSpread] = useState<number>(PLAYER.SHIFT_SPREAD_TILES);
-  const [mode, setMode] = useState<'dig' | 'raise'>('dig');
+  const [strength, setStrength] = useState<number>(PLAYER.BRUSH_STRENGTH);
+  const [mode, setMode] = useState<GroundMode>('dig');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -488,7 +507,12 @@ export function GroundForm({
   );
   const tiles = cells ? cells.length / 2 : 0;
 
-  // The ground as it is and as it would be, at the centre of what was painted.
+  /** A levelling, a filling and a rake have no depth: the ground decides. */
+  const reads = mode === 'level' || mode === 'fill' || mode === 'smooth';
+
+  // The act as the world would record it, with the plane and the rake's bias
+  // read by the **same** functions the server reads them with: a preview that
+  // took its own plane would promise a terrace the act does not build.
   const probe = useMemo<ShiftView | null>(() => {
     if (!cells || !cells.length) return null;
     // How wide the act is, by the same rule the server reads: the half-diagonal
@@ -501,11 +525,21 @@ export function GroundForm({
       if (cells[i + 1] > maxY) maxY = cells[i + 1];
     }
     const span = Math.max(1, Math.round(Math.hypot(maxX - minX, maxY - minY) / 2));
-    return {
+    const base: ShiftView = {
       id: 'preview', x: cells[0], y: cells[1], radiusTiles: span,
-      dropM: depth, spreadTiles: spread, tick: 0, by: 'preview', cells, mode,
+      dropM: reads ? 0 : depth, spreadTiles: spread, tick: 0, by: 'preview', cells, mode,
     };
-  }, [cells, depth, spread, mode]);
+    if (mode === 'level' || mode === 'fill') {
+      const plane = groundPlaneOf(mode, seed, ground, cells);
+      if (plane != null) base.planeM = plane;
+    }
+    if (mode === 'smooth') {
+      base.strength = strength;
+      base.biasM = groundBiasOf(seed, ground, cells);
+    }
+    base.volumeM3 = shiftVolumeM3(seed, ground, base);
+    return base;
+  }, [cells, seed, ground, depth, spread, mode, strength, reads]);
 
   const preview = useMemo(() => {
     if (!probe) return null;
@@ -520,9 +554,10 @@ export function GroundForm({
     return {
       centre: { x: cx, y: cy },
       deposit: { x: Math.round(shape.depositX), y: Math.round(shape.depositY) },
+      planeM: probe.planeM ?? null,
       before,
       after,
-      volumeM3: Math.round(shape.volumeM3),
+      volumeM3: Math.round(probe.volumeM3 ?? shape.volumeM3),
       areaM2: Math.round(n * WORLD.TILE_METRES * WORLD.TILE_METRES),
     };
   }, [seed, probe, ground]);
@@ -550,9 +585,13 @@ export function GroundForm({
     try {
       const result = await api.ground({
         x: cells[0], y: cells[1], depthM: depth, spreadTiles: spread,
-        stroke, brushRadius: radius, mode,
+        stroke, brushRadius: radius, mode, ...(mode === 'smooth' ? { strength } : {}),
       });
-      const said = mode === 'raise' ? t.groundRaisedDone : t.groundDone;
+      const said = mode === 'raise' ? t.groundRaisedDone
+        : mode === 'level' ? t.groundLevelDone
+          : mode === 'fill' ? t.groundFillDone
+            : mode === 'smooth' ? t.groundSmoothDone
+              : t.groundDone;
       setMsg(said
         .replace('{from}', `${result.before.height}`)
         .replace('{to}', `${result.after.height}`)
@@ -567,29 +606,31 @@ export function GroundForm({
     }
   };
 
+  const hint = mode === 'level' ? t.groundLevelHint
+    : mode === 'fill' ? t.groundFillHint
+      : mode === 'smooth' ? t.groundSmoothHint
+        : t.groundHint;
+
   return (
     <div className="act-form">
       <details className="act-help" open={help} onToggle={(e) => setHelp(e.currentTarget.open)}>
         <summary>{t.groundHow}</summary>
-        <p className="act-hint">{t.groundHint}</p>
+        <p className="act-hint">{hint}</p>
         <p className="act-hint">{t.groundPaintHint}</p>
       </details>
 
       <div className="act-row">
         <span>{t.groundMode}</span>
-        <div className="act-pair" role="group" aria-label={t.groundMode}>
-          <button
-            type="button"
-            className={mode === 'dig' ? 'pair-btn active' : 'pair-btn'}
-            aria-pressed={mode === 'dig'}
-            onClick={() => { setMode('dig'); setConfirm(false); }}
-          >{t.groundDig}</button>
-          <button
-            type="button"
-            className={mode === 'raise' ? 'pair-btn active' : 'pair-btn'}
-            aria-pressed={mode === 'raise'}
-            onClick={() => { setMode('raise'); setConfirm(false); }}
-          >{t.groundRaise}</button>
+        <div className="act-modes" role="group" aria-label={t.groundMode}>
+          {GROUND_VERBS.map((verb) => (
+            <button
+              key={verb.mode}
+              type="button"
+              className={mode === verb.mode ? 'pair-btn active' : 'pair-btn'}
+              aria-pressed={mode === verb.mode}
+              onClick={() => { setMode(verb.mode); setConfirm(false); }}
+            >{verb.label(t)}</button>
+          ))}
         </div>
       </div>
 
@@ -606,38 +647,61 @@ export function GroundForm({
         <b>{radius} {radius === 1 ? t.tile : t.tiles}</b>
       </label>
 
-      <label className="act-row">
-        <span>{t.groundDepth}</span>
-        <input
-          type="range"
-          min={PLAYER.SHIFT_DEPTH_MIN_M}
-          max={PLAYER.SHIFT_DEPTH_MAX_M}
-          step={0.5}
-          value={depth}
-          onChange={(e) => { setDepth(Number(e.target.value)); setConfirm(false); }}
-        />
-        <b>{depth} m</b>
-      </label>
+      {reads ? null : (
+        <label className="act-row">
+          <span>{t.groundDepth}</span>
+          <input
+            type="range"
+            min={PLAYER.SHIFT_DEPTH_MIN_M}
+            max={PLAYER.SHIFT_DEPTH_MAX_M}
+            step={0.5}
+            value={depth}
+            onChange={(e) => { setDepth(Number(e.target.value)); setConfirm(false); }}
+          />
+          <b>{depth} m</b>
+        </label>
+      )}
 
-      <label className="act-row">
-        <span>{t.groundSpread}</span>
-        <input
-          type="range"
-          min={PLAYER.SHIFT_SPREAD_MIN_TILES}
-          max={PLAYER.SHIFT_SPREAD_MAX_TILES}
-          step={2}
-          value={spread}
-          onChange={(e) => { setSpread(Number(e.target.value)); setConfirm(false); }}
-        />
-        <b>{spread} {spread === 1 ? t.tile : t.tiles}</b>
-      </label>
+      {mode === 'smooth' ? (
+        <label className="act-row">
+          <span>{t.groundStrength}</span>
+          <input
+            type="range"
+            min={PLAYER.BRUSH_STRENGTH_MIN}
+            max={PLAYER.BRUSH_STRENGTH_MAX}
+            step={0.05}
+            value={strength}
+            onChange={(e) => { setStrength(Number(e.target.value)); setConfirm(false); }}
+          />
+          <b>{Math.round(strength * 100)}%</b>
+        </label>
+      ) : null}
+
+      {mode === 'level' || mode === 'smooth' ? null : (
+        <label className="act-row">
+          <span>{t.groundSpread}</span>
+          <input
+            type="range"
+            min={PLAYER.SHIFT_SPREAD_MIN_TILES}
+            max={PLAYER.SHIFT_SPREAD_MAX_TILES}
+            step={2}
+            value={spread}
+            onChange={(e) => { setSpread(Number(e.target.value)); setConfirm(false); }}
+          />
+          <b>{spread} {spread === 1 ? t.tile : t.tiles}</b>
+        </label>
+      )}
 
       {preview && tiles > 0 ? (
         <div className="act-preview">
           <span>{Math.round(preview.before)} m</span>
           <span className="act-arrow">→</span>
           <b>{Math.round(preview.after)} m</b>
-          <span>{t.groundLevel} {levelOfHeight(preview.after)}</span>
+          {preview.planeM != null ? (
+            <span>{t.groundPlane} {Math.round(preview.planeM)} m</span>
+          ) : (
+            <span>{t.groundLevel} {levelOfHeight(preview.after)}</span>
+          )}
           <span>{tiles.toLocaleString()} {tiles === 1 ? t.tile : t.tiles} · {preview.areaM2.toLocaleString()} m²</span>
           <span>{t.groundVolume}: ≈ {preview.volumeM3.toLocaleString()} m³</span>
         </div>

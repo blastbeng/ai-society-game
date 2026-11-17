@@ -78,7 +78,14 @@ export function MapCanvas({
         onPaint: (stroke) => paintRef.current?.(stroke),
       });
       engineRef.current = engine;
-      if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__ais = engine;
+      // The map's engine is handed to the page for one reason: the verification
+      // harness (`scripts/paint-check.mjs`) drives a real pointer and a real
+      // camera from outside the app, and it must drive the *bundle that ships*,
+      // not only the dev transform. A dev server always exposes it; a built
+      // bundle does so only when the page is opened with `?harness=1`.
+      if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('harness')) {
+        (window as unknown as Record<string, unknown>).__ais = engine;
+      }
       onEngine?.(engine);
     } catch (err) {
       console.error('[world] failed to start', err);

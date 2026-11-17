@@ -50,6 +50,8 @@ export function refusalText(lang: Lang, err: unknown, fallback?: string): string
       return t.errRaining;
     case 'SHIFT_UNDERWATER':
       return t.errUnderwater;
+    case 'GROUND_NEEDS_STROKE':
+      return t.errNeedsStroke;
     case 'FORCE_ALREADY':
     case 'FORCE_BUSY':
       return t.errBusy;
@@ -62,6 +64,7 @@ export function refusalText(lang: Lang, err: unknown, fallback?: string): string
     case 'SHIFT_RADIUS':
     case 'SHIFT_DEPTH':
     case 'SHIFT_SPREAD':
+    case 'BRUSH_STRENGTH':
     case 'STORM_STRENGTH':
     case 'STORM_RADIUS':
     case 'STORM_DURATION':

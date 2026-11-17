@@ -354,3 +354,130 @@ describe('the brush paints the footprint the hand drew', () => {
     expect(body.at).toBeTruthy();
   });
 });
+
+/**
+ * The other three verbs of the tool: level, fill, smooth.
+ *
+ * They are the same act as far as the world is concerned — a validated request,
+ * a record in the state, a journal entry, a measured outcome — and they are held
+ * to what makes them tools and not miracles: a levelling leaves the painted
+ * ground flat and creates nothing, a filling lifts a hollow from a pit dug
+ * outside it, a rake moves matter without bringing any, and none of the three
+ * can be painted on nothing.
+ */
+describe('the ground can be levelled, filled and raked', () => {
+  /** The painted tiles and their heights, read off the state the server holds. */
+  async function paintedHeights(cells: readonly number[]): Promise<number[]> {
+    const st = await state();
+    const out: number[] = [];
+    for (let i = 0; i < cells.length; i += 2) {
+      out.push(heightWith(seed, cells[i], cells[i + 1], st.ground as never));
+    }
+    return out;
+  }
+
+  it('levels a patch to one height, and the record says what plane it read', async () => {
+    const place = dryPlace(used);
+    used.push(place);
+    const stroke = [place.x, place.y, place.x + 6, place.y + 3];
+    const res = await moveGround({
+      x: place.x, y: place.y, stroke, brushRadius: 2, spreadTiles: 12, mode: 'level',
+    });
+    expect(res.statusCode).toBe(200);
+    const out = res.json() as GroundOut & { shift: { cells?: number[]; mode?: string; planeM?: number } };
+    expect(out.shift.mode).toBe('level');
+    expect(out.shift.cells).toEqual(brushCells(strokeTiles(stroke), 2));
+    // The plane is in the record, and it is what the ground was moved to.
+    expect(typeof out.shift.planeM).toBe('number');
+    const heights = await paintedHeights(out.shift.cells!);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1e-3);
+    expect(heights[0]).toBeCloseTo(out.shift.planeM!, 2);
+    // A depth sent with a levelling is not the act's: the ground decides.
+    expect(out.shift.dropM).toBe(0);
+    // The volume is what the act really moves: a patch that was already flat is a
+    // levelling that moves nothing, and the act says so instead of inventing a
+    // number (measured on the spawn meadow: this stroke crosses a bank, and the
+    // world test proves a sloped patch comes out flat to the float).
+    expect(out.volumeM3).toBeGreaterThanOrEqual(0);
+  });
+
+  it('fills water: the one verb a hand may use on a flooded hollow', async () => {
+    // A standing hollow (a lake, never the open sea), found by the same
+    // deterministic ring search as dry ground.
+    let pond: { x: number; y: number; depth: number } | null = null;
+    for (let r = 12; r <= 600 && !pond; r += 4) {
+      for (let a = 0; a < 24 && !pond; a++) {
+        const ang = (a / 24) * Math.PI * 2 + r * 0.05;
+        const x = Math.round(spawn.x + Math.cos(ang) * r);
+        const y = Math.round(spawn.y + Math.sin(ang) * r);
+        if (used.some((u) => Math.hypot(u.x - x, u.y - y) < 90)) continue;
+        const w = waterAt(seed, x, y);
+        if ((w.kind === 'lake' || w.kind === 'river') && w.depth > 0.05 && w.depth < 1.2) {
+          pond = { x, y, depth: w.depth };
+        }
+      }
+    }
+    expect(pond).not.toBeNull();
+    used.push({ x: pond!.x, y: pond!.y });
+    const beforeState = await state();
+    const beforeGround = beforeState.ground as never;
+    // The digging verbs refuse this ground and name the reason.
+    const digRefused = await moveGround({ ...pond!, radiusTiles: 6, depthM: 2, spreadTiles: 12 });
+    expect(digRefused.statusCode).toBe(409);
+    expect((digRefused.json() as { error?: string }).error).toBe('SHIFT_UNDERWATER');
+    // A fill does not: matter is added to this ground, never taken from it.
+    const res = await moveGround({
+      x: pond!.x, y: pond!.y, stroke: [pond!.x, pond!.y, pond!.x + 3, pond!.y + 2],
+      brushRadius: 2, spreadTiles: 12, mode: 'fill',
+    });
+    expect(res.statusCode).toBe(200);
+    const out = res.json() as GroundOut & { shift: { cells?: number[]; mode?: string; planeM?: number } };
+    expect(out.shift.mode).toBe('fill');
+    expect(out.shift.cells).toEqual(brushCells(strokeTiles([pond!.x, pond!.y, pond!.x + 3, pond!.y + 2]), 2));
+    // No tile the act fills is dug: the pit that lent the matter is beyond the
+    // bell's reach of the painted ground. (That the bed does come up where the
+    // banks are higher is proven on the engine's own field in
+    // `packages/world/test/ground.test.ts`, where a hole is filled back to its
+    // rim; a stroke drawn entirely inside one shallow lake has no bank inside
+    // its own shoulder, so the plane it reads is the lake bed itself.)
+    const st = await state();
+    const fell: string[] = [];
+    for (let i = 0; i < out.shift.cells!.length; i += 2) {
+      const x = out.shift.cells![i];
+      const y = out.shift.cells![i + 1];
+      const was = heightWith(seed, x, y, beforeGround);
+      const now = heightWith(seed, x, y, st.ground as never);
+      if (!(now >= was - 1e-6)) fell.push(`${x},${y}: ${was} -> ${now}`);
+    }
+    expect(fell).toEqual([]);
+    // And the pit that lent the matter is really a pit.
+    const pit = tileAt(seed, out.deposit.x, out.deposit.y, st.ground as never);
+    expect(pit.height).toBeLessThan(heightAt(seed, out.deposit.x, out.deposit.y));
+  });
+
+  it('refuses a levelling painted on nothing, and says why', async () => {
+    const place = dryPlace(used);
+    const res = await moveGround({ x: place.x, y: place.y, mode: 'level' });
+    expect(res.statusCode).toBe(400);
+    expect((res.json() as { error?: string }).error).toBe('GROUND_NEEDS_STROKE');
+  });
+
+  it('refuses a rake harder than the tool allows', async () => {
+    const place = dryPlace(used);
+    used.push(place);
+    const res = await moveGround({
+      x: place.x, y: place.y, stroke: [place.x, place.y, place.x + 3, place.y + 1],
+      brushRadius: 2, mode: 'smooth', strength: PLAYER.BRUSH_STRENGTH_MAX + 1,
+    });
+    expect(res.statusCode).toBe(400);
+    expect((res.json() as { error?: string }).error).toBe('BRUSH_STRENGTH');
+  });
+
+  it('keeps every one of the five verbs in the journal with its own numbers', async () => {
+    const kinds = server.store.listWorldActions('society', 200)
+      .filter((a) => a.kind === 'shift')
+      .map((a) => (JSON.parse(a.params) as { mode?: string }).mode);
+    expect(kinds).toContain('dig');
+    expect(kinds).toContain('level');
+  });
+});

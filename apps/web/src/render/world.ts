@@ -345,6 +345,23 @@ export interface EngineOptions {
 }
 
 /**
+ * The colour of each verb's preview, and why it is not decoration.
+ *
+ * Five acts land on the same ground and a player must tell them apart **before**
+ * pressing: what goes down is dark navy, what comes up warm amber, a terrace
+ * steel blue, a filling pale green, a rake violet. Every one of them sits at a
+ * third to a half of an alpha over grass — measured on the first capture of the
+ * brush, a pale tint at a fifth reads as nothing at all.
+ */
+const GROUND_TINTS: Record<string, { wash: number; alpha: number; rim: number }> = {
+  dig: { wash: 0x0d2436, alpha: 0.42, rim: 0xbfe8f6 },
+  raise: { wash: 0xe8c07a, alpha: 0.34, rim: 0xf7dc9a },
+  level: { wash: 0x3f6f92, alpha: 0.38, rim: 0xcbe7f5 },
+  fill: { wash: 0x5f9e6a, alpha: 0.36, rim: 0xd8f0c8 },
+  smooth: { wash: 0x7a6a9c, alpha: 0.34, rim: 0xe0d4f5 },
+};
+
+/**
  * What the map draws where a hand is about to move ground: the painted
  * footprint (a brush stroke), or the ring of the circle tool, and where the
  * matter will be laid.
@@ -357,7 +374,7 @@ export interface GroundPreview {
   /** The tiles the brush will take, when the hand painted a stroke. */
   cells?: readonly number[];
   /** Which way the painted ground moves; the paint follows it. */
-  mode?: 'dig' | 'raise';
+  mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
 }
 
 /** One report of a hand drawing on the ground: where, and in which phase. */
@@ -1213,8 +1230,12 @@ export class WorldEngine {
         // acts must be told apart at a glance on grass: a pale tint at a fifth of
         // an alpha reads as nothing, and a preview nobody can see is not a
         // preview (measured on the first capture of this session).
-        const warm = gp.mode === 'raise';
-        g.beginFill(warm ? 0xe8c07a : 0x0d2436, warm ? 0.34 : 0.42);
+        // Each verb has its own colour, and the choice is legibility, not
+        // decoration: on grass at 0.4 alpha a hole reads dark navy, a bank warm
+        // amber, a terrace steel blue, a filling pale green and a rake violet —
+        // five acts a player must be able to tell apart **before** pressing.
+        const tint = GROUND_TINTS[gp.mode ?? 'dig'];
+        g.beginFill(tint.wash, tint.alpha);
         for (let i = 0; i + 1 < gp.cells.length; i += 2) {
           const tx = gp.cells[i];
           const ty = gp.cells[i + 1];
@@ -1229,16 +1250,21 @@ export class WorldEngine {
           ]);
         }
         g.endFill();
-        g.lineStyle({ width: 2.5, color: warm ? 0xf7dc9a : 0xbfe8f6, alpha: 1 });
+        g.lineStyle({ width: 2.5, color: tint.rim, alpha: 1 });
         this.strokeCells(g, gp.cells);
       } else {
         const bowlLevel = tileAt(this.seed, gp.x, gp.y, this.shifts).level;
         this.strokeRing(g, gp.x, gp.y, bowlLevel, gp.radiusTiles, true);
       }
-      const dx = Math.round(shape.depositX);
-      const dy = Math.round(shape.depositY);
-      const depositLevel = tileAt(this.seed, dx, dy, this.shifts).level;
-      this.strokeRing(g, dx, dy, depositLevel, Math.round(shape.depositR), false);
+      // The ring on the ground the matter crosses to belongs to the verbs that
+      // carry matter: a levelling and a rake move it inside the stroke, and a
+      // ring elsewhere would promise a heap the act does not build.
+      if (shape.depositR > 0) {
+        const dx = Math.round(shape.depositX);
+        const dy = Math.round(shape.depositY);
+        const depositLevel = tileAt(this.seed, dx, dy, this.shifts).level;
+        this.strokeRing(g, dx, dy, depositLevel, Math.round(shape.depositR), false);
+      }
     }
     // The spark and the way the wind will carry it: the same air the server will
     // read at the act, drawn where the hand is pointing. A fire that will not

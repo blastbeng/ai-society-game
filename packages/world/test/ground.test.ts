@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, brushCells, clearHydrologyCache, findSpawn, generateChunk, groundDeltaAt, groundMovesAt,
+  BODY, BodyWorld, WORLD, brushCells, clearHydrologyCache, findSpawn, generateChunk, groundBiasOf, groundDeltaAt, groundMovesAt,
+  groundPlaneOf, shiftVolumeM3,
   groundShapeOf, groundSignature, heightAt, heightWith, levelOfHeight, shiftCoversAt, strokeTiles, tileAt, waterAt,
   type GroundShift,
 } from '../src/index';
@@ -356,5 +357,230 @@ describe('a painted footprint is a footprint, not a pile of clicks', () => {
     expect(shiftCoversAt(SEED, s, s.x, s.y)).toBe(true);
     expect(shiftCoversAt(SEED, s, last[0], last[1])).toBe(true);
     expect(shiftCoversAt(SEED, s, s.x + 400, s.y + 400)).toBe(false);
+  });
+});
+
+/**
+ * The other three verbs: level, fill, smooth.
+ *
+ * Each is a different way for matter to move, and each is held to the same
+ * physics as the two that shipped first — matter is conserved on the lattice,
+ * nothing appears outside the field the act touches, and the act reads the
+ * ground **as it stands** (so a terrace follows the hole dug under it). What is
+ * proven here is exactly that, on the engine's own spawn ground, in metres.
+ */
+
+/** The painted tiles, and the height of each as the world reads it now. */
+function paintedHeights(cells: readonly number[], shifts: readonly GroundShift[] = []): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < cells.length; i += 2) out.push(heightWith(SEED, cells[i], cells[i + 1], shifts));
+  return out;
+}
+
+const meanOf = (a: readonly number[]): number => a.reduce((s, v) => s + v, 0) / a.length;
+
+/**
+ * What **one** act changes over its own box, in metres summed: the ground with
+ * the act minus the ground without it, tile by tile.
+ *
+ * It is not `groundDeltaAt` over a box: an earlier act's deposit may lie outside
+ * this act's box, and summing the whole field over a partial box would report
+ * that truncation as if this act had created it (measured: 894 m of a hole's
+ * spoil, blamed on a rake that never touched it).
+ */
+function netOfAct(before: readonly GroundShift[], s: GroundShift): number {
+  const shape = groundShapeOf(SEED, s);
+  const after = [...before, s];
+  let sum = 0;
+  for (let y = Math.floor(shape.minY); y <= shape.maxY; y++) {
+    for (let x = Math.floor(shape.minX); x <= shape.maxX; x++) {
+      sum += heightWith(SEED, x, y, after) - heightWith(SEED, x, y, before);
+    }
+  }
+  return sum;
+}
+
+/** An act of one of the reading modes, with the plane/bias the world would read. */
+function reading(mode: 'level' | 'fill' | 'smooth', before: readonly GroundShift[], over: Partial<GroundShift> = {}): GroundShift {
+  const cells = painted([0, 0, 12, 6]).cells!;
+  const s: GroundShift = {
+    id: `read-${mode}`, x: cells[0], y: cells[1], radiusTiles: 8, dropM: 0, spreadTiles: 14,
+    tick: 2_000, by: 'test', cells, mode, ...over,
+  };
+  if (mode !== 'smooth') s.planeM = groundPlaneOf(mode, SEED, before, cells) ?? undefined;
+  else s.biasM = groundBiasOf(SEED, before, cells);
+  s.volumeM3 = shiftVolumeM3(SEED, before, s);
+  return s;
+}
+
+describe('a levelling makes a patch flat without inventing any of it', () => {
+  const cells = painted([0, 0, 12, 6]).cells!;
+
+  it('puts every painted tile exactly on the plane of the patch', () => {
+    const before = paintedHeights(cells);
+    expect(Math.max(...before) - Math.min(...before)).toBeGreaterThan(2);
+    const s = reading('level', []);
+    const after = paintedHeights(cells, [s]);
+    // Not "close to flat": flat. Every painted tile weighs 1, so every painted
+    // tile lands on the plane to the float.
+    expect(Math.max(...after) - Math.min(...after)).toBeLessThan(1e-6);
+    expect(after[0]).toBeCloseTo(s.planeM!, 6);
+  });
+
+  it('conserves matter: the cuts and the fills of one act add up to nothing', () => {
+    const s = reading('level', []);
+    // The plane is the field's own weighted mean, so the sum over the field is
+    // zero to the sampling — a hand that levels a hillside must not create it.
+    expect(Math.abs(netOfAct([], s))).toBeLessThan(1e-6);
+    expect(s.volumeM3).toBeGreaterThan(0);
+  });
+
+  it('leaves the ground outside the field exactly as the planet made it', () => {
+    const s = reading('level', []);
+    const shape = groundShapeOf(SEED, s);
+    expect(groundDeltaAt([s], SEED, shape.minX, shape.minY)).toBe(0);
+    expect(groundDeltaAt([s], SEED, shape.maxX, shape.maxY)).toBe(0);
+  });
+
+  it('levels the ground as it stands: a hole painted over is filled to the new plane', () => {
+    const dig = painted([0, 0, 12, 6], { id: 'under', mode: 'dig', dropM: 6 });
+    const dug = paintedHeights(cells, [dig]);
+    expect(Math.min(...dug)).toBeLessThan(Math.min(...paintedHeights(cells)) - 3);
+    // The plane is read from the *dug* ground, not from the planet: the terrace
+    // is the one the hand would see now, and it sits lower than the planet's.
+    const s = reading('level', [dig]);
+    const planetPlane = groundPlaneOf('level', SEED, [], cells)!;
+    expect(s.planeM!).toBeLessThan(planetPlane - 0.5);
+    const after = paintedHeights(cells, [dig, s]);
+    expect(Math.max(...after) - Math.min(...after)).toBeLessThan(1e-6);
+  });
+});
+
+describe('a filling lifts a hollow to the ground around it', () => {
+  const cells = painted([0, 0, 12, 6]).cells!;
+
+  it('never takes ground away: every painted tile that was low is now at the plane', () => {
+    const before = paintedHeights(cells);
+    const s = reading('fill', []);
+    const after = paintedHeights(cells, [s]);
+    for (let i = 0; i < before.length; i++) {
+      expect(after[i]).toBeGreaterThanOrEqual(before[i] - 1e-9);
+      if (before[i] < s.planeM!) expect(after[i]).toBeCloseTo(s.planeM!, 6);
+      else expect(after[i]).toBeCloseTo(before[i], 6);
+    }
+  });
+
+  it('takes its matter from a pit outside the ground it fills, and conserves it', () => {
+    const s = reading('fill', []);
+    const shape = groundShapeOf(SEED, s);
+    expect(shape.pitM).toBeGreaterThan(0);
+    // The pit is dug beyond the painted ground: a spoil pit inside the hollow
+    // would take back with one hand what the other had just laid down.
+    const order: number[] = [];
+    for (let i = 0; i < cells.length; i += 2) {
+      order.push(Math.hypot(cells[i] - shape.bowlX, cells[i + 1] - shape.bowlY));
+    }
+    expect(Math.hypot(shape.depositX - shape.bowlX, shape.depositY - shape.bowlY))
+      .toBeGreaterThan(Math.max(...order));
+    expect(groundDeltaAt([s], SEED, Math.round(shape.depositX), Math.round(shape.depositY)))
+      .toBeLessThan(0);
+    // What the lift added, the pit took: nothing was created.
+    expect(Math.abs(netOfAct([], s))).toBeLessThan(1e-6);
+  });
+});
+
+describe('a smoothing takes the roughness out and leaves the height where it was', () => {
+  const cells = painted([0, 0, 12, 6]).cells!;
+
+  it('raises the floor of a hole and keeps the patch’s mean where it was', () => {
+    const dig = painted([0, 0, 12, 6], { id: 'hole', mode: 'dig', dropM: 6 });
+    const dug = paintedHeights(cells, [dig]);
+    const s = reading('smooth', [dig], { strength: 1 });
+    const smoothed = paintedHeights(cells, [dig, s]);
+    // The floor of the hole comes up: that is the rake reaching into it.
+    expect(Math.min(...smoothed)).toBeGreaterThan(Math.min(...dug) + 0.5);
+    // A rake is not a levelling: it takes the edges off and leaves the shape.
+    const relief = (a: readonly number[]): number => Math.max(...a) - Math.min(...a);
+    expect(relief(smoothed)).toBeGreaterThan(relief(dug) * 0.6);
+    // And it brings nothing: what the hollow gained, the ground around it gave
+    // up, and the sum over the field is zero to the float.
+    expect(Math.abs(netOfAct([dig], s))).toBeLessThan(1e-6);
+    // The matter the hole gained came from outside the stroke (the dig laid its
+    // spoil downhill), so the painted patch as a whole rises — by metres less
+    // than the depth of the hole, never by the depth of it.
+    expect(meanOf(smoothed) - meanOf(dug)).toBeGreaterThan(0);
+    expect(meanOf(smoothed) - meanOf(dug)).toBeLessThan(Math.abs(meanOf(dug) - meanOf(paintedHeights(cells))) );
+  });
+
+  it('takes less each time, and never overshoots the ground the planet made', () => {
+    const dig = painted([0, 0, 12, 6], { id: 'hole2', mode: 'dig', dropM: 6 });
+    const planet = paintedHeights(cells);
+    const one = reading('smooth', [dig], { id: 'r1', strength: 0.5 });
+    const two = reading('smooth', [dig, one], { id: 'r2', strength: 0.5 });
+    const afterOne = paintedHeights(cells, [dig, one]);
+    const afterTwo = paintedHeights(cells, [dig, one, two]);
+    let stepOne = 0;
+    let stepTwo = 0;
+    for (let i = 0; i < planet.length; i++) {
+      stepOne += Math.abs(afterOne[i] - paintedHeights(cells, [dig])[i]);
+      stepTwo += Math.abs(afterTwo[i] - afterOne[i]);
+      // Never past the planet's own ground, in either direction: a rake settles
+      // ground, it does not invent a hill where there was none.
+      expect(afterTwo[i]).toBeLessThan(planet[i] + 1e-6);
+    }
+    expect(stepTwo).toBeLessThan(stepOne);
+  });
+
+  it('does almost nothing to ground nobody has touched, and says so', () => {
+    const s = reading('smooth', [], { strength: 1 });
+    // The planet's own tile-scale roughness is centimetres: the world is not a
+    // noisy heightmap, and a rake over pristine ground reports almost no volume.
+    expect(s.volumeM3).toBeLessThan(400);
+    // But what it does move, it moves without creating anything.
+    expect(Math.abs(netOfAct([], s))).toBeLessThan(1e-6);
+  });
+});
+
+describe('the three verbs are three different records', () => {
+  it('names the plane, the strength and the bias in the signature of the ground', () => {
+    const level = reading('level', []);
+    const fill = reading('fill', []);
+    const smooth = reading('smooth', []);
+    const sigs = [level, fill, smooth].map((s) => groundSignature([s]));
+    expect(new Set(sigs).size).toBe(3);
+    expect(groundSignature([level])).not.toBe(groundSignature([{ ...level, planeM: level.planeM! + 1 }]));
+    expect(groundSignature([smooth])).not.toBe(groundSignature([{ ...smooth, biasM: 1 }]));
+    expect(groundSignature([smooth])).not.toBe(groundSignature([{ ...smooth, strength: 0.9 }]));
+    // And an act with no footprint has nothing to level, fill or smooth.
+    const bald: GroundShift = { ...level, id: 'bald', cells: undefined };
+    expect(groundDeltaAt([bald], SEED, level.x, level.y)).toBe(0);
+  });
+});
+
+describe('a filling turns a hole back into ground', () => {
+  it('lifts the patch a dig took down to the plane of its banks', () => {
+    const cells = painted([0, 0, 12, 6]).cells!;
+    const dig = painted([0, 0, 12, 6], { id: 'backfill', mode: 'dig', dropM: 5 });
+    const dug = paintedHeights(cells, [dig]);
+    const planet = paintedHeights(cells);
+    const s = reading('fill', [dig]);
+    const filled = paintedHeights(cells, [dig, s]);
+    let lifted = 0;
+    for (let i = 0; i < cells.length / 2; i++) {
+      // The hollow is gone where the banks are above it, and the ground the dig
+      // left high is left exactly where it was: a fill has one direction.
+      if (dug[i] < s.planeM! - 1e-6) {
+        expect(filled[i]).toBeCloseTo(s.planeM!, 5);
+        lifted++;
+      } else {
+        expect(filled[i]).toBeCloseTo(dug[i], 6);
+      }
+      expect(filled[i]).toBeGreaterThanOrEqual(dug[i] - 1e-9);
+      // The banks a fill works to are the ground *as it stands*, and the dig's
+      // own spoil raised some of them: the patch can come out above the height
+      // the planet had, because the matter that was taken from it is next door.
+      expect(filled[i]).toBeLessThan(Math.max(...dug) + 1e-6);
+    }
+    expect(lifted).toBeGreaterThan(10);
   });
 });

@@ -170,7 +170,9 @@ const groundSchema = z.object({
   /** The path the hand dragged, flat pairs of tiles: the brush's footprint. */
   stroke: z.array(z.number().finite()).optional(),
   brushRadius: z.number().finite().optional(),
-  mode: z.enum(['dig', 'raise']).optional(),
+  mode: z.enum(['dig', 'raise', 'level', 'fill', 'smooth']).optional(),
+  /** How hard a `smooth` rakes, 0..1: `PLAYER.BRUSH_STRENGTH_MIN..MAX`. */
+  strength: z.number().finite().optional(),
 });
 
 /**

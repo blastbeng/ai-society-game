@@ -226,7 +226,15 @@ export interface ShiftView {
   /** The ground the hand painted, when it painted one: flat `[x, y, …]` tiles. */
   cells?: number[];
   /** Which way the painted ground moved. Absent means the circle tool's `dig`. */
-  mode?: 'dig' | 'raise';
+  mode?: 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
+  /** The plane a levelling or a filling worked to, metres, read at the act. */
+  planeM?: number;
+  /** How hard a rake took the relief away, 0..1. */
+  strength?: number;
+  /** The bias a rake took out of its own rake, metres, so it creates nothing. */
+  biasM?: number;
+  /** The matter the act moved, m³, measured at the act. */
+  volumeM3?: number;
 }
 
 /**

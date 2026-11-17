@@ -1438,6 +1438,22 @@ export const PLAYER = {
   BRUSH_STROKE_MAX_TILES: 512,
   BRUSH_REACH_TILES: 96,
   BRUSH_MAX_TILES: 4_096,
+  /**
+   * How hard a `smooth` takes the stroke's own relief away, 0..1: one rake does
+   * not make a plate, it takes a bite out of the bumps, and a second rake over
+   * the same ground goes further. It is a property of the hand's tool, so it
+   * lives here and not in the world.
+   */
+  BRUSH_STRENGTH_MIN: 0.05,
+  BRUSH_STRENGTH_MAX: 1,
+  BRUSH_STRENGTH: 0.5,
+  /**
+   * How many tiles a levelling, a filling or a smoothing is measured on when the
+   * act reports how much matter it moves. It is the resolution of a *report*
+   * (and of the daily budget's arithmetic), never a limit on the act: the act
+   * moves the ground of every tile the hand painted.
+   */
+  BRUSH_VOLUME_SAMPLES: 4_096,
   /** How far the bowl's centre goes down, in metres. */
   SHIFT_DEPTH_MIN_M: 0.5,
   SHIFT_DEPTH_MAX_M: 20,

@@ -51,9 +51,15 @@ const atY = Number(opt('at-y', 0.55));
 const dx = Number(opt('dx', 260));
 const dy = Number(opt('dy', 90));
 const depth = Number(opt('depth', 2));
+const spread = Number(opt('spread', 16));
 const radius = opt('radius', null);
 // Which end of the act: `dig` takes the ground away, `raise` piles it up.
+/** The five verbs, in the order the form shows them. */
+const VERBS = ['dig', 'raise', 'level', 'fill', 'smooth'];
 const modes = (opt('modes', 'dig,raise')).split(',').map((m) => m.trim()).filter(Boolean);
+for (const m of modes) {
+  if (!VERBS.includes(m)) throw new Error(`--modes ${m}: the tool has ${VERBS.join(', ')}`);
+}
 
 mkdirSync(dirname(out), { recursive: true });
 
@@ -63,10 +69,13 @@ const browser = await chromium.launch({
   args: [
     '--no-sandbox',
     '--disable-dev-shm-usage',
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
+    // The Pi has no GPU a browser may use, so the map there is rasterised by
+    // SwiftShader — slow, but the picture is the picture. The build host has
+    // GPUs, and on it the run must be the run a player has: `AIS_HARNESS_GL=gpu`.
+    ...(process.env.AIS_HARNESS_GL === 'gpu'
+      ? ['--enable-gpu', '--use-gl=angle', '--use-angle=gl']
+      : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
   ],
 });
 const context = await browser.newContext({
@@ -266,11 +275,21 @@ async function attempt(mode, spot) {
   // by a label, which changes with the language.
   await press('[data-act="dig"]');
   await page.waitForSelector('.act-form', { timeout: 60_000 });
-  // The end of the act chosen the way a player chooses it, and the width of the
-  // brush on the form's own slider.
-  await press('.pair-btn', mode === 'raise' ? 1 : 0);
+  // The verb chosen the way a player chooses it — the chip that names the act,
+  // never a label — and the width of the brush on the form's own slider. The
+  // rows below the brush are the ones the verb actually reads: a levelling has
+  // no depth and no distance, a rake has a strength instead.
+  const chip = VERBS.indexOf(mode);
+  if (chip < 0) throw new Error(`${mode}: not a verb of the tool`);
+  await press('.act-modes .pair-btn', chip);
   await setSlider(0, radius ?? 2).catch(() => {});
-  await setSlider(1, depth).catch(() => {});
+  const rows = mode === 'dig' || mode === 'raise' ? { depth: 1, spread: 2 }
+    : mode === 'fill' ? { spread: 1 }
+      : mode === 'smooth' ? { strength: 1 }
+        : {};
+  if (rows.depth !== undefined) await setSlider(rows.depth, depth).catch(() => {});
+  if (rows.spread !== undefined) await setSlider(rows.spread, spread).catch(() => {});
+  if (rows.strength !== undefined) await setSlider(rows.strength, 0.6).catch(() => {});
   await page.waitForTimeout(300);
 
   // The stroke: a press on the map, a drag, a lift. On a phone the press is a
@@ -327,7 +346,29 @@ async function attempt(mode, spot) {
   const msg = await page.locator('.act-msg').first().innerText().catch(() => '');
   const answer = answers[answers.length - 1];
   const ok = (!answer || answer.status === 200 || answer.status === 201) && !!msg;
-  if (ok) return { ok: true, tiles, spot, msg, onMap };
+  if (ok) {
+    // The record the act made, read back from the world: the verb, the footprint
+    // the map drew, and the numbers that verb works with. A levelling carries
+    // the plane it read, a rake its strength and the bias that keeps it from
+    // creating matter — a record without them is a different act.
+    const after = await page.evaluate(async () => {
+      const res = await fetch('/api/world/state', { credentials: 'include' });
+      return res.ok ? res.json() : { ground: [] };
+    });
+    const rec = (after.ground ?? []).at(-1);
+    if (!rec) throw new Error(`${mode}: the world took the act but kept no record of it`);
+    if ((rec.mode ?? 'dig') !== mode) throw new Error(`${mode}: the world recorded "${rec.mode}" instead`);
+    if (!Array.isArray(rec.cells) || rec.cells.length / 2 !== tiles) {
+      throw new Error(`${mode}: the record keeps ${(rec.cells ?? []).length / 2} tiles, the form painted ${tiles}`);
+    }
+    if ((mode === 'level' || mode === 'fill') && typeof rec.planeM !== 'number') {
+      throw new Error(`${mode}: the record does not say which plane it read`);
+    }
+    if (mode === 'smooth' && (typeof rec.strength !== 'number' || typeof rec.biasM !== 'number')) {
+      throw new Error('smooth: the record does not say how hard it raked, nor the bias that conserves it');
+    }
+    return { ok: true, tiles, spot, msg, onMap, rec };
+  }
   // The one refusal that is a fact about the place, not a defect: the footprint
   // reaches water. The form is closed and the hand tries drier ground.
   const wet = !!answer && answer.status === 409 && /SHIFT_UNDERWATER/.test(answer.body);
@@ -365,7 +406,12 @@ for (const mode of modes) {
     }
   }
   if (!taken) throw new Error(`${mode}: no dry ground found around the camera for a stroke`);
-  found.push({ mode, tiles: taken.tiles, spot: taken.spot.tile, onMap: taken.onMap });
+  found.push({
+    mode, tiles: taken.tiles, spot: taken.spot.tile, onMap: taken.onMap,
+    planeM: taken.rec?.planeM ?? null, strength: taken.rec?.strength ?? null,
+    biasM: taken.rec?.biasM ?? null, volumeM3: taken.rec?.volumeM3 ?? null,
+    before: taken.rec ? null : null,
+  });
   // Close the form, so the next act starts from the menu again.
   await page.locator('.act-form .act-back').first().evaluate((node) => node.click()).catch(() => {});
   await page.waitForTimeout(500);

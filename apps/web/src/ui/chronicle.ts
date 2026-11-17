@@ -81,6 +81,10 @@ const T = {
     stormFormed: 'A storm formed.',
     fallStruck: 'The ground was struck from the sky.',
     groundMoved: 'The ground was moved from outside.',
+    groundLevelled: 'The ground was levelled from outside.',
+    groundFilled: 'A hollow was filled from outside.',
+    groundSmoothed: 'The ground was raked from outside.',
+    groundRaised: 'The ground was raised from outside.',
     bandArrived: 'A band arrived.',
     // labels
     facts: 'What was recorded',
@@ -155,6 +159,10 @@ const T = {
     stormFormed: 'Si è formata una tempesta.',
     fallStruck: 'Il suolo è stato colpito dal cielo.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
+    groundLevelled: 'La terra è stata spianata dall’esterno.',
+    groundFilled: 'Una cavità è stata riempita dall’esterno.',
+    groundSmoothed: 'La terra è stata levigata dall’esterno.',
+    groundRaised: 'La terra è stata alzata dall’esterno.',
     bandArrived: 'È arrivata una banda.',
     facts: 'Che cosa è stato registrato',
     lbl: {
@@ -397,8 +405,22 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       }
       return story(t.fallStruck, lines);
     }
-    case 'ground':
-      return story(t.groundMoved, [where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    case 'ground': {
+      // Which verb moved it is part of what happened: ground that was levelled,
+      // filled or raked is not ground that was dug, and the chronicle is read by
+      // people who were not there.
+      const verb = d.mode === 'level' ? t.groundLevelled
+        : d.mode === 'fill' ? t.groundFilled
+          : d.mode === 'smooth' ? t.groundSmoothed
+            : d.mode === 'raise' ? t.groundRaised
+              : t.groundMoved;
+      const lines: Array<string | null> = [where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null];
+      if (typeof d.tiles === 'number') {
+        lines.push(`${d.tiles} ${lang === 'it' ? 'tessere' : 'tiles'}`);
+      }
+      if (typeof d.volumeM3 === 'number') lines.push(`${num(d.volumeM3, 0)} m³`);
+      return story(verb, lines);
+    }
     case 'arrival': {
       // A band walks into a world that is already here: the size, the day it
       // happened and the place. It says nothing about who they are, because

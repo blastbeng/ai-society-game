@@ -1,5 +1,5 @@
 import { clamp, smoothstep } from './noise';
-import { WORLD } from './params';
+import { PLAYER, WORLD } from './params';
 import { heightAt, LAPSE_PER_M, MOISTURE_PER_M, type TerrainSample } from './terrain';
 
 /**
@@ -34,8 +34,32 @@ import { heightAt, LAPSE_PER_M, MOISTURE_PER_M, type TerrainSample } from './ter
  * snapshot stores the act and not a million heights, and the same seed plus the
  * same records is the same ground.
  */
-/** What the painted ground does: it goes down (`dig`) or it comes up (`raise`). */
-export type GroundMode = 'dig' | 'raise';
+/**
+ * What the hand does with the painted ground. Five verbs, and each is a
+ * different way for matter to move — never a different drawing of the same one.
+ *
+ * - **`dig`** takes the painted ground down by the hand's depth and lays the
+ *   same matter downhill, as a bank.
+ * - **`raise`** brings matter up from a pit downhill and piles it where the hand
+ *   painted.
+ * - **`level`** flattens the painted ground to the plane of the ground *around*
+ *   it: what stands above the plane is cut and laid in what lies below it. The
+ *   act moves matter only inside the stroke, so nothing is created and the
+ *   terrace it leaves continues the ground at its edges.
+ * - **`fill`** lifts only what lies below that same plane — a hollow becomes
+ *   solid ground up to its banks — and the matter comes from a pit downhill,
+ *   like any other time matter arrives from elsewhere.
+ * - **`smooth`** takes part of the stroke's own relief away (`strength`): bumps
+ *   come down and dips come up, toward the stroke's own mean. It changes the
+ *   roughness of a patch and not its height.
+ *
+ * `level`, `fill` and `smooth` read the ground **as it stands** — the planet's
+ * plus every act before them — because the whole question they answer is *how
+ * high is this now*. That is why the plane they used is in the record: the shape
+ * of the act is then a pure function of (seed, record), and a replay is exact
+ * whatever order the hand moved things in.
+ */
+export type GroundMode = 'dig' | 'raise' | 'level' | 'fill' | 'smooth';
 
 export interface GroundShift {
   id: string;
@@ -62,6 +86,35 @@ export interface GroundShift {
   cells?: number[];
   /** Which way the painted ground moves. Absent on a record means `dig`. */
   mode?: GroundMode;
+  /**
+   * The plane a `level` or a `fill` worked to, in metres: the mean height of the
+   * ground *around* the stroke, read once, at the act, from the ground as it
+   * stood. `smooth` reads the stroke's own mean into the same field. It is in
+   * the record so the act is repeatable: the plane is what the hand saw, and a
+   * world that later moves under it does not move the terrace it left.
+   */
+  planeM?: number;
+  /** How much of its own relief a `smooth` took, 0..1. Absent means the default. */
+  strength?: number;
+  /**
+   * The bias a `smooth` took out of its own rake, in metres: the weighted mean
+   * of *how far each tile is from its neighbours* over the field, measured at
+   * the act.
+   *
+   * A rake that only pulls every tile toward its neighbours quietly invents the
+   * matter that flows into a hollow from nowhere — measured on a dug patch, it
+   * created 1 675 m³, which is not a tool but a god. Subtracting the field's own
+   * average distance is what makes the rake **move** the roughness instead: what
+   * the dips gain, the edges give up, and the sum is zero to the sampling.
+   */
+  biasM?: number;
+  /**
+   * The matter the act moved, in metres cubed, measured at the act on the ground
+   * as it stood. `dig` and `raise` derive theirs from the shape; the other three
+   * cannot — how much there is to cut or fill is a property of the moment — so
+   * they carry it, and a `fill` cuts its pit to exactly this volume.
+   */
+  volumeM3?: number;
 }
 
 /**
@@ -112,6 +165,14 @@ export interface GroundShape {
   paint?: PaintedField;
   /** Which of the two fields the painted footprint is. */
   mode: GroundMode;
+  /** The plane a `level`/`fill`/`smooth` worked to, in metres, from the record. */
+  planeM: number | null;
+  /** How much of the relief a `smooth` takes, 0..1. */
+  strength: number;
+  /** Metres the borrowed pit goes down (`fill`); zero for every other mode. */
+  pitM: number;
+  /** Metres a `smooth` takes out of its rake, so the act cannot create matter. */
+  biasM: number;
 }
 
 /** How far the deposit's centre sits from the bowl, in deposit radii. */
@@ -127,6 +188,11 @@ const RUN_DIRECTIONS = 16;
 const RUN_MIN_DROP_M = 0.5;
 /** The lattice halo a shifted tile needs: its gradient is read two tiles out. */
 const GRADIENT_HALO_TILES = 2;
+
+/** Every way a hand may move the painted ground, in the order a hand meets them. */
+export const GROUND_MODES: readonly GroundMode[] = ['dig', 'raise', 'level', 'fill', 'smooth'];
+
+
 
 /** A bell: full strength at the centre, exactly zero at the rim, smooth. */
 function profile(distance: number, radius: number): number {
@@ -343,6 +409,96 @@ function paintedFieldOf(cells: readonly number[]): PaintedField | null {
 }
 
 /**
+ * The ground **around** a stroke: the mean height of its shoulder, on the ground
+ * as it stands.
+ *
+ * It is the plane a levelling works to, and it is the only honest one: the hand
+ * does not type a height, it says *make this patch continue the ground at its
+ * edges* — which is what terracing a slope and filling a hollow actually are.
+ * A shoulder that is missing (a stroke that covers its whole field, which cannot
+ * happen) falls back to the stroke's own mean.
+ */
+export function rimMeanM(
+  seed: number,
+  shifts: readonly GroundShift[] | undefined,
+  cells: readonly number[],
+): number | null {
+  const field = paintedFieldOf(cells);
+  if (!field) return null;
+  let sum = 0;
+  let n = 0;
+  for (let y = 0; y < field.h; y++) {
+    for (let x = 0; x < field.w; x++) {
+      const w = field.wts[y * field.w + x];
+      if (w <= 0 || w >= 1) continue;
+      sum += heightWith(seed, field.x0 + x, field.y0 + y, shifts);
+      n++;
+    }
+  }
+  if (n === 0) return fieldMeanM(seed, shifts, cells);
+  return sum / n;
+}
+
+/**
+ * The mean height of the whole field an act touches — the painted ground *and*
+ * its shoulder, every tile weighted by how much of the act reaches it.
+ *
+ * It is the plane a `level` works to, and it is the plane that keeps matter
+ * where it was: the cuts and the fills of a levelling add up to nothing over the
+ * field the act covers, because the field's own weighted mean is what every tile
+ * is measured against. (A plane taken from the rim alone would look right on a
+ * hillside and would quietly create the difference — a hand that levels a slope
+ * with the ground below it is terracing, which is `fill`, and not a levelling.)
+ *
+ * Sampled on at most `PLAYER.BRUSH_VOLUME_SAMPLES` tiles: a mean of many
+ * thousands of heights is still the same mean on a sample of thousands, and the
+ * server and the map read the **same** sample.
+ */
+export function fieldMeanM(
+  seed: number,
+  shifts: readonly GroundShift[] | undefined,
+  cells: readonly number[],
+): number | null {
+  const field = paintedFieldOf(cells);
+  if (!field) return null;
+  const stride = Math.max(1, Math.ceil(Math.sqrt((field.w * field.h) / PLAYER.BRUSH_VOLUME_SAMPLES)));
+  let sum = 0;
+  let total = 0;
+  for (let y = 0; y < field.h; y += stride) {
+    for (let x = 0; x < field.w; x += stride) {
+      const w = field.wts[y * field.w + x];
+      if (w <= 0) continue;
+      sum += w * heightWith(seed, field.x0 + x, field.y0 + y, shifts);
+      total += w;
+    }
+  }
+  if (total <= 0) return null;
+  return sum / total;
+}
+
+/**
+ * The plane an act of this mode would work to, if the hand applied it now.
+ *
+ * One rule, called by the server when it records the act and by the map when it
+ * previews it: a preview that read the plane its own way would promise a terrace
+ * the act does not build, which is the class of bug this whole file exists to
+ * make impossible.
+ */
+export function groundPlaneOf(
+  mode: GroundMode | undefined,
+  seed: number,
+  shifts: readonly GroundShift[] | undefined,
+  cells: readonly number[],
+): number | null {
+  // A levelling flattens the patch to its own average (so nothing is created);
+  // a filling lifts the hollows to the ground around them (so a hollow becomes
+  // a floor); a smoothing reads its neighbours tile by tile and has no plane.
+  if (mode === 'level') return fieldMeanM(seed, shifts, cells);
+  if (mode === 'fill') return rimMeanM(seed, shifts, cells);
+  return null;
+}
+
+/**
  * Caches of a pure function (the shape of a record on a seed). Evicting one
  * costs a recomputation and can never change the world: this is a cache, not a
  * limit on what the world may contain.
@@ -367,7 +523,12 @@ function shapeKey(seed: number, s: GroundShift): string {
     }
     paint = `${s.cells.length}:${(h >>> 0).toString(36)}`;
   }
-  return `${seed}:${s.x}:${s.y}:${s.radiusTiles}:${s.dropM}:${s.spreadTiles}:${s.mode ?? 'dig'}:${paint}`;
+  const plane = s.planeM == null ? '-' : s.planeM.toFixed(3);
+  const strength = s.strength == null ? '-' : s.strength.toFixed(3);
+  const volume = s.volumeM3 == null ? '-' : s.volumeM3.toFixed(1);
+  const bias = s.biasM == null ? '-' : s.biasM.toFixed(3);
+  return `${seed}:${s.x}:${s.y}:${s.radiusTiles}:${s.dropM}:${s.spreadTiles}:${s.mode ?? 'dig'}:`
+    + `${plane}:${strength}:${bias}:${volume}:${paint}`;
 }
 
 /**
@@ -380,45 +541,80 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
   const hit = SHAPES.get(key);
   if (hit) return hit;
 
-  const mode: GroundMode = shift.mode === 'raise' ? 'raise' : 'dig';
+  const mode: GroundMode = GROUND_MODES.includes(shift.mode as GroundMode)
+    ? (shift.mode as GroundMode)
+    : 'dig';
   const drop = Math.max(0, shift.dropM);
   const paint = shift.cells && shift.cells.length ? paintedFieldOf(shift.cells) : null;
+  // The three modes that read the ground as it stands cannot work without a
+  // footprint: there is no plane to level, no hollow to fill, no relief to take
+  // away, in a circle nobody painted. The server refuses them without a stroke;
+  // a record that somehow lacks one is read as the hole it can still be.
+  const reading = mode !== 'dig' && mode !== 'raise' && paint !== null;
+  const planeM = reading && Number.isFinite(shift.planeM) ? Number(shift.planeM) : null;
+  const strength = reading ? clamp(Number(shift.strength ?? PLAYER.BRUSH_STRENGTH), 0, 1) : 0;
+  const biasM = mode === 'smooth' && Number.isFinite(shift.biasM) ? Number(shift.biasM) : 0;
   // The painted area decides how wide the act is; the circle tool's radius still
   // decides it for a record that has no footprint.
   const r = paint ? Math.max(1, paint.reach) : Math.max(1, shift.radiusTiles);
   const bowlX = paint ? paint.cx : shift.x;
   const bowlY = paint ? paint.cy : shift.y;
-  const depositR = Math.max(r * 0.9, shift.spreadTiles);
+  // A levelling and a smoothing move matter only inside the stroke: there is no
+  // second end to carry it to, and the shoulders of the footprint are where it
+  // comes to rest. A fill brings its matter from a pit, like a bank does.
+  const carries = mode === 'dig' || mode === 'raise' || mode === 'fill';
+  const depositR = carries ? Math.max(r * 0.9, shift.spreadTiles) : 0;
   // Where the material runs: the lowest ground it can reach on the planet's own
   // field — never on ground a previous act moved, so two slides cannot steer a
   // third and a replay cannot depend on the order of the hand's acts.
-  const reach = r + depositR * DEPOSIT_DISTANCE_FRACTION;
+  //
+  // A fill's pit is dug **outside** the ground it fills: a spoil pit in the
+  // middle of the hollow you are filling would take back with one hand what the
+  // other has just laid down, and the fill would never reach its plane.
+  // The pit's **bell** must clear the painted ground, not only its centre: at
+  // `r + depositR` the nearest painted tile is exactly at the bell's rim, where
+  // the profile is zero, so no tile the act is filling can be dug by the pit
+  // that feeds it.
+  const reach = mode === 'fill'
+    ? r + depositR + 1
+    : r + depositR * DEPOSIT_DISTANCE_FRACTION;
   const here = heightAt(seed, bowlX, bowlY);
   let bestAngle = 0;
   let bestHeight = here;
-  for (let i = 0; i < RUN_DIRECTIONS; i++) {
-    const angle = (i / RUN_DIRECTIONS) * Math.PI * 2;
-    const h = heightAt(seed, bowlX + Math.cos(angle) * reach, bowlY + Math.sin(angle) * reach);
-    if (h < bestHeight) {
-      bestHeight = h;
-      bestAngle = angle;
+  if (carries) {
+    for (let i = 0; i < RUN_DIRECTIONS; i++) {
+      const angle = (i / RUN_DIRECTIONS) * Math.PI * 2;
+      const h = heightAt(seed, bowlX + Math.cos(angle) * reach, bowlY + Math.sin(angle) * reach);
+      if (h < bestHeight) {
+        bestHeight = h;
+        bestAngle = angle;
+      }
     }
   }
   const runs = bestHeight <= here - RUN_MIN_DROP_M;
-  const distance = runs ? reach : 0;
+  // Where matter merely falls, it stays where it fell when there is nowhere
+  // lower to go (a subsidence bowl). A fill is not fallen matter but **borrowed**
+  // matter: the hand digs the pit it needs, so the pit is always a pit and never
+  // the hollow it is filling — even where every direction out of the hollow is
+  // higher ground.
+  const distance = mode === 'fill' ? reach : runs ? reach : 0;
   const depositX = bowlX + Math.cos(bestAngle) * distance;
   const depositY = bowlY + Math.sin(bestAngle) * distance;
 
   const bowlSum = paint ? paint.sum : latticeSum(bowlX, bowlY, r);
-  const depositSum = latticeSum(depositX, depositY, depositR);
+  const depositSum = carries ? latticeSum(depositX, depositY, depositR) : 0;
   const tileArea = WORLD.TILE_METRES * WORLD.TILE_METRES;
   // The volume is what the *painted* ground gives or takes, at the depth the
   // hand chose; the other end receives exactly that volume, spread over its own
   // footprint. One number, two ends: matter is never created.
-  const volumeM3 = drop * bowlSum * tileArea;
+  const lifted = reading ? Math.max(0, Number(shift.volumeM3) || 0) : drop * bowlSum * tileArea;
+  const volumeM3 = lifted;
   const otherM = depositSum > 1e-9 ? (drop * bowlSum) / depositSum : 0;
-  const bowlDepthM = mode === 'raise' ? otherM : drop;
-  const depositM = mode === 'raise' ? drop : otherM;
+  const bowlDepthM = reading ? 0 : mode === 'raise' ? otherM : drop;
+  const depositM = reading ? 0 : mode === 'raise' ? drop : otherM;
+  // The pit a fill cut is the volume it lifted, over its own bell: matter comes
+  // from somewhere, and the somewhere goes down by exactly what went up.
+  const pitM = mode === 'fill' && depositSum > 1e-9 ? lifted / (depositSum * tileArea) : 0;
 
   const shape: GroundShape = {
     bowlX,
@@ -437,6 +633,10 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
     maxY: Math.max(paint ? paint.y0 + paint.h - 1 : bowlY + r, depositY + depositR) + GRADIENT_HALO_TILES,
     mode,
     paint: paint ?? undefined,
+    planeM,
+    strength,
+    pitM,
+    biasM,
   };
   // The bowl's depth is the hand's depth when the bowl is the painted ground,
   // and the one the volume gives it when the painted ground is what receives.
@@ -446,8 +646,60 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
 }
 
 /**
- * The height the moved ground adds at one tile, in metres. Pure: the sum of
- * every shift that reaches that tile. Zero everywhere when nothing has moved.
+ * What one act does at one tile, against the ground as it stands before it.
+ *
+ * Two ends and two shapes for the modes that carry matter (the ground the hand
+ * painted, and the bell-shaped ground the matter crosses to: a heap for `dig`, a
+ * borrow pit for `raise`, a hole for the spoil of a `fill`). A record older than
+ * the brush has no painted ground: its bowl is the circle it always was. The
+ * three reading modes answer the only question they ask — *how far is this tile
+ * from the plane now* — and move it that far, or that far times the strength.
+ */
+function deltaOfShift(
+  shape: GroundShape,
+  standing: number,
+  neighbourMean: number,
+  x: number,
+  y: number,
+): number {
+  const paintWeight = shape.paint ? paintedWeightAt(shape.paint, x, y) : 0;
+  if (shape.mode === 'level') {
+    if (paintWeight <= 0 || shape.planeM == null) return 0;
+    return (shape.planeM - standing) * paintWeight;
+  }
+  if (shape.mode === 'smooth') {
+    // A rake, not a plane: every painted tile steps `strength` of the way toward
+    // the average of its four neighbours **on the planet's own ground**, so a
+    // slope is left a slope (a plane is its own average) and only roughness
+    // goes. The tile's own height is the ground as it stands, which is what
+    // makes two rakes converge on the planet's shape instead of overshooting
+    // past it.
+    if (paintWeight <= 0) return 0;
+    return shape.strength * (neighbourMean - standing - shape.biasM) * paintWeight;
+  }
+  if (shape.mode === 'fill') {
+    const lift = paintWeight > 0 && shape.planeM != null
+      ? Math.max(0, shape.planeM - standing) * paintWeight
+      : 0;
+    const pit = shape.pitM > 0
+      ? -shape.pitM * profile(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR)
+      : 0;
+    return lift + pit;
+  }
+  const bellWeight = profile(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR);
+  const circleWeight = profile(Math.hypot(x - shape.bowlX, y - shape.bowlY), shape.bowlR);
+  const bowlWeight = shape.paint ? (shape.mode === 'raise' ? bellWeight : paintWeight) : circleWeight;
+  const depositWeight = shape.paint ? (shape.mode === 'raise' ? paintWeight : bellWeight) : bellWeight;
+  return shape.depositM * depositWeight - shape.bowlDepthM * bowlWeight;
+}
+
+/**
+ * The height the moved ground adds at one tile, in metres. Pure: the acts are
+ * read in the order they were made, because three of the five modes ask how high
+ * the ground is **now** — a terrace follows the ground it was cut into, and a
+ * later hole does not raise the plane of an earlier levelling. A `dig` and a
+ * `raise` do not read the standing ground at all (their geometry is the planet's
+ * own), so the order of those two can never matter, as it never did.
  */
 export function groundDeltaAt(
   shifts: readonly GroundShift[] | undefined,
@@ -456,23 +708,104 @@ export function groundDeltaAt(
   y: number,
 ): number {
   if (!shifts || shifts.length === 0) return 0;
+  const planet = heightAt(seed, x, y);
+  // A smoothing is the only mode that reads a neighbour, and it reads the
+  // planet's: four heights, computed once for the whole loop (never inside it),
+  // so the cost of a tile is the same whatever the hand has done.
+  let neighbourMean = planet;
+  if (shifts.some((s) => s.mode === 'smooth')) {
+    neighbourMean = (heightAt(seed, x - 1, y) + heightAt(seed, x + 1, y)
+      + heightAt(seed, x, y - 1) + heightAt(seed, x, y + 1)) / 4;
+  }
   let delta = 0;
   for (const s of shifts) {
     const shape = groundShapeOf(seed, s);
     if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) continue;
-    // Two ends and two shapes: the ground the hand painted, and the bell-shaped
-    // ground the matter crosses to (a heap for `dig`, a borrow pit for `raise`).
-    // A record older than the brush has no painted ground: its bowl is the
-    // circle it always was.
-    const bellWeight = profile(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR);
-    const circleWeight = profile(Math.hypot(x - shape.bowlX, y - shape.bowlY), shape.bowlR);
-    const paintWeight = shape.paint ? paintedWeightAt(shape.paint, x, y) : 0;
-    const bowlWeight = shape.paint ? (shape.mode === 'raise' ? bellWeight : paintWeight) : circleWeight;
-    const depositWeight = shape.paint ? (shape.mode === 'raise' ? paintWeight : bellWeight) : bellWeight;
-    delta -= shape.bowlDepthM * bowlWeight;
-    delta += shape.depositM * depositWeight;
+    delta += deltaOfShift(shape, planet + delta, neighbourMean, x, y);
   }
   return delta;
+}
+
+/**
+ * How much matter one act would move, in metres cubed, on the ground as it
+ * stands.
+ *
+ * It is what the world spends from the hand's daily budget and what the map
+ * promises before the act, so it is measured by the **same rule on both sides**:
+ * every painted tile is asked how far it is from the plane and the answers are
+ * added up. A `dig` and a `raise` already know their volume from their shape;
+ * the three reading modes cannot — how much there is to cut or fill is a
+ * property of this moment — so this measures it, on at most
+ * `PLAYER.BRUSH_VOLUME_SAMPLES` tiles, which is a resolution of the *report*
+ * and never a limit on the act.
+ */
+export function groundBiasOf(
+  seed: number,
+  shifts: readonly GroundShift[] | undefined,
+  cells: readonly number[],
+): number {
+  const field = paintedFieldOf(cells);
+  if (!field) return 0;
+  const stride = Math.max(1, Math.ceil(Math.sqrt((field.w * field.h) / PLAYER.BRUSH_VOLUME_SAMPLES)));
+  let sum = 0;
+  let total = 0;
+  for (let y = 0; y < field.h; y += stride) {
+    for (let x = 0; x < field.w; x += stride) {
+      const w = field.wts[y * field.w + x];
+      if (w <= 0) continue;
+      const tx = field.x0 + x;
+      const ty = field.y0 + y;
+      const standing = heightWith(seed, tx, ty, shifts);
+      const nb = (heightAt(seed, tx - 1, ty) + heightAt(seed, tx + 1, ty)
+        + heightAt(seed, tx, ty - 1) + heightAt(seed, tx, ty + 1)) / 4;
+      sum += w * (nb - standing);
+      total += w;
+    }
+  }
+  return total > 0 ? sum / total : 0;
+}
+
+/**
+ * The volume one act would move, on the ground as it stands.
+ */
+export function shiftVolumeM3(
+  seed: number,
+  shifts: readonly GroundShift[] | undefined,
+  shift: GroundShift,
+): number {
+  const shape = groundShapeOf(seed, shift);
+  if (shift.mode !== 'level' && shift.mode !== 'fill' && shift.mode !== 'smooth') return shape.volumeM3;
+  const paint = shape.paint;
+  if (!paint) return 0;
+  const tileArea = WORLD.TILE_METRES * WORLD.TILE_METRES;
+  const stride = Math.max(1, Math.ceil(Math.sqrt((paint.w * paint.h) / PLAYER.BRUSH_VOLUME_SAMPLES)));
+  let sum = 0;
+  let seen = 0;
+  for (let y = 0; y < paint.h; y += stride) {
+    for (let x = 0; x < paint.w; x += stride) {
+      const w = paint.wts[y * paint.w + x];
+      if (w <= 0) continue;
+      const tx = paint.x0 + x;
+      const ty = paint.y0 + y;
+      // The ground before this act: the planet plus everything earlier.
+      const standing = heightWith(seed, tx, ty, shifts);
+      const plane = shape.planeM;
+      if (shape.mode === 'smooth') {
+        const nb = (heightAt(seed, tx - 1, ty) + heightAt(seed, tx + 1, ty)
+          + heightAt(seed, tx, ty - 1) + heightAt(seed, tx, ty + 1)) / 4;
+        sum += Math.abs(shape.strength * (nb - standing) * w) / 2;
+      } else if (plane == null) {
+        continue;
+      } else if (shape.mode === 'fill') {
+        sum += Math.max(0, plane - standing) * w;
+      } else {
+        sum += Math.abs(plane - standing) * w / 2;
+      }
+      seen++;
+    }
+  }
+  if (seen === 0) return 0;
+  return sum * stride * stride * tileArea;
 }
 
 /**
@@ -569,7 +902,18 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
       fold(n >> 16);
       fold(n >> 24);
     }
-    fold(s.mode === 'raise' ? 2 : 1);
+    const modeIndex = s.mode ? GROUND_MODES.indexOf(s.mode) : 0;
+    fold(modeIndex + 1);
+    // A levelling, a filling and a smoothing are what they worked to and how
+    // hard: two acts on the same stroke that used a different plane leave
+    // different ground, and every cache keyed by this signature must see that.
+    for (const v of [s.planeM ?? 0, s.strength ?? 0, s.biasM ?? 0, s.volumeM3 ?? 0]) {
+      const n = Math.round(v * 1_000);
+      fold(n);
+      fold(n >> 8);
+      fold(n >> 16);
+      fold(n >> 24);
+    }
     // A painted footprint is part of the shape of the world: two strokes that
     // took different ground are two different grounds for every cache that is
     // keyed by this signature.

@@ -25,11 +25,12 @@
  */
 
 import {
-  FIRE, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity, groundShapeOf, headOf,
+  FIRE, GROUND_MODES, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity,
+  groundBiasOf, groundPlaneOf, groundShapeOf, headOf, shiftVolumeM3,
   heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
   blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
   type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Fall, type Fire,
-  type GroundShift, type Storm,
+  type GroundMode, type GroundShift, type Storm,
 } from '@ais/world';
 import {
   answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
@@ -98,7 +99,9 @@ export interface GroundRequest {
   /** Tiles the brush is wide. Omitted means the default. */
   brushRadius?: number;
   /** Which way the painted ground moves. Omitted means `dig`. */
-  mode?: 'dig' | 'raise';
+  mode?: GroundMode;
+  /** How hard a `smooth` takes the relief away, 0..1. Omitted means the default. */
+  strength?: number;
 }
 
 /** The moved ground as the interface and the chronicle see it. */
@@ -832,10 +835,22 @@ export class PlayerActions {
     let x = Math.round(Number(req.x));
     let y = Math.round(Number(req.y));
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
-    const mode: 'dig' | 'raise' = req.mode === 'raise' ? 'raise' : 'dig';
-    const depthM = Number(req.depthM ?? PLAYER.SHIFT_DEPTH_M);
-    if (!Number.isFinite(depthM) || depthM < PLAYER.SHIFT_DEPTH_MIN_M || depthM > PLAYER.SHIFT_DEPTH_MAX_M) {
+    const mode: GroundMode = GROUND_MODES.includes(req.mode as GroundMode) ? (req.mode as GroundMode) : 'dig';
+    // A levelling, a filling and a smoothing have no depth: how far they move
+    // that ground is a property of the ground, not of a slider. The other two
+    // are the hand's depth, and it is checked.
+    const reads = mode === 'level' || mode === 'fill' || mode === 'smooth';
+    const depthM = reads ? 0 : Number(req.depthM ?? PLAYER.SHIFT_DEPTH_M);
+    if (!reads
+      && (!Number.isFinite(depthM) || depthM < PLAYER.SHIFT_DEPTH_MIN_M || depthM > PLAYER.SHIFT_DEPTH_MAX_M)) {
       throw new PlayerError(400, 'SHIFT_DEPTH', { min: PLAYER.SHIFT_DEPTH_MIN_M, max: PLAYER.SHIFT_DEPTH_MAX_M });
+    }
+    const strength = mode === 'smooth' ? Number(req.strength ?? PLAYER.BRUSH_STRENGTH) : 0;
+    if (mode === 'smooth'
+      && (!Number.isFinite(strength) || strength < PLAYER.BRUSH_STRENGTH_MIN || strength > PLAYER.BRUSH_STRENGTH_MAX)) {
+      throw new PlayerError(400, 'BRUSH_STRENGTH', {
+        min: PLAYER.BRUSH_STRENGTH_MIN, max: PLAYER.BRUSH_STRENGTH_MAX,
+      });
     }
     const spreadTiles = Math.round(Number(req.spreadTiles ?? PLAYER.SHIFT_SPREAD_TILES));
     if (!Number.isFinite(spreadTiles)
@@ -897,9 +912,17 @@ export class PlayerActions {
     // refusal names the reason instead of saying nothing — and on a painted act
     // it names the first painted tile that is under water, not only the place
     // where the hand began.
+    //
+    // A filling is the one exception, and it is not an exception but the point
+    // of the verb: a hollow full of water is exactly what a hand fills it for,
+    // and a pit that refused to be filled because the world had already filled
+    // it with rain would be a tool that cannot do its own job.
+    const wet = mode !== 'fill';
     const here = tileAt(rt.row.seed, x, y, rt.sim.ground);
-    if (here.water) throw new PlayerError(409, 'SHIFT_UNDERWATER', { kind: here.water.kind, depth: round(here.water.depth, 2) });
-    if (cells) {
+    if (wet && here.water) {
+      throw new PlayerError(409, 'SHIFT_UNDERWATER', { kind: here.water.kind, depth: round(here.water.depth, 2) });
+    }
+    if (wet && cells) {
       for (let i = 0; i < cells.length; i += 2) {
         const w = waterAt(rt.row.seed, cells[i], cells[i + 1], undefined, rt.sim.ground);
         if (w.kind) {
@@ -915,11 +938,29 @@ export class PlayerActions {
       throw new PlayerError(429, 'TOO_SOON', { minutes: Math.ceil(PLAYER.SHIFT_COOLDOWN_MINUTES - (tick - last)) });
     }
 
+    // The three verbs that read the ground cannot be painted on nothing: there
+    // is no plane to level, no hollow to fill and no relief to rake in a place
+    // nobody pointed at.
+    if (reads && !cells) throw new PlayerError(400, 'GROUND_NEEDS_STROKE', { mode });
+
     const probe: GroundShift = {
       id: `ground-${rt.sim.groundSeq}`,
       x, y, radiusTiles, dropM: depthM, spreadTiles, tick, by: user.id,
       ...(cells ? { cells, mode } : {}),
+      ...(reads && cells && mode !== 'smooth'
+        ? { planeM: groundPlaneOf(mode, rt.row.seed, rt.sim.ground, cells) ?? undefined }
+        : {}),
+      ...(mode === 'smooth' && cells
+        ? {
+          strength,
+          biasM: groundBiasOf(rt.row.seed, rt.sim.ground, cells),
+        }
+        : {}),
     };
+    // How much matter the act moves, on the ground as it stands: the same
+    // measurement the map promised before the hand pressed, so the budget and
+    // the preview cannot disagree.
+    probe.volumeM3 = shiftVolumeM3(rt.row.seed, rt.sim.ground, probe);
     const shape = groundShapeOf(rt.row.seed, probe);
     const dayStart = Math.floor(tick / WORLD.MINUTES_PER_DAY) * WORLD.MINUTES_PER_DAY;
     const spent = this.store.shiftedVolumeSince(rt.row.id, dayStart);
@@ -949,10 +990,15 @@ export class PlayerActions {
     const painted = cells ? { tiles: cells.length / 2, mode } : {};
     const actionId = this.store.insertWorldAction(
       rt.row.id, user.id, tick, 'shift', null,
-      { x, y, radiusTiles, depthM, spreadTiles, ...(cells ? { cells, mode } : {}) }, outcome, true,
+      {
+        x, y, radiusTiles, depthM, spreadTiles, ...(cells ? { cells, mode } : {}),
+        ...(probe.planeM != null ? { planeM: round(probe.planeM, 2) } : {}),
+        ...(mode === 'smooth' ? { strength, biasM: round(probe.biasM ?? 0, 3) } : {}),
+      }, outcome, true,
     );
     this.store.audit(rt.row.id, user.id, 'player.shift', {
-      x, y, radiusTiles, depthM, spreadTiles, ...painted, volumeM3: outcome.volumeM3, actionId,
+      x, y, radiusTiles, depthM, spreadTiles, ...painted, volumeM3: outcome.volumeM3,
+      ...(probe.planeM != null ? { planeM: round(probe.planeM, 2) } : {}), actionId,
     });
     // The shape of the planet is not what it would have been: that is history.
     this.emit({
