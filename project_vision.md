@@ -4337,3 +4337,103 @@ took the shared tree for nothing, and never opened a file the other task held
 (`GroundEditor.tsx`, `llm-chain.ts`, `packages/llm/src/client.ts` and their
 tests). **Rule, again**: when another task is writing in the shared tree, edit in
 a worktree and build/test from it — `build.sh` builds a tree, not a commit.
+## Session 68 — one provider per group, a truncation is not an error, and the panel that ate its own group (2026-11-17)
+
+*The owner reported three things in two sentences: the **"+ Add fallback group"**
+button does nothing, the panel keeps showing `last error: truncated before
+answering` — "it must always work when we call a model" — and the chain the
+constitution had since rewritten (one provider per group, `*` = every model of a
+provider, in order) was not what the deployment was asking. The decisions below
+are binding.*
+
+**A fallback group is a slot before it is a group (2026-11-17).** The button was
+not broken: it was **thrown away in the click that made it**. `ChainEditor`
+derived its groups from the saved spec on every render; `addGroup` appended `[]`;
+`serializeGroups` correctly drops an empty group (a group of nothing is not a
+fallback), so the spec came back identical, `parseGroups` read one group out of
+it, and the card was gone before the eye saw it. The editor now owns a **draft**
+(`ChainDraft`, pure, in `ui/llm-chain.ts`: `chainDraft`/`chainStep`/`chainSpec`)
+seeded from the spec and re-read only when the server state replaces the form (a
+`revision` counter) or when something else edits the chain. **Rule for the
+future**: an editor with an intermediate state (`[]`, a half-typed number, a
+model not yet chosen) may not be a function of its saved value — the saved value
+is what the editor *agrees on*, not what it *is*.
+
+**An attempt is not the state of the gateway (2026-11-17).** `metrics.lastError`
+was written by every failed attempt and **cleared by nothing**, and the panel
+reads it as *the* state of the gateway: hours after one truncation the panel said
+the gateway was truncating while the chain answered every question. The field is
+now written **once per question that ends unanswered**, cleared by any answer,
+and it carries a one-sentence `LlmUnavailable.summary` an operator can act on
+(`every model was cut off before it finished: the answer needs more room than
+4096 tokens allow (3 attempts)`, `this minute's requests are spent (20/20)`,
+`no model answered after 3 attempts: a/one: fetch failed`). The per-model
+autopsy stays in `reasons` and in the request log. **Rule for the future**: an
+observability field that names a *cause* is written where the cause is decided
+(the end of the question), never where it is observed (each attempt), or the
+panel tells the operator about a failure that has already been repaired.
+
+**An answer cut off is a request that was too small (2026-11-17).** The grow
+ladder is documented (`LLM_GROW_STEPS` 2, `LLM_GROW_CEILING_TOKENS` 4 096), a
+JSON answer cut off mid-object counts as a truncation rather than one wasted
+attempt, and the room that was actually needed is **remembered**
+(`grownFloor`), so the next question starts where the last one had to be grown
+to. A count, not a guess: the same reasoning model needed 2 000 tokens to say a
+sentence on this deployment.
+
+**A group is a provider, so the walk is depth first (2026-11-17) — this
+supersedes the breadth-first decision of session 63.** Session 63 divided the
+question between the groups because *a fallback that is never reached is not a
+fallback*; that reasoning was right and its shape was wrong once a group became a
+provider. `openrouter/free`, `ollama-cloud/*`, `groq/*`, `gemini/*`,
+`synthetic/…` are five groups now, and the `*` means *every model behind that
+surface*: asking one id of every group per round is a walk that never exhausts a
+provider, which is the opposite of what the constitution wrote. The walk is one
+group at a time, in the written order, and the end of the chain is protected by
+two guards instead of by interleaving: **the last group is always asked at least
+once**, even when the ceiling was spent before the walk reached it, and **every
+provider behind the one being walked keeps one attempt** (below). Inside a group
+the order is **evidence, not luck**: `successes + kept` first, `failures +
+refused` last, the shuffle only breaking ties — the operator's order decides who
+is asked before whom, never which model of a provider speaks.
+
+**A deep provider may not eat the providers behind it (2026-11-17).** Depth
+first over `ollama-cloud/*`'s twenty-five ids would spend the eight attempts of a
+question before `groq/*` is opened — exactly the starvation session 63 measured,
+one walk further in, and it would make a five-provider chain a one-provider chain
+in practice. The ceiling is therefore spent **from the front, minus one attempt
+kept for each provider that still holds a model behind the current one**
+(`hasLeft`). The reserve follows what is really left: a provider whose models are
+all benched or unfit keeps nothing, so the arithmetic degrades to the honest
+walk. Measured by test: three providers of five failing ids, one question — an
+`a/`, a `b/` and the last word asked, and no `b/` before the last `a/`.
+
+**A retired chain is migrated per field (2026-11-17).** The chains are data, and
+a deployment keeps them in `settings`; the previous migration copied the world's
+chain into the fast one, so a line of chat was allowed to end at a **vision**
+model. `RETIRED_CHAINS` is one table and it is not enough: a retired *world*
+chain found in the fast field must become the **fast** chain (same walk, last
+word at `syn:small:text`, because a dialogue line is waited for by a person),
+while the primary keeps both ids. Hence `RETIRED_FAST_CHAINS` plus
+`unretireFast`, and three tests. Declared risk: an operator who deliberately
+typed exactly the world's chain as their fast chain is migrated once; every other
+chain is left exactly as written, because a migration is not an opinion.
+
+**Verdicts of this session.** *Kept*: the client's catalogue cache, the surface
+refusal rest, the breaker, the budget and the per-attempt clock share — all
+measured, none wrong. *Fixed*: the chain editor's draft (the reported button),
+the panel's error/message plumbing (`INVALID_INPUT` shown as a bare code, the
+numeric fields sending 0 for a half-typed digit, header rows keyed by their value
+so the cursor was lost, "Test" answering in another tab, the benched tooltip
+losing the id, "Restore defaults" patching empty chains over a real one), and
+`lastError`. *Rewritten*: the walk (breadth first → depth first with a reserve
+per provider), the grow (one doubling → a documented ladder with a remembered
+floor), the default chains of all three variables. *Deleted*: the breadth-first
+round arithmetic of session 63, and the per-attempt assignment of `lastError`.
+
+**Open questions.** (1) The reserve is arithmetic, not measurement: it should be
+checked against a live provider whose whole surface is sick (the deployment has
+`ollama-cloud/*` with no credit, which is the case it was written for). (2)
+Whether a chain should hedge two providers **in parallel** when a person is
+waiting on a line of chat — session 63 named it and it is still the only way to
+make the 6–22 s of the cheap model shorter without asking a paid model first.

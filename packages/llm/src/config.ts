@@ -132,38 +132,45 @@ export function resolveApiKey(
  * The documented default chain — the constitution's, verbatim. Overridable in
  * full by `LLM_CHAIN`.
  *
- * Three groups, tried in this order: the free primaries (their order inside the
- * group is shuffled on every request, so no provider is systematically first),
- * then the gpt4free surface, then the small synthetic model as the last word.
- * `groq/*` and `ollama-cloud/*` are *surfaces*: the ids behind them are read
- * from the gateway's own catalogue at request time, so a model the provider
- * retires cannot linger here as a dead id, and a model it adds is usable
- * without a deployment.
+ * **One provider per group, in this order**: `openrouter/free`, then
+ * `ollama-cloud/*`, then `groq/*`, then `gemini/*`, and `synthetic` as the last
+ * word. The groups are the providers, and what a group holds is tried before
+ * the next provider is reached: the `*` is not a single model but *every model
+ * behind that surface*, read from the gateway's own catalogue at request time —
+ * so a model a provider retires cannot linger here as a dead id, and a model it
+ * adds is usable without a deployment.
+ *
+ * Inside a group the order is evidence, not typing (`ordered`/`shuffled` in the
+ * client): the models that answered most are asked first, the ones that have
+ * never answered are asked last or not at all, and a model that refuses is
+ * benched with a TTL that grows with its failures. The order the operator wrote
+ * decides *who is asked before whom*, never *which model of a provider speaks*.
  *
  * `syn:small:text` is the deterministic-shaped last resort: small, cheap,
  * always present, and its job is to answer rather than to be clever.
  */
 export const DEFAULT_CHAIN =
-  'openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text';
+  'openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:text|synthetic/syn:small:vision';
 
 /**
- * The documented default fast chain: the same primaries, but the small model
- * comes before gpt4free, because a one-to-one line of dialogue is waited for by
- * a human eye and gpt4free is the slowest surface of the three.
+ * The documented default fast chain: the same providers in the same order, and
+ * the same last word — a one-to-one line of dialogue is waited for by a human
+ * eye, so the chain ends at the small text model rather than at a surface that
+ * answers slowly. If everything fails the caller's deterministic line speaks.
  */
 export const DEFAULT_FAST_CHAIN =
-  'openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:text,gpt4free/auto|gpt4free/free';
+  'openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:text';
 
 /**
  * The documented default vision chain. A question that carries an image can
- * only be asked of a model the gateway declares vision-capable, so the
- * primaries are kept but filtered by that capability, and `syn:small:vision` is
+ * only be asked of a model the gateway declares vision-capable, so the same
+ * surfaces are kept but filtered by that capability, and `syn:small:vision` is
  * the guaranteed fallback. If every model fails there is no answer at all and
  * the caller's deterministic rule speaks instead — never a screenshot taken
  * outside the isometric world.
  */
 export const DEFAULT_VISION_CHAIN =
-  'openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:vision';
+  'openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:vision';
 
 function num(value: string | number | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number(value);

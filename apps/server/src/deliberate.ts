@@ -34,7 +34,7 @@ import {
   conceptNamingPrompt, conditionsOfRule, inheritedParts, nameFor, namingPrompt, parseConceptWord, parseName,
   reflexName, type BandHabit, type PersonName, type PersonToName,
 } from '@ais/world/naming';
-import { LlmClient, jsonFromText, type LlmMetrics } from '@ais/llm';
+import { LlmClient, LlmUnavailable, jsonFromText, type LlmMetrics } from '@ais/llm';
 import { noteProduced, type SimEvent, type WorldRuntime } from './sim';
 
 /** One answered deliberation, as it is persisted and replayed. */
@@ -70,6 +70,22 @@ export interface JournalEntry {
   accepted: boolean;
   /** Why an answer was refused: `schema`, `half-a-place`, `too-far`, … */
   reason: string | null;
+}
+
+/**
+ * What the world says about a question it could not have answered.
+ *
+ * A chain that ends unanswered has exactly one sentence to give — the minute's
+ * requests are spent, no answer came within twenty seconds, every model in the
+ * chain was cut off before it finished — and that sentence is what belongs in
+ * the sheet. The per-model autopsy (`a/one: HTTP 500; b/two: timeout`) is a log
+ * line, not a state: shown as "last error" it tells an operator that the gateway
+ * is broken when what happened is that one model in the middle of a chain of six
+ * was slow.
+ */
+function said(err: unknown): string {
+  if (err instanceof LlmUnavailable) return err.summary.slice(0, 240);
+  return err instanceof Error ? err.message.slice(0, 240) : String(err).slice(0, 240);
 }
 
 export interface WillStatus {
@@ -219,7 +235,8 @@ export class Deliberator {
           calls: 0, ok: 0, failed: 0, cacheHits: 0, budgetWindow: 0,
           // With no client there is no window to divide: the caps are zero
           // because nothing may be asked, not because a budget was chosen.
-          budgetCap: { fast: 0, other: 0 }, deadlineMs: 0, reasoningFloor: 0, growMinMs: 0,
+          budgetCap: { fast: 0, other: 0 }, deadlineMs: 0, reasoningFloor: 0,
+          growSteps: 0, growCeiling: 0, growMinMs: 0,
           breaker: 'closed', breakerUntil: 0, lastModel: null, lastError: null, models: {},
           catalogue: { models: 0, chat: 0, vision: 0, fetchedAt: null, error: null },
           refusedSurfaces: [],
@@ -312,7 +329,7 @@ export class Deliberator {
         }
         this.lastError = null;
       } catch (err) {
-        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+        this.lastError = said(err);
       }
     }
 
@@ -421,7 +438,7 @@ export class Deliberator {
     } catch (err) {
       // No journal entry: no answer was used, so nothing happened. The body's
       // own reflexes are the fallback, and they cost the world nothing.
-      this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+      this.lastError = said(err);
     }
   }
 
@@ -493,7 +510,7 @@ export class Deliberator {
         reason = verdict.reason;
         this.lastError = null;
       } catch (err) {
-        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+        this.lastError = said(err);
       }
     }
 
@@ -680,7 +697,7 @@ export class Deliberator {
         if (applied.length) { via = 'model'; reason = null; }
         this.lastError = null;
       } catch (err) {
-        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+        this.lastError = said(err);
         reason = this.lastError;
       }
     }
@@ -860,7 +877,7 @@ export class Deliberator {
         else { reason = verdict.reason; this.refusedWords++; }
         this.lastError = null;
       } catch (err) {
-        this.lastError = err instanceof Error ? err.message.slice(0, 240) : String(err);
+        this.lastError = said(err);
         reason = this.lastError;
       }
     }

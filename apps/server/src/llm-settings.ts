@@ -15,6 +15,7 @@
  */
 
 import {
+  DEFAULT_CHAIN, DEFAULT_FAST_CHAIN, DEFAULT_VISION_CHAIN,
   composeLlmConfig, overridesFromEnv, validateChain,
   type LlmConfig, type LlmOverrides,
 } from '@ais/llm';
@@ -23,6 +24,68 @@ import type { Store } from './db';
 
 export const LLM_CONFIG_KEY = 'llm.config';
 export const LLM_SECRET_KEY = 'llm.secret';
+
+/**
+ * Chains this deployment has shipped before, and what they are now.
+ *
+ * The chains are configuration, and the constitution rewrote them: a group is a
+ * **provider** now — `openrouter/free`, then `ollama-cloud/*`, then `groq/*`,
+ * then `gemini/*`, then `synthetic` — so a group that held four providers
+ * shuffled together was a different rule, not a different spelling of this one.
+ * A stored configuration (or an `.env`) that is still one of these is rewritten;
+ * anything an operator wrote themselves is left exactly as it is, because a
+ * migration is not an opinion.
+ */
+const RETIRED_CHAINS: Record<string, string> = {
+  // The first documented chain: the free primaries in one group, then gpt4free.
+  'openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text': DEFAULT_CHAIN,
+  'openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:text,gpt4free/auto|gpt4free/free': DEFAULT_FAST_CHAIN,
+  'openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:vision': DEFAULT_VISION_CHAIN,
+  // The second: the four providers in one group, shuffled together.
+  'openrouter/free|ollama-cloud/*|groq/*|gemini/*,synthetic/syn:small:text': DEFAULT_CHAIN,
+  'openrouter/free|ollama-cloud/*|groq/*|gemini/*,synthetic/syn:small:vision': DEFAULT_VISION_CHAIN,
+};
+
+/**
+ * The same, for the **fast chain only**: the interregnum in which the
+ * migration of the second shape copied the world's chain into the fast one, so
+ * a line of one-to-one chat was allowed to end at a vision model. A dialogue
+ * line is waited for by a person, so the fast chain ends at the small text
+ * model; the primary chain legitimately carries both, which is why this is a
+ * map of its own and not an entry in the one above.
+ */
+const RETIRED_FAST_CHAINS: Record<string, string> = {
+  [DEFAULT_CHAIN]: DEFAULT_FAST_CHAIN,
+};
+
+/**
+ * A retired spelling in the **fast** field. The first documented chain was one
+ * string that both fields held, so a world chain found in the fast field is the
+ * same walk with the same last word — and the fast chain ends at the small text
+ * model, because a line of dialogue is waited for by a person.
+ */
+function unretireFast(spec: string): string {
+  const trimmed = spec.trim();
+  const own = RETIRED_FAST_CHAINS[trimmed];
+  if (own) return own;
+  const retired = RETIRED_CHAINS[trimmed];
+  if (!retired) return spec;
+  return retired === DEFAULT_CHAIN ? DEFAULT_FAST_CHAIN : retired;
+}
+
+/** The three chains with every retired spelling replaced by the current one. */
+function unretire(chains: Pick<LlmOverrides, 'chain' | 'fastChain' | 'visionChain'>): {
+  chains: Pick<LlmOverrides, 'chain' | 'fastChain' | 'visionChain'>;
+  changed: boolean;
+} {
+  const chain = RETIRED_CHAINS[chains.chain.trim()] ?? chains.chain;
+  const fastChain = unretireFast(chains.fastChain);
+  const visionChain = RETIRED_CHAINS[chains.visionChain.trim()] ?? chains.visionChain;
+  return {
+    chains: { chain, fastChain, visionChain },
+    changed: chain !== chains.chain || fastChain !== chains.fastChain || visionChain !== chains.visionChain,
+  };
+}
 
 export interface LlmSecrets {
   /** The gateway key; empty means the will cannot speak. */
@@ -88,7 +151,7 @@ export function loadLlmRuntime(store: Store, encKey: Buffer, env: NodeJS.Process
       saved = null;
     }
   }
-  const overrides: LlmOverrides = {
+  const merged: LlmOverrides = {
     ...defaults,
     ...(saved || {}),
     // Headers and per-model endpoints are additive: a saved map must not erase
@@ -96,6 +159,15 @@ export function loadLlmRuntime(store: Store, encKey: Buffer, env: NodeJS.Process
     headers: { ...defaults.headers, ...(saved?.headers || {}) },
     models: { ...defaults.models, ...(saved?.models || {}) },
   };
+  // A chain this deployment used to ship is brought up to the one it ships now,
+  // once: a saved group that held four providers shuffled together is not the
+  // chain the constitution describes, and leaving it in the database would keep
+  // the running world on a rule nobody wrote any more.
+  const migrated = unretire(merged);
+  const overrides: LlmOverrides = migrated.changed ? { ...merged, ...migrated.chains } : merged;
+  if (migrated.changed && typeof store.setSetting === 'function') {
+    store.setSetting(LLM_CONFIG_KEY, JSON.stringify(overrides));
+  }
   const secrets = readSecrets(store, encKey, env);
   return {
     overrides,

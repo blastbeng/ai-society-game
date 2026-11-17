@@ -579,9 +579,11 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_BLACKLIST_BASE_MS` | `30000` | the first sentence of a sick model; every further offence doubles it |
 | `LLM_BLACKLIST_MAX_MS` | `43200000` (12 h) | the ceiling of a chronic offender; `synthetic/*` keeps its own 60 s pause |
 | `LLM_BLACKLIST_FORGIVE_MS` | `3600000` (1 h) | how long a model must answer without one failure before it earns a strike back |
-| `LLM_ATTEMPTS_PER_ASK` | `8` | attempts of a single question — a *ceiling*, walked **breadth first** since session 63: one round asks **one id of every group**, so the cheap fallback is the second distinct model asked whatever the head of the chain does. Depth-first is what let a thirty-six-id surface and its 402s spend the whole walk without ever reaching the model that answers |
-| `LLM_ASK_DEADLINE_MS` | `90000` | how long one question may spend on the network before it reports a `deadline`. **Divided between the attempts of the round** (session 63): an attempt is cut at its share of the clock still ahead, split with the groups that come after it in the same round — so no single id can spend the deadline alone and the last group of the round is handed what is left. A one-to-one line asks 45 s itself (`PLAYER.SPEAK_ANSWER_DEADLINE_MS`) |
-| `LLM_GROW_MIN_MS` | `8000` | the least time left for the *grow* — re-asking a truncated model with twice the room — to be worth sending. Below it the truncation is simply that model's answer to that question: the round moves on, and no fault is written against a model that was never sick (session 63) |
+| `LLM_ATTEMPTS_PER_ASK` | `8` | attempts of a single question — a *ceiling* on how many ids one question may spend. Since session 68 the walk is **one group at a time, in the written order** (a group is a provider: `openrouter/free`, `ollama-cloud/*`, `groq/*`, `gemini/*`, `synthetic/…`), so every model a provider has behind its `*` is asked before the next provider is turned to. Two guards keep the end of the chain reachable: the ceiling bounds the surface, and **the last group is always asked once**, even when the ceiling was spent before the walk got there |
+| `LLM_ASK_DEADLINE_MS` | `90000` | how long one question may spend on the network before it reports a `deadline`. **Divided between the group being walked and the groups behind it**: an attempt is cut at its share of the clock still ahead, so no single id can spend the deadline alone and the last group is handed what is left. A one-to-one line asks 45 s itself (`PLAYER.SPEAK_ANSWER_DEADLINE_MS`) |
+| `LLM_GROW_STEPS` | `2` | how many times a **truncated** answer is re-asked with more room. A truncation is the request being too small, never a sick model: it costs no health and no blacklist. One step was not always enough (a reasoning model needed 2 000 tokens to say one sentence) |
+| `LLM_GROW_CEILING_TOKENS` | `4096` | the most room that re-ask may ask for — the same ceiling the save schema puts on the configured budget. The room a grown answer actually needed is **remembered** (`grownFloor`), so the next question of the same shape starts there instead of paying for the same discovery |
+| `LLM_GROW_MIN_MS` | `8000` | the least time left for a *grow* — re-asking a truncated model with more room — to be worth sending. Below it the truncation is simply that model's answer to that question: the walk moves on, and no fault is written against a model that was never sick (session 63) |
 | `LLM_UNFIT_BASE_MS` | `600000` (10 min) | how long an id that answered a chat completion with `400`/`404`/`413`/`422` is left alone. It is a **capability** verdict, not a blacklist: every further refusal doubles it, the ceiling is `LLM_UNFIT_MAX_MS`, and one good answer wipes it. Measured: four of the eleven ids behind `groq/*` cannot serve a chat completion at all (session 60) |
 | `LLM_UNFIT_MAX_MS` | `86400000` (24 h) | the ceiling of that rest |
 | `LLM_REASONING_FLOOR_TOKENS` | `600` | the room a model is given on the second try when it was cut off in the middle of its thinking (`finish_reason: length`): a truncation is a small request, not a sick model |
@@ -590,9 +592,9 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_TIMEOUT_MS` | `30000` | per attempt, before the model is counted as a failure; a single attempt is also cut at its share of the question's clock (and never below `ATTEMPT_FLOOR_MS`, 1.5 s). 12 s was under the latency this deployment actually has: 1–3 s a healthy fast provider, **5.6–15.9 s** `synthetic/syn:small:text` (measured across the day), 10–20 s a merely slow provider (sessions 60 and 63) |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
 | `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
-| `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | the primary chain, verbatim from the constitution: groups `,` tried in order, `\|` shuffled on every request. `provider/*` is a **surface** — every model the gateway catalogue serves behind that provider, chat-capable ones only, tried in random order; a failing model is benched alone, never its provider (session 23) |
-| `LLM_CHAIN_FAST` | `openrouter/free\|ollama-cloud/*\|groq/*,synthetic/syn:small:text,gpt4free/auto\|gpt4free/free` | the one-to-one chat chain: primaries → small model → free providers |
-| `LLM_CHAIN_VISION` | `openrouter/free\|ollama-cloud/*\|groq/*,synthetic/syn:small:vision` | the chain of a question that carries an **isometric crop of the map**: a surface contributes only the ids the gateway declares vision-capable, and `syn:small:vision` is the guaranteed fallback. If it fails too there is no answer and the caller's deterministic rule speaks |
+| `LLM_CHAIN` | `openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:text\|synthetic/syn:small:vision` | the primary chain, from the constitution: **one provider per group, groups `,` tried in that order**, models inside a group `\|` ordered by their measured record (most answers first) with the shuffle breaking ties. `provider/*` is a **surface** — every chat-capable model the gateway catalogue serves behind that provider, all of them tried before the next provider is opened; a failing model is benched alone, never its provider (session 68; a stored chain of an older shape is migrated once at boot, `RETIRED_CHAINS` / `RETIRED_FAST_CHAINS`) |
+| `LLM_CHAIN_FAST` | `openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:text` | the one-to-one chat chain: the same providers in the same order, ending at the small text model, because a person is waiting for the line |
+| `LLM_CHAIN_VISION` | `openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:vision` | the chain of a question that carries an **isometric crop of the map**: a surface contributes only the ids the gateway declares vision-capable, and `syn:small:vision` is the guaranteed fallback. If it fails too there is no answer and the caller's deterministic rule speaks |
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
 | `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway. A key is address-bound: the gateway's `LITELLM_API_KEY` is **only** sent to `LITELLM_BASE_URL`; another endpoint carries its own key or none. A provider key saved in the panel belongs to the endpoint, so every model behind it is addressed with it. An empty key (`""`) means *send no `Authorization` header* (session 38) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
@@ -1193,6 +1195,116 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-17, session 68 — the model panel's dead button, a truncation that is not an error, and one provider per group
+
+Three defects, one of them reported by the operator in one sentence: *"the
+'+ Add fallback group' button does nothing"*. The other two were the sentence
+after it: *"I keep seeing `last error: truncated before answering` — why? it must
+always work when we call a model"*, and a chain the constitution had since
+rewritten (one group per provider, in order).
+
+**The button was thrown away in the click that made it.** `ChainEditor` derived
+its groups from the saved spec on every render, and a fallback group is a *slot*
+before it is a group: `addGroup` appended `[]`, `serializeGroups` correctly drops
+an empty group — a group of nothing is not a fallback — so the spec came back
+identical, `parseGroups` read one group out of it, and the card the operator had
+just added was gone. The editor now keeps its **own draft** (`ChainDraft` in
+`ui/llm-chain.ts`: `chainDraft`/`chainStep`/`chainSpec`), seeded from the spec and
+re-read only when the server state replaces the form (a save, a reload, a health
+reset — a `revision` counter) or when something else edits the chain. The empty
+slot shows its own "no model in this group yet" and is not saved until it holds a
+model. A regression test walks the whole interaction on the pure reducer:
+`addGroup` → two cards, spec unchanged → `addModel` → `a|b,c`.
+
+**Other defects found while driving the same panel** (all fixed):
+`INVALID_INPUT` / `INVALID_CHAIN` were shown as a bare code, so a refused save
+named no field — the API's `details` are now the message (`errorText`); the three
+numeric fields sent `Number('')` (0) and got a schema refusal for a half-typed
+digit — they are now read against the documented ranges and clamped, never
+rejected; the request-header rows were keyed by the value being typed, so the
+field lost the cursor on every keystroke; "Test" in a chain wrote its verdict to
+*another tab*, which read as a button that did nothing — it now answers under the
+group it was asked about; the blacklist tooltip lost the id; "Restore defaults"
+on a deployment with no client patched empty chains over a real one.
+
+**"Truncated before answering" was not an error, and it was the panel's own
+state.** A model cut off by the token budget is a request that was too small. The
+client already grew it once; measured, one doubling was not always enough (a
+reasoning model needed 2 000 tokens to say a sentence), and the failure was
+written into `metrics.lastError` — a field the panel reads as *the state of the
+gateway* and which **nothing ever cleared**, so hours after a truncation the panel
+still said the gateway was truncating while the chain answered every question.
+Now: the grow is a documented ladder (`LLM_GROW_STEPS` 2, `LLM_GROW_CEILING_TOKENS`
+4 096), a JSON answer cut off mid-object counts as a truncation instead of one
+wasted attempt, the room an answer actually needed is **remembered**
+(`grownFloor`) so the next question starts there, an attempt that fails is never
+`lastError` (it is a log line), an answer **clears** it, and a question that ends
+unanswered throws `LlmUnavailable` with a `summary`: one sentence an operator can
+act on (`every model was cut off before it finished: the answer needs more room…`,
+`this minute's requests are spent (20/20)…`, `no model answered after 3 attempts:
+a/one: fetch failed`). The sheet and the panel show that sentence; `reasons` and
+the request log keep the autopsy.
+
+**The chains are one provider per group now.** `openrouter/free` →
+`ollama-cloud/*` → `groq/*` → `gemini/*` → `synthetic/syn:small:text|vision` for
+the world, the same order ending at `syn:small:text` for the one-to-one chat, and
+`syn:small:vision` for a question that carries a crop of the map. A group is a
+provider, so the walk is **depth first, in the written order** — every model a
+provider has behind its `*` before the next provider is opened — which is what the
+`*` means; inside a group the order is now **evidence**, not luck: models are
+ranked by their record (`successes + kept` first, `failures + refused` last) and
+the shuffle only breaks ties. Two guards keep the old measured failure from
+coming back (the small model that always answers, never asked): the attempt
+ceiling bounds a surface, and **the last group is always asked at least once**.
+A stored or `.env` chain of an older shape is migrated once at boot
+(`RETIRED_CHAINS` in `apps/server/src/llm-settings.ts`), so the running deployment
+asks the chain the constitution describes without an operator retyping it.
+
+**One provider may not eat the chain behind it.** Depth first over a surface of
+thirty ids spends the ceiling before the second provider is opened, which is the
+same starvation session 63 measured, one walk further in. The ceiling is now spent
+**from the front, minus one attempt kept for each provider behind the one being
+walked**, so a single question touches every provider of the chain, however deep
+the head is (a provider whose models are all benched or unfit keeps nothing — the
+reserve follows what is really left). It is still depth first: every id of a
+group before any of the next. Test: three providers of five failing ids each, one
+question → an `a/`, a `b/` and the last word asked, and no `b/` before the last
+`a/`.
+
+**The stored fast chain still ended at a vision model.** The migration of the
+previous shape copied the world's chain into the fast one, so the panel read
+`…,synthetic/syn:small:text|synthetic/syn:small:vision` for a line of chat — the
+deployed database said so this session. `RETIRED_FAST_CHAINS` gives the fast field
+its own mapping (a retired *world* chain found there becomes the fast chain, and
+the interregnum copy is undone), while the primary chain keeps both ids, which is
+why the mapping is per field and not one table. Three cases in
+`apps/server/test/llm-chain-migration.test.ts`: an old shape comes up on the
+current one and is written down once; the fast chain gets its own last word back
+while the world keeps two; a chain an operator wrote is never touched.
+
+**Verification of this session.** `npm run typecheck` on every package (0 errors);
+`npm run build` exit 0 (web `index-*.js` 1 086 kB / 336 kB gzip, server bundle via
+esbuild); the **whole suite on the Pi: 77 files, 821 tests, all green** (the x86
+host `192.0.2.12` answered, but its checkout carries another task's lineage and
+builds, so nothing was pushed into it this session — declared below). New cases:
+7 in `packages/llm/test/client.test.ts` (the ladder, the remembered room, the
+bounded give-up whose summary names the cause, the cut-off JSON, `lastError`
+cleared by a later answer, one sentence per unanswered question, the reserve that
+keeps a provider from eating the chain), 4 in `apps/web/test/llm-chain.test.ts`
+(the empty slot survives, the last card is never taken away, the spec is what the
+server accepts, removal leaves the other cards alone) and 3 in
+`apps/server/test/llm-chain-migration.test.ts`. The walk's own contract test was
+rewritten rather than kept: it asserted breadth first — one id of every group per
+round — which is no longer the rule. **Driven live through the shipped client
+against the deployment's own saved configuration** (`npx tsx scripts/probe-llm.ts`,
+no hand-written chain): the generated primary chain is `[openrouter/free] →
+[ollama-cloud/*] → [groq/*] → [gemini/*] → [synthetic/syn:small:text,
+synthetic/syn:small:vision]` over a catalogue of 574 ids (555 chat, 71 vision), and
+it **answered in 872 ms**
+through `openrouter/free`; the fast chain, once migrated, ends at
+`synthetic/syn:small:text` and **answered in 1 407 ms**. Nothing benched, no surface
+refused, breaker closed.
 
 ### 2026-11-17, session 64 — a reset world has free ground, and the five verbs read at a glance
 
@@ -7140,6 +7252,22 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-17, session 68 — the x86 host answered, and its checkout was not ours.**
+`ssh ops@192.0.2.12` was up, but `/home/ops/ai-society-game` stands at
+`033a393` — another lineage, with another task's untracked `scripts/.probe-tmp.ts`
+— while this session's baseline is `c5d85d3`. The protocol says *synchronise with
+git, never rsync*, and a `git push … main:main` into that mirror would have moved
+the branch another task is building from, so **nothing was pushed into it and
+every verification ran on the Pi**: `npm run typecheck` on the five projects, the
+whole suite (**77 files / 821 tests**, 76 files / 817 before the last two cases),
+and `npm run build`. The live probes of the chain
+(`npx tsx scripts/probe-llm.ts`) talk to the gateway at `127.0.0.1:4000`, so they
+are not host-dependent; the two numbers they produce — 872 ms on the young chain,
+1 407 ms on the fast one — are network time to the providers, not Pi frame time.
+Declared: no browser capture was taken this session. The unit changes no drawn
+value (the chains, the walk, the panel's draft state and three sentences), and the
+panel's own tab was verified by its tests rather than by a screenshot.
 
 **2026-11-17, session 64 — the x86 host offline all day, and everything run locally.**
 `ssh ops@192.0.2.12` answered *No route to host* at 09:04 and again at 14:00

@@ -4,7 +4,8 @@ import { dict, type Lang } from '../i18n';
 import type { LlmCatalogue, LlmLogEntry, LlmPayload, LlmProbeResult } from '../types';
 import { CloseIcon } from './Icons';
 import {
-  addGroup, addModel, moveGroup, parseGroups, removeGroup, removeModel, serializeGroups, unknownModels,
+  addModel, chainDraft, chainSpec, chainStep, parseGroups, serializeGroups, unknownModels,
+  type ChainDraft, type ChainOp,
 } from './llm-chain';
 
 /**
@@ -80,6 +81,42 @@ function secondsLeft(until: number): number {
   return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
 }
 
+/**
+ * What the operator is told when a save is refused.
+ *
+ * The API answers `{ error: 'INVALID_INPUT', details: ['timeoutMs: Number must
+ * be …'] }`, and the code on its own names no field: an admin reading
+ * "INVALID_INPUT" over a form of twenty inputs has been told nothing. The
+ * details are the message, and the code is only its headline.
+ */
+function errorText(err: unknown): string {
+  const failure = err as { message?: string; body?: { details?: unknown } | null } | null;
+  const details = failure?.body?.details;
+  const said = typeof details === 'string'
+    ? details
+    : Array.isArray(details)
+      ? details.filter((entry): entry is string => typeof entry === 'string').join(' · ')
+      : '';
+  const head = failure?.message ?? String(err);
+  return said ? `${head}: ${said}` : head;
+}
+
+/**
+ * A number field, read as the API will read it.
+ *
+ * The three numbers have documented ranges (the save schema refuses anything
+ * outside them). A field the operator cleared or half-typed is not a refusal to
+ * show over the form: the value in force is kept, and an out-of-range one is
+ * brought back to the documented bound. Silence is better than a save that
+ * fails for a digit.
+ */
+function numberFrom(raw: string, fallback: number, min: number, max: number): number {
+  const text = raw.trim();
+  const value = Number(text);
+  if (!text || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
 /** The ids a chain may name: the shared catalogue first, then every known row. */
 function optionsOf(catalogue: LlmCatalogue | null, models: LlmModelEdit[]): string[] {
   const out = new Set<string>(catalogue?.chat ?? []);
@@ -92,32 +129,69 @@ function optionsOf(catalogue: LlmCatalogue | null, models: LlmModelEdit[]): stri
  * the chips inside a card are interchangeable and shuffled by the client.
  */
 function ChainEditor({
-  lang, label, hint, value, onChange, options, benched, unknown, onProbe,
+  lang, label, hint, value, revision, onChange, options, benched, unknown, onProbe, probing, resultOf,
 }: {
   lang: Lang;
   label: string;
   hint: string;
+  /** The saved spec, as the form holds it. */
   value: string;
+  /** Bumped whenever the server state is re-read: unsaved slots are discarded. */
+  revision: number;
   onChange: (next: string) => void;
   options: string[];
   benched: Set<string>;
   unknown: string[];
   onProbe: (id: string) => void;
+  /** A question is already on the network: one test at a time. */
+  probing: boolean;
+  /** The outcome of the last test of an id, so a click answers where it was made. */
+  resultOf: (id: string) => LlmProbeResult | null;
 }) {
   const t = dict(lang);
-  const groups = parseGroups(value);
-  // An empty chain still needs a place to put the first model.
-  const shown = groups.length ? groups : [[]];
-  const [draft, setDraft] = useState<Record<number, string>>({});
+  /**
+   * The groups are the editor's own, not a reading of `value`.
+   *
+   * A fallback group is a slot before it is a group: the operator adds it and
+   * then puts a model in it, and it is deliberately not saved until it holds
+   * one. Re-deriving the groups from `value` on every render — which is what
+   * this panel used to do — threw that slot away in the same click that made
+   * it, because `serializeGroups` drops empty groups and the spec therefore
+   * came back identical. The draft survives the round trip; `value` is only
+   * what the form would save, and the editor re-reads it when the server state
+   * is replaced (a reload, a save) or when something else edits the chain.
+   */
+  const [draft, setDraft] = useState<ChainDraft>(() => chainDraft(value));
+  const [typed, setTyped] = useState<Record<number, string>>({});
   /** A group shows one way to add at a time: the catalogue list, or free text
    *  (a `provider/*` surface is not always in the list). */
   const [typing, setTyping] = useState<Record<number, boolean>>({});
-  const commit = (next: string[][]): void => onChange(serializeGroups(next));
+  /** The spec this editor last wrote into the form: its own echo, not a change. */
+  const emitted = useRef(chainSpec(draft));
+  const seenRevision = useRef(revision);
+  useEffect(() => {
+    const forced = seenRevision.current !== revision;
+    seenRevision.current = revision;
+    if (!forced && value.trim() === emitted.current) return;
+    const next = chainDraft(value);
+    setDraft(next);
+    emitted.current = chainSpec(next);
+  }, [value, revision]);
+  const shown = draft.groups;
+  const commit = (op: ChainOp): void => {
+    const next = chainStep(draft, op);
+    setDraft(next);
+    const spec = chainSpec(next);
+    if (spec !== emitted.current) {
+      emitted.current = spec;
+      onChange(spec);
+    }
+  };
   const add = (index: number): void => {
-    const id = (draft[index] ?? '').trim();
+    const id = (typed[index] ?? '').trim();
     if (!id) return;
-    commit(addModel(shown, index, id));
-    setDraft((d) => ({ ...d, [index]: '' }));
+    commit({ kind: 'addModel', group: index, id });
+    setTyped((d) => ({ ...d, [index]: '' }));
   };
   return (
     <section className="llm-chain-editor">
@@ -126,98 +200,113 @@ function ChainEditor({
         <span className="llm-chain-hint">{hint}</span>
       </div>
       <ol className="llm-groups">
-        {shown.map((group, index) => (
-          <li className="llm-group-card" key={`${index}-${group.join('|')}`}>
-            <div className="llm-group-top">
-              <span className="llm-group-index mono">{index + 1}</span>
-              <span className="llm-group-tag">{index === 0 ? t.llmFirstChoice : t.llmFallback}</span>
-              <div className="llm-group-tools">
-                <button className="icon-btn ghost" disabled={index === 0} onClick={() => commit(moveGroup(shown, index, -1))} aria-label={t.llmMoveUp} title={t.llmMoveUp}>↑</button>
-                <button className="icon-btn ghost" disabled={index === shown.length - 1} onClick={() => commit(moveGroup(shown, index, 1))} aria-label={t.llmMoveDown} title={t.llmMoveDown}>↓</button>
-                <button
-                  className="icon-btn ghost"
-                  disabled={shown.length === 1 && group.length === 0}
-                  onClick={() => commit(removeGroup(shown, index))}
-                  aria-label={t.llmRemoveGroup}
-                  title={t.llmRemoveGroup}
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-            <div className="llm-group-chips">
-              {group.map((id, modelIndex) => (
-                <span
-                  className={`llm-chip${id.includes('*') ? ' surface' : ''}${benched.has(id) ? ' benched' : ''}`}
-                  key={`${id}-${modelIndex}`}
-                  title={benched.has(id) ? t.llmBenchedFor : id}
-                >
-                  {id}
+        {shown.map((group, index) => {
+          // The id the group would be tested with: its last model, which is the
+          // one that would answer when the others before it have not.
+          const last = group[group.length - 1] ?? '';
+          const tested = last ? resultOf(last) : null;
+          return (
+            <li className="llm-group-card" key={index}>
+              <div className="llm-group-top">
+                <span className="llm-group-index mono">{index + 1}</span>
+                <span className="llm-group-tag">{index === 0 ? t.llmFirstChoice : t.llmFallback}</span>
+                <div className="llm-group-tools">
+                  <button className="icon-btn ghost" disabled={index === 0} onClick={() => commit({ kind: 'moveGroup', group: index, delta: -1 })} aria-label={t.llmMoveUp} title={t.llmMoveUp}>↑</button>
+                  <button className="icon-btn ghost" disabled={index === shown.length - 1} onClick={() => commit({ kind: 'moveGroup', group: index, delta: 1 })} aria-label={t.llmMoveDown} title={t.llmMoveDown}>↓</button>
                   <button
-                    className="llm-chip-x"
-                    onClick={() => commit(removeModel(shown, index, modelIndex))}
-                    aria-label={`${t.remove} ${id}`}
-                    title={t.remove}
+                    className="icon-btn ghost"
+                    disabled={shown.length === 1 && group.length === 0}
+                    onClick={() => commit({ kind: 'removeGroup', group: index })}
+                    aria-label={t.llmRemoveGroup}
+                    title={t.llmRemoveGroup}
                   >
                     ×
                   </button>
-                </span>
-              ))}
-              {group.length === 0 ? <span className="llm-group-empty">{t.llmGroupEmpty}</span> : null}
-            </div>
-            <div className="llm-group-add">
-              {typing[index] || options.length === 0 ? (
-                <>
-                  <input
-                    list="llm-model-options"
-                    value={draft[index] ?? ''}
-                    onChange={(e) => setDraft((d) => ({ ...d, [index]: e.target.value }))}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(index); } }}
-                    placeholder={t.llmAddModelToGroup}
-                    aria-label={t.llmAddModelToGroup}
-                    spellCheck={false}
-                    autoFocus
-                  />
-                  <button className="chip" onClick={() => add(index)} disabled={!(draft[index] ?? '').trim()}>{t.add}</button>
-                  {options.length ? (
-                    <button className="chip" onClick={() => setTyping((s) => ({ ...s, [index]: false }))}>
-                      {t.llmPickFromList}
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <select
-                    className="llm-group-select"
-                    value=""
-                    aria-label={t.llmCataloguePick}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      if (!id) return;
-                      commit(addModel(shown, index, id));
-                      e.target.value = '';
-                    }}
+                </div>
+              </div>
+              <div className="llm-group-chips">
+                {group.map((id, modelIndex) => (
+                  <span
+                    className={`llm-chip${id.includes('*') ? ' surface' : ''}${benched.has(id) ? ' benched' : ''}`}
+                    key={`${id}-${modelIndex}`}
+                    title={benched.has(id) ? `${id} — ${t.llmBenchedFor}` : id}
                   >
-                    <option value="">{t.llmCataloguePick}</option>
-                    {options.map((id) => <option key={id} value={id}>{id}</option>)}
-                  </select>
-                  <button className="chip" onClick={() => setTyping((s) => ({ ...s, [index]: true }))} title={t.llmTypeId}>
-                    {t.llmTypeId}
-                  </button>
-                </>
-              )}
-              <button
-                className="chip"
-                onClick={() => onProbe(group[group.length - 1] ?? '')}
-                disabled={!group.length}
-              >
-                {t.llmTest}
-              </button>
-            </div>
-          </li>
-        ))}
+                    {id}
+                    <button
+                      className="llm-chip-x"
+                      onClick={() => commit({ kind: 'removeModel', group: index, model: modelIndex })}
+                      aria-label={`${t.remove} ${id}`}
+                      title={t.remove}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {group.length === 0 ? <span className="llm-group-empty">{t.llmGroupEmpty}</span> : null}
+              </div>
+              <div className="llm-group-add">
+                {typing[index] || options.length === 0 ? (
+                  <>
+                    <input
+                      list="llm-model-options"
+                      value={typed[index] ?? ''}
+                      onChange={(e) => setTyped((d) => ({ ...d, [index]: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(index); } }}
+                      placeholder={t.llmAddModelToGroup}
+                      aria-label={t.llmAddModelToGroup}
+                      spellCheck={false}
+                    />
+                    <button className="chip" onClick={() => add(index)} disabled={!(typed[index] ?? '').trim()}>{t.add}</button>
+                    {options.length ? (
+                      <button className="chip" onClick={() => setTyping((s) => ({ ...s, [index]: false }))}>
+                        {t.llmPickFromList}
+                      </button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <select
+                      className="llm-group-select"
+                      value=""
+                      aria-label={t.llmCataloguePick}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        if (!id) return;
+                        commit({ kind: 'addModel', group: index, id });
+                        e.target.value = '';
+                      }}
+                    >
+                      <option value="">{t.llmCataloguePick}</option>
+                      {options.map((id) => <option key={id} value={id}>{id}</option>)}
+                    </select>
+                    <button className="chip" onClick={() => setTyping((s) => ({ ...s, [index]: true }))} title={t.llmTypeId}>
+                      {t.llmTypeId}
+                    </button>
+                  </>
+                )}
+                <button
+                  className="chip"
+                  onClick={() => onProbe(last)}
+                  disabled={!last || probing}
+                  title={last || undefined}
+                >
+                  {t.llmTest}
+                </button>
+              </div>
+              {/* The test answers where it was asked: its result used to appear
+                  on another tab, which read as a button that did nothing. */}
+              {tested ? (
+                <p className={tested.ok ? 'sheet-hint mono' : 'sheet-cause mono'}>
+                  {tested.model} · {tested.ok
+                    ? `${tested.latencyMs} ms — ${(tested.answer ?? '').slice(0, 120)}`
+                    : `${tested.status ?? ''} ${tested.error ?? ''}`.trim()}
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
       </ol>
-      <button className="chip" onClick={() => commit(addGroup(shown))}>+ {t.llmAddGroup}</button>
+      <button className="chip" onClick={() => commit({ kind: 'addGroup' })}>+ {t.llmAddGroup}</button>
       <p className="sheet-hint">{t.llmGroupShuffled}</p>
       {unknown.length > 0 ? <p className="sheet-cause">{t.llmUnknownModels}: {unknown.join(', ')}</p> : null}
     </section>
@@ -294,8 +383,22 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
   /** Providers typed but not yet saved: a card each, with the ids it serves. */
   const [providers, setProviders] = useState<ProviderDraft[]>([]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * How many times the server state has replaced the form.
+   *
+   * The chain editors keep their own draft — a fallback group exists in the
+   * editor before it holds a model, and it is not saved until it does — so they
+   * need to be told when what they are looking at is no longer what the server
+   * holds. A save, a reload and a health reset all bump this, and the editors
+   * discard the slots that were never saved.
+   */
+  const [revision, setRevision] = useState(0);
 
-  const absorb = (next: LlmPayload): void => { setPayload(next); setForm(formFrom(next)); };
+  const absorb = (next: LlmPayload): void => {
+    setPayload(next);
+    setForm(formFrom(next));
+    setRevision((r) => r + 1);
+  };
   const refreshLogs = (): void => { api.llm.logs(30).then((r) => setLogs(r.entries)).catch(() => undefined); };
 
   const load = (): void => {
@@ -306,7 +409,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
       api.llm.catalogue().catch((err: Error) => ({ models: [], chat: [], vision: [], error: err.message, fetchedAt: null, source: '', warming: false })),
     ])
       .then(([next, lines, list]) => { absorb(next); setLogs(lines.entries); setCatalogue(list); setError(null); })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setError(errorText(err)))
       .finally(() => setBusy(null));
   };
 
@@ -314,7 +417,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
     setBusy('catalogue');
     api.llm.catalogue(true)
       .then(setCatalogue)
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setError(errorText(err)))
       .finally(() => setBusy(null));
   };
 
@@ -368,15 +471,15 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
   const patch = (part: Partial<LlmFormState>): void => setForm((f) => (f ? { ...f, ...part } : f));
 
   const save = (): void => {
-    if (!form) return;
+    if (!form || !payload) return;
     setBusy('save');
     setNotice(null);
     setError(null);
     api.llm.save({
       baseUrl: form.baseUrl.trim(),
-      timeoutMs: Number(form.timeoutMs),
-      budgetPerMinute: Number(form.budgetPerMinute),
-      maxTokens: Number(form.maxTokens),
+      timeoutMs: numberFrom(form.timeoutMs, payload.config.timeoutMs, 500, 120_000),
+      budgetPerMinute: numberFrom(form.budgetPerMinute, payload.config.budgetPerMinute, 1, 600),
+      maxTokens: numberFrom(form.maxTokens, payload.config.maxTokens, 32, 4_096),
       jsonMode: form.jsonMode,
       chain: form.chain.trim(),
       fastChain: form.fastChain.trim(),
@@ -401,7 +504,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
       ...(form.apiKey ? { apiKey: form.apiKey } : form.clearKey ? { apiKey: '' } : {}),
     })
       .then((next) => { absorb(next); setNotice(t.llmSaved); setProviderKey({}); setKeyCleared({}); refreshLogs(); })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setError(errorText(err)))
       .finally(() => setBusy(null));
   };
 
@@ -410,9 +513,13 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
     setProbes(null);
     api.llm.probe(models)
       .then((r) => { setProbes(r.results); refreshLogs(); })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setError(errorText(err)))
       .finally(() => setBusy(null));
   };
+
+  /** What the last test said about one id, so the chain generator can show it. */
+  const resultOf = (id: string): LlmProbeResult | null =>
+    (id ? probes?.find((result) => result.model === id) ?? null : null);
 
   const discover = (url: string, key: string): void => {
     setBusy(`discover:${url}`);
@@ -607,8 +714,11 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                       <code>Cache-Control: cache</code>
                       <span>{t.llmRequiredHeader}</span>
                     </div>
+                    {/* Rows are keyed by position, not by name: a key made of
+                        the value being typed remounts the input on every
+                        keystroke, and the field loses the cursor. */}
                     {form.headers.map((header, index) => (
-                      <div className="llm-header-row" key={`${header.name}-${index}`}>
+                      <div className="llm-header-row" key={index}>
                         <input value={header.name} onChange={(e) => patch({ headers: form.headers.map((h, i) => (i === index ? { ...h, name: e.target.value } : h)) })} placeholder="Header" aria-label="Header" spellCheck={false} />
                         <input value={header.value} onChange={(e) => patch({ headers: form.headers.map((h, i) => (i === index ? { ...h, value: e.target.value } : h)) })} placeholder="value" aria-label="value" spellCheck={false} />
                         <button className="icon-btn ghost" aria-label={t.remove} title={t.remove} onClick={() => patch({ headers: form.headers.filter((_h, i) => i !== index) })}>×</button>
@@ -843,33 +953,42 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                       label={t.llmChain}
                       hint={t.llmChainHint}
                       value={form.chain}
+                      revision={revision}
                       onChange={(next) => patch({ chain: next })}
                       options={options}
                       benched={benched}
                       unknown={preview.chain}
                       onProbe={(id) => probe([id])}
+                      probing={busy === 'probe'}
+                      resultOf={resultOf}
                     />
                     <ChainEditor
                       lang={lang}
                       label={t.llmFastChain}
                       hint={t.llmFastChainHint}
                       value={form.fastChain}
+                      revision={revision}
                       onChange={(next) => patch({ fastChain: next })}
                       options={options}
                       benched={benched}
                       unknown={preview.fast}
                       onProbe={(id) => probe([id])}
+                      probing={busy === 'probe'}
+                      resultOf={resultOf}
                     />
                     <ChainEditor
                       lang={lang}
                       label={t.llmVisionChain}
                       hint={t.llmVisionChainHint}
                       value={form.visionChain}
+                      revision={revision}
                       onChange={(next) => patch({ visionChain: next })}
                       options={catalogue?.vision ?? options}
                       benched={benched}
                       unknown={preview.vision}
                       onProbe={(id) => probe([id])}
+                      probing={busy === 'probe'}
+                      resultOf={resultOf}
                     />
                   </div>
                   <datalist id="llm-model-options">
@@ -880,7 +999,14 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                     onClick={() => {
                       const defaults = payload.metrics?.defaults;
                       if (!defaults) return;
-                      patch({ chain: defaults.chain, fastChain: defaults.fastChain, visionChain: defaults.visionChain });
+                      // A deployment with no client reports no defaults at all;
+                      // restoring them would empty a chain and the server would
+                      // (rightly) refuse the save. What is there is kept.
+                      patch({
+                        chain: defaults.chain || form.chain,
+                        fastChain: defaults.fastChain || form.fastChain,
+                        visionChain: defaults.visionChain || form.visionChain,
+                      });
                       setNotice(t.llmRestored);
                     }}
                   >
@@ -918,7 +1044,7 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                     <button
                       className="chip"
                       disabled={!!busy}
-                      onClick={() => { setBusy('reset'); api.llm.resetHealth().then(absorb).catch((err: Error) => setError(err.message)).finally(() => setBusy(null)); }}
+                      onClick={() => { setBusy('reset'); api.llm.resetHealth().then(absorb).catch((err: Error) => setError(errorText(err))).finally(() => setBusy(null)); }}
                     >
                       {t.llmResetHealth}
                     </button>

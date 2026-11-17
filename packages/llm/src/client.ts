@@ -99,14 +99,28 @@ export type LlmErrorCode =
   | 'no-answer';
 
 export class LlmUnavailable extends Error {
+  /**
+   * One sentence for a person, with no per-model detail in it: what happened,
+   * and what can be done about it. It is what the panel and the sheet show;
+   * `reasons` and the request log keep the diagnosis.
+   *
+   * The distinction exists because the detail is *unreadable as a state*: a
+   * chain of six models that ended in "truncated before answering" is not a
+   * gateway that truncates, and an operator told that goes looking for the
+   * wrong fault.
+   */
+  readonly summary: string;
+
   constructor(
     readonly code: LlmErrorCode,
     readonly reasons: string[],
     /** The models this request actually asked, in the order it asked them. */
     readonly tried: string[] = [],
+    summary = '',
   ) {
     super(`llm unavailable (${code}): ${reasons.join('; ')}`);
     this.name = 'LlmUnavailable';
+    this.summary = summary || `llm unavailable (${code})`;
   }
 }
 
@@ -206,6 +220,10 @@ export interface LlmMetrics {
   deadlineMs: number;
   /** The token room a truncated answer is re-asked with. */
   reasoningFloor: number;
+  /** How many times it may be re-asked with more room before the walk moves on. */
+  growSteps: number;
+  /** The most room that re-ask may ask for. */
+  growCeiling: number;
   /** The least time left for that re-ask to be worth sending. */
   growMinMs: number;
   breaker: 'closed' | 'open' | 'half';
@@ -286,6 +304,23 @@ const ASK_DEADLINE_MS = 90_000;
  * reasoning model at the 160 tokens a chat line used to ask for.
  */
 const REASONING_FLOOR_TOKENS = 600;
+/**
+ * How many times a truncated answer is re-asked with more room.
+ *
+ * One doubling is what a small chat line usually needs. It is not always
+ * enough: measured on this deployment, a reasoning model spent 1 200 tokens
+ * thinking before it wrote a sentence, and a single grow still returned an
+ * empty answer whose `finish_reason` was `length`. The second step is what
+ * turns that from an error the operator reads in the panel into an answer the
+ * player never knew was coming.
+ */
+const GROW_STEPS = 2;
+/**
+ * The most room a truncated answer may be re-asked with. It is the ceiling the
+ * save schema puts on the configured budget, so a grown question never asks for
+ * a request the deployment could not have written by hand.
+ */
+const GROW_CEILING_TOKENS = 4_096;
 /**
  * The least time left in a question for the *grow* — asking a truncated model
  * again with twice the room — to be worth doing.
@@ -390,6 +425,10 @@ interface BlacklistPolicy {
   deadlineMs: number;
   /** The token room a truncated answer is re-asked with. */
   reasoningFloor: number;
+  /** How many times it may be re-asked with more room before the walk moves on. */
+  growSteps: number;
+  /** The most room that re-ask may ask for. */
+  growCeiling: number;
   /** The least time left for that re-ask to be worth sending. */
   growMinMs: number;
   /** Requests per minute the fast chain keeps out of the common window. */
@@ -417,6 +456,8 @@ function blacklistPolicy(env: NodeJS.ProcessEnv): BlacklistPolicy {
     attemptsPerAsk: envNumber(env, 'LLM_ATTEMPTS_PER_ASK', ATTEMPTS_PER_ASK, 1, 40),
     deadlineMs: envNumber(env, 'LLM_ASK_DEADLINE_MS', ASK_DEADLINE_MS, 2_000, 180_000),
     reasoningFloor: envNumber(env, 'LLM_REASONING_FLOOR_TOKENS', REASONING_FLOOR_TOKENS, 64, 8_000),
+    growSteps: envNumber(env, 'LLM_GROW_STEPS', GROW_STEPS, 0, 6),
+    growCeiling: envNumber(env, 'LLM_GROW_CEILING_TOKENS', GROW_CEILING_TOKENS, 600, 32_768),
     growMinMs: envNumber(env, 'LLM_GROW_MIN_MS', GROW_MIN_MS, 1_000, 120_000),
     fastReserve: envNumber(env, 'LLM_FAST_RESERVE_PER_MINUTE', 0, 0, 10_000),
     unfitBaseMs: envNumber(env, 'LLM_UNFIT_BASE_MS', UNFIT_BASE_MS, 60_000, 24 * 3_600_000),
@@ -486,7 +527,24 @@ export class LlmClient {
   private failed = 0;
   private cacheHits = 0;
   private lastModel: string | null = null;
+  /**
+   * The last *failure*, and nothing else. An answer erases it: a chain that has
+   * just answered is not in error, and the panel that reads this while a model
+   * is working was showing "last error: truncated before answering" hours after
+   * the truncation — a verdict about a question nobody was asking any more.
+   */
   private lastError: string | null = null;
+  /**
+   * The room the last questions needed.
+   *
+   * A truncation says the request was too small, and the client grows the ask
+   * to answer it. Remembering the grown room means the *next* question starts
+   * where the last one ended instead of being cut off on its own way to the
+   * same answer: the same chain that truncated once does not truncate twice.
+   * It is a fact about the network, never about the world, and the token room
+   * is not part of the state hash.
+   */
+  private grownFloor = 0;
 
   constructor(config: Partial<LlmConfig> = {}, deps: LlmDeps = {}) {
     // The environment is where a deployment puts the key and the chain, so it is
@@ -613,6 +671,8 @@ export class LlmClient {
       },
       deadlineMs: this.policy.deadlineMs,
       reasoningFloor: this.policy.reasoningFloor,
+      growSteps: this.policy.growSteps,
+      growCeiling: this.policy.growCeiling,
       growMinMs: this.policy.growMinMs,
       breaker: this.breakerState,
       breakerUntil: this.breakerUntil,
@@ -659,7 +719,12 @@ export class LlmClient {
       opts.chain === 'fast' ? 'fast' : opts.chain === 'vision' ? 'vision' : 'primary';
     if (!this.enabled) {
       this.log({ kind: 'ask', chain: chainName, model: null, tried: [], ok: false, latencyMs: 0, status: null, via: 'none', reason: 'not configured' });
-      throw new LlmUnavailable('not-configured', ['LITELLM_API_KEY is empty']);
+      throw new LlmUnavailable(
+        'not-configured',
+        ['LITELLM_API_KEY is empty'],
+        [],
+        'the gateway has no key: the world cannot think until one is set',
+      );
     }
 
     // A vision question carries the isometric crop of the map itself: the image
@@ -701,13 +766,18 @@ export class LlmClient {
       throw new LlmUnavailable('budget', [
         `${this.window.length} requests in the last minute, cap ${cap} for the ${chainName} chain`
         + (chainName === 'fast' ? '' : ` (${reserve} reserved for the fast chain)`),
-      ]);
+      ], [], `this minute's requests are spent (${this.window.length}/${cap} on the ${chainName} chain): the world keeps going and asks again in a moment`);
     }
 
     if (this.breakerState === 'open') {
       if (now < this.breakerUntil) {
         this.log({ kind: 'ask', chain: chainName, model: null, tried: [], ok: false, latencyMs: 0, status: null, via: 'none', reason: 'breaker open' });
-        throw new LlmUnavailable('breaker', ['the gateway answered nothing, resting until ' + this.breakerUntil]);
+        throw new LlmUnavailable(
+          'breaker',
+          ['the gateway answered nothing, resting until ' + this.breakerUntil],
+          [],
+          `the gateway answered nothing at all: resting for ${Math.max(0, Math.ceil((this.breakerUntil - now) / 1000))} s`,
+        );
       }
       this.breakerState = 'half';
     }
@@ -719,31 +789,41 @@ export class LlmClient {
     // catalogue, ordered by evidence, and no id attempted twice.
     const groups = await this.resolveChain(chainName);
     /**
-     * How the question walks the chain: **one round, one id of every group**.
+     * How the question walks the chain: **one group at a time, in the written
+     * order**.
      *
-     * Three ways of starving the cheap fallback were measured on this
+     * Three ways of starving the end of the chain were measured on this
      * deployment, and all three ended the same way — `synthetic/syn:small:text`,
      * the model that always answers, never asked, while the chat line fell back
      * to a reflex:
      *
-     *   - **the depth**: the walk spent every draw of the question inside the
-     *     first group before the groups behind it were ever opened;
-     *   - **the clock**: a slow or truncated id at the head spent the deadline
-     *     the models behind it never saw;
+     *   - **the depth**: a walk that stops early inside the first group never
+     *     opens the groups behind it;
+     *   - **the clock**: a slow or truncated id at the head spends the deadline
+     *     the models behind it never see;
      *   - **the lottery**: a surface is many ids of which few can answer a chat
      *     line (measured here: `groq/*` is eleven ids and four of them answer
      *     only 400/413, `ollama-cloud/*` is twenty-five ids with no credit), so
-     *     two draws inside one surface almost never find a working model.
+     *     an arbitrary draw inside one surface rarely finds a working model.
      *
-     * The walk is therefore **breadth first**: the first round asks one id from
-     * every group — the head of the chain, the cheap fallback, the surface
-     * behind gpt4free — and only the second round asks a second id from each.
-     * The fallback is asked by the second attempt of the question whatever the
-     * head does, while a head that answers still answers first, so the order the
-     * operator wrote is respected and only its *depth* is changed. The clock of
-     * the question is divided between the attempts of the round, so no single id
-     * can spend it alone, and the last group of a round is handed what is left —
-     * it is the model the operator pays for precisely because it answers.
+     * A group *is* a provider in the documented chains — `openrouter/free`,
+     * `ollama-cloud/*`, `groq/*`, `gemini/*`, `synthetic/…` — so walking the
+     * groups in order is exactly the rule the constitution states: every model a
+     * provider has behind its `*` is asked before the next provider is turned to.
+     * Inside a group the order is evidence, not typing (`ordered`), so the models
+     * that answered most are asked first and the ones that never answered are
+     * asked last; and a provider whose account refuses everybody is rested as a
+     * *surface* (`resolveChain`), so its group collapses to nothing instead of
+     * spending the question on twenty-five identical refusals.
+     *
+     * Two guards keep a deep provider from hiding the end of the chain, because
+     * an earlier version of this walk was measured losing exactly that: the small
+     * `synthetic` model, which always answers, was never asked while the chat
+     * fell back to a reflex. The clock of the question is divided between the
+     * group being walked and the groups behind it, so one hanging id cannot spend
+     * it alone; and the **last group is the world's last word** — it is always
+     * asked at least once, even when the attempt ceiling was spent before the
+     * walk reached it.
      */
     const budgetMs = opts.deadlineMs ?? this.policy.deadlineMs;
     const deadline = this.now() + budgetMs;
@@ -766,23 +846,62 @@ export class LlmClient {
       }
       return null;
     };
+    // Does a group still hold an id worth a request? `nextIn` consumes, so the
+    // reserve below asks the question without spending the answer.
+    const hasLeft = (index: number): boolean => {
+      const queue = queues[index];
+      for (let k = cursor[index]; k < queue.length; k++) {
+        const model = queue[k];
+        if (used.has(model.id)) continue;
+        if (opts.avoid?.includes(model.id)) continue;
+        if (!this.usable(model.id)) continue;
+        if (this.unfitReason(model.id)) continue;
+        return true;
+      }
+      return false;
+    };
+    // Every slot of every group, group by group: the walk is the queues
+    // concatenated, so a provider is exhausted before the next one is opened.
+    const turns: number[] = [];
+    queues.forEach((queue, index) => {
+      for (let k = 0; k < queue.length; k++) turns.push(index);
+    });
+    const lastGroup = queues.length - 1;
     let attempts = 0;
     let stopped: 'deadline' | 'ceiling' | null = null;
-    rounds:
-    while (attempts < this.policy.attemptsPerAsk) {
-      let served = 0;
-      for (let index = 0; index < queues.length; index++) {
-        if (attempts >= this.policy.attemptsPerAsk) {
+    for (const index of turns) {
+        const lastWord = index === lastGroup;
+        /**
+         * The ceiling is spent from the front, but **every provider behind the
+         * one being walked keeps one attempt**. Exhausting a surface before
+         * opening the next is the rule; letting that surface *eat the question*
+         * is not, and a provider of thirty ids whose models all refuse would do
+         * exactly that — the walk never descends, the operator's chain is three
+         * providers long on paper and one in practice, and every question is
+         * answered by the last word or by nobody. So a group may ask until
+         * `ceiling − (providers still holding a model behind it)`, which is the
+         * arithmetic of "one provider per group, in the written order" with a
+         * finite budget: deep at the head, and never deeper than the rest of the
+         * chain allows.
+         */
+        let reserve = 0;
+        for (let j = index + 1; j < queues.length; j++) if (hasLeft(j)) reserve++;
+        if (attempts >= this.policy.attemptsPerAsk - reserve && !lastWord) {
           stopped = 'ceiling';
-          break rounds;
+          continue;
+        }
+        // The last word spends at most one attempt past the ceiling: it is the
+        // model the operator keeps for precisely because it answers.
+        if (attempts > this.policy.attemptsPerAsk) {
+          stopped = 'ceiling';
+          break;
         }
         if (attempts > 0 && this.now() >= deadline) {
           stopped = 'deadline';
-          break rounds;
+          break;
         }
         const model = nextIn(index);
         if (!model) continue;
-        served++;
         // What this attempt may spend: its share of the clock still ahead,
         // divided between itself and the groups that come after it in this
         // round. A hanging model is cut at its share and the round goes on.
@@ -799,6 +918,10 @@ export class LlmClient {
           this.calls++;
           this.ok++;
           this.lastModel = model.id;
+          // An answer is the end of the errors before it: whatever a model was
+          // refused for is history, and the panel must not keep reading it as
+          // the state of the gateway.
+          this.lastError = null;
           this.recordSuccess(model.id);
           this.closeBreaker();
           if (!opts.avoid?.length) this.remember(key, out.content, model.id);
@@ -808,7 +931,10 @@ export class LlmClient {
           const reason = err instanceof Error ? err.message : String(err);
           const status = (err as { status?: number } | null)?.status ?? null;
           reasons.push(`${model.id}: ${reason}`);
-          this.lastError = reason;
+          // An attempt that failed is *not* the state of the gateway: the walk
+          // may still answer, and an operator reading "last error" while the
+          // chain works has been told a lie. The failure is in the log and in
+          // the metrics; only a question that ends unanswered is an error.
           // A request that never reached a model — the id answered "I do not
           // serve chat completions" — spent nothing at the provider, so it must
           // not spend the minute's window. Measured: a walk over four such ids
@@ -825,10 +951,6 @@ export class LlmClient {
             status, via: 'none', reason: reason.slice(0, 240),
           });
         }
-      }
-      // A round that found nothing to ask means every group is spent: the
-      // remaining attempts could only repeat ids already used.
-      if (served === 0) break;
     }
     // The breaker counts *questions the chain could not answer*, not attempts:
     // one unreachable gateway is one outage, however many models it held.
@@ -850,16 +972,33 @@ export class LlmClient {
         : stopped === 'deadline'
           ? 'deadline'
           : 'no-answer';
-    const silence = code === 'no-models'
-      ? 'the chain has no model to ask: check the surfaces against the gateway catalogue'
-      : code === 'all-benched'
-        ? `every model in the chain is benched (${benched} of ${candidates}`
-          + `${unfit ? `, and ${unfit} cannot serve a chat completion at all` : ''})`
-        : code === 'deadline'
-          ? `no answer within ${(opts.deadlineMs ?? this.policy.deadlineMs) / 1000} s: ${tried.length} models asked`
-          : 'no model answered';
+    /**
+     * A chain that only ever ran out of room has not failed: it was asked for
+     * too little. That is a different sentence to give an operator — one that
+     * points at the token budget — and it is the truth behind the message that
+     * read "truncated before answering" while the gateway was perfectly well.
+     */
+    const cutOff = reasons.length > 0
+      && reasons.every((reason) => /truncated|cut off/.test(reason));
+    const silence = cutOff
+      ? `every model was cut off before it finished: the answer needs more room than ${this.policy.growCeiling} tokens allow (${reasons.length} attempts)`
+      : code === 'no-models'
+        ? 'the chain has no model to ask: check the surfaces against the gateway catalogue'
+        : code === 'all-benched'
+          ? `every model in the chain is benched (${benched} of ${candidates}`
+            + `${unfit ? `, and ${unfit} cannot serve a chat completion at all` : ''})`
+          : code === 'deadline'
+            ? `no answer within ${(opts.deadlineMs ?? this.policy.deadlineMs) / 1000} s: ${tried.length} models asked`
+            // The last reason is the one that survived the walk, and it is what
+            // makes the sentence actionable ("fetch failed" is not a chain that
+            // is broken, it is a network that is not there).
+            : `no model answered after ${tried.length} ${tried.length === 1 ? 'attempt' : 'attempts'}`
+              + (reasons.length ? `: ${reasons[reasons.length - 1]}` : '');
+    // One sentence, not the whole autopsy: the per-model reasons are in the log
+    // and in `reasons`, and the panel reads this field as *the* state.
+    this.lastError = silence;
     this.log({ kind: 'ask', chain: chainName, model: null, tried, ok: false, latencyMs: 0, status: null, via: 'none', reason: reasons.join('; ').slice(0, 400) || silence });
-    throw new LlmUnavailable(code, reasons.length ? reasons : [silence], tried);
+    throw new LlmUnavailable(code, reasons.length ? reasons : [silence], tried, silence);
   }
 
   /**
@@ -980,6 +1119,7 @@ export class LlmClient {
       this.calls++;
       this.ok++;
       this.lastModel = model.id;
+      this.lastError = null;
       this.log({ kind: 'probe', chain: 'probe', model: model.id, tried: [model.id], ok: true, latencyMs, status: 200, via: 'network', reason: null });
       return { model: model.id, ok: true, latencyMs, answer: answer.slice(0, 400), error: null, status: 200 };
     } catch (err) {
@@ -1143,7 +1283,37 @@ export class LlmClient {
             : 2;
       tiers[tier].push(model);
     }
-    return tiers.flatMap((tier) => this.interleave(this.shuffled(tier)));
+    /**
+     * The tiers, ordered by what has been measured of them.
+     *
+     * The shuffle alone was fair but forgetful: a model that had answered two
+     * hundred questions and one that had answered once were interchangeable
+     * draws, and a group of twenty-five ids kept paying the same discovery cost
+     * every hour. Within a tier the models are now ranked by their record — the
+     * ones that answer most are asked first, the ones that fail most are asked
+     * last — and the shuffle is what breaks the ties, so equal models are still
+     * taken in a different order on every request. The tier itself is never
+     * crossed: an untried model is always asked before a model that has failed.
+     */
+    const ranked = (tier: number): LlmModel[] => {
+      const order = this.shuffled(tiers[tier]);
+      if (tier === 0) return order.sort((a, b) => this.serviceOf(b.id) - this.serviceOf(a.id));
+      if (tier === 2) return order.sort((a, b) => this.penaltyOf(a.id) - this.penaltyOf(b.id));
+      return order;
+    };
+    return [0, 1, 2].flatMap((tier) => this.interleave(ranked(tier)));
+  }
+
+  /** How often a model has served the world: answers, plus answers the world kept. */
+  private serviceOf(id: string): number {
+    const health = this.health.get(id);
+    return health ? health.successes + health.kept : 0;
+  }
+
+  /** How often a model has let the world down: failures, plus lines refused as wrong. */
+  private penaltyOf(id: string): number {
+    const health = this.health.get(id);
+    return health ? health.failures + health.refused : 0;
   }
 
   /** One model of each surface, then one more of each, until the list is spent. */
@@ -1318,14 +1488,21 @@ export class LlmClient {
     opts: { json?: boolean; maxTokens?: number; deadlineAt?: number },
   ): Promise<{ content: string; latencyMs: number }> {
     let lastError: Error | null = null;
-    const asked = opts.maxTokens ?? this.config.maxTokens;
-    let tokens = asked;
-    // Two attempts per model, as specified — plus one *grow* that is not a
-    // retry at all: a model cut off in the middle of its thinking did not fail,
-    // the request was too small, and asking it again with room to think is the
-    // first attempt done properly. A truncation never costs a model its place.
+    const asked = Math.max(0, opts.maxTokens ?? this.config.maxTokens);
+    // Where the question starts: the room the operator asked for, or the room
+    // the chain turned out to need (`grownFloor`), whichever is larger. Without
+    // that memory every question of the same chain paid for the same discovery.
+    let tokens = Math.min(this.policy.growCeiling, Math.max(asked, this.grownFloor));
+    // Two attempts per model, as specified — plus the *grows*, which are not
+    // retries at all: a model cut off in the middle of its thinking did not
+    // fail, the request was too small, and asking it again with room to think is
+    // the first attempt done properly. A truncation never costs a model its
+    // place. The ladder is documented (`LLM_GROW_STEPS`, `LLM_GROW_CEILING_TOKENS`):
+    // measured on this deployment, one doubling was not always enough — a
+    // reasoning model needed 2 000 tokens to say one sentence — and a truncation
+    // that gave up was reported to the operator as an error of the gateway.
     let failures = 0;
-    let grown = false;
+    let grows = 0;
     while (true) {
       // A retry is not owed to a question that has already run out of time: the
       // model behind it deserves the next question instead.
@@ -1342,17 +1519,23 @@ export class LlmClient {
       );
       try {
         const content = await this.once(model, messages, { ...opts, maxTokens: tokens, timeoutMs });
+        // A question that had to be grown is a question the chain needed more
+        // room for: the next one of the same shape starts there.
+        if (grows > 0) this.grownFloor = Math.max(this.grownFloor, tokens);
         return { content, latencyMs: this.now() - started };
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
-        if (!grown && (err as { truncation?: boolean } | null)?.truncation === true) {
-          // Twice the room needs roughly twice the time. A question whose share
-          // of the clock is nearly spent must not send that retry: it would be
-          // aborted at the floor, charged to a healthy model, and the walk would
-          // lose a turn it could have given to the next group.
+        if ((err as { truncation?: boolean } | null)?.truncation === true && grows < this.policy.growSteps) {
+          // More room needs more time. A question whose share of the clock is
+          // nearly spent must not send that retry: it would be aborted at the
+          // floor, charged to a healthy model, and the walk would lose a turn it
+          // could have given to the next group.
           if ((opts.deadlineAt ?? Infinity) - this.now() < this.policy.growMinMs) break;
-          grown = true;
-          tokens = Math.max(this.policy.reasoningFloor, asked * 2);
+          grows++;
+          tokens = Math.min(
+            this.policy.growCeiling,
+            Math.max(this.policy.reasoningFloor, tokens * 2),
+          );
           continue;
         }
         // Every other attempt is a failure of that model, and two in a row are
@@ -1447,6 +1630,14 @@ export class LlmClient {
         // An empty answer that is not a truncation is not an answer: it is the
         // model failing, and it is attributable (the chain must move on).
         throw Object.assign(new Error('empty answer'), { fault: true, noRetry: true });
+      }
+      // A JSON answer cut off in the middle is not an answer either — it cannot
+      // be parsed, and the caller's schema refuses it a moment later, one whole
+      // attempt wasted. A short structured answer is almost always the token
+      // room, so it is treated exactly as an answer that never came: grown, and
+      // never held against the model.
+      if (opts.json && finish === 'length') {
+        throw Object.assign(new Error('answer cut off: the JSON was incomplete'), { fault: false, noRetry: true, truncation: true });
       }
       return text;
     } catch (err) {

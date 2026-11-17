@@ -139,10 +139,24 @@ describe('the chain is configuration, not code', () => {
     const cfg = loadLlmConfig({});
     expect(cfg.chain.length).toBeGreaterThanOrEqual(1);
     expect(cfg.baseUrl).toContain('http');
-    // The documented defaults are the three the constitution names, group by group.
-    expect(DEFAULT_CHAIN).toBe('openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text');
-    expect(DEFAULT_FAST_CHAIN).toBe('openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:text,gpt4free/auto|gpt4free/free');
-    expect(DEFAULT_VISION_CHAIN).toBe('openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:vision');
+    // The documented defaults are the ones the constitution names, group by
+    // group: one provider per group, in this order, and synthetic as the last
+    // word. The groups are providers, so a wildcard is *all* of a provider's
+    // models and is spent before the next provider is reached.
+    expect(DEFAULT_CHAIN).toBe(
+      'openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:text|synthetic/syn:small:vision',
+    );
+    expect(DEFAULT_FAST_CHAIN).toBe(
+      'openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:text',
+    );
+    expect(DEFAULT_VISION_CHAIN).toBe(
+      'openrouter/free,ollama-cloud/*,groq/*,gemini/*,synthetic/syn:small:vision',
+    );
+    // Every default is a chain the server accepts: five groups, nothing empty.
+    for (const spec of [DEFAULT_CHAIN, DEFAULT_FAST_CHAIN, DEFAULT_VISION_CHAIN]) {
+      expect(validateChain(spec)).toEqual({ ok: true });
+      expect(parseChain(spec).length).toBe(5);
+    }
     // A surface is kept, flagged, and never confused with a model id.
     const parsed = parseChain('openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text');
     expect(parsed.map((g) => g.map((m) => m.id))).toEqual([
@@ -152,7 +166,7 @@ describe('the chain is configuration, not code', () => {
     ]);
     expect(parsed[0][1]).toEqual({ id: 'ollama-cloud/*', surface: 'ollama-cloud' });
     // The surfaces are reported to the panel, not silently dropped.
-    expect(parseChainDetailed(DEFAULT_CHAIN).surfaces).toEqual(['ollama-cloud', 'groq']);
+    expect(parseChainDetailed(DEFAULT_CHAIN).surfaces).toEqual(['ollama-cloud', 'groq', 'gemini']);
   });
 
   it('reads the deployment environment, because that is where the key lives', () => {
@@ -275,13 +289,14 @@ describe('degradation is the normal condition', () => {
     expect(c.metrics().models['model-a'].ttlMs).toBe(60_000);
   });
 
-  it('asks the cheap fallback in the first round, before the surface is spent', async () => {
-    // The bug this pins (measured on the deployment, not imagined): a surface of
-    // thirty-six ids took every draw of the walk — a speech model, a classifier,
-    // an account without credit — and `synthetic/syn:small:text`, the one model
-    // that always answers, was never asked. The walk is now breadth first: one
-    // id of every group per round, so the fallback is the **second distinct
-    // model asked**, whatever the head of the chain does.
+  it('spends a provider before opening the next one, and still asks the last word', async () => {
+    // The rule the constitution states: `provider/*` means *every model behind
+    // that provider*, so the walk is depth first — one group at a time, in the
+    // order the operator wrote. Two things had to survive that: a surface of
+    // thirty-six ids must not be able to spend the whole question (the attempt
+    // ceiling is what bounds it), and `synthetic/syn:small:text` — the model
+    // that always answers — must still be asked even when the ceiling was spent
+    // before the walk reached it.
     const fake = await gateway(
       () => ({ status: 500 }),
       { models: Array.from({ length: 12 }, (_, i) => `surf/id-${i}`) },
@@ -292,14 +307,48 @@ describe('degradation is the normal condition', () => {
     }, { random: () => 0.1 });
     const err = await ask(c).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LlmUnavailable);
-    const distinct = [...new Set(fake.order)];
-    expect(distinct[0].startsWith('surf/')).toBe(true);
-    expect(distinct[1]).toBe('synthetic/syn:small:text');
-    // The fallback is asked before the surface is given a second id: one dead
-    // id, then the model that answers — never a whole surface before it.
-    const beforeFallback = fake.order.slice(0, fake.order.indexOf('synthetic/syn:small:text'));
-    expect(new Set(beforeFallback).size).toBe(1);
+    // Every id of the surface before it, then the last word: no interleaving.
+    // (`fake.order` counts *requests*, and a failing model is retried once, so
+    // the ids — not the calls — are what shows the walk.)
+    const firstFallback = fake.order.indexOf('synthetic/syn:small:text');
+    expect(firstFallback).toBeGreaterThan(1);
+    const surfIds = new Set(fake.order.slice(0, firstFallback));
+    expect([...surfIds].every((id) => id.startsWith('surf/'))).toBe(true);
+    // The ceiling bounded the surface (8 attempts by default), minus the one
+    // attempt the group behind it keeps: seven ids of the surface, then the last
+    // word. The surface is deep, and depth is bounded by the chain behind it, not
+    // by itself.
+    expect(surfIds.size).toBe(7);
+    // And the last word of the chain was asked, which is the whole point of it.
+    expect(fake.order).toContain('synthetic/syn:small:text');
     expect((err as LlmUnavailable).code).toBe('no-answer');
+  });
+
+  it('never lets a deep provider eat the providers behind it', async () => {
+    // The failure this guards: a surface of thirty ids whose models all refuse
+    // spent the whole ceiling, so the walk never descended and the chain was
+    // three providers long on paper and one in practice. Each provider behind the
+    // one being walked keeps one attempt, so a single question touches all of
+    // them — and it is still depth first: every id of `a/*` before any of `b/*`.
+    const fake = await gateway(
+      () => ({ status: 500 }),
+      { models: ['a/1', 'a/2', 'a/3', 'a/4', 'a/5', 'b/1', 'b/2', 'b/3', 'b/4', 'b/5', 'cheap'] },
+    );
+    const c = client(fake, {
+      chain: parseChain('a/*,b/*,cheap'),
+      fastChain: parseChain('a/*,b/*,cheap'),
+    }, { random: () => 0.1 });
+    const err = await ask(c).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmUnavailable);
+    const distinct = [...new Set(fake.order)];
+    expect(distinct.some((id) => id.startsWith('a/'))).toBe(true);
+    expect(distinct.some((id) => id.startsWith('b/'))).toBe(true);
+    expect(distinct).toContain('cheap');
+    // Depth first: no `b/` request is made before the last `a/` one.
+    const lastA = fake.order.reduce((at, id, i) => (id.startsWith('a/') ? i : at), -1);
+    const firstB = fake.order.findIndex((id) => id.startsWith('b/'));
+    expect(lastA).toBeGreaterThanOrEqual(0);
+    expect(firstB).toBeGreaterThan(lastA);
   });
 
   it('asks the cheap last group even when the head of the chain spends the whole deadline', async () => {
@@ -948,5 +997,92 @@ describe('a key belongs to the endpoint it was written for', () => {
     // An explicit empty key is literal, even on an endpoint that has one.
     expect(resolveApiKey({ id: 'far-model', baseUrl: 'http://far.example/v1', apiKey: '' }, cfg))
       .toEqual({ key: '', source: 'none' });
+  });
+});
+
+describe('a truncation is the request being too small, never the gateway failing', () => {
+  it('climbs the ladder until the answer fits, and never blames the model', async () => {
+    // The operator's report: the panel kept saying "last error: truncated before
+    // answering". It was not the gateway and it was not the model — a reasoning
+    // model needs more room than a chat line asks for, and one doubling was not
+    // always enough. The room is asked for again, twice if need be, and the
+    // model keeps its health.
+    const fake = await gateway((_model, _n, body) => (Number(body.max_tokens) >= 1_200
+      ? { status: 200, content: '{"say":"here"}' }
+      : { status: 200, content: '', reasoning: 'thinking…', finishReason: 'length' }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    const out = await c.complete([{ role: 'user', content: 'are you there?' }], { maxTokens: 120 }) as { content: string };
+    expect(out.content).toContain('here');
+    // The first room, then the floor, then the second step of the ladder.
+    expect(fake.rooms).toEqual([120, 600, 1_200]);
+    expect(c.metrics().models['model-a'].failures).toBe(0);
+    expect(c.metrics().models['model-a'].blacklistedUntil).toBe(0);
+    expect(c.metrics().lastError).toBeNull();
+  });
+
+  it('remembers the room that was needed, so the next question is not cut off again', async () => {
+    // The discovery was being paid for on every question: same chain, same
+    // model, same three requests, for ever. The room a grown answer needed is
+    // kept, and the next question starts there.
+    const fake = await gateway((_model, _n, body) => (Number(body.max_tokens) >= 1_200
+      ? { status: 200, content: '{"say":"here"}' }
+      : { status: 200, content: '', reasoning: 'thinking…', finishReason: 'length' }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    await c.complete([{ role: 'user', content: 'first' }], { maxTokens: 120 });
+    await c.complete([{ role: 'user', content: 'second' }], { maxTokens: 120 });
+    // Three requests for the first question, one for the second.
+    expect(fake.rooms).toEqual([120, 600, 1_200, 1_200]);
+  });
+
+  it('gives up after the ladder, without benching the model and without a scare', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '', reasoning: '…', finishReason: 'length' }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    const err = await c.complete([{ role: 'user', content: 'never fits' }], { maxTokens: 120 })
+      .catch((e: unknown) => e) as LlmUnavailable;
+    expect(err).toBeInstanceOf(LlmUnavailable);
+    // Initial room plus two grows, and no more.
+    expect(fake.rooms.length).toBe(3);
+    expect(c.metrics().models['model-a'].failures).toBe(0);
+    expect(c.metrics().models['model-a'].blacklistedUntil).toBe(0);
+    // The sentence names the cause, not one model's line: this is a budget the
+    // operator can raise, not a provider that is down.
+    expect(err.summary).toMatch(/cut off/i);
+    expect(err.summary).not.toMatch(/HTTP/);
+  });
+
+  it('treats a JSON answer cut off in the middle as a truncation, not as an answer', async () => {
+    // A half-object parses to nothing and the schema of the caller refuses it a
+    // moment later, one attempt wasted. It is the room, so it is grown.
+    const fake = await gateway((_model, _n, body) => (Number(body.max_tokens) >= 600
+      ? { status: 200, content: '{"action":"forage","x":3,"y":4,"minutes":5}' }
+      : { status: 200, content: '{"action":"fora', finishReason: 'length' }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    const out = await c.complete([{ role: 'user', content: 'what next' }], { json: true, maxTokens: 120 }) as { content: string };
+    expect(jsonFromText(out.content)).toMatchObject({ action: 'forage' });
+    expect(fake.rooms).toEqual([120, 600]);
+  });
+
+  it('does not keep a failure as the state of the gateway once a model answers', async () => {
+    // What the panel showed: "last error: truncated before answering" hours
+    // after a truncation, while the chain was answering every question. An
+    // attempt that failed is a log line; an *unanswered question* is an error.
+    const fake = await gateway((model) => (model === 'head' ? { status: 500 } : { status: 200, content: 'ok' }));
+    const c = client(fake, { chain: parseChain('head,tail') }, { random: () => 0.999 });
+    const out = await c.complete([{ role: 'user', content: 'hello' }]) as { model: string };
+    expect(out.model).toBe('tail');
+    expect(c.metrics().failed).toBe(1);
+    expect(c.metrics().lastError).toBeNull();
+  });
+
+  it('says one sentence when a question ends unanswered, and the log keeps the autopsy', async () => {
+    const fake = await gateway(() => ({ status: 503 }));
+    const c = client(fake, { chain: parseChain('model-a') }, { random: () => 0.999 });
+    const err = await c.complete([{ role: 'user', content: 'hello' }]).catch((e: unknown) => e) as LlmUnavailable;
+    expect(err.summary).toMatch(/no model answered after 1 attempt/);
+    expect(err.reasons[0]).toContain('HTTP 503');
+    expect(c.metrics().lastError).toBe(err.summary);
+    // A sentence, not a transcript: the panel shows it beside the state of the
+    // gateway, and three models of detail in that line is unreadable.
+    expect(c.metrics().lastError!.length).toBeLessThanOrEqual(240);
   });
 });
