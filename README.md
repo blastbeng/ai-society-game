@@ -7253,6 +7253,36 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**The deploy (2026-11-17, session 68) was built from the commit, not from the tree.**
+The shared worktree carries another task's live editor work
+(`apps/web/src/render/world.ts` — 84 lines against its own commit, `GroundEditor.tsx`
+with new `data-*` hooks, `paint-check.mjs` and three untracked scripts/screenshots),
+and `scripts/build.sh` builds the *working tree*, so the two images were built
+**from a clean worktree of the pushed commit** (`git worktree add /opt/s67-build
+9ecb610 --detach`): `npm install` 18 s, `npm run typecheck` clean, the web, server
+and llm suites (**44 files / 407 tests**) green, `npm run build` exit 0 (web
+`index-DYgMKMHL.js` 1 091 kB / 337 kB gzip), both images built. The artifacts were
+**verified by grep**, because a green script is not a proof of what it built: the
+server bundle carries `RETIRED_FAST_CHAINS` (2 hits) and this session's cut-off
+summary (1), the web bundle carries this session's i18n phrase and **no**
+`data-shape`/`data-preset` — strings that exist only in the other task's
+uncommitted editor work. The full suite (**77 files / 821 tests**) had already run
+green in the shared tree. Then `sudo systemctl restart docker-compose@ai-society-game`
+(never `docker compose up -d`): healthy after 8 probes, `/api/status` answered
+(world `society`, tick 8 338, will enabled), and the three chains read back from
+`data/world.db` are exactly the ones the constitution writes — the boot migrated
+the old fast chain that ended at a vision model.
+
+**Declared divergence (2026-11-17, session 68).** Another task's commit (`8c93e05`)
+landed on `origin/main` while this session's commit was being made, and both touched
+`README.md` and `project_vision.md`. This session's commit was rebased onto it in a
+temporary worktree (`9ecb610`) and pushed; **the shared worktree still stands at the
+un-rebased `9f36616`**, because moving its branch would mean writing
+`apps/web/src/render/world.ts`, which another task is editing at this moment. Nothing
+of theirs was touched or stashed. Remedy for whoever works in that tree next, once
+the editor work is committed: `git rebase origin/main` — the two trees differ only by
+`8c93e05`, which the rebase brings in.
+
 **2026-11-17, session 68 — the x86 host answered, and its checkout was not ours.**
 `ssh ops@192.0.2.12` was up, but `/home/ops/ai-society-game` stands at
 `033a393` — another lineage, with another task's untracked `scripts/.probe-tmp.ts`
