@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PLAYER, WORLD, beltOf, brushCells, craterOf, fuelAt, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith,
-  levelOfHeight, shiftVolumeM3, stormForcings, strikeAt, strokeTiles, weatherAt,
+  PLAYER, WORLD, beltOf, brushCells, craterOf, fuelAt, groundBiasOf, groundPlaneOf, groundShapeOf, heightAt, heightWith,
+  levelOfHeight, shiftVolumeM3, stormForcings, strikeAt, strokeTiles, ventOf, weatherAt,
   weatherCategory, windCompass,
   type ClimateField, type GroundMode, type WeatherCategory,
 } from '@ais/world';
@@ -564,6 +564,113 @@ export function QuakeForm({
       <p className="act-hint">{t.quakeSides.replace('{m}', String(Math.round(throwM * 5) / 10))}</p>
 
       <ConfirmButton confirm={confirm} busy={busy} label={t.quakeApply} confirmLabel={t.quakeConfirm} onAct={() => void apply()} />
+      {msg ? <div className="act-msg">{msg}</div> : null}
+      <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
+    </div>
+  );
+}
+
+/**
+ * A vent: matter that **arrives** as well as leaves.
+ *
+ * The hand gives one number — how much matter comes to the surface — and the
+ * form says what that number means in the world: the cone it builds, the summit
+ * hollow it cuts into its own top, the apron that runs out, and the ground it is
+ * open above. It is not a hole and the form does not pretend otherwise: a hole
+ * takes from one place and lays it on another, a rupture moves one side down and
+ * the other up, and this is the only one of the three where the ground **gains**
+ * — from below, and the form says how much went up and how much came back down.
+ *
+ * Every number is read with `ventOf`, the same function the server records the
+ * act with, so the preview cannot promise a mountain the world will not build.
+ */
+export function EruptForm({
+  lang, seed, point, onChanged, onDone, onPreview,
+}: ActCommon & {
+  onPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
+}) {
+  const t = dict(lang);
+  const [liftedM3, setLifted] = useState<number>(PLAYER.ERUPT_M3);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const field = useMemo(
+    () => ventOf({ x: point.x, y: point.y, liftedM3, tick: 0, by: '' }, seed),
+    [seed, point.x, point.y, liftedM3],
+  );
+  const here = heightAt(seed, point.x, point.y);
+
+  // The ring on the ground is the cone's own foot, which is the ground the vent
+  // will really stand on: a preview that drew the apron's reach would promise a
+  // patch of mountain the act does not build.
+  useEffect(() => {
+    onPreview({ x: point.x, y: point.y, radiusTiles: Math.max(1, Math.round(field.coneTiles)) });
+    return () => onPreview(null);
+  }, [point.x, point.y, field.coneTiles, onPreview]);
+  const volume = (v: number): string => (v >= 1_000_000
+    ? `${Math.round(v / 100_000) / 10}M m³`
+    : `${Math.round(v / 1_000)}k m³`);
+  const metres = (tiles: number): number => Math.round(tiles * WORLD.TILE_METRES);
+
+  const apply = async (): Promise<void> => {
+    if (busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.erupt({ x: point.x, y: point.y, liftedM3 });
+      setMsg(t.eruptDone
+        .replace('{m}', String(Math.round(result.field.coneM)))
+        .replace('{tiles}', String(Math.round(result.field.coneTiles)))
+        .replace('{n}', String(result.hits.length)));
+      setConfirm(false);
+      onChanged();
+    } catch (err) {
+      setMsg(refusalText(lang, err, t.eruptRefused));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="act-form">
+      <p className="act-hint">{t.eruptHint}</p>
+
+      <label className="act-row">
+        <span>{t.eruptVolume}</span>
+        <input
+          type="range"
+          min={Math.log10(PLAYER.ERUPT_M3_MIN)}
+          max={Math.log10(PLAYER.ERUPT_M3_MAX)}
+          step={0.02}
+          value={Math.log10(liftedM3)}
+          onChange={(e) => { setLifted(10 ** Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{volume(liftedM3)}</b>
+      </label>
+
+      <div className="act-preview">
+        <span>{t.eruptCone}</span>
+        <b>{Math.round(field.coneM)} m ↑ · {metres(field.coneTiles)} m</b>
+      </div>
+      <div className="act-preview">
+        <span>{t.eruptHollow}</span>
+        <b>−{Math.round(field.craterM)} m</b>
+        <span className="act-arrow">·</span>
+        <span>{t.eruptGround}</span>
+        <b>{Math.round(here)} → {Math.round(here + field.coneM - field.craterM)} m</b>
+      </div>
+      <div className="act-preview">
+        <span>{t.eruptApron}</span>
+        <b>{metres(field.flowTiles)} m</b>
+      </div>
+      <p className="act-hint">{t.eruptLedger}</p>
+
+      <ConfirmButton confirm={confirm} busy={busy} label={t.eruptApply} confirmLabel={t.eruptConfirm} onAct={() => void apply()} />
       {msg ? <div className="act-msg">{msg}</div> : null}
       <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
     </div>

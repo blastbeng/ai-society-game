@@ -11,11 +11,17 @@
  *   ./node_modules/.bin/tsx scripts/measure-erupt.ts
  */
 import {
-  WORLD, bellSum, eruptionsBorn, heightAt, heightWith, levelOfHeight, ventOf, ventShift,
+  PLAYER, WORLD, bellSum, classifyBiome, eruptionsBorn, findSpawn, hashSeed, heightAt, heightWith,
+  levelOfHeight, sampleTerrain, ventOf, ventShift,
 } from '@ais/world';
 
 const SPAWN = { x: 1_200, y: 2_400 };
-const SEEDS = [7_331, 4_242, 99, 4_211, 777, 31_337];
+/**
+ * The seeds measured: five arbitrary ones and **the seed the shipped world
+ * starts with** (`hashSeed('society')`), because the numbers that matter are
+ * the ones the running world really has.
+ */
+const SEEDS = [7_331, 4_242, 99, 4_211, 777, 31_337, hashSeed('society')];
 const DAYS = 400;
 
 function round(v: number, digits = 1): number {
@@ -28,7 +34,7 @@ const area = WORLD.TILE_METRES * WORLD.TILE_METRES;
 
 console.log('what the hand may do (the geometry of a vent):');
 console.log('  volume m³     cone r      cone h    hollow h   apron r    net ground');
-for (const v of [WORLD.PLAYER.ERUPT_M3_MIN, WORLD.PLAYER.ERUPT_M3, WORLD.PLAYER.ERUPT_M3_MAX]) {
+for (const v of [PLAYER.ERUPT_M3_MIN, PLAYER.ERUPT_M3, PLAYER.ERUPT_M3_MAX]) {
   const field = ventOf({ x: SPAWN.x, y: SPAWN.y, liftedM3: v, tick: 0, by: 'measure' }, 7_331);
   const shift = ventShift({ x: SPAWN.x, y: SPAWN.y, liftedM3: v, tick: 0, by: 'measure' }, 7_331, 'm');
   const net = (v * WORLD.ERUPT_CONE_SHARE) + (v * WORLD.ERUPT_FLOW_SHARE) - (shift.vent?.returnedM3 ?? 0);
@@ -47,6 +53,21 @@ for (const v of [200_000, 2_000_000]) {
   console.log(`  ${v} m³ → cone holds ${Math.round(built)} m³ (${round(100 * built / v)} % of what came up)`);
 }
 
+/** Tiles from a place to the nearest volcanic ground, sampled every 20 tiles. */
+function nearestVolcanic(seed: number, at: { x: number; y: number }, reach: number): number | null {
+  let best = Infinity;
+  for (let y = -reach; y <= reach; y += 20) {
+    for (let x = -reach; x <= reach; x += 20) {
+      const d = Math.hypot(x, y);
+      if (d >= best) continue;
+      const t = sampleTerrain(seed, at.x + x, at.y + y);
+      if (classifyBiome(t, { kind: null, surface: 0, depth: 0 }) !== 'volcanic') continue;
+      best = d;
+    }
+  }
+  return Number.isFinite(best) ? best : null;
+}
+
 console.log('\nthe world opens its own vents (volcanic ground inside its reach):');
 let total = 0;
 for (const seed of SEEDS) {
@@ -54,13 +75,16 @@ for (const seed of SEEDS) {
   total += vents.length;
   const first = vents[0];
   const where = first ? `first at ${round(first.tick / 1_440)} d, ${Math.round(first.liftedM3)} m³` : 'none';
-  console.log(`  seed ${String(seed).padStart(6)}: ${String(vents.length).padStart(2)} vents — ${where}`);
+  const spawn = findSpawn(seed);
+  const volcanic = nearestVolcanic(seed, spawn, 6_000);
+  const near = volcanic === null ? 'no volcanic ground within 24 km' : `nearest volcanic ground ${Math.round(volcanic)} t away`;
+  console.log(`  seed ${String(seed).padStart(10)}: ${String(vents.length).padStart(2)} vents — ${where} (${near})`);
 }
 console.log(`  ${total} over ${SEEDS.length} seeds × ${DAYS} days = one every ${round(SEEDS.length * DAYS / Math.max(1, total))} days`);
 
 console.log('\nwhat a body meets at the mouth:');
-const shift = ventShift({ x: SPAWN.x, y: SPAWN.y, liftedM3: WORLD.PLAYER.ERUPT_M3, tick: 0, by: 'measure' }, 7_331, 'm');
-const field = ventOf({ x: SPAWN.x, y: SPAWN.y, liftedM3: WORLD.PLAYER.ERUPT_M3, tick: 0, by: 'measure' }, 7_331);
+const shift = ventShift({ x: SPAWN.x, y: SPAWN.y, liftedM3: PLAYER.ERUPT_M3, tick: 0, by: 'measure' }, 7_331, 'm');
+const field = ventOf({ x: SPAWN.x, y: SPAWN.y, liftedM3: PLAYER.ERUPT_M3, tick: 0, by: 'measure' }, 7_331);
 for (const t of [0, 0.5, 1]) {
   const x = Math.round(SPAWN.x + field.coneTiles * t);
   const h = heightWith(7_331, x, SPAWN.y, [shift]) - heightAt(7_331, x, SPAWN.y);

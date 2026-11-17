@@ -1,8 +1,10 @@
-import { clamp, smoothstep } from './noise';
+import { clamp, hash4, smoothstep } from './noise';
 import { FIRE, WORLD } from './params';
 import { groundFood } from './biomes';
 import { tileAt } from './chunk';
 import { weatherAt, type ClimateForcing } from './weather';
+import { ventFieldOf } from './eruption';
+import type { GroundShift } from './ground';
 
 /**
  * The ground can burn.
@@ -503,4 +505,43 @@ export function smokeAt(fires: readonly Fire[] | undefined, x: number, y: number
 export function fuelAt(seed: number, x: number, y: number): number {
   const t = tileAt(seed, x, y);
   return groundFood(t.biome, t.moisture, !!t.water);
+}
+
+/**
+ * The fronts an eruption starts: the places its cone and its flows reached that
+ * can take a spark.
+ *
+ * It lives here and not beside the vent's geometry because a fire is fire's
+ * business, and because the module that owns the ground must never depend on
+ * this one: the ground is read on every tile of every chunk, and it must not
+ * carry the fire through the chunk generator to be read.
+ *
+ * Which tiles are chosen is a hash of the place and the minute, so a replay
+ * lights the same ground; whether they *burn* is the question the world asks of
+ * any spark (`ignitionRefusal`: water, no fuel, rain, damp air), and a flow that
+ * ran into a river or over wet rock lights nothing at all.
+ */
+export function ventFires(seed: number, shift: GroundShift, firstSeq: number): Fire[] {
+  const field = ventFieldOf(shift);
+  if (!field) return [];
+  const r = Math.max(1, field.coneTiles + field.flowTiles);
+  const out: Fire[] = [];
+  for (let i = 0; i < WORLD.ERUPT_FIRES_MAX; i++) {
+    const a = 2 * Math.PI * hash4(seed ^ 0x2c19, Math.round(shift.x) + i, Math.round(shift.y), 5);
+    const d = r * (0.35 + 0.65 * hash4(seed ^ 0x2c19, Math.round(shift.x) + i, Math.round(shift.y), 6));
+    const x = Math.round(shift.x + Math.cos(a) * d);
+    const y = Math.round(shift.y + Math.sin(a) * d);
+    if (tileAt(seed, x, y).water) continue;
+    if (ignitionRefusal(seed, shift.tick, x, y) != null) continue;
+    const head = headOf(seed, shift.tick, x, y);
+    out.push({
+      id: `fire-${firstSeq + out.length}`,
+      x, y, tick: shift.tick,
+      dx: head.dx, dy: head.dy, windSpeed: head.windSpeed,
+      radii: new Array(FIRE.SECTORS).fill(FIRE.SPARK_TILES) as number[],
+      until: null,
+      by: shift.by,
+    });
+  }
+  return out;
 }

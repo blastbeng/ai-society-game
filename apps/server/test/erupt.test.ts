@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WORLD, eruptionInBucket, eruptionsBorn, heightAt, heightWith } from '@ais/world';
+import { WORLD, eruptionInBucket, eruptionsBorn, heightAt, heightWith, ventDeltaAt } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import { stepRuntime, type WorldRuntime } from '../src/sim';
 
@@ -74,6 +74,16 @@ beforeAll(async () => {
     payload: { currentPassword: 'default', newPassword: PASSWORD },
   });
   expect(changed.statusCode).toBe(200);
+  // This world is moulded on a seed measured to hold volcanic ground inside its
+  // own reach (7 331: seventeen vents over four hundred days, the first on day
+  // 62). The world's own mouth is the planet's answer, and a world whose region
+  // holds none is a world that does not erupt — which is a fact about that
+  // world, not a thing to fake. The shipped world is one of those; this test
+  // needs a world that does.
+  const reset = await server.app.inject({
+    method: 'POST', url: '/api/world/reset', cookies: { ais_session: cookie }, payload: { seed: 7_331 },
+  });
+  expect(reset.statusCode).toBe(200);
   const st = await state();
   seed = st.world.seed;
   spawn = { x: st.world.spawn.x, y: st.world.spawn.y };
@@ -134,23 +144,29 @@ describe('a vent brings matter up, and the world reads the mountain it leaves', 
 
   it('really stands the ground up, and cuts its own summit out of the cone', async () => {
     const out = (await erupt({ x: spawn.x - 30, y: spawn.y + 24, liftedM3: 4_000_000 })).json() as EruptOut;
-    const moved = rt.sim.ground;
+    // This vent alone: the ground the previous acts of this file left is their
+    // own, and what is being measured here is one cone.
+    const one = rt.sim.ground.filter((s) => s.id === out.shift.id);
     const { cx, cy } = out.field;
-    const atVent = heightWith(seed, cx, cy, moved) - heightAt(seed, cx, cy);
+    const atVent = heightWith(seed, cx, cy, one) - heightAt(seed, cx, cy);
     // The ground at the mouth is the cone as it stands: the cone less the summit.
     expect(atVent).toBeGreaterThan(10);
     expect(atVent).toBeLessThanOrEqual(out.field.coneM + 0.001);
     // A tile on the cone's flank is lower than the mouth, and one at the rim of
     // the bell is the planet's own ground to the metre.
     const flank = Math.round(out.field.coneTiles * 0.6);
-    expect(heightWith(seed, cx + flank, cy, moved) - heightAt(seed, cx + flank, cy)).toBeLessThan(atVent);
+    expect(ventDeltaAt(out.field, cx + flank, cy)).toBeLessThan(atVent);
     const rim = Math.ceil(out.field.coneTiles) + 1;
-    expect(heightWith(seed, cx + rim, cy, moved) - heightAt(seed, cx + rim, cy)).toBeCloseTo(0, 6);
-    // And the apron lies on ground that is lower than the ground the vent opened
-    // on: the flow ran downhill, because the ground said so.
+    expect(ventDeltaAt(out.field, cx + rim, cy)).toBe(0);
+    // And the apron is laid where the flow ran, thin and positive: the matter
+    // that came out of the mouth is on the ground it crossed. (That it ran
+    // *downhill* is the world test's, on ground that has a fall line; on a plain
+    // the seed picks the direction, as it does for a storm's path.)
     const fx = Math.round(cx + out.field.flowX);
     const fy = Math.round(cy + out.field.flowY);
-    expect(heightAt(seed, fx, fy)).toBeLessThan(heightAt(seed, cx, cy));
+    const onApron = heightWith(seed, fx, fy, one) - heightAt(seed, fx, fy);
+    expect(onApron).toBeGreaterThan(0);
+    expect(onApron).toBeLessThan(atVent);
   });
 
   it('takes the mountain back through the ground’s own route', async () => {

@@ -42,12 +42,9 @@
 import { bell, bellSum } from './bell';
 import { clamp, hash4 } from './noise';
 import { WORLD } from './params';
-import { heightAt } from './terrain';
-import { tileAt } from './chunk';
-import { headOf, ignitionRefusal } from './fire';
-import { FIRE } from './params';
+import { heightAt, sampleTerrain } from './terrain';
+import { classifyBiome } from './biomes';
 import type { Body } from './body';
-import type { Fire } from './fire';
 import type { GroundShift } from './ground';
 
 function round(v: number, digits: number): number {
@@ -128,6 +125,20 @@ export interface VentHit {
   health: number;
 }
 
+/**
+ * Dry ground, for the one question the planet is asked here: *is this ground
+ * volcanic rock under the sky?* A vent does not open under water, so the water
+ * of the sample is none.
+ */
+const DRY_GROUND = { kind: null, surface: 0, depth: 0 } as const;
+
+/**
+ * The weak point of each world, once found. A cache of a pure function of the
+ * seed and the spawn — evicting an entry costs one climb and can never change
+ * the world, exactly like the spawn's own cache.
+ */
+const SITES = new Map<string, { x: number; y: number } | null>();
+
 /** The tile area the lattice sums are measured in. */
 function tileArea(): number {
   return WORLD.TILE_METRES * WORLD.TILE_METRES;
@@ -166,18 +177,23 @@ export function ventOf(eruption: Eruption, seed: number): VentField {
   const area = tileArea();
   const coneM = (v * WORLD.ERUPT_CONE_SHARE) / Math.max(1e-9, bellSum(eruption.x, eruption.y, coneTiles) * area);
   const flowTiles = coneTiles * WORLD.ERUPT_FLOW_OF_CONE;
+  // Where the apron lies: the fall line, at a distance its own radius further
+  // out than the cone's foot, so the flow starts at the vent's edge.
+  const bearing = fallLineAt(seed, eruption.x, eruption.y);
+  const reach = coneTiles + flowTiles * WORLD.ERUPT_FLOW_REACH_OF_TILES;
+  const flowX = Math.cos(bearing) * reach;
+  const flowY = Math.sin(bearing) * reach;
+  // The apron's volume is spread over the lattice it will really cover, at the
+  // centre it will really have: a bell summed at some other centre would promise
+  // a depth the ground does not get.
   const flowM = flowTiles > 0
-    ? (v * WORLD.ERUPT_FLOW_SHARE) / Math.max(1e-9, bellSum(0, 0, flowTiles) * area)
+    ? (v * WORLD.ERUPT_FLOW_SHARE) / Math.max(1e-9, bellSum(eruption.x + flowX, eruption.y + flowY, flowTiles) * area)
     : 0;
   const craterTiles = coneTiles * WORLD.ERUPT_CRATER_OF_CONE;
   // The hollow is a share of the cone's own height: what the summit gives back
   // is a *shape* the eruption leaves, and a hollow deeper than the cone it is
   // cut into is not a hollow.
   const craterM = coneM * WORLD.ERUPT_CRATER_DEPTH_OF_CONE;
-  // Where the apron lies: the fall line, at a distance its own radius further
-  // out than the cone's foot, so the flow starts at the vent's edge.
-  const bearing = fallLineAt(seed, eruption.x, eruption.y);
-  const reach = coneTiles + flowTiles * WORLD.ERUPT_FLOW_REACH_OF_TILES;
   return {
     cx: eruption.x,
     cy: eruption.y,
@@ -187,8 +203,8 @@ export function ventOf(eruption: Eruption, seed: number): VentField {
     craterTiles,
     flowM,
     flowTiles,
-    flowX: Math.cos(bearing) * reach,
-    flowY: Math.sin(bearing) * reach,
+    flowX,
+    flowY,
   };
 }
 
@@ -256,14 +272,15 @@ export function ventDeltaAt(field: VentField, x: number, y: number): number {
   return delta;
 }
 
-/** Tiles from a point to the nearest ground the vent touched. */
+/** Tiles from a point to the nearest ground the vent touched: zero inside it. */
 export function ventDistanceAt(field: VentField, x: number, y: number): number {
-  const d = Math.hypot(x - field.cx, y - field.cy);
-  if (field.flowTiles > 0) {
-    const df = Math.hypot(x - (field.cx + field.flowX), y - (field.cy + field.flowY));
-    return Math.min(d, Math.max(0, df - (field.flowTiles - field.coneTiles)));
-  }
-  return d;
+  const cone = Math.max(0, Math.hypot(x - field.cx, y - field.cy) - field.coneTiles);
+  if (field.flowTiles <= 0) return cone;
+  const flow = Math.max(
+    0,
+    Math.hypot(x - (field.cx + field.flowX), y - (field.cy + field.flowY)) - field.flowTiles,
+  );
+  return Math.min(cone, flow);
 }
 
 /** Whether a tile is part of the eruption — the ground it built or ran over. */
@@ -324,39 +341,6 @@ export function ventHits(field: VentField, bodies: readonly Body[]): VentHit[] {
 }
 
 /**
- * The fronts an eruption starts: places its flows reached that can take a spark.
- *
- * Which tiles are chosen is a hash of the place and the minute, so a replay
- * lights the same ground; whether they *burn* is the question the world asks of
- * any spark (`ignitionRefusal`: water, no fuel, rain, damp air), and a flow that
- * ran into a river or over wet rock lights nothing at all.
- */
-export function ventFires(seed: number, shift: GroundShift, firstSeq: number): Fire[] {
-  const field = ventFieldOf(shift);
-  if (!field) return [];
-  const r = Math.max(1, field.coneTiles + field.flowTiles);
-  const out: Fire[] = [];
-  for (let i = 0; i < WORLD.ERUPT_FIRES_MAX; i++) {
-    const a = 2 * Math.PI * hash4(seed ^ 0x2c19, Math.round(shift.x) + i, Math.round(shift.y), 5);
-    const d = r * (0.5 + 0.5 * hash4(seed ^ 0x2c19, Math.round(shift.x) + i, Math.round(shift.y), 6));
-    const x = Math.round(shift.x + Math.cos(a) * d);
-    const y = Math.round(shift.y + Math.sin(a) * d);
-    if (tileAt(seed, x, y, []).water) continue;
-    if (ignitionRefusal(seed, shift.tick, x, y) != null) continue;
-    const head = headOf(seed, shift.tick, x, y);
-    out.push({
-      id: `fire-${firstSeq + out.length}`,
-      x, y, tick: shift.tick,
-      dx: head.dx, dy: head.dy, windSpeed: head.windSpeed,
-      radii: new Array(FIRE.SECTORS).fill(FIRE.SPARK_TILES) as number[],
-      until: null,
-      by: shift.by,
-    });
-  }
-  return out;
-}
-
-/**
  * The weight the chronicle gives an eruption: a logarithm of the matter it
  * brought up, because what a person notices is the order of magnitude of a
  * mountain that was not there before.
@@ -367,14 +351,99 @@ export function eruptionSeverity(liftedM3: number): number {
 }
 
 /**
+ * How much a place looks like the weak point of the crust: the mountain mask the
+ * ground already carries (the same one `classifyBiome` reads to call ground
+ * volcanic), with the height breaking the ties so a summit wins over a shoulder.
+ *
+ * It is a *reading of the planet*, not a table of volcanoes: nothing here names
+ * a place.
+ */
+function weaknessAt(seed: number, x: number, y: number): number {
+  const t = sampleTerrain(seed, x, y);
+  return t.mountain * 0.55 + t.ridge * 0.45 + t.height * 1e-5;
+}
+
+/** Whether the ground at a point is the volcanic rock the ground itself calls that. */
+function isVolcanic(seed: number, x: number, y: number): boolean {
+  return classifyBiome(sampleTerrain(seed, x, y), DRY_GROUND) === 'volcanic';
+}
+
+/**
+ * The best volcanic point of a square of ground, read on a lattice and never on
+ * a table: the *highest* weak point wins, because that is the summit of the
+ * province and not its foot.
+ */
+function scanVolcanic(
+  seed: number,
+  cx: number,
+  cy: number,
+  half: number,
+  step: number,
+): { x: number; y: number; weakness: number } | null {
+  let best: { x: number; y: number; weakness: number } | null = null;
+  for (let y = -half; y <= half; y += step) {
+    for (let x = -half; x <= half; x += step) {
+      // The reach is a disc and not a square: a place in the corner of the box
+      // is further from the band than the world may look.
+      if (Math.hypot(x, y) > half) continue;
+      const px = Math.round(cx + x);
+      const py = Math.round(cy + y);
+      if (!isVolcanic(seed, px, py)) continue;
+      const weakness = weaknessAt(seed, px, py);
+      if (!best || weakness > best.weakness) best = { x: px, y: py, weakness };
+    }
+  }
+  return best;
+}
+
+/**
+ * The place where the world's own vents open: the highest volcanic ground its
+ * own region offers.
+ *
+ * The search is two reads of the field and never a uniform draw. A draw over the
+ * reach hit the volcanic ground of the shipped seed about once in three thousand
+ * days, because a province is a few hundred tiles wide inside a disc of a
+ * million; the *coarse* read finds the province itself, and the *fine* read
+ * finds its summit. It costs a few hundred readings of the terrain field, and it
+ * is paid **once per world**: this is a cache of a pure function of the seed and
+ * the spawn, like the spawn's own, and the runtime warms it when the world is
+ * built (never inside a tick).
+ *
+ * The answer is `null` when the world's own region holds no volcanic ground: a
+ * world with no such ground has no eruptions, and that is the truth about it
+ * rather than a reason to put a volcano where the map is pretty.
+ */
+export function ventSiteOf(
+  seed: number,
+  spawn: { x: number; y: number },
+): { x: number; y: number } | null {
+  const key = `${seed}:${Math.round(spawn.x)},${Math.round(spawn.y)}`;
+  const hit = SITES.get(key);
+  if (hit !== undefined) return hit;
+
+  const reach = WORLD.ERUPT_REACH_TILES;
+  const coarse = scanVolcanic(seed, spawn.x, spawn.y, reach, WORLD.ERUPT_SEEK_STEP_TILES);
+  let site: { x: number; y: number } | null = null;
+  if (coarse) {
+    // The province is found; its summit is one cell finer.
+    const fine = scanVolcanic(
+      seed, coarse.x, coarse.y,
+      WORLD.ERUPT_SEEK_STEP_TILES, WORLD.ERUPT_REFINE_STEP_TILES,
+    );
+    site = fine ? { x: fine.x, y: fine.y } : { x: coarse.x, y: coarse.y };
+  }
+  SITES.set(key, site);
+  return site;
+}
+
+/**
  * The eruption the world opens in one bucket of minutes, or `null`.
  *
- * Whether a bucket carries one is a hash. **Where** is not a uniform draw: the
- * world looks at a handful of places inside its reach and opens the vent only
- * where its own ground is volcanic rock — the ground the generator already
- * classified as such — so the answer is the planet's and not a list of places
- * somebody wrote down. A world whose reach holds no volcanic ground is a world
- * with no eruptions, and that is the truth about it.
+ * Whether a bucket carries one is a hash; **where** is the planet's answer —
+ * the weak point of the world's own ground (`ventSiteOf`) — so the same world
+ * keeps erupting where its crust is thin, and a mountain a range away grows
+ * over centuries the way one does. A world with no volcanic ground inside the
+ * reach never opens a vent.
  */
 export function eruptionInBucket(
   seed: number,
@@ -383,32 +452,15 @@ export function eruptionInBucket(
 ): Eruption | null {
   const salt = 0x6d31;
   if (hash4(seed ^ salt, bucket, 1, 0) >= WORLD.ERUPT_CHANCE) return null;
-  let bestX = 0;
-  let bestY = 0;
-  let bestHeight = -Infinity;
-  let found = false;
-  for (let i = 0; i < WORLD.ERUPT_CANDIDATES; i++) {
-    const a = 2 * Math.PI * hash4(seed ^ salt, bucket, 20 + i, 1);
-    const d = WORLD.ERUPT_REACH_TILES * Math.sqrt(hash4(seed ^ salt, bucket, 20 + i, 2));
-    const x = Math.round(spawn.x + Math.cos(a) * d);
-    const y = Math.round(spawn.y + Math.sin(a) * d);
-    if (tileAt(seed, x, y, []).biome !== 'volcanic') continue;
-    const h = heightAt(seed, x, y);
-    if (h > bestHeight) {
-      bestHeight = h;
-      bestX = x;
-      bestY = y;
-      found = true;
-    }
-  }
-  if (!found) return null;
+  const site = ventSiteOf(seed, spawn);
+  if (!site) return null;
   const u = hash4(seed ^ salt, bucket, 3, 0);
   const lo = WORLD.ERUPT_WORLD_M3_MIN;
   const hi = WORLD.ERUPT_WORLD_M3_MAX;
   const liftedM3 = lo * (hi / lo) ** (u * u);
   return {
-    x: bestX,
-    y: bestY,
+    x: site.x,
+    y: site.y,
     liftedM3: round(liftedM3, 0),
     tick: bucket * WORLD.ERUPT_BUCKET_MINUTES,
     by: 'world',

@@ -4102,3 +4102,76 @@ geometry and session 63 (the LLM walk) was landing while this one was running;
 this session therefore worked only on files nobody else held, staged its own
 paths explicitly, and never stashed, rebased or reverted another task's work. The
 number 63 was already used when the documentation was written, hence 64.
+
+## Session 65 — an eruption is matter that arrives from below (2026-11-17)
+
+*The third geometry of moved ground. The bowl takes from one patch and lays it on
+another; the rupture moves one side down and the other up; a vent is the one that
+the ground could not say before, because its ledger is open to the planet's
+interior. The decisions below are binding.*
+
+**A vent is a `GroundShift` with a `vent` in it (2026-11-17).** Not a new kind of
+state, not a new layer in the tile pipeline: `GroundShift.vent?: VentLine` beside
+`fault`, `GroundShape.vent?: VentField` beside `fault`, and one branch in
+`groundDeltaAt`, one in `shiftCoversAt`, one fold in `shapeKey` and one in
+`groundSignature`. Everything that walks, wets, draws and takes back ground
+therefore reads a mountain that came up from below with no idea that it did, and
+`/api/world/ground/:id` gives it back. Consequence: **any future geometry of moved
+ground is a line on this record, never a new record** — the readers of the
+elevation field must never learn a second kind of ground.
+
+**The ledger is stated, never hidden (2026-11-17).** This is the only act whose
+matter crosses the boundary of the surface world, so the record carries both
+numbers: `liftedM3` (what came up) and `returnedM3` (what the summit gave back as
+it fell in), and the chronicle and the journal report them. The alternative —
+forcing the shape to be volume-neutral by taking the cone's matter from a crater
+nearby — was rejected outright: it would make an eruption a bowl with a heap on
+top, which is a different physical event wearing the same name. **The rule for
+the future**: a mechanism that is open to a reservoir must say how much it took
+from it, in the record, not in a comment.
+
+**One number decides the shape (2026-11-17).** The volume brought up is the act's
+only input. The cone's radius grows with the **cube root** of it (`ERUPT_RADIUS_TILES_PER_CBRT_M3
+0.28` tiles per ∛m³, which puts a cinder cone at ~33° and a 2 000 000 m³ vent at
+35 tiles and 92 m); its height is that volume over the **lattice sum** of its own
+footprint (`bell.ts`, one bell for the whole family); the summit hollow is 30 % of
+the cone's radius and 35 % of its height; the apron is 14 % of the matter spread
+over 2.4 cone radii. Measured: 200 000 m³ → 16.4 tiles / 42.5 m, 2 000 000 →
+35.3 / 91.7, 200 000 000 → 163.7 / 425.4. No shape is a parameter a hand can set.
+
+**A flow runs down the fall line at the vent, not toward a ring's minimum
+(2026-11-17).** The apron's centre is placed by `fallLineAt` — the gradient of the
+ground over `ERUPT_FLOW_READ_TILES`, with the seed picking a direction on ground
+that has none. This is deliberately *not* the 16-direction search the bowl's
+deposit uses (`ground.ts`): a heap of fallen matter settles toward the lowest
+point within reach, while lava leaves the vent and runs where the ground is
+steepest-down **at the point it leaves**. Two questions, two readings; neither is
+a copy of the other.
+
+**The world opens its own vents where its own ground is volcanic (2026-11-17).**
+The selector is the biome the generator already classifies (`volcanic`: mountain
+mask > 0.78, height > 520 m, warm), read on dry ground. There is no table of
+volcanoes anywhere. And the **search is a lattice read of the region, not a
+uniform draw** — measured: a draw over a 2 400-tile reach found the volcanic
+ground of the shipped seed about once in three thousand days, because a province
+is a few hundred tiles wide inside a disc of a million. `ventSiteOf` reads the
+region at `ERUPT_SEEK_STEP_TILES` and refines the province it found at
+`ERUPT_REFINE_STEP_TILES`; it costs a few hundred readings of the terrain field,
+is cached per (seed, spawn) like the spawn itself, and the runtime **warms it in
+`spawnFor`, never inside a tick**.
+
+**A world with no volcanic ground does not erupt, and that is a fact about it
+(2026-11-17).** Measured over seven seeds × 400 days: four erupt (9 to 24 vents,
+one every 23 to 80 days, the first between day 28 and day 174), three have no
+vent at all — **including the shipped world** (`hashSeed('society')`, whose
+nearest volcanic ground is 1 019 tiles out and too small for the reading lattice).
+This is stated in the README and not papered over: the hand's `POST
+/api/world/erupt` works anywhere it can reach, the world's own mouth is its own
+ground's answer.
+
+**The fire of an eruption lives in `fire.ts`, not in `eruption.ts` (2026-11-17).**
+`eruption.ts` must stay a pure geometry module with no dependency on the chunk
+generator (`ground.ts` → `eruption.ts` is a path every tile of every chunk takes;
+`fire.ts` → `chunk.ts` → `ground.ts` would close a cycle through it). So
+`ventFires` sits in `fire.ts` beside the ignition rules it uses — the same reason
+`ventFieldOf` returns geometry and never spawns anything.

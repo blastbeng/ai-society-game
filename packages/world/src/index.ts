@@ -1,6 +1,7 @@
 export * from './params';
 export * from './noise';
 export * from './terrain';
+export * from './bell';
 export * from './ground';
 export * from './fire';
 export * from './pick';
@@ -13,6 +14,7 @@ export * from './weather';
 export * from './front';
 export * from './fall';
 export * from './fault';
+export * from './eruption';
 export * from './body';
 export * from './policy';
 export * from './perception';

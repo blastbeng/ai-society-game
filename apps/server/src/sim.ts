@@ -6,6 +6,7 @@ import {
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Technique, type Weather, type WeatherCategory,
+ eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
@@ -135,6 +136,11 @@ export function spawnFor(seed: number): SpawnPoint {
   if (hit) return hit;
   const spawn = findSpawn(seed);
   SPAWN_CACHE.set(seed, spawn);
+  // The weak point of this world's own ground is found here, once, while the
+  // world is being built: the search reads a few hundred places of the terrain
+  // field, and a tick must never pay for it. It is a cache of a pure function of
+  // the seed, so a replay reaches the same vent in the same place.
+  ventSiteOf(seed, spawn);
   return spawn;
 }
 
@@ -524,6 +530,73 @@ function advanceFalls(rt: WorldRuntime, prevTick: number): SimEvent[] {
 }
 
 /**
+ * The ground the world builds itself.
+ *
+ * An eruption is the third geometry of matter moving (`eruption.ts`): the record
+ * it leaves in `rt.sim.ground` is a `GroundShift` like a bowl is, so the tiles,
+ * the water, the walk and the drawing read it with no idea that a mountain came
+ * up from below. What is new here is only *where* it happens — the world weighs
+ * the places inside its reach and opens a vent only where **its own ground is
+ * volcanic rock** — and that the ledger is open to depth: the record states what
+ * came up and what went back down, so nothing is quietly invented.
+ *
+ * It is decided on the bucket of simulated time the clock crosses into, from the
+ * seed alone. The world's own volumes are bounded (`ERUPT_WORLD_M3_*`) because a
+ * cone is derived from the field across its whole footprint and the tick has
+ * fifty milliseconds; a hand opens a bigger vent outside the tick.
+ */
+function advanceEruptions(rt: WorldRuntime, prevTick: number): SimEvent[] {
+  const B = WORLD.ERUPT_BUCKET_MINUTES;
+  const tick = rt.row.tick;
+  const bucket = Math.floor(tick / B);
+  if (Math.floor(prevTick / B) === bucket) return [];
+  const eruption = eruptionInBucket(rt.row.seed, bucket, rt.spawn);
+  if (!eruption) return [];
+  // The id is the bucket's: a world restored just before its own eruption cannot
+  // open the same vent twice.
+  const shiftId = `vent-${rt.row.seed.toString(36)}-${bucket}`;
+  if (rt.sim.ground.some((s) => s.id === shiftId)) return [];
+  const shift = ventShift(eruption, rt.row.seed, shiftId);
+  const field = ventFieldOf(shift);
+  if (!field) return [];
+  // Replaced, never mutated: the body layer, the renderer and the browser
+  // compare these lists by content.
+  rt.sim.ground = [...rt.sim.ground, shift];
+  const fires = ventFires(rt.row.seed, shift, rt.sim.fireSeq);
+  if (fires.length > 0) {
+    rt.sim.fireSeq += fires.length;
+    rt.sim.fires = [...rt.sim.fires, ...fires];
+  }
+  const hits = ventHits(field, rt.sim.bodies);
+  for (const hit of hits) {
+    const body = rt.sim.bodies.find((b) => b.id === hit.bodyId);
+    if (!body) continue;
+    // The mouth adds a wound and takes health; whether the body dies of it is its
+    // own physiology's business, on the ticks that follow.
+    body.injury = Math.min(1, body.injury + hit.injury);
+    body.health = Math.max(0, body.health - hit.health);
+  }
+  return [{
+    kind: 'vent',
+    severity: eruptionSeverity(eruption.liftedM3),
+    data: {
+      at: { x: eruption.x, y: eruption.y },
+      liftedM3: Math.round(eruption.liftedM3),
+      returnedM3: Math.round(shift.vent?.returnedM3 ?? 0),
+      coneM: Math.round(field.coneM),
+      coneTiles: Math.round(field.coneTiles),
+      craterM: Math.round(field.craterM),
+      flowTiles: Math.round(field.flowTiles),
+      hurt: hits.length,
+      fires: fires.length,
+      groundId: shift.id,
+      by: 'world',
+      clock: worldTime(tick),
+    },
+  }];
+}
+
+/**
  * The ground the world breaks itself.
  *
  * A rupture is the other geometry of matter moving (`fault.ts`): the record it
@@ -611,6 +684,10 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // rupture is a `GroundShift` like a bowl, so the scarp is drawn, walked and
   // wetted by machinery that never learns there was an earthquake.
   out.push(...advanceFaults(rt, prevTick));
+  // And it builds its own ground, where its own ground is volcanic: a vent is a
+  // `GroundShift` like a bowl, so the cone is drawn, walked and wetted by the
+  // machinery that never learns a mountain came up from below.
+  out.push(...advanceEruptions(rt, prevTick));
   // The band breathes the air of the world, perturbations included: handed in
   // once per tick, and the body layer sees the same weather as the sky.
   out.push(...advanceFires(rt));

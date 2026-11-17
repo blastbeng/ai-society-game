@@ -213,6 +213,19 @@ const meteorSchema = z.object({
 });
 
 /**
+ * An eruption called by a hand: a place and how much matter comes to the
+ * surface. Everything the vent *is* — the cone, the summit hollow, the apron and
+ * the ground the apron runs down — is derived from that volume by `eruption.ts`,
+ * so the schema has nothing else to say and the ceilings are `PLAYER.ERUPT_*`,
+ * checked by the act itself.
+ */
+const eruptSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  liftedM3: z.number().finite().optional(),
+});
+
+/**
  * A rupture called by a hand: a place, a throw and how long the line runs. The
  * strike is deliberately absent — the grain of the ground at that point decides
  * which way it breaks, as the wind of a place decides where a storm goes — and
@@ -919,6 +932,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
     try {
       const result = player.quake(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /**
+   * Open a vent. An eruption is matter that **arrives** as well as leaves, and it
+   * is written as the record the ground already keeps (`GroundShift`), so the
+   * cone, the hollow and the apron are drawn, walked, wetted and taken back by
+   * the machinery that was already there. The hand gives the volume; the volume
+   * and the fall line of the ground give everything else.
+   */
+  app.post('/api/world/erupt', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = eruptSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.erupt(rt, req.user!, parsed.data);
       applySavedWorld(store, rt);
       return result;
     } catch (err) {

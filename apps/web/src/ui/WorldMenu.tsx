@@ -5,7 +5,7 @@ import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld,
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
-import { FireForm, GroundForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
+import { EruptForm, FireForm, GroundForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
 import { CloseIcon } from './Icons';
 
@@ -20,7 +20,7 @@ import { CloseIcon } from './Icons';
  * the three that change the world open their own short form inside the menu, on
  * the same tile, with the preview drawn where the change will land.
  */
-type Step = 'menu' | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake';
+type Step = 'menu' | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt';
 
 interface Props {
   hit: WorldHit;
@@ -197,6 +197,9 @@ export function WorldMenu({
       case 'quake':
         setStep('quake');
         break;
+      case 'erupt':
+        setStep('erupt');
+        break;
       case 'unfire':
       case 'unground':
       case 'unforce':
@@ -223,6 +226,7 @@ export function WorldMenu({
     : step === 'storm' ? t.stormTitle
       : step === 'meteor' ? t.fallTitle
       : step === 'quake' ? t.quakeTitle
+      : step === 'erupt' ? t.eruptTitle
       : step === 'dig' ? t.groundTitle
         : step === 'burn' ? t.fireTitle : title;
   const seed = world?.seed ?? 0;
@@ -337,6 +341,16 @@ export function WorldMenu({
             point={point}
             onChanged={onChanged}
             onDone={onClose}
+          />
+        ) : null}
+        {step === 'erupt' ? (
+          <EruptForm
+            lang={lang}
+            seed={seed}
+            point={point}
+            onChanged={onChanged}
+            onDone={onClose}
+            onPreview={onWeatherPreview}
           />
         ) : null}
         {step === 'dig' ? (

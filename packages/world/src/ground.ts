@@ -1,8 +1,11 @@
-import { clamp, smoothstep } from './noise';
+import { bell, bellSum } from './bell';
+import { clamp } from './noise';
 import { PLAYER, WORLD } from './params';
 import { faultBounds, faultCoversAt, faultDeltaAt, faultFieldOf } from './fault';
+import { ventBounds, ventCoversAt, ventDeltaAt, ventFieldOf } from './eruption';
 import { heightAt, LAPSE_PER_M, MOISTURE_PER_M, type TerrainSample } from './terrain';
 import type { FaultField, FaultLine } from './fault';
+import type { VentField, VentLine } from './eruption';
 
 /**
  * The ground can move, and the world reads the ground it stands on.
@@ -125,6 +128,16 @@ export interface GroundShift {
    * `fault.ts` owns the geometry; this field is only what it needs to say.
    */
   fault?: FaultLine;
+  /**
+   * The record is an **eruption** and not a bowl: a vent that brought matter up
+   * from below and left a cone, a summit hollow and an apron of what ran out.
+   * It is the third geometry of the same fact — the ground moved — and the only
+   * one whose ledger is open to the planet's interior, which the record states
+   * (`liftedM3` up, `returnedM3` back down) instead of hiding. `eruption.ts`
+   * owns the geometry; every reader of the elevation field already draws, wets
+   * and walks it.
+   */
+  vent?: VentLine;
 }
 
 /**
@@ -190,6 +203,8 @@ export interface GroundShape {
    * before they ask it for a bowl's volumes.
    */
   fault?: FaultField;
+  /** The vent this record is, when it is one: a cone over a hollow, and an apron. */
+  vent?: VentField;
 }
 
 /** How far the deposit's centre sits from the bowl, in deposit radii. */
@@ -210,29 +225,6 @@ const GRADIENT_HALO_TILES = 2;
 export const GROUND_MODES: readonly GroundMode[] = ['dig', 'raise', 'level', 'fill', 'smooth'];
 
 
-
-/** A bell: full strength at the centre, exactly zero at the rim, smooth. */
-function profile(distance: number, radius: number): number {
-  if (radius <= 0 || distance >= radius) return 0;
-  return 1 - smoothstep(0, 1, distance / radius);
-}
-
-/**
- * The lattice sum of a bell. It is what turns a depth into a volume and back,
- * and it is computed on the same integer lattice the tiles use, so the volume
- * that leaves is exactly the volume that arrives.
- */
-function latticeSum(cx: number, cy: number, radius: number): number {
-  let sum = 0;
-  const x0 = Math.ceil(cx - radius);
-  const x1 = Math.floor(cx + radius);
-  const y0 = Math.ceil(cy - radius);
-  const y1 = Math.floor(cy + radius);
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) sum += profile(Math.hypot(x - cx, y - cy), radius);
-  }
-  return sum;
-}
 
 /**
  * The tiles a hand's drag crossed, one per lattice point on the line between two
@@ -549,8 +541,12 @@ function shapeKey(seed: number, s: GroundShift): string {
   const line = s.fault
     ? `f:${s.fault.dxTiles}:${s.fault.dyTiles}:${s.fault.widthTiles}:${s.fault.fadeTiles}`
     : 'b';
+  const vent = s.vent
+    ? `v:${s.vent.coneM}:${s.vent.coneTiles}:${s.vent.craterM}:${s.vent.craterTiles}:`
+      + `${s.vent.flowM}:${s.vent.flowTiles}:${s.vent.flowDX}:${s.vent.flowDY}`
+    : 'n';
   return `${seed}:${s.x}:${s.y}:${s.radiusTiles}:${s.dropM}:${s.spreadTiles}:${s.mode ?? 'dig'}:`
-    + `${plane}:${strength}:${bias}:${volume}:${paint}:${line}`;
+    + `${plane}:${strength}:${bias}:${volume}:${paint}:${line}:${vent}`;
 }
 
 /**
@@ -592,6 +588,39 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
       pitM: 0,
       biasM: 0,
       fault: field,
+    };
+    SHAPES.set(key, shape);
+    if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
+    return shape;
+  }
+
+  // An eruption is the third geometry: a cone that came up from below, a summit
+  // that fell back in, and an apron where the flow ran. It has no bowl and no
+  // heap, and its readers below ask `eruption.ts` for the offset itself.
+  const vent = ventFieldOf(shift);
+  if (vent) {
+    const box = ventBounds(vent);
+    const shape: GroundShape = {
+      bowlX: vent.cx,
+      bowlY: vent.cy,
+      bowlR: vent.coneTiles,
+      depositX: vent.cx + vent.flowX,
+      depositY: vent.cy + vent.flowY,
+      depositR: vent.flowTiles,
+      dropM: vent.coneM,
+      bowlDepthM: 0,
+      depositM: vent.flowM,
+      volumeM3: Math.abs(shift.vent?.liftedM3 ?? 0),
+      minX: box.minX,
+      minY: box.minY,
+      maxX: box.maxX,
+      maxY: box.maxY,
+      mode: 'dig',
+      planeM: null,
+      strength: 0,
+      pitM: 0,
+      biasM: 0,
+      vent,
     };
     SHAPES.set(key, shape);
     if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
@@ -658,8 +687,8 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
   const depositX = bowlX + Math.cos(bestAngle) * distance;
   const depositY = bowlY + Math.sin(bestAngle) * distance;
 
-  const bowlSum = paint ? paint.sum : latticeSum(bowlX, bowlY, r);
-  const depositSum = carries ? latticeSum(depositX, depositY, depositR) : 0;
+  const bowlSum = paint ? paint.sum : bellSum(bowlX, bowlY, r);
+  const depositSum = carries ? bellSum(depositX, depositY, depositR) : 0;
   const tileArea = WORLD.TILE_METRES * WORLD.TILE_METRES;
   // The volume is what the *painted* ground gives or takes, at the depth the
   // hand chose; the other end receives exactly that volume, spread over its own
@@ -739,12 +768,12 @@ function deltaOfShift(
       ? Math.max(0, shape.planeM - standing) * paintWeight
       : 0;
     const pit = shape.pitM > 0
-      ? -shape.pitM * profile(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR)
+      ? -shape.pitM * bell(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR)
       : 0;
     return lift + pit;
   }
-  const bellWeight = profile(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR);
-  const circleWeight = profile(Math.hypot(x - shape.bowlX, y - shape.bowlY), shape.bowlR);
+  const bellWeight = bell(Math.hypot(x - shape.depositX, y - shape.depositY), shape.depositR);
+  const circleWeight = bell(Math.hypot(x - shape.bowlX, y - shape.bowlY), shape.bowlR);
   const bowlWeight = shape.paint ? (shape.mode === 'raise' ? bellWeight : paintWeight) : circleWeight;
   const depositWeight = shape.paint ? (shape.mode === 'raise' ? paintWeight : bellWeight) : bellWeight;
   return shape.depositM * depositWeight - shape.bowlDepthM * bowlWeight;
@@ -783,6 +812,12 @@ export function groundDeltaAt(
     // opposite signs, so nothing here is taken from or laid on another place.
     if (shape.fault) {
       delta += faultDeltaAt(shape.fault, x, y);
+      continue;
+    }
+    // A vent adds the cone, takes back the summit and lays the apron, all as a
+    // function of the point alone: nothing here reads the standing ground.
+    if (shape.vent) {
+      delta += ventDeltaAt(shape.vent, x, y);
       continue;
     }
     delta += deltaOfShift(shape, planet + delta, neighbourMean, x, y);
@@ -882,6 +917,8 @@ export function shiftCoversAt(seed: number, shift: GroundShift, x: number, y: nu
   // both directions along the line and nowhere off it.
   const field = faultFieldOf(shift);
   if (field) return faultCoversAt(field, x, y);
+  const vent = ventFieldOf(shift);
+  if (vent) return ventCoversAt(vent, x, y);
   const shape = groundShapeOf(seed, shift);
   if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) return false;
   if (shape.paint && paintedWeightAt(shape.paint, x, y) > 0) return true;
@@ -997,6 +1034,19 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
     // A painted footprint is part of the shape of the world: two strokes that
     // took different ground are two different grounds for every cache that is
     // keyed by this signature.
+    // An eruption's cone, hollow and apron are part of the shape of the world.
+    if (s.vent) {
+      for (const v of [
+        s.vent.coneM, s.vent.coneTiles, s.vent.craterM, s.vent.craterTiles,
+        s.vent.flowM, s.vent.flowTiles, s.vent.flowDX, s.vent.flowDY, s.vent.liftedM3,
+      ]) {
+        const n = Math.round(v * 100);
+        fold(n);
+        fold(n >> 8);
+        fold(n >> 16);
+        fold(n >> 24);
+      }
+    }
     if (s.cells) {
       fold(s.cells.length);
       fold(s.cells.length >> 8);

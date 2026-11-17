@@ -82,6 +82,7 @@ const T = {
     fallStruck: 'The ground was struck from the sky.',
     groundMoved: 'The ground was moved from outside.',
     quakeStruck: 'The ground broke along a line.',
+    ventOpened: 'The ground opened: a cone came up from below.',
     groundLevelled: 'The ground was levelled from outside.',
     groundFilled: 'A hollow was filled from outside.',
     groundSmoothed: 'The ground was raked from outside.',
@@ -161,6 +162,7 @@ const T = {
     fallStruck: 'Il suolo è stato colpito dal cielo.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
     quakeStruck: 'Il suolo si è rotto lungo una linea.',
+    ventOpened: 'Il suolo si è aperto: un cono è salito da sotto.',
     groundLevelled: 'La terra è stata spianata dall’esterno.',
     groundFilled: 'Una cavità è stata riempita dall’esterno.',
     groundSmoothed: 'La terra è stata levigata dall’esterno.',
@@ -427,6 +429,33 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         lines.push(`${d.hurt} ${lang === 'it' ? 'persone gettate a terra' : 'people thrown down'}`);
       }
       return story(t.quakeStruck, lines);
+    }
+    case 'vent': {
+      // A vent is matter that arrived: where it opened, what it built, what it
+      // cut into its own top and what ran out — and the ledger, because this is
+      // the one geometry of moved ground whose books are open to depth.
+      const at = d.at as { x?: number; y?: number } | undefined;
+      const place = at && typeof at.x === 'number' && typeof at.y === 'number'
+        ? `${lang === 'it' ? 'a' : 'at'} ${num(at.x)}, ${num(at.y)}`
+        : null;
+      const lines: Array<string | null> = [place];
+      if (typeof d.coneM === 'number') {
+        lines.push(`${num(d.coneM, 0)} m ${lang === 'it' ? 'di cono' : 'of cone'}` +
+          (typeof d.coneTiles === 'number' ? ` · ${num(d.coneTiles, 0)} ${lang === 'it' ? 'tessere' : 'tiles'}` : ''));
+      }
+      if (typeof d.craterM === 'number') {
+        lines.push(`−${num(d.craterM, 0)} m ${lang === 'it' ? 'in cima' : 'at the summit'}`);
+      }
+      if (typeof d.liftedM3 === 'number') {
+        lines.push(`${num(d.liftedM3 / 1_000, 0)}k m³ ${lang === 'it' ? 'saliti' : 'up'}`);
+      }
+      if (typeof d.hurt === 'number' && d.hurt > 0) {
+        lines.push(`${d.hurt} ${lang === 'it' ? 'persone colpite' : 'people hurt'}`);
+      }
+      if (typeof d.fires === 'number' && d.fires > 0) {
+        lines.push(`${d.fires} ${lang === 'it' ? 'incendi' : 'fires'}`);
+      }
+      return story(t.ventOpened, lines);
     }
     case 'ground': {
       // Which verb moved it is part of what happened: ground that was levelled,

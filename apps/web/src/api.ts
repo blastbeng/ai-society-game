@@ -88,6 +88,15 @@ export const api = {
     field: { halfTiles: number; widthTiles: number; fadeTiles: number; throwM: number };
     hits: Array<{ bodyId: string; injury: number }>;
   }> => request('/api/world/quake', { method: 'POST', body: JSON.stringify(req) }),
+  // A vent opened by a hand: how much matter comes up, and where. The cone, the
+  // summit hollow and the apron are the volume's and the ground's answers.
+  erupt: (req: { x: number; y: number; liftedM3?: number }): Promise<{
+    eruption: { x: number; y: number; liftedM3: number };
+    shift: { id: string };
+    field: { coneM: number; coneTiles: number; craterM: number; flowTiles: number; flowX: number; flowY: number };
+    fires: Array<{ id: string }>;
+    hits: Array<{ bodyId: string; injury: number }>;
+  }> => request('/api/world/erupt', { method: 'POST', body: JSON.stringify(req) }),
   // A storm raised by a hand: a strength, a radius and a life. Where it goes is
   // the wind's answer — the act reports the pace the world gave it.
   storm: (req: { x: number; y: number; strength?: number; radiusTiles?: number; minutes?: number }): Promise<{

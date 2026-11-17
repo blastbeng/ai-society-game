@@ -481,10 +481,19 @@ keeps Rule Zero — mechanisms, never content):
    fault, not a bowl — a line of ground that moves, one side down and the other
    up by the same amount, with a throw, a length, the grain of the relief for a
    strike and the world breaking the most broken place it can reach).
-   **Still to come in this line**: the **eruption**, which is matter that
-   *arrives* as well as leaves — the one geometry of the three that the ground
-   machinery still cannot express, and it may not be faked with a crater either.
-2. **Ground sculpting as a tool** — **started and shipped in its first half**
+   and the **eruption** (2026-11-17, session 65: matter that *arrives* as well as
+   leaves — a cone whose radius follows the cube root of the volume, a summit
+   hollow cut out of its own top, an apron down the fall line, and a record that
+   states what came up and what went back down; the world opens its own vents
+   where its own ground is volcanic rock, one every 23 to 80 days on the seeds
+   that have such ground). **The three geometries the ground can move in are now
+   complete**: a bowl, a line, a vent.
+2. **Ground sculpting as a tool** — **and now a mode of its own**: the owner
+   asked (2026-11-17) for a real **terrain editor**, because the single form is
+   not enough and the ring it draws on the map is not a preview anybody can read:
+   brush shapes (disc, line, rectangle), water moved and removed, lakes, rivers
+   and mountains — all of them as *moved ground*, never as painted water.
+   **Started and shipped in its first half**
    (2026-11-17, session 56, §5): the ground is now **painted by dragging**, with
    dig and raise, a brush width, the depth, the distance the matter is laid, and
    the moved volume, the resulting heights, the level and the area shown before
@@ -5882,6 +5891,80 @@ e l'acqua è dentro di me, ma non so dove trovarla."* (`openrouter/free`), and
 world. Full suite: see §6.
 
 ## 6. Audits of this session
+
+### Session 65 — an eruption is matter that arrives from below (2026-11-17)
+
+**The problem.** The ground could move in two geometries: a bowl that takes from
+one patch and lays the same volume on another, and a rupture that moves one side
+down and the other up. Both are *closed ledgers*. Neither can say the one thing a
+vent says — **the ground gains matter, from below** — and the open line in §1 of
+the README said so: it may not be faked with a crater.
+
+**The unit.** `packages/world/src/eruption.ts`, a third geometry on the same
+record (`GroundShift.vent`), so every reader of the elevation field — tiles,
+water, the walk, the air above, the drawing, `/api/world/ground/:id` — draws,
+wets, walks and takes back a mountain that came up from below without knowing it
+did. One number decides everything: the volume brought to the surface. The cone's
+radius grows with its **cube root** (0.28 tiles per ∛m³), its height is that
+volume over the **lattice sum** of its own footprint (`bell.ts`, the one bell of
+the family, extracted from `ground.ts`), the summit hollow is 30 % of the radius
+and 35 % of the height, and the apron is 14 % of the matter laid **down the fall
+line at the vent**. The ledger is in the record: `liftedM3` up, `returnedM3` back
+down — `returnedM3` is what the summit gave back, computed on the lattice and not
+a forced share, and the chronicle, the journal and the state all report both.
+
+**Measured** (`./node_modules/.bin/tsx scripts/measure-erupt.ts`):
+
+| volume | cone radius | cone height | hollow | apron reach | net ground |
+|---|---|---|---|---|---|
+| 200 000 m³ (hand minimum) | 16.4 t · 66 m | 42.5 m | 14.9 m | 39.3 t · 157 m | +194 576 m³ |
+| 2 000 000 m³ (hand default) | 35.3 t · 141 m | 91.7 m | 32.1 m | 84.7 t · 339 m | +1 945 820 m³ |
+| 200 000 000 m³ (hand maximum) | 163.7 t · 655 m | 425.4 m | 148.9 m | 393 t · 1 572 m | +194 582 000 m³ |
+
+The cone holds exactly the 86 % of what came up that `ERUPT_CONE_SHARE` promises
+(172 000 of 200 000 m³), at every size — the lattice sum, not a guessed area.
+
+**The world opens its own vents**, and only where its own ground is volcanic rock
+(`classifyBiome` → `volcanic`, read on dry ground): there is no table of
+volcanoes in the engine. The search is a **lattice read** of the region
+(`ERUPT_SEEK_STEP_TILES` 120, refined at 20) and never a uniform draw — measured:
+a draw over a 2 400-tile reach found the volcanic ground of the shipped seed
+about once in three thousand days, because a province is a few hundred tiles wide
+inside a disc of a million. It costs a few hundred readings of the terrain field,
+it is cached per (seed, spawn) like the spawn, and the runtime warms it inside
+`spawnFor` so **no tick ever pays for it**. Over seven seeds × 400 days: four
+erupt (9–24 vents, **one every 23 to 80 days**, the first between day 28 and 174),
+and three have none at all — **including the shipped world** (`hashSeed('society')`,
+nearest volcanic ground 1 019 tiles out). That is a fact about that world and it
+is stated here rather than papered over: the hand's act works anywhere it can
+reach; the world's own mouth is its own ground's answer.
+
+**The act.** `POST /api/world/erupt` (`{x, y, liftedM3}`), refusals
+`ERUPT_VOLUME` / `ERUPT_TOO_FAR`, journaled as a `WorldAction` with what it
+produced, chronicled as `vent` (`by: "world"` or a name), audited, reversible
+through the ground's own route; the right-click menu gains **Open a vent here**,
+the form shows the cone, the hollow, the ground before → after and the apron's
+reach, read with `ventOf` — the same function the server records the act with —
+and the map shows the cone's own foot as a ring before the hand presses. The
+fires an eruption starts live in `fire.ts` (`ventFires`), because `eruption.ts`
+must stay a pure geometry module: `ground.ts → eruption.ts` is a path every tile
+of every chunk takes and must not reach the chunk generator again through fire.
+
+**Verification.** `packages/world/test/eruption.test.ts` (14) and
+`apps/server/test/erupt.test.ts` (6, on a world seeded 7 331 — a seed measured to
+have volcanic ground inside its reach), plus the ground, fault, fire, quake,
+state and web suites re-run green; `tsc` clean on the three packages; the measure
+script above; the audits (cap, sandbox, 2-D isometric, scale) re-run over the new
+files — the only grep hits are the documented per-act maxima (`ERUPT_M3_MAX`,
+`ERUPT_REACH_TILES`, `ERUPT_FIRES_MAX`, `FAULT_GRADIENT_HALO_TILES` reused as the
+shape halo) and the word *ending* in prose.
+
+**Open, and it is the next unit.** The owner asked for a **terrain editor**: the
+single dig form is not enough and it draws a ring nobody understands, so the tool
+becomes a mode of the map — brush shapes, a line and a rectangle as well as a
+disc, water moved, removed, a lake, a river and a mountain, every one of them as
+*moved ground* and never as painted water. The material the ground is made of is
+still open as well.
 
 ### Session 64 — a reset world has free ground, and the five verbs read at a glance
 

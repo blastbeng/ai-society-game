@@ -329,6 +329,71 @@ export const WORLD = {
   FAULT_HEALTH: 0.2,
   /** The divisor of the chronicle's weight: a large rupture reads as a full event. */
   FAULT_SEVERITY_LOG: 3.4,
+
+  /**
+   * An eruption (`eruption.ts`): the **third** geometry of moved ground, and the
+   * only one whose ledger is open. A bowl takes from one place and lays it on
+   * another; a rupture moves one side down and the other up. A vent does what
+   * neither can say: the ground **gains matter from below**. The record states
+   * exactly how much crossed that line (`liftedM3` up, `returnedM3` back down),
+   * because a world that hid it would be a world that invented a mountain.
+   *
+   * One number decides everything — the volume brought to the surface. The
+   * cone's radius grows with the **cube root** of it, like a pile's does, and its
+   * height is that volume over the lattice sum of its own footprint; the shares
+   * below say how much builds the cone, how much runs out as an apron, how wide
+   * and how deep the summit hollow is cut.
+   */
+  ERUPT_RADIUS_TILES_PER_CBRT_M3: 0.28,
+  /** No cone is thinner than this: a vent that opened is a place, not a point. */
+  ERUPT_CONE_MIN_TILES: 1.5,
+  /** The share of the matter that builds the cone. */
+  ERUPT_CONE_SHARE: 0.86,
+  /** The share that runs out and cools as an apron. */
+  ERUPT_FLOW_SHARE: 0.14,
+  /** The apron's radius, in cone radii. */
+  ERUPT_FLOW_OF_CONE: 2.4,
+  /** How far past the cone's foot the apron's centre sits, in apron radii. */
+  ERUPT_FLOW_REACH_OF_TILES: 0.6,
+  /** The summit hollow: its radius against the cone's, and its depth against its height. */
+  ERUPT_CRATER_OF_CONE: 0.3,
+  ERUPT_CRATER_DEPTH_OF_CONE: 0.35,
+  /** Tiles over which the fall line is read, to know where the flow runs. */
+  ERUPT_FLOW_READ_TILES: 5,
+  /** A gradient flatter than this is no fall line at all, and the seed picks one. */
+  ERUPT_FLAT_GRADIENT: 1e-4,
+  /** Fronts one eruption may start: a flow into a river lights nothing. */
+  ERUPT_FIRES_MAX: 5,
+  /** What the mouth adds to the injury of a body standing on it. */
+  ERUPT_INJURY: 0.8,
+  /** And what it takes off its health there: the mouth of a vent is not survivable. */
+  ERUPT_HEALTH: 0.7,
+  /** The divisor of the chronicle's weight: a mountain that was not there reads full. */
+  ERUPT_SEVERITY_LOG: 9.4,
+
+  /** How often the world considers an eruption: one draw per bucket of minutes. */
+  ERUPT_BUCKET_MINUTES: 240,
+  /**
+   * The share of buckets that carry one. Where it opens is the planet's answer:
+   * the world weighs a handful of places inside its reach and opens a vent only
+   * where **its own ground is volcanic rock**, so a world whose reach holds none
+   * has no eruptions — the ground is the list, there is no table of volcanoes.
+   */
+  ERUPT_CHANCE: 0.004,
+  ERUPT_CANDIDATES: 16,
+  /** Tiles from the place the band lives within which the world looks for a vent. */
+  ERUPT_REACH_TILES: 2_400,
+  /**
+   * The lattice the world reads its own region on to find volcanic ground — the
+   * coarse one over the whole reach, and the fine one over the province it found —
+   * and the reason it is a lattice and not a draw: a province is a few hundred
+   * tiles wide inside a disc of a million, and a draw finds it once in years.
+   */
+  ERUPT_SEEK_STEP_TILES: 120,
+  ERUPT_REFINE_STEP_TILES: 20,
+  /** The world's own volumes, metres cubed: a hill of ash to a mountain of it. */
+  ERUPT_WORLD_M3_MIN: 30_000,
+  ERUPT_WORLD_M3_MAX: 3_000_000,
 } as const;
 
 export type WorldParams = typeof WORLD;
@@ -1489,6 +1554,18 @@ export const PLAYER = {
   FAULT_LENGTH_MAX_TILES: 400,
   /** The most distance a hand may put between itself and the ground it breaks. */
   FAULT_REACH_TILES: 2_400,
+
+  /**
+   * An eruption a hand opens (`eruption.ts`). The hand chooses **how much matter
+   * comes up** and nothing else: the cone, the hollow, the apron and where the
+   * apron runs are the volume's and the ground's answers. The range runs from an
+   * ash hill a walk crosses to a mountain a region lives beside.
+   */
+  ERUPT_M3: 2_000_000,
+  ERUPT_M3_MIN: 200_000,
+  ERUPT_M3_MAX: 200_000_000,
+  /** The most distance a hand may put between itself and the vent it opens. */
+  ERUPT_REACH_TILES: 520,
 
   /**
    * The ground a hand may move. One act takes matter out of a bowl of ground and

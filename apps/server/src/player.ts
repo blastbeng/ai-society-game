@@ -30,8 +30,10 @@ import {
   heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
   blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
   faultFieldOf, faultHits, faultSeverity, faultShift, strikeAt,
-  type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Fall, type FaultField,
-  type FaultHit, type Fire, type GroundMode, type GroundShift, type Quake, type Storm,
+  eruptionSeverity, ventFieldOf, ventFires, ventHits, ventShift,
+  type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Eruption, type Fall,
+  type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type Quake, type Storm,
+  type VentField, type VentHit,
 } from '@ais/world';
 import {
   answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
@@ -195,6 +197,28 @@ export interface QuakeResult {
   shift: GroundShift;
   field: FaultField;
   hits: FaultHit[];
+}
+
+/** An eruption a hand opens: where, and how much matter comes up. */
+export interface EruptRequest {
+  x: number;
+  y: number;
+  /** Metres cubed of matter the vent brings to the surface. */
+  liftedM3?: number;
+}
+
+/**
+ * What opening a vent produced: the eruption, the record it became, its geometry
+ * and the bodies the mouth reached. The cone, the hollow and the apron are *not*
+ * in the request: a hand says how much matter comes up, and the volume and the
+ * fall line of the ground say the rest.
+ */
+export interface EruptResult {
+  eruption: Eruption;
+  shift: GroundShift;
+  field: VentField;
+  fires: Fire[];
+  hits: VentHit[];
 }
 
 /** A storm a hand raises: where, how hard, how wide and for how long. */
@@ -909,6 +933,103 @@ export class PlayerActions {
     }, rt);
     this.broadcast({ type: 'ground', shift, at: tick });
     return { quake, shift, field, hits };
+  }
+
+  /**
+   * Open a vent: matter that **arrives** as well as leaves (`eruption.ts`).
+   *
+   * The hand chooses where and how much comes up, and nothing else: the cone's
+   * radius follows the cube root of the volume, its height is that volume over
+   * the lattice sum of its own footprint, the summit hollow is cut out of the
+   * cone's own top and the apron runs down the fall line of the ground. What it
+   * leaves behind is a `GroundShift` with a vent in it — the same record the
+   * dragged brush and the rupture write — so a mountain that came up from below
+   * is walkable, wettable, drawn and **reversible through
+   * `/api/world/ground/:id`**, and the bodies at the mouth carry the wound.
+   *
+   * The ledger is stated and not hidden: the record carries the matter that came
+   * up and the matter that went back down, because this is the one geometry
+   * whose books are open to the planet's interior.
+   */
+  erupt(rt: WorldRuntime, user: UserRow, req: EruptRequest): EruptResult {
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+    const liftedM3 = Number(req.liftedM3 ?? PLAYER.ERUPT_M3);
+    if (!Number.isFinite(liftedM3) || liftedM3 < PLAYER.ERUPT_M3_MIN || liftedM3 > PLAYER.ERUPT_M3_MAX) {
+      throw new PlayerError(400, 'ERUPT_VOLUME', {
+        min: PLAYER.ERUPT_M3_MIN, max: PLAYER.ERUPT_M3_MAX,
+      });
+    }
+    const away = Math.hypot(x - rt.spawn.x, y - rt.spawn.y);
+    if (away > PLAYER.ERUPT_REACH_TILES) {
+      throw new PlayerError(400, 'ERUPT_TOO_FAR', { max: PLAYER.ERUPT_REACH_TILES, tiles: Math.round(away) });
+    }
+    const tick = rt.row.tick;
+    this.spend(user.id);
+
+    const eruption: Eruption = {
+      x, y, liftedM3: round(liftedM3, 0), tick, by: user.display_name,
+    };
+    const shift = ventShift(eruption, rt.row.seed, `ground-${rt.sim.groundSeq}`);
+    rt.sim.groundSeq += 1;
+    rt.sim.ground = [...rt.sim.ground, shift];
+    const field = ventFieldOf(shift);
+    if (!field) throw new PlayerError(400, 'INVALID_INPUT', { field: 'vent' });
+
+    const fires = ventFires(rt.row.seed, shift, rt.sim.fireSeq);
+    if (fires.length > 0) {
+      rt.sim.fireSeq += fires.length;
+      rt.sim.fires = [...rt.sim.fires, ...fires];
+    }
+    const hits = ventHits(field, rt.sim.bodies);
+    for (const hit of hits) {
+      const body = rt.sim.bodies.find((b) => b.id === hit.bodyId);
+      if (!body) continue;
+      body.injury = Math.min(1, body.injury + hit.injury);
+      body.health = Math.max(0, body.health - hit.health);
+    }
+
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'erupt', null,
+      { x, y, liftedM3: eruption.liftedM3 },
+      {
+        shiftId: shift.id,
+        coneM: round(field.coneM, 2),
+        coneTiles: round(field.coneTiles, 2),
+        craterM: round(field.craterM, 2),
+        returnedM3: round(shift.vent?.returnedM3 ?? 0, 1),
+        flowTiles: round(field.flowTiles, 2),
+        fires: fires.map((f) => f.id),
+        hurt: hits.length,
+        worst: hits.reduce((worst, h) => Math.max(worst, h.injury), 0),
+      },
+      // Reversible where it is physical: the ground goes back, a wound does not.
+      true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.erupt', {
+      x, y, liftedM3: eruption.liftedM3, shiftId: shift.id, fires: fires.length, hurt: hits.length, actionId,
+    });
+    this.emit({
+      kind: 'vent',
+      severity: eruptionSeverity(eruption.liftedM3),
+      data: {
+        at: { x, y },
+        liftedM3: eruption.liftedM3,
+        returnedM3: round(shift.vent?.returnedM3 ?? 0, 1),
+        coneM: round(field.coneM, 1),
+        coneTiles: round(field.coneTiles, 1),
+        craterM: round(field.craterM, 1),
+        flowTiles: round(field.flowTiles, 1),
+        hurt: hits.length,
+        fires: fires.length,
+        groundId: shift.id,
+        by: user.display_name,
+      },
+    }, rt);
+    this.broadcast({ type: 'ground', shift, at: tick });
+    for (const fire of fires) this.broadcast({ type: 'fire', fire, at: tick });
+    return { eruption, shift, field, fires, hits };
   }
 
   /**

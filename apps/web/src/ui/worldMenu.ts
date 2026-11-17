@@ -16,7 +16,7 @@ import type { WorldHit } from '../render/hit';
  */
 export type MenuAct =
   | 'talk' | 'follow' | 'release' | 'giftFood' | 'giftWater' | 'sheet'
-  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake'
+  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt'
   | 'unfire' | 'unground' | 'unforce';
 
 export type MenuTone = 'talk' | 'act' | 'undo';
@@ -92,6 +92,9 @@ export function menuSections({ hit, lang, body, following, undo }: MenuInput): M
       // The ground breaking along a line: the same matter, moved in the other
       // geometry — one side down and the other up, along the grain of the place.
       { act: 'quake', label: t.actBreakGround, reason: null, tone: 'act' },
+      // Matter from below: the one geometry whose ledger is open to the planet's
+      // interior — a cone that comes up, a summit that falls back in, an apron.
+      { act: 'erupt', label: t.actOpenVent, reason: null, tone: 'act' },
     ],
   });
 

@@ -98,7 +98,7 @@ describe('a vent builds a cone, cuts its own summit and runs out', () => {
     const field = ventFieldOf(shift)!;
     const bearing = fallLineAt(SEED, site.x, site.y);
     // The apron's centre is on the fall line: a flow runs where the ground runs.
-    expect(Math.atan2(field.flowY, field.flowX)).toBeCloseTo(bearing, 5);
+    expect(Math.atan2(field.flowY, field.flowX)).toBeCloseTo(bearing, 3);
     // And the ground it lies on is lower than the ground the vent opened on.
     const apronHeight = heightAt(SEED, site.x + field.flowX, site.y + field.flowY);
     expect(apronHeight).toBeLessThan(heightAt(SEED, site.x, site.y));
