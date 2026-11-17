@@ -1356,13 +1356,33 @@ sentence removed from the interface was the only place in the game that spoke
 about models to a player. *2D isometric, scale, art* — untouched: no renderer,
 sprite, camera or asset is part of this diff.
 
+**Full suite**: run in a **clean worktree of `6b1b644`** (`git worktree`, its own
+`node_modules` linked from the main tree so the other session's work in progress
+could not leak into the build): **70 files, 728 tests, all green**. The same
+attempt on the shared tree was killed by memory pressure — two other development
+sessions were running their own suites at the time (7.9 GB of RAM, 4.4 GB of
+swap) — which is why the clean worktree is the right place to measure.
+
+**Deployed and verified**: the two images were built **from that clean worktree**,
+so the running world is `6b1b644` and not the half-done ground work in the tree.
+`sudo systemctl restart docker-compose@ai-society-game`, `/api/health`
+`{"ok":true}` in 22 s; the served bundle was `assets/index-BAFwHe2I.js` (the clean
+build) and `docker exec … printenv LLM_TIMEOUT_MS LLM_ASK_DEADLINE_MS
+LLM_ATTEMPTS_PER_ASK` answered `30000 / 90000 / 8`, while `grep -c unfit
+/app/server.cjs` found the new walk in the image the container runs. Seven minutes
+in, `/api/status` read `will: {asked: 3, accepted: 1, refused: 0, journal: 85}` —
+the deployed chain answers, which is the whole point of the five fixes.
+
 **Declared**: the build host `192.0.2.12` answered at 11:11 and was unreachable
 (`No route to host`) three minutes later, so typecheck, tests and the image build
-ran on the Pi (arm64, the deploy host itself) instead of the x86 host; the full
-suite was run locally. The chat was not re-tested with a live logged-in session
-(the seed accounts' passwords are not known to this session); its server path is
-covered by `apps/server/test/player.test.ts` and its rendering by
-`apps/web/test/chat.test.ts`.
+ran on the Pi (arm64, the deploy host itself) instead of the x86 host. The chat
+was not re-tested with a live logged-in session (the seed accounts' passwords are
+not known to this session); its server path is covered by
+`apps/server/test/player.test.ts` and its rendering by
+`apps/web/test/chat.test.ts`. A **second session deployed its own unit** (an
+earthquake, commits `acfca9d`/`d0bcba9`/`b0e6ce7`) while this one was merging;
+the two were merged keeping both sides (README and `project_vision.md` resolved
+by hand, both entries kept), and the LLM fix is in every commit after `6b1b644`.
 
 ### 2026-11-17, session 59 — two things the owner's eye caught: a line that waited, and a night that took the world away
 
