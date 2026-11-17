@@ -5,7 +5,7 @@ import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld,
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
-import { FireForm, GroundForm, WeatherForm } from './ActPanels';
+import { FireForm, GroundForm, StormForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
 import { CloseIcon } from './Icons';
 
@@ -20,7 +20,7 @@ import { CloseIcon } from './Icons';
  * the three that change the world open their own short form inside the menu, on
  * the same tile, with the preview drawn where the change will land.
  */
-type Step = 'menu' | 'burn' | 'dig' | 'weather';
+type Step = 'menu' | 'burn' | 'dig' | 'weather' | 'storm';
 
 interface Props {
   hit: WorldHit;
@@ -188,6 +188,9 @@ export function WorldMenu({
       case 'weather':
         setStep('weather');
         break;
+      case 'storm':
+        setStep('storm');
+        break;
       case 'unfire':
       case 'unground':
       case 'unforce':
@@ -210,7 +213,10 @@ export function WorldMenu({
     e.stopPropagation();
   };
 
-  const heading = step === 'weather' ? t.weatherTitle : step === 'dig' ? t.groundTitle : step === 'burn' ? t.fireTitle : title;
+  const heading = step === 'weather' ? t.weatherTitle
+    : step === 'storm' ? t.stormTitle
+      : step === 'dig' ? t.groundTitle
+        : step === 'burn' ? t.fireTitle : title;
   const seed = world?.seed ?? 0;
   const minute = frame?.simMinutes ?? 0;
   const point = { x: hit.x, y: hit.y };
@@ -283,6 +289,18 @@ export function WorldMenu({
 
         {step === 'weather' ? (
           <WeatherForm
+            lang={lang}
+            seed={seed}
+            point={point}
+            minute={minute}
+            forcings={forcings}
+            onChanged={onChanged}
+            onDone={onClose}
+            onPreview={onWeatherPreview}
+          />
+        ) : null}
+        {step === 'storm' ? (
+          <StormForm
             lang={lang}
             seed={seed}
             point={point}

@@ -27,8 +27,8 @@
 import {
   FIRE, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity, groundShapeOf, headOf,
   heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
-  weatherAt, weatherCategory,
-  type Body, type ClimateField, type ClimateForcing, type Fire, type GroundShift,
+  stormForcings, weatherAt, weatherCategory, windCompass,
+  type Body, type ClimateField, type ClimateForcing, type Fire, type GroundShift, type Storm,
 } from '@ais/world';
 import {
   answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
@@ -147,6 +147,27 @@ export interface ForceRequest {
 export interface ForceResult {
   forcing: ClimateForcing;
   /** The air at the centre when the perturbation is at full strength. */
+  before: { temperature: number; cloud: number; precipitation: number; category: string };
+  after: { temperature: number; cloud: number; precipitation: number; category: string };
+}
+
+/** A storm a hand raises: where, how hard, how wide and for how long. */
+export interface StormRequest {
+  x: number;
+  y: number;
+  strength?: number;
+  radiusTiles?: number;
+  minutes?: number;
+}
+
+/**
+ * What raising a storm produced: the system, the records it became and the air
+ * at its centre before and after. The way it will go is the wind's answer, read
+ * at the moment of the act — a hand gives a storm its strength, never its path.
+ */
+export interface StormResult {
+  storm: Storm;
+  forcings: ClimateForcing[];
   before: { temperature: number; cloud: number; precipitation: number; category: string };
   after: { temperature: number; cloud: number; precipitation: number; category: string };
 }
@@ -540,19 +561,139 @@ export class PlayerActions {
   }
 
   /**
+   * Raise a storm: one act that gives the air a strength, a radius and a life.
+   *
+   * The storm is not a weather script. It is four perturbations of the same air
+   * — wind, rain, damp, cold — sharing one centre that **travels** with the wind
+   * of the place (`front.ts`), so the mechanism is the one a hand already had
+   * plus motion, and the sky that follows is derived by the same `weatherAt`
+   * that draws an untouched planet. The path is not the hand's to choose: the
+   * wind at the place decides it, and the act reports the numbers the world gave.
+   *
+   * Every field of the storm is a record in the snapshot and in the digest, so a
+   * replay meets the same weather; the act costs a rate, has a ceiling in each
+   * field's own unit, and can be taken back as a system (all four at once).
+   */
+  storm(rt: WorldRuntime, user: UserRow, req: StormRequest): StormResult {
+    const tick = rt.row.tick;
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+
+    const strength = Number(req.strength ?? PLAYER.STORM_STRENGTH);
+    if (!Number.isFinite(strength) || strength < PLAYER.STORM_STRENGTH_MIN || strength > PLAYER.STORM_STRENGTH_MAX) {
+      throw new PlayerError(400, 'STORM_STRENGTH', { min: PLAYER.STORM_STRENGTH_MIN, max: PLAYER.STORM_STRENGTH_MAX });
+    }
+    const radiusTiles = Math.round(Number(req.radiusTiles ?? PLAYER.STORM_RADIUS_TILES));
+    if (!Number.isFinite(radiusTiles) || radiusTiles < PLAYER.STORM_RADIUS_MIN_TILES || radiusTiles > PLAYER.STORM_RADIUS_MAX_TILES) {
+      throw new PlayerError(400, 'STORM_RADIUS', { min: PLAYER.STORM_RADIUS_MIN_TILES, max: PLAYER.STORM_RADIUS_MAX_TILES });
+    }
+    const minutes = Math.round(Number(req.minutes ?? PLAYER.STORM_MINUTES));
+    if (!Number.isFinite(minutes) || minutes < PLAYER.STORM_MINUTES_MIN || minutes > PLAYER.STORM_MINUTES_MAX) {
+      throw new PlayerError(400, 'STORM_DURATION', { min: PLAYER.STORM_MINUTES_MIN, max: PLAYER.STORM_MINUTES_MAX });
+    }
+    const away = Math.hypot(x - rt.spawn.x, y - rt.spawn.y);
+    if (away > PLAYER.STORM_REACH_TILES) {
+      throw new PlayerError(400, 'STORM_TOO_FAR', { max: PLAYER.STORM_REACH_TILES, tiles: Math.round(away) });
+    }
+    // The hand's own budget: the storms the world raises are not the hand's and
+    // do not spend its room, which is why this counts only what a hand placed.
+    const mine = rt.sim.forcings.filter((f) => f.until > tick && f.by !== 'world');
+    if (mine.length >= PLAYER.FORCE_ACTIVE_MAX) throw new PlayerError(429, 'FORCE_BUSY', { active: mine.length });
+
+    this.spend(user.id);
+
+    // Where it goes is the air's answer, read now: downwind, at the pace the
+    // wind gives it. A hand that wants a storm to sit still pushes a field.
+    const air = weatherAt(rt.row.seed, tick, x, y, undefined, rt.sim.forcings);
+    const aloft = Math.max(WORLD.STORM_DRIFT_FLOOR_TILES_H, air.windSpeed * WORLD.STORM_DRIFT_TILES_PER_MPS_H);
+    const drift = Math.min(WORLD.STORM_DRIFT_MAX_TILES_H, aloft);
+    const storm: Storm = {
+      id: `storm-${rt.sim.forceSeq}`,
+      x, y,
+      from: tick,
+      until: tick + minutes,
+      radiusTiles,
+      strength: round(strength, 3),
+      driftTilesPerHour: round(drift, 2),
+      bearing: air.windDir + Math.PI,
+      by: user.display_name,
+    };
+    rt.sim.forceSeq += 1;
+    const records = stormForcings(storm);
+    rt.sim.forcings = [...rt.sim.forcings, ...records];
+
+    const at = tick + Math.min(WORLD.FORCE_RAMP_MINUTES, minutes * 0.25);
+    const summarise = (list: readonly ClimateForcing[]) => {
+      const w = weatherAt(rt.row.seed, at, x, y, undefined, list);
+      return {
+        temperature: round(w.temperature, 1),
+        cloud: round(w.cloud, 3),
+        precipitation: round(w.precipitation, 2),
+        category: weatherCategory(w),
+      };
+    };
+    const before = summarise(rt.sim.forcings.filter((f) => f.system !== storm.id));
+    const after = summarise(rt.sim.forcings);
+
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'storm', null,
+      { x, y, strength, radiusTiles, minutes },
+      {
+        system: storm.id,
+        driftTilesPerHour: storm.driftTilesPerHour,
+        bearing: round(storm.bearing, 3),
+        windFrom: windCompass(air.windDir),
+        before, after,
+      },
+      true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.storm', {
+      x, y, strength, radiusTiles, minutes, system: storm.id, actionId,
+    });
+    // The sky of the world is not what it would have been: that is history, and
+    // the world's own record of it reads the same fields a birth does.
+    this.emit({
+      kind: 'storm',
+      severity: round(Math.min(1, strength), 3),
+      data: {
+        state: 'formed',
+        at: { x, y },
+        radiusTiles,
+        minutes,
+        strength: storm.strength,
+        windSpeed: round(air.windSpeed, 1),
+        windFrom: windCompass(air.windDir),
+        driftTilesPerHour: storm.driftTilesPerHour,
+        by: user.display_name,
+      },
+    }, rt);
+    for (const record of records) this.broadcast({ type: 'climate', forcing: record, at: tick });
+    return { storm, forcings: records, before, after };
+  }
+
+  /**
    * Take a perturbation back before its time: the air returns to what the seed
    * gives it. Only the hand that placed it, or an administrator, may do this.
+   *
+   * An id may name one field record or a whole storm (`system`): taking a storm
+   * back drops the four fields it is made of, because half a storm is a wind
+   * with no rain in it — a weather that never happened.
    */
-  revoke(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number } {
-    const record = rt.sim.forcings.find((f) => f.id === id);
-    if (!record) throw new PlayerError(404, 'FORCING_NOT_FOUND', { id });
-    if (record.by !== user.id && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
-    rt.sim.forcings = rt.sim.forcings.filter((f) => f.id !== id);
+  revoke(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number; removed: number } {
+    const hits = rt.sim.forcings.filter((f) => f.id === id || f.system === id);
+    if (hits.length === 0) throw new PlayerError(404, 'FORCING_NOT_FOUND', { id });
+    if (hits.some((f) => f.by !== user.id) && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
+    rt.sim.forcings = rt.sim.forcings.filter((f) => f.id !== id && f.system !== id);
     const tick = rt.row.tick;
-    const actionId = this.store.insertWorldAction(rt.row.id, user.id, tick, 'unforce', null, { id }, { id, removed: true }, false);
-    this.store.audit(rt.row.id, user.id, 'player.unforce', { id, actionId });
-    this.broadcast({ type: 'climate', removed: id, at: tick });
-    return { id, tick };
+    const system = hits.find((f) => f.system)?.system ?? null;
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'unforce', null,
+      { id }, { id, removed: true, records: hits.length, system }, false,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.unforce', { id, records: hits.length, system, actionId });
+    this.broadcast({ type: 'climate', removed: id, system, at: tick });
+    return { id, tick, removed: hits.length };
   }
 
   /** The perturbations in force, and the ones whose time is over but not yet swept. */

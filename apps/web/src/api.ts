@@ -71,6 +71,13 @@ export const api = {
     request('/api/world/force', { method: 'POST', body: JSON.stringify(req) }),
   unforce: (id: string): Promise<{ id: string; tick: number }> =>
     request(`/api/world/force/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // A storm raised by a hand: a strength, a radius and a life. Where it goes is
+  // the wind's answer — the act reports the pace the world gave it.
+  storm: (req: { x: number; y: number; strength?: number; radiusTiles?: number; minutes?: number }): Promise<{
+    storm: { id: string; driftTilesPerHour: number };
+    before: { temperature: number; cloud: number; precipitation: number; category: string };
+    after: { temperature: number; cloud: number; precipitation: number; category: string };
+  }> => request('/api/world/storm', { method: 'POST', body: JSON.stringify(req) }),
   // The ground of a place, moved by a hand: matter leaves a bowl and is laid
   // down downhill. The moved ground is state, and the water and the walk read it.
   ground: (req: {

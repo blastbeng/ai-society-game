@@ -3740,3 +3740,61 @@ the moved ground that the flora, the water and the walk can read), never content
   geometry, not paint. Declared, with the number that would show it: the
   shadow's offset from its cloud must be zero at the zenith and longest at
   sunrise, and must reverse with the afternoon.
+
+## Session 57 — a storm is a perturbation whose centre moves (2026-11-17)
+
+The owner's third open request of 2026-11-16 was *"more natural disasters, both
+random and player-triggered (storms, hurricanes, meteorites, and more),
+parametric and physical"*. This session answered the air half of it with **one
+mechanism** and no new content; the geological half is left, declared, as the
+next unit.
+
+Decisions taken here, binding:
+
+1. **Motion is a property of the perturbation, not a second kind of weather.**
+   `ClimateForcing` gained `vx`/`vy` (tiles per simulated hour) and
+   `forcingCentre`; `forcingAt` reads the centre **at the minute it is asked
+   about**. Everything that reads the air — `weatherAt`, the body layer, the
+   fire, the soil, the light — therefore sees a front arrive and leave with no
+   change of its own. A perturbation with no drift is exactly what the hand
+   already had.
+2. **A storm is four records of one system.** `stormForcings` emits wind, rain,
+   humidity and cold sharing one `system` id and one drift. They are four
+   because that is what a storm is, and they cannot come apart: taking a storm
+   back matches a field id **or** a system id, because half a storm is weather
+   that never happened. A record without `system` is an older single push and is
+   still honoured.
+3. **The world raises its own, and the gate is the air's own number.** `Storm`
+   is a *specification*; the state is the four records. Birth is decided per
+   bucket of `STORM_BUCKET_MINUTES` by a hash of the seed and the bucket, the
+   place is drawn inside the region the world is lived in, and the birth happens
+   **only if `instability ≥ STORM_BIRTH_INSTABILITY`** — the same number the
+   unperturbed model uses to call a sky a storm. There is no table of disasters,
+   no `switch` on a weather, and no way for the engine to script "a hurricane in
+   year 12". A world nobody plays has storms; that is the requirement, not a
+   side effect.
+4. **A front is steered aloft, and the pace is the map's.** The bearing is the
+   wind's own (`windDir + π`) and the pace is
+   `max(STORM_DRIFT_FLOOR_TILES_H, windSpeed × STORM_DRIFT_TILES_PER_MPS_H)`,
+   capped. Two honest consequences are written into the parameters rather than
+   hidden: a front keeps moving when the surface air is calm, and the
+   tiles-per-hour conversion is the *fragment's* — the real atmosphere's systems
+   are hundreds of kilometres wide and this region is a few kilometres — so the
+   number is documented as the map's pace and not the planet's.
+5. **The hand's room and the world's weather are separate budgets.**
+   `FORCE_ACTIVE_MAX` counts only records a hand placed (`by !== 'world'`), so a
+   busy sky never blocks a player and a player never silences the sky. No cap of
+   any kind was added to the number of storms a world may carry.
+6. **The screen's sky is the simulated sky, always.** The browser used to learn
+   about perturbations only from the act that placed them, so any perturbation
+   the world raised itself — and every expiry — was invisible. The periodic
+   `tick` message now carries `forcings`; `setForcings` is content-signature
+   guarded, so an unchanged sky costs nothing per second. This is a coherence
+   rule, not an optimisation: if the header says it is raining and the map is
+   dry, the game is broken.
+
+Left open, declared (next unit): the **meteorite** and the other geological
+events. A meteorite is matter, not air: it needs a `GroundShift`-shaped record
+(a bowl where it struck), an ignition it can start, a blast read by the body
+layer, and the same act/journal/chronicle/rollback shape the storm has. It is not
+built into this mechanism, and it must not be faked with weather.

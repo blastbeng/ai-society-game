@@ -50,8 +50,29 @@ export interface ClimateForcing {
   /** Simulated minutes: when it begins and when the air is left alone again. */
   from: number;
   until: number;
+  /**
+   * Tiles per simulated hour the centre travels, and where it began. A
+   * perturbation without one stands still, which is what a hand pushing the air
+   * of a place does; one with it is a front that arrives, passes over a stretch
+   * of ground and leaves (`front.ts`).
+   */
+  vx?: number;
+  vy?: number;
+  /** The system this record is part of, when it is part of one. */
+  system?: string;
   /** Who placed it — provenance, not a mind: the world does not read this. */
   by: string;
+}
+
+/**
+ * Where a perturbation's centre stands at one minute: where it was placed, plus
+ * the ground its drift has carried it over. One function, read by the air, the
+ * map's preview and the chronicle, so the ring drawn on the screen and the rain
+ * that falls are the same place.
+ */
+export function forcingCentre(f: ClimateForcing, totalMinutes: number): { x: number; y: number } {
+  const hours = Math.max(0, totalMinutes - f.from) / 60;
+  return { x: f.x + (f.vx ?? 0) * hours, y: f.y + (f.vy ?? 0) * hours };
 }
 
 /** The perturbation of the four fields at one point and one minute. */
@@ -83,7 +104,10 @@ export function forcingAt(
     let weight = rise * fall;
     if (weight <= 0) continue;
     if (f.radiusTiles != null) {
-      const d = Math.hypot(x - f.x, y - f.y);
+      // Read where the perturbation *stands now*, not where it was placed: a
+      // front that travels is felt over the ground it is crossing this minute.
+      const c = forcingCentre(f, totalMinutes);
+      const d = Math.hypot(x - c.x, y - c.y);
       // No border line: full strength in the core, nothing at the radius.
       weight *= 1 - smoothstep(f.radiusTiles * WORLD.FORCE_CORE_FRACTION, f.radiusTiles, d);
     }

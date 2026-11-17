@@ -78,6 +78,7 @@ const T = {
     decided: 'people decided together',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
+    stormFormed: 'A storm formed.',
     groundMoved: 'The ground was moved from outside.',
     bandArrived: 'A band arrived.',
     // labels
@@ -149,6 +150,7 @@ const T = {
     decided: 'persone hanno deciso insieme',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
+    stormFormed: 'Si è formata una tempesta.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
     bandArrived: 'È arrivata una banda.',
     facts: 'Che cosa è stato registrato',
@@ -321,9 +323,31 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
   const state = typeof d.state === 'string' ? d.state : '';
 
   switch (event.kind) {
+    case 'storm': {
+      // A storm is a *system*: a place, a strength and a pace, whether the world
+      // raised it or a hand did. `state` is what tells that apart from the sky
+      // changing over the band, and it is the record's own field — nothing is
+      // guessed from the kind here.
+      if (state === 'formed') {
+        const at = d.at as { x?: number; y?: number } | undefined;
+        const place = at && typeof at.x === 'number' && typeof at.y === 'number'
+          ? `${lang === 'it' ? 'a' : 'at'} ${num(at.x)}, ${num(at.y)}`
+          : null;
+        const wide = typeof d.radiusTiles === 'number'
+          ? `${num(d.radiusTiles, 0)} ${lang === 'it' ? 'tessere' : 'tiles'}`
+          : null;
+        const pace = typeof d.driftTilesPerHour === 'number'
+          ? `${num(d.driftTilesPerHour, 0)} ${lang === 'it' ? 'tessere/h' : 'tiles/h'}`
+          : null;
+        return story(t.stormFormed, [place, [wide, pace].filter(Boolean).join(' · ')]);
+      }
+      const began = (t.began as Record<string, string>).storm ?? '';
+      const temp = typeof d.temperature === 'number' ? `${num(d.temperature)} °C` : null;
+      const wind = typeof d.windSpeed === 'number' ? `${num(d.windSpeed)} m/s ${typeof d.windFrom === 'string' ? d.windFrom : ''}` : null;
+      return story(kindLabel(lang, 'storm'), [began, [temp, wind].filter(Boolean).join(' · ')]);
+    }
     case 'rain':
     case 'snow':
-    case 'storm':
     case 'fog':
     case 'clear': {
       const began = (t.began as Record<string, string>)[event.kind] ?? '';

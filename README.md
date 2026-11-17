@@ -11,6 +11,31 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-17, session 57): **a storm is weather that travels, and the world
+  raises its own.** The air a hand can push was a perturbation pinned to a place;
+  it now has a **centre that moves** (`packages/world/src/front.ts`), so wind,
+  rain, damp and cold **arrive over a stretch of ground and pass on** — and the
+  world raises them itself, from the seed and the minute, with nobody playing.
+  A storm is four `ClimateForcing` records sharing one system id and one drift
+  (`vx`, `vy` in tiles an hour); `forcingAt` reads the centre **at the minute it
+  is asked about**, so the sky over a place changes because the front came to it.
+  Birth is gated on the air's own `instability` (`WORLD.STORM_BIRTH_INSTABILITY`):
+  there is no table of disasters and no name of a weather anywhere — one every
+  **2.86 days** on average (35 storms over 5 seeds × 20 days), strength `0.52`,
+  radius 35–57 tiles, drift 9–12 tiles/h; over a place it was born on the air goes
+  from `11.9 °C, 3.7 m/s, 0 mm/h` to `7.2 °C, 11.6 m/s, 17.7 mm/h` within the
+  half hour, and four hours later its centre is 46 tiles away and the place is
+  drying. A hand raises one too (`POST /api/world/storm`: strength, radius, life;
+  the **path is the wind's answer**, not a parameter), it is journaled, chronicled
+  (`storm`, `state: "formed"`, `by: "world"` or a name), reversible **whole**
+  (`DELETE /api/world/force/:system` drops the four fields together), and it is
+  state: in the snapshot, in the digest and in a replay. **One defect fell out of
+  it and is fixed**:
+  the browser's sky only learned about perturbations from the act that placed
+  them, so a storm the world raised itself — and every expiry — never reached the
+  screen; the periodic `tick` now carries `forcings`, and the map, the header and
+  the shadows are the simulated sky at all times. 15 new tests (8 in
+  `packages/world`, 7 in `apps/server`).
 - Added (2026-11-17, session 56): **the ground is painted, not clicked.** The dig
   form was a fixed circle nobody understands; it is now a **tool**: drag on the
   map and the stroke is the ground that moves (`dig` takes a hole, `raise` piles
@@ -363,7 +388,14 @@ keeps Rule Zero — mechanisms, never content):
    hurricanes, meteorites, and whatever else the physical model can carry (a
    parametric event with an extent, a life, a measured effect on the state, a
    chronicle record, an audit and a take-back) — SimCity's breadth, without a
-   single written name for a catastrophe in the engine.
+   single written name for a catastrophe in the engine. **The air half is
+   shipped** (2026-11-17, session 57, §5): a storm is a perturbation whose centre
+   travels, the world raises its own from the seed and the sky's own instability,
+   and a hand can raise one without choosing its path. **Still to come in this
+   line**: the **geological** half — a meteorite (matter: a bowl, a blast, a fire
+   it starts), an earthquake and a volcanic eruption, each a `GroundShift`-shaped
+   record with the same act/journal/chronicle/rollback shape, and a *random*
+   occurrence driven by the same kind of seeded process.
 2. **Ground sculpting as a tool** — **started and shipped in its first half**
    (2026-11-17, session 56, §5): the ground is now **painted by dragging**, with
    dig and raise, a brush width, the depth, the distance the matter is laid, and
@@ -961,6 +993,21 @@ nobody playing is unaffected.
 | `PLAYER.FORCE_ACTIVE_MAX` | `8` | perturbations one world may carry at once (a budget of the hand, never of the world) |
 | `WORLD.FORCE_RAMP_MINUTES` | `20` | how long a perturbation takes to reach full strength and to leave (a quarter of its life if shorter) |
 | `WORLD.FORCE_CORE_FRACTION` | `0.55` | the share of its radius at full strength; the rest is a smooth rim |
+| `WORLD.STORM_BUCKET_MINUTES` | `60` | how often the world considers raising a storm: one draw per bucket of simulated minutes (`front.ts`) |
+| `WORLD.STORM_CHANCE` | `0.08` | the share of buckets that carry a storm at all; with the air's own gate this is one every ~2.9 days |
+| `WORLD.STORM_BIRTH_INSTABILITY` | `0.2` | the instability the air must already have for a storm to be born in it (the 95th percentile of this planet's) — the gate that replaces a table of disasters |
+| `WORLD.STORM_REACH_TILES` | `520` | tiles from the place the band lives within which a storm is born |
+| `WORLD.STORM_RADIUS_TILES` | `46` | the radius a storm reaches before its per-storm variation (0.75–1.25 ×) |
+| `WORLD.STORM_MINUTES` | `480` | how long a storm lives, in simulated minutes (longer than a bucket: it outlives the hour it was born in) |
+| `WORLD.STORM_STRENGTH_MIN` | `0.3` | the weakest storm the mechanism produces, as a share of its ceiling |
+| `WORLD.STORM_WIND_MPS` / `STORM_PRECIP_MM_H` / `STORM_HUMIDITY` / `STORM_COOL_K` | `17` / `19` / `0.32` / `6.5` | what a storm at full strength adds, in each field's own unit |
+| `WORLD.STORM_DRIFT_TILES_PER_MPS_H` | `3` | tiles an hour per m/s of wind: the pace of a front **across this map** (a fragment of a planet whose systems are hundreds of km wide) |
+| `WORLD.STORM_DRIFT_FLOOR_TILES_H` | `9` | the flow aloft does not fall to a dead calm when the surface does: the pace a front keeps whatever the wind at the ground says |
+| `WORLD.STORM_DRIFT_MAX_TILES_H` | `42` | no front outruns the ground it is crossing |
+| `PLAYER.STORM_STRENGTH_MIN/MAX` | `0.1` / `1` | how strong a storm a hand may raise |
+| `PLAYER.STORM_RADIUS_MIN/MAX_TILES` | `8` / `120` | how wide |
+| `PLAYER.STORM_MINUTES_MIN/MAX` | `60` / `720` | how long |
+| `PLAYER.STORM_REACH_TILES` | `2 400` | how far from the band a hand may put a storm it raises |
 | `PLAYER.BRUSH_RADIUS_MIN_TILES` / `BRUSH_RADIUS_MAX_TILES` | `1` / `12` | the width of the brush: the ground a stroke paints is the path the hand dragged, grown by this radius on each side (4 m – 48 m) |
 | `PLAYER.BRUSH_RADIUS_TILES` | `3` | the brush's default width (12 m half-width) |
 | `PLAYER.BRUSH_STROKE_MAX_TILES` | `512` | how far one gesture may wander from where it began — a bound of one *act*, never of the world (a stroke across the map would be a terrain generator, not a hand) |
@@ -1003,6 +1050,139 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-17, session 57 — a storm is weather that travels
+
+The owner's third open request of 2026-11-16: *"more natural disasters, both
+random and player-triggered — storms, hurricanes, meteorites, and more —
+parametric and physical."* This session closes the first half of it with **one
+mechanism**, and leaves the geological half (a meteorite is matter, not air) as
+the next unit: what the air does when its centre **moves**, and the world
+raising that on its own.
+
+**What a storm is** (`packages/world/src/front.ts`, new):
+
+- **four fields, one air, one centre.** `stormForcings` turns one `Storm` into
+  four `ClimateForcing` records — wind, precipitation, humidity and a drop in
+  temperature — sharing one `system` id. They are four because that is what a
+  storm *is*: air that is moving, wetter, colder and falling out, and each field
+  is already read separately by the body, the fire, the soil and the sky;
+- **the centre travels.** `ClimateForcing` gained `vx`/`vy` (tiles per simulated
+  hour) and `forcingAt` now reads the centre **at the minute it is asked about**
+  (`forcingCentre`), not the place it was written down at. A perturbation without
+  a drift is the act the hand already had (a field pushed over a disc); one with
+  a drift is a front that arrives over a stretch of ground and leaves it;
+- **it goes where the air aloft goes.** `stormsBorn` / `stormInBucket` are pure
+  functions of the seed and the minute: one draw per `WORLD.STORM_BUCKET_MINUTES`
+  (60) decides whether the hour carries a storm, the place is drawn inside
+  `STORM_REACH_TILES` of the region the world is lived in, and the birth happens
+  **only if the air there already carries instability** (`STORM_BIRTH_INSTABILITY`
+  = 0.2, the 95th percentile of this planet's instability). The bearing is the
+  wind's own (`windDir + π`) and the pace is `max(STORM_DRIFT_FLOOR_TILES_H,
+  windSpeed × STORM_DRIFT_TILES_PER_MPS_H)` — because a front is steered by the
+  flow aloft, which does not fall to a dead calm when the surface does;
+- **there is no table of disasters and no weather name.** What the world decides
+  is a strength, a radius and a drift; everything the screen shows — rain, a
+  storm sky, cold, wind, the fire that will not start — is derived by the same
+  `weatherAt` that draws an untouched planet. The gate is the air's own number,
+  so air that could not carry a storm cannot be given one.
+
+**Measured** (`scripts/measure-storm.ts`, 5 seeds × 20 simulated days):
+
+- **35 storms, one every 2.86 days**, 2 to 11 per seed — quiet skies are the
+  rule and weather still comes;
+- strength mean **0.52**, radius **35–57 tiles**, drift **9–12.2 tiles/h**
+  (mean 9.3); a storm lives `STORM_MINUTES` = 480 (8 h) and its centre crosses
+  **46 tiles** in four;
+- over the place the first storm was born on: `11.9 °C, 3.7 m/s, 0 mm/h` →
+  **`7.2 °C, 11.6 m/s, 17.7 mm/h`** within the half hour, `15.9 mm/h` two hours
+  later, and by the fourth hour the centre has gone and the place is drying
+  (`3.6 mm/h`).
+
+**The act** (`POST /api/world/storm`, menu item *Raise a storm here*): strength,
+radius and life from the `PLAYER.STORM_*` block; the **path is not a parameter** —
+it is the wind's answer, and the form prints the pace and the compass point the
+air gave it before the hand confirms. The act spends the hand's own rate, counts
+its own records against `FORCE_ACTIVE_MAX` (**the world's storms do not spend the
+hand's room**), writes a `WorldAction` of kind `storm` with the drift, the bearing
+and the air before and after, a chronicle event (`storm`, `state: "formed"`,
+`by: "world"` for the world's own and the player's name for theirs) and the audit
+line. Taking it back is **whole**: `DELETE /api/world/force/:id` matches a field
+record *or* a system id and drops the four together, because half a storm is a
+wind with no rain in it. The world's own storms are taken back the same way by an
+administrator, which is what keeps the admin's means physical and reversible.
+
+**One defect found and fixed.** The browser learned about perturbations only from
+the act that placed them (`broadcast({type: 'climate', forcing})`), so a storm the
+world raised itself never reached the screen — and neither did an expiry. The
+periodic `tick` message now carries `forcings`, and `App` hands them to the
+renderer; `setForcings` is already content-signature guarded, so an unchanged sky
+costs nothing per second. The map, the header, the shadows and the soil are now
+the simulated sky at all times, whoever moved the air.
+
+**Tests.** 8 in `packages/world/test/front.test.ts` (four records of one system;
+the centre where the air is at that minute; the place a storm has left is the
+planet's air again; wind, rain and cold in the model's own numbers; a pure
+function of the seed; birth gated on instability and a drift that never outruns
+the ground; quiet hours still the rule; the same season replays identically and
+another seed is another weather) and 7 in `apps/server/test/storm.test.ts` (the
+act's four records, state and digest, journal and chronicle; the air it changes
+and where it does not; four refusals with their codes; taking a storm back whole;
+the world raising one on its own minute with **no act behind it**; the `tick`
+frame carrying `forcings` to a real websocket client, which is the defect this
+unit fixed; and no second birth inside the same bucket). Full suite: **67 files
+/ 701 tests**.
+
+**What the screen shows** (`apps/web/src/ui/ActPanels.tsx` → `StormForm`,
+`ui/worldMenu.ts`): *Raise a storm here* in the place section of the world menu,
+with strength (`0.1 … 1`, shown as a share), radius (`8 … 120` tiles) and life
+(`1 h … 12 h`), the air at the tile **now and when the storm is overhead**
+(`13° Clear → 7° Hail`, computed by `stormForcings` — the same records the act
+writes, so the preview cannot lie) and the pace the air gave it (`It travels at 9
+tiles an hour toward W.`). The act is confirmed in two steps like the other three,
+and a refusal is a sentence (`STORM_STRENGTH`, `STORM_RADIUS`, `STORM_DURATION`,
+`STORM_TOO_FAR` → the shared `refusalText`). The form is photographed by a
+harness that mounts it alone (`apps/web/tools/storm-harness.{html,tsx}`, not
+shipped): `docs/verification/storm-1600-en.png`, `storm-390-it.png` and the
+two-steps confirmation `storm-confirm-*.png` — card **344 × 483** on a desk
+(apply button 318 × 44) and **370 × 506** at 390 × 844 (apply 344 × 44), every
+touch target ≥ 44 px, no overflow at 390 px, IT and EN.
+
+**Verification of this unit.** `npm run typecheck` clean (5 projects); the whole
+suite **67 files / 701 tests green** on the Pi (`npx vitest run`, 2026-11-17
+07:49–08:05, 947 s); `scripts/measure-storm.ts` is the harness behind every
+number above. **Host:** the x86 build/test host was **offline** again
+(`ssh ops@192.0.2.12` → *no route to host*, 2026-11-17 06:56), so the
+baseline, the suite, the measurement, the captures, the build and the deploy all
+ran on the Pi, as the protocol allows. **Baseline before touching anything:**
+typecheck clean, 65 files / 686 tests green (971 s, 06:17–06:33).
+
+**The deploy of this unit, measured.** `sudo ./scripts/deploy.sh` from this tree
+(2026-11-17 07:18 → 07:39): install, typecheck, the whole suite **700 tests in
+959 s**, the two bundles, the arm64 images
+`blastbeng/ai-society-game-{server,web}:latest`, then
+`sudo systemctl restart docker-compose@ai-society-game` → `Active: active
+(running) since 07:39:37 CET` and `/api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`. The world that was running
+is the world that came back: `/api/status` → tick **176 408**, **491 events**,
+digest `cc7f7b39300da633`, will journal 360. The bundle the container serves is
+`/assets/index-BQQNgZ3P.js` (1 047.90 kB, 323.62 kB gzip) and it carries the
+form's own strings, the harness is **not** in `dist`. `POST /api/world/storm`
+without a session answers **401**, so the route is present and guarded. The one
+test added after the deploy (the `tick` frame over a websocket, which is the
+defect this unit fixed) is a test file only — it changes nothing the image runs —
+and the whole suite was re-run green at 701 afterwards.
+
+| Closure check of this unit | verdict |
+| --- | --- |
+| unit of work | complete: `front.ts`, the act, the route, the form, the chronicle, the tick's `forcings`, 15 tests, the measurement script; the geological half is **declared** in §"Next units" and in `project_vision.md`, not silently dropped |
+| cap audit | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files: the only new ceilings are `STORM_*` in `params.ts` (the mechanism's own physics and the hand's numbers) and `PLAYER.FORCE_ACTIVE_MAX`, which now counts **only records a hand placed**; the live view is a `.filter` on the expiry, not a bound. There is **no** `MAX_STORMS`: how many fronts a world carries is what the mechanism produces |
+| sandbox audit | `grep -nE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → 168 hits, **all prose or identifiers** that merely contain one of the words (`sending`, `request`, `pending`, `pretending` contains `ending`); the only literal *game over* is the **negation** in `ui/extinct.ts`. No state machine ends the world, no element asks the player for a goal, and the storm gives nobody anything to do — the world raises its own with the tab closed |
+| idle evidence | the deployed world at 07:41 had run to tick **176 408** with **491 events** and 360 will-journal entries **with nobody playing**, and `storm.test.ts` raises one on its own minute with **no `WorldAction` behind it** |
+| 2D isometric audit | nothing in this unit touched the projection, the sprites or the camera: the renderer is still the PixiJS/WebGL2 sprite pipeline with north up and per-object shadows, and the storm reaches it through the one `weatherAt` that also draws the sky, the shadows and the header |
+| scale audit | no sprite geometry changed, so `HUMAN_HEIGHT_PX` and the floors of §"Scale" are untouched; the two captures are 1600 × 1000 and 390 × 844 as the protocol requires |
+| art gate | `docs/verification/storm-1600-en.png`, `storm-390-it.png`, `storm-confirm-1600-en.png`, `storm-confirm-390-it.png` reviewed against `docs/art/style-bible.md`: the same card, palette, type and radius as the other three acts, every row ≥ 44 px on a phone, no overflow at 390 px |
+| determinism | the storms are a pure function of `(seed, bucket)` and live in `forcings`, which `stateDigest` hashes; the same seed raises the same storm at the same minute (three tests) |
 
 ### 2026-11-17, session 56 — the ground is painted, not clicked
 

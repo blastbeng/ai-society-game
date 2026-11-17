@@ -183,6 +183,21 @@ const fireSchema = z.object({
   y: z.number().finite(),
 });
 
+/**
+ * A storm a hand raises: a place, a strength, a radius and a life. The schema
+ * says only that they are numbers — the ceilings are `PLAYER`'s, checked by the
+ * act itself — and the path is not a parameter at all: the wind of the place
+ * decides where a storm goes, which is why a hand raises weather and not a
+ * weather script.
+ */
+const stormSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  strength: z.number().finite().optional(),
+  radiusTiles: z.number().finite().optional(),
+  minutes: z.number().finite().optional(),
+});
+
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
@@ -821,6 +836,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   });
 
   /**
+   * Raise a storm. The hand gives the air a strength, a radius and a life; the
+   * world gives it its path, because a storm travels with the wind of the place
+   * it is born over. The act writes the same kind of state a perturbation does —
+   * four field records sharing one drifting centre — so a replay meets the same
+   * weather, and it can be taken back as a system through `/api/world/force/:id`.
+   */
+  app.post('/api/world/storm', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = stormSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.storm(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /**
    * Move the ground of a place: matter leaves a bowl and is laid down downhill.
    * The moved ground is state — the tiles, the water, the walk and the air above
    * it all read it — so this is the same shape of act as a perturbation of the
@@ -1289,7 +1325,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       });
       if (counter % 4 === 0) {
         for (const rt of runtimes.values()) {
-          broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused, bodies: bodiesView(rt) });
+          // The perturbations in force travel with the tick: a storm the world
+          // raised itself has no act behind it, so the only way the browser can
+          // draw the sky the server simulates is to be told what is in force.
+          broadcast({
+            type: 'tick',
+            tick: rt.row.tick,
+            speed: rt.row.speed,
+            paused: !!rt.row.paused,
+            bodies: bodiesView(rt),
+            forcings: rt.sim.forcings,
+          });
           store.saveWorld(prepareSave(rt));
         }
       }

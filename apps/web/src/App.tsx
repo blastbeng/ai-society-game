@@ -207,7 +207,7 @@ export default function App() {
       try {
         const m = JSON.parse(String(ev.data)) as {
           type?: string; tick?: number; speed?: number; paused?: boolean; bodies?: BodyView[];
-          world?: PublicWorld; bodyId?: string; answer?: string; via?: string;
+          world?: PublicWorld; bodyId?: string; answer?: string; via?: string; forcings?: ForcingView[];
         };
         // Somebody spoke to a body — this screen's player or another who shares
         // the world — so the words hang over the head of the body that answered.
@@ -228,6 +228,10 @@ export default function App() {
           setWorld((w) => (w ? { ...w, tick: m.tick!, speed: m.speed ?? w.speed, paused: !!m.paused } : w));
           // The band travels with the tick: the map never invents a body.
           if (Array.isArray(m.bodies)) setBodies(m.bodies);
+          // The air travels with the tick too: a storm the world raised on its
+          // own has no act behind it, and one whose time is over is gone. Either
+          // way the sky on this screen is the sky the server simulates.
+          if (Array.isArray(m.forcings)) setForcings(m.forcings);
         }
       } catch { /* ignore malformed frame */ }
     };

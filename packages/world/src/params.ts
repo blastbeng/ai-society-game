@@ -174,6 +174,53 @@ export const WORLD = {
   FORCE_RAMP_MINUTES: 20,
   /** Share of the radius that is at full strength; the rest is the rim. */
   FORCE_CORE_FRACTION: 0.55,
+
+  /**
+   * A storm (`front.ts`): the same mechanism as a perturbation, with a centre
+   * that travels. The world raises its own from the seed, so none of these is a
+   * schedule of disasters — they are the shape of the mechanism, and the air
+   * itself decides whether one is born (`STORM_INSTABILITY`).
+   */
+  /** How often the world considers raising one: one draw per bucket of minutes. */
+  STORM_BUCKET_MINUTES: 60,
+  /**
+   * The share of buckets that carry a storm. Two days in three have none, and a
+   * storm that is born lasts `STORM_MINUTES`, so a world has quiet skies and
+   * weather that arrives.
+   */
+  STORM_CHANCE: 0.08,
+  /** Tiles from the place the band lives within which a storm is born. */
+  STORM_REACH_TILES: 520,
+  /** The radius a storm reaches, before the per-storm variation. */
+  STORM_RADIUS_TILES: 46,
+  /** How long a storm lives, in simulated minutes. Longer than a bucket: a
+   *  storm outlives the hour it was born in. */
+  STORM_MINUTES: 480,
+  /** Instability the air must already have for a storm to be born in it. */
+  STORM_BIRTH_INSTABILITY: 0.2,
+  /** The weakest storm the mechanism produces, as a share of its ceiling. */
+  STORM_STRENGTH_MIN: 0.3,
+  /** What a storm at full strength adds, in each field's own unit. */
+  STORM_WIND_MPS: 17,
+  STORM_PRECIP_MM_H: 19,
+  STORM_HUMIDITY: 0.32,
+  STORM_COOL_K: 6.5,
+  /**
+   * How fast the air aloft carries a front across *this map*, tiles per hour
+   * per m/s of wind. The real atmosphere's systems are hundreds of kilometres
+   * wide and the simulated region is a few kilometres, so the pace is the
+   * fragment's and not the planet's: at 12 m/s a front crosses the reach in
+   * about a day, which is what a front does over a district.
+   */
+  STORM_DRIFT_TILES_PER_MPS_H: 3,
+  /**
+   * The air aloft steers the storm and does not fall to a dead calm when the
+   * surface does: a front that stood still over the place it was born would not
+   * be a front. This is that flow, in tiles an hour.
+   */
+  STORM_DRIFT_FLOOR_TILES_H: 9,
+  /** No front outruns the ground it is crossing, whatever the wind says. */
+  STORM_DRIFT_MAX_TILES_H: 42,
 } as const;
 
 export type WorldParams = typeof WORLD;
@@ -1268,6 +1315,24 @@ export const PLAYER = {
    * world with nobody playing holds none.
    */
   FORCE_ACTIVE_MAX: 8,
+
+  /**
+   * A storm a hand raises (`front.ts`): one act that gives the air a strength,
+   * a radius and a life, and lets the wind of the place decide where it goes.
+   * The numbers are the hand's — a world nobody touches raises its own storms
+   * and is limited by none of these.
+   */
+  STORM_STRENGTH_MIN: 0.1,
+  STORM_STRENGTH_MAX: 1,
+  STORM_STRENGTH: 0.6,
+  STORM_RADIUS_TILES: 46,
+  STORM_RADIUS_MIN_TILES: 8,
+  STORM_RADIUS_MAX_TILES: 120,
+  STORM_MINUTES: 480,
+  STORM_MINUTES_MIN: 60,
+  STORM_MINUTES_MAX: 720,
+  /** The most distance a hand may put between itself and a storm it raises. */
+  STORM_REACH_TILES: 2_400,
 
   /**
    * The ground a hand may move. One act takes matter out of a bowl of ground and

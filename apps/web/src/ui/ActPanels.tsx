@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PLAYER, WORLD, brushCells, fuelAt, groundShapeOf, heightWith, levelOfHeight, strokeTiles, weatherAt,
-  weatherCategory,
-  type ClimateField,
+  PLAYER, WORLD, brushCells, fuelAt, groundShapeOf, heightWith, levelOfHeight, stormForcings, strokeTiles, weatherAt,
+  weatherCategory, windCompass,
+  type ClimateField, type WeatherCategory,
 } from '@ais/world';
 import type { FireLitView, ForcingView, ShiftView } from '../types';
 import type { GroundPreview } from '../render/world';
@@ -207,6 +207,146 @@ export function WeatherForm({
       </div>
 
       <ConfirmButton confirm={confirm} busy={busy} label={t.weatherApply} confirmLabel={t.weatherConfirm} onAct={() => void apply()} />
+      {msg ? <div className="act-msg">{msg}</div> : null}
+      <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
+    </div>
+  );
+}
+
+/**
+ * A storm: the one field a hand gives to weather that *travels*.
+ *
+ * It is not a weather picker. The form asks for a strength, a radius and a
+ * life, and says what the air of this place will do with them — the storm goes
+ * where the wind already goes, at a pace the wind gives it, and nothing here can
+ * choose a path. What the screen shows before the act is the air at the tile the
+ * hand points at, now and under the storm's full strength.
+ */
+export function StormForm({
+  lang, seed, point, minute, forcings, onChanged, onDone, onPreview,
+}: ActCommon & {
+  minute: number;
+  forcings: ForcingView[];
+  onPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
+}) {
+  const t = dict(lang);
+  const [strength, setStrength] = useState<number>(PLAYER.STORM_STRENGTH);
+  const [radius, setRadius] = useState<number>(PLAYER.STORM_RADIUS_TILES);
+  const [minutes, setMinutes] = useState<number>(PLAYER.STORM_MINUTES);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    onPreview({ x: point.x, y: point.y, radiusTiles: radius });
+    return () => onPreview(null);
+  }, [point.x, point.y, radius, onPreview]);
+
+  const air = useMemo(
+    () => weatherAt(seed, minute, point.x, point.y, undefined, forcings),
+    [seed, minute, point.x, point.y, forcings],
+  );
+  // Where it would go is the wind's answer; the screen reads out the same
+  // numbers the act will, from the same function — a preview that disagreed
+  // with the act would be a second truth.
+  const pace = Math.min(
+    WORLD.STORM_DRIFT_MAX_TILES_H,
+    Math.max(WORLD.STORM_DRIFT_FLOOR_TILES_H, air.windSpeed * WORLD.STORM_DRIFT_TILES_PER_MPS_H),
+  );
+  const before = air;
+  const after = useMemo(() => {
+    const probe = stormForcings({
+      id: 'preview',
+      x: point.x,
+      y: point.y,
+      from: minute - 1e6,
+      until: minute + 1e6,
+      radiusTiles: radius,
+      strength,
+      // A probe stands still: what it shows is the air **when the storm is over
+      // this place**, not where the storm will be when it has travelled. The
+      // pace is printed below, and it is the same number the act will get.
+      driftTilesPerHour: 0,
+      bearing: air.windDir + Math.PI,
+      by: 'preview',
+    });
+    return weatherAt(seed, minute, point.x, point.y, undefined, [...forcings, ...probe]);
+  }, [seed, minute, point.x, point.y, strength, radius, air.windDir, pace, forcings]);
+
+  const apply = async (): Promise<void> => {
+    if (busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.storm({ x: point.x, y: point.y, strength, radiusTiles: radius, minutes });
+      setMsg(t.stormDone
+        .replace('{now}', `${Math.round(result.before.temperature)}° ${t[weatherKey(result.before.category as WeatherCategory)] ?? result.before.category}`)
+        .replace('{after}', `${Math.round(result.after.temperature)}° ${t[weatherKey(result.after.category as WeatherCategory)] ?? result.after.category}`));
+      setConfirm(false);
+      onChanged();
+    } catch (err) {
+      setMsg(refusalText(lang, err, t.stormRefused));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="act-form">
+      <p className="act-hint">{t.stormHint}</p>
+
+      <label className="act-row">
+        <span>{t.stormStrength}</span>
+        <input
+          type="range"
+          min={PLAYER.STORM_STRENGTH_MIN}
+          max={PLAYER.STORM_STRENGTH_MAX}
+          step={0.05}
+          value={strength}
+          onChange={(e) => { setStrength(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{Math.round(strength * 100)}%</b>
+      </label>
+
+      <label className="act-row">
+        <span>{t.stormRadius}</span>
+        <input
+          type="range"
+          min={PLAYER.STORM_RADIUS_MIN_TILES}
+          max={PLAYER.STORM_RADIUS_MAX_TILES}
+          step={2}
+          value={radius}
+          onChange={(e) => { setRadius(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{radius} {t.tiles}</b>
+      </label>
+
+      <label className="act-row">
+        <span>{t.stormDuration}</span>
+        <select value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); setConfirm(false); }}>
+          {[60, 180, 240, 480, PLAYER.STORM_MINUTES_MAX].map((m) => (
+            <option key={m} value={m}>{m >= 60 ? `${m / 60} h` : `${m} min`}</option>
+          ))}
+        </select>
+      </label>
+
+      <div className="act-preview">
+        <span>{t.weatherNow}</span>
+        <b>{Math.round(before.temperature)}° {t[weatherKey(weatherCategory(before))]}</b>
+        <span className="act-arrow">→</span>
+        <b>{Math.round(after.temperature)}° {t[weatherKey(weatherCategory(after))]}</b>
+      </div>
+      <p className="act-hint">
+        {t.stormTravels
+          .replace('{pace}', String(Math.round(pace)))
+          .replace('{dir}', windCompass(air.windDir + Math.PI))}
+      </p>
+
+      <ConfirmButton confirm={confirm} busy={busy} label={t.stormApply} confirmLabel={t.stormConfirm} onAct={() => void apply()} />
       {msg ? <div className="act-msg">{msg}</div> : null}
       <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
     </div>

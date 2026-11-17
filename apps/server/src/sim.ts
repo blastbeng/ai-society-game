@@ -1,7 +1,7 @@
 import {
   BODY, BodyWorld, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
   learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, ruleSignature, spawnBand,
-  stepBodies, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
+  stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Technique, type Weather, type WeatherCategory,
 } from '@ais/world';
@@ -410,6 +410,54 @@ function advanceFires(rt: WorldRuntime): SimEvent[] {
 }
 
 /**
+ * The storms the world raises itself.
+ *
+ * A storm is a perturbation of the air whose centre travels (`front.ts`), and
+ * the world decides to raise one on the minute it crosses into a new bucket of
+ * simulated time: `stormInBucket` is a pure function of the seed and that
+ * bucket, so the weather a world meets is history and not a coincidence of when
+ * the server happened to tick. The air of the place decides whether the bucket
+ * carries one at all, which is why there is no list of disasters here and no
+ * name of a weather: the numbers of the mechanism and the state of the sky.
+ *
+ * A world nobody plays has storms, and the chronicle says so: that is the point
+ * of the mechanism, and the reason it is in the tick and not behind an act.
+ */
+function advanceStorms(rt: WorldRuntime, prevTick: number): SimEvent[] {
+  const B = WORLD.STORM_BUCKET_MINUTES;
+  const tick = rt.row.tick;
+  const bucket = Math.floor(tick / B);
+  if (Math.floor(prevTick / B) === bucket) return [];
+  // Crossing into the bucket the clock has just entered: its own minute is the
+  // one a storm is born on, so a replay that passes the same minute raises it.
+  const storm = stormInBucket(rt.row.seed, bucket, rt.spawn);
+  if (!storm) return [];
+  // A storm already in the air (a reload, a paused world resumed) is not born
+  // twice: the world's own weather cannot be doubled by how it was restarted.
+  if (rt.sim.forcings.some((f) => f.system === storm.id)) return [];
+  const records = stormForcings(storm);
+  // Replaced, never mutated: the body layer and the browser compare by reference.
+  rt.sim.forcings = [...rt.sim.forcings, ...records];
+  const air = weatherAt(rt.row.seed, tick, storm.x, storm.y, undefined, rt.sim.forcings);
+  return [{
+    kind: 'storm',
+    severity: round(Math.min(1, storm.strength), 3),
+    data: {
+      state: 'formed',
+      at: { x: storm.x, y: storm.y },
+      radiusTiles: Math.round(storm.radiusTiles),
+      minutes: Math.round(storm.until - storm.from),
+      strength: round(storm.strength, 3),
+      windSpeed: round(air.windSpeed, 1),
+      windFrom: windCompass(air.windDir),
+      driftTilesPerHour: round(storm.driftTilesPerHour, 1),
+      by: 'world',
+      clock: worldTime(tick),
+    },
+  }];
+}
+
+/**
  * One server tick. It advances the simulated clock by a *fraction* of a minute:
  * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
  * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
@@ -417,6 +465,7 @@ function advanceFires(rt: WorldRuntime): SimEvent[] {
  */
 export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (rt.row.paused) return [];
+  const prevTick = rt.row.tick;
   rt.row.tick += simMinutesPerTick() * rt.row.speed;
   const out: SimEvent[] = [];
   // A perturbation whose time is over has no effect at all — `forcingAt` returns
@@ -426,6 +475,9 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   let expired = false;
   for (const f of rt.sim.forcings) if (f.until <= rt.row.tick) { expired = true; break; }
   if (expired) rt.sim.forcings = rt.sim.forcings.filter((f) => f.until > rt.row.tick);
+  // The world raises its own weather before anybody reads the sky: the storm of
+  // this minute is in force for the fire, the soil and the bodies of this minute.
+  out.push(...advanceStorms(rt, prevTick));
   // The band breathes the air of the world, perturbations included: handed in
   // once per tick, and the body layer sees the same weather as the sky.
   out.push(...advanceFires(rt));
