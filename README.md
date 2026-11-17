@@ -1239,6 +1239,32 @@ the pattern the new module follows. `player.ts` / `app.ts` / `WorldMenu.tsx` /
 `ActPanels.tsx`: *kept and extended* with one act each. Nothing was deleted in
 this session and no known-wrong code was preserved.
 
+**Run, deployed and verified on 2026-11-17** (host `armhost`, the deploy host
+itself; the x86 host `192.0.2.12` was not used this session):
+
+| step | result |
+|---|---|
+| targeted tests at the session's `HEAD` | **78/78** — fault 12, world ground 27, server ground 14, quake 6, world menu 19 |
+| grouped suites before the docs commit | world 32 files / 379, server 18 / 131, web 20 / 183 — **70 files / 693 green** |
+| `npm run build` in the session's worktree | `EXIT:0` (vite 18.6 s, esbuild clean) |
+| images | `blastbeng/ai-society-game-{server,web}:latest` rebuilt from that build |
+| restart | `sudo systemctl restart docker-compose@ai-society-game`, ready after 8 probes; `/api/health` `{"ok":true,"db":"ok","worlds":1}` |
+| the act is in the running bundle | `world/quake` present in `apps/server/dist/server.cjs` **and** inside `game-server:/app/server.cjs`; `game-server` `Up (healthy)` |
+| idle check on the live world | `/api/status` 159 events and `tick` advancing with nobody acting |
+
+**How this unit reached `main`, and why it looks like this.** Two other tasks
+were working the same repository while this one ran, with uncommitted work in the
+shared tree (`apps/web/src/render/world.ts`, `README.md`, `project_vision.md`,
+`docker-compose.yml`). The unit was therefore built in an isolated git worktree
+(`feat/fault`, `node_modules` hard-linked into it, so no dependency was installed
+twice), verified there, and landed as a **fast-forward** of `origin/main` from
+that worktree — `722f54a..d0bcba9` — so that no other task's working tree was
+touched, stashed or overwritten. The branch `feat/fault` is also pushed. A task
+that resumes from `722f54a` with uncommitted work will need a rebase; nothing of
+its work was lost or changed by this session (and two edits of this session that
+briefly landed in the shared `README.md` were undone before this commit, verified
+against the tree's own `git diff --stat`).
+
 ### 2026-11-17, session 60 — the walk reaches the model that answers, and the chat stops talking about models
 
 The owner reported it from playing: **the chat answers "Nessun modello ha
