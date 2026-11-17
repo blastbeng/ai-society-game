@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, clearHydrologyCache, findSpawn, generateChunk, groundDeltaAt, groundMovesAt,
-  groundShapeOf, groundSignature, heightAt, heightWith, levelOfHeight, tileAt, waterAt,
+  BODY, BodyWorld, WORLD, brushCells, clearHydrologyCache, findSpawn, generateChunk, groundDeltaAt, groundMovesAt,
+  groundShapeOf, groundSignature, heightAt, heightWith, levelOfHeight, shiftCoversAt, strokeTiles, tileAt, waterAt,
   type GroundShift,
 } from '../src/index';
 
@@ -236,5 +236,125 @@ describe('the tile, the water and the walk read the moved ground', () => {
     expect(after.height).toBeCloseTo(before.height - s.dropM, 6);
     // The same object is not handed back: the cache was dropped, not patched.
     expect(after).not.toBe(before);
+  });
+});
+
+/**
+ * The brush: the hand paints the ground instead of choosing a circle.
+ *
+ * What is proved here is the same physics as the circle tool — matter conserved,
+ * no cliff of one tile, the planet deciding where the material runs — applied to
+ * a footprint the hand drew, and the two properties a free stroke needs: a fast
+ * drag leaves no gap, and the shape of the record is the shape the map drew.
+ */
+
+/** A painted act: the tiles of a stroke grown by the brush, on the spawn ground. */
+function painted(points: number[], over: Partial<GroundShift> = {}): GroundShift {
+  const spawn = findSpawn(SEED);
+  const cells = brushCells(strokeTiles(points.map((v, i) => (i % 2 ? v + spawn.y : v + spawn.x))), 3);
+  return shift({ cells, mode: 'dig', ...over });
+}
+
+/** The lattice sum of one act over the box its own shape reaches. */
+function paintedVolume(s: GroundShift): number {
+  const shape = groundShapeOf(SEED, s);
+  let sum = 0;
+  for (let y = Math.floor(shape.minY); y <= shape.maxY; y++) {
+    for (let x = Math.floor(shape.minX); x <= shape.maxX; x++) sum += groundDeltaAt([s], SEED, x, y);
+  }
+  return sum;
+}
+
+describe('a painted footprint is a footprint, not a pile of clicks', () => {
+  it('rasterises the line between two samples, so a fast drag leaves no gap', () => {
+    const tiles = strokeTiles([0, 0, 12, 5]);
+    expect(tiles.length).toBeGreaterThanOrEqual(2);
+    // Every tile is one step from the next in both axes: no jump, no hole.
+    for (let i = 2; i < tiles.length; i += 2) {
+      const dx = Math.abs(tiles[i] - tiles[i - 2]);
+      const dy = Math.abs(tiles[i + 1] - tiles[i - 1]);
+      expect(Math.max(dx, dy)).toBeLessThanOrEqual(1);
+    }
+    // Both ends are part of the stroke, and the answer is sorted by (y, x).
+    expect(tiles.slice(0, 2)).toEqual([0, 0]);
+    expect(tiles.slice(-2)).toEqual([12, 5]);
+    for (let i = 2; i < tiles.length; i += 2) {
+      const before = tiles[i - 1] * 100_000 + tiles[i - 2];
+      expect(tiles[i + 1] * 100_000 + tiles[i]).toBeGreaterThan(before);
+    }
+  });
+
+  it('paints a band as wide as the brush, and the same stroke is the same cells', () => {
+    const stroke = strokeTiles([0, 0, 6, 0]);
+    const wide = brushCells(stroke, 3);
+    const narrow = brushCells(stroke, 1);
+    expect(wide.length).toBeGreaterThan(narrow.length);
+    expect(brushCells(stroke, 3)).toEqual(wide);
+    // A single point is a disc: the tiles above and below it are painted, the
+    // corner of the square around it is not.
+    const disc = brushCells([0, 0], 3);
+    const has = (x: number, y: number): boolean => {
+      for (let i = 0; i < disc.length; i += 2) if (disc[i] === x && disc[i + 1] === y) return true;
+      return false;
+    };
+    expect(has(0, 3)).toBe(true);
+    expect(has(3, 0)).toBe(true);
+    expect(has(3, 3)).toBe(false);
+  });
+
+  it('takes exactly the depth painted, and lays the same matter downhill', () => {
+    const s = painted([0, 0, 10, 4]);
+    const shape = groundShapeOf(SEED, s);
+    expect(shape.cells ?? shape.paint).toBeTruthy();
+    // The volume left is the volume laid: zero to the millimetre on the lattice.
+    expect(Math.abs(paintedVolume(s))).toBeLessThan(1e-3);
+    // A tile in the middle of the stroke is exactly the hand's depth.
+    const mid = [s.cells![10], s.cells![11]];
+    expect(groundDeltaAt([s], SEED, mid[0], mid[1])).toBeCloseTo(-s.dropM, 6);
+    // Nothing outside the footprint and its shoulder: the bbox rim is untouched.
+    expect(groundDeltaAt([s], SEED, shape.minX, shape.minY)).toBe(0);
+    expect(groundDeltaAt([s], SEED, shape.maxX, shape.maxY)).toBe(0);
+  });
+
+  it('has a shoulder instead of a wall: a body can walk into the hole and out', () => {
+    const s = painted([0, 0, 10, 0], { dropM: 4 });
+    const cells = s.cells!;
+    // The step from a painted tile to the ground just outside is walkable: the
+    // shoulder is what keeps a dug hole from being a trap.
+    const edge = [cells[0], cells[1]];
+    const outer = [edge[0], edge[1] - 1];
+    const drop = Math.abs(
+      groundDeltaAt([s], SEED, outer[0], outer[1]) - groundDeltaAt([s], SEED, edge[0], edge[1]),
+    );
+    expect(drop).toBeLessThan(BODY.CLIFF_STEP_M);
+    expect(drop).toBeGreaterThan(0);
+  });
+
+  it('raises the painted ground out of a borrow pit, conserving the matter', () => {
+    const s = painted([0, 0, 8, 2], { mode: 'raise' });
+    expect(Math.abs(paintedVolume(s))).toBeLessThan(1e-3);
+    const mid = [s.cells![8], s.cells![9]];
+    expect(groundDeltaAt([s], SEED, mid[0], mid[1])).toBeCloseTo(s.dropM, 6);
+    // The material came from a borrow pit, and the pit is lower than the
+    // planet made it: the same bell, read the other way round.
+    const shape = groundShapeOf(SEED, s);
+    expect(shape.bowlDepthM).toBeGreaterThan(0);
+    expect(groundDeltaAt([s], SEED, Math.round(shape.depositX), Math.round(shape.depositY)))
+      .toBeLessThan(0);
+  });
+
+  it('names two different strokes as two different grounds', () => {
+    const a = painted([0, 0, 6, 0]);
+    const b = painted([0, 0, 6, 3]);
+    expect(groundSignature([a])).not.toBe(groundSignature([b]));
+    expect(groundSignature([a])).toBe(groundSignature([{ ...a, id: a.id }]));
+  });
+
+  it('answers for the whole painted area, not only for where the hand began', () => {
+    const s = painted([0, 0, 12, 6]);
+    const last = [s.cells![s.cells!.length - 2], s.cells![s.cells!.length - 1]];
+    expect(shiftCoversAt(SEED, s, s.x, s.y)).toBe(true);
+    expect(shiftCoversAt(SEED, s, last[0], last[1])).toBe(true);
+    expect(shiftCoversAt(SEED, s, s.x + 400, s.y + 400)).toBe(false);
   });
 });

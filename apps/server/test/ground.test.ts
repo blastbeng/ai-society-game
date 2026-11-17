@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PLAYER, groundShapeOf, heightAt, heightWith, tileAt, waterAt } from '@ais/world';
+import {
+  PLAYER, brushCells, groundShapeOf, heightAt, heightWith, strokeTiles, tileAt, waterAt,
+} from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import { stateDigest } from '../src/sim';
 
@@ -234,5 +236,121 @@ describe('the ground moves, and the world reads it', () => {
     const tile = tileAt(seed, shift.x, shift.y, [shift]);
     const w = waterAt(seed, shift.x, shift.y, tile.height, [shift]);
     if (w.kind) expect(w.surface).toBeGreaterThanOrEqual(tile.height - 1e-6);
+  });
+});
+
+/**
+ * The brush: the hand paints the footprint.
+ *
+ * The same act, with the ground it takes chosen by a dragged path instead of a
+ * radius. What is proved here is that the server derives the footprint from the
+ * stroke with the same function the map draws it with, that the painted ground
+ * really moves, that the record keeps what the hand drew, and that a stroke the
+ * world cannot take is refused with the reason it cannot be taken.
+ */
+describe('the brush paints the footprint the hand drew', () => {
+  it('takes the painted ground, and keeps the stroke as the record', async () => {
+    const place = dryPlace(used);
+    used.push(place);
+    // A short stroke with a narrow brush: a few dozen tiles, well inside the
+    // day's budget, on dry ground.
+    const stroke = [place.x, place.y, place.x + 5, place.y + 2, place.x + 8, place.y + 3];
+    const res = await moveGround({
+      x: place.x, y: place.y, stroke, brushRadius: 2, depthM: 1.5, spreadTiles: 12, mode: 'dig',
+    });
+    expect(res.statusCode).toBe(200);
+    const out = res.json() as GroundOut & { shift: { cells?: number[]; mode?: string } };
+
+    // The footprint on the record is the stroke grown by the brush, through the
+    // one function: what the map drew before the act is what the act took.
+    const expected = brushCells(strokeTiles(stroke), 2);
+    expect(out.shift.cells).toEqual(expected);
+    expect(out.shift.mode).toBe('dig');
+    // The painted ground is the hand's depth lower, and the act is measured.
+    expect(out.before.height - out.after.height).toBeCloseTo(1.5, 2);
+    expect(out.volumeM3).toBeGreaterThan(100);
+
+    // The record is state: the interface's own field is the server's, and the
+    // whole of it is what the world stands on.
+    const st = await state();
+    const stored = (st.ground ?? []).find((g) => g.id === out.shift.id) as unknown as {
+      cells?: number[];
+    } | undefined;
+    expect(stored?.cells).toEqual(expected);
+    expect(heightWith(seed, place.x, place.y, st.ground as never)).toBeCloseTo(out.after.height, 2);
+
+    // And the journal keeps the footprint, so a replay is the same act.
+    const action = server.store.listWorldActions('society', 50).find(
+      (a) => a.kind === 'shift' && JSON.parse(a.params).cells,
+    );
+    expect(action).toBeTruthy();
+    expect((JSON.parse(action!.params) as { cells: number[] }).cells).toEqual(expected);
+  });
+
+  it('drops a borrow pit when the painted ground comes up', async () => {
+    const place = dryPlace(used);
+    used.push(place);
+    const res = await moveGround({
+      x: place.x, y: place.y, stroke: [place.x, place.y, place.x + 4, place.y + 1],
+      brushRadius: 2, depthM: 1.5, spreadTiles: 12, mode: 'raise',
+    });
+    expect(res.statusCode).toBe(200);
+    const out = res.json() as GroundOut;
+    // The painted ground is higher, and the material came from a pit somewhere
+    // the field can see: the record says where, and the world is lower there.
+    expect(out.after.height - out.before.height).toBeCloseTo(1.5, 2);
+    expect(heightAt(seed, out.deposit.x, out.deposit.y)).toBeGreaterThan(out.deposit.height);
+  });
+
+  it('refuses a stroke the world cannot take, and says which one', async () => {
+    // More samples than one gesture may hold.
+    const long: number[] = [];
+    for (let i = 0; i < PLAYER.BRUSH_STROKE_MAX_TILES + 8; i++) long.push(spawn.x + (i % 3), spawn.y + (i % 2));
+    const tooLong = await moveGround({ x: spawn.x, y: spawn.y, stroke: long, brushRadius: 2 });
+    expect(tooLong.statusCode).toBe(400);
+    expect((tooLong.json() as { error: string }).error).toBe('BRUSH_STROKE');
+
+    // A stroke that wanders further than one act may.
+    const far = [
+      spawn.x, spawn.y,
+      spawn.x + PLAYER.BRUSH_REACH_TILES + 10, spawn.y,
+    ];
+    const tooFar = await moveGround({ x: spawn.x, y: spawn.y, stroke: far, brushRadius: 2 });
+    expect(tooFar.statusCode).toBe(400);
+    expect((tooFar.json() as { error: string }).error).toBe('BRUSH_REACH');
+
+    // A brush wider than the hand's.
+    const tooWide = await moveGround({
+      x: spawn.x, y: spawn.y, stroke: [spawn.x, spawn.y], brushRadius: PLAYER.BRUSH_RADIUS_MAX_TILES + 1,
+    });
+    expect(tooWide.statusCode).toBe(400);
+    expect((tooWide.json() as { error: string }).error).toBe('BRUSH_RADIUS');
+
+    // A stroke that crosses water: the act names the painted tile that is wet,
+    // not only the place where the hand began.
+    let pair: { dry: { x: number; y: number }; wet: { x: number; y: number } } | null = null;
+    for (let r = 4; r <= 200 && !pair; r += 4) {
+      for (let a = 0; a < 16 && !pair; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        const x = Math.round(spawn.x + Math.cos(ang) * r);
+        const y = Math.round(spawn.y + Math.sin(ang) * r);
+        if (waterAt(seed, x, y).kind) continue;
+        for (const [dx, dy] of [[3, 0], [0, 3], [-3, 0], [0, -3]]) {
+          if (waterAt(seed, x + dx, y + dy).kind) {
+            pair = { dry: { x, y }, wet: { x: x + dx, y: y + dy } };
+            break;
+          }
+        }
+      }
+    }
+    expect(pair).toBeTruthy();
+    const wet = await moveGround({
+      x: pair!.dry.x, y: pair!.dry.y,
+      stroke: [pair!.dry.x, pair!.dry.y, pair!.wet.x, pair!.wet.y], brushRadius: 1,
+    });
+    expect(wet.statusCode).toBe(409);
+    const body = wet.json() as { error: string; at?: { x: number; y: number } };
+    expect(body.error).toBe('SHIFT_UNDERWATER');
+    expect(body.at).toBeTruthy();
   });
 });

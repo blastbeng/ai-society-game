@@ -33,6 +33,19 @@ export const WORLD = {
   CHUNK_TILES: 32,
 
   /**
+   * How far the ground a hand painted slopes down (or up) to meet the ground it
+   * did not paint, in tiles.
+   *
+   * A hole with no shoulder is a wall of one tile: a body that walked into it
+   * could not walk out (`BODY.CLIFF_STEP_M` is 6 m over a tile) and the drawing
+   * would show a square-cut pit that no spade makes. The shoulder is measured as
+   * the distance to the nearest painted tile, so it is round at a corner and
+   * straight along a stroke. It is a property of dug ground, not of the tool's
+   * range: the tool's own numbers are in `PLAYER.BRUSH_*`.
+   */
+  BRUSH_EDGE_TILES: 3,
+
+  /**
    * Entries of the ground's lattice memo (see `terrain.ts`). A tile reads its
    * own height and four gradient neighbours, and the field behind each read is
    * twenty-two octaves of noise; the memo answers a repeated question instead of
@@ -1266,6 +1279,24 @@ export const PLAYER = {
   SHIFT_RADIUS_MIN_TILES: 4,
   SHIFT_RADIUS_MAX_TILES: 24,
   SHIFT_RADIUS_TILES: 10,
+
+  /**
+   * The brush: how the hand says *where* the ground moves.
+   *
+   * A stroke is the path the hand dragged, and the ground it painted is that
+   * path grown by the brush's radius. The radius is the tool's width, the stroke
+   * ceiling is how far one gesture may wander from where it began (a stroke
+   * across the map would be an act the size of a region, which is a terrain
+   * generator and not a hand), and the painted ceiling is how many tiles one act
+   * may take — a bound of one *act*, never of the world: a world nobody touches
+   * has no strokes at all.
+   */
+  BRUSH_RADIUS_MIN_TILES: 1,
+  BRUSH_RADIUS_MAX_TILES: 12,
+  BRUSH_RADIUS_TILES: 3,
+  BRUSH_STROKE_MAX_TILES: 512,
+  BRUSH_REACH_TILES: 96,
+  BRUSH_MAX_TILES: 4_096,
   /** How far the bowl's centre goes down, in metres. */
   SHIFT_DEPTH_MIN_M: 0.5,
   SHIFT_DEPTH_MAX_M: 20,

@@ -73,7 +73,11 @@ export const api = {
     request(`/api/world/force/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // The ground of a place, moved by a hand: matter leaves a bowl and is laid
   // down downhill. The moved ground is state, and the water and the walk read it.
-  ground: (req: { x: number; y: number; radiusTiles?: number; depthM?: number; spreadTiles?: number }): Promise<GroundView> =>
+  ground: (req: {
+    x: number; y: number; radiusTiles?: number; depthM?: number; spreadTiles?: number;
+    /** The path the hand painted, flat tile pairs: the brush's footprint. */
+    stroke?: number[]; brushRadius?: number; mode?: 'dig' | 'raise';
+  }): Promise<GroundView> =>
     request('/api/world/ground', { method: 'POST', body: JSON.stringify(req) }),
   unground: (id: string): Promise<{ id: string; tick: number }> =>
     request(`/api/world/ground/${encodeURIComponent(id)}`, { method: 'DELETE' }),

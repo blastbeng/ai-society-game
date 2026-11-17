@@ -381,6 +381,20 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
    eye skips, the control, and the value in its own unit. */
 .act-form { padding: 12px 4px 2px; }
 .act-hint { margin: 0 0 10px; font-size: 11.5px; line-height: 1.62; color: var(--muted); }
+/* What the act does, foldable: the explanation is a paragraph a player reads
+   once, and the form is also a tool that must leave the ground in sight. */
+.act-help { margin: 0 0 8px; }
+.act-help > summary {
+  display: flex; align-items: center; gap: 7px;
+  min-height: 30px; padding: 4px 2px; cursor: pointer;
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint);
+  list-style: none;
+}
+.act-help > summary::-webkit-details-marker { display: none; }
+.act-help > summary::before { content: '▸'; color: var(--gold); font-size: 10px; }
+.act-help[open] > summary::before { content: '▾'; }
+.act-help > summary:hover, .act-help > summary:focus-visible { color: var(--muted); }
+.act-help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 7px; }
 .act-row { display: grid; grid-template-columns: 100px 1fr auto; align-items: center; gap: 10px; margin: 9px 0; font-size: 11.5px; color: var(--muted); }
 .act-row select {
   height: 34px; border-radius: 9px; border: 1px solid var(--border);
@@ -397,7 +411,20 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   font-size: 11.5px; color: var(--muted);
 }
 .act-preview b { color: #e7f1f4; font-variant-numeric: tabular-nums; }
+.act-preview.empty { color: var(--faint); font-style: italic; }
 .act-arrow { color: var(--gold); }
+/* Two ways for one act (the ground goes down, the ground comes up): a pair of
+   buttons, never a select — a select hides the other way behind a click. */
+.act-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pair-btn {
+  min-height: 34px; padding: 0 10px; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--border); background: rgba(13, 25, 42, 0.7);
+  color: var(--muted); font: inherit; font-size: 11.5px; letter-spacing: 0.02em;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.pair-btn:hover { color: var(--text); border-color: rgba(122, 205, 194, 0.5); }
+.pair-btn.active { color: #06131a; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.pair-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .act-apply { margin-top: 8px; }
 .act-msg { margin-top: 9px; font-size: 11.5px; line-height: 1.5; color: #b9d8dc; }
 .act-back { margin-top: 10px; }
@@ -405,10 +432,36 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
    controls take the 44 px floor on a narrow screen the same way the talk box
    does. */
 @media (max-width: 620px) {
-  .act-row select, .act-row input[type='range'], .act-check { min-height: 44px; height: 44px; }
+  .act-row select, .act-row input[type='range'], .act-check, .pair-btn { min-height: 44px; height: 44px; }
   .act-check input { width: 22px; height: 22px; }
   .act-row { grid-template-columns: 1fr; }
   .act-row b { text-align: left; }
+  .act-form { padding-top: 4px; }
+  .act-help > summary { min-height: 44px; }
+  /* A label and its value share a line, the slider takes the one below: three
+     sliders stacked as three blocks are what made the sheet taller than the
+     screen where it is drawn. */
+  .act-row { grid-template-columns: 1fr auto; }
+  .act-row input[type='range'] { grid-column: 1 / -1; }
+  .act-row b { text-align: right; }
+  /* The sheet's head already carries the way out, twice over (the back arrow and
+     the X): the extra full-width *Close* at the foot of the form is the one line
+     that kept *Move the ground* under the fold. */
+  .act-form > .act-back { display: none; }
+  .act-preview { margin: 6px 0; padding: 8px 10px; font-size: 11px; }
+  /* Three sliders and three labels cost the difference between seeing *Move the
+     ground* and having to scroll for it. */
+  .act-row { margin: 5px 0; }
+  /* Room under the last line for the pinned act, so the numbers it stands over
+     can always be scrolled out from behind it. */
+  .act-form { padding: 2px 4px 58px; }
+  /* The act itself is the one control that may never be under the fold of a tool
+     sheet on a phone: it stays pinned to the foot while the numbers scroll under
+     it, so there is no state in which the way to do the thing is out of reach. */
+  .act-apply {
+    position: sticky; bottom: 0; z-index: 1;
+    box-shadow: 0 -16px 20px rgba(7, 14, 24, 0.92);
+  }
 }
 
 /* The world menu: the world answering a question about the place under the
@@ -490,6 +543,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 @media (max-width: 620px) {
   .world-menu { width: calc(100vw - 20px); }
   .world-menu-wide { width: calc(100vw - 20px); }
+  /* An act form is a tool drawn over the ground it will change, so on a phone it
+     is capped: the map above it is where the finger paints. Uncapped it took 697
+     of 844 px and the sheet lay on top of every place a stroke could begin. The
+     cap lives here and not beside `.act-form`, because `.world-menu` already
+     sets `max-height: 100vh − 20px` and of two rules of equal specificity the
+     later one wins. */
+  .world-menu-wide { max-height: 60vh; }
   .menu-item { min-height: 44px; font-size: 13.5px; }
   .menu-goback, .menu-head .icon-btn { width: 44px; height: 44px; }
 }

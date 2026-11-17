@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Application } from 'pixi.js';
 import type { SpawnPoint } from '@ais/world';
-import { WorldEngine, type FrameInfo, type WorldHit } from '../render/world';
+import { WorldEngine, type FrameInfo, type PaintStroke, type WorldHit } from '../render/world';
 
 interface Props {
   seed: number;
@@ -16,10 +16,12 @@ interface Props {
   onSelect?: (id: string | null) => void;
   /** Right button, held finger or the menu key: what the world has there. */
   onContext?: (hit: WorldHit) => void;
+  /** A tool in the hand: the tiles the hand crosses while it draws on the ground. */
+  onPaint?: (stroke: PaintStroke) => void;
 }
 
 export function MapCanvas({
-  seed, spawn, simMinutes, speed, paused, ambient, onFrame, onLoading, onEngine, onSelect, onContext,
+  seed, spawn, simMinutes, speed, paused, ambient, onFrame, onLoading, onEngine, onSelect, onContext, onPaint,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -28,11 +30,13 @@ export function MapCanvas({
   const loadingRef = useRef(onLoading);
   const selectRef = useRef(onSelect);
   const contextRef = useRef(onContext);
+  const paintRef = useRef(onPaint);
 
   frameRef.current = onFrame;
   loadingRef.current = onLoading;
   selectRef.current = onSelect;
   contextRef.current = onContext;
+  paintRef.current = onPaint;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -71,6 +75,7 @@ export function MapCanvas({
         onLoading: (loading, progress) => loadingRef.current?.(loading, progress),
         onSelect: (id) => selectRef.current?.(id),
         onContext: (hit) => contextRef.current?.(hit),
+        onPaint: (stroke) => paintRef.current?.(stroke),
       });
       engineRef.current = engine;
       if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__ais = engine;

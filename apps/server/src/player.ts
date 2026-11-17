@@ -25,8 +25,9 @@
  */
 
 import {
-  FIRE, PLAYER, WORLD, energyFraction, fatCapacity, fuelAt, glycogenCapacity, groundShapeOf, headOf, heightWith,
-  ignitionRefusal, levelOfHeight, tileAt, waterCapacity, waterCapacityForMass, weatherAt, weatherCategory,
+  FIRE, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity, groundShapeOf, headOf,
+  heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
+  weatherAt, weatherCategory,
   type Body, type ClimateField, type ClimateForcing, type Fire, type GroundShift,
 } from '@ais/world';
 import {
@@ -74,16 +75,29 @@ export interface GiftResult {
   water: number;
 }
 
-/** Where the hand moves ground, how wide, how deep, how far the matter is laid. */
+/**
+ * Where the hand moves ground: a round bowl (the first tool) or a painted
+ * footprint (the brush), how deep, how far the matter is laid.
+ */
 export interface GroundRequest {
   x: number;
   y: number;
   /** Tiles from the centre to the rim of the bowl. Omitted means the default. */
   radiusTiles?: number;
-  /** Metres the centre drops. Omitted means the default. */
+  /** Metres the painted ground drops (dig) or rises (raise). */
   depthM?: number;
   /** Tiles the removed matter is laid over downhill. Omitted means the default. */
   spreadTiles?: number;
+  /**
+   * The path the hand dragged, flat `[x0, y0, x1, y1, …]` in tiles. When it is
+   * present the act is **painted**: the footprint is the path grown by
+   * `brushRadius`, and `radiusTiles` is derived from it.
+   */
+  stroke?: number[];
+  /** Tiles the brush is wide. Omitted means the default. */
+  brushRadius?: number;
+  /** Which way the painted ground moves. Omitted means `dig`. */
+  mode?: 'dig' | 'raise';
 }
 
 /** The moved ground as the interface and the chronicle see it. */
@@ -558,14 +572,10 @@ export class PlayerActions {
    * makes it a record and not a scar.
    */
   moveGround(rt: WorldRuntime, user: UserRow, req: GroundRequest): GroundResult {
-    const x = Math.round(Number(req.x));
-    const y = Math.round(Number(req.y));
+    let x = Math.round(Number(req.x));
+    let y = Math.round(Number(req.y));
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
-    const radiusTiles = Math.round(Number(req.radiusTiles ?? PLAYER.SHIFT_RADIUS_TILES));
-    if (!Number.isFinite(radiusTiles)
-      || radiusTiles < PLAYER.SHIFT_RADIUS_MIN_TILES || radiusTiles > PLAYER.SHIFT_RADIUS_MAX_TILES) {
-      throw new PlayerError(400, 'SHIFT_RADIUS', { min: PLAYER.SHIFT_RADIUS_MIN_TILES, max: PLAYER.SHIFT_RADIUS_MAX_TILES });
-    }
+    const mode: 'dig' | 'raise' = req.mode === 'raise' ? 'raise' : 'dig';
     const depthM = Number(req.depthM ?? PLAYER.SHIFT_DEPTH_M);
     if (!Number.isFinite(depthM) || depthM < PLAYER.SHIFT_DEPTH_MIN_M || depthM > PLAYER.SHIFT_DEPTH_MAX_M) {
       throw new PlayerError(400, 'SHIFT_DEPTH', { min: PLAYER.SHIFT_DEPTH_MIN_M, max: PLAYER.SHIFT_DEPTH_MAX_M });
@@ -575,11 +585,73 @@ export class PlayerActions {
       || spreadTiles < PLAYER.SHIFT_SPREAD_MIN_TILES || spreadTiles > PLAYER.SHIFT_SPREAD_MAX_TILES) {
       throw new PlayerError(400, 'SHIFT_SPREAD', { min: PLAYER.SHIFT_SPREAD_MIN_TILES, max: PLAYER.SHIFT_SPREAD_MAX_TILES });
     }
+
+    // A stroke is the footprint; without one the act is the circle tool's bowl,
+    // which is what every record older than the brush is read as.
+    let cells: number[] | undefined;
+    let radiusTiles = Math.round(Number(req.radiusTiles ?? PLAYER.SHIFT_RADIUS_TILES));
+    if (req.stroke !== undefined) {
+      if (!Array.isArray(req.stroke) || req.stroke.length < 2 || req.stroke.length % 2 !== 0
+        || req.stroke.length / 2 > PLAYER.BRUSH_STROKE_MAX_TILES) {
+        throw new PlayerError(400, 'BRUSH_STROKE', { maxTiles: PLAYER.BRUSH_STROKE_MAX_TILES });
+      }
+      const samples: number[] = [];
+      for (const v of req.stroke) {
+        const n = Number(v);
+        if (!Number.isFinite(n)) throw new PlayerError(400, 'BRUSH_STROKE', { maxTiles: PLAYER.BRUSH_STROKE_MAX_TILES });
+        samples.push(Math.round(n));
+      }
+      const brushRadius = Math.round(Number(req.brushRadius ?? PLAYER.BRUSH_RADIUS_TILES));
+      if (!Number.isFinite(brushRadius)
+        || brushRadius < PLAYER.BRUSH_RADIUS_MIN_TILES || brushRadius > PLAYER.BRUSH_RADIUS_MAX_TILES) {
+        throw new PlayerError(400, 'BRUSH_RADIUS', {
+          min: PLAYER.BRUSH_RADIUS_MIN_TILES, max: PLAYER.BRUSH_RADIUS_MAX_TILES,
+        });
+      }
+      // The path is the hand's; the place of the act is where the hand began.
+      x = samples[0];
+      y = samples[1];
+      for (let i = 0; i < samples.length; i += 2) {
+        if (Math.hypot(samples[i] - x, samples[i + 1] - y) > PLAYER.BRUSH_REACH_TILES) {
+          throw new PlayerError(400, 'BRUSH_REACH', { maxTiles: PLAYER.BRUSH_REACH_TILES });
+        }
+      }
+      cells = brushCells(strokeTiles(samples), brushRadius);
+      if (cells.length < 2 || cells.length / 2 > PLAYER.BRUSH_MAX_TILES) {
+        throw new PlayerError(400, 'BRUSH_AREA', { maxTiles: PLAYER.BRUSH_MAX_TILES });
+      }
+      // How wide the act is, for the cooldown's own question ("is this the same
+      // ground?") and for the circle-shaped deposit search.
+      let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+      for (let i = 0; i < cells.length; i += 2) {
+        if (cells[i] < minX) minX = cells[i];
+        if (cells[i] > maxX) maxX = cells[i];
+        if (cells[i + 1] < minY) minY = cells[i + 1];
+        if (cells[i + 1] > maxY) maxY = cells[i + 1];
+      }
+      radiusTiles = Math.max(1, Math.round(Math.hypot(maxX - minX, maxY - minY) / 2));
+    } else if (!Number.isFinite(radiusTiles)
+      || radiusTiles < PLAYER.SHIFT_RADIUS_MIN_TILES || radiusTiles > PLAYER.SHIFT_RADIUS_MAX_TILES) {
+      throw new PlayerError(400, 'SHIFT_RADIUS', { min: PLAYER.SHIFT_RADIUS_MIN_TILES, max: PLAYER.SHIFT_RADIUS_MAX_TILES });
+    }
+
     const tick = rt.row.tick;
     // Dry ground only: matter is taken from ground a hand can stand on. The
-    // refusal names the reason instead of saying nothing.
+    // refusal names the reason instead of saying nothing — and on a painted act
+    // it names the first painted tile that is under water, not only the place
+    // where the hand began.
     const here = tileAt(rt.row.seed, x, y, rt.sim.ground);
     if (here.water) throw new PlayerError(409, 'SHIFT_UNDERWATER', { kind: here.water.kind, depth: round(here.water.depth, 2) });
+    if (cells) {
+      for (let i = 0; i < cells.length; i += 2) {
+        const w = waterAt(rt.row.seed, cells[i], cells[i + 1], undefined, rt.sim.ground);
+        if (w.kind) {
+          throw new PlayerError(409, 'SHIFT_UNDERWATER', {
+            at: { x: cells[i], y: cells[i + 1] }, kind: w.kind, depth: round(w.depth, 2),
+          });
+        }
+      }
+    }
     // The material of one slide is still settling while the next begins.
     const last = this.store.lastPlaceActionTick(rt.row.id, 'shift', x, y, radiusTiles + PLAYER.SHIFT_OVERLAP_TILES);
     if (last != null && tick - last < PLAYER.SHIFT_COOLDOWN_MINUTES) {
@@ -589,6 +661,7 @@ export class PlayerActions {
     const probe: GroundShift = {
       id: `ground-${rt.sim.groundSeq}`,
       x, y, radiusTiles, dropM: depthM, spreadTiles, tick, by: user.id,
+      ...(cells ? { cells, mode } : {}),
     };
     const shape = groundShapeOf(rt.row.seed, probe);
     const dayStart = Math.floor(tick / WORLD.MINUTES_PER_DAY) * WORLD.MINUTES_PER_DAY;
@@ -616,11 +689,14 @@ export class PlayerActions {
       deposit: { x: depositX, y: depositY, height: round(heightWith(rt.row.seed, depositX, depositY, rt.sim.ground), 1) },
       volumeM3: Math.round(shape.volumeM3),
     };
+    const painted = cells ? { tiles: cells.length / 2, mode } : {};
     const actionId = this.store.insertWorldAction(
       rt.row.id, user.id, tick, 'shift', null,
-      { x, y, radiusTiles, depthM, spreadTiles }, outcome, true,
+      { x, y, radiusTiles, depthM, spreadTiles, ...(cells ? { cells, mode } : {}) }, outcome, true,
     );
-    this.store.audit(rt.row.id, user.id, 'player.shift', { x, y, radiusTiles, depthM, spreadTiles, volumeM3: outcome.volumeM3, actionId });
+    this.store.audit(rt.row.id, user.id, 'player.shift', {
+      x, y, radiusTiles, depthM, spreadTiles, ...painted, volumeM3: outcome.volumeM3, actionId,
+    });
     // The shape of the planet is not what it would have been: that is history.
     this.emit({
       kind: 'ground',
@@ -631,6 +707,7 @@ export class PlayerActions {
         after: outcome.after,
         deposit: outcome.deposit,
         volumeM3: outcome.volumeM3,
+        ...painted,
         by: user.display_name,
       },
     }, rt);

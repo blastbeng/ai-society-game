@@ -217,6 +217,10 @@ export interface ShiftView {
   tick: number;
   /** The account that moved it, for the one who may take it back. */
   by: string;
+  /** The ground the hand painted, when it painted one: flat `[x, y, …]` tiles. */
+  cells?: number[];
+  /** Which way the painted ground moved. Absent means the circle tool's `dig`. */
+  mode?: 'dig' | 'raise';
 }
 
 /**

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorldHit } from '../render/hit';
+import type { GroundPreview } from '../render/world';
 import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld, SessionUser, ShiftView } from '../types';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
@@ -41,14 +42,20 @@ interface Props {
   /** An act changed the world: reload the state now, not at the next poll. */
   onChanged: () => void;
   onWeatherPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
-  onGroundPreview: (preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => void;
+  onGroundPreview: (preview: GroundPreview | null) => void;
   onFirePreview: (preview: { x: number; y: number } | null) => void;
+  /** The brush is in the hand: the map paints instead of panning. */
+  onBrush: (on: boolean) => void;
+  /** The path the hand has drawn, flat `[x, y, …]` tiles. */
+  stroke: number[] | null;
+  /** Start the stroke over. */
+  onClearStroke: () => void;
 }
 
 export function WorldMenu({
   hit, lang, world, user, frame, bodies, forcings, ground, fires, following,
   onClose, onTalk, onSelect, onFollow, onGift, onChanged,
-  onWeatherPreview, onGroundPreview, onFirePreview,
+  onWeatherPreview, onGroundPreview, onFirePreview, onBrush, stroke, onClearStroke,
 }: Props) {
   const t = dict(lang);
   const [step, setStep] = useState<Step>('menu');
@@ -211,8 +218,14 @@ export function WorldMenu({
   return (
     <>
       {/* A press anywhere else is the hand leaving: the menu closes and the map
-          is untouched, because the backdrop never reaches it. */}
-      <div className="menu-backdrop" onPointerDown={onClose} onContextMenu={(e) => e.preventDefault()} />
+          is untouched, because the backdrop never reaches it.
+          Only the menu has one. A form is a tool: the ground it is about is under
+          the pointer, and the hand paints on it — a scrim over the map would
+          swallow the very stroke the form is asking for. The form is closed by
+          its own X, by *Close* or by Escape. */}
+      {step === 'menu' ? (
+        <div className="menu-backdrop" onPointerDown={onClose} onContextMenu={(e) => e.preventDefault()} />
+      ) : null}
       <div
         ref={hostRef}
         className={`world-menu ${step === 'menu' ? '' : 'world-menu-wide'}`}
@@ -286,9 +299,12 @@ export function WorldMenu({
             seed={seed}
             point={point}
             ground={ground}
+            stroke={stroke}
             onChanged={onChanged}
             onDone={onClose}
             onPreview={onGroundPreview}
+            onBrush={onBrush}
+            onClearStroke={onClearStroke}
           />
         ) : null}
         {step === 'burn' ? (

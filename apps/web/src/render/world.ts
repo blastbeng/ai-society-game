@@ -13,7 +13,7 @@ import {
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { burnClearDue, burnPaintDue } from './burn';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
-import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTile, type ZoomLevel } from './iso';
+import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
@@ -335,6 +335,38 @@ export interface EngineOptions {
    * itself — it answers with the world, and the screen decides what to offer.
    */
   onContext?: (hit: WorldHit) => void;
+  /**
+   * Raised while a hand draws on the ground with a tool in hand: the tile the
+   * pointer is on, and whether the gesture just began, is continuing or ended.
+   * The engine only reports **where the hand is**; what a stroke paints is the
+   * screen's answer, through the same `setGroundPreview` the circle tool uses.
+   */
+  onPaint?: (stroke: PaintStroke) => void;
+}
+
+/**
+ * What the map draws where a hand is about to move ground: the painted
+ * footprint (a brush stroke), or the ring of the circle tool, and where the
+ * matter will be laid.
+ */
+export interface GroundPreview {
+  x: number;
+  y: number;
+  radiusTiles: number;
+  spreadTiles: number;
+  /** The tiles the brush will take, when the hand painted a stroke. */
+  cells?: readonly number[];
+  /** Which way the painted ground moves; the paint follows it. */
+  mode?: 'dig' | 'raise';
+}
+
+/** One report of a hand drawing on the ground: where, and in which phase. */
+export interface PaintStroke {
+  phase: 'start' | 'move' | 'end';
+  x: number;
+  y: number;
+  /** The gesture comes from a finger rather than a mouse. */
+  finger: boolean;
 }
 
 interface BodySprite {
@@ -553,8 +585,14 @@ export class WorldEngine {
   private groundEpoch = 0;
   /** Where a hand is about to act, drawn on the ground before it acts. */
   private forcePreview: { x: number; y: number; radiusTiles: number | null } | null = null;
-  private groundPreview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null = null;
+  private groundPreview: GroundPreview | null = null;
   private firePreview: { x: number; y: number } | null = null;
+  /** A tool that draws on the ground is in the hand: a press is a stroke. */
+  private paintMode = false;
+  /** The stroke in progress: the pointer that owns it and the last tile it hit. */
+  private paint: { id: number; x: number; y: number; finger: boolean } | null = null;
+  /** The elevation level of the tiles a preview already read (a pure-function cache). */
+  private previewLevels = new Map<string, number>();
   private previewGfx!: Graphics;
   /**
    * The fronts the world has burning (S10), as the server's state hands them
@@ -715,6 +753,18 @@ export class WorldEngine {
     return this.app.stage;
   }
 
+  /**
+   * The moved ground the map is drawing.
+   *
+   * The same records the water, the pick and the walk read: a diagnostic or a
+   * harness asks the map what it believes the ground is, and compares it with
+   * the state the server holds. A map drawing ground the world does not have —
+   * or missing ground it does — is the one failure a screenshot cannot show.
+   */
+  get movedGround(): readonly GroundShift[] {
+    return this.shifts;
+  }
+
   private weatherAtCamera(minutes: number): Weather {
     const height = this.shifts.length
       ? heightWith(this.seed, this.camX, this.camY, this.shifts)
@@ -743,6 +793,8 @@ export class WorldEngine {
     this.shiftsSig = sig;
     this.shifts = next;
     this.groundEpoch++;
+    // The ground a preview read is not the ground any more.
+    this.previewLevels.clear();
     this.chunkCache.clear();
     this.boxes.clear();
     this.arrived.length = 0;
@@ -1023,9 +1075,72 @@ export class WorldEngine {
    * Show where a hand is about to move ground: the bowl it will take and the
    * ground it will be laid on, on the map, before anything is done.
    */
-  setGroundPreview(preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null): void {
+  setGroundPreview(preview: GroundPreview | null): void {
     this.groundPreview = preview;
     this.drawForcePreview();
+  }
+
+  /**
+   * A tool for drawing on the ground is in the hand, or it has been put down.
+   *
+   * With a tool in hand a press on the map is a stroke, not a pan — the mouse
+   * paints at once, and a finger holds still for `LONG_PRESS_MS` first, so a
+   * drag that was meant to look around still moves the camera. The engine
+   * reports the tiles the hand crosses through `onPaint`; the screen decides
+   * what they mean.
+   */
+  setPaintMode(on: boolean): void {
+    this.paintMode = on;
+    this.endPaint();
+    const el = this.canvas();
+    el.style.cursor = on ? 'crosshair' : '';
+  }
+
+  /**
+   * The elevation level of a tile under a stroke.
+   *
+   * A tile costs a full read of the field (`tileAt`), and a stroke can hold
+   * hundreds of tiles that the hand crosses again and again while it draws. The
+   * answer is a cache of a pure function, scoped to the preview: it is cleared
+   * when the ground moves, because then it is not the same answer any more.
+   */
+  private previewLevel(tx: number, ty: number): number {
+    const key = `${tx},${ty}`;
+    const hit = this.previewLevels.get(key);
+    if (hit != null) return hit;
+    const level = tileAt(this.seed, tx, ty, this.shifts).level;
+    if (this.previewLevels.size > 24_000) this.previewLevels.clear();
+    this.previewLevels.set(key, level);
+    return level;
+  }
+
+  /**
+   * The outline of a painted footprint: only the edges that separate a painted
+   * tile from an unpainted one, so the hand sees one shape and not a grid.
+   */
+  private strokeCells(g: Graphics, cells: readonly number[]): void {
+    // Exact keys, not a packed integer: two tiles a hundred thousand apart must
+    // never answer for each other, however the camera got there.
+    const painted = new Set<string>();
+    for (let i = 0; i + 1 < cells.length; i += 2) {
+      painted.add(`${cells[i]},${cells[i + 1]}`);
+    }
+    const isPainted = (x: number, y: number): boolean => painted.has(`${x},${y}`);
+    for (let i = 0; i + 1 < cells.length; i += 2) {
+      const tx = cells[i];
+      const ty = cells[i + 1];
+      const level = this.previewLevel(tx, ty);
+      const nx = isoX(tx, ty);
+      const ny = isoY(tx, ty, level);
+      const N = { x: nx, y: ny };
+      const E = { x: nx + TILE_W / 2, y: ny + TILE_H / 2 };
+      const S = { x: nx, y: ny + TILE_H };
+      const W = { x: nx - TILE_W / 2, y: ny + TILE_H / 2 };
+      if (!isPainted(tx, ty - 1)) { g.moveTo(N.x, N.y); g.lineTo(E.x, E.y); }
+      if (!isPainted(tx + 1, ty)) { g.moveTo(E.x, E.y); g.lineTo(S.x, S.y); }
+      if (!isPainted(tx, ty + 1)) { g.moveTo(S.x, S.y); g.lineTo(W.x, W.y); }
+      if (!isPainted(tx - 1, ty)) { g.moveTo(W.x, W.y); g.lineTo(N.x, N.y); }
+    }
   }
 
   /** One ring of the ground preview: where a bowl will be, or where it will land. */
@@ -1034,9 +1149,12 @@ export class WorldEngine {
     const sy = isoY(tx, ty, level) + TILE_H / 2;
     const rx = (radiusTiles * TILE_W) / Math.SQRT2;
     const ry = (radiusTiles * TILE_H) / Math.SQRT2;
-    g.lineStyle({ width: 7, color: 0x0b1622, alpha: 0.4 });
+    // The ground the matter lands on is the second half of the act, not the act:
+    // darker and thinner than the footprint, and drawn over the whole reach it
+    // covers. The bowl's own ring is the loud one.
+    g.lineStyle({ width: gold ? 7 : 5, color: 0x0b1622, alpha: gold ? 0.4 : 0.22 });
     g.drawEllipse(sx, sy, rx, ry);
-    g.lineStyle({ width: 3, color: gold ? 0xf7dc9a : 0x9ad7b4, alpha: 0.95 });
+    g.lineStyle({ width: gold ? 3 : 2, color: gold ? 0xf7dc9a : 0x9ad7b4, alpha: gold ? 0.95 : 0.55 });
     g.drawEllipse(sx, sy, rx, ry);
   }
 
@@ -1081,12 +1199,42 @@ export class WorldEngine {
     // the same matter is laid on, which is not a decoration but the act itself.
     const gp = this.groundPreview;
     if (gp) {
-      const shape = groundShapeOf(this.seed, {
+      const preview: GroundShift = {
         id: 'preview', x: gp.x, y: gp.y, radiusTiles: gp.radiusTiles, dropM: 1,
         spreadTiles: gp.spreadTiles, tick: 0, by: '',
-      });
-      const bowlLevel = tileAt(this.seed, gp.x, gp.y, this.shifts).level;
-      this.strokeRing(g, gp.x, gp.y, bowlLevel, gp.radiusTiles, true);
+        ...(gp.cells && gp.cells.length ? { cells: [...gp.cells], mode: gp.mode } : {}),
+      };
+      const shape = groundShapeOf(this.seed, preview);
+      if (gp.cells && gp.cells.length) {
+        // The footprint the hand painted, tile by tile: the map shows the hole
+        // it is about to make where the hole will be, not a ring around it.
+        //
+        // The wash is *dark* for a hole and *warm* for a bank, because the two
+        // acts must be told apart at a glance on grass: a pale tint at a fifth of
+        // an alpha reads as nothing, and a preview nobody can see is not a
+        // preview (measured on the first capture of this session).
+        const warm = gp.mode === 'raise';
+        g.beginFill(warm ? 0xe8c07a : 0x0d2436, warm ? 0.34 : 0.42);
+        for (let i = 0; i + 1 < gp.cells.length; i += 2) {
+          const tx = gp.cells[i];
+          const ty = gp.cells[i + 1];
+          const level = this.previewLevel(tx, ty);
+          const sx = isoX(tx, ty);
+          const sy = isoY(tx, ty, level);
+          g.drawPolygon([
+            sx, sy,
+            sx + TILE_W / 2, sy + TILE_H / 2,
+            sx, sy + TILE_H,
+            sx - TILE_W / 2, sy + TILE_H / 2,
+          ]);
+        }
+        g.endFill();
+        g.lineStyle({ width: 2.5, color: warm ? 0xf7dc9a : 0xbfe8f6, alpha: 1 });
+        this.strokeCells(g, gp.cells);
+      } else {
+        const bowlLevel = tileAt(this.seed, gp.x, gp.y, this.shifts).level;
+        this.strokeRing(g, gp.x, gp.y, bowlLevel, gp.radiusTiles, true);
+      }
       const dx = Math.round(shape.depositX);
       const dy = Math.round(shape.depositY);
       const depositLevel = tileAt(this.seed, dx, dy, this.shifts).level;
@@ -1184,7 +1332,10 @@ export class WorldEngine {
     const sy = this.app.screen.height / 2;
     const wx = (sx - this.worldLayer.x) / this.zoom;
     const wy = (sy - this.worldLayer.y) / this.zoom;
-    const t = screenToTile(wx, wy);
+    // The middle of the screen, on the ground that is there: the same levelled
+    // inverse the pointer uses, so the place the map calls "here" is the place
+    // the hand points at.
+    const t = screenToTileLevelled(wx, wy, (tx, ty) => tileAt(this.seed, Math.round(tx), Math.round(ty), this.shifts).level);
     const x = Math.round(t.x);
     const y = Math.round(t.y);
     const tile = this.loadedTile(x, y);
@@ -2932,12 +3083,25 @@ export class WorldEngine {
     this.canvas().setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 1) {
+      // A brush in the hand: a mouse paints at once, and a finger holds still
+      // first so that a drag meant as a look around still pans the map. The map
+      // is not panned by the gesture that paints.
+      if (this.paintMode) {
+        this.tapStart = null;
+        this.drag = null;
+        this.holdFired = false;
+        if (e.pointerType === 'mouse') this.beginPaint(e.pointerId, e.clientX, e.clientY, false);
+        else this.startHold(e.pointerId, e.clientX, e.clientY);
+        return;
+      }
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
       this.tapStart = { x: e.clientX, y: e.clientY };
       this.holdFired = false;
       // A finger has no right button: held still, it asks the same question.
       if (e.pointerType !== 'mouse') this.startHold(e.pointerId, e.clientX, e.clientY);
     } else if (this.pointers.size === 2) {
+      // Two fingers are a look and a zoom, never a stroke.
+      this.endPaint();
       this.endHold();
       this.tapStart = null;
       this.drag = null;
@@ -2963,6 +3127,14 @@ export class WorldEngine {
     this.endHold();
     const timer = window.setTimeout(() => {
       this.hold = null;
+      // A brush in the hand: a finger held still is where the stroke begins, and
+      // the capture stays because the drag that follows belongs to the stroke.
+      if (this.paintMode) {
+        this.holdFired = true;
+        navigator.vibrate?.(12);
+        this.beginPaint(id, x, y, true);
+        return;
+      }
       this.holdFired = true;
       this.holdAt = performance.now();
       // The gesture is over the moment the menu opens: the finger is no longer
@@ -2996,6 +3168,43 @@ export class WorldEngine {
     this.hold = null;
   }
 
+  // ---------------------------------------------------------------------------
+  // A tool drawing on the ground
+  // ---------------------------------------------------------------------------
+
+  /** The tile a screen point names, in the tiles the simulation uses. */
+  private tileAtScreen(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas().getBoundingClientRect();
+    const t = this.screenToTileAt(clientX - rect.left, clientY - rect.top);
+    return { x: Math.round(t.x), y: Math.round(t.y) };
+  }
+
+  private beginPaint(id: number, clientX: number, clientY: number, finger: boolean): void {
+    const at = this.tileAtScreen(clientX, clientY);
+    this.paint = { id, x: at.x, y: at.y, finger };
+    this.opts.onPaint?.({ phase: 'start', x: at.x, y: at.y, finger });
+  }
+
+  private movePaint(clientX: number, clientY: number): void {
+    const paint = this.paint;
+    if (!paint) return;
+    const at = this.tileAtScreen(clientX, clientY);
+    if (at.x === paint.x && at.y === paint.y) return;
+    paint.x = at.x;
+    paint.y = at.y;
+    // Only the tiles the hand reached are reported: the line between two of them
+    // is drawn by `strokeTiles`, so a fast drag leaves no gap in the ground.
+    this.opts.onPaint?.({ phase: 'move', x: at.x, y: at.y, finger: paint.finger });
+  }
+
+  /** The stroke is over: the hand lifted, a second finger came down, or the tool was put down. */
+  private endPaint(): void {
+    const paint = this.paint;
+    if (!paint) return;
+    this.paint = null;
+    this.opts.onPaint?.({ phase: 'end', x: paint.x, y: paint.y, finger: paint.finger });
+  }
+
   private onPointerMove = (e: PointerEvent): void => {
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -3009,6 +3218,11 @@ export class WorldEngine {
       if (target !== this.zoom) {
         this.zoomTo(target, this.pinch.x, this.pinch.y);
       }
+      return;
+    }
+
+    if (this.paint && this.paint.id === e.pointerId) {
+      this.movePaint(e.clientX, e.clientY);
       return;
     }
 
@@ -3030,9 +3244,11 @@ export class WorldEngine {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     this.endHold();
     // The held finger has already asked its question: the lift is not a tap, and
-    // it is not the first half of a double tap either.
+    // it is not the first half of a double tap either. With a brush in the hand
+    // the same lift ends the stroke and the ground stays as it was drawn.
     if (this.holdFired) {
       this.holdFired = false;
+      this.endPaint();
       // Whatever is still held belongs to a gesture that ended in the menu.
       this.pointers.clear();
       this.drag = null;
@@ -3050,6 +3266,15 @@ export class WorldEngine {
     this.pointers.delete(e.pointerId);
     if (this.drag && this.drag.id === e.pointerId) this.drag = null;
     if (this.pointers.size < 2) this.pinch = null;
+    // The stroke is over. It is not a tap and it is not a selection: the hand was
+    // drawing, not pointing at a person.
+    if (this.paint && this.paint.id === e.pointerId) {
+      this.endPaint();
+      this.syncCameraFromLayer();
+      this.weatherTimer = 0;
+      this.emitStatus();
+      return;
+    }
     // A tap on a body selects it; a tap on the ground clears the selection. The
     // double tap still re-centres the camera, because a second tap on the same
     // spot is a different gesture from one.
@@ -3180,7 +3405,10 @@ export class WorldEngine {
   private screenToTileAt(px: number, py: number): { x: number; y: number } {
     const wx = (px - this.worldLayer.x) / this.zoom;
     const wy = (py - this.worldLayer.y) / this.zoom;
-    return screenToTile(wx, wy);
+    // The ground is lifted by its own elevation, so the tile under the pointer is
+    // found with the level read back from the candidate, not with the flat
+    // inverse alone: on a plateau the flat answer is tens of rows north.
+    return screenToTileLevelled(wx, wy, (x, y) => tileAt(this.seed, Math.round(x), Math.round(y), this.shifts).level);
   }
 
   /** NEAREST inside the play band, LINEAR in the overview band (see iso.ts).

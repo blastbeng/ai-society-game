@@ -4,7 +4,8 @@ import { api, hashSeed } from './api';
 import type {
   BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PickMarkView, PublicWorld, Session, ShiftView,
 } from './types';
-import type { FrameInfo } from './render/world';
+import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
+import { appendStrokeSample } from './ui/stroke';
 import type { WorldEngine } from './render/world';
 import type { WorldHit } from './render/hit';
 import { MapCanvas } from './ui/MapCanvas';
@@ -76,6 +77,12 @@ export default function App() {
   const [forcings, setForcings] = useState<ForcingView[]>([]);
   /** The ground this world has moved: the map draws the field the server reads. */
   const [ground, setGround] = useState<ShiftView[]>([]);
+  /**
+   * The path the hand has drawn on the ground with the brush, flat tile pairs.
+   * It is the hand's gesture, not the world's state: nothing of it is stored
+   * until the act is taken, and then it is the record's footprint.
+   */
+  const [stroke, setStroke] = useState<number[] | null>(null);
   /** The fronts the world has burning: the scar the map paints is this list. */
   const [fires, setFires] = useState<FireView[]>([]);
   /** The ground the band has eaten: the map draws the cover it has taken. */
@@ -454,12 +461,34 @@ export default function App() {
     engineRef.current?.setForcePreview(p);
   }, []);
 
-  /** The two rings of a hole about to be dug, and the spark about to be struck. */
-  const onGroundPreview = useCallback((p: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => {
+  /** The footprint of the ground about to be moved, and the spark about to be struck. */
+  const onGroundPreview = useCallback((p: GroundPreview | null) => {
     engineRef.current?.setGroundPreview(p);
   }, []);
   const onFirePreview = useCallback((p: { x: number; y: number } | null) => {
     engineRef.current?.setFirePreview(p);
+  }, []);
+
+  /**
+   * The brush is in the hand, or it has been put down.
+   *
+   * With a tool in the hand a press on the map paints instead of panning; the
+   * engine reports the tiles the hand crosses and this screen keeps the path.
+   * Putting the tool down drops the stroke — a gesture nobody is drawing any
+   * more must not be left as a shape on the ground.
+   */
+  const onBrush = useCallback((on: boolean) => {
+    engineRef.current?.setPaintMode(on);
+    if (!on) setStroke(null);
+  }, []);
+
+  const onPaintStroke = useCallback((drawn: PaintStroke) => {
+    setStroke((prev) => appendStrokeSample(prev, drawn));
+  }, []);
+
+  const onClearStroke = useCallback(() => {
+    setStroke(null);
+    engineRef.current?.setGroundPreview(null);
   }, []);
 
   /**
@@ -648,6 +677,7 @@ export default function App() {
             onEngine={onEngine}
             onSelect={onSelectFromMap}
             onContext={openMenu}
+            onPaint={onPaintStroke}
           />
         )}
         {/* Words said in the world are drawn where they were said: over the head
@@ -753,6 +783,9 @@ export default function App() {
               onChanged={refreshState}
               onWeatherPreview={onAirPreview}
               onGroundPreview={onGroundPreview}
+              onBrush={onBrush}
+              stroke={stroke}
+              onClearStroke={onClearStroke}
               onFirePreview={onFirePreview}
             />
           )}

@@ -3578,6 +3578,65 @@ Decisions taken here, binding:
    never calls the extinction a defeat. A sandbox that died out is a sandbox with
    no inhabitants, not a lost game.
 
+## Session 56 — the ground is a stroke, and the pointer names the tile that is drawn there (2026-11-17)
+
+The owner asked for the ground act to stop being a fixed circle nobody
+understands and become a tool: paint an area by dragging, choose the operation,
+see the cost and the heights before the act, and do the same with a finger. What
+that work uncovered is worth more than the feature, and is recorded here because
+it is the kind of mistake this project must not repeat.
+
+Decisions taken here, binding:
+
+1. **A painted act is a record of the ground it painted, not a circle with a
+   centre.** `GroundShift` carries `cells` (flat `[x, y, …]`) and `mode`
+   (`dig` | `raise`); the footprint is the path the hand dragged
+   (`strokeTiles`) grown by the brush radius (`brushCells`). Everything that has
+   to *find* an act — the map's preview, the hole the water reads, the take-back
+   offered by the menu — asks `shiftCoversAt`, so "the ground here moved" means
+   the tiles that moved. A record without `cells` is an older act and is still
+   read as the bowl it was: no world in a database was invalidated by this
+   change.
+2. **One act, two ends, and the matter is conserved on the lattice.** The volume
+   that leaves the stroke is the volume that arrives downhill; the form shows it
+   before the act (`≈ 2 426 m³`), and the server refuses what the day's budget
+   cannot pay. Nothing is created by a hand, at any size.
+3. **A dug edge is a shoulder, not a wall** (`WORLD.BRUSH_EDGE_TILES` = 3): the
+   painted ground blends back into the planet's own field over three tiles, by a
+   chamfer distance over the footprint. A stroke that ended in a vertical wall
+   would be a bug of the same family as a chunk seam.
+4. **The pointer must name the tile that is drawn there.** The projection lifts a
+   tile by `level × 20 px`; the flat inverse therefore names a tile tens of rows
+   away on any plateau (measured: **24–29 rows** at level 24–25), which makes the
+   menu open about a place nobody clicked and makes strokes land in the river.
+   `screenToTileLevelled` reads the level back from its own candidate and settles
+   in ≤5 steps; `hitAt`, the stroke and the camera all use it, and three tests
+   pin the round trip at levels 0/1/12/24/40, at sea level and on a stepped
+   slope. **Any future inverse of the projection owes the same test.**
+5. **A tool surface may not cover the ground it changes.** On a 390×844 phone the
+   ground form took 697 of 844 px and no stroke could begin. A form is now capped
+   (60 vh), anchored to the bottom, its explanation folded, and its act **pinned**
+   to the foot: the map above is the surface, and the way to do the thing is never
+   out of reach. This is a rule for every act form, not for this one.
+6. **What a harness looks at is part of the proof.** `?preview=1` draws the planet
+   without state (no band, no moved ground, no fronts) because it loads none; a
+   harness that *acts* through it paints a world the screen cannot see and is
+   refused for water it is looking at as meadow. `scripts/paint-check.mjs` now
+   opens a real session and compares `__ais.movedGround` with `/api/world/state`
+   before painting, and it fails the run when they differ. **A capture that acts
+   must prove it is looking at the world the server holds.**
+7. **The preview is drawn where the act will land, at the tile's own level**, with
+   a wash strong enough to read on grass (0.42 dark for a hole, 0.34 warm for a
+   bank) and a rim; the second ring shows where the matter goes. A preview nobody
+   can see is not a preview — that was measured, not assumed (the first capture of
+   the session showed a wash at 0.22 of a pale tint, which read as nothing).
+
+Open in this line (the next admissible unit, as the owner asked): the remaining
+operations — **level**, **fill**, **smooth** — and the **material** the ground is
+made of, so that a causeway and a basin are not the same earth. Both are
+mechanisms (a target height and a quantity to move; a material as a property of
+the moved ground that the flora, the water and the walk can read), never content.
+
 ## 3. Open questions
 
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,

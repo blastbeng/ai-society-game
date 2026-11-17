@@ -11,6 +11,28 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-17, session 56): **the ground is painted, not clicked.** The dig
+  form was a fixed circle nobody understands; it is now a **tool**: drag on the
+  map and the stroke is the ground that moves (`dig` takes a hole, `raise` piles
+  a bank), with the brush's width, the depth and the distance the matter is laid
+  on the form, and the **footprint drawn on the map where the act will land** —
+  dark wash for a hole, warm for a bank, a bright rim, and the ring where the
+  same matter comes to rest — beside the numbers it promises (`77 m → 75 m`,
+  the level, `58 tiles · 928 m²`, `≈ 3 905 m³`). A `GroundShift` now carries the
+  tiles it painted (`cells` + `mode`), so the water, the walk, the pick, the
+  take-back and the preview all ask *the ground that moved*; matter is still
+  conserved on the lattice and the dug edge blends back over
+  `WORLD.BRUSH_EDGE_TILES` tiles. A mouse paints at once, a finger holds still
+  first and then drags; on a phone the sheet is capped and its act pinned so the
+  map above stays paintable. **Three defects fell out of it and are fixed**:
+  picking was wrong by the camera's elevation (`screenToTileAt` named a tile
+  **24–29 rows** from the one drawn on a plateau — now `screenToTileLevelled`,
+  with three tests), a full-screen backdrop ate every pointer event on the map
+  while a form was open, and the capture harness was painting into `?preview=1`,
+  a world with no state — it now proves the ground the map draws is the ground
+  the server holds before it paints (`scripts/paint-check.mjs`). Four
+  screenshots: `docs/verification/brush-painted-1600-{dig,raise}.png`,
+  `brush-painted-390-dig.png`.
 - Added (2026-11-16, session 55, second unit): **an empty world can be given
   people again, and it stays the world it was.** When the last body dies the world
   does not end — the weather, the water, the ground and the chronicle go on — so
@@ -334,21 +356,22 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
-**Next units, requested by the owner on 2026-11-16** (not started; each is one
-session and each keeps Rule Zero — mechanisms, never content):
+**Next units, requested by the owner on 2026-11-16** (each is one session and each
+keeps Rule Zero — mechanisms, never content):
 
 1. **More natural disasters**, both random and placed by a hand: storms,
    hurricanes, meteorites, and whatever else the physical model can carry (a
    parametric event with an extent, a life, a measured effect on the state, a
    chronicle record, an audit and a take-back) — SimCity's breadth, without a
    single written name for a catastrophe in the engine.
-2. **Ground sculpting as a tool.** The dig form is a fixed circle nobody
-   understands. It must become a real terrain tool: **drag with the mouse** to
-   paint an area of the map, choose the operation (dig, raise, level, fill,
-   smooth), choose the material (what the ground is made of) and what to raise
-   (a bank, a causeway, a basin), with the cost, the moved volume and the
-   resulting heights shown before the act — and the same through touch, with a
-   long press to start and a drag to shape.
+2. **Ground sculpting as a tool** — **started and shipped in its first half**
+   (2026-11-17, session 56, §5): the ground is now **painted by dragging**, with
+   dig and raise, a brush width, the depth, the distance the matter is laid, and
+   the moved volume, the resulting heights, the level and the area shown before
+   the act, on a desk and on a phone (held finger, then drag). **Still to come in
+   this line, as the owner asked**: the remaining operations — *level*, *fill*,
+   *smooth* — and the **material** the ground is made of (what the hand takes and
+   what it lays, so a causeway and a basin are not the same earth).
 
 ## 2. Run it
 
@@ -360,7 +383,10 @@ npm run dev:server     # API + tick on 8080
 
 `http://127.0.0.1:5173/?preview=1` opens the map without authentication (dev
 builds only): useful for screenshots and for looking at the world without
-touching the database.
+touching the database. It draws **the planet, not the world** — no band, no moved
+ground, no fronts, no perturbations — because it loads no state. A harness that
+*acts* must open the game itself: painting from the preview is painting a world
+the screen cannot see (it cost four refused strokes to notice, session 56).
 
 **Every capture harness needs the dev server started with
 `NODE_ENV=development`**, or `import.meta.env.DEV` is `false` and both
@@ -386,7 +412,8 @@ so there is never a second copy of the world.
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | the whole suite: **61 files, 648 tests**, threaded on two workers — **~39 minutes on the RPi5** when it is also running the browser harnesses (2354.7 s, session 47; ~29 minutes alone), because the heavy files are the world's own month-long simulations; on the x86 host it is **160 s** (session 52) |
+| `npm test` | the whole suite: **65 files, 686 tests**, threaded — **1 015 s on the RPi5** alone (session 56), **~39 minutes** when it is also running the browser harnesses (2354.7 s, session 47), because the heavy files are the world's own month-long simulations; on the x86 host it is **160 s** (session 52) |
+| `node scripts/paint-check.mjs --login email:password [--mobile --w 390 --h 844]` | **the ground can be painted by a hand**: opens a real session (never `?preview=1`, which draws no state), refuses to go on unless the moved ground the map draws is the ground `/api/world/state` holds, finds dry ground with the engine's own `hitAt` over the whole brush disc, paints a stroke with the mouse (or a held finger on a phone), asserts the form's footprint is on the map, applies it and reads the record back from the state. Exits non-zero on any of it (session 56) |
 | `npx tsx scripts/measure-terrain.ts` | **what the ground costs**: the same harness the generator's price is read with — a tile in flooded ground, a tile in fresh ground, one fresh hydrology block, the memo's size and a chunk digest. Session 53 measured 0.0028 → 0.0013 ms (flooded, x86) and 0.0292 → 0.0255 ms (fresh) at digest `02e5eefcd50c`; the next session reads the same three numbers instead of remembering a different one |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
 | `npx vitest run packages/world/test/climate.test.ts apps/server/test/climate.test.ts` | the air a hand pushes: the delta at the centre, the ramp and the rim, rain out of dry air with a sky, a band colder under a cold hand, the ceilings, the same-air refusal, take it back, expiry, the snapshot (16 tests) |
@@ -934,8 +961,14 @@ nobody playing is unaffected.
 | `PLAYER.FORCE_ACTIVE_MAX` | `8` | perturbations one world may carry at once (a budget of the hand, never of the world) |
 | `WORLD.FORCE_RAMP_MINUTES` | `20` | how long a perturbation takes to reach full strength and to leave (a quarter of its life if shorter) |
 | `WORLD.FORCE_CORE_FRACTION` | `0.55` | the share of its radius at full strength; the rest is a smooth rim |
-| `PLAYER.SHIFT_RADIUS_MIN_TILES` / `SHIFT_RADIUS_MAX_TILES` | `4` / `24` | how small and how wide the bowl of moved ground may be (16 m – 96 m) |
-| `PLAYER.SHIFT_RADIUS_TILES` | `10` | the default bowl (40 m across the radius) |
+| `PLAYER.BRUSH_RADIUS_MIN_TILES` / `BRUSH_RADIUS_MAX_TILES` | `1` / `12` | the width of the brush: the ground a stroke paints is the path the hand dragged, grown by this radius on each side (4 m – 48 m) |
+| `PLAYER.BRUSH_RADIUS_TILES` | `3` | the brush's default width (12 m half-width) |
+| `PLAYER.BRUSH_STROKE_MAX_TILES` | `512` | how far one gesture may wander from where it began — a bound of one *act*, never of the world (a stroke across the map would be a terrain generator, not a hand) |
+| `PLAYER.BRUSH_MAX_TILES` | `4 096` | tiles one painted act may take, after the brush has grown the path (a bound of the *act*: a world nobody touches has no strokes) |
+| `PLAYER.BRUSH_REACH_TILES` | `96` | how far from the ground the hand asked about a stroke's samples may lie |
+| `WORLD.BRUSH_EDGE_TILES` | `3` | the shoulder of a painted act: the distance over which the dug or raised ground blends back into the planet's own field, so a stroke has a rim and not a wall |
+| `PLAYER.SHIFT_RADIUS_MIN_TILES` / `SHIFT_RADIUS_MAX_TILES` | `4` / `24` | how small and how wide a *circular* act of moved ground may be (16 m – 96 m) — the shape an act had before the brush; records made then are still read as the bowls they were |
+| `PLAYER.SHIFT_RADIUS_TILES` | `10` | the default bowl of that older shape (40 m across the radius) |
 | `PLAYER.SHIFT_DEPTH_MIN_M` / `SHIFT_DEPTH_MAX_M` | `0.5` / `20` | how far the centre of the bowl may go down, in metres |
 | `PLAYER.SHIFT_DEPTH_M` | `4` | the default depth |
 | `PLAYER.SHIFT_SPREAD_MIN_TILES` / `SHIFT_SPREAD_MAX_TILES` | `6` / `48` | how wide the removed matter may be laid over the ground downhill |
@@ -970,6 +1003,110 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-17, session 56 — the ground is painted, not clicked
+
+The owner's second request of 2026-11-16: *"the dig form is a fixed circle nobody
+understands; it must become a real terrain tool — drag with the mouse to paint an
+area, choose the operation, and the same through touch, with a long press to
+start and a drag to shape."* It is now exactly that, and the four defects the
+work exposed are fixed with it.
+
+**What the act is** (`packages/world/src/ground.ts`, `apps/server/src/player.ts`):
+
+- **a stroke, not a circle.** The hand drags on the map; the tiles it crossed are
+  the path (`strokeTiles`, a Bresenham line between samples, exact string keys,
+  sorted so the server and the client fold the same shape), and the ground the
+  act takes is that path **grown by the brush's radius** (`brushCells`). A
+  `GroundShift` record now carries `cells` + `mode` (`dig` | `raise`) beside the
+  bowl it always carried, so a painted act is *found by the ground it painted*:
+  the map's preview, the water, the walk, the pick and the take-back
+  (`shiftCoversAt`) all read the same footprint;
+- **one act, two ends.** The matter that leaves a stroke is laid downhill by the
+  same conservation the circle had: a hole where the hand painted, a bank where
+  the gradient puts it. Nothing is created and nothing is lost — the form shows
+  the volume (`≈ 2 426 m³`) before the act;
+- **a shoulder, not a wall** (`WORLD.BRUSH_EDGE_TILES` = 3): the painted ground
+  blends back into the planet's own field over three tiles (a chamfer distance
+  transform over the footprint), so a stroke has a rim and its slope is a slope;
+- **the brush is a tool with numbers**: `PLAYER.BRUSH_RADIUS_TILES` (1–12 tiles),
+  depth (0.5–20 m) and the distance the matter is laid (6–48 tiles), all of them
+  documented in §4 with the ceilings of one *act* (`BRUSH_STROKE_MAX_TILES` 512,
+  `BRUSH_MAX_TILES` 4 096, `BRUSH_REACH_TILES` 96) — ceilings of a gesture, never
+  of the world;
+- **refusals name the place**: a footprint that reaches water is refused
+  `409 SHIFT_UNDERWATER` with the *first painted tile* that is wet, its kind and
+  its depth (`{"at":{"x":-3587,"y":1051},"kind":"river","depth":0.35}`), instead
+  of a sentence about "this place"; the cooldown is measured on the act's own
+  span, the budget on the volume it conserves;
+- **old records still read as what they were.** A bowl made before the brush has
+  no `cells` and is still read as the circle it was (`groundShapeOf` answers with
+  the bell the circle always used), so no world in a database was invalidated.
+
+**What the screen does** (`apps/web/src/ui/ActPanels.tsx`, `render/world.ts`,
+`ui/stroke.ts`):
+
+- the form is a **tool**, not a set of fields: mode pair (*Goes down* / *Comes
+  up*), brush, depth, distance, then the numbers the act promises — `77 m → 75 m`,
+  the level, `58 tiles · 928 m²`, `Earth moved: ≈ 3 905 m³` — or an explicit
+  `Nothing painted yet: drag on the map where the ground should move.`;
+- the footprint is **drawn where it will be**: a dark wash for a hole
+  (`0x0d2436` at 0.42), a warm one for a bank (`0xe8c07a` at 0.34), a bright rim
+  and the second ring where the same matter will land. On the first capture of
+  this session the wash was 0.22 of a pale tint and read as nothing: a preview
+  nobody can see is not a preview;
+- **a mouse paints at once; a finger holds still first** (900 ms) and then drags,
+  so a drag meant to look around still pans. A second pointer ends the stroke.
+  On the map the outline is drawn boundary-only (an inner edge per tile, thinned
+  before the geometry), so a 4 000-tile act does not cost 4 000 outlines.
+
+**The four defects this unit exposed, and what was done about them**
+
+| what was wrong | measured | what it is now |
+| --- | --- | --- |
+| a scrim swallowed the brush: every step of the world menu rendered a full-screen `.menu-backdrop`, so while the ground form was open the canvas received no pointer events | the first capture could not begin a stroke at all | the backdrop belongs to the menu step only (`{step === 'menu' ? … : null}`); a form is a tool surface closed by its X, *Close* or Escape |
+| **picking was wrong by the camera's elevation**: `screenToTileAt` inverted the flat projection while the draw lifts a tile by `level × 20 px` | on the spawn plateau (level 24–25) the tile under the pointer was **≈24–29 rows north** of the one drawn: the menu opened about a place nobody clicked, and painted strokes landed in the river | `screenToTileLevelled` (a fixed-point inverse that reads back the level of its own candidate, ≤5 steps) is used by `hitAt`, the stroke and the camera; three tests in `apps/web/test/iso.test.ts` prove the round trip at levels 0/1/12/24/40, at sea level and on a stepped slope |
+| **the harness painted into a world it could not see**: it drove `?preview=1`, which by design loads no state, so the map had 0 moved grounds while the server had 5 — the hand was refused for water it was looking at as meadow | `SHIFT_UNDERWATER` at 4 of 5 sampled spots while the engine said 108/108 dry | the harness runs a real session and **compares the ground the map draws with the ground the world holds** before it paints (`__ais.movedGround`), failing on a mismatch; dry ground is then found 37–65 of 108 spots, and no stroke is refused |
+| **on a phone the form covered the map**: 697 of 844 px, so no stroke could begin (a 390×844 capture began none) | `paint: null`, `holdFired: false` after a held finger on the "map" | the sheet is capped at 60 vh and anchored to the bottom, the explanation folds into *How this act works*, label and value share a line, the act is **pinned** to the foot of the sheet, and the harness searches for dry ground only above it |
+
+**Measured** (Chromium/SwiftShader on the Pi, the shipped stylesheet, the served
+bundle from the running dev server — `docs/verification/brush-painted-1600-*.png`,
+`brush-painted-390-dig.png`):
+
+| shot | stroke | tiles | on the map | record |
+| --- | --- | --- | --- | --- |
+| desktop 1600×1000, dig | (-3583,1050) along (+260,+90) px | **59** | **59** | `ground-9` dig, 59 tiles, −2 m |
+| desktop 1600×1000, raise | (-3582,1049) along (+260,+90) px | **57** | **57** | `ground-10` raise, 57 tiles, −2 m |
+| phone 390×844, dig | (-3586,1046) along (+40,−30) px, held finger | **26** | **26** | `ground-11` dig, 26 tiles, −2 m |
+
+The harness (`scripts/paint-check.mjs`) exits non-zero unless the footprint the
+form reports is the footprint the map draws **and** the state carries it, so the
+three rows above are three assertions, not three screenshots.
+
+**Verification of this unit**: `npm run typecheck` clean (5 projects);
+`apps/web/test/iso.test.ts` **12 tests** (3 new: the levelled inverse at four
+levels and four coordinates, the flat inverse at sea level, convergence on a
+stepped slope), `apps/web/test/stroke.test.ts` 4, `packages/world/test/ground.test.ts`
+16, `apps/server/test/ground.test.ts` 9; **the whole suite: 65 files, 686 tests
+green in 1 015 s** on the Pi (`npx vitest run`, 2026-11-17 05:31–05:48).
+
+**Host and deploy of this session.** The x86 build/test host was **offline**
+(`ssh ops@192.0.2.12` → connection timed out, 2026-11-17 02:3x), so the
+baseline, the typecheck, the suite, the captures and the build all ran on the
+Pi, as the protocol allows. Nothing in this unit is a documentation-only change,
+so the images are rebuilt and the unit restarted from this tree.
+
+**The deploy of this unit, measured.** `./scripts/deploy.sh` ran the same build
+again from this tree (install, typecheck of the five projects, the whole suite,
+the two bundles, the arm64 images `blastbeng/ai-society-game-{server,web}:latest`),
+restarted the unit (`sudo systemctl restart docker-compose@ai-society-game`,
+2026-11-17 06:12:49 CET) and exited **0**. `http://127.0.0.1:18090/api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` → tick
+175 320, 445 events, will journal 322 — the world that was running before is the
+world that came back, not a new one. The bundle the container serves
+(`/assets/index-_AbABuCM.js`, 1 042 094 B, built 06:12) contains the unit's own
+*How this act works* string, so what runs on the deploy host is this brush and
+not the circle it replaced.
 
 ### 2026-11-16, session 55, second unit — an empty world can be given people again
 
@@ -4888,6 +5025,25 @@ world. Full suite: see §6.
 
 ## 6. Audits of this session
 
+### Session 56 — the ground is painted
+
+| Audit (session 56) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over the eleven files this session touched (`ui/ActPanels.tsx`, `ui/WorldMenu.tsx`, `render/world.ts`, `render/iso.ts`, `render/hit.ts`, `ui/stroke.ts`, `server/player.ts`, `server/app.ts`, `world/ground.ts`, `world/params.ts`, `scripts/paint-check.mjs`) → **129 hits**, and the **diff's own** are all of one family: the five `PLAYER.BRUSH_*` (how wide one stroke is, how far a gesture may wander, how many tiles one act may take, how far its samples may lie — ceilings of a *gesture*, and a world nobody touches has no strokes), the older `SHIFT_*`/`FORCE_*`/`FIRE_*` bounds they sit beside, `key.slice(0, comma)` parsing a tile key, `body.slice(0, 300)` cutting a **refusal message**, `spots.slice(0, 12)` a harness sampling and `tiles.slice(0, 2)` a test. No `slice` of `SimState`, no cap on population, ideas, settlements, events or duration |
+| Sandbox (strict) | `grep -rniE "\bquests?\b\|\bmissions?\b\|\bobjectives?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b\|\bunlocks?\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/policy/src` → **2 hits, both comments that say the opposite**: `ui/extinct.ts:4` "a band that dies out is **not a game over**: the world goes on", and `apps/server/src/app.ts:739` "there is no rank that **unlocks** a conversation". The loose grep (`objective\|quest\|mission\|…\|\bscore\b\|\bwin\b\|\blose\b`, 97 hits) is the annotated set of sessions 33–55: `question` (123 for `\bquest`), `score` 16 — all of them `spawn.ts`'s **candidate suitability** of a spawn site plus the two fields that carry it (`types.ts:15`, `App.tsx:446`) and `sim.ts:621` "never a score" — and `ending` in one sprite comment. **0** objective/mission/victory/defeat/achievement/campaign/chapter. No state machine ends the world; this session adds **no** task, badge, progress bar or reward — the ground act is a physical means, not an assignment. The **idle run** is untouched and green (`apps/server/test/sim.test.ts`, `invent.test.ts`): the world still produces its own events with nobody acting |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` + `packages/world/src` → **0**; the renderer is still PixiJS. The new map drawing is a `Graphics` of per-tile polygons in the world layer, at `isoX/isoY(x, y, level)` — **the same projection and the same elevation level the tiles are drawn at**, which is what the picking fix proves numerically: at level 24 the flat inverse named a tile 24–29 rows from the drawn one, the levelled inverse names the drawn one (`iso.test.ts`, 3 new tests). No sprite floats (the wash is drawn on the tile's own top face), y-sorting is untouched, north is up, and the camera still only pans, zooms and follows |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no value changed**; the capture harness runs at `100 %` zoom on a desk and on a 390×844 phone, and every screenshot of this session shows bodies at their shipped height (the floors are asserted by `iso.test.ts`, green in the suite). Nothing about the brush shrinks, hides or removes a person |
+| Art | four screenshots against `docs/art/style-bible.md`: `brush-painted-1600-dig.png` (footprint dark navy at 0.42 with a bright rim, the deposit ring where the matter lands, the numbers `77 m → 75 m · level 24 · 58 tiles · 928 m² · ≈ 3 905 m³`), `-raise.png` (warm 0.34), `brush-painted-390-dig.png` (390×844: the sheet capped at 60 vh, the map above it paintable, the act pinned to the foot, `88 m → 86 m · 26 tiles · 416 m²`), and an A/B pair at the same minute with no tool in hand — which proved the brush **does not** dim or veil the map (the pale night grade they show is the shipped one: `night-1x.png` has it too). **Declared**: at rest on a phone the preview line sits under the pinned act and is read by scrolling — the sheet scrolls, the act never moves |
+| Purity | `npm run typecheck` clean on all five projects; **the whole suite green — see the deploy paragraph**. `packages/world/src/ground.ts` imports `params`, `noise`, `hydrology` only — no `@ais/llm`, no `Date`, no `Math.random`, no `eval` |
+| Determinism | the footprint is state: `GroundShift.cells`/`mode` enter `groundSignature`, so they are in the snapshot, in the chunk cache key and in `stateDigest`; a stroke is folded from its samples by **one** function (`strokeTiles`) on both sides, so the client's preview and the server's record cannot differ. Replay with the same seed + journal draws the same ground and the same preview |
+| Gateway off / replay | untouched: no LLM path was edited; the act is an HTTP route and a pure terrain function. With the gateway down the brush behaves identically |
+| No LLM in the tick | `moveGround` is an HTTP route; `groundShapeOf`/`applyGround` are pure. No `advance` line was touched |
+| Weather | untouched and still coherent: the ground a stroke changes is read by the same `heightWith` the air, the water and the body layer read, so the sky, the header and the shadows keep reading one state |
+| Scale audit of the harness | the harness proves the **drawn** footprint equals the **stored** one (`onMap === tiles`), which is the only way to catch a preview drawn somewhere else — it did catch one this session (the pointer, 24 rows off) |
+| Host | x86 `ops@192.0.2.12` **offline** (`ssh` timed out, 2026-11-17 02:3x); everything run on the Pi and declared here |
+| Deploy | `./scripts/deploy.sh` from this tree → images rebuilt (arm64 `latest`), `docker-compose@ai-society-game` restarted 06:12:49 CET, **`DEPLOY-EXIT=0`**; `/api/health` `ok`, `/api/status` ticking (tick 175 320, 445 events), served bundle `index-_AbABuCM.js` carries this unit. Declared, as the protocol allows with the x86 host offline |
+| Verdicts | `screenToTileAt` — **rewritten** (flat inverse → levelled fixed point, with three tests); `screenCenterTile` — **rewritten** on the same inverse; `WorldMenu`'s backdrop — **fixed** (it swallowed every pointer event on the map while a form was open); `drawForcePreview`'s wash — **fixed** (0.22 pale → 0.42 dark / 0.34 warm, rim 2.5 px); `strokeCells`'s packed key `x * 100_003 + y` — **replaced** by exact string keys; the deposit ring's weight — **fixed** (thinner, fainter than the bowl's); `GroundForm` — **rewritten** (circle sliders → mode pair, brush, depth, distance, area, volume, before→after); the phone sheet — **fixed** (capped at 60 vh, explanation folded, act pinned: the uncapped 697 px made the brush unusable on a phone); `ActPanels`' teaching paragraphs — **kept** behind a fold rather than deleted; `SHIFT_RADIUS_*` — **kept** for the records that predate the brush, and documented as such; the harness's `?preview=1` — **deleted** in favour of a real session plus a ground-agreement preflight |
+
 ### Session 53 — the ground is computed once
 
 | Audit (session 53) | Result |
@@ -6405,6 +6561,30 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **The night grade reads as a pale veil on the map (declared 2026-11-17,
+  session 56, found while checking the brush).** At night with a clear sky the
+  isometric map is desaturated by a light grey-blue film rather than graded to
+  moonlight, and the terrain's elevation faces show as pale quads: the style
+  bible asks for *cool moonlight* and warm lamps against it, and what the map
+  does is closer to fog. It is **not** this session's doing — `night-1x.png`
+  (00:24, winter, night) has the same grade, and an A/B pair at one simulated
+  minute with no tool in hand and with the ground form open showed the brush
+  changes nothing about it. The measurement is the pair of shots quoted in §6;
+  the next art unit is the night pass (one ambient colour for the map derived
+  from the ephemeris, with the elevation faces re-tinted rather than whitened).
+- **On a phone the ground form's preview line sits under the pinned act until the
+  sheet is scrolled (declared 2026-11-17, session 56).** The act is deliberately
+  pinned so it can never be out of reach; the numbers above it are read by
+  scrolling the sheet (`max-height: 60vh`). The alternative — a shorter sheet —
+  would leave less ground to paint on, which is worse for a tool.
+- **The seed account is `member@example.com` in code and tests, while the
+  constitution writes `member.legacy@example.com` (declared 2026-11-17, session
+  56).** The `.it` address is what `SEED_ACCOUNTS` (`apps/server/src/db.ts`) and
+  the server tests use, and what the deployed world already holds. Changing it is
+  a migration of an existing account, not a text edit: until the owner says which
+  address is the real one, the code keeps the account it created, and this note is
+  the flag.
 
 - **The band is pinned, and both ways out are measured and blocked (declared
   2026-11-16, session 51).** A home range is the place a body was born into and

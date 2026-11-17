@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PLAYER, fuelAt, groundShapeOf, heightWith, levelOfHeight, weatherAt, weatherCategory,
+  PLAYER, WORLD, brushCells, fuelAt, groundShapeOf, heightWith, levelOfHeight, strokeTiles, weatherAt,
+  weatherCategory,
   type ClimateField,
 } from '@ais/world';
 import type { FireLitView, ForcingView, ShiftView } from '../types';
+import type { GroundPreview } from '../render/world';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { weatherKey } from './WeatherIcon';
@@ -212,40 +214,102 @@ export function WeatherForm({
 }
 
 export function GroundForm({
-  lang, seed, point, ground, onChanged, onDone, onPreview,
+  lang, seed, point, ground, stroke, onChanged, onDone, onPreview, onBrush, onClearStroke,
 }: ActCommon & {
   /** The moved ground the state reports: the field the preview stands on. */
   ground: ShiftView[];
-  onPreview: (preview: { x: number; y: number; radiusTiles: number; spreadTiles: number } | null) => void;
+  /** The path the hand has drawn on the map, flat `[x, y, …]` tiles. */
+  stroke: number[] | null;
+  onPreview: (preview: GroundPreview | null) => void;
+  /** The brush is in the hand: a press on the map paints instead of panning. */
+  onBrush: (on: boolean) => void;
+  onClearStroke: () => void;
 }) {
   const t = dict(lang);
-  const [radius, setRadius] = useState<number>(PLAYER.SHIFT_RADIUS_TILES);
+  const [radius, setRadius] = useState<number>(PLAYER.BRUSH_RADIUS_TILES);
   const [depth, setDepth] = useState<number>(PLAYER.SHIFT_DEPTH_M);
   const [spread, setSpread] = useState<number>(PLAYER.SHIFT_SPREAD_TILES);
+  const [mode, setMode] = useState<'dig' | 'raise'>('dig');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // On a phone this form is a tool drawn over the ground it will change, and the
+  // sheet must leave the map wide enough for a finger to paint on: with the
+  // explanation always open it took 697 of 844 px and no stroke could begin at
+  // all (measured on a 390×844 capture). On a desk there is room, and it stays
+  // open; the fold is there in both, so nothing is lost on either.
+  const [help, setHelp] = useState<boolean>(
+    () => (typeof window === 'undefined' ? true : window.innerWidth >= 620),
+  );
+
+  // The brush is in the hand for as long as this form is open, and the map goes
+  // back to being a map when it closes.
+  useEffect(() => {
+    onBrush(true);
+    return () => onBrush(false);
+  }, [onBrush]);
+
+  // The footprint is the stroke grown by the brush's width, through the same
+  // function the server uses: what the map draws is what the act will take.
+  const cells = useMemo(
+    () => (stroke && stroke.length >= 2 ? brushCells(strokeTiles(stroke), radius) : null),
+    [stroke, radius],
+  );
+  const tiles = cells ? cells.length / 2 : 0;
+
+  // The ground as it is and as it would be, at the centre of what was painted.
+  const probe = useMemo<ShiftView | null>(() => {
+    if (!cells || !cells.length) return null;
+    // How wide the act is, by the same rule the server reads: the half-diagonal
+    // of the footprint's box. It is the record's span, not the shape's size.
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    for (let i = 0; i < cells.length; i += 2) {
+      if (cells[i] < minX) minX = cells[i];
+      if (cells[i] > maxX) maxX = cells[i];
+      if (cells[i + 1] < minY) minY = cells[i + 1];
+      if (cells[i + 1] > maxY) maxY = cells[i + 1];
+    }
+    const span = Math.max(1, Math.round(Math.hypot(maxX - minX, maxY - minY) / 2));
+    return {
+      id: 'preview', x: cells[0], y: cells[1], radiusTiles: span,
+      dropM: depth, spreadTiles: spread, tick: 0, by: 'preview', cells, mode,
+    };
+  }, [cells, depth, spread, mode]);
+
+  const preview = useMemo(() => {
+    if (!probe) return null;
+    const n = probe.cells!.length / 2;
+    let sx = 0; let sy = 0;
+    for (let i = 0; i < probe.cells!.length; i += 2) { sx += probe.cells![i]; sy += probe.cells![i + 1]; }
+    const cx = Math.round(sx / n);
+    const cy = Math.round(sy / n);
+    const before = heightWith(seed, cx, cy, ground);
+    const shape = groundShapeOf(seed, probe);
+    const after = heightWith(seed, cx, cy, [...ground, probe]);
+    return {
+      centre: { x: cx, y: cy },
+      deposit: { x: Math.round(shape.depositX), y: Math.round(shape.depositY) },
+      before,
+      after,
+      volumeM3: Math.round(shape.volumeM3),
+      areaM2: Math.round(n * WORLD.TILE_METRES * WORLD.TILE_METRES),
+    };
+  }, [seed, probe, ground]);
 
   useEffect(() => {
-    onPreview({ x: point.x, y: point.y, radiusTiles: radius, spreadTiles: spread });
-    return () => onPreview(null);
-  }, [point.x, point.y, radius, spread, onPreview]);
-
-  // The ground as it is and as it would be: the same two functions the server
-  // reads, on the same moved ground the state reports.
-  const preview = useMemo(() => {
-    const before = heightWith(seed, point.x, point.y, ground);
-    const probe: ShiftView = {
-      id: 'preview', x: point.x, y: point.y,
-      radiusTiles: radius, dropM: depth, spreadTiles: spread, tick: 0, by: 'preview',
-    };
-    const shape = groundShapeOf(seed, probe);
-    const after = heightWith(seed, point.x, point.y, [...ground, probe]);
-    return { before, after, volumeM3: Math.round(shape.volumeM3) };
-  }, [seed, point.x, point.y, radius, depth, spread, ground]);
+    if (!probe) {
+      onPreview(null);
+      return;
+    }
+    onPreview({
+      x: probe.x, y: probe.y, radiusTiles: probe.radiusTiles, spreadTiles: spread,
+      cells: probe.cells, mode,
+    });
+  }, [probe, spread, mode, onPreview]);
 
   const apply = async (): Promise<void> => {
     if (busy) return;
+    if (!stroke || !cells) return;
     if (!confirm) {
       setConfirm(true);
       return;
@@ -253,12 +317,17 @@ export function GroundForm({
     setBusy(true);
     setMsg(null);
     try {
-      const result = await api.ground({ x: point.x, y: point.y, radiusTiles: radius, depthM: depth, spreadTiles: spread });
-      setMsg(t.groundDone
+      const result = await api.ground({
+        x: cells[0], y: cells[1], depthM: depth, spreadTiles: spread,
+        stroke, brushRadius: radius, mode,
+      });
+      const said = mode === 'raise' ? t.groundRaisedDone : t.groundDone;
+      setMsg(said
         .replace('{from}', `${result.before.height}`)
         .replace('{to}', `${result.after.height}`)
         .replace('{deposit}', `${result.deposit.height}`));
       setConfirm(false);
+      onClearStroke();
       onChanged();
     } catch (err) {
       setMsg(refusalText(lang, err, t.groundRefused));
@@ -269,19 +338,41 @@ export function GroundForm({
 
   return (
     <div className="act-form">
-      <p className="act-hint">{t.groundHint}</p>
+      <details className="act-help" open={help} onToggle={(e) => setHelp(e.currentTarget.open)}>
+        <summary>{t.groundHow}</summary>
+        <p className="act-hint">{t.groundHint}</p>
+        <p className="act-hint">{t.groundPaintHint}</p>
+      </details>
+
+      <div className="act-row">
+        <span>{t.groundMode}</span>
+        <div className="act-pair" role="group" aria-label={t.groundMode}>
+          <button
+            type="button"
+            className={mode === 'dig' ? 'pair-btn active' : 'pair-btn'}
+            aria-pressed={mode === 'dig'}
+            onClick={() => { setMode('dig'); setConfirm(false); }}
+          >{t.groundDig}</button>
+          <button
+            type="button"
+            className={mode === 'raise' ? 'pair-btn active' : 'pair-btn'}
+            aria-pressed={mode === 'raise'}
+            onClick={() => { setMode('raise'); setConfirm(false); }}
+          >{t.groundRaise}</button>
+        </div>
+      </div>
 
       <label className="act-row">
-        <span>{t.groundRadius}</span>
+        <span>{t.groundBrush}</span>
         <input
           type="range"
-          min={PLAYER.SHIFT_RADIUS_MIN_TILES}
-          max={PLAYER.SHIFT_RADIUS_MAX_TILES}
+          min={PLAYER.BRUSH_RADIUS_MIN_TILES}
+          max={PLAYER.BRUSH_RADIUS_MAX_TILES}
           step={1}
           value={radius}
           onChange={(e) => { setRadius(Number(e.target.value)); setConfirm(false); }}
         />
-        <b>{radius} {t.tiles}</b>
+        <b>{radius} {radius === 1 ? t.tile : t.tiles}</b>
       </label>
 
       <label className="act-row">
@@ -307,18 +398,33 @@ export function GroundForm({
           value={spread}
           onChange={(e) => { setSpread(Number(e.target.value)); setConfirm(false); }}
         />
-        <b>{spread} {t.tiles}</b>
+        <b>{spread} {spread === 1 ? t.tile : t.tiles}</b>
       </label>
 
-      <div className="act-preview">
-        <span>{Math.round(preview.before)} m</span>
-        <span className="act-arrow">→</span>
-        <b>{Math.round(preview.after)} m</b>
-        <span>{t.groundLevel} {levelOfHeight(preview.after)}</span>
-        <span>{t.groundVolume}: ≈ {preview.volumeM3.toLocaleString()} m³</span>
-      </div>
+      {preview && tiles > 0 ? (
+        <div className="act-preview">
+          <span>{Math.round(preview.before)} m</span>
+          <span className="act-arrow">→</span>
+          <b>{Math.round(preview.after)} m</b>
+          <span>{t.groundLevel} {levelOfHeight(preview.after)}</span>
+          <span>{tiles.toLocaleString()} {tiles === 1 ? t.tile : t.tiles} · {preview.areaM2.toLocaleString()} m²</span>
+          <span>{t.groundVolume}: ≈ {preview.volumeM3.toLocaleString()} m³</span>
+        </div>
+      ) : (
+        <div className="act-preview empty">{t.groundNoStroke}</div>
+      )}
 
-      <ConfirmButton confirm={confirm} busy={busy} label={t.groundApply} confirmLabel={t.groundConfirm} onAct={() => void apply()} />
+      {tiles > 0 ? (
+        <button className="wide-btn ghost" onClick={() => { onClearStroke(); setConfirm(false); }}>{t.groundClear}</button>
+      ) : null}
+
+      <ConfirmButton
+        confirm={confirm}
+        busy={busy || tiles === 0}
+        label={t.groundApply}
+        confirmLabel={t.groundConfirm}
+        onAct={() => void apply()}
+      />
       {msg ? <div className="act-msg">{msg}</div> : null}
       <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
     </div>

@@ -167,6 +167,10 @@ const groundSchema = z.object({
   radiusTiles: z.number().finite().optional(),
   depthM: z.number().finite().optional(),
   spreadTiles: z.number().finite().optional(),
+  /** The path the hand dragged, flat pairs of tiles: the brush's footprint. */
+  stroke: z.array(z.number().finite()).optional(),
+  brushRadius: z.number().finite().optional(),
+  mode: z.enum(['dig', 'raise']).optional(),
 });
 
 /**
@@ -739,8 +743,19 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   /** A refusal from the player's hand is an answer, not a crash. */
   const playerRefusal = (reply: FastifyReply, err: unknown, worldId: string): void => {
     if (err instanceof PlayerError) {
-      const detail = err.detail as { minutes?: number; max?: number; left?: number; kcal?: number; perMinute?: number };
-      reply.code(err.status).send({ error: err.code, minutes: detail.minutes, max: detail.max, left: detail.left, kcal: detail.kcal, perMinute: detail.perMinute });
+      // The refusal carries the numbers the interface needs to say *why*: how long
+      // to wait, what is left of a budget, which painted tile the world would not
+      // give. A detail that is not in this list is not a contract.
+      const detail = err.detail as {
+        minutes?: number; max?: number; left?: number; kcal?: number; perMinute?: number;
+        min?: number; maxTiles?: number; at?: { x: number; y: number }; kind?: string; depth?: number;
+      };
+      reply.code(err.status).send({
+        error: err.code,
+        minutes: detail.minutes, max: detail.max, min: detail.min, left: detail.left,
+        kcal: detail.kcal, perMinute: detail.perMinute, maxTiles: detail.maxTiles,
+        at: detail.at, kind: detail.kind, depth: detail.depth,
+      });
       return;
     }
     store.audit(worldId, null, 'player.failed', { message: err instanceof Error ? err.message : String(err) });
@@ -923,6 +938,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         shiftSpreadTiles: PLAYER.SHIFT_SPREAD_TILES,
         shiftCooldownMinutes: PLAYER.SHIFT_COOLDOWN_MINUTES,
         shiftBudgetM3PerDay: PLAYER.SHIFT_BUDGET_M3_PER_DAY,
+        brushRadiusMinTiles: PLAYER.BRUSH_RADIUS_MIN_TILES,
+        brushRadiusMaxTiles: PLAYER.BRUSH_RADIUS_MAX_TILES,
+        brushRadiusTiles: PLAYER.BRUSH_RADIUS_TILES,
+        brushStrokeMaxTiles: PLAYER.BRUSH_STROKE_MAX_TILES,
+        brushReachTiles: PLAYER.BRUSH_REACH_TILES,
+        brushMaxTiles: PLAYER.BRUSH_MAX_TILES,
         fireCooldownMinutes: PLAYER.FIRE_COOLDOWN_MINUTES,
         fireOverlapTiles: PLAYER.FIRE_OVERLAP_TILES,
         fireActiveMax: PLAYER.FIRE_ACTIVE_MAX,

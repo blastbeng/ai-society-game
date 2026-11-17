@@ -99,6 +99,35 @@ export function screenToTile(sx: number, sy: number): { x: number; y: number } {
   return { x: (a + b) / 2, y: (b - a) / 2 };
 }
 
+/**
+ * The tile under a point, given the elevation of the ground there.
+ *
+ * `isoY` lifts a tile by its own level (`LEVEL_PX` a level), so the flat inverse
+ * names the tile that *would* be there if the ground lay at sea level: on the
+ * spawn's plateau, twenty-four levels up, that is twenty-four rows north of the
+ * one under the pointer — the menu opened about a place nobody had clicked, and a
+ * stroke was painted where the hand was not. The level of the candidate is read
+ * back and the inverse taken again until the answer stops moving; the elevation
+ * field is gentle, so that is two or three steps.
+ */
+export function screenToTileLevelled(
+  sx: number,
+  sy: number,
+  levelOf: (x: number, y: number) => number,
+): { x: number; y: number } {
+  // `levelOf` answers the elevation level of a tile (the engine reads it off the
+  // tile the world generates there, before anything is drawn).
+  let level = 0;
+  let t = screenToTile(sx, sy);
+  for (let i = 0; i < 5; i++) {
+    const next = levelOf(t.x, t.y);
+    if (next === level) break;
+    level = next;
+    t = screenToTile(sx, sy + level * LEVEL_PX);
+  }
+  return t;
+}
+
 export function nearestZoom(current: number, dir: 1 | -1): ZoomLevel {
   const i = ZOOM_LEVELS.indexOf(current as ZoomLevel);
   const idx = i < 0 ? ZOOM_LEVELS.indexOf(1) : i;

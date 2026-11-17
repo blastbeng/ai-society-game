@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, HUMAN_HEIGHT_PX, LEVEL_PX, MAX_ZOOM_OUT,
   MIN_HUMAN_PX, PLAY_ZOOM_MIN, TILE_H, TILE_W, ZOOM_LEVELS, bodyScreenPx, clampZoom,
-  depthOf, isOverviewZoom, isoX, isoY, screenToTile,
+  depthOf, isOverviewZoom, isoX, isoY, screenToTile, screenToTileLevelled,
 } from '../src/render/iso';
 
 describe('a person is a person at every zoom level', () => {
@@ -117,5 +117,43 @@ describe('a waterfall sheet fills exactly the step it falls over', () => {
     }
     // The face's own vertical extent is the drop plus the shear of one tile.
     expect(LEVEL_PX).toBe(20);
+  });
+});
+
+describe('the tile under the pointer is the tile that is drawn there', () => {
+  // What was wrong, measured on the spawn's plateau: the draw lifts a tile by its
+  // own level, so the flat inverse named a place twenty-four rows north of the
+  // pointer — a menu about ground nobody had clicked, and a stroke painted where
+  // the hand was not.
+  const plateau = (level: number) => () => level;
+
+  it('finds the tile a lifted ground was drawn at', () => {
+    for (const level of [0, 1, 12, 24, 40]) {
+      for (const [x, y] of [[-3576, 1056], [0, 0], [120, -340], [-9000, 7000]] as const) {
+        const sx = isoX(x, y);
+        const sy = isoY(x, y, level);
+        const t = screenToTileLevelled(sx, sy, plateau(level));
+        expect(Math.round(t.x), `x at level ${level}`).toBe(x);
+        expect(Math.round(t.y), `y at level ${level}`).toBe(y);
+      }
+    }
+  });
+
+  it('is the plain inverse on ground at sea level', () => {
+    const flat = screenToTile(isoX(40, -12), isoY(40, -12, 0));
+    expect(Math.round(flat.x)).toBe(40);
+    expect(Math.round(flat.y)).toBe(-12);
+  });
+
+  it('settles on a slope where the level changes under the pointer', () => {
+    // A step in the ground: everything north of a line is ten levels higher.
+    const stepped = (x: number, y: number) => (y < 0 ? 10 : 0);
+    const sx = isoX(10, 4);
+    const sy = isoY(10, 4, 0);
+    const t = screenToTileLevelled(sx, sy, stepped);
+    // A level of ground on the low side of the step: the answer is the tile the
+    // ground is drawn at, not the one the flat projection guessed.
+    expect(Math.round(t.y)).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(screenToTileLevelled(sx, sy, stepped).y - 4)).toBeLessThan(12);
   });
 });

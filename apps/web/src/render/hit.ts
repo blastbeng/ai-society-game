@@ -1,4 +1,4 @@
-import { fireDistance, groundShapeOf, type BiomeId, type Fire, type GroundShift } from '@ais/world';
+import { fireDistance, shiftCoversAt, type BiomeId, type Fire, type GroundShift } from '@ais/world';
 
 /**
  * What the world has under a pointer.
@@ -78,7 +78,13 @@ export function fireAt(fires: readonly Fire[] | undefined, x: number, y: number)
   return best;
 }
 
-/** The moved ground whose hole or heap covers this tile, if any. */
+/**
+ * The moved ground whose hole or heap covers this tile, if any.
+ *
+ * A painted act is found by the ground it painted (`shiftCoversAt`), so the
+ * whole of a stroke answers *put this ground back* and not only the tile where
+ * the hand began.
+ */
 export function shiftAt(
   shifts: readonly GroundShift[] | undefined,
   seed: number,
@@ -86,11 +92,7 @@ export function shiftAt(
   y: number,
 ): string | null {
   for (const s of shifts ?? []) {
-    const shape = groundShapeOf(seed, s);
-    if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) continue;
-    const bowl = Math.hypot(x - shape.bowlX, y - shape.bowlY) <= shape.bowlR + 0.5;
-    const heap = Math.hypot(x - shape.depositX, y - shape.depositY) <= shape.depositR + 0.5;
-    if (bowl || heap) return s.id;
+    if (shiftCoversAt(seed, s, x, y)) return s.id;
   }
   return null;
 }
