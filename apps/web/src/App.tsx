@@ -208,6 +208,7 @@ export default function App() {
         const m = JSON.parse(String(ev.data)) as {
           type?: string; tick?: number; speed?: number; paused?: boolean; bodies?: BodyView[];
           world?: PublicWorld; bodyId?: string; answer?: string; via?: string; forcings?: ForcingView[];
+          ground?: ShiftView[]; fires?: FireView[];
         };
         // Somebody spoke to a body — this screen's player or another who shares
         // the world — so the words hang over the head of the body that answered.
@@ -232,6 +233,10 @@ export default function App() {
           // own has no act behind it, and one whose time is over is gone. Either
           // way the sky on this screen is the sky the server simulates.
           if (Array.isArray(m.forcings)) setForcings(m.forcings);
+          // The ground the world moved and the fronts it has: a crater struck by
+          // a fall, and the fire it started, arrive with no act behind them.
+          if (Array.isArray(m.ground)) setGround(m.ground);
+          if (Array.isArray(m.fires)) setFires(m.fires);
         }
       } catch { /* ignore malformed frame */ }
     };

@@ -27,8 +27,9 @@
 import {
   FIRE, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity, groundShapeOf, headOf,
   heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
-  stormForcings, weatherAt, weatherCategory, windCompass,
-  type Body, type ClimateField, type ClimateForcing, type Fire, type GroundShift, type Storm,
+  blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
+  type BlastHit, type Body, type ClimateField, type ClimateForcing, type Crater, type Fall, type Fire,
+  type GroundShift, type Storm,
 } from '@ais/world';
 import {
   answersQuestion, fallbackSpeech, parseSpeech, speechPrompt, type Exchange, type SpeechLang,
@@ -149,6 +150,26 @@ export interface ForceResult {
   /** The air at the centre when the perturbation is at full strength. */
   before: { temperature: number; cloud: number; precipitation: number; category: string };
   after: { temperature: number; cloud: number; precipitation: number; category: string };
+}
+
+/**
+ * A fall a hand calls down: where it strikes and how much energy it brings. The
+ * rest — crater, ejecta, blast, ignitions — is derived, never chosen.
+ */
+export interface MeteorRequest {
+  x: number;
+  y: number;
+  /** Tonnes of TNT equivalent. */
+  energyT?: number;
+}
+
+/** What a fall produced: the record, the ground it moved, the fires, the wounded. */
+export interface MeteorResult {
+  fall: Fall;
+  shift: GroundShift;
+  fires: Fire[];
+  crater: Crater;
+  hits: BlastHit[];
 }
 
 /** A storm a hand raises: where, how hard, how wide and for how long. */
@@ -670,6 +691,94 @@ export class PlayerActions {
     }, rt);
     for (const record of records) this.broadcast({ type: 'climate', forcing: record, at: tick });
     return { storm, forcings: records, before, after };
+  }
+
+  /**
+   * Call down a fall: matter from outside the world, which does what matter does.
+   *
+   * The act's one number is the energy; the crater, the ejecta, the blast and
+   * the ring that can take a spark are derived from it (`fall.ts`), never chosen.
+   * What it leaves behind are records the world already keeps — a `GroundShift`
+   * and some `Fire`s, with the same ids a hand's own acts would use — so the
+   * crater is walkable, wettable, drawn and **reversible through
+   * `/api/world/ground/:id`**, and the fires burn on their own terms: taking the
+   * bowl back puts the ground right again, it does not put out a fire (that has
+   * its own record and its own route, because a fire is not the crater).
+   *
+   * The bodies the blast reached carry the wound: the act reports how many, and
+   * whether any of them dies is their own physiology's business on the ticks
+   * that follow.
+   */
+  meteor(rt: WorldRuntime, user: UserRow, req: MeteorRequest): MeteorResult {
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+    const energyT = Number(req.energyT ?? PLAYER.FALL_ENERGY_T);
+    if (!Number.isFinite(energyT) || energyT < PLAYER.FALL_ENERGY_MIN_T || energyT > PLAYER.FALL_ENERGY_MAX_T) {
+      throw new PlayerError(400, 'FALL_ENERGY', { min: PLAYER.FALL_ENERGY_MIN_T, max: PLAYER.FALL_ENERGY_MAX_T });
+    }
+    const away = Math.hypot(x - rt.spawn.x, y - rt.spawn.y);
+    if (away > PLAYER.FALL_REACH_TILES) {
+      throw new PlayerError(400, 'FALL_TOO_FAR', { max: PLAYER.FALL_REACH_TILES, tiles: Math.round(away) });
+    }
+    const tick = rt.row.tick;
+    this.spend(user.id);
+
+    const fall: Fall = { x, y, tick, energyT: round(energyT, 1), by: user.display_name };
+    const shift: GroundShift = fallShift(fall, `ground-${rt.sim.groundSeq}`);
+    rt.sim.groundSeq += 1;
+    const fires = fallFires(rt.row.seed, fall, rt.sim.fireSeq);
+    if (fires.length > 0) {
+      rt.sim.fireSeq += fires.length;
+      rt.sim.fires = [...rt.sim.fires, ...fires];
+    }
+    rt.sim.ground = [...rt.sim.ground, shift];
+
+    const hits = blastHits(fall, rt.sim.bodies);
+    for (const hit of hits) {
+      const body = rt.sim.bodies.find((b) => b.id === hit.bodyId);
+      if (!body) continue;
+      body.injury = Math.min(1, body.injury + hit.injury);
+      body.health = Math.max(0, body.health - hit.health);
+    }
+    const crater = craterOf(fall.energyT);
+
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'meteor', null,
+      { x, y, energyT: fall.energyT },
+      {
+        shiftId: shift.id,
+        radiusTiles: round(crater.radiusTiles, 2),
+        depthM: round(crater.depthM, 1),
+        blastRadiusTiles: round(crater.blastRadiusTiles, 2),
+        fires: fires.map((f) => f.id),
+        hurt: hits.length,
+        worst: hits.reduce((worst, h) => Math.max(worst, h.injury), 0),
+      },
+      // Reversible where it is physical: the ground comes back, the fire does not.
+      true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.meteor', {
+      x, y, energyT: fall.energyT, shiftId: shift.id, fires: fires.length, hurt: hits.length, actionId,
+    });
+    this.emit({
+      kind: 'fall',
+      severity: fallSeverity(fall.energyT),
+      data: {
+        at: { x, y },
+        energyT: fall.energyT,
+        radiusTiles: Math.round(crater.radiusTiles),
+        depthM: Math.round(crater.depthM * 10) / 10,
+        blastRadiusTiles: Math.round(crater.blastRadiusTiles),
+        hurt: hits.length,
+        fires: fires.length,
+        groundId: shift.id,
+        by: user.display_name,
+      },
+    }, rt);
+    this.broadcast({ type: 'ground', shift, at: tick });
+    for (const fire of fires) this.broadcast({ type: 'fire', fire, at: tick });
+    return { fall, shift, fires, crater, hits };
   }
 
   /**

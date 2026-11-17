@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PLAYER, WORLD, brushCells, fuelAt, groundShapeOf, heightWith, levelOfHeight, stormForcings, strokeTiles, weatherAt,
+  PLAYER, WORLD, brushCells, craterOf, fuelAt, groundShapeOf, heightWith, levelOfHeight, stormForcings, strokeTiles, weatherAt,
   weatherCategory, windCompass,
   type ClimateField, type WeatherCategory,
 } from '@ais/world';
@@ -347,6 +347,97 @@ export function StormForm({
       </p>
 
       <ConfirmButton confirm={confirm} busy={busy} label={t.stormApply} confirmLabel={t.stormConfirm} onAct={() => void apply()} />
+      {msg ? <div className="act-msg">{msg}</div> : null}
+      <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
+    </div>
+  );
+}
+
+/**
+ * A fall from the sky: one number, and a world that derives the rest.
+ *
+ * The form asks for the energy — on a logarithmic slider, because an impact
+ * spans five orders of magnitude and a linear one would make every act the same
+ * act — and then *shows what that energy is*: the radius of the crater, how deep
+ * the ground goes, how far the blast reaches and how many fronts it could light.
+ * Every one of those numbers comes from `craterOf`, the same function the act and
+ * the server read, so the form cannot promise a crater the world will not dig.
+ */
+export function MeteorForm({
+  lang, seed, point, minute, onChanged, onDone, onPreview,
+}: ActCommon & {
+  minute: number;
+  onPreview: (preview: { x: number; y: number; radiusTiles: number | null } | null) => void;
+}) {
+  const t = dict(lang);
+  const [exp, setExp] = useState<number>(Math.log10(PLAYER.FALL_ENERGY_T));
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const energyT = Math.round(10 ** exp);
+  const crater = useMemo(() => craterOf(energyT), [energyT]);
+
+  useEffect(() => {
+    onPreview({ x: point.x, y: point.y, radiusTiles: Math.max(1, Math.round(crater.blastRadiusTiles)) });
+    return () => onPreview(null);
+  }, [point.x, point.y, crater.blastRadiusTiles, onPreview]);
+
+  const apply = async (): Promise<void> => {
+    if (busy) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.meteor({ x: point.x, y: point.y, energyT });
+      setMsg(t.fallDone
+        .replace('{depth}', String(Math.round(result.crater.depthM)))
+        .replace('{n}', String(result.hits.length))
+        .replace('{fires}', String(result.fires.length)));
+      setConfirm(false);
+      onChanged();
+    } catch (err) {
+      setMsg(refusalText(lang, err, t.fallRefused));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const metres = (tiles: number): number => Math.round(tiles * WORLD.TILE_METRES);
+
+  return (
+    <div className="act-form">
+      <p className="act-hint">{t.fallHint}</p>
+
+      <label className="act-row">
+        <span>{t.fallEnergy}</span>
+        <input
+          type="range"
+          min={Math.log10(PLAYER.FALL_ENERGY_MIN_T)}
+          max={Math.log10(PLAYER.FALL_ENERGY_MAX_T)}
+          step={0.05}
+          value={exp}
+          onChange={(e) => { setExp(Number(e.target.value)); setConfirm(false); }}
+        />
+        <b>{energyT >= 1_000 ? `${Math.round(energyT / 1_000)} kt` : `${energyT} t`}</b>
+      </label>
+
+      <div className="act-preview">
+        <span>{t.fallCrater}</span>
+        <b>{Math.round(crater.radiusTiles * 10) / 10} {t.tiles} · {metres(crater.radiusTiles)} m</b>
+      </div>
+      <div className="act-preview">
+        <span>{t.fallDepth}</span>
+        <b>{Math.round(crater.depthM)} m</b>
+        <span className="act-arrow">·</span>
+        <span>{t.fallBlast}</span>
+        <b>{metres(crater.blastRadiusTiles)} m</b>
+      </div>
+      <p className="act-hint">{t.fallFires.replace('{n}', String(WORLD.FALL_FIRES_MAX))}</p>
+
+      <ConfirmButton confirm={confirm} busy={busy} label={t.fallApply} confirmLabel={t.fallConfirm} onAct={() => void apply()} />
       {msg ? <div className="act-msg">{msg}</div> : null}
       <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
     </div>

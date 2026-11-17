@@ -198,6 +198,18 @@ const stormSchema = z.object({
   minutes: z.number().finite().optional(),
 });
 
+/**
+ * A fall from the sky called by a hand: a place and an energy. Everything the
+ * impact *is* — the bowl, the ejecta, the blast, the ring that can take a spark —
+ * is derived from the energy by `fall.ts`, so the schema has nothing else to say
+ * and no ceiling of its own: the `PLAYER.FALL_*` block has them.
+ */
+const meteorSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  energyT: z.number().finite().optional(),
+});
+
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
@@ -857,6 +869,28 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   });
 
   /**
+   * Call down a fall from the sky. Matter arrives from outside the world and does
+   * what matter does: a bowl where it struck, the same ground thrown downhill, a
+   * blast that breaks what stands under it and, where the ground can take a
+   * spark, fire. The act writes the records the world already keeps (`ground`,
+   * `fires`) — never a new kind of state — so the crater is walked, wetted,
+   * drawn and taken back by the machinery that was already there.
+   */
+  app.post('/api/world/meteor', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = meteorSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.meteor(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /**
    * Move the ground of a place: matter leaves a bowl and is laid down downhill.
    * The moved ground is state — the tiles, the water, the walk and the air above
    * it all read it — so this is the same shape of act as a perturbation of the
@@ -1325,9 +1359,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       });
       if (counter % 4 === 0) {
         for (const rt of runtimes.values()) {
-          // The perturbations in force travel with the tick: a storm the world
-          // raised itself has no act behind it, so the only way the browser can
-          // draw the sky the server simulates is to be told what is in force.
+          // Everything the map draws that the world itself can change travels
+          // with the tick, because a storm the world raised, a crater it struck
+          // and a fire it started have no act behind them: the only way the
+          // screen can show the world the server simulates is to be told. The
+          // three lists are content-signature guarded on the client, so an
+          // unchanged sky, ground or fire costs nothing per second.
           broadcast({
             type: 'tick',
             tick: rt.row.tick,
@@ -1335,6 +1372,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
             paused: !!rt.row.paused,
             bodies: bodiesView(rt),
             forcings: rt.sim.forcings,
+            ground: rt.sim.ground,
+            fires: rt.sim.fires,
           });
           store.saveWorld(prepareSave(rt));
         }

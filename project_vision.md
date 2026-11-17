@@ -3798,3 +3798,47 @@ events. A meteorite is matter, not air: it needs a `GroundShift`-shaped record
 (a bowl where it struck), an ignition it can start, a blast read by the body
 layer, and the same act/journal/chronicle/rollback shape the storm has. It is not
 built into this mechanism, and it must not be faked with weather.
+
+## Session 58 — a fall from the sky is matter, and matter is already modelled (2026-11-17)
+
+The second half of the owner's "natural disasters" request: after the air (session
+57) the geology. This session ships the **meteorite** and declares the rest.
+
+Decisions taken here, binding:
+
+1. **An impact is a composition of primitives, not a new subsystem.** A fall
+   writes a `GroundShift` (a bowl, its matter laid downhill as ejecta), `Fire`
+   records where the world would allow a spark, and the `injury`/`health` of the
+   bodies inside the blast. There is **no `Fall` array in the snapshot** and no
+   new state: the crater is the ground this engine already moves, its fires are
+   the fronts it already burns, and its history is the chronicle plus the
+   `WorldAction`. A record that exists only to be read once would be a second
+   truth, and taking the crater back is therefore the *ground's own route*
+   (`DELETE /api/world/ground/:id`) — while the fire, which is not the crater,
+   keeps its own record and its own route.
+2. **One number, and the law of real craters.** Crater radius follows the cube
+   root of the energy; the depth, the ejecta, the blast and the ignition ring are
+   documented shares of that radius (`FALL_*`). Nothing is a table of impact
+   sizes, and doubling the energy never doubles the hole.
+3. **The impact does not decide what burns.** Which tiles of the ring are tried
+   is a hash of the place and the minute (replayable), but whether a fire starts
+   is `ignitionRefusal` — the same question a hand's spark is asked. A fall in the
+   rain lights nothing, and that is the world answering, not the mechanism.
+4. **The world strikes its own ground, small and rare, and never inside the
+   tick's budget.** `fallsBorn` is pure in `(seed, bucket)`, the energy is drawn
+   from a heavy-tailed law, and the world's own falls are bounded
+   (`FALL_WORLD_ENERGY_MIN/MAX_T`) because a crater is derived from the seed's own
+   field across its whole bowl. A hand calls a bigger one outside the tick, where
+   that cost belongs. This is the general rule for a mechanism that is expensive
+   to *derive*: the hand pays, the clock does not.
+5. **The screen's state arrives with the tick.** After `forcings` (session 57),
+   the tick now carries `ground` and `fires` too. The rule is general and is
+   binding from here: **whatever the map draws that the simulation can change
+   arrives with the tick**, because a world-made change has no act behind it to
+   broadcast. The client guards each list by content, so an unchanged world costs
+   nothing per second.
+6. **The earthquake and the eruption are not built, and must not be faked.** An
+   earthquake is not a bowl: it is a *fault* — a line of ground that moves, with
+   a throw and a length — and an eruption is matter that *arrives* as well as
+   leaves. Writing either as a crater would be the shortcut this project forbids,
+   so both are the next unit and are recorded as such.

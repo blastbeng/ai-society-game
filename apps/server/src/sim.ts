@@ -1,5 +1,6 @@
 import {
   BODY, BodyWorld, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
+  blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
@@ -458,6 +459,70 @@ function advanceStorms(rt: WorldRuntime, prevTick: number): SimEvent[] {
 }
 
 /**
+ * The ground the world strikes itself.
+ *
+ * A fall is matter, and the world already has matter (`fall.ts`): the impact
+ * leaves a `GroundShift` — a bowl with its own ejecta laid downhill — some
+ * `Fire`s where it threw something burning onto ground that can take it, and the
+ * injuries of the bodies the blast reached. Nothing new enters the state: what
+ * the fall leaves behind are records the world already keeps, and the crater,
+ * the burnt ground and the wounds are read from them by everything else.
+ *
+ * It is decided on the bucket of simulated time the clock crosses into, from the
+ * seed alone, so the world strikes the same ground at the same minute on a
+ * replay. The world's own falls are bounded in energy (`FALL_WORLD_ENERGY_*`)
+ * because a crater is derived from the seed's own field across its whole bowl
+ * and the tick has fifty milliseconds; a hand calls a big one outside the tick.
+ */
+function advanceFalls(rt: WorldRuntime, prevTick: number): SimEvent[] {
+  const B = WORLD.FALL_BUCKET_MINUTES;
+  const tick = rt.row.tick;
+  const bucket = Math.floor(tick / B);
+  if (Math.floor(prevTick / B) === bucket) return [];
+  const fall = fallInBucket(rt.row.seed, bucket, rt.spawn);
+  if (!fall) return [];
+  // The id is the bucket's: a world restored just before its own impact cannot
+  // strike the same ground twice.
+  const shiftId = `fall-${rt.row.seed.toString(36)}-${bucket}`;
+  if (rt.sim.ground.some((s) => s.id === shiftId)) return [];
+  const shift = fallShift(fall, shiftId);
+  const fires = fallFires(rt.row.seed, fall, rt.sim.fireSeq);
+  // Replaced, never mutated: the body layer, the renderer and the browser
+  // compare these lists by content.
+  rt.sim.ground = [...rt.sim.ground, shift];
+  if (fires.length > 0) {
+    rt.sim.fireSeq += fires.length;
+    rt.sim.fires = [...rt.sim.fires, ...fires];
+  }
+  const hits = blastHits(fall, rt.sim.bodies);
+  for (const hit of hits) {
+    const body = rt.sim.bodies.find((b) => b.id === hit.bodyId);
+    if (!body) continue;
+    // The blast adds a wound and takes health; whether the body dies of it is
+    // its own physiology's business, on the ticks that follow.
+    body.injury = Math.min(1, body.injury + hit.injury);
+    body.health = Math.max(0, body.health - hit.health);
+  }
+  const c = craterOf(fall.energyT);
+  return [{
+    kind: 'fall',
+    severity: fallSeverity(fall.energyT),
+    data: {
+      at: { x: fall.x, y: fall.y },
+      energyT: fall.energyT,
+      radiusTiles: Math.round(c.radiusTiles),
+      depthM: Math.round(c.depthM * 10) / 10,
+      blastRadiusTiles: Math.round(c.blastRadiusTiles),
+      hurt: hits.length,
+      fires: fires.length,
+      groundId: shift.id,
+      by: 'world',
+      clock: worldTime(tick),
+    },
+  }];
+}
+
+/**
  * One server tick. It advances the simulated clock by a *fraction* of a minute:
  * at 1x that fraction is SIM_MINUTES_PER_REAL_SECOND × the interval, so one
  * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
@@ -478,6 +543,10 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // The world raises its own weather before anybody reads the sky: the storm of
   // this minute is in force for the fire, the soil and the bodies of this minute.
   out.push(...advanceStorms(rt, prevTick));
+  // And it strikes its own ground, rarely: the bowl, the fires and the wounds of
+  // an impact are the same records a hand's act writes, so everything that walks,
+  // drinks, burns or is drawn reads them without knowing who called them down.
+  out.push(...advanceFalls(rt, prevTick));
   // The band breathes the air of the world, perturbations included: handed in
   // once per tick, and the body layer sees the same weather as the sky.
   out.push(...advanceFires(rt));

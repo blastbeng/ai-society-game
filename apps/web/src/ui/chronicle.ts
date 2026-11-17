@@ -49,7 +49,7 @@ const T = {
     // kinds
     rain: 'Rain', snow: 'Snow', storm: 'Storm', fog: 'Fog', clear: 'The sky cleared',
     frost: 'Frost', heat: 'Heat', drought: 'Drought', wind: 'Wind', flood: 'Flooding',
-    fire: 'Fire',
+    fire: 'Fire', fall: 'A fall from the sky',
     arrival: 'Arrival', ground: 'The ground moved', death: 'Death', injury: 'Injury',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     weather: 'Weather',
@@ -79,6 +79,7 @@ const T = {
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     stormFormed: 'A storm formed.',
+    fallStruck: 'The ground was struck from the sky.',
     groundMoved: 'The ground was moved from outside.',
     bandArrived: 'A band arrived.',
     // labels
@@ -123,7 +124,8 @@ const T = {
   it: {
     rain: 'Pioggia', snow: 'Neve', storm: 'Tempesta', fog: 'Nebbia', clear: 'Il cielo si è aperto',
     frost: 'Gelo', heat: 'Caldo', drought: 'Siccità', wind: 'Vento', flood: 'Allagamento',
-    fire: 'Incendio', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte', injury: 'Ferita',
+    fire: 'Incendio', fall: 'Una caduta dal cielo', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte',
+    injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     weather: 'Meteo',
     began: {
@@ -151,6 +153,7 @@ const T = {
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     stormFormed: 'Si è formata una tempesta.',
+    fallStruck: 'Il suolo è stato colpito dal cielo.',
     groundMoved: 'La terra è stata mossa dall’esterno.',
     bandArrived: 'È arrivata una banda.',
     facts: 'Che cosa è stato registrato',
@@ -370,6 +373,29 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const title = state === 'out' ? t.fireOut : t.fireBurning;
       const area = typeof d.tiles === 'number' ? `${num(d.tiles, 0)} ${lang === 'it' ? 'celle' : 'tiles'}` : null;
       return story(title, [area, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'fall': {
+      // A fall is matter that arrived: where it struck, what it brought and what
+      // it did to the ground, the people and the fire it started.
+      const at = d.at as { x?: number; y?: number } | undefined;
+      const place = at && typeof at.x === 'number' && typeof at.y === 'number'
+        ? `${lang === 'it' ? 'a' : 'at'} ${num(at.x)}, ${num(at.y)}`
+        : null;
+      const lines: Array<string | null> = [place];
+      if (typeof d.radiusTiles === 'number') {
+        lines.push(`${num(d.radiusTiles, 0)} ${lang === 'it' ? 'tessere' : 'tiles'}` +
+          (typeof d.depthM === 'number' ? ` · ${num(d.depthM, 1)} m ${lang === 'it' ? 'di profondità' : 'deep'}` : ''));
+      }
+      if (typeof d.energyT === 'number') {
+        lines.push(`${num(d.energyT, 0)} t TNT`);
+      }
+      if (typeof d.hurt === 'number' && d.hurt > 0) {
+        lines.push(`${d.hurt} ${lang === 'it' ? 'persone colpite' : 'people hurt'}`);
+      }
+      if (typeof d.fires === 'number' && d.fires > 0) {
+        lines.push(`${d.fires} ${lang === 'it' ? 'incendi' : 'fires'}`);
+      }
+      return story(t.fallStruck, lines);
     }
     case 'ground':
       return story(t.groundMoved, [where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);

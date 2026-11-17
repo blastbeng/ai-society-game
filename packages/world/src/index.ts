@@ -11,6 +11,7 @@ export * from './spawn';
 export * from './clock';
 export * from './weather';
 export * from './front';
+export * from './fall';
 export * from './body';
 export * from './policy';
 export * from './perception';

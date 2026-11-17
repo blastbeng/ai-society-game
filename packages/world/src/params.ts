@@ -221,6 +221,50 @@ export const WORLD = {
   STORM_DRIFT_FLOOR_TILES_H: 9,
   /** No front outruns the ground it is crossing, whatever the wind says. */
   STORM_DRIFT_MAX_TILES_H: 42,
+
+  /**
+   * A fall from the sky (`fall.ts`): matter that arrives from outside the world
+   * and does what matter does — it moves ground, it sets what is dry alight and
+   * it breaks what stands under it.
+   *
+   * The one law here is the crater's: its radius grows with the cube root of the
+   * energy, which is what impact craters do, so twice the energy is 26 % more
+   * diameter and never twice the damage. The other shapes are documented shares
+   * of that radius. The constants are in tiles because the map is; the law is the
+   * world's. Below `FALL_ENERGY_FLOOR_T` an impact is not an event, it is dust.
+   */
+  FALL_ENERGY_FLOOR_T: 1,
+  /** The tile radius of a crater per cube root of a tonne of TNT. */
+  FALL_RADIUS_TILES_PER_CBRT_T: 0.5,
+  /** How deep the bowl goes: a share of its radius, in radii. */
+  FALL_DEPTH_OF_RADIUS: 0.3,
+  /** The ejecta field, in bowl radii. */
+  FALL_SPREAD_OF_RADIUS: 2.2,
+  /** The blast that breaks what stands, in bowl radii. */
+  FALL_BLAST_OF_RADIUS: 2.4,
+  /** The ring that can take a spark, in bowl radii. */
+  FALL_FIRE_OF_RADIUS: 1.3,
+  /** What the blast adds to a body's injury at its very centre. */
+  FALL_BLAST_INJURY: 0.9,
+  /** And what it takes off its health there: a body at the centre is destroyed. */
+  FALL_BLAST_HEALTH: 0.85,
+  /** Fronts one impact may start: a fall near a river does not light the valley. */
+  FALL_FIRES_MAX: 6,
+
+  /** How often the world considers a fall: one draw per bucket of minutes. */
+  FALL_BUCKET_MINUTES: 240,
+  /** The share of buckets that carry one: with the energy law, a rare event. */
+  FALL_CHANCE: 0.02,
+  /** Tiles from the place the band lives within which the world strikes. */
+  FALL_REACH_TILES: 520,
+  /**
+   * The world's own falls are small on purpose. A crater is derived from the
+   * seed's own field across the whole bowl, and the tick has 50 ms: a hand calls
+   * a big one outside the tick, where that cost belongs, while the planet's own
+   * are bounded so the world's clock never pays for a hundred-tile crater.
+   */
+  FALL_WORLD_ENERGY_MIN_T: 40,
+  FALL_WORLD_ENERGY_MAX_T: 4_000,
 } as const;
 
 export type WorldParams = typeof WORLD;
@@ -1333,6 +1377,19 @@ export const PLAYER = {
   STORM_MINUTES_MAX: 720,
   /** The most distance a hand may put between itself and a storm it raises. */
   STORM_REACH_TILES: 2_400,
+
+  /**
+   * A fall a hand calls down (`fall.ts`). The energy is the act's one number and
+   * everything else is derived from it: a crater, the ground it throws, the blast
+   * and the ring that can take a spark. The range runs from a pit to a scar a
+   * region remembers, which is a catastrophe and not a gesture — the confirmation
+   * and the preview exist for that.
+   */
+  FALL_ENERGY_MIN_T: 100,
+  FALL_ENERGY_MAX_T: 500_000,
+  FALL_ENERGY_T: 5_000,
+  /** The most distance a hand may put between itself and the ground it strikes. */
+  FALL_REACH_TILES: 2_400,
 
   /**
    * The ground a hand may move. One act takes matter out of a bowl of ground and

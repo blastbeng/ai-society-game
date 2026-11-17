@@ -11,6 +11,26 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-17, session 58): **the sky can fall, and it is only matter.** A
+  meteorite adds no new kind of thing: the impact writes the records the world
+  already keeps — a `GroundShift` (a bowl where the matter left, the same ground
+  laid downhill as ejecta), the `Fire`s it starts on ground that can take a spark,
+  and the `injury`/`health` of the bodies the blast reaches — so the crater is
+  walked, wetted, drawn and **taken back through `/api/world/ground/:id`**, and
+  the fires burn and are put out on their own terms. One number decides
+  everything (`packages/world/src/fall.ts`): the energy, by the **cube-root law**
+  of real impact craters — 5 000 t digs an 8.5-tile (34 m) crater 10 m deep, its
+  blast reaches 82 m and can light 11 tiles of ring; 500 000 t is 39.7 tiles
+  (159 m) and 48 m deep, and eight times the energy is only twice the hole. The
+  world strikes its own ground from the seed alone, small and rare: **one every
+  6.6 days** (181 falls over 3 seeds × 400 days), energy 40–3 968 t, crater
+  1.7–7.9 tiles. A hand calls one with `POST /api/world/meteor` (energy on a
+  logarithmic slider, the crater and the blast shown before the act), journaled,
+  chronicled (`fall`), audited. **Second coherence fix in two sessions, and the
+  general one**: the tick now carries `ground` and `fires` beside `forcings` and
+  `bodies`, so everything the map draws that the world itself can change arrives
+  without an act behind it. 15 new tests (9 in `packages/world`, 6 in
+  `apps/server`).
 - Added (2026-11-17, session 57): **a storm is weather that travels, and the world
   raises its own.** The air a hand can push was a perturbation pinned to a place;
   it now has a **centre that moves** (`packages/world/src/front.ts`), so wind,
@@ -388,14 +408,16 @@ keeps Rule Zero — mechanisms, never content):
    hurricanes, meteorites, and whatever else the physical model can carry (a
    parametric event with an extent, a life, a measured effect on the state, a
    chronicle record, an audit and a take-back) — SimCity's breadth, without a
-   single written name for a catastrophe in the engine. **The air half is
-   shipped** (2026-11-17, session 57, §5): a storm is a perturbation whose centre
-   travels, the world raises its own from the seed and the sky's own instability,
-   and a hand can raise one without choosing its path. **Still to come in this
-   line**: the **geological** half — a meteorite (matter: a bowl, a blast, a fire
-   it starts), an earthquake and a volcanic eruption, each a `GroundShift`-shaped
-   record with the same act/journal/chronicle/rollback shape, and a *random*
-   occurrence driven by the same kind of seeded process.
+   single written name for a catastrophe in the engine. **Shipped**: the **air**
+   (2026-11-17, session 57: a storm is a perturbation whose centre travels, and
+   the world raises its own from the seed and the sky's own instability) and the
+   **fall from the sky** (session 58: an impact is a `GroundShift` + `Fire`s +
+   the bodies' own wounds, one energy and the cube-root law, raised by the world
+   and callable by a hand). **Still to come in this line**: the **earthquake** — a
+   fault, not a bowl: a line of ground that moves, with a throw and a length — and
+   the **eruption**, which is matter that *arrives* as well as leaves. Both need
+   the ground machinery to express a non-circular displacement, and neither may be
+   faked with a crater.
 2. **Ground sculpting as a tool** — **started and shipped in its first half**
    (2026-11-17, session 56, §5): the ground is now **painted by dragging**, with
    dig and raise, a brush width, the depth, the distance the matter is laid, and
@@ -1008,6 +1030,16 @@ nobody playing is unaffected.
 | `PLAYER.STORM_RADIUS_MIN/MAX_TILES` | `8` / `120` | how wide |
 | `PLAYER.STORM_MINUTES_MIN/MAX` | `60` / `720` | how long |
 | `PLAYER.STORM_REACH_TILES` | `2 400` | how far from the band a hand may put a storm it raises |
+| `WORLD.FALL_RADIUS_TILES_PER_CBRT_T` | `0.5` | the tile radius of a crater per cube root of a tonne of TNT — the cube-root law of real impact craters |
+| `WORLD.FALL_ENERGY_FLOOR_T` | `1` | below this an impact is dust: the energy is clamped, so no crater is smaller than a pit |
+| `WORLD.FALL_DEPTH_OF_RADIUS` / `SPREAD_OF_RADIUS` / `BLAST_OF_RADIUS` / `FIRE_OF_RADIUS` | `0.3` / `2.2` / `2.4` / `1.3` | the depth, the ejecta field, the blast and the ignition ring, as shares of the crater's radius |
+| `WORLD.FALL_BLAST_INJURY` / `FALL_BLAST_HEALTH` | `0.9` / `0.85` | what the blast adds to injury and takes off health at its very centre (it falls with the square of the distance) |
+| `WORLD.FALL_FIRES_MAX` | `6` | fronts one impact may start — and only where the world would allow a spark |
+| `WORLD.FALL_BUCKET_MINUTES` / `FALL_CHANCE` | `240` / `0.02` | how often the world considers striking its own ground, and the share of buckets that carry a fall (one every ~6.6 days with the energy law) |
+| `WORLD.FALL_REACH_TILES` | `520` | tiles from the place the band lives within which the world strikes |
+| `WORLD.FALL_WORLD_ENERGY_MIN_T` / `MAX_T` | `40` / `4 000` | the energy of the world's own falls. Bounded on purpose: a crater is derived across its whole bowl and the tick has 50 ms — a hand calls a big one outside the tick |
+| `PLAYER.FALL_ENERGY_MIN_T` / `MAX_T` / `FALL_ENERGY_T` | `100` / `500 000` / `5 000` | the energy a hand may bring, and its default (a logarithmic slider from a pit to a scar a region remembers) |
+| `PLAYER.FALL_REACH_TILES` | `2 400` | how far from the band a hand may strike the ground |
 | `PLAYER.BRUSH_RADIUS_MIN_TILES` / `BRUSH_RADIUS_MAX_TILES` | `1` / `12` | the width of the brush: the ground a stroke paints is the path the hand dragged, grown by this radius on each side (4 m – 48 m) |
 | `PLAYER.BRUSH_RADIUS_TILES` | `3` | the brush's default width (12 m half-width) |
 | `PLAYER.BRUSH_STROKE_MAX_TILES` | `512` | how far one gesture may wander from where it began — a bound of one *act*, never of the world (a stroke across the map would be a terrain generator, not a hand) |
@@ -1050,6 +1082,131 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
 ## 5. What changed
+
+### 2026-11-17, session 58 — the sky can fall, and it is only matter
+
+The owner's third request of 2026-11-16, second half: after the air (`front.ts`,
+session 57) the **geology**. This session closes the *meteorite* with no new kind
+of state and no new kind of content, and leaves the earthquake and the eruption
+declared (below).
+
+**The mechanism** (`packages/world/src/fall.ts`, new):
+
+- **nothing new enters the world.** An impact is a **composition of primitives
+  the engine already had**: a `GroundShift` (the bowl where the matter left, the
+  same matter laid downhill as the ejecta, read by the water, the walk, the pick,
+  the renderer and the take-back), `Fire` records on ground that can take a spark
+  (`ignitionRefusal`, the same question a hand's spark is asked), and the
+  `injury`/`health` of the bodies inside the blast — which the physiology then
+  plays out. There is no `Fall` array in the snapshot and no new UI kind of thing:
+  the crater *is* the ground this world moves, and its history is the chronicle;
+- **one number, and the law of real craters.** The energy (tonnes of TNT
+  equivalent) decides a crater through **cube-root scaling**: `radiusTiles =
+  FALL_RADIUS_TILES_PER_CBRT_T × ∛energy`. Eight times the energy is twice the
+  crater, never eight times. Depth (`0.3 × radius`), the ejecta field (`2.2 ×`),
+  the blast (`2.4 ×`) and the ignition ring (`1.3 ×`) are documented shares of
+  that radius, and every one of them is in `FALL`;
+- **it is weather-dependent, which is the point.** The fronts it starts are
+  chosen by a hash of the place and the minute (so a replay lights the same
+  ground) but **lit only where the world would allow a spark**: water, no fuel,
+  rain, damp air all refuse. A ring of wet meadow lights nothing;
+- **the world strikes its own ground, rarely and small.** `fallsBorn` /
+  `fallInBucket` are pure functions of the seed and a bucket of
+  `FALL_BUCKET_MINUTES` (240), with the energy drawn from a heavy-tailed law
+  (`min × (max/min)^u²`) so most falls are little. The world's own are bounded in
+  energy (`FALL_WORLD_ENERGY_MIN_T` 40 … `MAX_T` 4 000) because a crater is
+  derived from the seed's own field across its whole bowl and the tick has 50 ms;
+  a hand calls a big one outside the tick, where that cost belongs.
+
+**Measured** (`scripts/measure-fall.ts`):
+
+| energy | crater | depth | blast | ignition ring |
+| --- | --- | --- | --- | --- |
+| 100 t | 2.3 tiles (9 m) | 3 m | 5.6 tiles (22 m) | 3 tiles |
+| 1 000 t | 5 tiles (20 m) | 6 m | 12 tiles (48 m) | 6.5 tiles |
+| 5 000 t | 8.5 tiles (34 m) | 10 m | 20.5 tiles (82 m) | 11.1 tiles |
+| 50 000 t | 18.4 tiles (74 m) | 22 m | 44.2 tiles (177 m) | 23.9 tiles |
+| 500 000 t | 39.7 tiles (159 m) | 48 m | 95.2 tiles (381 m) | 51.6 tiles |
+
+and, for a 50 000 t impact, what the blast does to a body that is otherwise well:
+**+0.9 injury / −0.85 health at the centre**, +0.506/−0.478 at a quarter of the
+ring, +0.225/−0.213 at half, +0.009 at nine tenths. The world's own falls: **181
+over 3 seeds × 400 days — one every 6.6 days**, energy 40 … 3 968 t (median
+140 t), crater radius 1.7 … 7.9 tiles (7 … 32 m), and **79 fronts lit over 36
+impacts** (0 to `WORLD.FALL_FIRES_MAX` each): the ground and the air decide, not the
+mechanism.
+
+**The act** (`POST /api/world/meteor`, menu item *Call down a fall from the sky
+here*): the place and the energy; the crater radius, the depth and the blast are
+computed by the same `craterOf` the server reads, so the form cannot promise a
+crater the world will not dig, and it says so plainly (`Crater 8.5 tiles · 34 m`,
+`Depth 10 m · Blast 82 m`, `It can light up to 6 fronts.`). Two-step confirmation,
+the hand's own rate, `FALL_ENERGY` / `FALL_TOO_FAR` refusals through the shared
+`refusalText`. The act is a `WorldAction` of kind `meteor` carrying the shift id,
+the geometry, the fires and how many bodies it hurt; the chronicle event is `fall`
+(place, energy, radius, depth, hurt, fires); the audit line names the shift.
+
+**The coherence fix, generalised.** Session 57 taught the browser about
+perturbations it had not placed; this session needed the same for **ground and
+fires** — a crater struck by the world has no act behind it, and neither does a
+fire the world started. The periodic `tick` frame now carries `ground` and
+`fires` beside `forcings` and `bodies`. All three are content-signature guarded
+on the client (`groundSignature`, `fireSignature`, `JSON` of the forcings), so an
+unchanged world costs nothing per second, and the rule is now general: **whatever
+the map draws that the simulation can change arrives with the tick**.
+
+**Tests.** 9 in `packages/world/test/fall.test.ts` (the cube-root law and its
+monotonicity, the floor, the shares of the radius, the record the ground
+understands, the chronicle's weight, the fires lit only where a spark is allowed
+and always the same tiles, the blast falling with distance² and stopping at its
+radius while sparing the dead, and the world's own falls: pure by seed, in order,
+never twice on a minute, small and rare) and 6 in `apps/server/test/meteor.test.ts`
+(the crater in the state and in the digest, journal and chronicle, the crater
+taken back through the ground's own route, the blast that wounds a body and says
+how many, three refusals with their codes, the world striking its own ground on
+its own minute with no act behind it and never twice, and the `tick` frame
+carrying ground and fires over a real websocket). Full suite: **69 files / 716
+tests**.
+
+| Closure check of this unit | verdict |
+| --- | --- |
+| unit of work | complete: `fall.ts`, the act, the route, the form, the chronicle, the tick's `ground`/`fires`, 15 tests, the measurement script; the earthquake and the eruption are **declared** below and in `project_vision.md` |
+| cap audit | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files: the new ceilings are `FALL_FIRES_MAX` (fronts one impact may start), `FALL_WORLD_ENERGY_MAX_T` (a **cost** bound: the tick may not derive a hundred-tile crater), `PLAYER.FALL_ENERGY_MIN/MAX_T` and `FALL_REACH_TILES` (the hand's). Nothing limits how many impacts a world has had, how deep the ground may go, or how many bodies a blast may reach |
+| sandbox audit | the grep of §"Closure" re-run over the three trees: no `objective`, `quest`, `mission`, `score`, `unlock`, `win`/`lose`, `campaign`, `chapter` or `ending` appears in this session's code. The act gives nobody a task and grades nobody; the world strikes its own ground with no player in the process (test: *with nobody acting*) |
+| idle evidence | the deployed world had run **491 events at tick 176 408** with nobody playing before this session began, and `meteor.test.ts` strikes a crater on the world's own minute with **no `WorldAction` behind it** |
+| 2D isometric audit | nothing touched the projection, the camera or the sprites: a crater is drawn by the ground path that already drew moved ground (`setShifts`, content-signature guarded), and the tick now hands it over every second. North is up, the pipeline is unchanged |
+| scale audit | no sprite geometry changed; the two captures are 1600 × 1000 and 390 × 844, the apply button is 44 px on both, no horizontal overflow at 390 px |
+| art gate | `docs/verification/meteor-1600-en.png`, `meteor-390-it.png` and the two confirmation frames reviewed against `docs/art/style-bible.md`: the same card, palette and type as the other four acts |
+| determinism | the world's own falls are a pure function of `(seed, bucket)`; the crater and the fires they write are records in the snapshot that `stateDigest` hashes; the tiles an impact tries to light are a hash of place and minute (three tests) |
+
+**Verification of this unit.** `npm run typecheck` clean (5 projects); the whole
+suite **69 files / 716 tests green** on the Pi (`npx vitest run`, 2026-11-17
+08:45–09:03, 1 077 s); `scripts/measure-fall.ts` is the harness behind the table
+above. **Host:** the x86 build/test host is still **offline** (`ssh
+ops@192.0.2.12` → *no route to host*, 2026-11-17 09:04), so baseline, suite,
+measurement, captures, build and deploy all ran on the Pi. **Baseline before
+touching anything:** the tree at `1a987ce`, typecheck clean and 67 files / 701
+tests green (measured 07:49–08:05 on this host).
+
+**The deploy of this unit, measured.** `sudo ./scripts/deploy.sh` from this tree
+(2026-11-17 09:05 → 09:20): install, typecheck, the whole suite **716 tests**,
+the two bundles, the arm64 images, then `sudo systemctl restart
+docker-compose@ai-society-game` → `Active: active (running) since 09:20:36 CET`
+and `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`. The
+bundle the container serves is `/assets/index-BaxOcuoR.js` (1 053 437 B) and it
+carries the form's own strings; the harnesses are **not** in `dist`. `POST
+/api/world/meteor` without a session answers **401**. The world came back where it
+was: `/api/status` → tick **382 007**, **884 events** — up from 176 408 and 491
+when the previous session left it, **with nobody playing**, which is the idle run
+this closure asks for.
+
+**What is still open, declared.** The *earthquake* and the *eruption* are not
+built. They are the same shape — a `GroundShift` record plus fires plus a blast,
+with the energy drawn from a seeded process — but an earthquake is not a bowl: it
+needs a *fault* (a line of ground that moves, not a circle), and an eruption needs
+matter that *arrives as well as leaves*. Faking either with a crater would be the
+kind of shortcut this project forbids, so they are the next unit and are recorded
+in `project_vision.md`.
 
 ### 2026-11-17, session 57 — a storm is weather that travels
 

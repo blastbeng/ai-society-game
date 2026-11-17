@@ -71,6 +71,14 @@ export const api = {
     request('/api/world/force', { method: 'POST', body: JSON.stringify(req) }),
   unforce: (id: string): Promise<{ id: string; tick: number }> =>
     request(`/api/world/force/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // A fall from the sky called by a hand: a place and an energy. The crater, the
+  // ejecta, the blast and the fires are derived by the world, never asked for.
+  meteor: (req: { x: number; y: number; energyT?: number }): Promise<{
+    shift: { id: string };
+    crater: { radiusTiles: number; depthM: number; blastRadiusTiles: number };
+    fires: Array<{ id: string }>;
+    hits: Array<{ bodyId: string; injury: number }>;
+  }> => request('/api/world/meteor', { method: 'POST', body: JSON.stringify(req) }),
   // A storm raised by a hand: a strength, a radius and a life. Where it goes is
   // the wind's answer — the act reports the pace the world gave it.
   storm: (req: { x: number; y: number; strength?: number; radiusTiles?: number; minutes?: number }): Promise<{

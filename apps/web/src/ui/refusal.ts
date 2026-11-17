@@ -66,6 +66,8 @@ export function refusalText(lang: Lang, err: unknown, fallback?: string): string
     case 'STORM_RADIUS':
     case 'STORM_DURATION':
     case 'STORM_TOO_FAR':
+    case 'FALL_ENERGY':
+    case 'FALL_TOO_FAR':
       return t.errInvalid;
     default:
       return fallback ?? t.errUnknown;

@@ -16,7 +16,7 @@ import type { WorldHit } from '../render/hit';
  */
 export type MenuAct =
   | 'talk' | 'follow' | 'release' | 'giftFood' | 'giftWater' | 'sheet'
-  | 'burn' | 'dig' | 'weather' | 'storm'
+  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor'
   | 'unfire' | 'unground' | 'unforce';
 
 export type MenuTone = 'talk' | 'act' | 'undo';
@@ -87,6 +87,8 @@ export function menuSections({ hit, lang, body, following, undo }: MenuInput): M
       { act: 'weather', label: t.actChangeWeather, reason: null, tone: 'act' },
       // Weather that travels: what the same air does when its centre moves.
       { act: 'storm', label: t.actRaiseStorm, reason: null, tone: 'act' },
+      // Matter from outside the world: a fall that moves the ground it strikes.
+      { act: 'meteor', label: t.actCallFall, reason: null, tone: 'act' },
     ],
   });
 
