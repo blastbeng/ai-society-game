@@ -61,8 +61,8 @@ const depth = Number(opt('depth', 2));
 const spread = Number(opt('spread', 16));
 const radius = opt('radius', null);
 // Which end of the act: `dig` takes the ground away, `raise` piles it up.
-/** The five verbs, in the order the form shows them. */
-const VERBS = ['dig', 'raise', 'level', 'fill', 'smooth'];
+/** The seven verbs, in the order the form shows them. */
+const VERBS = ['dig', 'raise', 'level', 'fill', 'smooth', 'pour', 'drain'];
 const modes = (opt('modes', 'dig,raise')).split(',').map((m) => m.trim()).filter(Boolean);
 for (const m of modes) {
   if (!VERBS.includes(m)) throw new Error(`--modes ${m}: the tool has ${VERBS.join(', ')}`);
@@ -482,8 +482,13 @@ async function leaveEditor() {
   await page.waitForTimeout(400);
 }
 
+// The water verbs act on ground a previous act of the same run prepared: a pour
+// into a bowl the run has just dug, a drain of the water that pour stood there.
+// So the spot of a water act is the spot of the last act, never a fresh one.
+let lastSpot = null;
 for (const mode of modes) {
-  const spots = await drySpots();
+  const water = mode === 'pour' || mode === 'drain';
+  const spots = water && lastSpot ? [lastSpot] : await drySpots();
   if (spots.length === 0) throw new Error('no dry ground on the screen: there is nothing here to paint');
   console.log(`${mode}: dry ground in ${spots.length} of the sampled places`);
   let taken = null;
@@ -498,7 +503,8 @@ for (const mode of modes) {
       if (again.ok) { taken = again; break; }
     }
   }
-  if (!taken) throw new Error(`${mode}: no dry ground found around the camera for a stroke`);
+  if (!taken) throw new Error(`${mode}: no ground found around the camera for a stroke`);
+  lastSpot = taken.spot;
   found.push({
     mode, tiles: taken.tiles, spot: taken.spot.tile, onMap: taken.onMap,
     planeM: taken.rec?.planeM ?? null, strength: taken.rec?.strength ?? null,
