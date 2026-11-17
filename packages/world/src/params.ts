@@ -1292,6 +1292,25 @@ export const PLAYER = {
    */
   SPEAK_MAX_ATTEMPTS: 2,
   /**
+   * The token room one line of dialogue is asked for. Measured on this
+   * deployment, not guessed: a reasoning model writes its thinking first, and the
+   * cheap cloud model at the end of every chain spent 383 completion tokens on a
+   * one-sentence answer — at 320 it stopped mid-thought and returned an *empty*
+   * line with `finish_reason: length`, which is not an answer and which the chat
+   * used to report as "no model answered". A line that does not fit in this room
+   * is re-asked with twice as much, but the first request should already fit.
+   */
+  SPEAK_ANSWER_TOKENS: 700,
+  /**
+   * How long the game keeps a person waiting for an answer, in milliseconds.
+   * This is not a per-model timeout (that is `LLM_TIMEOUT_MS`): it is the whole
+   * walk down the chain, and the walk is divided between its groups so that the
+   * cheap model at the bottom is always asked. Measured: 5.6 s for that model
+   * alone, 1–3 s for a healthy fast provider, 10–20 s for a provider that is
+   * merely slow; a question that gives less than this never reaches the end.
+   */
+  SPEAK_ANSWER_DEADLINE_MS: 45_000,
+  /**
    * How much two lines may share before the second is the first said again. The
    * comparison is on the words the two lines have in common, in any order: a
    * body that answers "Ciao, sto bene grazie e tu?" to every sentence it is ever

@@ -271,25 +271,119 @@ describe('degradation is the normal condition', () => {
     expect(c.metrics().models['model-a'].ttlMs).toBe(60_000);
   });
 
-  it('walks past a dead id instead of giving up on the group, and still keeps a draw for the fallback', async () => {
-    // The bug this pins (measured on the deployment, not imagined): two draws
-    // per group out of the thirty-six ids of `openrouter/free|ollama-cloud/*|groq/*`
-    // met a speech model and an account without credit, and the question was
-    // answered with a reflex while a healthy model waited in the same group.
+  it('gives every group its share of the draws, and always leaves the fallback its own', async () => {
+    // The bug this pins (measured on the deployment, not imagined): a surface of
+    // thirty-six ids took every draw of the walk — a speech model, a classifier,
+    // an account without credit — and `synthetic/syn:small:text`, the one model
+    // that always answers, was never asked. A group is now bounded by its share
+    // of the ceiling, so a dead surface cannot spend the walk of the chain.
     const fake = await gateway(
       () => ({ status: 500 }),
       { models: Array.from({ length: 12 }, (_, i) => `surf/id-${i}`) },
     );
-    const c = client(fake, { chain: parseChain('surf/*,synthetic/syn:small:text') }, { random: () => 0.1 });
+    const c = client(fake, {
+      chain: parseChain('surf/*,synthetic/syn:small:text'),
+      fastChain: parseChain('surf/*,synthetic/syn:small:text'),
+    }, { random: () => 0.1 });
     const err = await ask(c).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LlmUnavailable);
     const asked = Object.entries(fake.counts).filter(([id]) => id.startsWith('surf/'));
-    // Seven attempts for the dead surface (the ceiling minus the one the last
-    // group always keeps), then the fallback: the ceiling is what stops the
-    // walk, not an arbitrary count of two per group.
-    expect(asked.length).toBe(7);
+    // Eight draws of the question, divided between two groups: four for the dead
+    // surface, and the fallback is asked (twice: one attempt and its retry).
+    expect(asked.length).toBe(4);
     expect(fake.counts['synthetic/syn:small:text']).toBe(2);
     expect((err as LlmUnavailable).code).toBe('no-answer');
+  });
+
+  it('asks the cheap last group even when the head of the chain spends the whole deadline', async () => {
+    // Measured on the deployment: the chat asked the fast chain with a deadline
+    // of twenty seconds, the surface at its head held a slow reasoning model, and
+    // the question was reported as a deadline with `synthetic/syn:small:text`
+    // never asked — four times in a row, on a gateway where that model answers in
+    // 5.6 s. The clock of a question is divided; a group cannot eat the turn of
+    // the ones behind it.
+    const fake = await gateway((model) => {
+      if (model === 'slow') return { status: 200, content: 'late', delayMs: 5_000 };
+      return { status: 200, content: '{"say":"here"}' };
+    });
+    const c = client(fake, {
+      chain: parseChain('slow,cheap'),
+      fastChain: parseChain('slow,cheap'),
+      timeoutMs: 20_000,
+    });
+    const out = await c.complete([{ role: 'user', content: 'are you there?' }], {
+      chain: 'fast',
+      deadlineMs: 4_000,
+      maxTokens: 40,
+    }) as { content: string; model: string };
+    // The slow head was cut at its share of the clock, and the cheap group
+    // answered — which is the whole point of the walk.
+    expect(out.model).toBe('cheap');
+    expect(out.content).toContain('here');
+    expect(fake.counts.slow).toBe(1);
+  });
+
+  it('asks an id that cannot serve a chat completion once, and leaves it alone after that', async () => {
+    // A speech model answers 400, a prompt-guard classifier 413 — to every chat
+    // completion, for ever. Two attempts later the chain must know: the id is not
+    // sick, it cannot hold the role.
+    let now = 0;
+    const fake = await gateway((model) => {
+      if (model === 'speech') return { status: 400 };
+      if (model === 'guard') return { status: 413 };
+      return { status: 200, content: '{"say":"here"}' };
+    });
+    const c = client(fake, {
+      chain: parseChain('speech,guard,good'),
+      fastChain: parseChain('speech,guard,good'),
+    }, { now: () => now, random: () => 0.99 });
+    const first = await c.complete([{ role: 'user', content: 'one' }], { chain: 'fast', maxTokens: 40 }) as { model: string };
+    expect(first.model).toBe('good');
+    expect(fake.counts.speech).toBe(1);
+    expect(fake.counts.guard).toBe(1);
+    expect(c.metrics().unfit?.map((entry) => entry.id).sort()).toEqual(['guard', 'speech']);
+
+    now += 1_000;
+    await c.complete([{ role: 'user', content: 'two' }], { chain: 'fast', maxTokens: 40 });
+    // The second question never asked them again: the chain learnt the capability.
+    expect(fake.counts.speech).toBe(1);
+    expect(fake.counts.guard).toBe(1);
+
+    // The record expires — it is a measurement, not a permanent verdict — and an
+    // id that answers wipes it.
+    now += 11 * 60_000;
+    await c.complete([{ role: 'user', content: 'three' }], { chain: 'fast', maxTokens: 40 });
+    expect(fake.counts.speech).toBe(2);
+  });
+
+  it('does not spend the minute on requests no model ever saw', async () => {
+    // Measured: a walk over four ids that answer "not a chat model" filled the
+    // window to "21 requests, cap 20", and the next chat line was refused with
+    // **no request made at all** — the one silence a player cannot tell apart
+    // from a broken chain. A rejection that spent nothing must cost nothing.
+    let now = 0;
+    const fake = await gateway((model) => {
+      if (model.startsWith('junk/')) return { status: 400 };
+      return { status: 200, content: 'ok' };
+    }, { models: ['junk/1', 'junk/2', 'junk/3', 'good'] });
+    const c = client(fake, {
+      budgetPerMinute: 3,
+      chain: parseChain('junk/*,good'),
+      fastChain: parseChain('junk/*,good'),
+    }, { now: () => now, random: () => 0.1 });
+    // Three questions whose head is junk: they answer, and none of them spends
+    // the window that a fourth question needs.
+    for (let i = 0; i < 3; i++) {
+      now += 1_000;
+      const out = await c.complete([{ role: 'user', content: `q${i}` }], { chain: 'fast', maxTokens: 40 }) as { content: string };
+      expect(out.content).toBe('ok');
+    }
+    expect(c.metrics().budgetWindow).toBe(3);
+    now += 1_000;
+    const refused = await c.complete([{ role: 'user', content: 'q-last' }], { chain: 'fast', maxTokens: 40 }).catch((e: unknown) => e);
+    // The window is spent by the three *answers*, which is a real budget.
+    expect(refused).toBeInstanceOf(LlmUnavailable);
+    expect((refused as LlmUnavailable).code).toBe('budget');
   });
 
   it('does not blacklist a model for a 429 or for a refused connection', async () => {

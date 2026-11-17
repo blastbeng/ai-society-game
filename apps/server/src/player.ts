@@ -328,11 +328,18 @@ export class PlayerActions {
             const completion = await this.client.complete(
               [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
               // The fast chain: somebody is waiting for this line, and a body's
-              // one sentence is not a deliberation. 20 s is the time a person
-              // waits for an answer, and 320 tokens is room for a model that
-              // thinks before it speaks — at 160 every reasoning model in the
-              // chain answered with an empty body and the chat was all reflex.
-              { chain: 'fast', maxTokens: 320, deadlineMs: 20_000, avoid },
+              // one sentence is not a deliberation. Both numbers are measured
+              // (`PLAYER.SPEAK_ANSWER_TOKENS`, `PLAYER.SPEAK_ANSWER_DEADLINE_MS`):
+              // 320 tokens cut every reasoning model off mid-thought — the cheap
+              // cloud model needs 383 to say one sentence — and 20 s of deadline
+              // were spent on the head of the chain before the cheap model at its
+              // end was ever asked.
+              {
+                chain: 'fast',
+                maxTokens: PLAYER.SPEAK_ANSWER_TOKENS,
+                deadlineMs: PLAYER.SPEAK_ANSWER_DEADLINE_MS,
+                avoid,
+              },
             );
             // The instruction goes back in, so a line that merely repeats the
             // order (what a small model does instead of playing the person) is

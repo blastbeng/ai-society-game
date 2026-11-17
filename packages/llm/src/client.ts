@@ -215,6 +215,8 @@ export interface LlmMetrics {
   catalogue: { models: number; chat: number; vision: number; fetchedAt: number | null; error: string | null };
   /** Surfaces rested because the provider refused everybody: credit or key, not a model. */
   refusedSurfaces: { surface: string; until: number; reason: string }[];
+  /** Ids the chain has learnt cannot serve a chat completion, and until when. */
+  unfit: { id: string; until: number; reason: string }[];
   /** The documented chains, so the panel can offer to restore them. */
   defaults: { chain: string; fastChain: string; visionChain: string };
 }
@@ -268,9 +270,12 @@ const ATTEMPTS_PER_ASK = 8;
 /**
  * How long one question may spend on the network before it reports a deadline.
  * The chain is not asked to answer *fast*; it is asked to answer *within a time
- * somebody can wait* — a deliberation has 45 s, a one-to-one line has 20.
+ * somebody can wait*. The number is measured, not wished: the cheap cloud model
+ * at the end of every chain answers in 5.6 s (383 tokens of thinking), a
+ * provider that is merely slow takes 10–20 s, and a question must have room for
+ * the whole walk — primaries, the surface behind gpt4free, and the last word.
  */
-const ASK_DEADLINE_MS = 45_000;
+const ASK_DEADLINE_MS = 90_000;
 /**
  * How much room a model gets to think before it has to have *said* something.
  * A reasoning model spends the budget in `reasoning_content` first: a limit that
@@ -325,8 +330,28 @@ const NON_CHAT_MODES = new Set([
 
 /** HTTP statuses that say something about the *model*, not about the network. */
 function modelFault(status: number): boolean {
-  return status === 400 || status === 404 || status >= 500;
+  return status === 400 || status === 404 || status === 413 || status === 422 || status >= 500;
 }
+
+/**
+ * The statuses that say something stronger than "this model is sick": *this id
+ * does not serve a chat completion at all*. A speech model answers 400, a
+ * transcription model 400, a prompt-guard classifier 413 — every one of them to
+ * every request, for ever. Measured on this deployment: a `groq/*` surface of
+ * eleven ids holds four such ids, and a chain that keeps drawing them spends its
+ * attempts, its clock and its minute on requests that were never going to be
+ * answered while `synthetic/syn:small` — the one model that always answers —
+ * was never asked.
+ *
+ * They are not a blacklist (a sentence that expires in half a minute) but a
+ * *capability*: the id is rested for ten minutes, and every further refusal
+ * doubles that, up to a day. The record lives in memory with the health of the
+ * models — it is a property of the endpoints, never state of the world — and one
+ * good answer wipes it, because an id that answered is an id that can answer.
+ */
+const UNFIT_STATUSES: ReadonlySet<number> = new Set([400, 404, 413, 422]);
+const UNFIT_BASE_MS = 10 * 60_000;
+const UNFIT_MAX_MS = 24 * 3_600_000;
 
 /**
  * The shape of a sentence, read from the deployment environment. These are
@@ -346,6 +371,10 @@ interface BlacklistPolicy {
   reasoningFloor: number;
   /** Requests per minute the fast chain keeps out of the common window. */
   fastReserve: number;
+  /** How long an id that cannot serve a chat completion is left alone, at first. */
+  unfitBaseMs: number;
+  /** The ceiling of that rest, for an id that keeps refusing. */
+  unfitMaxMs: number;
 }
 
 function envNumber(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
@@ -366,6 +395,8 @@ function blacklistPolicy(env: NodeJS.ProcessEnv): BlacklistPolicy {
     deadlineMs: envNumber(env, 'LLM_ASK_DEADLINE_MS', ASK_DEADLINE_MS, 2_000, 180_000),
     reasoningFloor: envNumber(env, 'LLM_REASONING_FLOOR_TOKENS', REASONING_FLOOR_TOKENS, 64, 8_000),
     fastReserve: envNumber(env, 'LLM_FAST_RESERVE_PER_MINUTE', 0, 0, 10_000),
+    unfitBaseMs: envNumber(env, 'LLM_UNFIT_BASE_MS', UNFIT_BASE_MS, 60_000, 24 * 3_600_000),
+    unfitMaxMs: envNumber(env, 'LLM_UNFIT_MAX_MS', UNFIT_MAX_MS, 600_000, 7 * 24 * 3_600_000),
   };
 }
 
@@ -412,6 +443,12 @@ export class LlmClient {
   private catalogueFailedAt: number | null = null;
   /** Provider-wide refusals (no credit, bad key), keyed by surface. Never a model verdict. */
   private readonly surfaceRefusals = new Map<string, { until: number; reason: string }>();
+  /**
+   * Ids that answered a chat completion with a rejection every time: they cannot
+   * hold the role at all. Distinct from a blacklist, which is a sentence with an
+   * end — this is a capability this endpoint does not have.
+   */
+  private readonly unfit = new Map<string, { until: number; reason: string; strikes: number }>();
   private logs: LlmRequestLog[] = [];
   private window: number[] = [];
   private breakerState: 'closed' | 'open' | 'half' = 'closed';
@@ -463,6 +500,7 @@ export class LlmClient {
     this.catalogueCache = null;
     this.catalogueFailedAt = null;
     this.surfaceRefusals.clear();
+    this.unfit.clear();
     this.breakerState = 'closed';
     this.breakerFailures = 0;
     this.breakerUntil = 0;
@@ -566,6 +604,9 @@ export class LlmClient {
       refusedSurfaces: [...this.surfaceRefusals.entries()]
         .filter(([, refusal]) => refusal.until > now)
         .map(([surface, refusal]) => ({ surface, until: refusal.until, reason: refusal.reason })),
+      unfit: [...this.unfit.entries()]
+        .filter(([, entry]) => entry.until > now)
+        .map(([id, entry]) => ({ id, until: entry.until, reason: entry.reason })),
       defaults: { chain: DEFAULT_CHAIN, fastChain: DEFAULT_FAST_CHAIN, visionChain: DEFAULT_VISION_CHAIN },
     };
   }
@@ -652,17 +693,39 @@ export class LlmClient {
     // The chain this request generates: surfaces expanded against the gateway's
     // catalogue, ordered by evidence, and no id attempted twice.
     const groups = await this.resolveChain(chainName);
-    // The rule that stops the walk is the clock, not a draw count: a refusal
-    // costs a tenth of a second and is worth one more draw, a model that thinks
-    // costs seconds and is worth the deadline. The count survives as a ceiling
-    // so a catalogue of dead ids cannot be walked end to end, and the last group
-    // of the chain — the deterministic fallback — always keeps an attempt.
-    const deadline = this.now() + (opts.deadlineMs ?? this.policy.deadlineMs);
+    /**
+     * How the question's time and draws are divided between the groups of the
+     * chain.
+     *
+     * Two ways of starving a group exist, and this deployment met both in the
+     * same evening: **the clock** (a slow id at the head of the chain spends the
+     * deadline that the models behind it never see) and **the count** (a surface
+     * full of ids that answer a rejection in a tenth of a second — a speech
+     * model, a transcription model, two prompt-guard classifiers — spends every
+     * draw of the walk). The measured consequence: `synthetic/syn:small:text`,
+     * the one model that always answers, was never asked at all; the chat line
+     * fell back to a reflex while a working model waited one group further down.
+     *
+     * So each group gets a fair share of both, and the last group — the cheap
+     * one, the one the operator pays for precisely because it answers — can
+     * never be left with nothing. A group that finishes early gives its share
+     * back to the ones after it: the remainder is divided again at every step.
+     */
+    const budgetMs = opts.deadlineMs ?? this.policy.deadlineMs;
+    const deadline = this.now() + budgetMs;
+    const perGroupDraws = Math.max(1, Math.floor(this.policy.attemptsPerAsk / Math.max(1, groups.length)));
     let attempts = 0;
     let stopped: 'deadline' | 'ceiling' | null = null;
     walk:
     for (const [index, group] of groups.entries()) {
       const lastGroup = index === groups.length - 1;
+      const groupsLeft = groups.length - index;
+      // Never less than two attempts' floor, so the first id of the group is
+      // actually given a chance to answer before the group yields.
+      const sliceMs = Math.max(2 * ATTEMPT_FLOOR_MS, Math.floor((deadline - this.now()) / groupsLeft));
+      const sliceEnd = lastGroup ? deadline : Math.min(deadline, this.now() + sliceMs);
+      const draws = lastGroup ? this.policy.attemptsPerAsk : perGroupDraws;
+      let drawn = 0;
       for (const model of this.ordered(group)) {
         if (used.has(model.id)) continue;
         used.add(model.id);
@@ -671,21 +734,23 @@ export class LlmClient {
           stopped = 'ceiling';
           break walk;
         }
-        // A group that has spent its share of draws yields to the next group:
-        // the last group of the chain always keeps its attempt.
-        if (!lastGroup && attempts >= this.policy.attemptsPerAsk - 1) {
-          stopped = 'ceiling';
-          break;
-        }
+        // This group has had its share of the draws, or of the clock: the next
+        // group is asked now. A yield is not a stop — the walk goes on.
+        if (!lastGroup && (drawn >= draws || (drawn > 0 && this.now() >= sliceEnd))) break;
         if (attempts > 0 && this.now() >= deadline) {
           stopped = 'deadline';
           break walk;
         }
         if (!this.usable(model.id)) continue;
+        // An id that has already answered "I cannot serve a chat completion" is
+        // not asked again until its rest is over: asking it is how a chain spends
+        // its whole walk on endpoints that were never going to answer.
+        if (this.unfitReason(model.id)) continue;
+        drawn++;
         attempts++;
         tried.push(model.id);
         try {
-          const out = await this.askModel(model, asked, { ...opts, deadlineAt: deadline });
+          const out = await this.askModel(model, asked, { ...opts, deadlineAt: lastGroup ? deadline : sliceEnd });
           this.window.push(this.now());
           this.calls++;
           this.ok++;
@@ -700,10 +765,17 @@ export class LlmClient {
           const status = (err as { status?: number } | null)?.status ?? null;
           reasons.push(`${model.id}: ${reason}`);
           this.lastError = reason;
-          this.window.push(this.now());
+          // A request that never reached a model — the id answered "I do not
+          // serve chat completions" — spent nothing at the provider, so it must
+          // not spend the minute's window. Measured: a walk over four such ids
+          // filled the window to "21 requests, cap 20" and the next chat line was
+          // refused **without a single request being made**, which is the one
+          // silence a player cannot be told apart from a broken chain.
+          if (!UNFIT_STATUSES.has(status ?? 0)) this.window.push(this.now());
           this.calls++;
           this.failed++;
           this.noteProviderRefusal(model.id, status);
+          this.noteUnfit(model.id, status);
           this.log({
             kind: 'ask', chain: chainName, model: model.id, tried: [...tried], ok: false, latencyMs: 0,
             status, via: 'none', reason: reason.slice(0, 240),
@@ -720,7 +792,10 @@ export class LlmClient {
     // who reads "no model in the chain" while six models are benched will look
     // in the wrong place.
     const candidates = groups.reduce((n, group) => n + group.length, 0);
-    const benched = candidates - tried.length;
+    // An id that cannot serve a chat completion is neither a candidate nor a
+    // benched model: it is an id that should never have been in a text chain.
+    const unfit = groups.reduce((n, group) => n + group.filter((m) => this.unfitReason(m.id)).length, 0);
+    const benched = candidates - tried.length - unfit;
     const code: LlmErrorCode = candidates === 0 && tried.length === 0
       ? 'no-models'
       : tried.length === 0
@@ -731,7 +806,8 @@ export class LlmClient {
     const silence = code === 'no-models'
       ? 'the chain has no model to ask: check the surfaces against the gateway catalogue'
       : code === 'all-benched'
-        ? `every model in the chain is benched (${benched} of ${candidates})`
+        ? `every model in the chain is benched (${benched} of ${candidates}`
+          + `${unfit ? `, and ${unfit} cannot serve a chat completion at all` : ''})`
         : code === 'deadline'
           ? `no answer within ${(opts.deadlineMs ?? this.policy.deadlineMs) / 1000} s: ${tried.length} models asked`
           : 'no model answered';
@@ -1064,6 +1140,35 @@ export class LlmClient {
     return this.random() < 0.5;
   }
 
+  /**
+   * Has this id said it cannot serve a chat completion, recently enough that it
+   * is not worth asking again? The record is not a sentence with a fixed end:
+   * an id that keeps refusing is rested for longer, up to a day.
+   */
+  private unfitReason(id: string): string | null {
+    const entry = this.unfit.get(id);
+    if (!entry || entry.until <= this.now()) return null;
+    return entry.reason;
+  }
+
+  /**
+   * Record a refusal that says *this id does not hold this role*: a speech model
+   * answering 400 to a chat completion, a prompt-guard classifier answering 413,
+   * an id the gateway does not serve (404). It is kept apart from the blacklist
+   * because the two facts are different — one is "the model is sick today", the
+   * other is "this model cannot do this" — and a chain that confuses them keeps
+   * drawing the wrong ids every time a short sentence expires.
+   */
+  private noteUnfit(id: string, status: number | null): void {
+    if (status == null || !UNFIT_STATUSES.has(status)) return;
+    const entry = this.unfit.get(id) ?? { until: 0, reason: '', strikes: 0 };
+    entry.strikes = Math.min(BLACKLIST_MAX_STRIKES, entry.strikes + 1);
+    const span = Math.min(this.policy.unfitMaxMs, this.policy.unfitBaseMs * 2 ** (entry.strikes - 1));
+    entry.reason = `HTTP ${status}`;
+    entry.until = this.now() + span;
+    this.unfit.set(id, entry);
+  }
+
   private freshHealth(): ModelHealth {
     return {
       failures: 0, successes: 0, refused: 0, kept: 0,
@@ -1076,6 +1181,9 @@ export class LlmClient {
     const health = this.health.get(id) || this.freshHealth();
     health.failures = 0;
     health.successes++;
+    // An id that answered is an id that can answer: the "cannot serve a chat
+    // completion" record is a measurement, and it is wiped by the opposite one.
+    this.unfit.delete(id);
     if (health.successes >= 2) {
       health.blacklistedUntil = 0;
       // A couple of answers in a row end the *sentence*, not the *record*: a

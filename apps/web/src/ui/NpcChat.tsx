@@ -7,7 +7,6 @@ import { dict, type Lang } from '../i18n';
 import { actionLabel } from './BodySheet';
 import { CloseIcon, ColdIcon, DropIcon, FoodIcon, HeatIcon, InfoIcon, SendIcon, TargetIcon } from './Icons';
 import { refusalText } from './refusal';
-import { whyText } from './llmWhy';
 import { chatRows, clockLabel, warmthAt } from './chat';
 
 /**
@@ -195,15 +194,12 @@ export function NpcChat({
       setExchanges((rows) => [...rows, { tick: out.tick, said: out.said, answer: out.answer, via: out.via, model: out.model }]);
       setPending(null);
       onAnswer(bodyId, out.answer);
-      // A line from the body layer is not a refusal: it is the body doing
-      // something else, and the window says so once so nobody mistakes it for
-      // silence from the model — and, when the client said why, in one line
-      // under it: "every model is resting" is a different evening from "no
-      // model answered in time", and the player is the one waiting.
-      if (out.via === 'fallback') {
-        const why = whyText(lang, out.reason);
-        setNote(why ? `${t.talkOffline} — ${why}.` : t.talkOffline);
-      }
+      // Nothing is said *about* the answer. A player is talking to a person, not
+      // to a chain of providers: whether the line came from a model or from the
+      // body's own state is a fact of the engine, and it belongs in the
+      // administrator's diagnostics — not in the mouth of somebody who has just
+      // been spoken to. When nothing composed an answer, the body's own line
+      // ("they look at you and say nothing") is the answer, whole.
     } catch (err) {
       if (!aliveRef.current) return;
       // Nothing said is lost: the line leaves the thread and goes back into the
@@ -214,7 +210,7 @@ export function NpcChat({
     } finally {
       if (aliveRef.current) setSending(false);
     }
-  }, [bodyId, words, sending, lang, onAnswer, t.talkOffline]);
+  }, [bodyId, words, sending, lang, onAnswer]);
 
   const give = useCallback(async (kind: 'food' | 'water'): Promise<void> => {
     if (gifting) return;

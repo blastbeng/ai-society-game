@@ -904,6 +904,11 @@ export function LlmSettingsModal({ lang, onClose }: { lang: Lang; onClose: () =>
                       {refusal.surface}/* — {t.llmRefusedSurface} ({refusal.reason}, {Math.max(0, Math.ceil((refusal.until - Date.now()) / 1000))}s)
                     </p>
                   ))}
+                  {(payload.metrics.unfit ?? []).map((entry) => (
+                    <p className="sheet-cause" key={`unfit-${entry.id}`}>
+                      {entry.id} — {t.llmUnfit} ({entry.reason}, {Math.max(0, Math.ceil((entry.until - Date.now()) / 1000))}s)
+                    </p>
+                  ))}
                   {payload.metrics.lastError ? <p className="sheet-cause">{t.willLastError}: {payload.metrics.lastError}</p> : null}
                   {payload.metrics.catalogue?.error ? <p className="sheet-cause">{t.llmCatalogueError}: {payload.metrics.catalogue.error}</p> : null}
 

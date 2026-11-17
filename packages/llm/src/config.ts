@@ -304,7 +304,7 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
     // could learn from. `LITELLM_BASE_URL` overrides it on any deployment.
     baseUrl: (env.LITELLM_BASE_URL || 'http://192.0.2.11:4000/v1').replace(/\/+$/, ''),
     apiKey: env.LITELLM_API_KEY || '',
-    timeoutMs: num(env.LLM_TIMEOUT_MS, 12_000, 500, 120_000),
+    timeoutMs: num(env.LLM_TIMEOUT_MS, 30_000, 500, 120_000),
     budgetPerMinute: num(env.LLM_BUDGET_PER_MINUTE, 12, 1, 600),
     maxTokens: num(env.LLM_MAX_TOKENS, 700, 32, 4_096),
     chain: primary.groups,
@@ -352,7 +352,7 @@ export function composeLlmConfig(
   return {
     baseUrl: (overrides.baseUrl || 'http://192.0.2.11:4000/v1').replace(/\/+$/, ''),
     apiKey,
-    timeoutMs: num(overrides.timeoutMs, 12_000, 500, 120_000),
+    timeoutMs: num(overrides.timeoutMs, 30_000, 500, 120_000),
     budgetPerMinute: num(overrides.budgetPerMinute, 12, 1, 600),
     maxTokens: num(overrides.maxTokens, 700, 32, 4_096),
     chain: primary.groups,

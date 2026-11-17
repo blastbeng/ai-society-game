@@ -223,6 +223,7 @@ export class Deliberator {
           breaker: 'closed', breakerUntil: 0, lastModel: null, lastError: null, models: {},
           catalogue: { models: 0, chat: 0, vision: 0, fetchedAt: null, error: null },
           refusedSurfaces: [],
+          unfit: [],
           defaults: { chain: '', fastChain: '', visionChain: '' },
         },
     };

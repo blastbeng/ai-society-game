@@ -100,6 +100,12 @@ export interface LlmMetricsView {
   catalogue: { models: number; chat: number; vision: number; fetchedAt: number | null; error: string | null };
   /** Surfaces resting because the provider refused everybody (credit or key). */
   refusedSurfaces: { surface: string; until: number; reason: string }[];
+  /**
+   * Ids the chain has learnt cannot serve a chat completion at all (a speech
+   * model, a classifier, an id the gateway does not serve). Not a blacklist: a
+   * capability this endpoint does not have, restated on every refusal.
+   */
+  unfit?: { id: string; until: number; reason: string }[];
   defaults: { chain: string; fastChain: string; visionChain: string };
 }
 
