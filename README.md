@@ -6134,6 +6134,19 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 68 — one provider per group, and a truncation that is not an error (2026-11-17)
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b|MAX_|\\.slice\\(|limit"` over the files this session touched (`packages/llm/src/{client,config}.ts`, `apps/server/src/llm-settings.ts`, `apps/web/src/ui/llm-chain.ts`) → every hit is a **documented parameter or a copy**: `BLACKLIST_MAX_MS`/`_MAX_STRIKES`/`_SYNTHETIC_MAX_MS`, `BREAKER_MAX_MS`, `UNFIT_MAX_MS` are the TTL ceilings of the blacklist (which is *memory*, never state), `window`/`cap` in `complete()` is the per-minute **budget of requests** (`LLM_BUDGET_PER_MINUTE`), `LOG_MAX` bounds the request log, `answer.slice(0, 400)`/`reason.slice(0, 240)` are telemetry, `LLM_MAX_TOKENS` (32–4 096) is the room a request asks for, and `group.slice()` in `ordered()`/`llm-chain.ts` copies an array. **Nothing bounds the simulated state**; the new `reserve` arithmetic bounds *attempts in one question*, which is a budget, not a record |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src` and `apps/server/src` (`packages/sim` does not exist in this repository; the simulator is `packages/world`) → **6 hits, all legitimate**: `ui/extinct.ts:4` forbids a game over in a comment, `types.ts:15` and `App.tsx:466` are `SpawnPoint.score` — the *spawn-candidate suitability*, `render/bodysprite.ts:790` is "the shoulders rise into the neck instead of ending flat" (an anatomy comment), `i18n.ts:478` is the fast-chain hint that ends at the small text model, and `sim.ts:883` is a comment saying a policy metric is "never a score". No state machine ends the world, and no element the player can see asks them for a goal: this unit adds three sentences to the **admin** panel, which describes models |
+| 2D isometric | Untouched by construction: the unit changes `packages/llm`, one server module and one admin panel. `grep -rniE "three\|babylon\|voxel\|OrbitControls\|perspectiveCamera"` over the runtime sources is unchanged by this commit (the same known comment false positive); no projection, y-sort, elevation, sprite, shadow or camera code is in the diff |
+| Scale | Untouched: no sprite or zoom path is in the diff, and `bodysprite.test.ts` (human height at every `ZOOM_LEVEL`) and `follow.test.ts` are green in the suite below |
+| Purity | `packages/world/test/purity.test.ts` green. The new vocabulary is **deployment configuration** (`provider`, `model`, `fallback group`, `token`, `bench`, `blacklist`) — words about the gateway, not about the world; no cultural noun, no biome, no era, no entity name is added |
+| Idle run | On the deployed stack, nobody touching it: `/api/status` `events 341, tick 8 374.5` → after 100 s of real time `events 341, tick 8 393.1` — a quiet window (the world's event rate is a few per thousand ticks), so the run was extended: `events 344, tick 8 451.5` → after 150 s of real time `events 346, tick 8 480.9` — **two events the simulation produced on its own**, nobody touching the stack, no player action, no admin act |
+
 ### Session 67 — a person is called by their name, and a place is a door (2026-11-17)
 
 **Audit of this session**
