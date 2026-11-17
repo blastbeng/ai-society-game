@@ -28,7 +28,10 @@ services:
       APP_SECRET: ${APP_SECRET:-}
       LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://192.0.2.11:4000/v1}
       LITELLM_API_KEY: ${LITELLM_API_KEY:-}
-      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-12000}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-30000}
+      LLM_ASK_DEADLINE_MS: ${LLM_ASK_DEADLINE_MS:-90000}
+      LLM_UNFIT_BASE_MS: ${LLM_UNFIT_BASE_MS:-600000}
+      LLM_UNFIT_MAX_MS: ${LLM_UNFIT_MAX_MS:-86400000}
       LLM_BUDGET_PER_MINUTE: ${LLM_BUDGET_PER_MINUTE:-12}
       LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-700}
       # A sick model is benched for an exponential sentence (base 30 s, ceiling
@@ -38,7 +41,7 @@ services:
       LLM_BLACKLIST_FORGIVE_MS: ${LLM_BLACKLIST_FORGIVE_MS:-3600000}
       # One question draws at most this many ids per group and per question.
       LLM_ATTEMPTS_PER_GROUP: ${LLM_ATTEMPTS_PER_GROUP:-2}
-      LLM_ATTEMPTS_PER_ASK: ${LLM_ATTEMPTS_PER_ASK:-6}
+      LLM_ATTEMPTS_PER_ASK: ${LLM_ATTEMPTS_PER_ASK:-8}
       LLM_CHAIN: ${LLM_CHAIN:-openrouter/free|ollama-cloud/*|groq/*,gpt4free/auto|gpt4free/free,synthetic/syn:small:text}
       LLM_CHAIN_FAST: ${LLM_CHAIN_FAST:-openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:text,gpt4free/auto|gpt4free/free}
       LLM_CHAIN_VISION: ${LLM_CHAIN_VISION:-openrouter/free|ollama-cloud/*|groq/*,synthetic/syn:small:vision}

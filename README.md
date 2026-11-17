@@ -503,12 +503,14 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_BLACKLIST_BASE_MS` | `30000` | the first sentence of a sick model; every further offence doubles it |
 | `LLM_BLACKLIST_MAX_MS` | `43200000` (12 h) | the ceiling of a chronic offender; `synthetic/*` keeps its own 60 s pause |
 | `LLM_BLACKLIST_FORGIVE_MS` | `3600000` (1 h) | how long a model must answer without one failure before it earns a strike back |
-| `LLM_ATTEMPTS_PER_ASK` | `8` | ids drawn by a single question — a *ceiling*, one of them always kept for the last group; the rule that stops the walk is the clock (session 44) |
-| `LLM_ASK_DEADLINE_MS` | `45000` | how long one question may spend on the network before it reports a `deadline`: a deliberation has 45 s, a one-to-one line asks for 20 s itself |
+| `LLM_ATTEMPTS_PER_ASK` | `8` | ids drawn by a single question — a *ceiling*. Since session 60 it is **divided between the groups of the chain** (`floor(8 / groups)`, at least 1 each) and the last group takes what is left, so a surface of dead ids cannot spend the walk |
+| `LLM_ASK_DEADLINE_MS` | `90000` | how long one question may spend on the network before it reports a `deadline`. **Divided between the groups of the chain** (session 60): a group cannot spend the clock of the groups behind it, so the cheap model at the end is always asked. A one-to-one line asks 45 s itself (`PLAYER.SPEAK_ANSWER_DEADLINE_MS`) |
+| `LLM_UNFIT_BASE_MS` | `600000` (10 min) | how long an id that answered a chat completion with `400`/`404`/`413`/`422` is left alone. It is a **capability** verdict, not a blacklist: every further refusal doubles it, the ceiling is `LLM_UNFIT_MAX_MS`, and one good answer wipes it. Measured: four of the eleven ids behind `groq/*` cannot serve a chat completion at all (session 60) |
+| `LLM_UNFIT_MAX_MS` | `86400000` (24 h) | the ceiling of that rest |
 | `LLM_REASONING_FLOOR_TOKENS` | `600` | the room a model is given on the second try when it was cut off in the middle of its thinking (`finish_reason: length`): a truncation is a small request, not a sick model |
 | `LLM_FAST_RESERVE_PER_MINUTE` | *(computed)* | questions of the window the fast chain keeps for itself, so the band's will cannot empty the minute a person is waiting in; computed as 40 % of `LLM_BUDGET_PER_MINUTE` and **zero below 6/min**, where a tiny window is already all room |
 | `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical. The panel stores an edited key encrypted with `APP_SECRET`, never returns it, and the environment stays the fallback |
-| `LLM_TIMEOUT_MS` | `12000` | per attempt, before the model is counted as a failure; a single attempt is also cut at what is left of the question's deadline |
+| `LLM_TIMEOUT_MS` | `30000` | per attempt, before the model is counted as a failure; a single attempt is also cut at what is left of the group's share of the deadline (and never below `ATTEMPT_FLOOR_MS`, 1.5 s). 12 s was under the latency this deployment actually has: 1–3 s a healthy fast provider, 5.6 s `synthetic/syn:small:text`, 10–20 s a merely slow provider (session 60) |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
 | `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
 | `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | the primary chain, verbatim from the constitution: groups `,` tried in order, `\|` shuffled on every request. `provider/*` is a **surface** — every model the gateway catalogue serves behind that provider, chat-capable ones only, tried in random order; a failing model is benched alone, never its provider (session 23) |
@@ -996,6 +998,8 @@ nobody playing is unaffected.
 | `PLAYER.SPEAK_MAX_CHARS` | `240` | characters of one spoken line (validated server-side, mirrored by the input's `maxLength`) |
 | `PLAYER.SPEECH_MEMORY` | `6` | how many past exchanges go back to a body as its own memory of being addressed (a mind's context, not the world's) |
 | `PLAYER.SPEAK_COOLDOWN_MINUTES` | `1` | simulated minutes before the same body can be addressed again |
+| `PLAYER.SPEAK_ANSWER_TOKENS` | `700` | the token room one line of dialogue is asked for. Measured: `synthetic/syn:small:text` spends **383** completion tokens to say one sentence, so at 320 it stopped mid-thought and returned an **empty** line — which the chat used to read as *no model answered* (session 60) |
+| `PLAYER.SPEAK_ANSWER_DEADLINE_MS` | `45000` | how long a person is kept waiting for one answer: the whole walk down the fast chain, divided between its groups (`LLM_ASK_DEADLINE_MS`, 90 s, is the deliberation's) |
 | `PLAYER.SPEAK_MAX_ATTEMPTS` | `2` | models one question may be asked of when the first line cannot be used (a line the body already said, a line that leaves the world, an empty line). The second attempt goes to a *different* model |
 | `PLAYER.SPEECH_REPEAT_SHARE` | `0.7` | how much of its words two lines may share before the second is the first said again: a body that answers every sentence with the same courtesy is refused, and the refusal is `repeated` in the log |
 | `PLAYER.ANSWER_WORD_MIN` | `5` | letters a word needs before it counts as *what a sentence is about*, for the test that asks whether a line answers the question (`answersQuestion`). Five, because the short words of a sentence are its grammar in every language this world has heard ("come", "stai", "bene"; "what", "your", "does") while the words a question is asked about are longer ("acqua", "trovare", "coldest"). No dictionary, no list of forbidden words: it only decides which mind is asked, and a valid line that answers nothing is kept when no other model does better |
@@ -1099,6 +1103,105 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-17, session 60 — the walk reaches the model that answers, and the chat stops talking about models
+
+The owner reported it from playing: **the chat answers "Nessun modello ha
+risposto"**, and the chain seems never to reach its final, paid model —
+`synthetic/syn:small:text`, which (he was right) answers every time it is asked.
+Debugged on the running world, not guessed: the action journal of `society` held,
+four times in a row,
+
+    llm unavailable (deadline): groq/meta-llama/llama-prompt-guard-2-86m: HTTP 413;
+      groq/whisper-large-v3: HTTP 400; groq/openai/gpt-oss-120b: truncated before
+      answering; groq/qwen/qwen3.8-27b: timeout after 2063 ms
+    llm unavailable (budget): 21 requests in the last minute, cap 20 for the fast chain
+
+and `synthetic/syn:small:text` **never appears in a single `tried` list**. Five
+independent defects, each measured:
+
+**1. No id was ever asked whether it can chat** (`packages/llm/src/client.ts`).
+LiteLLM's `/model/info` returns `model_info.mode: null` for PatternMatchRouter
+surfaces, so `groq/*` expanded to eleven ids and four of them cannot serve a chat
+completion at all: `whisper-large-v3` (400), `canopylabs/orpheus-*` (400, speech),
+`meta-llama/llama-prompt-guard-2-{86m,22m}` (413, classifiers). Every question
+drew them again — 413 was not even a model fault (`modelFault`), so nothing was
+ever benched. Now a `400`/`404`/`413`/`422` on a chat completion is a
+**capability** verdict kept apart from the blacklist (`unfit`): ten minutes at
+first, doubling on every refusal up to a day, wiped by one good answer, listed in
+the admin panel (`LLM_UNFIT_BASE_MS` / `LLM_UNFIT_MAX_MS`). Live, from the Pi:
+the first question of a process tries them (1809 ms), the second does not
+(421 ms).
+
+**2. A rejection that reached no model spent the minute.** The budget window was
+charged per *attempt*, failures included, so four junk ids filled "21 requests,
+cap 20" and the next chat line was refused **without a single request being
+made** — the one silence a player cannot tell from a broken chain. A request the
+endpoint throws away at the door cost nothing at the provider and now costs
+nothing here.
+
+**3. The clock of a question was spent by its first group.** `openrouter/free |
+ollama-cloud/* | groq/*` held seven of the eight draws *and* the whole deadline;
+the groups behind it — the ones that answer — were never reached. The deadline
+and the draws are now **divided between the groups** of the chain
+(`floor(ask / groups)`, at least one each, a floor of two attempts on the clock,
+the last group taking the remainder), so a slow or dead head cannot eat the turn
+of the models behind it. Live: a chain whose head is three ids that cannot chat
+walks them (all rejected) and **`synthetic/syn:small:text` answers in 3.0 s** —
+a question that used to report a deadline.
+
+**4. The chat asked for 320 tokens.** Measured against the gateway:
+`synthetic/syn:small:text` needs **383 completion tokens** to say one sentence;
+at 320 it wrote its thinking, stopped (`finish_reason: length`) and returned an
+**empty** `content` — not an answer. So even a reached fallback could not answer.
+The chat now asks `PLAYER.SPEAK_ANSWER_TOKENS` (700, measured) and waits
+`PLAYER.SPEAK_ANSWER_DEADLINE_MS` (45 s, was 20 s), both documented in
+`packages/world/src/params.ts`.
+
+**5. `LLM_TIMEOUT_MS` was 12 s.** The same walk, at 12 s an attempt: `gpt4free/auto`
+hangs past it, `openrouter/free` can take 10–20 s, and `gpt-oss-*` cut at the
+tail of a deadline reported `timeout after 1500 ms`. Default raised to **30 s**,
+the question's deadline to **90 s**, both documented; the deployment's saved
+`llm.config` (`timeoutMs: 12000`, which wins over `.env`) was updated to 30 s
+with this session's note, and `.env`/`.env.example` follow.
+
+**And the sentence the player read is gone.** `talkOffline` — "Nessun modello ha
+risposto: quello che leggi è ciò che il corpo ha fatto" — is deleted from
+`apps/web/src/i18n.ts` together with the nine `llmWhy*` keys and
+`apps/web/src/ui/llmWhy.ts`, which existed only to say it. A player is talking to
+a person: a line the body composes out of its own state is the answer, whole, and
+the reason it did so stays in the journal and in **Admin → LLM → health**, where
+an operator reads it. The chat no longer mentions models at all.
+
+**Verification**: `packages/llm` **40/40 green**, with four new cases that pin
+each defect (the last group asked when the head spends the clock; an id that
+cannot chat asked once and then left alone; the minute not spent on rejections;
+every group's share of the draws). `npm run typecheck` green across all five
+projects. Live measurement against the real gateway from this host, through
+`packages/llm`'s own client (`/tmp` script, not in the repo): a good chain answers
+in 1–3.3 s; a chain of three non-chat ids walks them and the paid fallback
+answers in 3.0 s; the second question of the same process asks the fallback only.
+Server suites touching the change (`player`, `chat`, `will`, `llm-admin`, `api`,
+web `chat`, web `llm-chain`): **54/54 green**.
+
+**Audits of this session's diff** (`git show 6b1b644`): *cap* — the only
+`MAX_`/`limit` symbols added are `UNFIT_MAX_MS` and `BLACKLIST_MAX_STRIKES`: how
+long an endpoint that cannot chat is rested and how many times it may be refused.
+They bound the **network**, not the simulated state, which this change does not
+touch. *Sandbox* — no line added names an objective, a quest, a mission, a score,
+an unlock, a victory, a campaign or an ending; the matches the grep returns are
+substrings of ordinary English ("re**quest**s", "**spend**ing"), and the one
+sentence removed from the interface was the only place in the game that spoke
+about models to a player. *2D isometric, scale, art* — untouched: no renderer,
+sprite, camera or asset is part of this diff.
+
+**Declared**: the build host `192.0.2.12` answered at 11:11 and was unreachable
+(`No route to host`) three minutes later, so typecheck, tests and the image build
+ran on the Pi (arm64, the deploy host itself) instead of the x86 host; the full
+suite was run locally. The chat was not re-tested with a live logged-in session
+(the seed accounts' passwords are not known to this session); its server path is
+covered by `apps/server/test/player.test.ts` and its rendering by
+`apps/web/test/chat.test.ts`.
 
 ### 2026-11-17, session 59 — two things the owner's eye caught: a line that waited, and a night that took the world away
 

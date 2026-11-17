@@ -3883,3 +3883,49 @@ Two defects the owner found by playing, and the two decisions they force.
 Also fixed here, as hygiene: `apps/web/dist` had been left owned by `root` by an
 earlier `docker build`, which made `npm run build` fail with `EACCES` on the
 deploy host. A build artifact must never need `sudo`.
+
+## Session 60 — the chain must reach the model that answers, and the player never hears about models (2026-11-17)
+
+The owner reported that the one-to-one chat answers "no model answered" and that
+the chain seems never to reach its last, paid model. The journal of the deployed
+world proved him right four times in a row, and the cause was not one but five —
+measured, each with its own number. The decisions they force are binding:
+
+1. **A chain is walked in shares, not in order.** The deadline of a question and
+   its draw ceiling are **divided between the groups of the chain**
+   (`floor(attemptsPerAsk / groups)`, at least one draw each, a floor of two
+   attempts of clock, the last group taking the remainder). No group may spend
+   the turn of the groups behind it. This is the general rule: *a fallback that
+   is never reached is not a fallback*, and a chain that reports a deadline while
+   its cheapest model was never asked is a defect of the walk, not of the model.
+2. **"This id cannot serve a chat completion" is a capability, not a blacklist.**
+   A `400`/`404`/`413`/`422` on a chat completion rests the id (10 min at first,
+   doubling to a day, wiped by one good answer), separate from the health of a
+   model that is merely sick. A gateway that does not declare `mode` for a
+   surface (as LiteLLM does not for PatternMatchRouter entries) cannot be trusted
+   to filter its own catalogue, so the chain learns the capability by asking once.
+3. **A request that no model ever saw costs nothing.** The per-minute window is a
+   budget of *requests that reached a model*; a rejection at the door spent
+   nothing at the provider and must not spend the minute in which the world
+   speaks, otherwise a surface of dead ids silences every other question.
+4. **A token budget is measured against the model that has to answer it.** A
+   reasoning model writes its thinking first: 320 tokens is not "a short answer",
+   it is an *empty* one (`finish_reason: length`) from a model that needed 383.
+   Every budget that is meant to produce an answer is documented with the
+   measurement that chose it, and the measured floors live in the code as
+   parameters (`PLAYER.SPEAK_ANSWER_TOKENS`, `PLAYER.SPEAK_ANSWER_DEADLINE_MS`).
+5. **The player is never spoken to about the machinery.** The chat said "Nessun
+   modello ha risposto: quello che leggi è ciò che il corpo ha fatto", which is
+   the engine apologising to somebody who is talking to a person. Binding: **no
+   surface the player reads may name a model, a provider, a chain, a fallback or
+   a timeout.** What an inhabitant says is what the inhabitant says; the reason a
+   line had to be composed out of the body's own state belongs to the journal and
+   to the administrator's panel. The same rule already governed the rest of the
+   interface (§"It is a sandbox": the UI is a window on the world, not on the
+   cluster).
+
+Also recorded: this deployment's saved `llm.config` (the panel's override, which
+wins over `.env` per field) pinned `timeoutMs: 12000`; it was raised to 30 s with
+this session. **A default changed in the code does not reach a world whose admin
+once saved the old value** — sessions that change an LLM default must check
+`settings` for `llm.config` and say so in the README.
