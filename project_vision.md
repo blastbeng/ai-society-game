@@ -3884,6 +3884,64 @@ Also fixed here, as hygiene: `apps/web/dist` had been left owned by `root` by an
 earlier `docker build`, which made `npm run build` fail with `EACCES` on the
 deploy host. A build artifact must never need `sudo`.
 
+## Session 63 — the chain walks breadth first, and a fallback is a fallback (2026-11-17)
+
+Session 60 divided the question's draws and clock **between the groups** and the
+owner still saw the chat answer with a reflex. The journal of the deployed world
+said why: two of the last four lines ended `llm unavailable (deadline)` with
+`synthetic/syn:small:text` never in `tried`. Session 60 was right about the
+principle — *a fallback that is never reached is not a fallback* — and wrong
+about the division, because **a share of the walk is not enough when one group
+holds thirty-six ids and each of them can spend the share**. The decisions:
+
+1. **The walk is breadth first: one round asks one id of every group.**
+   `complete()` keeps one queue per group (ordered by the evidence the world
+   already keeps: kept answers, refusals, benchings) and draws from each queue in
+   turn, so the cheap fallback of every chain is the **second distinct model
+   asked**, whatever the head does. This supersedes the per-group draw share of
+   session 60 (`floor(attempts / groups)`), which is deleted rather than kept
+   beside it: two divisions of the same ceiling is exactly the duplicated formula
+   this document forbids. The *order the operator wrote* is respected — a head
+   that answers still answers first — and only its **depth** is changed.
+2. **The clock is divided per attempt, inside the round.**
+   `share = max(ATTEMPT_FLOOR_MS, remaining / groups still to be served in this
+   round)`, and an attempt is aborted at that end. Measured on this deployment:
+   one group is 36 ids, 25 of them `ollama-cloud/*` answering **402 in 5.5–6.3 s**
+   and 4 of them `groq/*` ids that can only refuse; a hanging or truncated id at
+   the head used to spend the deadline the models behind it never saw.
+3. **A truncation is not a fault, and the grow pays for its own time.** A
+   `finish_reason: length` with empty `content` means *the answer did not fit*,
+   so it is re-asked with twice the room — but only with `LLM_GROW_MIN_MS` (8 s)
+   left of the attempt. Below it the truncation is the answer that model gave to
+   that question: the round moves on, and **no verdict is written** about a model
+   that was never sick. The defect this removes: a retry sent with 1.5 s left,
+   aborted, and charged as a failure to a healthy model — while the walk lost the
+   turn it owed the next group.
+4. **A bill is not a transient condition.** A provider that answers `401`/`402`/
+   `403` was rested two minutes; at 6 s per `402` that meant one wasted request
+   every two minutes for as long as the world ran. The rest is five minutes
+   (`SURFACE_REFUSAL_TTL_MS`). It is still a rest and not a blacklist: no model
+   health is touched, and the ids come back by themselves.
+5. **The order of the requests is a test, not a hope.** The client's test gateway
+   now records the id of every request in order, and the invariants are asserted
+   on it: the fallback is the second distinct model asked, the head never gets a
+   second id before the fallback is asked, and no grow is sent on borrowed time.
+   A walk is a behaviour of the network and it is verified like one.
+6. **Measured, with the deployment's own saved configuration**, through the
+   shipped client (`scripts/probe-llm.ts` and a probe that prints every request):
+   before, 2 of 4 one-to-one lines ended in a reflex and the last group was
+   reached in 1 of 4; after, **6 of 6 answered**, the fallback reached on the
+   second attempt whenever the head failed (15.9 s `syn:small:text`, 5.5 s
+   `groq/openai/gpt-oss-safeguard-20b`, 7.9 s `groq/qwen/qwen3.8-27b`), and the
+   will's JSON chain answered in 20.3 s through `400 → truncation → grown` on one
+   model — three requests the old walk would have reported as a deadline.
+7. **Declared limit.** The fix removes the *silences*, not the latency: the cheap
+   model at the end of this chain thinks for 5.6–15.9 s, so a line may still take
+   6–22 s, and the typing indicator is what the player sees meanwhile. Making a
+   line faster means either asking the paid model first (a configuration the
+   operator may write) or hedging two groups in parallel (a new mechanism, not
+   this unit).
+
 ## Session 62 — an earthquake is a line of ground that moves (2026-11-17)
 
 The third of the owner's three disasters was the earthquake, and it is the one

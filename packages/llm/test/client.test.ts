@@ -29,6 +29,8 @@ interface Fake {
   counts: Record<string, number>;
   /** The `max_tokens` of every request, in order: the room a model was given. */
   rooms: number[];
+  /** The model id of every request, in order: the walk the chain actually took. */
+  order: string[];
   close: () => Promise<void>;
   /** Requests that carried `response_format`. */
   jsonRequests: number;
@@ -51,7 +53,8 @@ async function gateway(
 ): Promise<Fake> {
   const counts: Record<string, number> = {};
   const rooms: number[] = [];
-  const fake: Fake = { url: '', counts, rooms, jsonRequests: 0, headers: [], close: async () => undefined };
+  const order: string[] = [];
+  const fake: Fake = { url: '', counts, rooms, order, jsonRequests: 0, headers: [], close: async () => undefined };
   const server: Server = createServer((req, res) => {
     fake.headers.push(Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])));
     if (req.method === 'GET' && (req.url || '').endsWith('/models')) {
@@ -75,6 +78,7 @@ async function gateway(
       const body = JSON.parse(raw || '{}') as Record<string, unknown> & { model?: string };
       const model = String(body.model || '');
       counts[model] = (counts[model] || 0) + 1;
+      order.push(model);
       rooms.push(Number(body.max_tokens ?? 0));
       if (body.response_format) fake.jsonRequests++;
       const reply = route(model, counts[model], body);
@@ -271,12 +275,13 @@ describe('degradation is the normal condition', () => {
     expect(c.metrics().models['model-a'].ttlMs).toBe(60_000);
   });
 
-  it('gives every group its share of the draws, and always leaves the fallback its own', async () => {
+  it('asks the cheap fallback in the first round, before the surface is spent', async () => {
     // The bug this pins (measured on the deployment, not imagined): a surface of
     // thirty-six ids took every draw of the walk — a speech model, a classifier,
     // an account without credit — and `synthetic/syn:small:text`, the one model
-    // that always answers, was never asked. A group is now bounded by its share
-    // of the ceiling, so a dead surface cannot spend the walk of the chain.
+    // that always answers, was never asked. The walk is now breadth first: one
+    // id of every group per round, so the fallback is the **second distinct
+    // model asked**, whatever the head of the chain does.
     const fake = await gateway(
       () => ({ status: 500 }),
       { models: Array.from({ length: 12 }, (_, i) => `surf/id-${i}`) },
@@ -287,11 +292,13 @@ describe('degradation is the normal condition', () => {
     }, { random: () => 0.1 });
     const err = await ask(c).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LlmUnavailable);
-    const asked = Object.entries(fake.counts).filter(([id]) => id.startsWith('surf/'));
-    // Eight draws of the question, divided between two groups: four for the dead
-    // surface, and the fallback is asked (twice: one attempt and its retry).
-    expect(asked.length).toBe(4);
-    expect(fake.counts['synthetic/syn:small:text']).toBe(2);
+    const distinct = [...new Set(fake.order)];
+    expect(distinct[0].startsWith('surf/')).toBe(true);
+    expect(distinct[1]).toBe('synthetic/syn:small:text');
+    // The fallback is asked before the surface is given a second id: one dead
+    // id, then the model that answers — never a whole surface before it.
+    const beforeFallback = fake.order.slice(0, fake.order.indexOf('synthetic/syn:small:text'));
+    expect(new Set(beforeFallback).size).toBe(1);
     expect((err as LlmUnavailable).code).toBe('no-answer');
   });
 
@@ -481,6 +488,33 @@ describe('degradation is the normal condition', () => {
     expect(fake.rooms[1]).toBeGreaterThanOrEqual(600);
     expect(c.metrics().models['model-a'].failures).toBe(0);
     expect(c.metrics().models['model-a'].blacklistedUntil).toBe(0);
+  });
+
+  it('does not send the grow when the question has no time left for it', async () => {
+    // Measured on the deployment: a truncated model was re-asked with twice the
+    // room even when its share of the clock held a second and a half — a request
+    // that could not be answered, aborted, charged to a healthy model. Under the
+    // grow floor the truncation is simply this model's answer to this question
+    // and the walk moves to the next group.
+    const fake = await gateway((model) => (model === 'head'
+      ? { status: 200, content: '', reasoning: 'thinking…', finishReason: 'length', delayMs: 900 }
+      : { status: 200, content: '{"say":"here"}' }));
+    const c = client(fake, {
+      chain: parseChain('head,cheap'),
+      fastChain: parseChain('head,cheap'),
+    });
+    const out = await c.complete([{ role: 'user', content: 'are you there?' }], {
+      chain: 'fast',
+      maxTokens: 120,
+      deadlineMs: 3_000,
+    }) as { model: string; content: string };
+    expect(out.model).toBe('cheap');
+    // One request and no retry: the room was never doubled on borrowed time.
+    expect(fake.counts.head).toBe(1);
+    // No verdict is written about it either: a request that never had room to
+    // be answered is not evidence that the model cannot answer.
+    expect(c.metrics().models.head?.failures ?? 0).toBe(0);
+    expect(c.metrics().models.head?.blacklistedUntil ?? 0).toBe(0);
   });
 
   it('reads the answer a reasoning model leaves in reasoning_content', async () => {
@@ -737,8 +771,10 @@ describe('a question that carries an image', () => {
       images: ['data:image/png;base64,AAAA'],
     }) as { model: string; tried: string[] };
     expect(out.model).toBe('synthetic/syn:small:vision');
-    // The surface was expanded by capability, and the chain that failed is visible.
-    expect(out.tried.slice(0, 2).sort()).toEqual(['vis/a', 'vis/b']);
+    // The surface was expanded by capability, and the chain that failed is
+    // visible: one id of the head, then the cheap vision model — the fallback is
+    // asked in the first round, not after the surface is spent.
+    expect(out.tried[0].startsWith('vis/')).toBe(true);
     expect(out.tried[out.tried.length - 1]).toBe('synthetic/syn:small:vision');
     // The image went with every attempt: a vision question is not a text question.
     for (const body of sent) {
@@ -812,8 +848,10 @@ describe('a provider that refuses everybody is rested, not blacklisted', () => {
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
     expect(Object.values(fake.counts).reduce((a, b) => a + b, 0)).toBe(asked);
 
-    // And after the rest the surface is given another chance.
-    now += 121_000;
+    // And after the rest the surface is given another chance. The rest is five
+    // minutes: a bill does not change in two, and each 402 on this deployment
+    // costs 6.3 s of a chat line's clock.
+    now += 301_000;
     await expect(ask(c)).rejects.toBeInstanceOf(LlmUnavailable);
     expect(Object.values(fake.counts).reduce((a, b) => a + b, 0)).toBeGreaterThan(asked);
   });

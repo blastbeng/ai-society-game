@@ -11,6 +11,46 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-17, session 63): **the chain walks breadth first, and the model
+  that answers is asked second.** The report was "the fallback never arrives, yet
+  the same model answers when I ask it directly", and the journal of the
+  deployment said exactly which silence it was: four recent one-to-one lines, two
+  of them answered by a reflex with `llm unavailable (deadline): openrouter/free:
+  truncated before answering; …; timeout after 1500 ms` — `synthetic/syn:small:text`
+  never in `tried`. Three defects behind it, all in `packages/llm/src/client.ts`:
+  (1) the walk was **depth first** — it spent every draw inside the first group
+  before opening the groups behind it, and the first group of this deployment is
+  **36 ids**, of which 25 are `ollama-cloud/*` answering **402 in 5.5–6.3 s** each
+  and 4 are `groq/*` ids that only know how to refuse (`whisper`, `orpheus`,
+  two `prompt-guard` classifiers); (2) a **truncated** reasoning model
+  (`finish_reason: length`, empty `content`) was re-asked with twice the room
+  *even when its share of the clock held 1.5 s* — a request that could not be
+  answered, aborted, and charged as a fault to a model that was never sick, while
+  the walk lost the turn it owed the next group; (3) a provider that answers
+  `402` was rested **two minutes**, so every two minutes the chain paid another
+  6 s to the same bill. Now: one round asks **one id of every group** (the head,
+  then the cheap fallback, then the surface behind gpt4free) and only the second
+  round asks a second id of each; each attempt is cut at its share of the clock
+  still ahead (`remaining / groups left in the round`); the grow is sent only
+  with `LLM_GROW_MIN_MS` (8 s) left, and under it no verdict is written about the
+  model; a refused provider is rested 5 min. Measured with the deployment's own
+  saved config through the shipped client (`scripts/probe-llm.ts`, sessions of
+  4 asks at 45 s): before, 2 of 4 lines ended in a reflex and the cheapest model
+  was reached in 1 of 4; after, **6 of 6 asks answered**, the fallback reached on
+  the second attempt every time it was needed (15.9 s via `syn:small:text`,
+  5.5 s via `groq/openai/gpt-oss-safeguard-20b`, 7.9 s via `groq/qwen`), and the
+  will's chain answered a JSON intention in 20.3 s through three requests on one
+  model (400 → truncation → grown) that the old walk would have reported as a
+  deadline. Tests: 41 in `packages/llm` (2 new: the fallback is the second
+  distinct model asked; no grow on borrowed time), and the harness now records
+  the **order** of the requests, so "which model was asked first" is an
+  assertion and not a hope. Audits: no cap and no truncation of the world state
+  was touched (the new `LLM_GROW_MIN_MS` is a network budget); no objective,
+  quest, score or unlock was added; the map, the camera, the scale of the people
+  and the art are untouched. Declared limit: a one-to-one line still waits
+  6–22 s, because the cheapest model at the end of this chain thinks for 5.6–16 s
+  — the fix removes the *silences*, not the latency, and the typing indicator is
+  what the player sees meanwhile.
 - Added (2026-11-17, session 62): **an earthquake is a line of ground that
   moves.** The world had two geometries for matter moving — a bowl that takes and
   a heap that gives — and a rupture is the third: a **line**, one side of it gone
@@ -530,14 +570,15 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_BLACKLIST_BASE_MS` | `30000` | the first sentence of a sick model; every further offence doubles it |
 | `LLM_BLACKLIST_MAX_MS` | `43200000` (12 h) | the ceiling of a chronic offender; `synthetic/*` keeps its own 60 s pause |
 | `LLM_BLACKLIST_FORGIVE_MS` | `3600000` (1 h) | how long a model must answer without one failure before it earns a strike back |
-| `LLM_ATTEMPTS_PER_ASK` | `8` | ids drawn by a single question — a *ceiling*. Since session 60 it is **divided between the groups of the chain** (`floor(8 / groups)`, at least 1 each) and the last group takes what is left, so a surface of dead ids cannot spend the walk |
-| `LLM_ASK_DEADLINE_MS` | `90000` | how long one question may spend on the network before it reports a `deadline`. **Divided between the groups of the chain** (session 60): a group cannot spend the clock of the groups behind it, so the cheap model at the end is always asked. A one-to-one line asks 45 s itself (`PLAYER.SPEAK_ANSWER_DEADLINE_MS`) |
+| `LLM_ATTEMPTS_PER_ASK` | `8` | attempts of a single question — a *ceiling*, walked **breadth first** since session 63: one round asks **one id of every group**, so the cheap fallback is the second distinct model asked whatever the head of the chain does. Depth-first is what let a thirty-six-id surface and its 402s spend the whole walk without ever reaching the model that answers |
+| `LLM_ASK_DEADLINE_MS` | `90000` | how long one question may spend on the network before it reports a `deadline`. **Divided between the attempts of the round** (session 63): an attempt is cut at its share of the clock still ahead, split with the groups that come after it in the same round — so no single id can spend the deadline alone and the last group of the round is handed what is left. A one-to-one line asks 45 s itself (`PLAYER.SPEAK_ANSWER_DEADLINE_MS`) |
+| `LLM_GROW_MIN_MS` | `8000` | the least time left for the *grow* — re-asking a truncated model with twice the room — to be worth sending. Below it the truncation is simply that model's answer to that question: the round moves on, and no fault is written against a model that was never sick (session 63) |
 | `LLM_UNFIT_BASE_MS` | `600000` (10 min) | how long an id that answered a chat completion with `400`/`404`/`413`/`422` is left alone. It is a **capability** verdict, not a blacklist: every further refusal doubles it, the ceiling is `LLM_UNFIT_MAX_MS`, and one good answer wipes it. Measured: four of the eleven ids behind `groq/*` cannot serve a chat completion at all (session 60) |
 | `LLM_UNFIT_MAX_MS` | `86400000` (24 h) | the ceiling of that rest |
 | `LLM_REASONING_FLOOR_TOKENS` | `600` | the room a model is given on the second try when it was cut off in the middle of its thinking (`finish_reason: length`): a truncation is a small request, not a sick model |
 | `LLM_FAST_RESERVE_PER_MINUTE` | *(computed)* | questions of the window the fast chain keeps for itself, so the band's will cannot empty the minute a person is waiting in; computed as 40 % of `LLM_BUDGET_PER_MINUTE` and **zero below 6/min**, where a tiny window is already all room |
 | `LITELLM_API_KEY` | *(empty)* | **empty = the engine asks nobody**: the reflex layer is the whole mind and the game is identical. The panel stores an edited key encrypted with `APP_SECRET`, never returns it, and the environment stays the fallback |
-| `LLM_TIMEOUT_MS` | `30000` | per attempt, before the model is counted as a failure; a single attempt is also cut at what is left of the group's share of the deadline (and never below `ATTEMPT_FLOOR_MS`, 1.5 s). 12 s was under the latency this deployment actually has: 1–3 s a healthy fast provider, 5.6 s `synthetic/syn:small:text`, 10–20 s a merely slow provider (session 60) |
+| `LLM_TIMEOUT_MS` | `30000` | per attempt, before the model is counted as a failure; a single attempt is also cut at its share of the question's clock (and never below `ATTEMPT_FLOOR_MS`, 1.5 s). 12 s was under the latency this deployment actually has: 1–3 s a healthy fast provider, **5.6–15.9 s** `synthetic/syn:small:text` (measured across the day), 10–20 s a merely slow provider (sessions 60 and 63) |
 | `LLM_BUDGET_PER_MINUTE` | `12` | questions per real minute; a budget of the engine, never of the world |
 | `LLM_MAX_TOKENS` | `700` | ceiling of one answer: the floor that leaves a reasoning model something to say |
 | `LLM_CHAIN` | `openrouter/free\|ollama-cloud/*\|groq/*,gpt4free/auto\|gpt4free/free,synthetic/syn:small:text` | the primary chain, verbatim from the constitution: groups `,` tried in order, `\|` shuffled on every request. `provider/*` is a **surface** — every model the gateway catalogue serves behind that provider, chat-capable ones only, tried in random order; a failing model is benched alone, never its provider (session 23) |

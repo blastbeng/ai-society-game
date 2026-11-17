@@ -206,6 +206,8 @@ export interface LlmMetrics {
   deadlineMs: number;
   /** The token room a truncated answer is re-asked with. */
   reasoningFloor: number;
+  /** The least time left for that re-ask to be worth sending. */
+  growMinMs: number;
   breaker: 'closed' | 'open' | 'half';
   breakerUntil: number;
   lastModel: string | null;
@@ -285,6 +287,19 @@ const ASK_DEADLINE_MS = 90_000;
  */
 const REASONING_FLOOR_TOKENS = 600;
 /**
+ * The least time left in a question for the *grow* — asking a truncated model
+ * again with twice the room — to be worth doing.
+ *
+ * A truncation says "the answer did not fit", and the retry doubles the budget,
+ * so it needs roughly double the time. Measured on this deployment: a question
+ * whose share of the clock was nearly spent sent that retry anyway, with the
+ * 1.5 s floor left of an attempt — a request that could not possibly be
+ * answered, charged to a model that was never sick, and a walk cut short. Under
+ * this floor the truncation is simply the answer this model gave to this
+ * question, and the round moves on.
+ */
+const GROW_MIN_MS = 8_000;
+/**
  * The share of the window the fast chain keeps for itself. The band's will asks
  * all day; a person asks once. Without a reservation the thinking empties the
  * window and every conversation in the world answers with a reflex.
@@ -304,12 +319,18 @@ const CATALOGUE_RETRY_MS = 30_000;
 /**
  * A provider that answers 401/402/403 is not a sick model, it is a provider
  * without credentials or credit: every id behind it will answer the same thing.
- * Such a surface is rested for two minutes and retried then — it is **not** a
- * blacklist, it never touches the per-model health, and a single model that
- * answers while the rest of the surface is refused is still reachable, because
- * the refusal is set only by a refusal.
+ * Such a surface is rested and retried then — it is **not** a blacklist, it
+ * never touches the per-model health, and a single model that answers while the
+ * rest of the surface is refused is still reachable, because the refusal is set
+ * only by a refusal.
+ *
+ * Measured: `ollama-cloud/*` is twenty-five ids and every one of them answers
+ * 402 in **6.3 s**. Two minutes of rest therefore meant one 402 every two
+ * minutes for as long as the deployment ran, each one a fifth of a chat line's
+ * clock spent on an account that has no credit. A bill is not a condition that
+ * changes in two minutes, so the rest is five.
  */
-const SURFACE_REFUSAL_TTL_MS = 120_000;
+const SURFACE_REFUSAL_TTL_MS = 300_000;
 const BREAKER_THRESHOLD = 6;
 const BREAKER_BASE_MS = 30_000;
 const BREAKER_MAX_MS = 600_000;
@@ -369,6 +390,8 @@ interface BlacklistPolicy {
   deadlineMs: number;
   /** The token room a truncated answer is re-asked with. */
   reasoningFloor: number;
+  /** The least time left for that re-ask to be worth sending. */
+  growMinMs: number;
   /** Requests per minute the fast chain keeps out of the common window. */
   fastReserve: number;
   /** How long an id that cannot serve a chat completion is left alone, at first. */
@@ -394,6 +417,7 @@ function blacklistPolicy(env: NodeJS.ProcessEnv): BlacklistPolicy {
     attemptsPerAsk: envNumber(env, 'LLM_ATTEMPTS_PER_ASK', ATTEMPTS_PER_ASK, 1, 40),
     deadlineMs: envNumber(env, 'LLM_ASK_DEADLINE_MS', ASK_DEADLINE_MS, 2_000, 180_000),
     reasoningFloor: envNumber(env, 'LLM_REASONING_FLOOR_TOKENS', REASONING_FLOOR_TOKENS, 64, 8_000),
+    growMinMs: envNumber(env, 'LLM_GROW_MIN_MS', GROW_MIN_MS, 1_000, 120_000),
     fastReserve: envNumber(env, 'LLM_FAST_RESERVE_PER_MINUTE', 0, 0, 10_000),
     unfitBaseMs: envNumber(env, 'LLM_UNFIT_BASE_MS', UNFIT_BASE_MS, 60_000, 24 * 3_600_000),
     unfitMaxMs: envNumber(env, 'LLM_UNFIT_MAX_MS', UNFIT_MAX_MS, 600_000, 7 * 24 * 3_600_000),
@@ -589,6 +613,7 @@ export class LlmClient {
       },
       deadlineMs: this.policy.deadlineMs,
       reasoningFloor: this.policy.reasoningFloor,
+      growMinMs: this.policy.growMinMs,
       breaker: this.breakerState,
       breakerUntil: this.breakerUntil,
       lastModel: this.lastModel,
@@ -694,63 +719,82 @@ export class LlmClient {
     // catalogue, ordered by evidence, and no id attempted twice.
     const groups = await this.resolveChain(chainName);
     /**
-     * How the question's time and draws are divided between the groups of the
-     * chain.
+     * How the question walks the chain: **one round, one id of every group**.
      *
-     * Two ways of starving a group exist, and this deployment met both in the
-     * same evening: **the clock** (a slow id at the head of the chain spends the
-     * deadline that the models behind it never see) and **the count** (a surface
-     * full of ids that answer a rejection in a tenth of a second — a speech
-     * model, a transcription model, two prompt-guard classifiers — spends every
-     * draw of the walk). The measured consequence: `synthetic/syn:small:text`,
-     * the one model that always answers, was never asked at all; the chat line
-     * fell back to a reflex while a working model waited one group further down.
+     * Three ways of starving the cheap fallback were measured on this
+     * deployment, and all three ended the same way — `synthetic/syn:small:text`,
+     * the model that always answers, never asked, while the chat line fell back
+     * to a reflex:
      *
-     * So each group gets a fair share of both, and the last group — the cheap
-     * one, the one the operator pays for precisely because it answers — can
-     * never be left with nothing. A group that finishes early gives its share
-     * back to the ones after it: the remainder is divided again at every step.
+     *   - **the depth**: the walk spent every draw of the question inside the
+     *     first group before the groups behind it were ever opened;
+     *   - **the clock**: a slow or truncated id at the head spent the deadline
+     *     the models behind it never saw;
+     *   - **the lottery**: a surface is many ids of which few can answer a chat
+     *     line (measured here: `groq/*` is eleven ids and four of them answer
+     *     only 400/413, `ollama-cloud/*` is twenty-five ids with no credit), so
+     *     two draws inside one surface almost never find a working model.
+     *
+     * The walk is therefore **breadth first**: the first round asks one id from
+     * every group — the head of the chain, the cheap fallback, the surface
+     * behind gpt4free — and only the second round asks a second id from each.
+     * The fallback is asked by the second attempt of the question whatever the
+     * head does, while a head that answers still answers first, so the order the
+     * operator wrote is respected and only its *depth* is changed. The clock of
+     * the question is divided between the attempts of the round, so no single id
+     * can spend it alone, and the last group of a round is handed what is left —
+     * it is the model the operator pays for precisely because it answers.
      */
     const budgetMs = opts.deadlineMs ?? this.policy.deadlineMs;
     const deadline = this.now() + budgetMs;
-    const perGroupDraws = Math.max(1, Math.floor(this.policy.attemptsPerAsk / Math.max(1, groups.length)));
-    let attempts = 0;
-    let stopped: 'deadline' | 'ceiling' | null = null;
-    walk:
-    for (const [index, group] of groups.entries()) {
-      const lastGroup = index === groups.length - 1;
-      const groupsLeft = groups.length - index;
-      // Never less than two attempts' floor, so the first id of the group is
-      // actually given a chance to answer before the group yields.
-      const sliceMs = Math.max(2 * ATTEMPT_FLOOR_MS, Math.floor((deadline - this.now()) / groupsLeft));
-      const sliceEnd = lastGroup ? deadline : Math.min(deadline, this.now() + sliceMs);
-      const draws = lastGroup ? this.policy.attemptsPerAsk : perGroupDraws;
-      let drawn = 0;
-      for (const model of this.ordered(group)) {
+    const queues = groups.map((group) => this.ordered(group));
+    const cursor = queues.map(() => 0);
+    // The next id of one group that is worth a request, or nothing when the
+    // group has none left. An id the caller asked to avoid, a benched model and
+    // an id that cannot serve a chat completion are spent, not skipped: the
+    // group never offers them again in this question.
+    const nextIn = (index: number): LlmModel | null => {
+      const queue = queues[index];
+      while (cursor[index] < queue.length) {
+        const model = queue[cursor[index]++];
         if (used.has(model.id)) continue;
         used.add(model.id);
         if (opts.avoid?.includes(model.id)) continue;
+        if (!this.usable(model.id)) continue;
+        if (this.unfitReason(model.id)) continue;
+        return model;
+      }
+      return null;
+    };
+    let attempts = 0;
+    let stopped: 'deadline' | 'ceiling' | null = null;
+    rounds:
+    while (attempts < this.policy.attemptsPerAsk) {
+      let served = 0;
+      for (let index = 0; index < queues.length; index++) {
         if (attempts >= this.policy.attemptsPerAsk) {
           stopped = 'ceiling';
-          break walk;
+          break rounds;
         }
-        // This group has had its share of the draws, or of the clock: the next
-        // group is asked now. A yield is not a stop — the walk goes on.
-        if (!lastGroup && (drawn >= draws || (drawn > 0 && this.now() >= sliceEnd))) break;
         if (attempts > 0 && this.now() >= deadline) {
           stopped = 'deadline';
-          break walk;
+          break rounds;
         }
-        if (!this.usable(model.id)) continue;
-        // An id that has already answered "I cannot serve a chat completion" is
-        // not asked again until its rest is over: asking it is how a chain spends
-        // its whole walk on endpoints that were never going to answer.
-        if (this.unfitReason(model.id)) continue;
-        drawn++;
+        const model = nextIn(index);
+        if (!model) continue;
+        served++;
+        // What this attempt may spend: its share of the clock still ahead,
+        // divided between itself and the groups that come after it in this
+        // round. A hanging model is cut at its share and the round goes on.
+        const shareMs = Math.max(
+          ATTEMPT_FLOOR_MS,
+          Math.floor((deadline - this.now()) / Math.max(1, queues.length - index)),
+        );
+        const attemptEnd = Math.min(deadline, this.now() + shareMs);
         attempts++;
         tried.push(model.id);
         try {
-          const out = await this.askModel(model, asked, { ...opts, deadlineAt: lastGroup ? deadline : sliceEnd });
+          const out = await this.askModel(model, asked, { ...opts, deadlineAt: attemptEnd });
           this.window.push(this.now());
           this.calls++;
           this.ok++;
@@ -782,6 +826,9 @@ export class LlmClient {
           });
         }
       }
+      // A round that found nothing to ask means every group is spent: the
+      // remaining attempts could only repeat ids already used.
+      if (served === 0) break;
     }
     // The breaker counts *questions the chain could not answer*, not attempts:
     // one unreachable gateway is one outage, however many models it held.
@@ -1299,6 +1346,11 @@ export class LlmClient {
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
         if (!grown && (err as { truncation?: boolean } | null)?.truncation === true) {
+          // Twice the room needs roughly twice the time. A question whose share
+          // of the clock is nearly spent must not send that retry: it would be
+          // aborted at the floor, charged to a healthy model, and the walk would
+          // lose a turn it could have given to the next group.
+          if ((opts.deadlineAt ?? Infinity) - this.now() < this.policy.growMinMs) break;
           grown = true;
           tokens = Math.max(this.policy.reasoningFloor, asked * 2);
           continue;
