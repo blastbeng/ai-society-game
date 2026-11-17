@@ -4048,3 +4048,57 @@ wins over `.env` per field) pinned `timeoutMs: 12000`; it was raised to 30 s wit
 this session. **A default changed in the code does not reach a world whose admin
 once saved the old value** — sessions that change an LLM default must check
 `settings` for `llm.config` and say so in the README.
+
+## Session 64 — a reset world has free ground, and a preview is a measurement (2026-11-17)
+
+*Decisions taken while finishing and driving the ground tool (the five verbs
+landed in session 61; this session found what driving them proves and what the
+tests could not).*
+
+**A reset is an act of the world, not a hole in its journal (2026-11-17).** A
+cooldown ("this ground is still settling", `PLAYER.SHIFT_COOLDOWN_MINUTES`) is
+read from `world_actions` — the same journal that makes every act auditable and
+reversible. A reset puts the simulation clock back to zero and throws the ground
+away; the rows of the world that is gone stay. Read naively they say the earth is
+"still settling, 113 simulated minutes to wait" — measured — in the world that
+has just begun, which is a dead end exactly at the act whose meaning is *start
+again*. Two alternatives were rejected: **deleting the rows** (a reset would then
+rewrite history, and the audit and the export of player actions would lose what
+actually happened) and **a second epoch column** (a migration for a rule that is
+already expressible in the journal). Chosen: **the reset is journaled as an act
+of the world** (`world.reset`, seed, hand that asked), and a cooldown reads only
+rows after the last reset, ignoring any row the clock has not reached. History is
+preserved *and* is not this world's clock. Consequence to respect in future
+sessions: **any rate limit read from `world_actions` must stop at the last reset**
+— the helper does it once, for `shift` and `fire` alike, so a new cooldown should
+go through `lastPlaceActionTick` rather than query the table itself.
+
+**A preview separates by luminance before hue (2026-11-17).** The five ground
+verbs each have a colour on the map. Three of them (`level`, `fill`, `smooth`)
+were mid-tone washes at a third of an alpha and, on grass, read as an outline and
+nothing else — measured on the captures, not argued: a player could not tell a
+terrace from a filling **before** pressing, which makes the preview decoration.
+The rule now: the acts that **quiet** the ground are dark (`dig` navy, `raise`
+amber), the acts that **lift** it are pale (`level` chalk-blue, `fill` pale
+mint), the act that works it in place is the one saturated hue (`smooth`
+violet), and a pale wash takes a **dark** rim. This is an art decision with a
+mechanical reason — the ground under a preview is grass, and grass is a mid-tone
+— and it is the general rule for every future overlay on the map: **contrast of
+luminance first, hue second, and never a veil over what is being previewed.**
+
+**Elevation is not substance (2026-11-17, declared limit).** The tool has five
+verbs and stops there for now. A sixth, **`material`**, would change what the
+ground *is* (sand over clay, rock under soil) and not how high it stands: elevation
+is one number per tile in `SimState.ground`, substance would be a second field
+with its own layer in the tile pipeline, its own record in `GroundShift` and its
+own conservation story (matter exchanged between substances, not moved up and
+down). Building half of it — a name on the record with nothing in the state —
+is precisely the kind of authored-looking content this project forbids, so it was
+not started. It is the next unit of the ground tool, and `ground.ts` is shaped for
+it: the verbs are one `mode` discriminant over one evaluated delta.
+
+**Concurrency note (2026-11-17).** Session 62 took the shared tree for the fault
+geometry and session 63 (the LLM walk) was landing while this one was running;
+this session therefore worked only on files nobody else held, staged its own
+paths explicitly, and never stashed, rebased or reverted another task's work. The
+number 63 was already used when the documentation was written, hence 64.

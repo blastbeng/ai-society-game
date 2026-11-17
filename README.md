@@ -1128,6 +1128,8 @@ nobody playing is unaffected.
 | `PLAYER.BRUSH_STROKE_MAX_TILES` | `512` | how far one gesture may wander from where it began — a bound of one *act*, never of the world (a stroke across the map would be a terrain generator, not a hand) |
 | `PLAYER.BRUSH_MAX_TILES` | `4 096` | tiles one painted act may take, after the brush has grown the path (a bound of the *act*: a world nobody touches has no strokes) |
 | `PLAYER.BRUSH_REACH_TILES` | `96` | how far from the ground the hand asked about a stroke's samples may lie |
+| `PLAYER.BRUSH_STRENGTH_MIN` / `BRUSH_STRENGTH_MAX` / `BRUSH_STRENGTH` | `0.05` / `1` / `0.5` | how hard a rake takes the edges off: the share of the gap to the four-neighbour mean one pass closes (the floor keeps a rake from being a no-op, the ceiling from being a levelling) |
+| `PLAYER.BRUSH_VOLUME_SAMPLES` | `4 096` | tiles sampled to report how much earth an act moved — the **resolution of a report**, never a limit on the act: the volume is a measure of what the stroke did, not a budget it must fit in |
 | `WORLD.BRUSH_EDGE_TILES` | `3` | the shoulder of a painted act: the distance over which the dug or raised ground blends back into the planet's own field, so a stroke has a rim and not a wall |
 | `PLAYER.SHIFT_RADIUS_MIN_TILES` / `SHIFT_RADIUS_MAX_TILES` | `4` / `24` | how small and how wide a *circular* act of moved ground may be (16 m – 96 m) — the shape an act had before the brush; records made then are still read as the bowls they were |
 | `PLAYER.SHIFT_RADIUS_TILES` | `10` | the default bowl of that older shape (40 m across the radius) |
@@ -1182,6 +1184,65 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-17, session 64 — a reset world has free ground, and the five verbs read at a glance
+
+The ground tool was finished in 61 and never *driven* on a world a player would
+have: the five verbs were proved by tests, not by a hand. Driving them found two
+defects — one that stops the tool dead, one that makes a preview a guess.
+
+**A world reset left the hand waiting.** `lastPlaceActionTick` reads
+`world_actions` for the last act near a place; a reset puts the clock back to
+zero (`resetWorld`) while the journal keeps what the world that is gone did.
+Read as a cooldown, those rows say the earth is **"still settling, 113 simulated
+minutes to wait"** — right after the one act whose meaning is *start again*, and
+the harness could not paint at all on a freshly reset world (measured: five
+refusals in a row, `TOO_SOON`, then timeout). The fix is not a deletion of
+history (the audit reads those rows): the reset is now **journaled as an act of
+the world** (`world.reset`, with the seed and the hand that asked), and a
+cooldown reads only rows **after the last reset**, plus ignores any row the clock
+has not reached. Proven live — the same `smooth` stroke that was refused is
+accepted immediately after a reset (61 tiles, strength 0.6, bias −0.015 m,
+17.8 m³) — and by a test that asserts the whole shape of it: **200 → 429 →
+reset → 200**.
+
+**Three of the five previews were an outline and nothing else.** Captured at
+1600×1000 on pristine ground, `level` (steel blue 0.38), `fill` (green 0.36) and
+`smooth` (violet 0.34) were mid-tone washes on a mid-tone green: the polygon read
+by its rim alone, so a player could not tell a terrace from a filling **before**
+pressing. The separation is now of **luminance** as much as of hue — the two acts
+that quiet the ground are dark (navy `dig`, amber `raise`), the two that lift it
+are pale (chalk-blue `level`, pale-mint `fill`), the rake is the one saturated
+hue (violet `smooth`), and a pale wash takes a **dark** rim. Re-captured, one act
+per world (seed 424242, so the three pictures are the same ground):
+
+| verb | tiles | plane | earth moved | capture |
+|---|---|---|---|---|
+| `level` | 61 | 18 m | **1 687 m³** | `docs/verification/brush-painted-1600-level.png` |
+| `fill` | 61 | 17 m | **1 975 m³** | `docs/verification/brush-painted-1600-fill.png` |
+| `smooth` | 61 (strength 0.6) | — | **18 m³** | `docs/verification/brush-painted-1600-smooth.png` |
+| `level` on a phone | 36 | 18 m | **1 040 m³** | `docs/verification/brush-painted-390-level.png` |
+
+The map stays readable under every wash — the trees, the river, the stones and
+the bodies are visible through the preview — because the preview is a tint of the
+ground and not a veil over the world.
+
+**Verification of this session.** `npm run typecheck` on every package (0
+errors); `apps/server/test/ground.test.ts` **15** cases; `packages/world/test/
+ground.test.ts` **27**; the full suite **72 files / 764 tests passed** in
+1 252 s on the Pi (`192.0.2.12` was offline at 09:04 and still offline at
+14:00 — declared, everything ran locally); and `scripts/paint-check.mjs` driving
+a real pointer on the world for `level`, `fill`, `smooth` and the phone layout,
+each run exiting 0 and re-reading `/api/world/state` to assert the record the
+server kept (`mode`, `cells/2 === tiles`, `planeM` or `strength`+`biasM`).
+
+**Known limit, declared.** A sixth verb — **`material`**, changing what the
+ground *is* (sand over clay, rock under soil) rather than how high it stands —
+is **not** built. It is not a synonym of the other five: elevation is one number
+per tile and substance is another field in the state, so it needs its own record,
+its own layer in the tile pipeline and its own conservation story (matter moved
+between substances, not up and down). It is the next unit of this tool, and no
+half of it was left in the code.
 
 ### 2026-11-17, session 62 — an earthquake is a line of ground that moves
 
@@ -1305,6 +1366,46 @@ that resumes from `722f54a` with uncommitted work will need a rebase; nothing of
 its work was lost or changed by this session (and two edits of this session that
 briefly landed in the shared `README.md` were undone before this commit, verified
 against the tree's own `git diff --stat`).
+
+### 2026-11-17, session 61 — the ground tool has five verbs
+
+*(Written late: the unit landed as `722f54a` with its message pointing here, and
+session 62 — built in an isolated worktree while this one held the shared tree —
+took the number's place in this file before the entry was written. The code and
+its measurements are unchanged; only the paragraph was missing.)*
+
+The brush could take matter away (`dig`) and pile it up (`raise`). A player who
+wanted a terrace, a filled hollow or a gentler slope had no act for it, so the
+tool that exists to make the ground playable stopped at half of what a hand does
+to soil. Three verbs joined them in `packages/world/src/ground.ts`, and the whole
+family obeys one rule — **an act moves matter, it never creates it**:
+
+- **`level`** brings the painted ground to one plane, the *weighted mean of its
+  own field* (`fieldMeanM`), so a terrace costs nothing and invents nothing.
+  Measured: a stroke over 16.85 m of relief lands at **0.00 m** of spread, and
+  the sum over the field is 0.
+- **`fill`** lifts only what stands **below the rim** (`rimMeanM`, the ground
+  around the stroke), so a hollow fills and the bank above it is untouched; the
+  matter is borrowed from a pit dug outside the bell's reach. Measured: 31 tiles
+  up, **0 down**, net 0.000 m³. It is the one verb allowed on water — a hollow
+  full of water is exactly what a fill is for.
+- **`smooth`** steps each painted tile toward the mean of its four neighbours by
+  `strength`, minus a `biasM` measured on the stroke, because a rake that ignores
+  its own overshoot *creates* matter: **−1 675 m³** before the bias, **0.000 m³**
+  after.
+
+`groundDeltaAt` now reads the acts **in the order they were made**, because
+`level` and `fill` ask "how high is this **now**" and only a sequence can answer
+that; `dig` and `raise` keep reading the planet alone, so their order still
+cannot matter. The server validates the mode and the strength and journals
+`planeM` / `strength` / `biasM` / `volumeM3`, and the form's preview is built by
+the same `groundPlaneOf` / `groundBiasOf` / `shiftVolumeM3` the act uses, so a
+preview cannot promise a terrace the act will not build.
+
+Verification: `packages/world/test/ground.test.ts` 27 cases, `apps/server/test/
+ground.test.ts` 15, typecheck on every package, and five captures driven by a
+real pointer through `scripts/paint-check.mjs` (session 64 re-shot three of them
+after fixing the tints — see below).
 
 ### 2026-11-17, session 60 — the walk reaches the model that answers, and the chat stops talking about models
 
@@ -5782,6 +5883,19 @@ world. Full suite: see §6.
 
 ## 6. Audits of this session
 
+### Session 64 — a reset world has free ground, and the five verbs read at a glance
+
+| Audit (session 64) | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over `packages/world/src`, `apps/server/src`, `apps/web/src` → **345 hits**, none of them a cap on the simulated state. `populationCap`, `MAX_ENTITIES`, `maxBodies`: **0**. Every `MAX_*` of `packages/world/src` is a **physical bound of an act or a quantity** declared in `params.ts` (`MAX_TILES` 13, `MAX_CHARS` 6, `MAX_M` 5, `MAX_W` 4, `MAX_MM_H` 4, `MAX_TERMS` 3, `MAX_YEARS` 2 …), i.e. the documented-parameter rule, not a budget of existence. The `slice(` of the simulation are four kinds and all legitimate: string/coordinate parsing (`key.slice(0, comma)`, `cursor.slice`), copy-before-iterate (`bodies.slice()`, `seen.all.slice()`, `path.slice()`), **LLM/context windows** (`evidence.slice(-6)`, `recent.slice(-PROOF_WINDOW)`, `pool.slice(-POLICY.BATCH)`, `others.slice(0, ATTENTION_MAX)`, `people.slice(0, QUESTION_PEOPLE)`) and name length (`slice(0, LABEL_MAX)`). This session's own diff: `ground.ts` has only `key.slice(0, comma)` plus two comments that say "never a limit"; `db.ts` adds **no** slice and one look-back — `ORDER BY id DESC LIMIT 200` on the cooldown query, which bounds *how far back a cooldown looks*, never what the world contains |
+| Sandbox (strict) | `grep -rnE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|score)\b"` over `apps/server/src`, `apps/web/src`, `packages/world/src`, plus `\bgame over\b\|\blevel up\b\|\bending\b` → **18 hits, every one annotated as legitimate**: `sim.ts:742` "as a fact about the world and **never a score**"; `spawn.ts` (14 hits) and its two carriers (`types.ts:15`, `App.tsx:456`) where `score` is the **suitability of a spawn candidate** in the deterministic spawn search; `ui/extinct.ts:4` "a band that dies out is **not a game over**"; `render/bodysprite.ts:790` "shoulders rise into the neck instead of **ending** flat" (geometry prose). **0** objective, mission, victory, defeat, achievement, unlock, campaign, chapter, level-up. No state machine ends the world, no UI element asks the player for a goal or grades them, and this session adds none: a ground verb is a physical means. The **idle run** is untouched and green — the suite's own idle tests (`apps/server/test/sim.test.ts`, `invent.test.ts`) still see the world produce events with nobody acting |
+| 2D isometric | `grep -rniE "from 'three\|babylon\|voxel\|THREE\.\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0**. The only matches in the repository are `packages/world/test/purity.test.ts`, which **forbids** them ("3D dependency … in the runtime bundle"). Nothing of this session touches the projection, the camera, y-sorting or the elevation levels: the change is one constant table of preview tints (`render/world.ts`), drawn as tile polygons over the existing ground pipeline, and the captures show the terrain, the bodies and the shadows unchanged under the wash. North is up in every capture (the compass is top-right on the phone shot) |
+| Scale | No sprite size, sprite scale or `ZOOM_LEVELS` was touched, so the floors hold by construction and by the suite's own height tests. The new phone capture (390×844) was reviewed for the same reason the desktop one was: the panel must not eat the world and a body must stay a body. The five chips are a 3+2 grid, each ≥44 px; the sheet leaves the painted ground visible above it, and the bodies standing in it are readable, not dots |
+| Art gate | Four captures against `docs/art/style-bible.md`: `brush-painted-1600-{level,fill,smooth}.png` (same seed 424242, same place, one act each, so the five washes are compared on *one* ground) and `brush-painted-390-level.png`. What the gate found **wrong and this session fixed** is recorded above: three of the five washes were an outline and nothing else; the verdict on the re-capture is *kept* (distinct by luminance and hue, world readable through them, no veil). The previews are **tile-honest** (one polygon per tile of the stroke, no smoothing across the seam), so the 20-tile tiling test is unaffected |
+| Purity | Green (`packages/world/test/purity.test.ts`, in the full run: 72 files / 764 tests) |
+| Determinism | Unchanged and re-proved: the acts are records in the state and in `stateDigest`; the new `world.reset` journal row carries no simulation input (the cooldown it bounds is a rate limit of a hand, not a rule of the world), and `apps/server/test/ground.test.ts` re-reads the state after every act |
+| Verdicts of this session | **`db.ts lastPlaceActionTick`** — *fixed* (it read a dead world's clock as a cooldown: a hard stop right after a reset, measured at 113 simulated minutes). **`resetWorld`** — *fixed* (a reset is now journaled as an act of the world, so history is preserved **and** unreadable as this world's clock). **`GROUND_TINTS`** — *rewritten* (three mid-tone washes that read as nothing on grass). **`packages/world/src/ground.ts`** — *kept* (audited again: the five verbs conserve matter, and the sequential read is what `level`/`fill` mean). Nothing known-wrong was left in place, and nothing was silently rewritten |
+
 ### Session 56 — the ground is painted
 
 | Audit (session 56) | Result |
@@ -6703,6 +6817,20 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-17, session 64 — the x86 host offline all day, and everything run locally.**
+`ssh ops@192.0.2.12` answered *No route to host* at 09:04 and again at 14:00
+(short timeouts, no wake-on-LAN attempted, as the protocol requires): the baseline
+typecheck, the full suite (**72 files / 764 tests**, 1 252 s) and every browser
+capture of this session therefore ran on the Pi 5. The captures say so: they were
+driven by `scripts/paint-check.mjs` on the local gateway host with the map
+rasterised by **SwiftShader** (`--use-angle=swiftshader`), not by a GPU — the
+picture is the picture, the frame time is not the frame time. Two consequences
+worth recording: (1) a `vite build` of another task was running at the same time
+(`/tmp/wt-deploy`, pid 2 474 677) and shared the four cores, which is one reason
+the first harness run was cut by CPU contention rather than by a defect; (2) the
+40-minute wall time of the harness for four acts is a Pi tax, not a regression.
+
+
 **2026-11-16, session 53 — the x86 host online, and the deploy deliberately left alone.**
 `ssh ops@192.0.2.12` was up (16 cores, load 0.35) for the whole session: the
 baseline first (`npm run typecheck` clean, **61 files / 648 tests green** at
@@ -7318,6 +7446,17 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **The sixth ground verb — `material` — is not built (declared 2026-11-17,
+  session 64).** The tool changes *how high* the ground stands (`dig`, `raise`,
+  `level`, `fill`, `smooth`, all conserving matter) and cannot yet change *what
+  it is*: sand over clay, rock under soil, a river's silt on a floodplain.
+  Elevation is one number per tile in `SimState.ground`; substance would be a
+  second field, a second layer in the tile pipeline and its own conservation
+  story (matter exchanged between substances, not moved up and down), so it is a
+  unit of its own and no half of it was left in the code. `ground.ts` is shaped
+  for it — one `mode` discriminant over one evaluated delta — and the four
+  preview washes of this session are the palette it will join.
 
 - **The night grade reads as a pale veil on the map (declared 2026-11-17,
   session 56, found while checking the brush).** At night with a clear sky the
