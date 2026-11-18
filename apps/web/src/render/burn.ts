@@ -1,47 +1,67 @@
 /**
- * When the burnt ground has to be painted again.
+ * When the burnt ground has to be swept again.
  *
- * The scar is a layer of per-tile polygons rebuilt from the fire records, so it
- * is repainted on the simulated minute (a front moves at metres a minute and a
- * scar grows back over weeks), when a fire arrives, and when the camera has
- * moved far enough that the layer no longer covers the screen. Panning is
- * throttled: rebuilding the geometry of a whole scar on every frame is how a
- * map drops frames.
+ * The scar is *geometry* — one polygon per burnt tile — and it is now kept per
+ * chunk (see `WorldEngine.paintScarChunk`): a chunk is rebuilt only when the
+ * fires over it changed by a tile or the ash grew back by a visible step. So a
+ * sweep is cheap and this module no longer decides *how much* of the screen is
+ * repainted; it decides only when it is worth looking.
  *
- * The reason this is a function with a test instead of four lines in the frame
+ * Three things make a sweep due:
+ *
+ * - a fire arrived, moved a tile or went out (`dirty`, raised by `setFires`,
+ *   which compares the records by content);
+ * - the last sweep ran out of its frame budget, so a chunk is still waiting
+ *   (`pending`);
+ * - a quarter of a second has passed, because the ash is a function of the
+ *   simulated minute and no message is sent when a minute goes by.
+ *
+ * The camera is deliberately **not** in this state any more. A scar used to be
+ * one geometry for the whole screen, so a pan left it cut off at the edge of
+ * where it had been and forced a rebuild of every tile of every scar while the
+ * hand was still moving. With the scar cut into chunks there is nothing to
+ * rebuild when the camera moves: the chunk that comes in paints itself once.
+ *
+ * The reason this is a function with a test instead of a few lines in the frame
  * loop: the first version marked an unfinished paint with `NaN` and asked
  * `Math.abs(minute - NaN) >= 1`, which is `NaN >= 1`, which is **false**. A fire
  * lit in front of the camera was therefore never painted at all. A comparison
  * that is silently false is exactly the kind of defect a screenshot catches and
- * a unit test keeps caught.
+ * a unit test keeps caught — and it is why "waiting for the budget" is a
+ * boolean here and not a sentinel.
  */
 export interface BurnPaintState {
-  /** How many fires the world has. Zero means there is nothing to paint. */
+  /** How many fires the world has. */
   fires: number;
-  /** A fire arrived or went since the last paint. */
+  /** How many chunks carry a scar right now, painted or waiting. */
+  scars: number;
+  /** A fire arrived, moved, or went out since the last sweep. */
   dirty: boolean;
-  /** The simulated minute the layer was painted at, `NaN` if never. */
-  paintedMinute: number;
-  /** The simulated minute now. */
-  minute: number;
-  /** The camera has moved (or the zoom changed) beyond the layer's reach. */
-  camMoved: boolean;
-  /** Real milliseconds since the last paint. */
+  /** The last sweep hit its frame budget: a chunk is still waiting. */
+  pending: boolean;
+  /** Real milliseconds since the last sweep. */
   sincePaintMs: number;
 }
 
-/** Real milliseconds between two repaints caused by the camera alone. */
+/** Real milliseconds between two sweeps caused by the clock alone. */
 export const BURN_REPAINT_MS = 250;
 
-export function burnPaintDue(s: BurnPaintState): boolean {
-  if (s.fires <= 0) return false;
-  if (s.dirty) return true;
-  if (Math.abs(s.minute - s.paintedMinute) >= 1) return true;
-  return s.camMoved && s.sincePaintMs > BURN_REPAINT_MS;
-}
+/**
+ * How many chunks of scar one frame may rebuild.
+ *
+ * A chunk of scar is ~256 polygons and costs a couple of milliseconds; three of
+ * them is a frame's worth of work on a weak host and still fills a screen of
+ * fresh scars in a handful of frames. The rest wait for the next frame
+ * (`pending`), which is what keeps a zoom-out from freezing the map.
+ */
+export const SCAR_CHUNKS_PER_FRAME = 3;
 
-/** Whether a world with no fires must clear a layer that still shows a scar. */
-export function burnClearDue(fires: number, dirty: boolean, paintedMinute: number): boolean {
-  if (fires > 0) return false;
-  return dirty || !Number.isNaN(paintedMinute);
+/** Real milliseconds between two redraws of the flames. */
+export const FLAME_REPAINT_MS = 120;
+
+export function burnPaintDue(s: BurnPaintState): boolean {
+  if (s.fires <= 0 && s.scars <= 0) return false;
+  if (s.dirty) return true;
+  if (s.pending) return true;
+  return s.sincePaintMs >= BURN_REPAINT_MS;
 }

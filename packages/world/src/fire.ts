@@ -271,9 +271,27 @@ export function fireHeatAt(
   tick: number,
   ground?: GroundHere | null,
 ): number {
-  if (!fires || fires.length === 0) return 0;
-  if (ground && ground.water) return 0;
-  let heat = 0;
+  return fireHeatingAt(fires, x, y, tick, ground) ? 1 : 0;
+}
+
+/**
+ * The front whose flames are standing on this point at this minute, or null.
+ *
+ * `fireHeatAt` answers whether a body is in a flame; a renderer that wants to
+ * *draw* that flame needs the record it belongs to — the head it leans with and
+ * the radius its band is measured on — and asking the world twice with two
+ * copies of this arithmetic is how a screen and a simulation drift apart. One
+ * formula, two callers.
+ */
+export function fireHeatingAt(
+  fires: readonly Fire[] | undefined,
+  x: number,
+  y: number,
+  tick: number,
+  ground?: GroundHere | null,
+): Fire | null {
+  if (!fires || fires.length === 0) return null;
+  if (ground && ground.water) return null;
   for (const f of fires) {
     if (f.until != null && tick >= f.until) continue;
     const shape = fireShape(f);
@@ -290,9 +308,9 @@ export function fireHeatAt(
     const edge = fireEdgeAt(f, x, y);
     const inner = edge > FIRE.FRONT_TILES ? 1 - FIRE.FRONT_TILES / edge : 0;
     if (inner > 0 && q < inner) continue;
-    heat = Math.max(heat, 1);
+    return f;
   }
-  return heat;
+  return null;
 }
 
 /**

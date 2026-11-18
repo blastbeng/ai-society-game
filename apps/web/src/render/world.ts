@@ -2,7 +2,7 @@ import {
   Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
-  BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatAt, fireShape,
+  BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatingAt, fireShape,
   fireSignature, generateChunk,
   groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
@@ -11,7 +11,7 @@ import {
   type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
-import { burnClearDue, burnPaintDue } from './burn';
+import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
@@ -195,7 +195,38 @@ interface ChunkView {
   vege: VegeItem[];
 }
 
-type VegeItem = { s: Sprite; x: number; y: number; kind: 'tree' | 'plant' };
+type VegeItem = {
+  s: Sprite;
+  x: number;
+  y: number;
+  kind: 'tree' | 'plant';
+  /** The burnt/eaten value it was last coloured with, so a sweep touches only what changed. */
+  b?: number;
+};
+
+/** One tile a flame front is standing on, as the scar pass left it. */
+interface FlameTile {
+  /** Screen position of the tile's north vertex. */
+  sx: number;
+  sy: number;
+  /** The tile's own dice: the tongues' number, size, place and flicker. */
+  seed: number;
+  /** 0 on the inner edge of the band of flames, 1 on the front itself. */
+  inner: number;
+  /** How far inside the front's own coordinate: 0 at the ignition, 1 on it. */
+  q: number;
+  /** The front's strength where it runs downwind, 0.55..1. */
+  along: number;
+  /** The record's head, unit: the direction the tongues lean. */
+  dx: number;
+}
+
+/** A chunk's scar: its geometry, the value it was painted from, its flames. */
+interface ScarChunk {
+  g: Graphics;
+  sig: string;
+  flames: FlameTile[];
+}
 
 export interface FrameInfo {
   fps: number;
@@ -662,8 +693,27 @@ export class WorldEngine {
    */
   private fires: readonly Fire[] = [];
   private firesSig = '';
-  /** The tiles of the burn, painted as one layer above the ground. */
-  private fireGfx!: Graphics;
+  /**
+   * The scar, **one geometry per chunk**.
+   *
+   * It used to be one `Graphics` holding every diamond of every scar on screen,
+   * rebuilt from the fire records whenever the camera moved or a quarter of a
+   * second went by. With a front that had crossed a sixth of the map — thirteen
+   * records, each with twenty-four radii — that rebuild asked `burntAt` for
+   * ~12 000 tiles × 13 fires four times a second: measured at **267 ms per
+   * repaint** on the GPU host, i.e. a quarter-second freeze every quarter of a
+   * second, which is exactly the "very laggy" the operator saw.
+   *
+   * A chunk of tiles is now the unit: its scar is built once, kept, and rebuilt
+   * only when the fires over *it* changed by a tile or the ash grew back by a
+   * visible step (`scarSignature`). Panning costs nothing, a frame rebuilds at
+   * most `SCAR_CHUNKS_PER_FRAME` chunks, and the flames are drawn from the tiles
+   * the scar pass already found instead of looking for them again.
+   */
+  private scarLayer = new Container();
+  private scar = new Map<string, ScarChunk>();
+  /** The last sweep ran out of its budget: a chunk is still waiting. */
+  private scarPending = false;
   /**
    * The flames themselves, on an additive layer: burnt ground is a *darkening*
    * of the ground and a flame is *light*, and one multiply-style fill cannot be
@@ -671,20 +721,17 @@ export class WorldEngine {
    * noon instead of turning into a band of tan paint.
    */
   private fireGlow!: Graphics;
-  /** The simulated minute the scar was last painted: it regrows with the clock. */
-  private firePaintedMinute = Number.NaN;
+  /** Real milliseconds of the last flame redraw (the flicker is its own pace). */
+  private flameReal = 0;
   /**
-   * Whether the scar must be painted before the next frame. A dirty flag and not
+   * Whether the scar must be swept before the next frame. A dirty flag and not
    * a sentinel minute, because `Math.abs(minute - NaN)` is `NaN` and `NaN >= 1`
    * is false: with a `NaN` marker a fire lit in front of the camera was never
    * painted at all.
    */
   private fireDirty = true;
-  /** Where the camera was when the scar was last painted, and when, in ms. */
-  private firePaintedCamX = Number.NaN;
-  private firePaintedCamY = Number.NaN;
-  private firePaintedZoom = 0;
-  private firePaintedReal = 0;
+  /** When the scar was last swept, in real milliseconds. */
+  private fireSweptReal = 0;
   /**
    * The ground the band has eaten (S0/S4). The same marks the body layer senses,
    * drawn as the ground cover the band has taken: a wash of sun-dried straw over
@@ -772,9 +819,8 @@ export class WorldEngine {
     this.pickGfx = new Graphics();
     this.pickGfx.eventMode = 'none';
     this.worldLayer.addChildAt(this.pickGfx, 1);
-    this.fireGfx = new Graphics();
-    this.fireGfx.eventMode = 'none';
-    this.worldLayer.addChildAt(this.fireGfx, 2);
+    this.scarLayer.eventMode = 'none';
+    this.worldLayer.addChildAt(this.scarLayer, 2);
     this.fireGlow = new Graphics();
     this.fireGlow.eventMode = 'none';
     this.fireGlow.blendMode = BLEND_MODES.ADD;
@@ -962,166 +1008,269 @@ export class WorldEngine {
   }
 
   /**
-   * Paint the burnt ground, tile by tile, at each tile's own level.
+   * Sweep the burnt ground: rebuild the chunks whose fires changed, then draw
+   * the flames from the tiles those chunks found.
    *
-   * A single ellipse would be a decal lying flat over a terraced world and would
-   * sink into every hill it crossed; the diamonds follow the ground the way the
-   * tiles do. The rim is faded with the ellipse's own coordinate, so the scar
-   * has an edge instead of a cut-out, and the flame front is drawn warm over the
-   * ash so the fire visibly runs.
+   * The chunk is the unit of the work. `scarSignature` answers, for one chunk,
+   * "what is burning over this ground and how far has it run"; if that has not
+   * changed by a tile, the geometry is left alone — which is what makes a pan
+   * free and a quarter of a second cost nothing. `SCAR_CHUNKS_PER_FRAME` is the
+   * budget that keeps a zoom-out from stalling the map: the chunks a frame
+   * cannot reach are asked again on the next one.
    */
   private paintFires(): void {
-    const g = this.fireGfx;
-    if (!g) return;
-    g.clear();
-    this.fireGlow?.clear();
-    if (this.fires.length === 0) {
-      this.charPlants(0);
-      return;
+    let budget = SCAR_CHUNKS_PER_FRAME;
+    let waiting = false;
+    for (const view of this.views.values()) {
+      if (!view.onScreen) continue;
+      const sig = this.scarSignature(view);
+      const had = this.scar.get(view.key);
+      if (had && had.sig === sig) continue;
+      if (budget <= 0) {
+        waiting = true;
+        continue;
+      }
+      budget--;
+      this.paintScarChunk(view, sig);
     }
-    const glow = this.fireGlow;
+    // A chunk that left the world takes its geometry with it: a scar is per
+    // chunk now, so forgetting one is dropping one object, not rebuilding the
+    // layer under the whole screen.
+    for (const [key, entry] of this.scar) {
+      if (this.views.has(key)) continue;
+      entry.g.destroy();
+      this.scar.delete(key);
+    }
+    this.scarPending = waiting;
+    this.drawFlames();
+  }
+
+  /**
+   * What the scar over this chunk is made of, as a value.
+   *
+   * It changes when a front crosses a **tile** (the radii are quantised to
+   * halves: a front runs at metres a minute, and a scar rebuilt for a tenth of
+   * a tile four times a second is work the eye cannot see), when a front goes
+   * out, and when the ash has grown back by a step of the regrowth curve. It
+   * carries the ground epoch as well: ground a hand moved is ground the fire
+   * has to be asked about again.
+   */
+  private scarSignature(view: ChunkView): string {
+    const x0 = view.cx * CHUNK;
+    const y0 = view.cy * CHUNK;
+    const x1 = x0 + CHUNK - 1;
+    const y1 = y0 + CHUNK - 1;
     const tick = this.simMinutes;
-    const box = this.viewBox(TILE_W * 2);
+    const regrowth = FIRE.REGROWTH_DAYS * WORLD.MINUTES_PER_DAY;
+    let sig = `e${this.groundEpoch}`;
     for (const fire of this.fires) {
       const shape = fireShape(fire);
       const reach = shape.reach;
       if (reach <= 0) continue;
-      const x0 = Math.floor(shape.cx - reach) - 1;
-      const x1 = Math.ceil(shape.cx + reach) + 1;
-      const y0 = Math.floor(shape.cy - reach) - 1;
-      const y1 = Math.ceil(shape.cy + reach) + 1;
-      // Only the chunks the screen holds and the front's own box reaches. A front
-      // that has run two hundred tiles covers a hundred and fifty thousand tiles,
-      // and walking every one of them to paint the few hundred on screen is what
-      // a scar repaint must never cost: the front grows, the work does not.
-      for (const view of this.views.values()) {
-        if (!view.onScreen) continue;
-        const vx = view.cx * CHUNK;
-        const vy = view.cy * CHUNK;
-        if (x1 < vx || x0 > vx + CHUNK - 1 || y1 < vy || y0 > vy + CHUNK - 1) continue;
-        for (const tile of view.chunk.tiles) {
-          const x = tile.x;
-          const y = tile.y;
-          // Water is read here, on the tile already in hand: a front stops at a
-          // bank, but the polygon its sectors trace can close over a lake the
-          // flames went round, and a sea with ash on it is a bug.
-          const burnt = burntAt(this.fires, x, y, tick, tile);
-          const heat = fireHeatAt(this.fires, x, y, tick, tile);
-          if (burnt <= 0.02 && heat <= 0) continue;
-          const sx = isoX(x, y);
-          const sy = isoY(x, y, tile.level);
-          if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H * 2 || sy > box.y1 + TILE_H) continue;
-          const diamond = [sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2];
-          // Where this tile is inside the front's own coordinate: 0 at the
-          // ignition, 1 on the front. A scar that ended on `q > 1` would end on a
-          // stair-step of diamonds, so the last band is thinned by a noise drawn
-          // from the tile's own seed: the burn stops on a ragged line, the way a
-          // ground edge does everywhere else in this world (§3).
-          const q = fireDistance(fire, x, y);
-          const n = seedAt(tile.seed, 73);
-          // The boundary is irregular but continuous: the noise moves the *start*
-          // of the fade, it does not switch a tile on or off, because a per-tile
-          // threshold turned the edge of the scar into a chequerboard.
-          const edge = smoothstep(0.94 + 0.05 * n, 1, q);
-          const shade = burnt * (1 - edge);
-          if (shade > 0.03) {
-            // One ash, with a whisper of variation: two clearly different ashes
-            // read as a pattern of tiles, and burnt ground is a field, not a quilt.
-            g.beginFill(0x262019, (0.70 + 0.06 * n) * shade);
-            g.drawPolygon(diamond);
-            g.endFill();
-          }
-          if (heat > 0 && glow) {
-            // Flames sit on the front *line*, not across the whole burnt band: the
-            // weight rises from the inner edge of the ring to the front itself, so
-            // the fire is a ragged line of tongues with a glow behind it instead of
-            // a band of lit tiles. Additive, because fire is light on the ground.
-            const inner = Math.max(0, 1 - FIRE.FRONT_TILES / Math.max(fireEdgeAt(fire, x, y), 0.05));
-            const w = smoothstep(inner, 1, q);
-            // A front is a continuous line of flames whose tongues differ in size
-            // and lean, not a row of identical candles and not a spatter of dots:
-            // the brightness varies a little per tile and a little with the clock.
-            const flick = 0.72 + 0.28 * Math.sin(tick * 0.7 + seedAt(tile.seed, 95) * 6.283);
-            // A wind-driven front is strongest where it runs downwind: the line
-            // is thinner and dimmer upwind, which is also what makes the ellipse
-            // read as a fire with a head instead of a burning circle.
-            const rx = x - shape.cx;
-            const ry = y - shape.cy;
-            const rl = Math.hypot(rx, ry) || 1;
-            const along = (rx * shape.dx + ry * shape.dy) / rl;
-            const head = 0.55 + 0.45 * Math.max(0, along);
-            const lit = w * flick * head;
-            if (lit < 0.05) continue;
-            // A burning tile carries one to three tongues, not a single glyph: the
-            // number, the place, the lean and the height come from the tile's own
-            // seed, which is what stops a front from looking stamped.
-            const tongues = 1 + Math.floor(seedAt(tile.seed, 94) * 3);
-            const ox = sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.55;
-            const oy = sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.3;
-            glow.beginFill(0xff6a1e, 0.16 * lit);
-            glow.drawEllipse(ox, oy + TILE_H * 0.15, TILE_W * 0.55, TILE_H * 0.55);
-            glow.endFill();
-            for (let k = 0; k < tongues; k++) {
-              const s1 = seedAt(tile.seed, 100 + k * 7);
-              const s2 = seedAt(tile.seed, 101 + k * 7);
-              const s3 = seedAt(tile.seed, 102 + k * 7);
-              const bx = ox + (k === 0 ? 0 : (s1 - 0.5) * TILE_W * 0.5);
-              const by = oy + (k === 0 ? 0 : (s2 - 0.5) * TILE_H * 0.35);
-              const half = TILE_W * (k === 0 ? 0.16 + 0.10 * s3 : 0.08 + 0.07 * s3);
-              const tall = TILE_H * (k === 0 ? 0.30 + 0.18 * s1 : 0.16 + 0.11 * s2);
-              // A tongue leans with the wind the record carries: flames run ahead
-              // of the front, they do not stand up straight in a gale.
-              const lean = shape.dx * tall * (0.22 + 0.2 * s3);
-              glow.beginFill(0xff8a2e, (k === 0 ? 0.46 : 0.3) * lit);
-              glow.drawPolygon([
-                bx, by - tall, bx + half + lean, by + tall * 0.55, bx + lean * 0.5, by + tall, bx - half + lean, by + tall * 0.55,
-              ]);
-              glow.endFill();
-              glow.beginFill(0xffd27a, (k === 0 ? 0.40 : 0.26) * lit);
-              glow.drawPolygon([
-                bx, by - tall * 0.55, bx + half * 0.5 + lean * 0.6, by + tall * 0.5,
-                bx + lean * 0.3, by + tall * 0.8, bx - half * 0.5 + lean * 0.6, by + tall * 0.5,
-              ]);
-              glow.endFill();
-            }
-          }
-        }
-      }
+      if (shape.cx + reach < x0 || shape.cx - reach > x1) continue;
+      if (shape.cy + reach < y0 || shape.cy - reach > y1) continue;
+      let radii = '';
+      for (let i = 0; i < shape.radii.length; i++) radii += Math.round(shape.radii[i] * 2) + ',';
+      // The ash is a function of the minute: the shade is quantised so that the
+      // fortnight of a regrowth repaints a chunk a few times a day and not on
+      // every simulated minute.
+      const shade = fire.until == null
+        ? 32
+        : Math.round((1 - smoothstep(0, regrowth, Math.max(0, tick - fire.until))) * 32);
+      sig += `|${fire.id}:${shade}:${fire.spent ?? 0}:${radii}`;
     }
-    this.charPlants(tick);
+    return sig;
   }
 
   /**
-   * What the fire took from the plants: the colour of a standing tree, the life
-   * of a tuft, a flower, a reed or a shrub.
+   * Paint one chunk of the scar, tile by tile, at each tile's own level.
+   *
+   * A single ellipse would be a decal lying flat over a terraced world and would
+   * sink into every hill it crossed; the diamonds follow the ground the way the
+   * tiles do. The rim is faded with the front's own coordinate, so the scar has
+   * an edge instead of a cut-out. The tiles the flames are standing on are
+   * *recorded* here and drawn by `drawFlames`, because finding them is the
+   * expensive half (a distance, a sector and an edge per tile per fire) and
+   * drawing them is not.
+   */
+  private paintScarChunk(view: ChunkView, sig: string): void {
+    let entry = this.scar.get(view.key);
+    if (!entry) {
+      const g = new Graphics();
+      g.eventMode = 'none';
+      this.scarLayer.addChild(g);
+      entry = { g, sig: '', flames: [] };
+      this.scar.set(view.key, entry);
+    }
+    entry.sig = sig;
+    entry.flames.length = 0;
+    const g = entry.g;
+    g.clear();
+    const tick = this.simMinutes;
+    const box = this.viewBox(TILE_W * 2);
+    for (const tile of view.chunk.tiles) {
+      const burnt = burntAt(this.fires, tile.x, tile.y, tick, tile);
+      const front = fireHeatingAt(this.fires, tile.x, tile.y, tick, tile);
+      if (burnt <= 0.02 && !front) continue;
+      const sx = isoX(tile.x, tile.y);
+      const sy = isoY(tile.x, tile.y, tile.level);
+      if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H * 2 || sy > box.y1 + TILE_H) continue;
+      if (burnt > 0.02) {
+        const diamond = [sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2];
+        // Where this tile is inside the nearest front's own coordinate: 0 at
+        // its ignition, 1 on its edge. A scar that ended on `q > 1` would end on
+        // a stair-step of diamonds, so the last band is thinned by a noise drawn
+        // from the tile's own seed: the burn stops on a ragged line, the way a
+        // ground edge does everywhere else in this world (§3).
+        let q = Infinity;
+        for (const fire of this.fires) {
+          const d = fireDistance(fire, tile.x, tile.y);
+          if (d < q) q = d;
+        }
+        const n = seedAt(tile.seed, 73);
+        // The boundary is irregular but continuous: the noise moves the *start*
+        // of the fade, it does not switch a tile on or off, because a per-tile
+        // threshold turned the edge of the scar into a chequerboard.
+        const edge = smoothstep(0.94 + 0.05 * n, 1, q);
+        const shade = burnt * (1 - edge);
+        if (shade > 0.03) {
+          // One ash, with a whisper of variation: two clearly different ashes
+          // read as a pattern of tiles, and burnt ground is a field, not a quilt.
+          g.beginFill(0x262019, (0.70 + 0.06 * n) * shade);
+          g.drawPolygon(diamond);
+          g.endFill();
+        }
+      }
+      if (front) {
+        const shape = fireShape(front);
+        const q = fireDistance(front, tile.x, tile.y);
+        const edge = fireEdgeAt(front, tile.x, tile.y);
+        const inner = edge > FIRE.FRONT_TILES ? 1 - FIRE.FRONT_TILES / edge : 0;
+        const rx = tile.x - shape.cx;
+        const ry = tile.y - shape.cy;
+        const rl = Math.hypot(rx, ry) || 1;
+        // A wind-driven front is strongest where it runs downwind: the line is
+        // thinner and dimmer upwind, which is what makes the ellipse read as a
+        // fire with a head instead of a burning circle.
+        const along = 0.55 + 0.45 * Math.max(0, (rx * shape.dx + ry * shape.dy) / rl);
+        entry.flames.push({ sx, sy, seed: tile.seed, q, inner, along, dx: shape.dx });
+      }
+    }
+    this.charPlantsIn(view, tick);
+  }
+
+  /**
+   * The flames, drawn from the tiles the scar pass recorded.
+   *
+   * Flames flicker, so they are redrawn at the pace of the eye
+   * (`FLAME_REPAINT_MS`) and never at the pace of the sweep. Nothing here asks
+   * the world a question: the position, the weight and the lean of every tongue
+   * were decided when the chunk's scar was painted, and this only moves them.
+   */
+  private drawFlames(): void {
+    const glow = this.fireGlow;
+    if (!glow) return;
+    const now = performance.now();
+    if (now - this.flameReal < FLAME_REPAINT_MS) return;
+    this.flameReal = now;
+    glow.clear();
+    const tick = this.simMinutes;
+    for (const view of this.views.values()) {
+      if (!view.onScreen) continue;
+      const entry = this.scar.get(view.key);
+      if (!entry || entry.flames.length === 0) continue;
+      for (const tile of entry.flames) {
+        // Flames sit on the front *line*, not across the whole burnt band: the
+        // weight rises from the inner edge of the ring to the front itself, so
+        // the fire is a ragged line of tongues with a glow behind it instead of
+        // a band of lit tiles. Additive, because fire is light on the ground.
+        const w = smoothstep(tile.inner, 1, tile.q);
+        // A front is a continuous line of flames whose tongues differ in size
+        // and lean, not a row of identical candles and not a spatter of dots:
+        // the brightness varies a little per tile and a little with the clock.
+        const flick = 0.72 + 0.28 * Math.sin(tick * 0.7 + seedAt(tile.seed, 95) * 6.283);
+        const lit = w * flick * tile.along;
+        if (lit < 0.05) continue;
+        // A burning tile carries one to three tongues, not a single glyph: the
+        // number, the place, the lean and the height come from the tile's own
+        // seed, which is what stops a front from looking stamped.
+        const tongues = 1 + Math.floor(seedAt(tile.seed, 94) * 3);
+        const ox = tile.sx + (seedAt(tile.seed, 96) - 0.5) * TILE_W * 0.55;
+        const oy = tile.sy + TILE_H / 2 + (seedAt(tile.seed, 97) - 0.5) * TILE_H * 0.3;
+        glow.beginFill(0xff6a1e, 0.16 * lit);
+        glow.drawEllipse(ox, oy + TILE_H * 0.15, TILE_W * 0.55, TILE_H * 0.55);
+        glow.endFill();
+        for (let k = 0; k < tongues; k++) {
+          const s1 = seedAt(tile.seed, 100 + k * 7);
+          const s2 = seedAt(tile.seed, 101 + k * 7);
+          const s3 = seedAt(tile.seed, 102 + k * 7);
+          const bx = ox + (k === 0 ? 0 : (s1 - 0.5) * TILE_W * 0.5);
+          const by = oy + (k === 0 ? 0 : (s2 - 0.5) * TILE_H * 0.35);
+          const half = TILE_W * (k === 0 ? 0.16 + 0.10 * s3 : 0.08 + 0.07 * s3);
+          const tall = TILE_H * (k === 0 ? 0.30 + 0.18 * s1 : 0.16 + 0.11 * s2);
+          // A tongue leans with the wind the record carries: flames run ahead
+          // of the front, they do not stand up straight in a gale.
+          const lean = tile.dx * tall * (0.22 + 0.2 * s3);
+          glow.beginFill(0xff8a2e, (k === 0 ? 0.46 : 0.3) * lit);
+          glow.drawPolygon([
+            bx, by - tall, bx + half + lean, by + tall * 0.55, bx + lean * 0.5, by + tall, bx - half + lean, by + tall * 0.55,
+          ]);
+          glow.endFill();
+          glow.beginFill(0xffd27a, (k === 0 ? 0.40 : 0.26) * lit);
+          glow.drawPolygon([
+            bx, by - tall * 0.55, bx + half * 0.5 + lean * 0.6, by + tall * 0.5,
+            bx + lean * 0.3, by + tall * 0.8, bx - half * 0.5 + lean * 0.6, by + tall * 0.5,
+          ]);
+          glow.endFill();
+        }
+      }
+    }
+  }
+
+  /**
+   * What the fire took from the plants of one chunk: the colour of a standing
+   * tree, the life of a tuft, a flower, a reed or a shrub.
    *
    * The simulation already says a burnt place has no food and no canopy
    * (`localSense`), and a screen that kept a green meadow under the ash would be
    * showing a world the bodies do not live in. Read from the same `burntAt`, over
-   * the plants the visible chunks hold, so a scar and the ground under it agree.
+   * the plants the chunk holds, so a scar and the ground under it agree.
+   *
+   * The value each plant was last coloured with is kept on the plant itself, so
+   * a swept chunk touches only what the fire changed: a meadow of two hundred
+   * plants in a chunk that has nothing burning over it is not walked at all.
    */
+  private charPlantsIn(view: ChunkView, tick: number): void {
+    for (const v of view.vege) {
+      // What the ground has lost, from the two things that take it: a front
+      // that crossed it and a band that ate it. The heavier of the two, because
+      // a plant on burnt ground is not greener for a meal beside it.
+      const raw = Math.max(burntAt(this.fires, v.x, v.y, tick), pickedIn(this.pickIdx, v.x, v.y, tick));
+      const b = Math.round(raw * 24) / 24;
+      if (v.b === b) continue;
+      v.b = b;
+      if (b <= 0.02) {
+        if (v.s.alpha !== 1) v.s.alpha = 1;
+        if (v.s.tint !== 0xffffff) v.s.tint = 0xffffff;
+        continue;
+      }
+      if (v.kind === 'tree') {
+        // A trunk and a crown are still there after a fire, and are black
+        // against the ash: kept in silhouette, never removed.
+        v.s.tint = 0x4a3d31;
+        v.s.alpha = 1;
+      } else {
+        v.s.tint = 0x3b332a;
+        v.s.alpha = 1 - b;
+      }
+    }
+  }
+
+  /** Every plant on screen, for a caller outside the sweep (a mark was grazed). */
   private charPlants(tick: number): void {
     for (const view of this.views.values()) {
-      for (const v of view.vege) {
-        // What the ground has lost, from the two things that take it: a front
-        // that crossed it and a band that ate it. The heavier of the two, because
-        // a plant on burnt ground is not greener for a meal beside it.
-        const b = Math.max(burntAt(this.fires, v.x, v.y, tick), pickedIn(this.pickIdx, v.x, v.y, tick));
-        if (b <= 0.02) {
-          if (v.s.alpha !== 1) v.s.alpha = 1;
-          if (v.s.tint !== 0xffffff) v.s.tint = 0xffffff;
-          continue;
-        }
-        if (v.kind === 'tree') {
-          // A trunk and a crown are still there after a fire, and are black
-          // against the ash: kept in silhouette, never removed.
-          v.s.tint = 0x4a3d31;
-          v.s.alpha = 1;
-        } else {
-          v.s.tint = 0x3b332a;
-          v.s.alpha = 1 - b;
-        }
-      }
+      if (!view.onScreen) continue;
+      this.charPlantsIn(view, tick);
     }
   }
 
@@ -2868,40 +3017,22 @@ export class WorldEngine {
       if (local > this.simMinutes) this.simMinutes = local;
     }
 
-    // The burnt ground. A front moves at metres a minute and a scar grows back
-    // over weeks, so the layer is repainted on the simulated minute — once, when
-    // a fire arrives — and never per frame. A pan or a zoom is the exception:
-    // the layer only carries the tiles that were on screen when it was painted,
-    // so a camera that moved would otherwise show a scar cut off at the edge of
-    // where it used to be. That repaint is throttled, because rebuilding the
-    // geometry of a whole scar sixty times a second is how a map drops frames.
-    const camMoved = Math.abs(this.camX - this.firePaintedCamX) > 1.5
-      || Math.abs(this.camY - this.firePaintedCamY) > 1.5
-      || this.zoom !== this.firePaintedZoom;
+    // The burnt ground. A sweep walks the chunks on screen and rebuilds only
+    // the ones whose fires changed by a tile or whose ash grew back by a step
+    // (see `paintFires`): a pan is free, and a quarter of a second in which
+    // nothing moved costs one signature per chunk on screen.
     const real = performance.now();
     const due = burnPaintDue({
       fires: this.fires.length,
+      scars: this.scar.size,
       dirty: this.fireDirty,
-      paintedMinute: this.firePaintedMinute,
-      minute: this.simMinutes,
-      camMoved,
-      sincePaintMs: real - this.firePaintedReal,
+      pending: this.scarPending,
+      sincePaintMs: real - this.fireSweptReal,
     });
     if (due) {
       this.fireDirty = false;
-      this.firePaintedMinute = this.simMinutes;
-      this.firePaintedCamX = this.camX;
-      this.firePaintedCamY = this.camY;
-      this.firePaintedZoom = this.zoom;
-      this.firePaintedReal = real;
+      this.fireSweptReal = real;
       this.paintFires();
-    } else if (burnClearDue(this.fires.length, this.fireDirty, this.firePaintedMinute)) {
-      this.fireDirty = false;
-      this.firePaintedMinute = Number.NaN;
-      this.fireGfx?.clear();
-      this.fireGlow?.clear();
-      // The ground is the seed's again, and so are the plants on it.
-      this.charPlants(this.simMinutes);
     }
 
     // The ground the band has eaten, on the same terms and for the same reason:
