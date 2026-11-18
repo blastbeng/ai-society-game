@@ -46,6 +46,8 @@ const EN: Dict = {
   actionSleep: 'Asleep',
   actionShelter: 'Out of the wind',
   actionNurse: 'With her child',
+  /** What a body is doing when it stands by one of its own who has died. */
+  actionMourn: 'Standing by the dead',
   actionTalk: 'Speaking',
   aliveNow: 'Alive',
   deadNow: 'Dead',
@@ -725,6 +727,8 @@ const IT: Dict = {
   actionSleep: 'Dorme',
   actionShelter: 'Ripara dal vento',
   actionNurse: 'Con il figlio',
+  /** Che cosa fa una persona che resta accanto a una delle sue, morta. */
+  actionMourn: 'Accanto a chi è morto',
   actionTalk: 'Parla',
   aliveNow: 'Vivo',
   deadNow: 'Morto',

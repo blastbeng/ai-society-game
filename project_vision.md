@@ -4656,3 +4656,78 @@ structured facts rendered by the interface, or a language of the world like the
 speech language of session 69). (3) A decayed body leaves the world without a mark
 on the ground: whether the soil should keep something of it (a bone, a richer tile)
 is a question about matter, not about a tombstone.
+
+## Session 71 — a death is answered by a hold, and a rite is not the engine's to write (2026-11-18)
+
+The request was one sentence — *"when someone dies it has to be a tragic event,
+with reactions"* — and it arrived with the previous session's own declared debt
+naming exactly this: *a death is felt but not acted on*. This session pays that
+debt and decides, in the same breath, **what the engine is allowed to do about a
+death**.
+
+**The decision: the answer is a hold, and the hold says nothing cultural.** The
+grief was already a quantity (`grieved`: a bond closes, the distress rises, once
+per bond), so what was missing was an *act*. It could have been a `BodyAction`
+named after a rite, a `MOURN` table of stages, a `switch` on "funeral",
+"procession", "burial". All three would have been cultural content written by hand.
+Instead `MOURN` declares **three numbers about one body's behaviour** — how long it
+stays (120 simulated minutes), how close it stops (1.6 tiles, from its own side),
+and the floor its mood is held at while it stands there (0.35) — and nothing else.
+Any mammal that knows another one dead can stand by it. **Whether a band puts a
+meaning on that, and what it calls it, is the band's business (S2/S4)**; the day the
+world invents a rite, the rite will be a `Concept` with a `Rule`, and the engine
+will not have changed. This is the same line session 69 drew for a conversation:
+*mechanism, not catalogue*.
+
+**The shape is the one a conversation already proved.** `Body.mourn` is
+`{ of, x, y, startedAt, until }`: state, in the snapshot, restored by a reload, and
+identical on a replay. It is opened by the **look** (perception, in `decide`) and
+spent at **step 5b** of `decide` — under thirst, a cry, cold, sleep, hunger and the
+wind, above company. That ordering is the whole ethics of the mechanism: a person
+who stands by a dead one does not do it *instead of* drinking. Grief does not
+outrank thirst; it outranks standing around. It is released in two different ways
+and the difference is deliberate: **when the minutes are over** (the body has stood
+there long enough) and **when the air has taken the record** (there is nothing left
+to stand by). Only the first is a clock; the second is the world moving.
+
+**Two defects the tests found, both of a kind this project keeps meeting.** (1) The
+first draft left an **expired hold in the state**: `BodyView.mournsFor` already
+checked `until > tick`, so the screen said nothing and nothing *looked* wrong — but
+the grief loop reads `body.mourn` as "already mourning", which meant **a body that
+had mourned once could never answer another death in its life**. A test that walks
+one hold past its minutes and then kills a second friend found it; the fix is one
+line before the grief loop. The lesson is the project's oldest: *a value the screen
+hides is still a value the simulation reads*. (2) The event field was `of`, and the
+chronicle's facts panel printed `Of: b-1` — an engine key where a name exists. The
+house convention is `…Id` for a field that holds a person (`isPersonKey`), so the
+field became **`deadId`** and the panel says `Who died: Aru`. Naming is not
+cosmetics here: the convention *is* the guarantee, and a test that renders the
+record is what makes the convention hold.
+
+**Two deliberate omissions, recorded so nobody reads them as debt.** The mourning
+is **not a second memory record**: `rememberDeath` already writes the death once
+for every body that knew the dead or saw it fall, and a "I stood by them" record
+would double-count the same loss in salience. It is **not an act of the policy
+network** either: like a conversation, it is a hold the body layer spends, so it
+produces no training sample — S5's vocabulary stays the four quiet acts, and the
+policy keeps learning what it is for.
+
+**Verdicts.** *Kept*: `grieved` (recognition) as the whole of the loss, and the
+`TALK` shape as the template for a hold. *New*: `MOURN` in `params.ts`,
+`Body.mourn` / `Body.mournedAt` / `BodyView.mournsFor`, step 5b and the `'mourn'`
+branch of `stepBodies`, the one-line-per-death gate on `mournedAt`, a `mourn` event
+carrying `deadId`, the `.badge-mourn` glyph and `actionMourn` in both dictionaries,
+`packages/world/test/mourn.test.ts` (10 cases). *Rewritten*: the chronicle's mourn
+line, twice — the first draft named the field `of` and printed a key.
+
+**Open questions.** (1) A **band's** treatment of a body — carrying it, laying it
+elsewhere, marking the place — is not written and must not be: it is a concept the
+world has to invent. The chronicle and every witness's memory keep the `place` of a
+death, so the ground is ready for that day. (2) A mourner is legible on the map and
+in the sheet but not yet **in the chronicle of the mourner**: the chronicle records
+the death once and the first body that came, not the crowd. Whether a band's grief
+should be counted (how many came, how long they stayed) is a question about
+*metrics of the world*, not about the hold. (3) The hold has no **place in the
+will**: the LLM is never asked what it thinks of a death. That is deliberate for
+now — the reflex must be able to do this alone — but it is the natural next step at
+S2/S4, where a mind may have something to say about it.

@@ -33,6 +33,8 @@ const KINDS = [
   'fire', 'ground', 'birth', 'death', 'injury', 'technique', 'word', 'name', 'collective',
   // Two inhabitants talking: the one record made of words rather than quantities.
   'talk',
+  // A death answered: who went to stand by the one who died.
+  'mourn',
   // A band walking into a world that has lost everybody: the other way out of an
   // empty world, and an event like any other in the chronicle.
   'arrival',
@@ -66,6 +68,20 @@ describe('a record is never shown as a record', () => {
     expect(text).toContain('1.25');
     expect(text.match(/1\.25/g)).toHaveLength(1);
     expect(text).not.toMatch(/[{}[\]"]/);
+  });
+
+  it('reads a death answered, with the person who died and never with an id', () => {
+    const stopped = event('mourn', { bodyId: 'b-3', deadId: 'b-1', cause: 'exposure', ageYears: 34, x: 12, y: 8 });
+    expect(rendered('en', stopped)).toContain('Savo stood by Aru');
+    expect(rendered('it', stopped)).toContain('Savo è rimasto accanto a Aru');
+    expect(rendered('en', stopped)).toContain('exposure');
+    expect(rendered('en', stopped)).toContain('12, 8');
+    // Two people in one line, and neither of them is a key of the engine.
+    expect(rendered('en', stopped)).not.toMatch(/b-[1-3]/);
+    // Somebody the world has not named is said to be unnamed, not numbered.
+    const unnamed = event('mourn', { bodyId: 'b-3', deadId: 'b-9', cause: 'age', ageYears: 3 });
+    expect(rendered('en', unnamed)).toContain('stood by');
+    expect(rendered('en', unnamed)).not.toContain('b-9');
   });
 
   it('says where, and never twice, and never with a bare id', () => {

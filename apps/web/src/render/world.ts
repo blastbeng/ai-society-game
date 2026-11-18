@@ -261,6 +261,13 @@ export interface BodyView {
    * draws the exchange from this field (see `ActionBadges`).
    */
   talkWith?: string | null;
+  /**
+   * Whose death this body is standing by, or null — the person, not the record.
+   * The hold itself (where it began, when it ends) stays in the simulation; what
+   * the screen is given is only the id, which is what lets a badge or a sheet
+   * name somebody the world has a name for.
+   */
+  mournsFor?: string | null;
   alive: boolean;
   cause: string | null;
   /** What the air has taken back of a dead body, 0..1 (state of the world). */

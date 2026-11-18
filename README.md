@@ -11,6 +11,19 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-18, session 71): **a death is answered on the ground.** A body
+  that finds one of its own dead now walks to it, stops at its own distance on its
+  own side, turns to it and stays for `MOURN.MINUTES` (two simulated hours), and the
+  chronicle writes **one line per death** ("Aru stood by Nemi"), never one per
+  mourner. It is a **hold** (`Body.mourn`), the shape a conversation already uses:
+  state, so a reload puts the mourner back where it stood; spent **under every
+  need**, so a thirsty mourner drinks first and mourns after; released when the
+  minutes are over *or* when the air has taken the record it was for, and dropped
+  the instant it expires — a life answers more than one death. The loss stays felt
+  while it stands there (`MOURN.DISTRESS` 0.35). The map says it without a word
+  (`.badge-mourn`), the inhabitants drawer and the sheet say whom (`Standing by the
+  dead · Nemi`), and `packages/world/test/mourn.test.ts` (10 cases) holds the
+  mechanism to its claims — including that a replay stands in the same place.
 - Fixed (2026-11-18, session 70): **the interface calls them people.** "Corpo",
   "Corpi", "Nessun corpo", "il corpo è morto", "Corpi in vista" were on the sheet of
   somebody with a name and a mother. `body` is the engine's word for the physical
@@ -758,6 +771,9 @@ The state that makes a perceived body a person, moved only by measured outcomes:
 | `TALK.READ_TILES` | `14` | how close the camera must be to **hear** a conversation: inside it the words are drawn as bubbles over the two heads, beyond it the map shows only the badge over each head. The difference between a rumour and a fact |
 | `TALK.ANSWER_TOKENS` / `TALK.ANSWER_DEADLINE_MS` | `700` / `45 000` | room and clock for the one question a conversation asks. Past the clock the two stay silent and the exchange continues as what the body layer can see of it |
 | `TALK.SEVERITY_FIRST` | `0.12` | the weight in the chronicle of the **first** exchange between two people — and the only exchange that is told: see session 69 |
+| `MOURN.MINUTES` | `120` | how long a body stands by one of its own dead: two simulated hours, ten real minutes at the world's pace. Every need ranks above it, so it never starves anybody |
+| `MOURN.STAND_TILES` | `1.6` | how close the mourner stands (6.4 m — a body's length and a half), approached from its own side so several mourners spread around the body instead of piling onto it |
+| `MOURN.DISTRESS` | `0.35` | the grief kept felt while it stands there. Under `TALK.DISTRESS_MAX` (0.45), so a mourner can still be spoken to |
 | `HUDDLE_SHARERS` | `3` | whose skin the huddle heat is credited to: the nearest three, as the huddle term saturates at three |
 | `DISTRESS_TAU_HOURS` / `FEAR_TAU_HOURS` | `3` / `6` | how long the hour a body has had stays in its mood |
 | `DISTRESS_COLD_SPAN_K` / `DISTRESS_HUNGER_BELOW` / `DISTRESS_INJURY_SPAN` / `DISTRESS_SICK_SPAN` | `2.5` / `0.35` / `0.4` / `0.5` | the deficit of core temperature, glycogen, injury and health that is a whole distress |
@@ -1223,6 +1239,76 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-18, session 71 — a death is answered by the people who knew the dead
+
+The operator's request, in one sentence: *"when someone dies it has to be a tragic
+event, with reactions."* Session 70 made a death **remembered** (one memory record
+per body that knew the dead or saw it fall) and made the body **return to the
+ground** (`DECAY`); what was still missing was the answer of the living, and it was
+declared in §8 as "a death is felt but not acted on". This is that unit.
+
+**The reaction is a hold, and `MOURN` declares three numbers and nothing else.**
+`packages/world/src/params.ts`:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `MOURN.MINUTES` | 120 | how long a body stands by the dead — two simulated hours, ten real minutes at the world's pace |
+| `MOURN.STAND_TILES` | 1.6 | how close it stands (6.4 m): a body's length and a half, approached from the mourner's **own** side, so several mourners spread around the body instead of piling onto it |
+| `MOURN.DISTRESS` | 0.35 | the grief it keeps felt while it stands there, under `TALK.DISTRESS_MAX` so a mourner is still somebody another person can speak to |
+
+Nothing in the block names a custom or a rite. Any mammal that knows another one
+dead can stand by it; whether a band ever invents a rite around it is the band's
+business (S2/S4), and inventing one here would be authored content.
+
+**Where it is spent is the design.** It is step **5b** of `decide` in
+`packages/world/src/body.ts`: under thirst, a cry, cold, sleep, hunger and the wind,
+above company. A person who stands by a dead one does not do it *instead of*
+drinking. The grief (`grieved`, unchanged) is recognition of a known body on the
+ground, once per bond; the hold is what answers it, and it is `Body.mourn` —
+`{ of, x, y, startedAt, until }`, state, so a reload puts the mourner back where it
+stood and the replay stands in the same place.
+
+**One death, one line.** The first body to come writes the chronicle line and sets
+`dead.mournedAt` on the *dead* record; the ones who join it are on the map and in
+their own state. A chronicle that listed every mourner would be a list of the
+living, not the record of a death — and the gate makes a reload mid-mourning
+incapable of writing it twice. The event carries `deadId`, not `of`, because the
+chronicle resolves every `…Id` field to the name the world gave and a reader must
+never be shown an engine key where a name exists (the first draft wrote `of` and
+`apps/web/test/chronicle.test.ts` printed `Of: b-1`, which is the defect the
+`…Id` convention exists to prevent).
+
+**It ends because the world moved, not because a clock did** — and because the
+clock did as well, and both had to be told apart. The test that walks a hold past
+its minutes and then kills a second friend found the defect of the first draft: an
+expired hold was hidden from the screen (`mournsFor` checks `until > tick`) but
+left in the state, and the grief loop reads `body.mourn` as "already mourning" —
+so a body that had mourned once could never answer another death in its life.
+Fixed in one line at the look (`if (body.mourn && body.mourn.until <= tick)
+body.mourn = null;`), before the grief loop, so the same look can answer a loss.
+
+**The screen says it without a word.** `.badge-mourn` in `ActionBadges` (a ground
+line with a low mound on it and a body standing beside — the shape of what is
+happening, not a symbol of a rite), `actionMourn` in both dictionaries
+("Standing by the dead" / "Accanto a chi è morto"), the inhabitants drawer and the
+sheet naming the dead as a pressable person (`Standing by the dead · Nemi`), and
+`BodyView.mournsFor` as the one field the wire carries — the id, never the hold.
+
+**Verified**: `npm run typecheck` on the six projects **exit 0**; the whole suite
+**90 files / 919 tests green** locally (`packages/world/test/mourn.test.ts` is 10
+of them, `apps/web/test/chronicle.test.ts` gained the mourn line). The schoolmaster
+of the session is in the two tests that failed first: the facing claim (a body
+turns by the eight sprite directions, so the assertion is `facingToward`, not a
+cosine) and the expired hold above.
+
+| Audit (session 71) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **22 hits in 10 files, all legitimate and none of them added by this session**: 15 are the *place* score of the deterministic spawn search (`spawn.ts` ×13, `types.ts`, `App.tsx`); four are comments that explicitly say a thing is **not** a score or **not** a game over (`Memories.tsx`, `extinct.ts`, `sim.ts`, `app.ts`); one says a trapezius `ending` flat (`bodysprite.ts`), one says a fault `ending` in a wall of ground (`fault.ts`), one is the i18n hint about the fast chain `ending` at the small model. A death is answered by a body because it knew the dead — nothing is assigned to anybody, no state machine ends the world, no UI element asks the player for a goal. The hold writes its own chronicle line with nobody playing, which is the idle-run claim in its smallest form |
+| Cap | one new bound, `MOURN.*` above: three numbers about **one body's behaviour** (minutes, tiles, a mood floor), none about the state. `body.mourn` is one hold per body and the dead are not capped: every body that knew the dead can come. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them. No `slice`, no `limit` in the new code; the chronicle line is gated by `mournedAt` (one per death), not by a budget |
+| 2D isometric | no renderer file changed; `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols"` over `apps/web/src`, `packages/*/src` → 0. A mourner is the same sprite at the same elevation, drawn by the same y-sorted pass, turned to the eight-direction `facing` the tile world already uses; the dead body is still the lying frame of session 69's decay. Nothing floats: the mourner stops on the ground at its own radius |
+| Scale | untouched: `HUMAN_HEIGHT_PX` 64 at 1× (≥ 36 px at the default zoom, ≥ 28 px at the minimum, 120–144 px at follow) and no sprite is scaled. A badge is 20 px of DOM (24 px on touch), never a body |
+| Art | no new asset: the badge is an inline SVG at the interface's 1.4 px stroke and the Night-theme tokens, `#b9c0cc` on `rgba(9,17,28,.66)` — the coldest mark on the map and the only one with no accent, because a death is not a need. No screenshot this session: the unit changes no drawn value outside a 20 px badge that is asserted by its markup, and the Pi's headless Chromium has no GPU (§7) |
 
 ### 2026-11-18, session 69 — two inhabitants talk to each other, and the world hears only the first time
 
@@ -8385,12 +8471,21 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   `WORLD_SPEECH_LANG` already does for conversations — not to add a second
   hand-written sentence. Until then the two kinds of memory are the only prose the
   interface shows that it did not compose itself.
-- **A death is felt but not acted on (declared 2026-11-18, session 70).** The
-  grief is a quantity of the relation model and appears in the sheet; a corpse now
-  decays and its people remember it. What is missing is the **mourn hold**: the
-  people who knew the dead walking to the body and standing there. It is the next
-  unit, and it is a hold on the body (the shape `TALK` already uses), not a new
-  `BodyAction`.
+- **A death is answered, and standing there is all the world does with it yet
+  (declared 2026-11-18, session 71).** The mourn hold exists (session 71): the
+  people who knew the dead walk to the body, stop at their own distance, turn to it
+  and stay two hours, and the chronicle says it once. What is still absent is
+  anything a *band* would do with a body — carrying it, laying it somewhere,
+  marking the place — and that is not debt to be paid by the engine: those are
+  concepts the world has to invent (Rule Zero), and writing them here would be
+  authored content. The ground is already prepared for that day: the place of a
+  death survives in the chronicle and in every witness's memory record
+  (`MemoryRecord.place`), so a rite invented later has somewhere to happen. Two
+  deliberate omissions, both recorded so nobody reads them as defects: the mourning
+  is **not** a second memory record (the death is already remembered once, by
+  `rememberDeath`, and a body that stood by it would double-count the same loss in
+  salience), and it is **not** an act of the policy network (like a conversation,
+  it is a hold the body layer spends, so it produces no training sample).
 - **The will asks in real time, so at very high speeds the mind is the clock
   (declared 2026-11-18, session 70).** `WILL.MIN_REAL_MS` (1 200 ms) and
   `WILL.MAX_IN_FLIGHT` (2) limit the *asking*, never the simulation: at speed 8192

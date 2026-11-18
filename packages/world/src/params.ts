@@ -1213,6 +1213,48 @@ export const DECAY = {
 } as const;
 
 /**
+ * Mourning: what a body does when it finds one of its own dead.
+ *
+ * A death in this world is not a number on a counter — it is a person who was
+ * there and is not, and the people who knew them are the ones who answer it. The
+ * mechanism is one hold (`Body.mourn`), the same shape a conversation uses: the
+ * body walks to where the person lies, stands there, and the world draws it.
+ * Nothing is written about grief and no behaviour is named after a custom; what
+ * the block holds is how long the body stays, how close, and how much of the
+ * loss it keeps feeling while it does.
+ *
+ * It is deliberately *not* a cultural rule: any mammal that knows another one
+ * dead can stand by it, and whether a band ever invents a rite around it is the
+ * band's business (S2/S4), not this block's.
+ */
+export const MOURN = {
+  /**
+   * Simulated minutes a body stands by the dead: two hours. At the world's pace
+   * (two real hours a day) that is ten minutes of a person standing still — long
+   * enough to be seen and to be a decision, short enough that it does not starve
+   * a band, because every need ranks above it anyway.
+   */
+  MINUTES: 120,
+  /**
+   * How close it stands, in tiles (6.4 m). A body's length and a half: near
+   * enough to read as standing by the person, far enough that the sprite is not
+   * on top of the one on the ground — and since each mourner approaches from its
+   * own side and stops at this radius, several of them spread around the body
+   * instead of piling on it.
+   */
+  STAND_TILES: 1.6,
+  /**
+   * The distress a mourner is kept at while it stands there, 0..1. Grief is a
+   * quantity of the body (`relation.grieved` adds to it) and the mood otherwise
+   * drifts back to what the needs say within the hour; this floor is what keeps
+   * the loss legible on the face and in the sheet for as long as the body stands
+   * by the dead. It sits under `TALK.DISTRESS_MAX`, so a mourner is still
+   * somebody another person can speak to.
+   */
+  DISTRESS: 0.35,
+} as const;
+
+/**
  * The will, as a resource of the deployment.
  *
  * Every cadence above is in *simulated* minutes, because that is the pace the

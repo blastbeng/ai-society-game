@@ -21,6 +21,7 @@ export function actionLabel(lang: Lang, action: string): string {
     sleep: t.actionSleep,
     shelter: t.actionShelter,
     nurse: t.actionNurse,
+    mourn: t.actionMourn,
   };
   return map[action] ?? action;
 }
@@ -180,6 +181,20 @@ export function BodySheet({
                 {t.actionTalk}
                 {' '}
                 {names?.(body.talkWith) ?? t.unnamedPerson}
+              </>
+            ) : body.mournsFor ? (
+              // Standing by one of its own dead, and the dead is a person with a
+              // name: the panel says for whom, and that name is a door to them.
+              <>
+                {t.actionMourn}
+                {' · '}
+                {onPick && names?.(body.mournsFor) ? (
+                  <button className="person-link" onClick={() => onPick(body.mournsFor!)}>
+                    {names(body.mournsFor)}
+                  </button>
+                ) : (
+                  names?.(body.mournsFor) ?? <span className="unnamed">{t.unnamedPerson}</span>
+                )}
               </>
             ) : actionLabel(lang, body.action)}
           </div>

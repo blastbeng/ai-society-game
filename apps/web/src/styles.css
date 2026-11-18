@@ -1210,6 +1210,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 /* Two people speaking: the one mark on the map that is a relationship and not a
    need, so it is the one that carries a warm accent. */
 .action-badge.badge-talk { border-color: rgba(140, 200, 220, 0.55); color: #bfe7f2; background: rgba(10, 30, 44, 0.8); }
+/* Somebody standing by one of its own who has died: the coldest mark on the
+   map, and the only one with no accent at all — a death is not a need. */
+.action-badge.badge-mourn { border-color: rgba(150, 160, 180, 0.42); color: #b9c0cc; }
 .action-badge.badge-drink { color: #a8d8f0; }
 .action-badge.badge-forage { color: #d8c98c; }
 .action-badge.badge-sleep { color: #a9b6d6; }

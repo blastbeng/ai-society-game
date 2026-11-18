@@ -29,7 +29,7 @@ import { dict, type Lang } from '../i18n';
 const BADGE_BUDGET = 60;
 
 /** Which states announce themselves, in the order a tie is broken. */
-const ORDER = ['talk', 'nurse', 'shelter', 'sleep', 'drink', 'forage'] as const;
+const ORDER = ['talk', 'mourn', 'nurse', 'shelter', 'sleep', 'drink', 'forage'] as const;
 type Badge = (typeof ORDER)[number];
 
 /**
@@ -44,7 +44,10 @@ function badgeOf(view: BodyView): Badge | null {
   if (!view.alive) return null;
   if (view.talkWith) return 'talk';
   const action = view.action as Badge | 'idle' | 'wander';
-  if (action === 'drink' || action === 'forage' || action === 'sleep' || action === 'shelter' || action === 'nurse') {
+  if (
+    action === 'mourn' || action === 'drink' || action === 'forage'
+    || action === 'sleep' || action === 'shelter' || action === 'nurse'
+  ) {
     return action;
   }
   return null;
@@ -137,6 +140,7 @@ export function ActionBadges({
 function label(t: ReturnType<typeof dict>, badge: Badge): string {
   switch (badge) {
     case 'talk': return t.actionTalk;
+    case 'mourn': return t.actionMourn;
     case 'drink': return t.actionDrink;
     case 'forage': return t.actionForage;
     case 'sleep': return t.actionSleep;
@@ -162,6 +166,16 @@ function Glyph({ badge }: { badge: Badge }) {
         <svg {...common}>
           <path d="M4.2 5.4h7.6M4.2 8.4h5.2" />
           <path d="M2.6 11.2c0-4 2.4-7 5.4-7s5.4 3 5.4 7" opacity=".45" />
+        </svg>
+      );
+    case 'mourn':
+      // A ground line, a low mound on it and a body standing beside: the shape
+      // of what is happening, not a symbol of a rite the world has not invented.
+      return (
+        <svg {...common}>
+          <path d="M2.2 11.8h11.6" />
+          <path d="M5 11.8a2.8 2.8 0 0 1 5.6 0" />
+          <path d="M12.6 5.4v6.4" opacity=".5" />
         </svg>
       );
     case 'drink':

@@ -539,7 +539,9 @@ function InhabitantsDrawer({
                         ? `${t.deadNow}: ${causeLabel(lang, b.cause)}`
                         : b.talkWith
                           ? `${t.actionTalk} · ${nameOf(b.talkWith)}`
-                          : actionLabel(lang, b.action)}
+                          : b.mournsFor
+                            ? `${t.actionMourn} · ${nameOf(b.mournsFor)}`
+                            : actionLabel(lang, b.action)}
                       {' · '}
                       {b.water < 0.3 ? `${t.bodyWater} ${Math.round(b.water * 100)}%` : `${Math.round(b.energy * 100)}%`}
                     </span>

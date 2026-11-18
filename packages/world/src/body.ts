@@ -1,4 +1,4 @@
-import { BODY, DECAY, FIRE, FLORA, POLICY, TALK, WORLD } from './params';
+import { BODY, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -43,7 +43,29 @@ import {
  * does is derived from its needs, its senses and the world around it.
  */
 
-export type BodyAction = 'idle' | 'wander' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse';
+export type BodyAction = 'idle' | 'wander' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn';
+
+/**
+ * Standing by one of its own who has died — the body's answer to a death.
+ *
+ * It is a *hold* like a conversation, and for the same reasons: it expires by
+ * itself, it is state (so a reload puts the mourner back where it stood), and it
+ * is spent low in `decide`, under every need, so a thirsty or freezing body
+ * leaves the dead to eat and drink. `of` names the person, not the record: when
+ * the air has taken the record there is nothing left to stand by and the hold
+ * ends.
+ */
+export interface Mourn {
+  /** The dead person this body is standing by. */
+  of: string;
+  /** Where that person lies, in tiles — the place the death happened. */
+  x: number;
+  y: number;
+  /** The simulated minute the grief was recognized. */
+  startedAt: number;
+  /** The simulated minute it ends, whether or not the body is still there. */
+  until: number;
+}
 export type Sex = 'female' | 'male';
 
 export interface Body {
@@ -211,6 +233,22 @@ export interface Body {
    */
   talk: { with: string; until: number } | null;
   /**
+   * The death this body is standing by, or null — see `Mourn`.
+   *
+   * Opened the minute the grief is recognized (`grieved`), spent in `decide`
+   * under every need, released when its minutes are over or when the air has
+   * taken the record it was for. A body mourns one death at a time: while it
+   * stands by this one, another death among its own is felt (the bond closes and
+   * the distress rises) but not walked to.
+   */
+  mourn: Mourn | null;
+  /**
+   * Simulated minute at which the first of its people was seen to stand by this
+   * body — set on the *dead* record, and the gate that makes one death one line
+   * in the chronicle however many come to stand by it.
+   */
+  mournedAt: number | null;
+  /**
    * Simulated minute of the last conversation this body took part in, so the
    * same two people do not spend the day saying the same thing. -1e6 for a body
    * that has never spoken: a number, not a null, so it sorts and serializes.
@@ -290,6 +328,12 @@ export interface BodyView {
    * would then have to know how to perform.
    */
   talkWith: string | null;
+  /**
+   * Whose death this body is standing by, or null — the person, not the record:
+   * a panel or a badge that names it is naming somebody the world has a name
+   * for, and the state of the hold itself stays in the simulation.
+   */
+  mournsFor: string | null;
   alive: boolean;
   cause: Body['cause'];
   /**
@@ -378,7 +422,7 @@ export interface BodyAwareness {
 }
 
 export interface BodyEvent {
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -1688,11 +1732,28 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    */
   const remembered = body.aware;
   body.aware = seen.bodies;
+  // A hold whose minutes are over is not a hold: it is dropped here, in the
+  // look, so that the same body can answer another death in this very minute.
+  // Left behind, an expired hold would be a body that mourned once in its life
+  // and never again.
+  if (body.mourn && body.mourn.until <= tick) body.mourn = null;
   // Grief is recognition, not sight: a body already on the ground is a body the
   // eyes read at any distance the eyes reach, and only the ones this body knew
   // are a loss. It happens once per body, and the bond it leaves stops moving.
   for (const other of seen.all) {
-    if (other.posture === 'dead' && knows(body, other.id)) grieved(body, other.id, tick);
+    if (other.posture !== 'dead' || !knows(body, other.id)) continue;
+    // The first look that reads one of its own as dead is the minute the loss
+    // happens for this body: the bond closes and the distress rises. What it does
+    // about it is the hold below — a body that already stands by somebody does
+    // not open a second one, and the grief it feels is not less for it.
+    if (!grieved(body, other.id, tick) || body.mourn) continue;
+    body.mourn = {
+      of: other.id,
+      x: other.x,
+      y: other.y,
+      startedAt: tick,
+      until: tick + MOURN.MINUTES,
+    };
   }
   const reachable: PerceivedBody[] = seen.all.slice();
   const seenIds = new Set(reachable.map((p) => p.id));
@@ -2067,6 +2128,49 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   // 5. Cold but not in danger: out of the wind and the rain while there is
   //    nothing more urgent to do.
   if ((body.coreC < BODY.COLD_SEEK_BELOW_C || (rainy && body.coreC < BODY.TARGET_CORE_C)) && seekShelter('shelter')) return;
+
+  /**
+   * 5b. One of its own has died (`MOURN`).
+   *
+   * It is spent here, under every need and above company, because that is what
+   * it is: a person who stands by a dead one does not do it instead of drinking.
+   * Thirst, a cry, cold, sleep, hunger and the wind have all had their say above
+   * this line; a body still standing here has nothing failing on it, and what it
+   * does with the hour is go to the person it knew and stay there for a while.
+   *
+   * The grief is recognition and happened in the look above; this is the act that
+   * answers it. When the air has taken the record there is nothing left to stand
+   * by, and the hold ends because the world moved — never because a timer said so.
+   */
+  const mourning = body.mourn;
+  if (mourning) {
+    const dead = band.find((other) => other.id === mourning.of && other.cause);
+    if (!dead) {
+      body.mourn = null;
+    } else {
+      // The loss is kept felt for as long as the body stands there: the mood
+      // otherwise drifts back to what the needs say within the hour.
+      body.distress = Math.max(body.distress, MOURN.DISTRESS);
+      body.action = 'mourn';
+      body.actionUntil = Math.min(mourning.until, tick + BODY.DECISION_MINUTES);
+      const apart = Math.hypot(dead.x - body.x, dead.y - body.y);
+      if (apart <= MOURN.STAND_TILES) {
+        body.goalX = null;
+        body.goalY = null;
+        body.engaged = true;
+        body.facing = facingToward(Math.atan2(dead.y - body.y, dead.x - body.x));
+      } else {
+        // Where it stands: on the side it comes from, at the distance it stops
+        // at — the mourner does not walk onto the person lying there.
+        const dx = body.x - dead.x;
+        const dy = body.y - dead.y;
+        const len = Math.hypot(dx, dy) || 1;
+        body.goalX = dead.x + (dx / len) * MOURN.STAND_TILES;
+        body.goalY = dead.y + (dy / len) * MOURN.STAND_TILES;
+      }
+      return;
+    }
+  }
 
   /**
    * 6. Someone is speaking with this body (`talk.ts`).
@@ -2795,6 +2899,31 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         body.facing = facingToward(Math.atan2(child.y - body.y, child.x - body.x));
         if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
       }
+    } else if (body.action === 'mourn') {
+      // Standing by one of its own dead: the walk, the wait and the release are
+      // one hold (`MOURN`). A mourner whose dead is gone — the air took the
+      // record — decides again where it stands.
+      const hold = body.mourn;
+      const dead = hold ? bodies.find((other) => other.id === hold.of && other.cause) : undefined;
+      if (!dead) {
+        body.mourn = null;
+        decide(world, body, tick, bodies, grid);
+      } else if (Math.hypot(dead.x - body.x, dead.y - body.y) > MOURN.STAND_TILES) {
+        const dx = body.x - dead.x;
+        const dy = body.y - dead.y;
+        const len = Math.hypot(dx, dy) || 1;
+        body.goalX = dead.x + (dx / len) * MOURN.STAND_TILES;
+        body.goalY = dead.y + (dy / len) * MOURN.STAND_TILES;
+        moveToward(world, body, tick, dtMinutes, events, true);
+        // A way it cannot walk is given up like any other: the ground is the ground.
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+      } else {
+        body.engaged = true;
+        body.goalX = null;
+        body.goalY = null;
+        body.facing = facingToward(Math.atan2(dead.y - body.y, dead.x - body.x));
+        if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
+      }
     } else if (body.action === 'wander') {
       moveToward(world, body, tick, dtMinutes, events, false);
       if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
@@ -2802,6 +2931,39 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       decide(world, body, tick, bodies, grid);
     }
     if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
+  }
+  /**
+   * A death is answered by the people who knew the dead, and the chronicle says
+   * so once.
+   *
+   * The first body to come and stand by the one who died writes the line; the
+   * ones who join it are on the map and in their own state, and a chronicle that
+   * told every mourner would be a list of the living, not the record of a death.
+   * The gate is `mournedAt` on the dead record: one death, one line, whatever
+   * the size of the band, and a world reloaded mid-mourning does not write it
+   * twice.
+   */
+  for (const dead of bodies) {
+    if (!dead.cause || dead.mournedAt != null) continue;
+    const mourner = bodies.find((other) => other.mourn && other.mourn.of === dead.id);
+    if (!mourner) continue;
+    dead.mournedAt = tick;
+    events.push({
+      kind: 'mourn',
+      bodyId: mourner.id,
+      severity: 0.3,
+      data: {
+        // The field is `deadId` and not `of` because it holds a person: the
+        // chronicle resolves `…Id` fields to the name the world gave, and a
+        // reader must never be shown the engine's key where a name exists.
+        deadId: dead.id,
+        cause: dead.cause,
+        ageYears: round((tick - dead.bornAt) / WORLD.MINUTES_PER_YEAR, 2),
+        x: round(dead.x, 1),
+        y: round(dead.y, 1),
+        level: dead.level,
+      },
+    });
   }
   // Last, and only once for the whole band: a birth appends a body, and a body
   // appended while the loop above is walking the array would be stepped twice.
@@ -3161,6 +3323,8 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     // of its life is one the world has to bring about.
     talk: null,
     talkAt: -1e6,
+    mourn: null,
+    mournedAt: null,
     lastDecision: tick,
     lastMoved: tick,
     stepCarry: 0,
@@ -3446,6 +3610,8 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     // conversation of the world is one the mechanism has to earn.
     talk: null,
     talkAt: -1e6,
+    mourn: null,
+    mournedAt: null,
     lastDecision: tick - r(18) * BODY.DECISION_MINUTES,
     lastMoved: tick,
     stepCarry: 0,
@@ -3500,6 +3666,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     facing: body.facing,
     action: body.action,
     talkWith: body.talk && body.talk.until > tick ? body.talk.with : null,
+    mournsFor: body.mourn && body.mourn.until > tick ? body.mourn.of : null,
     alive: !body.cause,
     cause: body.cause,
     decay: body.cause ? round(body.decay ?? 0, 3) : 0,
@@ -3589,6 +3756,11 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before bodies perceived each other has no memory of a
   // look: it looks again at its next decision instead of inventing one.
   if (!Array.isArray(body.aware)) body.aware = [];
+  // A snapshot written before the dead were mourned has nobody standing by
+  // anybody, and no death that was answered: both are null, which is exactly
+  // what a band that had not yet done either would read.
+  if (body.mourn === undefined) body.mourn = null;
+  if (body.mournedAt === undefined) body.mournedAt = null;
   // A snapshot written before bodies knew each other has no bonds and no mood.
   // The past is not invented: a body is introduced to the people it will meet
   // from now on, and it starts as calm as its physiology says it is.

@@ -72,7 +72,7 @@ const T = {
     fire: 'Fire', fall: 'A fall from the sky',
     arrival: 'Arrival', ground: 'The ground moved', death: 'Death', injury: 'Injury',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
-    talk: 'A conversation',
+    talk: 'A conversation', mourn: 'Mourning',
     weather: 'Weather',
     // sentences
     began: {
@@ -86,6 +86,7 @@ const T = {
     bornOf: 'to',
     died: 'died',
     wasHurt: 'was hurt',
+    stoodBy: 'stood by',
     invented: 'worked something out:',
     rediscovered: 'brought back something the world had lost:',
     adopted: 'kept doing something that works:',
@@ -139,6 +140,7 @@ const T = {
       since: 'Since', model: 'Mind that answered', source: 'From', target: 'Of',
       factor: 'Factor', outcome: 'Outcome', place: 'Place', clock: 'Moment',
       withId: 'With', topic: 'What about', spoken: 'What was said', first: 'First time',
+      deadId: 'Who died',
     } as Record<string, string>,
     // values
     val: {
@@ -164,7 +166,7 @@ const T = {
     fire: 'Incendio', fall: 'Una caduta dal cielo', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte',
     injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
-    talk: 'Una conversazione',
+    talk: 'Una conversazione', mourn: 'Lutto',
     weather: 'Meteo',
     began: {
       rain: 'Ha cominciato a piovere sul posto dove vive la banda.',
@@ -177,6 +179,7 @@ const T = {
     bornOf: 'da',
     died: 'è morto',
     wasHurt: 'si è ferito',
+    stoodBy: 'è rimasto accanto a',
     invented: 'ha capito qualcosa:',
     rediscovered: 'ha ritrovato qualcosa che il mondo aveva perso:',
     adopted: 'continua a fare una cosa che funziona:',
@@ -227,6 +230,7 @@ const T = {
       since: 'Da', model: 'Mente che ha risposto', source: 'Da', target: 'Di',
       factor: 'Fattore', outcome: 'Esito', place: 'Luogo', clock: 'Momento',
       withId: 'Con', topic: 'Di che cosa', spoken: 'Che cosa si sono detti', first: 'Prima volta',
+      deadId: 'Chi è morto',
     } as Record<string, string>,
     val: {
       model: 'una mente', outcome: 'la banda stessa', network: 'una mente', cache: 'una mente',
@@ -616,6 +620,18 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : null;
       const age = typeof d.ageYears === 'number' ? `${num(d.ageYears, 0)} ${lang === 'it' ? 'anni' : 'years'}` : null;
       return story(`${who('bodyId')} ${t.died}`, [[cause, age].filter(Boolean).join(' · '), where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'mourn': {
+      // The answer to a death: who went to stand by the one who died, and for
+      // whom. The dead is named as the record names them, and the ones who came
+      // later are not a list in the chronicle — they are people on the map.
+      const of = typeof d.deadId === 'string' ? person(d.deadId) : null;
+      const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : null;
+      const age = typeof d.ageYears === 'number' ? `${num(d.ageYears, 0)} ${lang === 'it' ? 'anni' : 'years'}` : null;
+      return story(
+        `${who('bodyId')} ${t.stoodBy}${of ? ` ${of}` : ''}`,
+        [[cause, age].filter(Boolean).join(' · '), where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null],
+      );
     }
     case 'injury': {
       const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : (lang === 'it' ? 'una caduta' : 'a fall');
