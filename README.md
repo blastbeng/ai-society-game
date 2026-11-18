@@ -6429,7 +6429,7 @@ patched with a second hand-written sentence.
 | 2D isometric | `grep -rniE "from 'three\|from \"three\|babylon\|voxel\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0 hits**. The only drawing change is `apps/web/src/render/decay.ts`, a **pure function of the state** (tint white → grey-brown, sink ≤ 3 px, alpha ≥ 0.7) applied to a sprite that is already y-sorted on its own footprint: no mesh, no camera move, no elevation invented — the body is drawn on its tile, and the sink is bounded and documented as the drawing of a body the ground is taking. Elevation levels, sorting, shadows and north-up are untouched |
 | Scale | Untouched: no sprite size, zoom or follow path is in the diff. `apps/web/test/bodysprite.test.ts` (human height at every `ZOOM_LEVEL`) and `follow.test.ts` are in the green suite below |
 | Purity | `packages/world/test/purity.test.ts` green. The unit adds no cultural noun: `DECAY` is a rate of the air (`RATE_PER_DAY`, `Q10`, frost), `MemoryRecord.kind` is a **free string the world writes** (never an engine enum), and the interface words are `persona/persone`, `person/people`, `ricorda/remembers`. `body-gone` → `person-gone` is a journal code, not a category of the world |
-| Idle run | On the deployed stack, nobody touching it (see §7 Hosts): `/api/status` before and after a real-time window, the chronicle grows with events the simulation produced on its own — no player action, no admin act, no LLM call inside the tick |
+| Idle run | On the deployed stack, nobody touching it: `/api/status` `events 2, tick 676.7` → after **150 s of real time** `events 5, tick 706.7` (digest `f7e476e39824ef7d` → `12cc562221e01cb1`, weather `rain 17 °C` → `clear 18 °C`, will `asked 1`): **three events the simulation produced on its own**, with no player action, no admin act and no LLM call inside the tick. The Remembers section is fed by `data/memory.db` written outside the tick, and the death that fills it is the simulation's own event |
 
 ### Session 68 — one provider per group, and a truncation that is not an error (2026-11-17)
 
@@ -7642,6 +7642,41 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-18, session 70 — the x86 host answered, and its checkout was again not
+ours.** `ssh ops@192.0.2.12` was up with 16 cores, but
+`/home/ops/ai-society-game` stands at `033a393` (another lineage, another task's
+untracked `scripts/.probe-tmp.ts`, and a `main` that is *ahead* of `origin/main`
+with local commits) while this session's commit is `9b04a3f`. The host also has no
+GitHub credentials (`could not read Username for 'https://github.com'`), so the
+commit was pushed into the bare mirror instead —
+`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:refs/heads/s70`
+— and checked out as a **separate worktree** (`git worktree add --detach
+/home/ops/ais-s70 s70`). Nothing of the other task's branch, index or files was
+touched, moved or stashed. There, on 16 cores: `npm ci --include=dev` **1 s** (deps
+cached), `npm run typecheck` on the six projects **exit 0**, the whole suite **89
+files / 908 tests, all green in 145 s**, `npm run build` **exit 0** (web
+`index-CCanIgnj.js`, server bundle).
+
+**The deploy ran on the Pi (`armhost`, 192.0.2.11) from this very tree**,
+`git status` clean at `9b04a3f`: `npm run build` exit 0, both arm64 images built
+from `apps/server/Dockerfile` and `apps/web/Dockerfile`, then
+`sudo systemctl restart docker-compose@ai-society-game` (never `docker compose up
+-d`) — `/api/health` `{"ok":true,"db":"ok","worlds":1}` after four probes of two
+seconds. **The served bundle was read back**, because a green script is not proof
+of what shipped: `grep "Persone in vista"` → 1, `grep "Nessun corpo"` → 0 in
+`/assets/index-CCanIgnj.js`. The full suite was **not** re-run on the Pi: it had
+just run green on the x86 host for the same commit, and the Pi's own
+`scripts/build.sh` would have repeated it for twenty minutes on one ARM core
+before building the same two images. `data/memory.db` exists (36 KB + WAL) beside
+`world.db`.
+
+**Idle run on the deployed stack, nobody touching it**: `/api/status`
+`events 2, tick 676.7, speed 1` → after **150 s of real time** with no player
+action and no admin act: `events 5, tick 706.7`, digest `f7e476e39824ef7d` →
+`12cc562221e01cb1`, weather walked from `rain 17 °C` to `clear 18 °C` and the will
+asked **one** question (`asked 1, journal 1`). The chronicle grew by three events
+the simulation produced on its own.
+
 **The deploy (2026-11-17, session 68) was built from the commit, not from the tree.**
 The shared worktree carries another task's live editor work
 (`apps/web/src/render/world.ts` — 84 lines against its own commit, `GroundEditor.tsx`
@@ -8340,6 +8375,30 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A memory's text is written in one language, and it is the server's
+  (declared 2026-11-18, session 70).** `rememberDeath` writes
+  `"<name> died of <cause>"` and `rememberTalk` writes `"I spoke with <name>:
+  <said>"`, so an Italian reader meets an English line in their own person's
+  Remembers list. A memory is a **fact with a provenance** (`kind`, `about`,
+  `place`, `salience`, `at`), and the honest fix is to render the fact in the
+  reader's language — or to let the world speak one language, as
+  `WORLD_SPEECH_LANG` already does for conversations — not to add a second
+  hand-written sentence. Until then the two kinds of memory are the only prose the
+  interface shows that it did not compose itself.
+- **A death is felt but not acted on (declared 2026-11-18, session 70).** The
+  grief is a quantity of the relation model and appears in the sheet; a corpse now
+  decays and its people remember it. What is missing is the **mourn hold**: the
+  people who knew the dead walking to the body and standing there. It is the next
+  unit, and it is a hold on the body (the shape `TALK` already uses), not a new
+  `BodyAction`.
+- **The will asks in real time, so at very high speeds the mind is the clock
+  (declared 2026-11-18, session 70).** `WILL.MIN_REAL_MS` (1 200 ms) and
+  `WILL.MAX_IN_FLIGHT` (2) limit the *asking*, never the simulation: at speed 8192
+  the world lives a week of simulated time per real minute while the will gets one
+  question every 1.2 s. That is deliberate — the LLM chain is the bottleneck and a
+  question per tick produced 532 asks for 26 answers — but it means a world observed
+  at maximum speed is a world whose minds are *mostly* on reflexes. Lower speeds
+  are where the will is legible.
 - **A place is named by its coordinates, because the world has not named one yet
   (declared 2026-11-17, session 67).** Every record that happened somewhere now
   carries a door onto the map, and the door says `812, 640`. That is honest and
