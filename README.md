@@ -1355,6 +1355,15 @@ placement tests, the built bundle (`action-badge` and `kind-talk` are in the
 shipped CSS, the Italian label in the shipped JS), and §18 of the style bible. A
 map screenshot still needs the GPU host or a real desktop browser.
 
+**Where a future session should look for one.** This host runs the wall display's
+chromium as a *kiosk* with `--use-angle=gles` and, deliberately, a remote debugging
+port: `--remote-debugging-port=9292 --remote-allow-origins=http://127.0.0.1:9292`.
+It is the only browser here with a GL path that is not SwiftShader — every headless
+launch aborts with `--screenshot`, and the MCP browsers crash the renderer outright.
+Reading `http://127.0.0.1:9292/json/list` and driving that tab over CDP is the
+route that produced the photograph above; do not open windows on the display
+without a reason, and close the tab when the picture is taken.
+
 **Deployed.** `./scripts/deploy.sh` on 2026-11-18, twice: the first time for the
 feature (typecheck, 879 tests, both bundles and both arm64 images green), the
 second for the bubble fix (typecheck, **882** tests, same images green), each
