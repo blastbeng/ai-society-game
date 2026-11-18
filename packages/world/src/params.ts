@@ -111,6 +111,23 @@ export const WORLD = {
   SIM_MINUTES_PER_REAL_SECOND: 1440 / 7200,
 
   /**
+   * How often the world row is rewritten, in real seconds.
+   *
+   * A snapshot is the *whole* state — the bodies, the journal, the marks of the
+   * ground the band ate — so its size grows with the age of the world: measured
+   * on this deployment, 74 KB at t=0, 240 KB at day 100, 730 KB at day 319. The
+   * ticker used to write it every second, which is a gigabyte of SQLite writes
+   * per quarter of an hour on the world's own SD card, and the cost climbed with
+   * the age of the world: that is what made a long run feel heavy.
+   *
+   * The cadence is a *persistence* parameter and not a truncation: nothing is
+   * dropped from the state, the window a hard kill can lose is simply the last
+   * few simulated minutes. Player actions still save at once (they call
+   * `applySavedWorld`), so nothing a hand does is ever waiting for the timer.
+   */
+  SAVE_SECONDS: 10,
+
+  /**
    * The observation multipliers offered to the player, and the fastest one
    * accepted from the API. They change how fast the world is lived, never what
    * it is: at 1× a person crosses the screen at the pace of a person, at 8192×
@@ -1160,6 +1177,67 @@ export const TALK = {
    * (its names, its lexemes) are never translated at all.
    */
   LANGS: ['it', 'en'] as const,
+} as const;
+
+/**
+ * What the air takes back of a body that has stopped.
+ *
+ * A corpse is matter, and matter in a world of weather does not stay as it fell:
+ * it gives itself back to the ground at a rate the air decides. Warmth, water and
+ * frost are the only three things in this block, because they are the three
+ * things that act on it; there is no "stage of decay" here and no catalogue of
+ * what a body looks like after a week, because that would be a picture drawn by
+ * hand rather than a process.
+ *
+ * The numbers say what the world does: in warm wet air a body is gone in days,
+ * in the cold it lasts a season, and nothing decays while the ground is frozen
+ * faster than a fifth of the summer rate.
+ */
+export const DECAY = {
+  /** Fraction of a body given back per day at the reference temperature, dry. */
+  RATE_PER_DAY: 0.09,
+  /** The air this rate is quoted at, °C. */
+  REFERENCE_C: 15,
+  /** How much faster each 10 °C of warmth makes it (van 't Hoff's rule). */
+  Q10: 2,
+  /** Rain, dew and standing water speed it by up to this fraction. */
+  MOISTURE_GAIN: 0.8,
+  /** What is left of the rate when the ground is frozen. Never zero: nothing is. */
+  FROST_SLOW: 0.2,
+  /**
+   * Decay at which nothing of the body is left to draw and the record leaves
+   * the state. It is not truncation: the death is in the chronicle, the memory
+   * of it is in everybody who was there, and the matter went where matter goes.
+   */
+  GONE_AT: 0.995,
+} as const;
+
+/**
+ * The will, as a resource of the deployment.
+ *
+ * Every cadence above is in *simulated* minutes, because that is the pace the
+ * world is lived at. The council of models, on the other hand, is finite and
+ * answers in *real* time, and the two clocks diverge as soon as the player
+ * observes the world faster than 1x: at 8192x a minute of real time is 27
+ * simulated hours, so six questions each "due every twenty minutes of the world"
+ * became six questions due on every tick — thousands of model calls per minute
+ * of real time, on an SBC, for a world whose people had moved a third of a metre.
+ * Measured on this deployment before the floor existed: 532 questions in 23
+ * minutes for 26 accepted answers, with the fallback chains churning through
+ * every provider on each one.
+ *
+ * The floor does not change what the world is, and it does not change the
+ * cadence of a world observed at 1x (twenty simulated minutes are a hundred real
+ * seconds there): it only says that no matter how fast the world is lived, one
+ * question of the same kind costs at least this much real time, and no more than
+ * `MAX_IN_FLIGHT` questions may be outstanding at once. The answers that do
+ * arrive are journaled as always, so a replay reads the same world.
+ */
+export const WILL = {
+  /** Least real milliseconds between two questions of the same kind. */
+  MIN_REAL_MS: 1200,
+  /** How many questions of the whole will may be outstanding at once. */
+  MAX_IN_FLIGHT: 2,
 } as const;
 
 /**

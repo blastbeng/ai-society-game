@@ -7,6 +7,16 @@ import { Deliberator } from '../src/deliberate';
 import { createRuntime, stepRuntime, type SimEvent, type WorldRuntime } from '../src/sim';
 
 /**
+ * How often the will may ask is a **real-time** gate (`WILL.MIN_REAL_MS`): the
+ * cadences of a question are in simulated minutes, so at a fast clock every
+ * question is due on every tick. A test that walks simulated days in a few real
+ * milliseconds would therefore ask a handful of questions and report the world
+ * as broken; the floor has its own test (`will-floor.test.ts`) and every other
+ * test here says it is off.
+ */
+const GATE_OFF = { minRealMs: 0 } as const;
+
+/**
  * Two inhabitants talking, outside the tick.
  *
  * What is proven here is the boundary and the record, never a model's quality:
@@ -90,7 +100,7 @@ describe('the encounter is opened before a word exists', () => {
     const [a, b] = twoTogether(rt);
     const events: SimEvent[] = [];
     const messages: Array<Record<string, unknown>> = [];
-    const deliberator = new Deliberator({
+    const deliberator = new Deliberator({ ...GATE_OFF,
       client: client(JSON.stringify({
         lines: [
           { who: 'a', text: 'Hai ancora un po’ d’acqua?' },
@@ -156,7 +166,7 @@ describe('the world is the same with the gateway off', () => {
     const rt = runtime();
     const [a, b] = twoTogether(rt);
     const events: SimEvent[] = [];
-    const deliberator = new Deliberator({ emit: (event) => events.push(event), talkLang: 'en' });
+    const deliberator = new Deliberator({ ...GATE_OFF, emit: (event) => events.push(event), talkLang: 'en' });
 
     await deliberator.maybeTalk(rt);
 
@@ -180,7 +190,7 @@ describe('the world is the same with the gateway off', () => {
   it('refuses a model answer that leaves the world, and still keeps the exchange', async () => {
     const rt = runtime();
     const [a, b] = twoTogether(rt);
-    const deliberator = new Deliberator({
+    const deliberator = new Deliberator({ ...GATE_OFF,
       client: client(JSON.stringify({ lines: [{ who: 'a', text: 'This is a game about a model.' }] })),
     });
     await deliberator.maybeTalk(rt);
@@ -197,7 +207,7 @@ describe('the cadence and the guard', () => {
   it('asks once per cadence, and never twice while an answer is in flight', async () => {
     const rt = runtime();
     twoTogether(rt);
-    const deliberator = new Deliberator({ talkMinutes: 60 });
+    const deliberator = new Deliberator({ ...GATE_OFF, talkMinutes: 60 });
     const first = deliberator.maybeTalk(rt);
     expect(first).not.toBeNull();
     expect(deliberator.maybeTalk(rt)).toBeNull();
@@ -210,7 +220,7 @@ describe('the cadence and the guard', () => {
   it('asks nothing at all when nobody can talk', () => {
     const rt = runtime();
     for (const body of rt.sim.bodies) body.waterL = 0;
-    const deliberator = new Deliberator({});
+    const deliberator = new Deliberator({ ...GATE_OFF,});
     expect(deliberator.maybeTalk(rt)).toBeNull();
     expect(rt.sim.talks).toEqual([]);
   });
@@ -225,7 +235,7 @@ describe('what counts as having spoken before', () => {
     a.bonds[b.id] = normalizeBond(b.id, { lastAt: 5, trust: 0.25, contacts: 2 }, 5);
     b.bonds[a.id] = normalizeBond(a.id, { lastAt: 5, trust: 0.25, contacts: 2 }, 5);
     const events: SimEvent[] = [];
-    const deliberator = new Deliberator({ emit: (event) => events.push(event) });
+    const deliberator = new Deliberator({ ...GATE_OFF, emit: (event) => events.push(event) });
 
     await deliberator.maybeTalk(rt);
 
@@ -241,7 +251,7 @@ describe('the bond moves by the minutes, never by the words', () => {
   it('moves the bond and frees the two when the hold runs out', async () => {
     const rt = runtime();
     const [a, b] = twoTogether(rt);
-    const deliberator = new Deliberator({});
+    const deliberator = new Deliberator({ ...GATE_OFF,});
     await deliberator.maybeTalk(rt);
     expect(a.bonds[b.id]).toBeUndefined();
     const talk = rt.sim.talks[0];
@@ -263,7 +273,7 @@ describe('the bond moves by the minutes, never by the words', () => {
     const rt = runtime();
     const [a, b] = twoTogether(rt);
     const events: SimEvent[] = [];
-    const deliberator = new Deliberator({ emit: (event) => events.push(event) });
+    const deliberator = new Deliberator({ ...GATE_OFF, emit: (event) => events.push(event) });
 
     await deliberator.maybeTalk(rt);
     expect(events).toHaveLength(1);

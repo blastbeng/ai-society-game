@@ -97,11 +97,11 @@ describe('a record of the Codex is read, not decoded', () => {
 
   it('counts the trials in the reader\'s words, not in the engine\'s order', () => {
     const story = describeConcept('en', view(), { holders: 27, origin: ORIGIN, names });
-    expect(story.trial).toBe('29 trials · 9 wins · 3 losses · 27 bodies hold it');
+    expect(story.trial).toBe('29 trials · 9 wins · 3 losses · 27 people hold it');
     const one = describeConcept('en', view(), { holders: 1, origin: ORIGIN, names });
-    expect(one.trial).toContain('1 body holds it');
+    expect(one.trial).toContain('1 person holds it');
     expect(describeConcept('it', view(), { holders: 27, origin: ORIGIN, names }).trial)
-      .toBe('29 prove · 9 riuscite · 3 fallite · 27 corpi la possiedono');
+      .toBe('29 prove · 9 riuscite · 3 fallite · 27 persone la possiedono');
   });
 
   it('carries the place it was first held, so the map can be asked about it', () => {

@@ -19,6 +19,7 @@ import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from 
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
+import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
 import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
 import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
@@ -262,6 +263,8 @@ export interface BodyView {
   talkWith?: string | null;
   alive: boolean;
   cause: string | null;
+  /** What the air has taken back of a dead body, 0..1 (state of the world). */
+  decay?: number;
   energy: number;
   reserve: number;
   water: number;
@@ -1456,7 +1459,12 @@ export class WorldEngine {
         this.paintBodyInto(item, pose);
       }
       const sx = isoX(v.x, v.y);
-      const sy = isoY(v.x, v.y, v.level) + TILE_H / 2;
+      // A body the air is taking back settles into the ground it is becoming;
+      // the amount is the world's state, and the drawing only reads it.
+      const decay = v.alive ? 0 : (v.decay ?? 0);
+      const sy = isoY(v.x, v.y, v.level) + TILE_H / 2 + decaySinkPx(decay);
+      item.sprite.tint = decay > 0.01 ? decayTint(decay) : 0xffffff;
+      item.sprite.alpha = decay > 0.01 ? decayAlpha(decay) : 1;
       item.targetX = sx;
       item.targetY = sy;
       // A body that jumped — a new spawn, a reload, a god-game relocation — is

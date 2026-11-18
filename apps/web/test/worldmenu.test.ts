@@ -115,8 +115,8 @@ describe('what the menu offers for it', () => {
       hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman({ alive: false }), following: false, undo: none,
     });
     const who = sections[0].entries;
-    expect(who.find((e) => e.act === 'talk')?.reason).toBe('the body is dead');
-    expect(who.find((e) => e.act === 'giftFood')?.reason).toBe('the body is dead');
+    expect(who.find((e) => e.act === 'talk')?.reason).toBe('the person is dead');
+    expect(who.find((e) => e.act === 'giftFood')?.reason).toBe('the person is dead');
     // The sheet of a corpse is still worth opening, and the camera still follows.
     expect(who.find((e) => e.act === 'sheet')?.reason).toBeNull();
     expect(who.find((e) => e.act === 'follow')?.reason).toBeNull();

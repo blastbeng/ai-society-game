@@ -5,6 +5,16 @@ import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, noteLost, noteProduced, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
 
 /**
+ * How often the will may ask is a **real-time** gate (`WILL.MIN_REAL_MS`): the
+ * cadences of a question are in simulated minutes, so at a fast clock every
+ * question is due on every tick. A test that walks simulated days in a few real
+ * milliseconds would therefore ask a handful of questions and report the world
+ * as broken; the floor has its own test (`will-floor.test.ts`) and every other
+ * test here says it is off.
+ */
+const GATE_OFF = { minRealMs: 0 } as const;
+
+/**
  * The invention asked outside the tick.
  *
  * What is proven here is the boundary and the fallback, never a model's quality:
@@ -77,7 +87,7 @@ describe('a claim becomes a record only through the interpreter', () => {
     const rt = runtime();
     const body = experienced(rt);
     const before = stateDigest(rt.row, rt.sim, 0);
-    const deliberator = new Deliberator({ client: client(() => ({ content: VALID })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: VALID })) });
 
     const done = deliberator.maybeInvent(rt);
     expect(done).toBeInstanceOf(Promise);
@@ -107,7 +117,7 @@ describe('a claim becomes a record only through the interpreter', () => {
   it('refuses a claim outside the vocabulary, and never lets one reach a body', async () => {
     const rt = runtime();
     const body = experienced(rt);
-    const deliberator = new Deliberator({ client: client(() => ({ content: JSON.stringify({ ...JSON.parse(VALID), then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 40, minutes: 120 }] }) })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: JSON.stringify({ ...JSON.parse(VALID), then: [{ op: 'modifier', outcome: 'forage.kcal', factor: 40, minutes: 120 }] }) })) });
     // The model's claim is refused; on this tick the body's own history may or
     // may not have an idea. Whatever happens, nothing a model wrote is used.
     let model = 0;
@@ -126,7 +136,7 @@ describe('a claim becomes a record only through the interpreter', () => {
 
   it('invents nothing when the body has measured nothing', async () => {
     const rt = runtime();
-    const deliberator = new Deliberator({ client: null });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null });
     expect(deliberator.maybeInvent(rt)).toBeNull();
     expect(rt.sim.journal).toHaveLength(0);
     expect(rt.sim.bodies[0].techniques).toHaveLength(0);
@@ -155,7 +165,7 @@ describe('a claim becomes a record only through the interpreter', () => {
         }) as unknown as typeof fetch,
       },
     );
-    const deliberator = new Deliberator({ client: slow, inventMinutes: 30 });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: slow, inventMinutes: 30 });
     const first = deliberator.maybeInvent(rt);
     expect(first).not.toBeNull();
     expect(deliberator.maybeInvent(rt)).toBeNull();
@@ -171,7 +181,7 @@ describe('with the chain off the world still works things out, from what it meas
   it('proposes a record out of the body’s own experience, journaled like any answer', async () => {
     const rt = runtime();
     const body = experienced(rt);
-    const deliberator = new Deliberator({ client: null, inventMinutes: 30 });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, inventMinutes: 30 });
     expect(deliberator.enabled).toBe(false);
 
     let made = 0;
@@ -202,7 +212,7 @@ describe('the world works things out on its own, with no model and no content', 
     const rt = runtime();
     // No client at all: this is the gateway-off world, which is production
     // today, and it must still invent — out of what its own bodies measured.
-    const deliberator = new Deliberator({ client: null, inventMinutes: 60 });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, inventMinutes: 60 });
     let lastInvent = -1e9;
     const end = 4 * 1440;
     for (let tick = 0; tick < end; tick += 2) {
@@ -279,7 +289,7 @@ describe('an idea the world has lost can be worked out again', () => {
     expect(again).not.toBeNull();
 
     const events: Array<{ kind: string; data: Record<string, unknown> }> = [];
-    const deliberator = new Deliberator({
+    const deliberator = new Deliberator({ ...GATE_OFF,
       client: null,
       inventMinutes: 30,
       emit: (event) => { events.push({ kind: event.kind, data: event.data }); },

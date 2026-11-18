@@ -114,8 +114,11 @@ describe('the inhabitant sheet is read, not decoded', () => {
     for (const lang of ['en', 'it'] as const) {
       const html = sheet(lang, body({ motherId: '98x735-0' }), names);
       expect(html, lang).not.toMatch(/98x735/);
-      // The `#` of the old chips and of `#{id}`: absent from the markup entirely.
-      expect(html, lang).not.toContain('#');
+      // The `#` of the old chips and of `#{id}`: what follows it was a number,
+      // so `#` followed by a digit is what must never be drawn. (A bare `#` is
+      // not the defect: React writes an apostrophe as `&#x27;`, and prose has
+      // apostrophes in it.)
+      expect(html, lang).not.toMatch(/#\d/);
     }
   });
 

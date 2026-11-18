@@ -1108,6 +1108,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .bond-chip.tone-fear { color: #d7a35f; }
 .bond-chip.tone-grudge { color: #e07a78; }
 .bond-note { color: var(--faint); text-align: right; white-space: nowrap; }
+/* What a body remembers: its own store of hours, not the world's chronicle. */
+.memory-search {
+  width: 100%; margin: 6px 0 0; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22); background: rgba(15, 23, 42, 0.55);
+  color: var(--text); font-size: 11px; font-family: inherit;
+}
+.memory-search:focus-visible { outline: 2px solid var(--accent, #7aa2f7); outline-offset: 1px; }
+.memory-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.memory-row {
+  display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 8px;
+  padding: 5px 8px; border-radius: 6px; background: rgba(148, 163, 184, 0.07);
+  font-size: 11px; color: var(--text);
+}
+.memory-when { color: var(--faint); white-space: nowrap; font-size: 10.5px; }
+.memory-kind {
+  font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--faint); white-space: nowrap;
+}
+.memory-kind.kind-death { color: #e07a78; }
+.memory-kind.kind-talk { color: #8fc9a0; }
+.memory-text { line-height: 1.5; }
 .section-count { margin-left: 8px; font-size: 10.5px; font-weight: 400; color: var(--faint); letter-spacing: 0; text-transform: none; }
 .sheet-empty { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--faint); }
 .sheet-hint { margin: 10px 0 0; font-size: 11px; line-height: 1.6; color: var(--faint); }

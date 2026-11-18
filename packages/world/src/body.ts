@@ -1,4 +1,4 @@
-import { BODY, FIRE, FLORA, POLICY, TALK, WORLD } from './params';
+import { BODY, DECAY, FIRE, FLORA, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -241,6 +241,21 @@ export interface Body {
   /** Cause of death, or null while alive. A body stays as history after it dies. */
   cause: 'dehydration' | 'starvation' | 'hypothermia' | 'hyperthermia' | 'injury' | 'age' | null;
   diedAt: number | null;
+  /**
+   * What the air has taken back of a dead body, 0..1 — 0 the minute it stopped,
+   * 1 when nothing of it is left to draw.
+   *
+   * It is state and not a repaint: the rate is the air's own (warmth, wetness,
+   * frost), so a body in a warm wet valley goes back to the ground in days and
+   * one in frozen ground lasts a season. The body is still in the band while
+   * there is something of it (the eyes read it, the sheet shows it, a memory can
+   * point at it); when it is 1 the record leaves the state and only the
+   * chronicle and the memories of the living still know it existed.
+   *
+   * Absent in a snapshot written before the dead decayed: read as 0, which is a
+   * body that has not decayed yet — the honest reading of "it was not recorded".
+   */
+  decay?: number;
 }
 
 /** The part of a body another body or the client can perceive. */
@@ -277,6 +292,11 @@ export interface BodyView {
   talkWith: string | null;
   alive: boolean;
   cause: Body['cause'];
+  /**
+   * What the air has taken back of a dead body, 0..1. The map fades and sinks a
+   * corpse with it and the sheet says it; a living body is always 0.
+   */
+  decay: number;
   /** 0..1 fractions of capacity, for the sheet and the bars. */
   energy: number;
   reserve: number;
@@ -2537,6 +2557,15 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       });
     }
   }
+  // The dead give the air back what they borrowed. It is one pass over the
+  // bodies that have stopped, at the same pace as the physiology of the ones
+  // that have not: a corpse is not an event of the chronicle, it is a state of
+  // the ground, and it changes as slowly as the ground does.
+  for (const body of bodies) {
+    if (!body.cause) continue;
+    const air = environmentFor(world, body, tick);
+    body.decay = decayAfter(body.decay ?? 0, air, dtMinutes);
+  }
   for (const body of bodies) {
     if (body.cause) continue;
     // A body grows with the clock. Stature and mass are state, not a value
@@ -2552,6 +2581,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     if (tick - body.bornAt > body.lifespan) {
       body.cause = 'age';
       body.diedAt = tick;
+      body.decay = 0;
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
       // The last act this body took still has an outcome, and it is the last one
@@ -2568,6 +2598,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     const huddleW = metabolize(body, env, dtMinutes);
     if (body.cause) {
       body.diedAt = tick;
+      body.decay = 0;
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
       settleAct(world, body, tick, false);
@@ -2906,6 +2937,33 @@ function deathEvent(body: Body, tick: number, cause: NonNullable<Body['cause']>)
   };
 }
 
+/**
+ * How much of a dead body the air has taken back after `dtMinutes`.
+ *
+ * One rate, three things the air decides: warmth speeds it (Q10), water speeds
+ * it, frost stops it. It is a *rate*, integrated over the simulated minutes that
+ * passed, so a replay decays the same body by the same amount and the state hash
+ * covers it — and so a body left in a cold winter lasts the season it should.
+ *
+ * `decay` is what the caller had; the answer is clamped to 1, where nothing of
+ * the body is left to see or to draw.
+ */
+export function decayAfter(
+  decay: number,
+  env: { airC: number; wetness: number },
+  dtMinutes: number,
+): number {
+  const warmth = Math.pow(DECAY.Q10, (env.airC - DECAY.REFERENCE_C) / 10);
+  const water = 1 + DECAY.MOISTURE_GAIN * Math.max(0, Math.min(1, env.wetness));
+  // Frozen ground keeps what fell on it: below the frost line the rate is the
+  // slow one, not zero — nothing in a world is exactly still.
+  const frost = env.airC < 0 ? DECAY.FROST_SLOW : 1;
+  const perDay = DECAY.RATE_PER_DAY * warmth * water * frost;
+  // Clamped at both ends: the rate describes how much of a body is left, and a
+  // value outside 0..1 is not a body (a negative hour, a stale snapshot).
+  return Math.min(1, Math.max(0, decay + (perDay * dtMinutes) / WORLD.MINUTES_PER_DAY));
+}
+
 /** Growth: a human reaches adult height around sixteen and does not shrink. */
 export function heightForAge(sex: Sex, ageYears: number, adultHeight: number): number {
   const t = clamp(ageYears / BODY.ADULT_AGE_YEARS, 0, 1);
@@ -3111,6 +3169,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     facing: Math.floor(r(14) * 8),
     cause: null,
     diedAt: null,
+    decay: 0,
   };
 }
 
@@ -3397,6 +3456,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     facing: Math.floor(r(19) * 8),
     cause: null,
     diedAt: null,
+    decay: 0,
   };
 }
 
@@ -3442,6 +3502,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     talkWith: body.talk && body.talk.until > tick ? body.talk.with : null,
     alive: !body.cause,
     cause: body.cause,
+    decay: body.cause ? round(body.decay ?? 0, 3) : 0,
     energy: round(energyFraction(body), 3),
     reserve: round(reserveFraction(body), 3),
     water: round(waterFraction(body), 3),
@@ -3495,6 +3556,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A body saved before work was state has no activity record. Its fat reserve
   // already says how well it has been eating; work it has not recorded starts at
   // the level of a body that walks and forages every day.
+  // A body saved before the dead decayed has not decayed: 0 is the honest
+  // reading of "it was not recorded", and it starts going back to the ground now.
+  if (typeof body.decay !== 'number') body.decay = 0;
   if (typeof body.activity !== 'number') body.activity = 0.45;
   if (typeof body.walked !== 'number') body.walked = 0;
   if (typeof body.walkDay !== 'number') body.walkDay = dayOf(tick);

@@ -4581,3 +4581,78 @@ debt for S3. (3) Whether a conversation should be able to *transmit* a technique
 itself: today it does so through the existing perception/teaching path (trust raised
 by company makes the next `TEACH_CHANCE` roll likelier), which was left alone rather
 than special-cased.
+
+## Session 70 — a person is not a body, a memory is not a score, and the tick was innocent (2026-11-18)
+
+**The decision the report forced.** The interface called the inhabitants *corpo /
+corpi*, *body / bodies*. Nothing was wrong with the simulation: the sheet of a
+woman with a name, a mother and a memory of a death read `Corpo`, and the drawer
+said `Nessun corpo`. **`body` is the engine's word for the physical record** — the
+thing with mass, water, warmth, a tile and a decay — and it stays where it belongs:
+`Body`, `BodyView`, `bodyId`, the `body.water` fact paths an invented rule is
+written against (that is a wire format: renaming it would rewrite the records of
+every existing world). **The interface says `persona / persone`, `person /
+people`**, and so do the dictionary keys. A unit test reads **both dictionaries
+whole** and fails on any string that calls a person a body, because the failure
+mode of a vocabulary rule is a new sentence written six months later by somebody
+who never read this page. The decision is dated here so no future session can
+reintroduce the word by accident.
+
+**A memory is a store of hours, and the two words are not the same.** The
+chronicle is the world's history, told once, with provenance; a memory is **one
+person's share of it**, partial, weighted by what the hour cost, and it can be
+false. So a record is `{ id, worldId, bodyId, at, kind, about, place, text,
+salience, provenance }` with `kind` a **free string the world writes** — an engine
+enum here would be a closed catalogue of experience, which is the same defect as a
+table of cultural nouns. The id is a digest of what the memory *is*, so a caller
+who writes the same event twice has written one memory; that is also why the store
+is a plain table plus an **external-content FTS5 index with triggers and an
+UPSERT**: `INSERT OR REPLACE` does not fire the delete trigger of a virtual table,
+and the index kept two rows for one id until the test that asserts "same id = one
+memory" caught it. A query is sanitised into a term expression before it reaches
+FTS5 — a person's own remembered line must be searchable, never executable.
+
+**Decomposition is a process on the body, not a catalogue of stages.** A corpse
+does not go through "fresh / bloated / skeleton": it is the same physical record
+losing itself to the air at a rate that warmth multiplies (Q10), that wet air
+raises and frost all but stops, clamped to [0,1] and driven by the same
+`environmentFor` the living read. `DECAY.GONE_AT` removes the record from the
+state; **the death stays in the chronicle and in every memory of it**, so this is
+matter returning to the ground, not a truncation of history.
+
+**The tick was innocent, and that is the useful part of the diagnosis.** The report
+was "the world is laggy, nothing can be done any more". Measured: the tick answers
+in **0.46–3.9 ms per step** on a 240 KB state, while `docker stats` showed **991 MB
+of block I/O in 23 minutes** — the whole 730 KB snapshot rewritten **every
+second**. Fixing the report therefore had nothing to do with the simulation: the
+save is now on its own clock (`WORLD.SAVE_SECONDS`, default 10), a paused world
+that has not moved is skipped, a failed write is caught and does not stop the
+world, and a paused world no longer broadcasts a tick every four seconds to say
+nothing. **The second waste came from a unit mismatch**: the will's cadences are
+in *simulated* minutes, so at speed 8192 every question was due on every tick —
+532 asks in 23 minutes for 26 accepted intentions. `WILL.MIN_REAL_MS` and
+`WILL.MAX_IN_FLIGHT` are **real-time** gates on the questions, not on the world:
+the cadence of the simulation may be anything, and the asking has a floor of its
+own.
+
+**Verdicts.** *Kept*: the tick-payload convention (an interface-only field travels
+with the state), `environmentFor` as the single reader of the air, and the shape of
+`BodyAction` — decomposition is a state of a dead body, not a new verb.
+*Rewritten*: the sheet's memory prose (`body` → `person`), and the journal's
+`body-gone` reason, which the admin panel prints beside the intention.
+*Deleted*: two dead dictionary keys (`nobody`, `bodies`) rather than leaving them
+to be copied by the next sentence. *New*: `packages/memory`, `Body.decay` with
+`decayAfter`, `apps/web/src/render/decay.ts`, `apps/web/src/ui/Memories.tsx`,
+`apps/web/test/terms.test.ts` and `scripts/measure-tick.ts` (the harness that made
+the diagnosis a number instead of an impression).
+
+**Open questions.** (1) The **mourn hold** — the people who knew the dead walk to
+the body and stand there — is the next unit: the grief is already a quantity in the
+relation model and is named in the sheet, but the act that follows it is not
+written. (2) The text of a memory is composed by the server in one language, so an
+Italian reader meets an English line in their own person's Remembers list; a memory
+is a fact with a provenance, and its wording needs a decision of its own (either
+structured facts rendered by the interface, or a language of the world like the
+speech language of session 69). (3) A decayed body leaves the world without a mark
+on the ground: whether the soil should keep something of it (a bone, a richer tile)
+is a question about matter, not about a tombstone.

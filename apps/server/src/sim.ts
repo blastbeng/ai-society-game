@@ -1,5 +1,5 @@
 import {
-  BODY, BodyWorld, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
+  BODY, BodyWorld, DECAY, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
   learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, ruleSignature, spawnBand,
@@ -815,6 +815,14 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // frozen process, must not march away from the clock: the band is brought up
   // to date once instead of walking the gap for an hour of real time.
   if (rt.row.tick - rt.sim.lastBodyTick > 1e-6) rt.sim.lastBodyTick = rt.row.tick;
+  // A body the air has taken back entirely leaves the state: there is nothing
+  // left to draw, to perceive or to visit. It is not a truncation of history —
+  // the death is in the chronicle and in the memories of everybody who was
+  // there — it is matter returning to the ground, and the record of it stops
+  // being a body. The replacement is a new array, never a mutation in place:
+  // the body layer and the browser both compare by identity.
+  const gone = rt.sim.bodies.filter((b) => b.cause && (b.decay ?? 0) >= DECAY.GONE_AT);
+  if (gone.length) rt.sim.bodies = rt.sim.bodies.filter((b) => !(b.cause && (b.decay ?? 0) >= DECAY.GONE_AT));
   return out;
 }
 

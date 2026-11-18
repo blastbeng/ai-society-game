@@ -1,6 +1,6 @@
 import type {
   ChronicleEvent, ClimateFieldView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue, LlmLogEntry, LlmPayload,
-  LlmProbeResult, PlayerView, PublicWorld, Session, SpeakView, WorldState,
+  LlmProbeResult, MemoryHit, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -60,6 +60,13 @@ export const api = {
   // always recorded. A refusal is a status with a code the sheet can explain.
   conversation: (bodyId: string, limit = 20): Promise<{ bodyId: string; exchanges: ExchangeView[] }> =>
     request(`/api/world/body/${encodeURIComponent(bodyId)}/conversation?limit=${limit}`),
+  /**
+   * What this body remembers — the last things it lived, or the ones its own
+   * words reach. A store of its own, not the chronicle.
+   */
+  memories: (bodyId: string, query = '', limit = 40): Promise<{
+    bodyId: string; worldId: string; query: string; total: number; at: number; memories: MemoryHit[];
+  }> => request(`/api/world/body/${encodeURIComponent(bodyId)}/memories?limit=${limit}${query ? `&q=${encodeURIComponent(query)}` : ''}`),
   speak: (bodyId: string, words: string, lang: 'it' | 'en'): Promise<SpeakView> =>
     request(`/api/world/body/${encodeURIComponent(bodyId)}/speak`, { method: 'POST', body: JSON.stringify({ words, lang }) }),
   gift: (bodyId: string, kind: 'food' | 'water'): Promise<GiftView> =>

@@ -11,6 +11,19 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-18, session 70): **the interface calls them people.** "Corpo",
+  "Corpi", "Nessun corpo", "il corpo è morto", "Corpi in vista" were on the sheet of
+  somebody with a name and a mother. `body` is the engine's word for the physical
+  record (mass, water, warmth, the thing the world moves and buries); the interface
+  now says **persona / persone** and **person / people**, in 57 strings of both
+  dictionaries, and the two noun keys are `person` / `people` rather than `body` /
+  `bodies`. `apps/web/test/terms.test.ts` reads **both dictionaries whole** and fails
+  on any string containing the engine's word (plus `corpse`, `cadavere`, `salma`), so
+  a later session cannot reintroduce it by writing one new sentence; the same file
+  renders the sheet and checks the words that reach the markup, and the journal's
+  `body-gone` reason — which the admin panel prints beside the intention — is now
+  `person-gone`. Internal identifiers (`Body`, `BodyView`, `bodyId`, the
+  `body.water` fact paths of an invented rule) are the wire format and stay.
 - Fixed (2026-11-17, session 63): **the chain walks breadth first, and the model
   that answers is asked second.** The report was "the fallback never arrives, yet
   the same model answers when I ask it directly", and the journal of the
@@ -6318,6 +6331,105 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 70 — what was lived is remembered, what is dead returns to the ground, the world stops rewriting itself, and the interface says people (2026-11-18)
+
+**Four units, and the report behind each one**: a memory that did not exist, a
+corpse that never went back to the ground, a world that had become unplayable, and
+an interface that called people bodies.
+
+1. **`packages/memory` — a person's own store of hours.** The chronicle is the
+   world's history, told once; a memory is one person's share of it, partial and
+   weighted by what the hour cost. `MemoryRecord { id, worldId, bodyId, at, kind,
+   about, place, text, salience, provenance }` — `kind` is a free string the world
+   writes, never an engine enum — and a store with `remember`, `rememberAll`,
+   `recall` (FTS5, salience and recency ordering, optional `kinds` filter),
+   `recent`, `count`, `forget`, `forgetBody`. **Two decisions in the storage**: the
+   rows live in a plain table with `id TEXT PRIMARY KEY` and an **external-content
+   FTS5 index** kept in sync by triggers, and a write is an **UPSERT** — because
+   `INSERT OR REPLACE` does not fire the delete trigger of an FTS5 virtual table, so
+   writing the same id twice left two entries in the index (measured: 2 rows for one
+   memory, and the test that asserts "same id = one memory" is what caught it). The
+   id is `memoryId(record)` — a sha1 of what the memory *is* — so a caller never
+   tracks a counter. `searchTerms` sanitises a query into `"w"* OR …` (≤12 words,
+   ≥2 letters), so a hostile line of text is searched for and never parsed as FTS5
+   syntax. 10 tests in `packages/memory/test/memory.test.ts`, including persistence
+   across a reopen.
+   **Wired into the world**: `data/memory.db` is opened by the server, `rememberDeath`
+   writes a `death` memory for every living person who has a bond with the dead or
+   saw them die (`salience = 0.4 + contacts/40 + affection·0.4`), `rememberTalk`
+   writes both participants' `talk` memory, and `GET /api/world/body/:id/memories?q=`
+   serves them (world access required, `NO_BODY` when there is no such person). The
+   sheet has a **Remembers** section with a debounced search, the kind as a chip and
+   two empty states (nothing lived yet / nothing on this).
+2. **The dead go back to the ground.** A body that dies is not removed from the
+   world by the event: it lies where it fell and the air takes it back at a rate.
+   `DECAY = { RATE_PER_DAY: 0.09, REFERENCE_C: 15, Q10: 2, MOISTURE_GAIN: 0.8,
+   FROST_SLOW: 0.2, GONE_AT: 0.995 }` in `packages/world/src/params.ts`, and
+   `decayAfter(decay, { airC, wetness }, dtMinutes)` is a **process, not a
+   catalogue of stages**: Q10 warmth, faster in wet air, all but stopped by frost,
+   clamped to [0,1]. It runs on every dead body before the living loop, using the
+   same `environmentFor` the living read, and it is in the snapshot (`Body.decay`,
+   absent in older saves and normalised to 0). At `GONE_AT` the record leaves
+   `rt.sim.bodies` — matter returning to the ground, not a truncation: the death
+   stays in the chronicle and in the memories of the people who knew them. The map
+   shows it: `apps/web/src/render/decay.ts` (pure, tested) tints white → grey-brown,
+   sinks the sprite by at most 3 px and fades it to 0.7, and the sheet says how much
+   the ground has taken. 7 tests in `packages/world/test/decay.test.ts`, 4 in
+   `apps/web/test/decay.test.ts`.
+3. **The world was laggy, and the tick was not the cause.** Measured, not guessed:
+   `scripts/measure-tick.ts` (new) steps the simulation at four ages of a world and
+   reports **74 KB of state at day 0 (3.98 ms/step) and 222–251 KB by day 20–100
+   (0.46–3.9 ms/step, worst 57 ms)** — the tick answers in milliseconds while the
+   player waits seconds. `docker stats` on the deployment showed the reason:
+   **991 MB of block I/O in 23 minutes**, because a 730 KB snapshot was rewritten
+   **every second**. So: `WORLD.SAVE_SECONDS = 10` (a documented parameter) and the
+   save is on its own clock, skipping a paused world that has not moved, wrapped in
+   a `try` so a failed write never stops the world. Second waste: the will's
+   cadences are in **simulated minutes**, so at speed 8192 every question came due
+   on every tick — **532 asks in 23 minutes for 26 accepted intentions**, six
+   independent question kinds each with its own in-flight flag. Now
+   `WILL = { MIN_REAL_MS: 1200, MAX_IN_FLIGHT: 2 }`: one question per person per
+   1.2 s of real time and never more than two in flight, with `heldBack` counted in
+   the status. Third: a paused world broadcast a tick every 4 s to say nothing.
+   Tests: `apps/server/test/will-floor.test.ts` — 200 ticks at 8192× produce **42
+   asks with the floor and 200 without**, and the ceiling holds at 1 in flight.
+   Every other test that builds a `Deliberator` now spreads `GATE_OFF`
+   (`minRealMs: 0`) and says why: a gate in real time must never decide whether a
+   test that walks simulated days in milliseconds passes. (It did decide, in
+   `invent`, `naming`, `talk`, `will` and `collective`: the floor turned a green
+   suite red until the tests declared they are not the deployment.)
+4. **The interface says people.** See the bullet at the head of this file: 57
+   strings, both languages, key `person`/`people`, guarded by
+   `apps/web/test/terms.test.ts`.
+
+**The picture**: the sheet of a person now reads `Persona · senza nome` with
+`Ricorda · 3 cose che ha vissuto`, `Persone in vista`, and for a dead one
+`Non è più · 38% resa alla terra`; the Codex says `27 persone la possiedono`; the
+chronicle says `Una persona è morta`; the empty world says `{n} persone giaccono
+dove sono cadute`.
+
+**What is not done, and is declared**: the **mourn hold** — a death that makes the
+people who knew the dead walk to the body and stand there — is the next unit. The
+grief is already a quantity (`relation.grieved`, felt and named in the sheet); the
+act that follows it is not written, so a death today changes a bond and a memory
+and nothing that can be seen on the map. The text of a memory is composed by the
+server in one language (`"<name> died of <cause>"`), so an Italian reader meets an
+English line in the Remembers list: a memory is a fact with a provenance, and its
+wording needs its own decision (structured facts rendered by the interface, or a
+language of the world like `WORLD_SPEECH_LANG`), declared as debt rather than
+patched with a second hand-written sentence.
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|limit"` over the files this session touched. `packages/memory/src/index.ts`: `LIMIT ${limit}` clamped to 1–500 is the **page of a query** — what a caller asked for, never what the store keeps — and `slice(0, 12)` / `slice(0, 24)` are the sanitised search terms and the id's digest length. `apps/server/src/deliberate.ts`: the slices are telemetry (`slice(0, 240)`, `slice(0, 400)`), the question batches already documented in earlier sessions, and the new `WILL.MAX_IN_FLIGHT = 2`, a ceiling on **questions in flight in real time**, not on the state. `packages/world/src/body.ts`: caches and compaction (pick marks, routes), with the pre-existing comment that they are caches and not caps. **No new bound on the simulated state.** The one *removal* — a body whose `decay >= GONE_AT` leaves `rt.sim.bodies` — returns matter to the ground: the death stays in the chronicle and in every memory of it, so nothing that happened is truncated |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|game over\|level up)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **1 hit**: `ui/extinct.ts:4`, the comment that forbids a game over. `\bscore\b` → **21**, all legitimate: 16 are the spawn candidate's **suitability** (`spawn.ts`, `types.ts`, `App.tsx`) and 5 are comments stating that a memory, a policy, a person's record and the journal are *not* scores. The new panel lists what a person remembers, with a search; it grades nobody and asks for nothing, and its two empty states say exactly that. No state machine ends the world |
+| 2D isometric | `grep -rniE "from 'three\|from \"three\|babylon\|voxel\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0 hits**. The only drawing change is `apps/web/src/render/decay.ts`, a **pure function of the state** (tint white → grey-brown, sink ≤ 3 px, alpha ≥ 0.7) applied to a sprite that is already y-sorted on its own footprint: no mesh, no camera move, no elevation invented — the body is drawn on its tile, and the sink is bounded and documented as the drawing of a body the ground is taking. Elevation levels, sorting, shadows and north-up are untouched |
+| Scale | Untouched: no sprite size, zoom or follow path is in the diff. `apps/web/test/bodysprite.test.ts` (human height at every `ZOOM_LEVEL`) and `follow.test.ts` are in the green suite below |
+| Purity | `packages/world/test/purity.test.ts` green. The unit adds no cultural noun: `DECAY` is a rate of the air (`RATE_PER_DAY`, `Q10`, frost), `MemoryRecord.kind` is a **free string the world writes** (never an engine enum), and the interface words are `persona/persone`, `person/people`, `ricorda/remembers`. `body-gone` → `person-gone` is a journal code, not a category of the world |
+| Idle run | On the deployed stack, nobody touching it (see §7 Hosts): `/api/status` before and after a real-time window, the chronicle grows with events the simulation produced on its own — no player action, no admin act, no LLM call inside the tick |
 
 ### Session 68 — one provider per group, and a truncation that is not an error (2026-11-17)
 

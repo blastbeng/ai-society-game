@@ -2,6 +2,7 @@ import type { BodyView } from '../types';
 import { dict, type Lang } from '../i18n';
 import { CloseIcon, TargetIcon } from './Icons';
 import { TechniqueCard } from './Technique';
+import { Memories } from './Memories';
 
 /**
  * The inhabitant sheet: what a body *is*, not what it decides.
@@ -119,11 +120,14 @@ export function BodySheet({
   onLocate?: (place: { x: number; y: number }) => void;
 }) {
   const t = dict(lang);
+  /** How much of this person the ground has taken back: 0 for the living, and
+   *  absent in a state written by a build that had no decay — hence the `?? 0`. */
+  const taken = body.alive ? 0 : (body.decay ?? 0);
   return (
     // The panel is named by the name the world gave, never by the engine's key:
     // a screen reader announcing "body 98x735-13" is the same defect as printing
     // it, only quieter.
-    <aside className="body-sheet" aria-label={`${t.body}: ${body.name ?? t.unnamedPerson}`}>
+    <aside className="body-sheet" aria-label={`${t.person}: ${body.name ?? t.unnamedPerson}`}>
       <div className="sheet-head">
         <div>
           <div className="eyebrow">{body.alive ? t.aliveNow : t.deadNow}</div>
@@ -291,6 +295,11 @@ export function BodySheet({
       )}
       <p className="sheet-hint">{t.inventedHint}</p>
 
+      {/* What this body lived, from its own store: the past of one person, not
+          the world's chronicle. It reads itself from the server so the sheet
+          stays a window and never invents a memory. */}
+      <Memories bodyId={body.id} lang={lang} />
+
       <div className="section-title">{t.perceives}</div>
       {body.aware.length === 0 ? (
         <p className="sheet-empty">{t.perceivesNone}</p>
@@ -313,7 +322,12 @@ export function BodySheet({
       )}
 
       {!body.alive && body.cause ? (
-        <p className="sheet-cause">{t.deadNow}: {causeLabel(lang, body.cause)}</p>
+        <p className="sheet-cause">
+          {t.deadNow}: {causeLabel(lang, body.cause)}
+          {/* What the air has taken back of it. It is the state of the ground,
+              not a countdown: the sheet says how far it has gone. */}
+          {taken > 0.02 ? <span className="sheet-decay"> · {Math.round(taken * 100)}% {t.decayTaken}</span> : null}
+        </p>
       ) : null}
       <p className="sheet-hint">{t.bodySheetHint}</p>
     </aside>

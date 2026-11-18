@@ -5,6 +5,16 @@ import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, prepareSave, type SimEvent, type WorldRuntime } from '../src/sim';
 
 /**
+ * How often the will may ask is a **real-time** gate (`WILL.MIN_REAL_MS`): the
+ * cadences of a question are in simulated minutes, so at a fast clock every
+ * question is due on every tick. A test that walks simulated days in a few real
+ * milliseconds would therefore ask a handful of questions and report the world
+ * as broken; the floor has its own test (`will-floor.test.ts`) and every other
+ * test here says it is off.
+ */
+const GATE_OFF = { minRealMs: 0 } as const;
+
+/**
  * Naming, asked outside the tick.
  *
  * What is proven here is the boundary and the fallback, never a model's taste:
@@ -80,7 +90,7 @@ describe('the band names its people', () => {
       because: 'two short sounds, the second shared',
     });
     const events: SimEvent[] = [];
-    const deliberator = new Deliberator({ client: client(() => ({ content: answer })), emit: (e) => events.push(e) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: answer })), emit: (e) => events.push(e) });
 
     await nameEverybody(deliberator, rt);
 
@@ -99,7 +109,7 @@ describe('the band names its people', () => {
     const rt = runtime();
     const people = rt.sim.bodies;
     const same = JSON.stringify({ names: people.map((b) => ({ id: b.id, parts: ['Aru'] })) });
-    const deliberator = new Deliberator({ client: client(() => ({ content: same })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: same })) });
 
     await nameEverybody(deliberator, rt);
 
@@ -117,7 +127,7 @@ describe('the band names its people', () => {
     const child = rt.sim.bodies[rt.sim.bodies.length - 1];
     const mother = rt.sim.bodies.find((b) => b.sex === 'female' && b.id !== child.id)!;
     child.motherId = mother.id;
-    const deliberator = new Deliberator({ client: null });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null });
 
     await nameEverybody(deliberator, rt);
 
@@ -135,7 +145,7 @@ describe('the band names what it has worked out', () => {
     const holders = rt.sim.bodies.slice(0, 3);
     for (const body of holders) body.techniques.push(held(rt, body.id));
     const events: SimEvent[] = [];
-    const deliberator = new Deliberator({
+    const deliberator = new Deliberator({ ...GATE_OFF,
       client: client(() => ({ content: JSON.stringify({ word: 'Karu', kind: 'Pek', because: 'the ground gives more' }) })),
       emit: (e) => events.push(e),
     });
@@ -160,7 +170,7 @@ describe('the band names what it has worked out', () => {
     const untried = held(rt, body.id);
     untried.rule.adoption.realisations = 0;
     body.techniques.push(untried);
-    const deliberator = new Deliberator({ client: client(() => ({ content: '{}' })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: '{}' })) });
 
     expect(deliberator.maybeNameConcept(rt)).toBeNull();
     expect(body.lexicon).toHaveLength(0);
@@ -170,7 +180,7 @@ describe('the band names what it has worked out', () => {
     const rt = runtime();
     const body = rt.sim.bodies[0];
     body.techniques.push(held(rt, body.id));
-    const deliberator = new Deliberator({ client: null });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null });
 
     await deliberator.maybeNameConcept(rt);
 
@@ -216,7 +226,7 @@ describe('a naming question asks for room to answer', () => {
   it('asks for the batch\'s room, not the default of the engine', async () => {
     const rt = runtime();
     const recorder = asked();
-    const deliberator = new Deliberator({ client: recorder.client });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: recorder.client });
 
     await deliberator.maybeName(rt);
 
@@ -232,7 +242,7 @@ describe('a naming question asks for room to answer', () => {
     const body = rt.sim.bodies[0];
     body.techniques.push(held(rt, body.id));
     const recorder = asked();
-    const deliberator = new Deliberator({ client: recorder.client });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: recorder.client });
 
     await deliberator.maybeNameConcept(rt);
 

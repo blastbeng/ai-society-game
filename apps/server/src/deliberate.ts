@@ -19,7 +19,7 @@
  */
 
 import {
-  BODY, COLLECTIVE, NAMING, ONTOLOGY, TALK, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate, copyWord,
+  BODY, COLLECTIVE, NAMING, ONTOLOGY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate, copyWord,
   factsOfBody, knows, nameIdea, nameText, openTalk, proposeFromHistory, reflexChoices, ruleSignature, talkCandidate,
   wordFor, worldTime,
   type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
@@ -39,6 +39,7 @@ import {
   reflexName, type BandHabit, type PersonName, type PersonToName,
 } from '@ais/world/naming';
 import { LlmClient, LlmUnavailable, jsonFromText, type LlmMetrics } from '@ais/llm';
+import { memoryId, type MemoryRecord, type MemoryStore } from '@ais/memory';
 import { noteProduced, type SimEvent, type WorldRuntime } from './sim';
 
 /** One answered deliberation, as it is persisted and replayed. */
@@ -143,6 +144,15 @@ export interface WillStatus {
   namedIdeas: number;
   refusedWords: number;
   lastNameConceptTick: number | null;
+  /**
+   * The council's own clock: how many questions are outstanding, how many the
+   * real-time floor or the ceiling has held back since the process started, and
+   * the floor itself. A world observed at 8192x shows its cost here.
+   */
+  outstanding: number;
+  heldBack: number;
+  minRealMs: number;
+  maxInFlight: number;
   llm: LlmMetrics;
 }
 
@@ -178,6 +188,26 @@ export interface DeliberatorOptions {
    * idea the world had lost has come back.
    */
   emit?: (event: SimEvent, rt: WorldRuntime) => void;
+  /**
+   * The least real time between two questions of the same kind, in milliseconds
+   * (`WILL.MIN_REAL_MS`). A cadence is expressed in the world's own minutes; the
+   * council that answers it is a finite resource on a wall clock, and without
+   * this floor a world observed at 8192x asks on every tick — see the parameter
+   * itself for the measurement that found it.
+   */
+  minRealMs?: number;
+  /** How many questions of the whole will may be outstanding at once (`WILL.MAX_IN_FLIGHT`). */
+  maxInFlight?: number;
+  /**
+   * Where what a body lived is written down, so that it can be recalled later.
+   * The store is not state of the world and never enters the snapshot: it is the
+   * mind's own record of the hours it has had, and a world with no store is a
+   * world whose people remember nothing beyond their bonds — which is exactly
+   * what the engine was before the store existed.
+   */
+  memory?: MemoryStore | null;
+  /** The clock the floor is measured on. Injectable so a test need not sleep. */
+  now?: () => number;
 }
 
 export class Deliberator {
@@ -219,6 +249,18 @@ export class Deliberator {
   private lastTalkTick: number | null = null;
   private talkInFlight = false;
   private talked = 0;
+  /** The real clock the floor is measured on, and the floor itself. */
+  private readonly minRealMs: number;
+  private readonly maxInFlight: number;
+  private readonly now: () => number;
+  /** When each kind of question was last actually put to the council, by clock. */
+  private readonly askedAt = new Map<string, number>();
+  /** Where a body's hours are written down, if the deployment has a store. */
+  private readonly memory: MemoryStore | null;
+  /** How many questions of any kind are outstanding right now. */
+  private outstanding = 0;
+  /** Questions the floor or the ceiling held back, and how many were put. */
+  private heldBack = 0;
   /**
    * Whether these two have spoken before, in this world's own memory of them.
    *
@@ -258,6 +300,41 @@ export class Deliberator {
     this.talkLang = opts.talkLang ?? 'it';
     this.broadcast = opts.broadcast ?? null;
     this.emit = opts.emit ?? null;
+    this.minRealMs = opts.minRealMs ?? WILL.MIN_REAL_MS;
+    this.maxInFlight = opts.maxInFlight ?? WILL.MAX_IN_FLIGHT;
+    this.now = opts.now ?? (() => Date.now());
+    this.memory = opts.memory ?? null;
+  }
+
+  /**
+   * May this kind of question be put to the council now?
+   *
+   * Two limits, both in real time and both about the council and never about the
+   * world: the same kind of question not more often than `minRealMs`, and never
+   * more than `maxInFlight` questions of any kind outstanding. A question the
+   * gate holds back is not lost — the world will ask it again on a later turn,
+   * because the cadence that decides *whether* to ask is the world's own clock
+   * and it will still be due.
+   */
+  private gate(kind: string): boolean {
+    if (this.outstanding >= this.maxInFlight) {
+      this.heldBack++;
+      return false;
+    }
+    const at = this.now();
+    const last = this.askedAt.get(kind);
+    if (this.minRealMs > 0 && last != null && at - last < this.minRealMs) {
+      this.heldBack++;
+      return false;
+    }
+    this.askedAt.set(kind, at);
+    this.outstanding++;
+    return true;
+  }
+
+  /** A question that was put to the council has ended, however it ended. */
+  private settled(): void {
+    this.outstanding = Math.max(0, this.outstanding - 1);
   }
 
   get enabled(): boolean {
@@ -294,6 +371,10 @@ export class Deliberator {
       namedIdeas: this.namedIdeas,
       refusedWords: this.refusedWords,
       lastNameConceptTick: this.lastNameConceptTick,
+      outstanding: this.outstanding,
+      heldBack: this.heldBack,
+      minRealMs: this.minRealMs,
+      maxInFlight: this.maxInFlight,
       llm: this.client
         ? this.client.metrics()
         : {
@@ -326,11 +407,13 @@ export class Deliberator {
     // no body is asked twice before the others have been asked once.
     const body = living[this.cursor % living.length];
     this.cursor++;
+    // The world's own cadence said yes; the council's clock has the last word.
+    if (!this.gate('ask')) return null;
     this.lastAskTick = tick;
     this.inFlight = true;
     // The caller is the ticker and it does not await this: the world keeps
     // going whether or not a model ever answers.
-    return this.ask(rt, body.id, tick).finally(() => { this.inFlight = false; });
+    return this.ask(rt, body.id, tick).finally(() => { this.inFlight = false; this.settled(); });
   }
 
   /**
@@ -349,9 +432,10 @@ export class Deliberator {
     if (this.lastConveneTick != null && tick - this.lastConveneTick < this.conveneCadence) return null;
     const cluster = collectiveCandidate(rt.bodyWorld, rt.sim.bodies, tick);
     if (!cluster) return null;
+    if (!this.gate('convene')) return null;
     this.lastConveneTick = tick;
     this.conveneInFlight = true;
-    return this.convene(rt, cluster, tick).finally(() => { this.conveneInFlight = false; });
+    return this.convene(rt, cluster, tick).finally(() => { this.conveneInFlight = false; this.settled(); });
   }
 
   private async convene(rt: WorldRuntime, cluster: CollectiveCluster, tick: number): Promise<void> {
@@ -494,7 +578,9 @@ export class Deliberator {
         this.accepted++;
       } else if (verdict.intention) {
         entry.accepted = false;
-        entry.reason = 'body-gone';
+        // Shown in the journal beside the intention, so it names a person, not
+        // the physical record the engine holds.
+        entry.reason = 'person-gone';
         this.refused++;
       } else {
         this.refused++;
@@ -534,10 +620,11 @@ export class Deliberator {
     if (!able.length) return null;
     const body = able[this.inventCursor % able.length];
     this.inventCursor++;
+    if (!this.gate('invent')) return null;
     this.lastInventTick = tick;
     this.inventInFlight = true;
     // The caller is the ticker and it does not await this.
-    return this.askConcept(rt, body.id, tick).finally(() => { this.inventInFlight = false; });
+    return this.askConcept(rt, body.id, tick).finally(() => { this.inventInFlight = false; this.settled(); });
   }
 
   private async askConcept(rt: WorldRuntime, bodyId: string, tick: number): Promise<void> {
@@ -676,9 +763,10 @@ export class Deliberator {
     if (this.lastNameTick != null && tick - this.lastNameTick < this.namingCadence) return null;
     const unnamed = rt.sim.bodies.filter((b) => !b.cause && !b.name);
     if (!unnamed.length) return null;
+    if (!this.gate('name')) return null;
     this.lastNameTick = tick;
     this.nameInFlight = true;
-    return this.nameBand(rt, unnamed, tick).finally(() => { this.nameInFlight = false; });
+    return this.nameBand(rt, unnamed, tick).finally(() => { this.nameInFlight = false; this.settled(); });
   }
 
   /**
@@ -874,9 +962,10 @@ export class Deliberator {
       b.holders.length - a.holders.length
       || a.technique.rule.since - b.technique.rule.since
       || (a.signature < b.signature ? -1 : 1))[0];
+    if (!this.gate('word')) return null;
     this.lastNameConceptTick = tick;
     this.wordInFlight = true;
-    return this.nameIdeaOf(rt, group, tick).finally(() => { this.wordInFlight = false; });
+    return this.nameIdeaOf(rt, group, tick).finally(() => { this.wordInFlight = false; this.settled(); });
   }
 
   private async nameIdeaOf(
@@ -1039,6 +1128,11 @@ export class Deliberator {
     if (this.lastTalkTick != null && tick - this.lastTalkTick < this.talkCadence) return null;
     const pair = talkCandidate(rt.sim.bodies, tick);
     if (!pair) return null;
+    // The hold itself is ordinary world behaviour and costs nothing; it is the
+    // words that are asked of the council, and a conversation opened without
+    // them would be two people standing silently. So the whole question waits
+    // with the others when the council is busy.
+    if (!this.gate('talk')) return null;
     this.lastTalkTick = tick;
     this.talkInFlight = true;
     this.talked++;
@@ -1051,7 +1145,7 @@ export class Deliberator {
     rt.sim.talks = [...rt.sim.talks, talk];
     // The caller is the ticker and it does not await this: the world keeps going
     // whether or not a model ever answers.
-    return this.converse(rt, talk, first).finally(() => { this.talkInFlight = false; });
+    return this.converse(rt, talk, first).finally(() => { this.talkInFlight = false; this.settled(); });
   }
 
   private async converse(rt: WorldRuntime, talk: Talk, first: boolean): Promise<void> {
@@ -1220,6 +1314,7 @@ export class Deliberator {
         },
       }, rt);
     }
+    this.rememberTalk(rt, talk, out);
     // An interface concern only: with nobody watching, the words are said to
     // nobody and the world is exactly the same.
     this.broadcast?.({
@@ -1238,5 +1333,60 @@ export class Deliberator {
       },
       at: tick,
     });
+  }
+
+  /**
+   * What the two of them keep of an exchange, in their own stores.
+   *
+   * Both sides remember it, and each in the first person: the same sentences
+   * seen from either end of the conversation, with the name of the other one and
+   * the minute and the place. The store is a mind's, not the world's — it is not
+   * in the snapshot and the digest never sees it — and the words in it are what
+   * the interface heard, which is the same convention the chronicle follows for
+   * the events it tells.
+   *
+   * Only a conversation that produced something is written down: the silence of
+   * two bodies with nothing to say is a fact of the body layer and needs no
+   * record. A failed write must never stop the world.
+   */
+  private rememberTalk(
+    rt: WorldRuntime,
+    talk: Talk,
+    out: { lines: TalkLine[]; first: boolean; via: 'network' | 'fallback' },
+  ): void {
+    if (!this.memory) return;
+    const said = out.lines
+      .map((line) => line.text.trim())
+      .filter((text) => text.length > 0)
+      .join(' / ')
+      .slice(0, 400);
+    if (!said) return;
+    const a = rt.sim.bodies.find((body) => body.id === talk.a);
+    const b = rt.sim.bodies.find((body) => body.id === talk.b);
+    if (!a || !b) return;
+    const name = (body: WorldRuntime['sim']['bodies'][number]): string =>
+      (body.name ? nameText(body.name) : 'someone');
+    const records: MemoryRecord[] = [
+      { mine: a, other: b },
+      { mine: b, other: a },
+    ].map(({ mine, other }) => {
+      const base = {
+        worldId: rt.row.id,
+        bodyId: mine.id,
+        at: talk.startedAt,
+        kind: 'talk',
+        about: other.id,
+        place: { x: Math.round(talk.x), y: Math.round(talk.y) },
+        text: `I spoke with ${name(other)}: ${said}`,
+        // A first exchange is how a stranger stops being one; the same words
+        // said again between people who know each other are ordinary company.
+        salience: out.first ? 0.5 : 0.3,
+        provenance: out.via === 'network' ? 'talk' : 'talk-silence',
+      };
+      return { id: memoryId(base), ...base };
+    });
+    try {
+      this.memory.rememberAll(records);
+    } catch { /* a memory that cannot be written must not stop the world */ }
   }
 }

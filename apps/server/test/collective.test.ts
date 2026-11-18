@@ -5,6 +5,16 @@ import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, prepareSave, stateDigest, stepRuntime, type SimEvent, type WorldRuntime } from '../src/sim';
 
 /**
+ * How often the will may ask is a **real-time** gate (`WILL.MIN_REAL_MS`): the
+ * cadences of a question are in simulated minutes, so at a fast clock every
+ * question is due on every tick. A test that walks simulated days in a few real
+ * milliseconds would therefore ask a handful of questions and report the world
+ * as broken; the floor has its own test (`will-floor.test.ts`) and every other
+ * test here says it is off.
+ */
+const GATE_OFF = { minRealMs: 0 } as const;
+
+/**
  * The third question: what should we do, we who are in this together (S4).
  *
  * What is proven here: a group that the world finds on its own is asked once,
@@ -65,7 +75,7 @@ describe('a group decides together, and the world does not wait', () => {
     const rt = runtime();
     const tick = stepToGroup(rt);
     const before = stateDigest(rt.row, rt.sim, 0);
-    const deliberator = new Deliberator({
+    const deliberator = new Deliberator({ ...GATE_OFF,
       client: client(() => ({ content: JSON.stringify({ action: 'drink', x: null, y: null, minutes: 15, because: 'we are thirsty' }) })),
     });
     const done = deliberator.maybeConvene(rt);
@@ -97,7 +107,7 @@ describe('a group decides together, and the world does not wait', () => {
     const rt = runtime();
     const tick = stepToGroup(rt);
     const events: SimEvent[] = [];
-    const deliberator = new Deliberator({ client: client(() => ({ reject: true })), emit: (event) => events.push(event) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ reject: true })), emit: (event) => events.push(event) });
     await deliberator.maybeConvene(rt);
 
     // Nothing was journaled — no answer was used — and the group still decided.
@@ -118,8 +128,8 @@ describe('a group decides together, and the world does not wait', () => {
     const a = runtime();
     const b = runtime();
     expect(stepToGroup(a)).toBe(stepToGroup(b));
-    const first = new Deliberator({ client: null });
-    const second = new Deliberator({ client: null });
+    const first = new Deliberator({ ...GATE_OFF, client: null });
+    const second = new Deliberator({ ...GATE_OFF, client: null });
     return Promise.all([first.maybeConvene(a), second.maybeConvene(b)]).then(() => {
       expect(stateDigest(a.row, a.sim, 0)).toBe(stateDigest(b.row, b.sim, 0));
       expect(a.sim.bodies.map((body) => body.intent?.action ?? null))
@@ -130,7 +140,7 @@ describe('a group decides together, and the world does not wait', () => {
   it('refuses an answer the vocabulary does not have, and keeps the group\'s own agreement', async () => {
     const rt = runtime();
     stepToGroup(rt);
-    const deliberator = new Deliberator({ client: client(() => ({ content: '{"action":"sing together"}' })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: '{"action":"sing together"}' })) });
     await deliberator.maybeConvene(rt);
     const entry = rt.sim.journal.find((e) => e.kind === 'collective') as JournalEntry;
     expect(entry.accepted).toBe(false);
@@ -151,7 +161,7 @@ describe('a group decides together, and the world does not wait', () => {
       body.coreC = 37;
       body.injury = 0;
     }
-    const deliberator = new Deliberator({ client: client(() => ({ content: '{"action":"drink"}' })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: '{"action":"drink"}' })) });
     const before = JSON.stringify(rt.sim);
     const done = deliberator.maybeConvene(rt);
     expect(done).toBeNull();

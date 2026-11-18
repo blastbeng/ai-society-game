@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ais/llm": "*",
+    "@ais/memory": "*",
     "@ais/world": "*",
     "@fastify/cookie": "^11.0.2",
     "@fastify/websocket": "^11.1.0",

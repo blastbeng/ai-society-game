@@ -341,6 +341,23 @@ export interface ExchangeView {
   model: string | null;
 }
 
+/**
+ * One thing a body remembers, as its own store holds it: the minute of the
+ * world, what kind of thing it was, who it was about, and the sentence in the
+ * body's own terms. It is not a chronicle entry — the world's history is told
+ * once, this is one body's share of it.
+ */
+export interface MemoryHit {
+  id: string;
+  at: number;
+  kind: string;
+  about: string | null;
+  place: { x: number; y: number } | null;
+  text: string;
+  salience: number;
+  provenance: string;
+}
+
 export interface SpeakView {
   bodyId: string;
   said: string;

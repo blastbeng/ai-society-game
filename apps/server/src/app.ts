@@ -3,10 +3,12 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
+import { join } from 'node:path';
 import { z } from 'zod';
+import { memoryId, openMemory, type MemoryRecord, type MemoryStore } from '@ais/memory';
 import {
   BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris,
-  moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  moonIllumination, nameText, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -63,6 +65,8 @@ export interface ServerOptions {
 export interface ServerContext {
   app: FastifyInstance;
   store: Store;
+  /** The bodies' episodic memory: a file of its own, not part of the snapshot. */
+  memory: MemoryStore;
   runtimes: Map<string, WorldRuntime>;
   startTicker: () => () => void;
   close: () => Promise<void>;
@@ -280,6 +284,16 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       }
     }
   };
+  /**
+   * The episodic memory of the bodies: a file of its own, beside the world's.
+   *
+   * It is not in the snapshot on purpose. The snapshot is the world and must
+   * stay small and whole (see `WORLD.SAVE_SECONDS`: it is rewritten every few
+   * seconds), while a memory store grows with every hour every body lives and
+   * has no cap. The two are queried differently, they grow differently, and a
+   * mind's past does not need to travel with the digest of the world.
+   */
+  const memory = openMemory(process.env.MEMORY_FILE || join(dataDir, 'memory.db'));
   const runtimes = new Map<string, WorldRuntime>();
   const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
   for (const row of allWorlds) {
@@ -302,10 +316,62 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   const record = (event: SimEvent, rt: WorldRuntime): void => {
     const stored = store.insertEvent(rt.row.id, rt.row.tick, event.kind, event.severity, event.data);
     store.saveWorld(prepareSave(rt));
+    rememberDeath(event, rt);
     broadcast({
       type: 'event',
       event: { id: stored.id, tick: stored.tick, kind: stored.kind, severity: stored.severity, data: event.data },
     });
+  };
+  /**
+   * A death is remembered by everybody who knew the one who died or saw it
+   * happen — in their own store, with the minute and the place of it.
+   *
+   * This is not a display: a body's memories are the material its mind reaches
+   * for (the store is queried with the body's own words, and the sheet shows
+   * what it holds), and it is the only way a death outlives the instant it
+   * happened. What is *not* here is any narrative: the sentence is the bare fact
+   * of the world — who, of what, where — and no meaning is put on it by the
+   * engine. Meaning, if there is any, is the band's business.
+   */
+  const rememberDeath = (event: SimEvent, rt: WorldRuntime): void => {
+    if (event.kind !== 'death') return;
+    const data = event.data as { bodyId?: string; cause?: string; x?: number; y?: number };
+    const deadId = typeof data.bodyId === 'string' ? data.bodyId : '';
+    if (!deadId) return;
+    const dead = rt.sim.bodies.find((b) => b.id === deadId);
+    if (!dead) return;
+    const name = dead.name ? nameText(dead.name) : 'someone';
+    const cause = typeof data.cause === 'string' ? data.cause : 'unknown';
+    const where = { x: Math.round(dead.x), y: Math.round(dead.y) };
+    const text = `${name} died of ${cause}`;
+    const records: MemoryRecord[] = [];
+    for (const body of rt.sim.bodies) {
+      if (body.id === deadId || body.cause) continue;
+      const bond = body.bonds[deadId];
+      const saw = body.aware.some((p) => p.id === deadId);
+      if (!bond && !saw) continue;
+      // What it mattered is what the two had between them: a stranger seen to
+      // fall is a shock, a person one had shared days with is a grief.
+      const closeness = bond
+        ? Math.min(1, 0.4 + (bond.contacts ?? 0) / 40 + (bond.affection ?? 0) * 0.4)
+        : 0.25;
+      const salience = Math.max(0.25, Math.min(1, saw ? closeness : closeness * 0.7));
+      const base = {
+        worldId: rt.row.id,
+        bodyId: body.id,
+        at: rt.row.tick,
+        kind: 'death',
+        about: deadId,
+        place: where,
+        text,
+        salience,
+        provenance: 'death',
+      };
+      records.push({ id: memoryId(base), ...base });
+    }
+    try {
+      memory.rememberAll(records);
+    } catch { /* a memory that cannot be written must not stop the world */ }
   };
   const deliberator = new Deliberator({
     client: llm,
@@ -319,6 +385,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // the same convention by which the chronicle tells its events in the
     // reader's language while the world's invented words are never translated.
     talkLang: process.env.WORLD_SPEECH_LANG === 'en' ? 'en' : 'it',
+    // What the people of this world keep of the hours they live. Without a
+    // store the world is exactly as it was before there was one.
+    memory,
   });
   /**
    * The player's hand: speech and matter, outside the tick and never awaited by
@@ -672,6 +741,42 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // policy and, per body, whether its own outcomes prove it has changed.
       // The journal rows are the witness of the last steps, not a copy of them.
       policy: { ...policySummary(rt), journal: store.listPolicySteps(rt.row.id, 8) },
+    };
+  });
+
+  /**
+   * What one body remembers, by the words it remembers them by.
+   *
+   * A mind's store, read for the sheet: the last things this body lived, or the
+   * ones that mention what the viewer asks about. It is not a view of the world
+   * and not a chronicle of it — the same death is in the chronicle once, and in
+   * the store of everyone who was there, each with its own weight. Nothing here
+   * is a score: a memory is not a point, and no total of them grades anybody.
+   */
+  app.get('/api/world/body/:id/memories', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const params = z.object({ id: z.string().min(1).max(120) }).safeParse(req.params);
+    if (!params.success) return reply.code(400).send({ error: 'BAD_REQUEST' });
+    const query = z.object({
+      q: z.string().max(200).optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }).safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ error: 'BAD_REQUEST' });
+    const body = rt.sim.bodies.find((b) => b.id === params.data.id);
+    if (!body) return reply.code(404).send({ error: 'NO_BODY' });
+    const text = (query.data.q ?? '').trim();
+    const limit = query.data.limit ?? 40;
+    const memories = text
+      ? memory.recall(body.id, text, { limit })
+      : memory.recent(body.id, { limit });
+    return {
+      bodyId: body.id,
+      worldId: rt.row.id,
+      query: text,
+      total: memory.count(body.id),
+      at: rt.row.tick,
+      memories,
     };
   });
 
@@ -1402,6 +1507,16 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * rows again from its own steps, and a restart simply starts the note at zero.
    */
   const policyJournals = new Map<string, number>();
+  /**
+   * When each world was last written to its row, by real clock, and the minute
+   * that row holds. A snapshot is the whole state (see `WORLD.SAVE_SECONDS`:
+   * 74 KB at t=0, 730 KB at day 319), so writing it on every tick is a gigabyte
+   * of SD-card writes a quarter of an hour and a cost that grows with the age of
+   * the world. The cadence is persistence only: nothing is dropped, and an act
+   * of the player still saves at once through `applySavedWorld`.
+   */
+  const savedAt = new Map<string, { at: number; tick: number }>();
+  const saveCadenceMs = Math.max(1000, Math.round(WORLD.SAVE_SECONDS * 1000));
   const startTicker = (): (() => void) => {
     if (ticker) return () => undefined;
     let counter = 0;
@@ -1471,6 +1586,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       });
       if (counter % 4 === 0) {
         for (const rt of runtimes.values()) {
+          // A paused world has nothing new to say: its minute does not move, its
+          // bodies do not move, and the screen that shows it would re-render the
+          // same picture four times a second. Everything that can change a
+          // paused world — a pause, a speed, an act, a word — travels on its own
+          // message, so nothing is lost by silence here.
+          if (rt.row.paused) continue;
           // Everything the map draws that the world itself can change travels
           // with the tick, because a storm the world raised, a crater it struck
           // and a fire it started have no act behind them: the only way the
@@ -1492,8 +1613,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
             ground: rt.sim.ground,
             fires: rt.sim.fires,
           });
-          store.saveWorld(prepareSave(rt));
         }
+      }
+      // The snapshot, on its own clock: at most once per `WORLD.SAVE_SECONDS`,
+      // and never for a world that is paused and has not moved since the last
+      // write. An act that changes the world saves at once on its own path, so
+      // this timer only ever covers the world living by itself.
+      const at = Date.now();
+      for (const rt of runtimes.values()) {
+        const last = savedAt.get(rt.row.id);
+        const moved = !last || last.tick !== rt.row.tick;
+        if (!moved && rt.row.paused) continue;
+        if (last && at - last.at < saveCadenceMs) continue;
+        try {
+          store.saveWorld(prepareSave(rt));
+          savedAt.set(rt.row.id, { at, tick: rt.row.tick });
+        } catch { /* a failed write must never stop the world; the next one retries */ }
       }
     }, 250);
     return () => {
@@ -1517,10 +1652,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     }
     sockets.clear();
     await app.close();
+    memory.close();
     store.close();
   };
 
-  return { app, store, runtimes, startTicker, close };
+  return { app, store, memory, runtimes, startTicker, close };
 }
 
 function safeJson(value: string): unknown {

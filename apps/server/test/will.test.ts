@@ -6,6 +6,16 @@ import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
 
 /**
+ * How often the will may ask is a **real-time** gate (`WILL.MIN_REAL_MS`): the
+ * cadences of a question are in simulated minutes, so at a fast clock every
+ * question is due on every tick. A test that walks simulated days in a few real
+ * milliseconds would therefore ask a handful of questions and report the world
+ * as broken; the floor has its own test (`will-floor.test.ts`) and every other
+ * test here says it is off.
+ */
+const GATE_OFF = { minRealMs: 0 } as const;
+
+/**
  * The will outside the tick.
  *
  * What is proven here is the boundary, not a model's quality: an answer that
@@ -50,7 +60,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
     const rt = runtime();
     const body = rt.sim.bodies[0];
     const before = stateDigest(rt.row, rt.sim, 0);
-    const deliberator = new Deliberator({
+    const deliberator = new Deliberator({ ...GATE_OFF,
       client: client(() => ({ content: JSON.stringify({ action: 'wander', x: body.x + 3, y: body.y, minutes: 5, because: 'a walk' }) })),
     });
     const done = deliberator.maybe(rt);
@@ -73,7 +83,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
 
   it('journals a refusal instead of forgetting it: the answer was used, by being rejected', async () => {
     const rt = runtime();
-    const deliberator = new Deliberator({ client: client(() => ({ content: '{"action":"sing a song"}' })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: '{"action":"sing a song"}' })) });
     await deliberator.maybe(rt);
     expect(rt.sim.journal).toHaveLength(1);
     expect(rt.sim.journal[0].accepted).toBe(false);
@@ -88,7 +98,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
     const rt = runtime();
     const body = rt.sim.bodies[0];
     const before = JSON.stringify(rt.sim);
-    const deliberator = new Deliberator({ client: client(() => ({ reject: true })) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ reject: true })) });
     await deliberator.maybe(rt);
     expect(rt.sim.journal).toHaveLength(0);
     expect(JSON.stringify(rt.sim)).toBe(before);
@@ -118,7 +128,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
         }) as unknown as typeof fetch,
       },
     );
-    const deliberator = new Deliberator({ client: slow, cadenceMinutes: 30 });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: slow, cadenceMinutes: 30 });
     const first = deliberator.maybe(rt);
     expect(first).not.toBeNull();
     // A second question while the first is unanswered is not asked at all.
@@ -140,7 +150,7 @@ describe('a deliberation is asked outside the tick and journaled', () => {
 
   it('is inert without a key: the game is identical with the gateway off', async () => {
     const rt = runtime();
-    const deliberator = new Deliberator({ client: new LlmClient({ apiKey: '', chain: [[{ id: 'fake-model' }]] }) });
+    const deliberator = new Deliberator({ ...GATE_OFF, client: new LlmClient({ apiKey: '', chain: [[{ id: 'fake-model' }]] }) });
     expect(deliberator.enabled).toBe(false);
     expect(deliberator.maybe(rt)).toBeNull();
     expect(rt.sim.journal).toHaveLength(0);
