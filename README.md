@@ -1296,11 +1296,12 @@ sheet naming the dead as a pressable person (`Standing by the dead · Nemi`), an
 `BodyView.mournsFor` as the one field the wire carries — the id, never the hold.
 
 **Verified**: `npm run typecheck` on the six projects **exit 0**; the whole suite
-**90 files / 919 tests green** locally (`packages/world/test/mourn.test.ts` is 10
-of them, `apps/web/test/chronicle.test.ts` gained the mourn line). The schoolmaster
-of the session is in the two tests that failed first: the facing claim (a body
-turns by the eight sprite directions, so the assertion is `facingToward`, not a
-cosine) and the expired hold above.
+**90 files / 920 tests green**, on the x86 host as well as on the Pi
+(`packages/world/test/mourn.test.ts` is 10 of them; `apps/web/test/chronicle.test.ts`
+gained the chronicle line and `apps/web/test/panel-names.test.ts` the sheet's own
+phrase). The schoolmaster of the session is in the two tests that failed first: the
+facing claim (a body turns by the eight sprite directions, so the assertion is
+`facingToward`, not a cosine) and the expired hold above.
 
 | Audit (session 71) | Result |
 | --- | --- |
@@ -7737,7 +7738,9 @@ and checked out as a fresh worktree `/home/ops/ais-s71` (`--detach`, nothing of
 the other lineage touched). There: `npm ci --include=dev` ok, `npm run typecheck`
 **exit 0** on the six projects, the whole suite **90 files / 919 tests green in
 148.8 s** (`packages/world/test/mourn.test.ts` included), `npm run build` **exit
-0**. On the Pi the same commit was built (`index-ajn_Og03.js`), both arm64 images
+0**. The worktree was then moved to the session's second commit (`03d638b`, docs and
+the sheet's mourn case) and re-run there: typecheck **0**, **920 tests green in
+148.8 s**. On the Pi the same commit was built (`index-ajn_Og03.js`), both arm64 images
 were built from it, and `sudo systemctl restart docker-compose@ai-society-game`
 (never `docker compose up -d`) reported `/api/health`
 `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}` on the second probe. The
