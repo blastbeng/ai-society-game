@@ -4560,6 +4560,18 @@ variable named `score` (a sandbox-audit forbidden word), a `partner` identifier 
 `apps/web/src/ui/ActionBadges.tsx`, `apps/web/src/ui/talkBubbles.ts` and the three
 test files.
 
+**A defect a photograph found, and the rule it produced.** The overlays were
+rendered on a stand-in ground once a browser became reachable, and the picture
+showed what the unit tests had no reason to look for: the two bubbles of one
+exchange covered each other, because the two speakers stand a tile apart and both
+lines want the same patch of screen — so a conversation read as a single line. The
+placement is now a pure function (`placeBubbles`), tested as one, with the rule
+recorded in the style bible (§18): the newest line keeps its own head, the line it
+answers is lifted a whole bubble above it, and a lifted bubble loses its tail.
+**Lesson, kept for future sessions**: a list of properties "a player can check by
+looking" is not the same as having looked; and geometry that depends on two
+anchors at once belongs in a pure function, not in a render loop.
+
 **Open questions.** (1) One conversation at a time per world is a cadence, not a
 mechanism of crowds: the next unit is a per-region turn (one conversation per
 settlement per cadence) instead of a global one. (2) The conversation leaves a bond

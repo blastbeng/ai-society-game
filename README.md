@@ -1322,22 +1322,45 @@ to tell. It reads `spokeAt` now, which only `keptCompany` writes, and looks at b
 sides of the pair. A regression test gives two bodies a bond with `lastAt` set and
 `spokeAt` absent and asserts that their first words **are** news.
 
-**Verified.** `npm run typecheck` 0; `npx vitest run` **879 tests in 84 files
-green** (29 of them new: 14 on the mechanism in `packages/world/test/talk.test.ts`,
+**A second defect, found by looking rather than by testing.** A browser became
+available late in the session and the two overlays were rendered against a
+stand-in ground (the map itself cannot be captured here — see below). The picture
+showed the bug the unit tests had no reason to catch: **the two bubbles of one
+exchange covered each other.** The speakers stand a tile or two apart, so both
+lines want the same patch of screen and the answer hid the question — a
+conversation read as a single line. The placement is now a **pure function**
+(`placeBubbles` in `ui/talkBubbles.ts`, tested as one): a bubble slides in at the
+screen edge, and where two want the same height the *newest* keeps its own head
+while the line it answers is lifted a whole bubble above it, so a stack reads top
+to bottom in the order the words were said. A bubble that had to move loses its
+tail (`[data-lift="1"]`), because a tail aimed at nothing is worse than no tail.
+
+**Verified.** `npm run typecheck` 0; `npx vitest run` **882 tests in 84 files
+green** (32 of them new: 14 on the mechanism in `packages/world/test/talk.test.ts`,
 8 on the boundary and the record in `apps/server/test/talk.test.ts` — including the
 first-exchange rule and the `spokeAt` regression — 6 on the distance and the
 turn-taking in `apps/web/test/talkbubbles.test.ts`, 1 on the chronicle's sentence);
 `npm run build` green; the idle runs above. The x86 host `ops@192.0.2.12` was
-**offline** on 2026-11-18 (ssh timed out), so everything ran on the deploy host;
-no browser MCP was available on it, so this session ships **no screenshot** and
-declares it: the two overlays were verified by the tests above, by the built
-bundle (`action-badge` and `kind-talk` are in the shipped CSS, the Italian label in
-the shipped JS) and against §18 of the style bible.
+**offline** on 2026-11-18 (ssh timed out), so everything ran on the deploy host.
 
-**Deployed.** `./scripts/deploy.sh` on 2026-11-18: typecheck, the 879 tests, both
-bundles and both arm64 images green, then `systemctl restart
-docker-compose@ai-society-game`; both containers up five minutes later, the server
-`healthy`, `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`.
+**What this host can and cannot photograph, and how it was established.** A browser
+became reachable late in the session, so the two overlays were mounted on a
+stand-in ground (a throwaway page, deleted before the commit) and photographed at
+1440 × 900 — that picture is what found the overlap defect above. The **map itself
+cannot be captured on this host**: any page that opens the world kills the
+renderer within a second ("Abnormal renderer termination" — the software GL stack),
+and the *previous commit* crashes identically, so the cause is the environment and
+not this session. The evidence is therefore: the overlay photograph, the three
+placement tests, the built bundle (`action-badge` and `kind-talk` are in the
+shipped CSS, the Italian label in the shipped JS), and §18 of the style bible. A
+map screenshot still needs the GPU host or a real desktop browser.
+
+**Deployed.** `./scripts/deploy.sh` on 2026-11-18, twice: the first time for the
+feature (typecheck, 879 tests, both bundles and both arm64 images green), the
+second for the bubble fix (typecheck, **882** tests, same images green), each
+ending in `systemctl restart docker-compose@ai-society-game`; both containers up
+minutes later, the server `healthy`, `/api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`.
 
 **Known limits, declared.** (1) One conversation at a time per world
 (`TALK.CADENCE_MINUTES`): a band of sixty meets in one exchange every ten

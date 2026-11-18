@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { WorldEngine } from '../render/world';
+import { placeBubbles, type BubbleBox } from './talkBubbles';
 
 /**
  * The speech bubbles: what a body answered, drawn over its head.
@@ -47,7 +48,11 @@ export function SpeechLayer({
     let frame = 0;
     const step = (): void => {
       const now = Date.now();
-      for (const bubble of bubbles) {
+      // Where each bubble *wants* to be, measured from the live nodes: the width
+      // of a line is a fact of the typeface, not something the layer can know.
+      const boxes: Array<BubbleBox & { node: HTMLDivElement }> = [];
+      for (let at = 0; at < bubbles.length; at++) {
+        const bubble = bubbles[at];
         const node = nodes.current.get(bubble.key);
         if (!node) continue;
         if (now > bubble.until) {
@@ -58,14 +63,29 @@ export function SpeechLayer({
         // A body that walked off the stream has no place on screen: its bubble
         // waits, invisible, instead of being pinned to a stale coordinate.
         node.style.visibility = point && point.visible ? 'visible' : 'hidden';
-        if (point) {
-          // The bubble is centred on the head and must not be cut by the edge of
-          // the screen: near a border it slides in instead of half-disappearing.
-          const half = node.offsetWidth / 2;
-          const left = Math.min(Math.max(point.x, half + 6), window.innerWidth - half - 6);
-          node.style.left = `${Math.round(left)}px`;
-          node.style.top = `${Math.round(point.y - point.headPx - 10)}px`;
-        }
+        if (!point) continue;
+        boxes.push({
+          key: bubble.key,
+          node,
+          left: point.x,
+          top: point.y - point.headPx - 10,
+          w: node.offsetWidth,
+          h: node.offsetHeight,
+          at,
+        });
+      }
+      // Where each bubble can be: the placement is a pure function (and tested as
+      // one), because the anchors are not independent — two inhabitants talking
+      // stand a tile or two apart and their two lines want the same screen.
+      const byKey = new Map(boxes.map((box) => [box.key, box.node]));
+      for (const spot of placeBubbles(boxes, { w: window.innerWidth, h: window.innerHeight })) {
+        const node = byKey.get(spot.key);
+        if (!node) continue;
+        node.style.left = `${Math.round(spot.left)}px`;
+        node.style.top = `${Math.round(spot.top)}px`;
+        // A bubble that had to leave its head loses its tail: a tail aimed at
+        // nothing is worse than no tail at all.
+        node.dataset.lift = spot.moved ? '1' : '0';
       }
       frame = requestAnimationFrame(step);
     };

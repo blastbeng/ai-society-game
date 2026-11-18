@@ -668,6 +668,13 @@ stage would be a bitmap blown up 2× at the follow zoom). Three rules:
 
 - **one bubble per mouth.** A second line from the same body replaces the first;
   two bubbles over one head is a puppet show, not a conversation.
+- **two bubbles never touch.** This is the rule the first rendered picture of the
+  feature broke: the speakers of one exchange stand a tile or two apart, so both
+  of their lines want the same patch of screen, and the answer covered the
+  question until the exchange read as a single line. The newest line keeps its own
+  head, the line it answers is lifted a whole bubble above it (so a stack reads
+  top to bottom in the order the words were said), and a bubble that had to move
+  **loses its tail** — a tail aimed at nothing is worse than no tail at all.
 - **turn-taking is visible.** Lines are released 2.4 s apart. A block of text that
   appears at once is a transcript: the eye reads it as one voice, and the whole
   point of hearing two people is that they take turns.
