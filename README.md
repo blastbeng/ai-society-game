@@ -11,6 +11,31 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-18, session 72): **a fire ends when its heads go out, and a
+  generation is a measurement.** An operator watching the world reported fires
+  arriving often and killing everybody before they could reproduce, and nobody
+  being born. The first was a real defect: a front was put out only when *all*
+  twenty-four of its sectors were refused in the same minute, so a head held by a
+  river or by the damp of the evening stayed exactly where it was and kept a
+  two-tile ring of flame heating whoever stood there for the ten days the record
+  lived — 19 records, 13 of them unique, fronts of two to five million tiles, and
+  eighteen people dead of hyperthermia on one tile. Now a sector whose head meets
+  ground or air that will not carry it is **out** (`Fire.spent`), the front dies
+  with its last head, a stalled ring heats nothing, a record leaves the state once
+  its scar has regrown, an impact lights a tile once, the physiology and the flee
+  reflex read the **same tile** (a body was burnt by its tile while its reflex was
+  asked about its exact position and went on foraging), a burning body runs for the
+  **flank** instead of downwind, and `FIRE.HEAT_C_PER_MIN` is 0.5 and not 4.
+  Measured: a spark on the camp's own meadow runs 164 minutes, takes 3 567 tiles
+  and goes out by itself; the band is burnt and loses nobody; over **300 simulated
+  days** of the live world replayed in the real runtime at 1024× (29 of the
+  planet's own falls, 75 fronts, the largest 139 528 tiles and 5 464 minutes) the
+  band went **18 → 19 with no death and no invalid state**.
+  The second report was not a defect: a band conceives in its first weeks (day 1 to
+  day 22 on four seeds) and a child arrives at conception + 280 days, which at the
+  documented pace of two real hours per simulated day is **24 real days** — the
+  world was 66 simulated days old. At 1024× the same first birth arrives in about
+  seven minutes. Both halves are now pinned by tests.
 - Fixed (2026-11-18, session 71): **a death is answered on the ground.** A body
   that finds one of its own dead now walks to it, stops at its own distance on its
   own side, turns to it and stays for `MOURN.MINUTES` (two simulated hours), and the
@@ -1104,9 +1129,9 @@ what those reads allowed.
 | `FIRE.MIN_FUEL` / `FUEL_REF` | `0.1` / `0.75` | the `groundFood` the ground ahead must carry to be crossed, and the fuel at which the fuel factor is 1 |
 | `FIRE.FRONT_TILES` | `2` | how far behind the head the flames still burn (8 m of front) |
 | `FIRE.SPARK_TILES` | `0.5` | the ground the spark takes at the moment it is lit |
-| `FIRE.REGROWTH_DAYS` | `45` | days the ground takes to come back after the front has passed |
-| `FIRE.HEAT_C_PER_MIN` / `INJURY_PER_MIN` / `FEAR_PER_MIN` | `4` / `0.14` / `0.5` | what standing in the front does to a body each minute |
-| `FIRE.FLY_TILES` | `14` | how far the reflex layer runs a burning body |
+| `FIRE.REGROWTH_DAYS` | `45` | days the ground takes to come back after the front has passed. It is also how long a spent `Fire` stays in the state: while the scar is visible the record is what draws it, and a record whose scar has regrown is a record of nothing (the array is therefore bounded by 45 days of ignitions, not by the age of the world) |
+| `FIRE.HEAT_C_PER_MIN` / `INJURY_PER_MIN` / `FEAR_PER_MIN` | `0.5` / `0.14` / `0.5` | what standing in the front does to a body each minute. The radiant load was **4 °C of core a minute**, which killed a body in two minutes and made the flame front a blowtorch: a body does not cook in two minutes, the burns (`INJURY_PER_MIN`, about seven minutes to a full burn) are what kill it, and the core now rises in step with them (session 72) |
+| `FIRE.FLY_TILES` | `14` | how far the reflex layer runs a burning body — square to the **head** of the front, on the side the body is already on, never straight away from the ignition (that is downwind, the one direction a front is faster than a walking person) |
 | `FIRE.SMOKE_TILES` | `18` | how far a front's smoke is read |
 | `FIRE.SEVERITY_AREA_TILES` | `400` | the burnt area at which the chronicle lists a fire at severity 1 (the unit of the *report*, never a limit: the front goes on burning) |
 | `BURN_REPAINT_MS` (`apps/web/src/render/burn.ts`) | `250` | real milliseconds between two scar repaints caused by the camera alone (a pan must not rebuild the geometry every frame) |
@@ -1239,6 +1264,100 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-18, session 72 — a fire ends, and a generation is a measurement
+
+**The report.** The operator, watching the deployed world: *"gli eventi naturali
+sono troppo frequenti, vedo che spesso arrivano incendi e ammazzano tutta la gente,
+senza dar modo a loro di riprodursi. non mi sembra una cosa normale! Inoltre non mi
+sembra che gli npc si stiano riproducendo."* Two claims; the first was a defect,
+the second was a measurement nobody had taken.
+
+**What the live state showed** (`data/world.db`, read-only, tick 95 289 = 66.2
+simulated days): 18 bodies alive and 18 dead, **all eighteen of `hyperthermia`, all
+at the same tile** (-1734, -1341); `birth` events: **0**; 7 of the planet's own
+falls and 19 `fire` records of which **13 were unique** (three records of one front
+in the same state), each covering **1.2 to 5.9 million tiles** of ground and burning
+for **6 375 to 15 591 minutes** (4.4 to 10.8 days), every one of them stopped by
+`WET_GROUND` and nothing else.
+
+**Why it happened — four defects, and each of them was one line of a rule.**
+1. A front was put out only when *no* sector could advance, i.e. when all
+   twenty-four heads were refused **in the same minute**. On a real continent that
+   never happens: the sector that met a river was simply *held*, and being held it
+   was still a flame, standing on the same ground, heating whoever was there, for
+   the ten days the record lived. `fireHeatAt` returns 1 within `FIRE.FRONT_TILES`
+   of a hole head, so a stalled ring was a permanent two-tile wall of fire.
+2. The physiology burns a body by the **tile** it stands on (`environmentFor`
+   rounds before it asks `heatHere`), while the flee reflex asked about the body's
+   **exact float position**. A body standing a fraction of a tile past the ring was
+   therefore *burnt* by its tile and *told there was no fire* by its own reflex, and
+   went on foraging until it died — which is exactly what the trace shows: `heat=1,
+   act=forage, d=10.6` for twelve minutes, core 38 → 42.5, dead.
+3. Fleeing was **radial**: away from the ignition, which for a wind-driven front is
+   *downwind*, the one direction in which a front (up to 2.3× the base rate) is
+   faster than a walking body (1.2 tiles a minute). A body that chose it was
+   overtaken again and again and burnt in a ring it never left.
+4. `FIRE.HEAT_C_PER_MIN` was **4 °C of core per minute**: two minutes in the front
+   were lethal, so no reflex could ever have answered in time. And an impact lit up
+   to six sparks that rounded onto the **same tile** three times over, so one
+   meteorite could put three fronts on one patch of grass; and a fire's record never
+   left the state, so the array grew with the age of the world.
+
+**What is done.**
+- `Fire.spent` — a bitmask of the sectors whose flames are out. A head that meets
+  water, rock, bare ground, rain or damp air is **out**: it does not grow, it does
+  not wait for the weather, and it does not heat. The front goes on with the sectors
+  that still burn and is out when its last one is, which is what makes a fire an
+  event with an end. (A record saved before this field reads `spent ?? 0` — every
+  head alight — and heals itself sector by sector on the first ticks after a
+  restart, which is what happened to the 19 records of the deployed world.)
+- `fireHeatAt` heats only the sector still alight at that bearing (`sectorAt`), so
+  a stall is not a wall of flame.
+- `heatHere`/`burntHere` read `Math.round(x), Math.round(y)`: **one tile, one
+  answer**, and the answer the body flees is the answer that burns it.
+- The flee reflex runs for the **flank**: square to the front's own head (`dx`,
+  `dy` on the record), on the side the body is already on.
+- `FIRE.HEAT_C_PER_MIN` 4 → **0.5** (documented in §4): the burns kill, not an
+  impossible fever.
+- `advanceFires` drops a record once `tick - until > FIRE.REGROWTH_DAYS`, which is
+  exact — `burntAt` already returns the ground to the seed over that stretch — so a
+  thousand-year world does not carry every fire it ever had.
+- `fallFires`/`ventFires` light one tile once.
+
+**Measured (deterministic, seed 20260101, a spark lit on the band's own meadow at
+a dry noon).** Before: fronts of millions of tiles, hyperthermia deaths. After: the
+front runs **164 minutes**, takes **3 567 tiles** (reach 144), every one of its 24
+heads spent, and goes out by itself with its own reason; the band is **burnt**
+(injury up to 1.0) and **loses nobody**; every body the front reached is stepping
+away from it within `BODY.DECISION_MINUTES`. On the live seed at 1024×, **300
+simulated days** of the real runtime, from the deployed snapshot: 29 of the
+planet's own falls and 75 fronts, the largest **139 528 tiles** and **5 464
+minutes** (before the fix: 1.2–5.9 million tiles and 6 375–15 591 minutes); 18
+bodies → 19, **0 deaths**, **0 invalid values**, 24 fire records in state (every one
+inside its 45-day scar, peak 24), one `birth` on day 283.7, **42.8 ms a tick** at
+the top speed on the Pi.
+
+**The second report — reproduction was never broken, and it is now measured.** A
+band conceives in its **first weeks**: first pregnancy on day 1.0 (seed 1234), 21.3
+(20260101), 11.0 (7), 18.8 (511910741). A child arrives at exactly
+**conception + `BODY.GESTATION_DAYS`** (280 simulated days): first birth on day
+281.0 / 301.3 / 291.0 / 298.8 on the same four seeds. The deployed world was 66
+simulated days old and had lost its first band to the fire, so a birth was not
+merely unseen — it was arithmetically impossible yet. At the documented pace (one
+simulated day per two real hours at 1×) a pregnancy is **24 real days**; at the
+speed control's 1024× the first birth arrived in **about seven minutes** of real
+time. The sheet already shows `Pregnancy N / 280 days` with its bar and the
+inhabitants drawer already marks a pregnant woman, so nothing new had to be added
+to the interface for a pregnancy to be seen — what was missing was a birth to look
+at, and the fire that was killing the mothers.
+
+**Verdicts.** `fire.ts` — the *record* is kept (it is state, it is the scar, it
+feeds the chronicle) and the **rule** is rewritten (a sector is out, not held).
+`environmentFor`/`heatHere` — the *tile* is kept as the unit and the reflex is
+**fixed** to read the same one. The flee reflex — **rewritten** (flank, not radial).
+`fallFires`/`ventFires` — **fixed** (dedupe). `advanceFires` — **fixed** (retention
+by scar). Nothing is left known-wrong and undeclared.
 
 ### 2026-11-18, session 71 — a death is answered by the people who knew the dead
 
@@ -6419,6 +6538,79 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 72 — a fire ends, and a generation is measured (2026-11-18)
+
+The cap audit, the sandbox audit, the 2D isometric audit and the scale audit were
+run on the committed tree (`73d6e50`) with `grep` over `apps/server/src`,
+`apps/web/src` and `packages/world/src` (there is no `packages/sim`: the
+deterministic engine lives in `apps/server/src/sim.ts` over `packages/world`).
+
+**Cap audit.** `\bcap\b` **34**, `MAX_` **173**, `\.slice(` **80**, `\blimit\b`
+**78** — and not one of them truncates the simulated state.
+- *`cap`* — 11 of the 34 are the **garment** (`bodysprite.ts`: `head: 'cap'`, a
+  hat), 2 are `pool.ts`'s `cap = PLAYER.POUR_MAX_TILES` (how many tiles one pour of
+  water by a hand covers: a limit on one *act*, not on the world), and the other 21
+  are sentences that say a thing is *not* a cap (`"severity is the chronicle's
+  weight, not a cap"`, `"no cap on the weather: there is no STORM_ACTIVE_MAX"`,
+  `"a cap on the simulated state, which is the one shape of cap the constitution
+  forbids"`). No `populationCap`, no `MAX_ENTITIES`.
+- *`MAX_`* — every one is either a **world-physics bound** (`WIND_MAX_MPS`,
+  `PRECIP_MAX_MM_H`, `FALL_WORLD_ENERGY_MAX_T`, `FAULT_LENGTH_MAX_TILES`), a
+  **transport/cadence** bound (`WORLD.MAX_SPEED`, `BODY.MAX_STEP_MINUTES`,
+  `WILL.MAX_IN_FLIGHT`, the `PLAYER.*_MAX_*` of a single hand act), a **zod
+  validator** of an incoming request, or a **rendering** budget. None of them
+  decides how many people, ideas, settlements, events or years exist.
+- *`slice(`* — copies made to iterate safely (`bodies.slice()` — a newborn born
+  into the loop), **prompt windows** (`NAMING.QUESTION_PEOPLE`,
+  `POLICY.BATCH`, `SPEECH_MEMORY`), **display pages** (`journal.slice(-limit)`),
+  error-message truncation, or label length. The one that looks like a cap is
+  `perception.ts`: `{ bodies: out.slice(0, BODY.ATTENTION_MAX), all: out }` — the
+  attention list is a mind's capacity and `all` holds every body the senses
+  reached, which is why the decision layer queries `all` for anything with a
+  radius in it.
+- *`limit`* — SQL `LIMIT` on a paginated read, `TRAVEL_LIMIT_MINUTES` (a body
+  gives up a journey), `LLM_BUDGET_PER_MINUTE`. API payloads are paginated and
+  say so; nothing is silently cut.
+
+**Sandbox audit.** `\b(objective|quest|mission|victory|defeat|achievement|unlock|campaign|chapter)\b`
+over the three trees: **0 hits**. `score`: **8**, all legitimate — `spawn.ts`'s
+`score` is the deterministic ranking of a *place* in the spawn search (slope, water
+distance, forest cover), the web's `score` is that same number drawn on the spawn
+map, and the other four are sentences that say a thing **is not** a score (`"never a
+score"`, `"no total of them grades anybody"`). `game over`: **1** hit, in
+`apps/web/src/ui/extinct.ts`, and the sentence is *"a band that dies out is not a
+game over"*. No state machine ends the world; no UI element asks the player for a
+goal or grades them; the interface has no objective panel, quest log, progress bar
+or reward notification. **Idle run**: the deployed world was left alone for three
+minutes with the browser closed and the chronicle grew on its own (tick 96 223 →
+96 259, events 195 → 196, `collective` lines among them), which is the
+same result the 300-day unattended replay shows above (29 falls, 75 fires, a birth,
+no player action).
+
+**2D isometric audit.** `from 'three'`, `babylon`, `PerspectiveCamera`,
+`OrbitControls` over `apps/web/src` and `apps/web/package.json`: **0 hits**. The map
+is drawn by `apps/web/src/render/world.ts` through a WebGL2 sprite pipeline
+(PixiJS) over isometric tiles with an integer elevation level per tile that the
+simulation itself uses (`level` in the body, the walk, the water and the digest),
+y-sorted by footprint, north up, camera pan/zoom/follow with no rotation and no
+tilt. The fire's front and its scar are painted **per tile** (`paintFires`: the
+diamond at the tile's own level, the flame line where `fireHeatAt` says a head is
+still alight) — which is why a spent sector stops being drawn without a line of
+render code being changed in this session.
+
+**Scale audit.** The on-screen height of a person is `HUMAN_HEIGHT_PX` (64) at 1×,
+scaled by the discrete `ZOOM_LEVELS`, and `apps/web/test/iso.test.ts` holds the
+human's height at every level against the floors. Nothing in this session touches
+sprite scale, and the 300-day replay grew the band (18 → 19) without any figure
+becoming smaller.
+
+**Art gate.** No asset, palette or draw call changed. What a player sees of the two
+fixes is that a fire now looks like a fire that ends (a line of flames that travels
+a meadow and is gone in a couple of hours) instead of a permanent burning region,
+and that a body inside it runs sideways out of the flames instead of standing in
+them. Screenshots are not re-taken because the drawing pipeline is untouched; the
+tiling test and the palette checks are part of the 926 green tests.
+
 ### Session 70 — what was lived is remembered, what is dead returns to the ground, the world stops rewriting itself, and the interface says people (2026-11-18)
 
 **Four units, and the report behind each one**: a memory that did not exist, a
@@ -7729,6 +7921,27 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-18, session 72 — a fire is 164 minutes long and the x86 host ran the
+suite in 111 s.** `ssh ops@192.0.2.12` was up (16 cores, load 1.0). The commit
+`73d6e50` was pushed into the bare mirror and checked out as a fresh worktree
+`/home/ops/ais-s72` (`--detach`; `/home/ops/ais-s70` and `ais-s71` untouched).
+There: `npm ci --prefer-offline` ok (270 packages, 1.6 s from cache), the six
+`tsc --noEmit` projects **exit 0**, and the whole suite **91 files / 926 tests green
+in 111.28 s** with `--poolOptions.threads.maxThreads=10` (the config's own two
+workers are the SBC's budget; `--pool=forks` conflicts with it and was not used).
+The new files are `apps/server/test/fire-life.test.ts` (5 cases, 30.6 s alone) and
+one case in `packages/world/test/reproduction.test.ts`. On the Pi: `npm run build`
+**exit 0** (`index-Ccsvg_bp.js`), both arm64 images built, and
+`sudo systemctl restart docker-compose@ai-society-game` (never `docker compose
+up -d`) reported `/api/health` `{ok, db: ok, worlds: 1}` and `/api/status` tick
+96 180. The deployed asset was read back from the running container
+(`assets/index-Ccsvg_bp.js`). After the restart the state lost the six oldest fire
+records (19 → 13: their scars had regrown) and no new fire has been lit since.
+Verification numbers of this session: 300 simulated days replayed at 1024× from
+the deployed snapshot in 361.6 s (42.8 ms a tick), 29 falls, 75 fronts, 0 deaths,
+one birth on day 283.7; a three-minute unattended run with the browser closed grew
+the chronicle by itself (tick 96 223 → 96 259, events 195 → 196).
+
 **2026-11-18, session 71 — the x86 host answered, the deploy ran from the commit,
 and the live world has nobody to mourn yet.** `ssh ops@192.0.2.12` was up (16
 cores, load 0.27). Its checkout is still not ours, so the commit `b458eca` was
@@ -8500,6 +8713,32 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A pregnancy is twenty-four real days at the world's documented pace
+  (declared 2026-11-18, session 72).** This is not a defect of the mechanism — a
+  band conceives in its first weeks and a child arrives at
+  conception + `BODY.GESTATION_DAYS` (280 simulated days), and both halves are
+  pinned by tests — but it *is* a fact an observer meets: at 1× the world spends
+  two real hours on one simulated day, so a woman who conceives on her first cycle
+  delivers three weeks of wall-clock later, and the first birth of a world cannot
+  be seen before that. The answer is the speed control (1024× delivers the same
+  first child in about seven minutes of real time, at 42.8 ms a tick on the Pi),
+  not a shorter gestation: the term is biology, and shortening it to make a birth
+  watchable would be writing the world to suit the camera. What the simulation
+  does *not* do is hide the state: the sheet shows `Pregnancy N / 280 days` with
+  its bar and the inhabitants drawer marks a pregnant woman from the moment she is.
+- **The rate of the world's own catastrophes was not touched (declared
+  2026-11-18, session 72).** `WORLD.FALL_CHANCE` (2 % of a four-hour bucket: one
+  fall per ~8 simulated days) and `ERUPT_CHANCE` are the documented, tuned rates at
+  which the planet strikes its own ground and opens its own vents, and the report
+  that opened this session ("events are too frequent") was measured to be the
+  *duration* of a fire and not the rate of the ignitions: the deployed world had
+  7 falls in 66.2 simulated days, one per 9.5 days against the parameter's 8.3, and
+  the 19 fire records were 19 fronts each burning for days. With a front that ends,
+  what a fall leaves behind is now
+  a fire of two or three hours instead of a region burning for ten days, which is
+  40× less ground and a third of the time. If an operator still finds the falls
+  themselves too close together, that is one number to turn with a measurement —
+  and it is not turned here on taste alone.
 - **A memory's text is written in one language, and it is the server's
   (declared 2026-11-18, session 70).** `rememberDeath` writes
   `"<name> died of <cause>"` and `rememberTalk` writes `"I spoke with <name>:

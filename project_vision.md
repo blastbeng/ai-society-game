@@ -4731,3 +4731,80 @@ should be counted (how many came, how long they stayed) is a question about
 will**: the LLM is never asked what it thinks of a death. That is deliberate for
 now — the reflex must be able to do this alone — but it is the natural next step at
 S2/S4, where a mind may have something to say about it.
+
+## Session 72 — a front is twenty-four flames, and a body reads one tile (2026-11-18)
+
+**The decision: a sector of a front that cannot advance is out, and a fire ends
+when its last head does.** The engine held a blocked sector's head in place and
+waited for all twenty-four to be refused in the same minute, which on a real
+continent never happens; the held head kept a two-tile ring of flame on the same
+ground, heating whoever stood there, for the ten days the record lived. A fire is
+not one flame and a front is not a circle: it is twenty-four heads, each lit on the
+ground it reached, and a head that meets water, rock, bare ground, rain or air too
+damp to carry it is *extinguished*. Ground that would carry fire again after a
+shower is a **new ignition**, not the same front — the record's job is the fire it
+lit, and the ground behind every head is already ash. This is what turns a fire from
+a permanent condition of a region into an **event with an end** (measured: 164
+minutes and 3 567 tiles on the band's own meadow, against 6 375–15 591 minutes and
+1.2–5.9 million tiles before), and it is the reason `FIRE.REGROWTH_DAYS` is now also
+the record's retention: a `Fire` whose scar has regrown is a record of nothing, and
+`burntAt` already gives that ground back to the seed, so dropping it loses nothing.
+
+**The decision: the tile is the unit of what a body feels.** The physiology burnt a
+body by the tile it stood on (`environmentFor` rounds) and the flee reflex asked
+about the body's exact float position. Two feet past the ring, then, a body was
+*burnt* by its tile and *told there was no fire* by its own reflex: the trace of a
+death is twelve minutes of `heat=1, act=forage` at a fixed distance, core 38 → 42.5.
+`heatHere`/`burntHere` round, so **what burns a body is what the body is asked to
+flee**. The general rule this leaves behind: two layers that ask the same question
+about "where" must read the same resolution, and a float is never a place in this
+engine.
+
+**The decision: a body runs for the flank.** Fleeing was radial — away from the
+ignition — which for a wind-driven front is *downwind*, the one direction in which
+a front (up to 2.3× the base rate) is faster than a walking body (1.2 tiles a
+minute). A body that chose it was overtaken again and again and burnt in a ring it
+never left. The reflex now runs square to the front's own head (`dx`, `dy` on the
+record), on the side the body is already on, and never crosses in front of the
+flames to leave on the other one. A reflex is allowed to be this concrete: it is
+the body, not the mind.
+
+**The recalibration: `FIRE.HEAT_C_PER_MIN` 4 → 0.5.** Four degrees of core a minute
+killed in two minutes, so no reflex could ever have answered in time; the burns
+(`INJURY_PER_MIN`, ~7 minutes to a full burn) are what kill a body caught in a
+front, and the core now rises in step with them. With the front that passes in a
+minute, a body is scorched and lives — which is what the world does.
+
+**The measurement that closes the report's second half.** Reproduction was never
+broken: a band conceives in its first weeks (day 1.0 / 11.0 / 18.8 / 21.3 on four
+seeds) and a child arrives at conception + `BODY.GESTATION_DAYS`. The deployed world
+was 66 simulated days old and had lost its first band to the fire, so a birth was
+not merely unseen — it was arithmetically impossible yet. At the documented pace
+(one simulated day per two real hours at 1×) a pregnancy is **24 real days**; at the
+speed control's 1024× the same first birth arrives in **about seven minutes**. The
+decision that follows, and it is a decision against the easy temptation: **the term
+is not shortened**, because 280 days is biology and trimming it to make a birth
+watchable would be writing the world to suit the camera. What the world owes the
+observer instead is that the state be *legible* at any speed — and it already is
+(the sheet's `Pregnancy N / 280 days` with its bar, the drawer's mark on a pregnant
+woman). One test now pins both halves (conceives within sixty days; carries for the
+term and not less), so a sterile band is a red test and not a quiet disappointment.
+
+**Verdicts.** *Kept*: the `Fire` record (it is state, it is the scar, it feeds the
+chronicle), the sector geometry, `ignitionRefusal`, the tile as the unit of the
+world. *Rewritten*: the rule of `advanceFire` (a refused head is out), the flee
+reflex (flank, not radial). *Fixed*: `heatHere`/`burntHere` (round to the tile),
+`fallFires`/`ventFires` (one tile lit once), `advanceFires` (retention by scar),
+`FIRE.HEAT_C_PER_MIN` (0.5). *Deleted*: nothing — but six fire records left the
+deployed state by themselves on the first restart, which is the retention rule
+doing its work on a world that had been accumulating them since session 42.
+
+**Open questions.** (1) The rate of the planet's own falls is **unchanged and
+untested against an operator's patience**: 7 falls in 66 days is exactly
+`FALL_CHANCE`, so the report of "too many events" was measured to be fire *duration*
+and not ignition rate — but if a fall every ~8 simulated days is still too much of a
+world, that is one number to turn with a measurement behind it. (2) A front's
+**flank** is a behaviour of the body layer; what a *band* does with a fire (who
+warns whom, who goes back for the slow) is a collective act and belongs to S4/S6,
+not to a reflex. (3) At 1024× the tick costs 42.8 ms on the Pi, which is at the
+50 ms budget: the next speed work is a profiling unit, not a fix.
