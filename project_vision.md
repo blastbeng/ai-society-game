@@ -4808,3 +4808,70 @@ world, that is one number to turn with a measurement behind it. (2) A front's
 warns whom, who goes back for the slow) is a collective act and belongs to S4/S6,
 not to a reflex. (3) At 1024× the tick costs 42.8 ms on the Pi, which is at the
 50 ms budget: the next speed work is a profiling unit, not a fix.
+
+## Session 73 — the scar is per chunk, and the camera is not a reason to repaint (2026-11-18)
+
+**The decision: the burnt ground is one geometry per chunk, keyed by a signature of
+what moved.** The scar was a single `Graphics` for the whole screen, rebuilt from
+the fire records whenever the camera moved 1.5 px, when a fire arrived, and on
+every simulated minute. Each rebuild asked `burntAt` *and* `fireHeatAt` for every
+on-screen tile × every fire record — ~12 000 × 13 × (`hypot`, `atan2`, a sector
+lookup, a `smoothstep`) four times a second on the deployed state. The cost of
+drawing grew with the **history of the world** (session 72 made a fire a state that
+outlives itself) instead of with what was moving, and panning was the worst case
+because the layer covered exactly the ground that was on screen when it was painted.
+Measured on `ops@192.0.2.12`, production bundle, the deployed state: `paintFires`
+**267.5 ms** at p50, 9.5 s of the main thread in a ten-second drag, 35 animation
+frames over 200 ms, worst frame 257 ms. After: **0.1 ms** p50, 55 ms total, one long
+frame, worst frame 13.9 ms, 144 fps. The scar now belongs to the terrain it marks, so
+**a chunk paints itself once and is rebuilt only when its own ash changed** — the
+fires whose box reaches it, radii quantised to half a tile, `until`, `spent`, the
+regrowth quantised to 1/32 of `FIRE.REGROWTH_DAYS`, the ground epoch. A front at a
+metre a minute crosses a tile every tens of simulated seconds, a sweep therefore
+costs one signature per chunk and a rebuild only where something moved, and **a pan
+costs nothing at all**.
+
+**The decision: a frame spends a budget on what it cannot avoid.** Bringing twenty
+fresh chunks into view at a zoom-out must not stall the frame that finds them, so at
+most `SCAR_CHUNKS_PER_FRAME` (3) chunks are rebuilt per frame and the rest are
+promised to the next one (`scarPending`). This is the general shape of every map
+pass in this renderer: **a bounded amount of work per frame, with the remainder
+remembered**, never an unbounded pass justified by "it happens only on a pan".
+
+**The decision: the flames are drawn from the tiles the scar pass already found.**
+The sweep records, per chunk, the tiles a front stands on (position, seed, inner
+edge, wind weight, lean); `drawFlames` draws them at the eye's pace
+(`FLAME_REPAINT_MS` 120) and asks the world nothing. Measured with a live front on
+screen (177 tiles): 0.3 ms p50. The alternative — a second pass over the world per
+frame — is the same defect in a new place.
+
+**The decision: one formula, two callers.** `fireHeatingAt` is now the single place
+that decides whether a point is inside a flame (sector still alight, within
+`FIRE.FRONT_TILES` of the edge) and `fireHeatAt` is `fireHeatingAt ? 1 : 0`. The
+renderer used to re-derive the same arithmetic, which is how a screen and a
+simulation drift apart; the same rule as session 72's "the tile is the unit of what
+a body feels", applied between the drawing and the model.
+
+**The decision: `burn.ts` no longer mentions the camera.** A repaint policy that
+takes the camera as an input is a policy that rebuilds on a pan; the module now
+decides only whether a sweep is *worth doing* (a fire arrived or moved, a chunk is
+waiting, a quarter of a second passed) and its test asserts the *absence* of the
+camera fields, so the regression is a red test rather than a slow screen.
+
+**Verdicts.** *Kept*: the ash look (colour, alpha, ragged edge — the same diamonds,
+now per chunk), `BURN_REPAINT_MS`, the `NaN`-sentinel lesson the module documents.
+*Rewritten*: the whole fire overlay of `WorldEngine` (`paintFires` → sweep +
+`paintScarChunk` + `drawFlames`), `charPlants` (incremental, on-screen only),
+`render/burn.ts` and its test. *Fixed*: `fireHeatAt` (a thin reading of
+`fireHeatingAt`). *Deleted*: `fireGfx` (one screen-sized layer), `burnClearDue`
+(painting the camera again), the camera fields of `BurnPaintState`.
+
+**Open questions.** (1) On a real GPU the client is now **GPU-bound at 144 fps**
+(RX 7800 XT); the remaining main-thread costs are the first paint of a chunk and
+`charPlants` at 11 ms per sweep in a burning region — the next fluidity unit, if one
+is ever needed, is there and not in the fire pass. (2) The local Playwright browser
+is SwiftShader and 4 cores: it measures a **software** renderer and is not a valid
+fluidity target; fluidity is measured only on `ops@192.0.2.12`. (3) A chunk's
+first paint is still a 2–8 ms event per chunk; a pre-warmed ring around the view
+would remove it, and it is not worth its memory until a zoom-out stutter is
+observed on a real player's machine.

@@ -1134,7 +1134,9 @@ what those reads allowed.
 | `FIRE.FLY_TILES` | `14` | how far the reflex layer runs a burning body — square to the **head** of the front, on the side the body is already on, never straight away from the ignition (that is downwind, the one direction a front is faster than a walking person) |
 | `FIRE.SMOKE_TILES` | `18` | how far a front's smoke is read |
 | `FIRE.SEVERITY_AREA_TILES` | `400` | the burnt area at which the chronicle lists a fire at severity 1 (the unit of the *report*, never a limit: the front goes on burning) |
-| `BURN_REPAINT_MS` (`apps/web/src/render/burn.ts`) | `250` | real milliseconds between two scar repaints caused by the camera alone (a pan must not rebuild the geometry every frame) |
+| `BURN_REPAINT_MS` (`apps/web/src/render/burn.ts`) | `250` | real milliseconds between two sweeps of the burnt ground caused by the clock alone (the ash regrows with the simulated minute and no message is sent when one passes). The camera is **not** in this rule since session 73: the scar is one geometry per chunk, so a pan rebuilds nothing |
+| `SCAR_CHUNKS_PER_FRAME` (`apps/web/src/render/burn.ts`) | `3` | chunks of scar one frame may rebuild: a drawing budget, not a limit on the fire. The rest wait for the next frame, which is what keeps a zoom-out from stalling the map |
+| `FLAME_REPAINT_MS` (`apps/web/src/render/burn.ts`) | `120` | real milliseconds between two redraws of the flames — the one part of the scar that is alive. The tongues are read from the tiles the sweep recorded, so a redraw is arithmetic and not a second look at the world |
 
 **The player's hand** (`PLAYER`, `packages/world/src/params.ts`, 2026-11-14,
 session 36). These are budgets of an **external presence**, never caps on the
@@ -1264,6 +1266,98 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-18, session 73 — the map repaints what changed, and nothing else
+
+**The report.** The operator, on the deployed world: *"il mondo attuale e' ancora
+MOLTO LAGGOSO, devi risolvere questo problema senza rompere alcuna funzionalita e
+implementazione del gioco! il nostro gioco deve esser fluido."* Not "add a
+feature": the same world, made fluid.
+
+**How it was measured, and where.** Not on the SBC and not on a software
+renderer: a headless Chrome on `ops@192.0.2.12` driving the **production
+bundle** (`?harness=1`), 1600×1000, `ANGLE (AMD, Radeon RX 7800 XT)`, over a
+scratch copy of the deployed world (`/tmp/perf2`, the live `data/world.db`
+copied, the same 18 bodies and 13 fire records, own port, own cookie; production
+untouched). The harness is `/tmp/cdp.mjs`: it opens a tab, logs in, dispatches a
+real pointer drag, profiles the main thread with the CDP `Profiler`, reads
+`long-animation-frame` entries, and wraps the engine's own methods
+(`window.__ais`, exposed by `?harness=1`) to time each one. A drag of ten
+seconds, measured on the same build before and after this session:
+
+| | before | after |
+| --- | --- | --- |
+| `paintFires` — calls / p50 / total | 35 / **267.5 ms** / **9 506 ms** | 91 / **0.1 ms** / **55 ms** |
+| longest animation frame in the drag | **417 ms** (35 of them) | **201 ms** (1) |
+| worst frame (`requestAnimationFrame` delta) | 257 ms | **13.9 ms** |
+| idle / drag frame rate | 0.3–1.4 fps | **144 fps** (p50 6.9 ms) |
+
+**Why it was slow — one rule, and the rule was per screen instead of per ground.**
+The scar was a **single `Graphics` for the whole screen**, rebuilt from the fire
+records whenever a camera moved 1.5 px (throttled to `BURN_REPAINT_MS`), when a
+fire arrived, and on every simulated minute. The rebuild asked `burntAt` *and*
+`fireHeatAt` for **every tile of every chunk on screen × every fire record** —
+with the deployed state that is ~12 000 tiles × 13 records × (a `hypot`, an
+`atan2`, a sector lookup and a `smoothstep` each) four times a second. The
+deployed world has thirteen records because a fire is a *state* that outlives
+itself (session 72: `until` + `REGROWTH_DAYS`). So the better the fire model
+became, the worse the screen got: the cost of painting grew with the *history* of
+the world, not with what was moving. A drag also rebuilt the whole layer, because
+the layer covered exactly the ground that was on screen when it was painted —
+which is why panning was the worst case and why the operator's word was
+"laggy" rather than "slow".
+
+**What is done.**
+- **The scar is one geometry per chunk** (`WorldEngine.scar`, a `Graphics` per
+  `view.key`, `worldLayer`'s band 2). A chunk is rebuilt only when its own
+  `scarSignature` changes: the fires whose box reaches it, their radii
+  **quantised to half a tile**, `until`, `spent`, the regrowth of the ash
+  quantised to 1/32 of `FIRE.REGROWTH_DAYS`, and the ground epoch. A front at a
+  metre a minute crosses a tile every tens of simulated seconds, so a sweep costs
+  a signature per chunk and a rebuild only where something actually moved. A pan
+  costs nothing at all: a chunk that arrives paints itself once.
+- **A frame rebuilds at most `SCAR_CHUNKS_PER_FRAME` (3) chunks**, and asks again
+  on the next frame (`scarPending`), so a zoom-out that brings twenty fresh chunks
+  into view fills them over twenty frames instead of stalling one.
+- **The flames are drawn from the tiles the scar pass already found.** The sweep
+  records, per chunk, the tiles a front is standing on (position, seed, inner
+  edge, wind weight, lean); `drawFlames` only draws them, at the eye's pace
+  (`FLAME_REPAINT_MS` 120). Measured with a live front on screen (177 tiles):
+  **0.3 ms** p50, 0.5 ms max.
+- **One formula, two callers**: `fireHeatingAt` is now the single place that
+  decides whether a point is in a flame (sector still alight, within
+  `FIRE.FRONT_TILES` of the edge), and `fireHeatAt` is `fireHeatingAt ? 1 : 0`.
+  The renderer used to re-derive the same arithmetic, which is how a screen and a
+  simulation drift apart.
+- **`charPlants` is incremental**: each plant remembers the value it was coloured
+  with, so a sweep touches only what the fire changed, and only on screen.
+- **`render/burn.ts` says when a sweep is worth doing** — a fire arrived or moved,
+  a chunk waited for the budget, or a quarter of a second went by — and **no
+  longer mentions the camera**: there is nothing to rebuild when the camera moves.
+  Its test keeps the defect that made it a module (the `NaN` sentinel that was
+  silently never true) and drops the two cases that pinned the old repaint.
+
+**Verified.** Same world, same drag, same host: the table above. The scar is
+still the scar — a screenshot at (-1734, -1341) with a live front of 16 tiles
+shows the ash field and the ring of tongues on its edge, and one with radii 55
+shows the field alone; the plants inside it are charred, the water is not. Idle
+and zoom runs after the change: **141–144 fps**, `paintFires` 0.1 ms p50,
+`paintPicks` 0.0 ms, `charPlants` 11 ms (5 calls in 14 s), `buildChunk` 2.2 ms,
+`updateVisible` 0.1 ms, one long frame per session (the first paint). The whole
+suite is green: **91 files / 926 tests**, and the six `tsc --noEmit` projects
+exit 0.
+
+**And once more on the bundle the deploy serves.** After the build, the same drag
+was run again through `vite preview` on the final `dist` — `index-DXROl1h0.js`,
+byte-identical to what `http://127.0.0.1:18090/` hands a browser — so the numbers
+belong to shipped code and not to a working tree: **846 frames, 140.9 fps, p50
+6.9 ms, worst frame 14.3 ms**, `paintFires` 90 calls p50 **0.2 ms** (p95 5.1, max
+10.3, 63 ms of the whole drag), `buildChunk` 3.2 ms, `paintPicks` 0.0 ms,
+`updateVisible` 0.0 ms, and four long animation frames of which the longest
+(342 ms) is the page's first scene build with **0 ms blocking** and 20 ms of
+script. The heaviest thing left on the main thread during a drag is
+`charPlants` at 14.1 ms p50 (34 calls, 487 ms of ten seconds) — declared in §8,
+and it exists only while a region is actually burning.
 
 ### 2026-11-18, session 72 — a fire ends, and a generation is a measurement
 
@@ -6538,6 +6632,21 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 73 — the map repaints what changed (2026-11-18)
+
+The four audits were run on this session's tree with `grep` over `apps/web/src`,
+`apps/server/src` and `packages/world/src` (there is no `packages/sim`), plus the
+whole suite and the six `tsc --noEmit` projects (green: 91 files / 926 tests).
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three files this session rewrote (`render/world.ts`, `render/burn.ts`, `packages/world/src/fire.ts`) → **7 hits, every one pre-existing and a budget of drawing or a copy**: the streaming imports (`MAX_INFLIGHT`, `MAX_ARRIVED`, `MIN_CHUNK_CACHE`, `KEEP_PX`, `PREFETCH_PX`, `BUILD_BUDGET_MS`), two `slice` that trim a GPU name to fit the diagnostics line, one comment that says the viewport inset is "a viewport fact, not a world cap", and `radii.slice()` copying an array. **One new bound is added and it is a drawing budget**: `SCAR_CHUNKS_PER_FRAME = 3` (chunks of scar one frame may rebuild; the chunks it cannot reach are queued, not dropped) and `FLAME_REPAINT_MS = 120` (a redraw cadence). Nothing bounds the fires, their radii, the number of records, or the ground they may take: `scarSignature` is a cache key, never a limit |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over the three trees → **22 hits, none added by this session**: `score` **18** (the *place* score of the spawn search, `spawn.ts`/`types.ts`, and the same field crossing the wire), `game over` **3** (`ui/extinct.ts`, `ui/ExtinctPrompt.tsx` and one `styles.css` comment, every one of them saying an extinct band is **not** a game over), `ending` **3** (`ending flat` in the trapezius comment, a chain hint in `i18n.ts`, `ending in a wall of ground` in `fault.ts`); `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter` → **0**. This session changes *when a pixel is drawn*, nothing else: no state machine ends the world, no UI element asks the player for a goal, and the idle world still grows its own chronicle (`apps/server/test/sim.test.ts`, green) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the three trees → **0**, and `grep -c THREE apps/web/dist/assets/index-DXROl1h0.js` → **0** (the bundle the deploy serves). The scar is still a 2D `Graphics` of per-tile diamonds at each tile's `level`, inside `worldLayer`, under the shadows and over the ground; elevation stays simulation state, y-sorting, the per-object shadows, north-up and the pan/zoom/follow camera are untouched |
+| Scale | `HUMAN_HEIGHT_PX` 64, `TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `ZOOM_LEVELS` and `DEFAULT_ZOOM` unchanged; `bodyScreenPx` over the ladder → **28 / 28 / 32 / 48 / 64 / 96 / 128 px** (floor 28 at the minimum, 36 at the default, 120–144 at follow). Nothing in this session touches the size of a body or the number of them: the screenshots at 1× show the band unchanged |
+| Art gate | The scar and the flames are byte-for-byte the shapes of session 72 (same ash `0x262019`, same tongues, same wind lean, same ragged regrowth edge); what changed is how often they are *rebuilt*. Screenshots at (-1734, -1341) on the production bundle: a live front of 16 tiles shows the ash field with the ring of tongues on its edge and the charred plants inside it, the water unburnt; a front of 55 tiles shows the field alone. The 20-tile tiling test and the style bible are untouched by a repaint policy |
+| Cost | Measured on `ops@192.0.2.12` (headless Chrome, `?harness=1`, the production bundle, 1600×1000, `ANGLE (AMD, Radeon RX 7800 XT)`), on a scratch copy of the deployed world: `paintFires` **267.5 ms p50 / 9 506 ms in a 10 s drag → 0.1 ms p50 / 55 ms**; longest animation frame **417 ms → 201 ms**; worst frame **257 ms → 13.9 ms**; **144 fps** steady. With a live front on screen (177 tiles) a flame redraw is **0.3 ms** p50 |
+
 ### Session 72 — a fire ends, and a generation is measured (2026-11-18)
 
 The cap audit, the sandbox audit, the 2D isometric audit and the scale audit were
@@ -7921,6 +8030,59 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-18, session 73 — fluidity was measured on the x86 host, in a real
+browser, on the production bundle.** `ssh ops@192.0.2.12` was up (16 cores,
+load 3.5–6.7, `strata-host` holding 78 % of the RAM: another task's work, which was
+not touched). The commit `1103c2c` was pushed into the bare mirror and checked out
+as a fresh worktree `/home/ops/ais-s73` (`--detach`; `ai-society-game`,
+`ais-s70`…`ais-s72` untouched), where `npm ci --prefer-offline` took **1 s** (270
+packages, warm cache), the six `tsc --noEmit` projects exited **0**, and the whole
+suite ran **91 files / 926 tests green in 107.20 s** with
+`--poolOptions.threads.maxThreads=6` (the box was busy; the SBC's own two-worker
+budget in the config is not a limit to respect on 16 cores, and `--pool=forks`
+conflicts with it and was not used).
+
+The measurement itself needs a **browser with a GPU**, and that is the reason this
+session's numbers come from that host: headless Chrome 157 on
+`DISPLAY=:0`/Xwayland of a gnome-shell session, `--remote-debugging-port=9222`,
+WebGL renderer confirmed as `ANGLE (AMD, Radeon RX 7800 XT, OpenGL 4.6)`. The
+harness is a dependency-free CDP script (`/tmp/cdp.mjs`, scp'd next to the browser)
+that opens a tab, logs in, forces 1600×1000, dispatches a **real** pointer drag
+(`Input.dispatchMouseEvent`), optional wheel and double-click, times the engine's
+own methods through `window.__ais` (exposed by `?harness=1`), reads CDP
+`Profiler` sample counts and `long-animation-frame` entries, and can save a
+png — so a screenshot and a frame budget come from the same run. The world it drove
+was a **scratch copy** of the deployed `data/world.db` (`/tmp/perf2`, own port, own
+cookie, the same 18 bodies and 13 fire records), so production was never touched
+before the deploy. The local Playwright MCP browser is **not** a fluidity target: it
+is headless Chrome on SwiftShader and four cores, it reported a different world
+entirely on the first attempt, and its frames measure a software rasteriser.
+
+Then, on the Pi: `npm run build` **exit 0** (`index-DXROl1h0.js`), `./scripts/deploy.sh`
+(typecheck 0, **91 files / 926 tests green in 17 min** on the SBC as part of the
+deploy, both arm64 images rebuilt from `1103c2c`), `sudo systemctl restart
+docker-compose@ai-society-game` (never `docker compose up -d`), health
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}` on the ninth probe. The
+**served bundle was read back** rather than trusted: `http://127.0.0.1:18090/`
+references `assets/index-DXROl1h0.js`, the same hash the local build produced, so
+the code the operator's browser downloads is the code that was measured. The
+deployed world itself was **not** opened from the x86 host: its accounts carry the
+operator's own passwords (onboarding), which this session must not know — the scene
+and the frame numbers come from the scratch copy of the same state under the same
+bundle, and the deploy is verified by the bundle hash, the health probe and
+`/api/status`.
+
+**The world the deploy resumed was a new one, and the reset was the operator's.**
+`/api/status` after the restart reports tick 1 962 and 91 events where session 72
+left 96 180 and 196, which reads at first like a lost world; it is not. The audit
+table names the cause: `world.reset` by the operator's own account (seed
+`4103567429`, `audit` id 190) at 17:12, after a run of `world.reset` /
+`world.repopulate` / `world.speed` pairs that afternoon — an operator exercising the
+reset permission the brief grants them, and the young world is inventing techniques
+by tick 1 959. Nothing in this session's change touches the server or the state
+(the commit is a client-side render pass), and the one thing the deploy did to the
+world is the restart it always does.
+
 **2026-11-18, session 72 — a fire is 164 minutes long and the x86 host ran the
 suite in 111 s.** `ssh ops@192.0.2.12` was up (16 cores, load 1.0). The commit
 `73d6e50` was pushed into the bare mirror and checked out as a fresh worktree
@@ -8713,6 +8875,21 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **On a real GPU the client is now GPU-bound, and what is left of the map passes
+  is two events, not a stutter (declared 2026-11-18, session 73).** After the fire
+  overlay became one geometry per chunk, the worst frame of a ten-second drag on
+  an RX 7800 XT is **13.9 ms** and the run holds 144 fps (p50 6.9 ms), so the frame
+  is spent in the rasteriser and not on the main thread. Two costs remain and both
+  are declared rather than hidden: **the first paint of a chunk** when it enters
+  the view (2–8 ms, at most `SCAR_CHUNKS_PER_FRAME` per frame) and **`charPlants`**
+  (~11 ms per sweep, but only inside a region that is actually burning). A pre-warm
+  ring of chunks around the view would remove the first and is not worth its memory
+  until a zoom-out stutter is observed on a player's machine; the second disappears
+  when the fire does. **Fluidity is measured only on `ops@192.0.2.12`**: the
+  local Playwright MCP browser runs SwiftShader on four cores, and a software
+  rasteriser is not a valid judge of a WebGL2 sprite pipeline — a slow number there
+  says nothing about the game, and this session's before/after table was produced
+  precisely because the first measurements were taken there and were meaningless.
 - **A pregnancy is twenty-four real days at the world's documented pace
   (declared 2026-11-18, session 72).** This is not a defect of the mechanism — a
   band conceives in its first weeks and a child arrives at
