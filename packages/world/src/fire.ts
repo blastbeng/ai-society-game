@@ -69,8 +69,51 @@ export interface Fire {
   radii: number[];
   /** The minute the front went out; null while it is still running. */
   until: number | null;
+  /**
+   * The sectors whose flames are out, one bit per sector (`1 << i`).
+   *
+   * A front is not one flame: it is `FIRE.SECTORS` heads, and each of them is
+   * lit on the ground it has reached. When one of those heads meets water, rock,
+   * bare ground, rain or air too damp to carry it, *those flames go out* — they
+   * are not held in place waiting for the weather to turn. This is what lets a
+   * fire end: the front dies sector by sector instead of waiting for all
+   * twenty-four of them to be refused in the same minute, which on a real
+   * continent never happens. It is also why a stalled head can no longer heat a
+   * body for days: it is not there any more.
+   *
+   * Ground that would carry a flame again after a shower is a *new* ignition,
+   * not this front: the record's job is the fire it lit, and the ground behind
+   * every head is already ash.
+   */
+  spent?: number;
   /** Who lit it — provenance. The world never reads it. */
   by: string;
+}
+
+/** The bitmask of a front whose every sector is out. */
+const ALL_SPENT = (1 << FIRE.SECTORS) - 1;
+
+/** Whether the flames of one sector of a front are out. */
+export function sectorSpent(fire: Fire, i: number): boolean {
+  return ((fire.spent ?? 0) & (1 << i)) !== 0;
+}
+
+/** Whether every sector of a front is out — a fire whose record is a scar only. */
+export function fireAllSpent(fire: Fire): boolean {
+  return ((fire.spent ?? 0) & ALL_SPENT) === ALL_SPENT;
+}
+
+/**
+ * Which sector of a front a direction falls in: the head whose flames are the
+ * ones a point at this bearing is standing in. It is the sector that owns the
+ * heat, so a point is burnt by a flame that exists.
+ */
+function sectorAt(fire: Fire, x: number, y: number): number {
+  const shape = fireShape(fire);
+  const base = Math.atan2(shape.dirs[0].y, shape.dirs[0].x);
+  let a = Math.atan2(y - shape.cy, x - shape.cx) - base;
+  a = ((a % TAU) + TAU) % TAU;
+  return Math.round((a / TAU) * FIRE.SECTORS) % FIRE.SECTORS;
 }
 
 /** The geometry of one fire, derived from the record. */
@@ -237,6 +280,11 @@ export function fireHeatAt(
     if (shape.reach <= 0) continue;
     const q = fireDistance(f, x, y);
     if (q > 1) continue;
+    // Only a flame that exists heats: the sector whose arc this point stands on
+    // must still be alight. A head that met a river, a cliff or the night's damp
+    // air is out, and the ground under it cools from the minute it went out
+    // instead of holding a ring of fire over the camp until the record expires.
+    if (sectorSpent(f, sectorAt(f, x, y))) continue;
     // The flame front is a band a fixed number of *tiles* deep, so how much of
     // the radius it covers depends on how far the sector has run.
     const edge = fireEdgeAt(f, x, y);
@@ -427,8 +475,12 @@ export function advanceFire(
   const shape = fireShape(fire);
   const radii = shape.radii.slice();
   const blocked: string[] = [];
+  let spent = fire.spent ?? 0;
   let running = 0;
   for (let i = 0; i < FIRE.SECTORS; i++) {
+    // A sector that is already out is not a sector that is waiting: its flames
+    // are gone, it does not grow, and the front no longer counts on it.
+    if ((spent & (1 << i)) !== 0) continue;
     const d = shape.dirs[i];
     const r = radii[i];
     // The ground the flames are about to reach, read at the head of this sector
@@ -437,13 +489,18 @@ export function advanceFire(
     const hy = Math.round(fire.y + d.y * (r + FIRE.LOOKAHEAD_TILES));
     const step = sectorStep(seed, tick, hx, hy, d.x, d.y, forcings);
     if (step.rate <= 0) {
+      // These flames are out. The head stays where the ground or the air
+      // refused it, and what it took it keeps: a sector never shrinks.
+      spent |= 1 << i;
       blocked.push(step.refusal ?? 'NO_FUEL');
       continue;
     }
     running++;
     radii[i] = r + step.rate * dtMinutes;
   }
-  const next: Fire = { ...fire, radii };
+  const next: Fire = { ...fire, radii, spent };
+  // The front is out when every one of its heads has met ground or air that
+  // would not carry it. Nothing else puts a fire out.
   return { fire: next, stopped: running === 0 ? whyMost(blocked) : null };
 }
 
@@ -526,6 +583,10 @@ export function ventFires(seed: number, shift: GroundShift, firstSeq: number): F
   if (!field) return [];
   const r = Math.max(1, field.coneTiles + field.flowTiles);
   const out: Fire[] = [];
+  // One vent lights one ground once: the ring a small vent throws its sparks
+  // over is a couple of tiles wide, so two of them land on the same tile and
+  // the ground would carry the same fire twice. One spark, one front.
+  const lit = new Set<string>();
   for (let i = 0; i < WORLD.ERUPT_FIRES_MAX; i++) {
     const a = 2 * Math.PI * hash4(seed ^ 0x2c19, Math.round(shift.x) + i, Math.round(shift.y), 5);
     const d = r * (0.35 + 0.65 * hash4(seed ^ 0x2c19, Math.round(shift.x) + i, Math.round(shift.y), 6));
@@ -533,6 +594,8 @@ export function ventFires(seed: number, shift: GroundShift, firstSeq: number): F
     const y = Math.round(shift.y + Math.sin(a) * d);
     if (tileAt(seed, x, y).water) continue;
     if (ignitionRefusal(seed, shift.tick, x, y) != null) continue;
+    if (lit.has(`${x},${y}`)) continue;
+    lit.add(`${x},${y}`);
     const head = headOf(seed, shift.tick, x, y);
     out.push({
       id: `fire-${firstSeq + out.length}`,

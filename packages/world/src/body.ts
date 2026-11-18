@@ -571,14 +571,28 @@ export class BodyWorld {
     this.locals.clear();
   }
 
-  /** What the fire has taken from this place, 0..1, at the minute being stepped. */
+  /**
+   * What the fire has taken from this place, 0..1, at the minute being stepped.
+   * The ground is read at the *tile* a caller means, which is the one resolution
+   * every other reading of the ground uses.
+   */
   burntHere(x: number, y: number): number {
-    return this.fires.length ? burntAt(this.fires, x, y, this.now) : 0;
+    return this.fires.length ? burntAt(this.fires, Math.round(x), Math.round(y), this.now) : 0;
   }
 
-  /** Whether the flame front is crossing this place now, 0..1. */
+  /**
+   * Whether the flame front is crossing this place now, 0..1.
+   *
+   * The tile is the unit, and rounding here is a correctness fix and not a
+   * convenience: the physiology reads the heat of the tile the body stands on
+   * (`environmentFor` rounds before it asks), so a body two feet past the ring
+   * on the plane was *burnt* by its tile while the reflex layer, asked about its
+   * exact position, was told there was no fire under it and went on foraging.
+   * That body cooked to death standing still in a flame front it could not see.
+   * One tile, one answer: what burns a body is what the body is asked to flee.
+   */
   heatHere(x: number, y: number): number {
-    return this.fires.length ? fireHeatAt(this.fires, x, y, this.now) : 0;
+    return this.fires.length ? fireHeatAt(this.fires, Math.round(x), Math.round(y), this.now) : 0;
   }
 
   /** The nearest running front, so a body that is burning can run the other way. */
@@ -1768,18 +1782,33 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   /**
    * A body standing in a flame front does not weigh its needs: it runs. The heat
    * is not a threat to be evaluated — the body is already burning — so it is the
-   * first thing the reflex layer answers, before thirst, cold and rest. The
-   * direction is away from the front's ignition, which is the only direction a
-   * body has to run from a ground that is on fire under its feet.
+   * first thing the reflex layer answers, before thirst, cold and rest.
+   *
+   * It runs for the *flank*, square to the head of the fire, on the side it is
+   * already on. Running straight away from the ignition is running downwind,
+   * which is the one direction in which a front is faster than a walking person:
+   * the body that chose it was overtaken again a few minutes later, and again,
+   * and burnt to death in a ring of flame it never left. A front's head is its
+   * fastest part; its flanks are the way round it, and the ground past the flank
+   * is already safe.
    */
   if (world.heatHere(body.x, body.y) > 0) {
     const front = world.nearestFire(body.x, body.y);
-    const ax = front ? body.x - front.x : 1;
-    const ay = front ? body.y - front.y : 0;
-    const len = Math.hypot(ax, ay) || 1;
+    // The head of a front is the direction its wind carries it, kept on the
+    // record; older records that carry no unit heading fall back to a plane.
+    const hx = front ? front.dx : 1;
+    const hy = front ? front.dy : 0;
+    const hlen = Math.hypot(hx, hy) || 1;
+    // Which side of the head's axis the body is already on: it does not cross in
+    // front of the flames to leave on the other one.
+    const ox = front ? body.x - front.x : 0;
+    const oy = front ? body.y - front.y : 0;
+    const side = Math.sign((hx / hlen) * oy - (hy / hlen) * ox) || 1;
+    const ax = (-hy / hlen) * side;
+    const ay = (hx / hlen) * side;
     body.action = 'wander';
-    body.goalX = Math.round(body.x + (ax / len) * FIRE.FLY_TILES);
-    body.goalY = Math.round(body.y + (ay / len) * FIRE.FLY_TILES);
+    body.goalX = Math.round(body.x + ax * FIRE.FLY_TILES);
+    body.goalY = Math.round(body.y + ay * FIRE.FLY_TILES);
     body.actionUntil = tick + BODY.DECISION_MINUTES;
     return;
   }

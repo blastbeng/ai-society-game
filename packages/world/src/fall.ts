@@ -127,6 +127,11 @@ export function fallFires(seed: number, fall: Fall, firstSeq: number): Fire[] {
   const c = craterOf(fall.energyT);
   const r = Math.max(1, c.fireRadiusTiles);
   const out: Fire[] = [];
+  // One impact lights one ground once. The ring a small fall throws its burning
+  // matter over is two or three tiles across, so three of the six sparks land
+  // on the tile the first one took: the same fire, three times in the state,
+  // burning the same ground three times over.
+  const lit = new Set<string>();
   for (let i = 0; i < WORLD.FALL_FIRES_MAX; i++) {
     // A ring at 0.6 … 1.0 of the ignition radius: the fire starts where the
     // impact threw burning matter, not at the bottom of the bowl.
@@ -136,6 +141,8 @@ export function fallFires(seed: number, fall: Fall, firstSeq: number): Fire[] {
     const y = Math.round(fall.y + Math.sin(a) * d);
     if (tileAt(seed, x, y).water) continue;
     if (ignitionRefusal(seed, fall.tick, x, y) != null) continue;
+    if (lit.has(`${x},${y}`)) continue;
+    lit.add(`${x},${y}`);
     const head = headOf(seed, fall.tick, x, y);
     out.push({
       id: `fire-${firstSeq + out.length}`,

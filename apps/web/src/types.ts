@@ -306,6 +306,14 @@ export interface FireView {
   radii: number[];
   /** The minute it went out; null while it is still running. */
   until: number | null;
+  /**
+   * Bit `i` set means the flames of sector `i` are out: that head met water,
+   * rock, bare ground or damp air and those flames are gone. The browser does
+   * not draw the ring from this — it asks `fireHeatAt`, which already refuses a
+   * spent sector — but the record of the front is the simulation's, so the
+   * field is part of the contract it reads.
+   */
+  spent?: number;
   /** The account that lit it, for the one who may take it back. */
   by: string;
 }

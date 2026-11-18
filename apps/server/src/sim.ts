@@ -432,8 +432,16 @@ function advanceFires(rt: WorldRuntime): SimEvent[] {
     });
     return { ...step.fire, until: tick };
   });
-  // Replaced, never mutated: the body layer and the browser compare that way.
-  if (changed) rt.sim.fires = fires;
+  // A record outlives its flames only as long as its scar: `burntAt` gives the
+  // ground back over `FIRE.REGROWTH_DAYS`, and after that the record draws
+  // nothing and the ground it describes is the ground the seed gives again, so
+  // dropping it loses nothing and a world of a thousand years does not carry
+  // every fire it ever had. Replaced, never mutated: the body layer and the
+  // browser compare that way.
+  const grown = FIRE.REGROWTH_DAYS * WORLD.MINUTES_PER_DAY;
+  const kept = fires.filter((fire) => fire.until == null || tick - fire.until <= grown);
+  if (kept.length !== rt.sim.fires.length) changed = true;
+  if (changed) rt.sim.fires = kept;
   return out;
 }
 

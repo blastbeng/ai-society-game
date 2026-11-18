@@ -222,6 +222,45 @@ describe('the band renews itself, deterministically', () => {
     expect(bodies.some((b) => !b.cause && bodies.slice(start).includes(b))).toBe(true);
   }, 600_000);
 
+  /**
+   * The *when*, which is the question an operator watching the world asks: a
+   * band conceives in the first weeks and then carries for the gestation the
+   * body documents, and nothing is born before that term. The measurement this
+   * holds was taken on four seeds: the first pregnancy falls between day 1 and
+   * day 22, and every first child arrives at conception + `GESTATION_DAYS`. The
+   * window below is wide on purpose — it is the mechanism that is tested, not a
+   * rate — but it fails if a band goes sterile, which is the failure that
+   * matters: a world of people who never conceive, or who deliver at once.
+   */
+  it('conceives within the first weeks, and a child comes at the end of the term', () => {
+    const { bodies, world } = band(20260101);
+    const conceptionDue = 60 * DAY;
+    let tick = 0;
+    let conceived: { id: string; at: number } | null = null;
+    let born: number | null = null;
+    const end = conceptionDue + BODY.GESTATION_DAYS * DAY + 2 * DAY;
+    while (tick < end && born == null) {
+      // Ten-minute slices: the body model is stepped in them here only to keep
+      // the test short; reproduction reads the clock, not the slice.
+      const dt = 10;
+      tick += dt;
+      stepBodies(world, bodies, tick, dt);
+      const motherId = conceived?.id ?? null;
+      if (motherId == null) {
+        const woman = bodies.find((b) => b.pregnant && !b.cause);
+        if (woman && woman.pregnant) conceived = { id: woman.id, at: woman.pregnant.conceivedAt };
+        continue;
+      }
+      if (bodies.some((b) => b.motherId === motherId && b.bornAt > 0)) born = tick;
+    }
+    expect(conceived, 'a band of people that never conceives is a sterile world').not.toBeNull();
+    expect(conceived!.at).toBeLessThanOrEqual(conceptionDue);
+    expect(born, 'a child was never delivered').not.toBeNull();
+    const carried = born! - conceived!.at;
+    expect(carried).toBeGreaterThanOrEqual(BODY.GESTATION_DAYS * DAY);
+    expect(carried).toBeLessThanOrEqual(BODY.GESTATION_DAYS * DAY + 10);
+  }, 600_000);
+
   it('lives the same one hundred and twenty days twice: same births, same bodies', () => {
     const digest = (seed: number): string => {
       const { bodies, world } = band(seed);

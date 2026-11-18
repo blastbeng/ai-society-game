@@ -1604,10 +1604,24 @@ export const FIRE = {
   FUEL_REF: 0.75,
   /** How far behind the head the flame front still burns, in tiles. */
   FRONT_TILES: 2,
-  /** Days the ground takes to come back after the front has passed. */
+  /**
+   * Days the ground takes to come back after the front has passed. It is also
+   * how long a spent `Fire` stays in the state: while its scar is still visible
+   * the record is what draws it, and a record whose scar has regrown is a
+   * record of nothing.
+   */
   REGROWTH_DAYS: 45,
-  /** Radiant load of standing in the front: °C of core per minute. */
-  HEAT_C_PER_MIN: 4,
+  /**
+   * Radiant load of standing in the front: °C of core per minute.
+   *
+   * A body does not cook in two minutes. `INJURY_PER_MIN` is what kills a body
+   * caught in flames (about seven minutes to a full burn); the core rises in
+   * step with it, so a body that crosses the front is scorched and a body that
+   * is *held* in it dies of its burns and not of an impossible fever. The old
+   * value was 4 °C a minute, which made the flame front a blowtorch that killed
+   * a whole band of eighteen in a place it merely stood near.
+   */
+  HEAT_C_PER_MIN: 0.5,
   /** Burns taken per minute in the front, 0..1 of the body's injury. */
   INJURY_PER_MIN: 0.14,
   /** Fear per minute in the front, 0..1. */
