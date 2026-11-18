@@ -92,7 +92,7 @@ const body = (over: Partial<BodyView> = {}): BodyView => ({
 
 /** The names a world would have given, when somebody named them at all. */
 const names = (id: string): string | null =>
-  ({ '98x735-0': 'Aru', '98x735-13': 'Nemi' } as Record<string, string>)[id] ?? null;
+  ({ '98x735-0': 'Aru', '98x735-13': 'Nemi', '98x735-77': 'Savo' } as Record<string, string>)[id] ?? null;
 
 /** The whole sheet as markup, as a reader with a screen reader would meet it. */
 function sheet(lang: 'en' | 'it', view: BodyView, of?: (id: string) => string | null): string {
@@ -147,6 +147,22 @@ describe('the inhabitant sheet is read, not decoded', () => {
     const html = sheet('en', body({ name: null, motherId: null }), names);
     expect(html).toContain('not named yet');
     expect(html).not.toMatch(/98x735/);
+  });
+
+  it('says whom a mourner is standing by, and that person is a door', () => {
+    // Session 71: the sheet does not say "mourn" and leave the reader to guess.
+    // It says what the body is doing and for whom, and Savo is named — he is in
+    // no other list of this fixture, so his name can only come from this line.
+    const html = sheet('en', body({ action: 'mourn', mournsFor: '98x735-77' }), names);
+    expect(html).toContain('Standing by the dead');
+    expect(html).toContain('Savo');
+    expect(html).toContain('class="person-link"');
+    expect(html).not.toMatch(/98x735/);
+    // The same line in Italian, and a dead nobody has named is unnamed.
+    const italian = sheet('it', body({ action: 'mourn', mournsFor: '98x735-77' }), () => null);
+    expect(italian).toContain('Accanto a chi è morto');
+    expect(italian).toContain('senza nome');
+    expect(italian).not.toMatch(/98x735/);
   });
 
   it('shows the place a record was first held as something to go to', () => {

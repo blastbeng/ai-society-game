@@ -1308,7 +1308,7 @@ cosine) and the expired hold above.
 | Cap | one new bound, `MOURN.*` above: three numbers about **one body's behaviour** (minutes, tiles, a mood floor), none about the state. `body.mourn` is one hold per body and the dead are not capped: every body that knew the dead can come. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them. No `slice`, no `limit` in the new code; the chronicle line is gated by `mournedAt` (one per death), not by a budget |
 | 2D isometric | no renderer file changed; `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols"` over `apps/web/src`, `packages/*/src` → 0. A mourner is the same sprite at the same elevation, drawn by the same y-sorted pass, turned to the eight-direction `facing` the tile world already uses; the dead body is still the lying frame of session 69's decay. Nothing floats: the mourner stops on the ground at its own radius |
 | Scale | untouched: `HUMAN_HEIGHT_PX` 64 at 1× (≥ 36 px at the default zoom, ≥ 28 px at the minimum, 120–144 px at follow) and no sprite is scaled. A badge is 20 px of DOM (24 px on touch), never a body |
-| Art | no new asset: the badge is an inline SVG at the interface's 1.4 px stroke and the Night-theme tokens, `#b9c0cc` on `rgba(9,17,28,.66)` — the coldest mark on the map and the only one with no accent, because a death is not a need. No screenshot this session: the unit changes no drawn value outside a 20 px badge that is asserted by its markup, and the Pi's headless Chromium has no GPU (§7) |
+| Art | no new asset: the badge is an inline SVG at the interface's 1.4 px stroke and the Night-theme tokens, `#b9c0cc` on `rgba(9,17,28,.66)` — the coldest mark on the map and the only one with no accent, because a death is not a need. No screenshot this session, and the reason is in the world rather than in the tooling: a capture could not contain a mourn badge, because the deployed world has nobody mourning — its 18 living bodies were born after its 18 dead ones and hold no bond with them (§7). The badge is a 20 px DOM mark asserted by its markup and its dictionary label instead |
 
 ### 2026-11-18, session 69 — two inhabitants talk to each other, and the world hears only the first time
 
@@ -7727,6 +7727,42 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-18, session 71 — the x86 host answered, the deploy ran from the commit,
+and the live world has nobody to mourn yet.** `ssh ops@192.0.2.12` was up (16
+cores, load 0.27). Its checkout is still not ours, so the commit `b458eca` was
+pushed into the bare mirror as a branch
+(`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:refs/heads/s71`)
+and checked out as a fresh worktree `/home/ops/ais-s71` (`--detach`, nothing of
+the other lineage touched). There: `npm ci --include=dev` ok, `npm run typecheck`
+**exit 0** on the six projects, the whole suite **90 files / 919 tests green in
+148.8 s** (`packages/world/test/mourn.test.ts` included), `npm run build` **exit
+0**. On the Pi the same commit was built (`index-ajn_Og03.js`), both arm64 images
+were built from it, and `sudo systemctl restart docker-compose@ai-society-game`
+(never `docker compose up -d`) reported `/api/health`
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}` on the second probe. The
+**served bundle was read back** rather than trusted: `grep -c "Accanto a chi è
+morto"` → **1** and `grep -c "Standing by the dead"` → **1** on
+`http://127.0.0.1:18090/assets/index-ajn_Og03.js`; the server bundle carries
+`deadId` nine times.
+
+**Idle run, nobody touching it**: `/api/status` tick **95 151.1**, events **178**,
+weather `clear 8.8 °C`, digest `fcf1f23770d46032` → after **160 s of real time**
+tick **95 183.1**, events **180**, weather `clear 10.6 °C`, digest
+`766652ff0a978131`, and the will had asked one more question. The world grew on its
+own with the browser closed.
+
+**No mourn event in the live world yet, and the snapshot says exactly why.** The
+deployed state holds **36 bodies: 18 alive, 18 on the ground** — and the 18 dead are
+the *first* band (`8gs0ut-0…17`, all hyperthermia, decay 0.14–0.22, `mournedAt`
+`null`), while the 18 living are the generation born after them
+(`8gs0ut-18…35`). Checked every living body against every dead one: **0 living
+bodies hold an unfinished grief bond** (`bonds[deadId]` with `dead: false`), so
+there is nobody who knew them to come and stand by them, and the mechanism rightly
+does nothing. The first live `mourn` line needs a death *after* this build among
+people who know each other — a matter of simulated days — which is why no
+screenshot of a badge accompanies this session either: a capture of the world as it
+stands could not contain one.
 
 **2026-11-18, session 70 — the x86 host answered, and its checkout was again not
 ours.** `ssh ops@192.0.2.12` was up with 16 cores, but
