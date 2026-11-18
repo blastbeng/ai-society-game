@@ -287,10 +287,13 @@ describe('the physical chronicle', () => {
     // first quiet hour any of them lives is what changes it.
     // `foraged` is the ground nobody has eaten yet: the biosphere at t=0 is the
     // one the seed grew, and a mark is the record of a meal, never of a plant.
+    // `talks` is the conversations *in force*, and at t=0 nobody has opened one:
+    // an empty list, which is the honest shape of a band that has not yet stood
+    // still long enough to speak to anybody.
     expect(keys).toEqual([
       'bodies', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings', 'ground', 'groundSeq',
       'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory', 'prevTemp',
-      'prevWind', 'soil', 'wetRun',
+      'prevWind', 'soil', 'talks', 'wetRun',
     ]);
     expect(rt.sim.foraged).toEqual([]);
     expect(rt.sim.fires).toEqual([]);

@@ -6,6 +6,8 @@ export interface LayerSettings {
   clouds: boolean;
   shadows: boolean;
   minimap: boolean;
+  /** The badges over the heads: what each body is doing, drawn on the map. */
+  badges: boolean;
 }
 
 interface Props {
@@ -66,6 +68,7 @@ export function Settings({ open, onClose, lang, onLang, reducedMotion, onReduced
             <Toggle checked={layers.clouds} onChange={(v) => onLayers({ ...layers, clouds: v })} label={t.cloudLayer} />
             <Toggle checked={layers.shadows} onChange={(v) => onLayers({ ...layers, shadows: v })} label={t.shadows} />
             <Toggle checked={layers.minimap} onChange={(v) => onLayers({ ...layers, minimap: v })} label={t.minimap} />
+            <Toggle checked={layers.badges} onChange={(v) => onLayers({ ...layers, badges: v })} label={t.actionBadges} />
           </div>
           <div className="settings-group">
             <div className="section-title">{t.accessibility}</div>

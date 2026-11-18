@@ -1,4 +1,4 @@
-import { BODY, FIRE, FLORA, POLICY, WORLD } from './params';
+import { BODY, FIRE, FLORA, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -199,6 +199,23 @@ export interface Body {
   /** The body's own running mean of what an outcome gives it, per outcome. */
   baselines: Record<string, Baseline>;
 
+  /**
+   * Who this body is speaking with, and until when — a hold, not a verb.
+   *
+   * It is set outside the tick (see `talk.ts` and `Deliberator.maybeTalk`) and it
+   * is *spent* here, at the bottom of `decide`, where a body does what it does
+   * when nothing is failing: a body that is thirsty, cold, exhausted or hungry
+   * walks away from a conversation without ever noticing it had one. The hold is
+   * state: it is in the snapshot, it is in the digest, and a reload puts two
+   * people back in the same conversation.
+   */
+  talk: { with: string; until: number } | null;
+  /**
+   * Simulated minute of the last conversation this body took part in, so the
+   * same two people do not spend the day saying the same thing. -1e6 for a body
+   * that has never spoken: a number, not a null, so it sorts and serializes.
+   */
+  talkAt: number;
   action: BodyAction;
   /** True once the body has reached the spot where the action happens. */
   engaged: boolean;
@@ -249,6 +266,15 @@ export interface BodyView {
   posture: number;
   facing: number;
   action: BodyAction;
+  /**
+   * Who this body is speaking with at this minute, or null.
+   *
+   * A conversation is not a `BodyAction`: the body is standing (`idle`) and
+   * turned to the other one, and this field is what lets the map draw the
+   * exchange and the sheet say who it is with, without a verb the body layer
+   * would then have to know how to perform.
+   */
+  talkWith: string | null;
   alive: boolean;
   cause: Body['cause'];
   /** 0..1 fractions of capacity, for the sheet and the bars. */
@@ -2022,7 +2048,42 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   //    nothing more urgent to do.
   if ((body.coreC < BODY.COLD_SEEK_BELOW_C || (rainy && body.coreC < BODY.TARGET_CORE_C)) && seekShelter('shelter')) return;
 
-  // 6. Nothing is wrong: stay near the home range, and let the sun move the body.
+  /**
+   * 6. Someone is speaking with this body (`talk.ts`).
+   *
+   * It is spent here, below the needs and above the quiet life, and that
+   * placement is the whole of the rule: a conversation is what a body does when
+   * nothing is wrong. Thirst, a cry, cold, sleep and hunger have all already had
+   * their say above; a body that is needed elsewhere never reaches this line, and
+   * it walks away from the conversation without a rule about leaving. What is left
+   * is a body that stands where it is, turns its face to the one it is speaking
+   * with, and listens — which is also what the map draws.
+   *
+   * It comes *before* the leash on purpose: drifting twenty metres from home is
+   * not a reason to walk away from somebody mid-sentence, and a hold is bounded by
+   * `TALK.MINUTES` in any case.
+   */
+  const holding = body.talk && body.talk.until > tick ? body.talk : null;
+  if (holding) {
+    const counterpart = band.find((other) => other.id === holding.with && !other.cause);
+    const apart = counterpart ? Math.hypot(counterpart.x - body.x, counterpart.y - body.y) : Infinity;
+    if (counterpart && apart <= TALK.LEAVE_TILES) {
+      body.action = 'idle';
+      body.goalX = null;
+      body.goalY = null;
+      body.engaged = true;
+      body.actionUntil = Math.min(holding.until, tick + BODY.DECISION_MINUTES);
+      // The listener looks at the speaker, and the speaker at the listener: two
+      // bodies turned away from each other are two people thinking separately.
+      body.facing = facingToward(Math.atan2(counterpart.y - body.y, counterpart.x - body.x));
+      return;
+    }
+    // The other one died or walked off: the conversation is over for this body,
+    // and it is over because the world moved, never because a minute expired.
+    body.talk = null;
+  }
+
+  // 7. Nothing is wrong: stay near the home range, and let the sun move the body.
   //    A cautious body keeps a shorter leash; an enduring one wanders further.
   const leash = BODY.HOME_RADIUS_TILES * (0.45 + 0.35 * (1 - body.caution) + 0.3 * body.endurance);
   const drift = Math.hypot(body.x - body.homeX, body.y - body.homeY);
@@ -2033,8 +2094,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     body.actionUntil = tick + BODY.WANDER_MINUTES;
     return;
   }
+
   /**
-   * 6a. The mind's own tier (S5).
+   * 8. The mind's own tier (S5).
    *
    * Everything above is a body keeping itself alive; this is what the same body
    * does with an hour in which nothing is failing. The shared policy proposes
@@ -3037,6 +3099,10 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     actionUntil: tick,
     goalX: null,
     goalY: null,
+    // A newborn is in no conversation and has never spoken: the first exchange
+    // of its life is one the world has to bring about.
+    talk: null,
+    talkAt: -1e6,
     lastDecision: tick,
     lastMoved: tick,
     stepCarry: 0,
@@ -3317,6 +3383,10 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     actionUntil: tick,
     goalX: null,
     goalY: null,
+    // Nobody has spoken to anybody yet: the band arrives wordless, and the first
+    // conversation of the world is one the mechanism has to earn.
+    talk: null,
+    talkAt: -1e6,
     lastDecision: tick - r(18) * BODY.DECISION_MINUTES,
     lastMoved: tick,
     stepCarry: 0,
@@ -3369,6 +3439,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     posture: round(body.posture, 3),
     facing: body.facing,
     action: body.action,
+    talkWith: body.talk && body.talk.until > tick ? body.talk.with : null,
     alive: !body.cause,
     cause: body.cause,
     energy: round(energyFraction(body), 3),
@@ -3467,6 +3538,10 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before the will existed has no order in force: the body
   // is given none, and its reflexes speak for it until a deliberation arrives.
   if (body.intent === undefined) body.intent = null;
+  // A snapshot written before people spoke to each other is a band in the middle
+  // of no conversation and with nothing said: the past is not invented.
+  if (body.talk === undefined) body.talk = null;
+  if (typeof body.talkAt !== 'number' || !Number.isFinite(body.talkAt)) body.talkAt = -1e6;
   // A snapshot written before the open ontology has no records, no rule in
   // force and no measurement of its own. The past is not invented: a body
   // starts knowing nothing and learns from the next hour it lives.

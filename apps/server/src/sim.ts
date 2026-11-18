@@ -4,8 +4,9 @@ import {
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
   learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
+  keptCompany, releaseTalk, talkMinutes,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
-  type SpawnPoint, type Technique, type Weather, type WeatherCategory,
+  type SpawnPoint, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
@@ -33,6 +34,16 @@ export interface SimState {
   bodies: Body[];
   /** Simulated minute of the last physiology step of the band. */
   lastBodyTick: number;
+  /**
+   * The conversations in force at this minute — and *only* those: a conversation
+   * whose hold ran out is history, and history is the chronicle, not the snapshot
+   * (see `settleTalks`). They are state because the hold has to survive a reload
+   * and because the map draws who is speaking with whom; the words in them are
+   * state too, for the same reason, so a screen that opens in the middle of an
+   * exchange sees what the two are saying instead of two bodies standing still for
+   * no visible reason.
+   */
+  talks: Talk[];
   /**
    * Every deliberation whose answer was used, in order: the normalized input
    * the model was given, the answer, the intention it produced. It is state —
@@ -158,6 +169,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     lastEventAt: {},
     bodies: spawnBand(seed, spawn, tick, bodyWorld),
     lastBodyTick: tick,
+    // Nobody has spoken to anybody yet: the first exchange of the world is one
+    // the mechanism has to bring about.
+    talks: [],
     journal: [],
     codexHistory: [],
     forcings: [],
@@ -199,6 +213,12 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         bodies: (Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld))
           .map((b) => normalizeBody(b, row.tick)),
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
+        // A snapshot written before people spoke to each other is a band in the
+        // middle of no conversation: the past is not invented. A conversation
+        // whose minute is over when the world comes back is not resumed.
+        talks: Array.isArray(parsed.talks)
+          ? parsed.talks.filter((t) => !!t && typeof t.until === 'number' && t.until > row.tick)
+          : [],
         journal: Array.isArray(parsed.journal) ? parsed.journal : [],
         // A snapshot written before the archive existed has one that starts
         // empty: the world does not invent a past of concepts it never saw.
@@ -661,11 +681,44 @@ function advanceFaults(rt: WorldRuntime, prevTick: number): SimEvent[] {
  * simulated day lasts exactly WORLD.REAL_SECONDS_PER_DAY of real time (2 hours)
  * and 1x / 2x / 4x / 8x all mean the same thing whatever the interval is.
  */
+/**
+ * A conversation whose minute is over: the two bodies are released, and what the
+ * encounter was *worth* to them is written down.
+ *
+ * This is the deterministic half of the mechanism, and it is the half that does
+ * not need a model at all: the bond moves because two people stood within arm's
+ * reach of each other for ten measured minutes, never because of what a model
+ * wrote (`relation.keptCompany`). A world with the gateway off keeps exactly the
+ * same bonds, and a body that died mid-sentence leaves no debt behind.
+ */
+function settleTalks(rt: WorldRuntime): void {
+  if (!rt.sim.talks.length) return;
+  const tick = rt.row.tick;
+  const live: Talk[] = [];
+  for (const talk of rt.sim.talks) {
+    if (talk.until > tick) {
+      live.push(talk);
+      continue;
+    }
+    const a = rt.sim.bodies.find((body) => body.id === talk.a);
+    const b = rt.sim.bodies.find((body) => body.id === talk.b);
+    if (a && b && !a.cause && !b.cause) keptCompany(a, b, Math.round(talkMinutes(talk)), tick);
+    if (a) releaseTalk(a, talk);
+    if (b) releaseTalk(b, talk);
+  }
+  // Replaced, never mutated: the browser compares the lists it is sent.
+  if (live.length !== rt.sim.talks.length) rt.sim.talks = live;
+}
+
 export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (rt.row.paused) return [];
   const prevTick = rt.row.tick;
   rt.row.tick += simMinutesPerTick() * rt.row.speed;
   const out: SimEvent[] = [];
+  // A conversation that ran out before anybody decided anything: the two bodies
+  // are free again, and what it did to their bond is recorded before the band
+  // takes its next step.
+  settleTalks(rt);
   // A perturbation whose time is over has no effect at all — `forcingAt` returns
   // zero outside its window — so the tick drops the record instead of carrying a
   // dead number for ever. This is an expiry, not a truncation: nothing that is

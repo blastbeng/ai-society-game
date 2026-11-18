@@ -72,6 +72,7 @@ const T = {
     fire: 'Fire', fall: 'A fall from the sky',
     arrival: 'Arrival', ground: 'The ground moved', death: 'Death', injury: 'Injury',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
+    talk: 'A conversation',
     weather: 'Weather',
     // sentences
     began: {
@@ -110,6 +111,10 @@ const T = {
     groundSmoothed: 'The ground was raked from outside.',
     groundRaised: 'The ground was raised from outside.',
     bandArrived: 'A band arrived.',
+    // A conversation between two inhabitants: the one record of the world that
+    // is made of words rather than of quantities, so it is told as it happened.
+    spokeWith: 'spoke with',
+    firstTalk: 'the first time they spoke',
     // labels
     facts: 'What was recorded',
     lbl: {
@@ -133,6 +138,7 @@ const T = {
       hour: 'Hour', totalMinutes: 'Minute', rediscoveredFrom: 'Lost since', lostAt: 'Lost in',
       since: 'Since', model: 'Mind that answered', source: 'From', target: 'Of',
       factor: 'Factor', outcome: 'Outcome', place: 'Place', clock: 'Moment',
+      withId: 'With', topic: 'What about', spoken: 'What was said', first: 'First time',
     } as Record<string, string>,
     // values
     val: {
@@ -146,6 +152,9 @@ const T = {
       dehydration: 'thirst', starvation: 'hunger', hypothermia: 'cold', hyperthermia: 'heat',
       cold: 'cold', fire: 'fire', injury: 'an injury', age: 'old age', illness: 'illness',
       unknown: 'unknown', none: '—',
+      // What two people had between them, in the body layer's own name for it.
+      water: 'water', food: 'food', warmth: 'warmth', rest: 'rest', pain: 'pain',
+      kin: 'its own blood', knowledge: 'what it knows', company: 'nothing but company',
     } as Record<string, string>,
     yes: 'yes', no: 'no', unnamed: 'someone unnamed',
   },
@@ -155,6 +164,7 @@ const T = {
     fire: 'Incendio', fall: 'Una caduta dal cielo', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte',
     injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
+    talk: 'Una conversazione',
     weather: 'Meteo',
     began: {
       rain: 'Ha cominciato a piovere sul posto dove vive la banda.',
@@ -192,6 +202,8 @@ const T = {
     groundSmoothed: 'La terra è stata levigata dall’esterno.',
     groundRaised: 'La terra è stata alzata dall’esterno.',
     bandArrived: 'È arrivata una banda.',
+    spokeWith: 'ha parlato con',
+    firstTalk: 'la prima volta che si sono parlati',
     facts: 'Che cosa è stato registrato',
     lbl: {
       temperature: 'Temperatura', precipitation: 'Precipitazioni (mm/h)', precipitationKind: 'Cade come',
@@ -214,6 +226,7 @@ const T = {
       hour: 'Ora', totalMinutes: 'Minuto', rediscoveredFrom: 'Persa da', lostAt: 'Persa in',
       since: 'Da', model: 'Mente che ha risposto', source: 'Da', target: 'Di',
       factor: 'Fattore', outcome: 'Esito', place: 'Luogo', clock: 'Momento',
+      withId: 'Con', topic: 'Di che cosa', spoken: 'Che cosa si sono detti', first: 'Prima volta',
     } as Record<string, string>,
     val: {
       model: 'una mente', outcome: 'la banda stessa', network: 'una mente', cache: 'una mente',
@@ -226,6 +239,8 @@ const T = {
       dehydration: 'sete', starvation: 'fame', hypothermia: 'freddo', hyperthermia: 'caldo',
       cold: 'freddo', fire: 'fuoco', injury: 'una ferita', age: 'vecchiaia', illness: 'malattia',
       unknown: 'sconosciuto', none: '—',
+      water: 'l’acqua', food: 'il cibo', warmth: 'il calore', rest: 'il riposo', pain: 'il dolore',
+      kin: 'il proprio sangue', knowledge: 'quello che sa fare', company: 'solo la compagnia',
     } as Record<string, string>,
     yes: 'sì', no: 'no', unnamed: 'qualcuno senza nome',
   },
@@ -255,6 +270,22 @@ function num(v: unknown, digits = 1): string {
   if (typeof v !== 'number' || !Number.isFinite(v)) return String(v);
   const rounded = Math.round(v * 10 ** digits) / 10 ** digits;
   return String(rounded);
+}
+
+/**
+ * A line of speech, cut to what a chronicle can carry.
+ *
+ * The line itself is not edited — it is what somebody said — but a panel that
+ * prints two hundred characters of dialogue per event turns the chronology into a
+ * transcript. It is cut at a word and marked with an ellipsis: the whole line is
+ * still in the record and in the facts underneath.
+ */
+function clip(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 120) return clean;
+  const cut = clean.slice(0, 120);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > 70 ? cut.slice(0, at) : cut).replace(/[,;:.\s]+$/, '')}…`;
 }
 
 /** A value as it is read: a number, a word of the world, a list, a place. */
@@ -309,7 +340,10 @@ function factsOf(lang: Lang, data: Record<string, unknown>, who: (id: string) =>
   // what a reader cannot use. A field that happens to be a position (`at`,
   // `place`) is dropped only when it really is one, so a record whose `at` is
   // something else keeps it.
-  const skip = new Set(['clock', 'x', 'y']);
+  // `spoken` is the exchange itself: the sentence above already quotes it, and
+  // listing the lines again as `who a text …` would print the same words twice,
+  // in the engine's own shape.
+  const skip = new Set(['clock', 'x', 'y', 'spoken']);
   const isPlace = (v: unknown): boolean => {
     const o = v as { x?: unknown; y?: unknown } | undefined;
     return !!o && typeof o.x === 'number' && typeof o.y === 'number';
@@ -620,6 +654,35 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         return typeof obj.name === 'string' ? obj.name : null;
       }).filter((n): n is string => !!n);
       return story(t.namedPeople, [list.length ? list.slice(0, 6).join(', ') : null]);
+    }
+    case 'talk': {
+      // Two inhabitants stood and spoke. The record carries what was said, and it
+      // is told exactly as it was delivered: a line written by a mind is quoted,
+      // and a silence reported by the bodies is described — quoting "it points at
+      // the water, wordless" would turn an observation into a sentence somebody
+      // said out loud, which is the one thing this panel must never do.
+      const other = typeof d.withId === 'string' ? named(d.withId) : null;
+      const topic = typeof d.topic === 'string' ? valueText(lang, 'topic', d.topic) : null;
+      const spoken = Array.isArray(d.spoken) ? d.spoken : [];
+      const quoted = spoken
+        .map((line) => {
+          const obj = line as { who?: unknown; text?: unknown };
+          if (typeof obj.text !== 'string' || !obj.text) return null;
+          const speaker = obj.who === 'b' ? other : (typeof d.bodyId === 'string' ? named(d.bodyId) : null);
+          return event.data.via === 'network'
+            ? `${speaker ?? t.unnamed}: ${lang === 'it' ? `«${clip(obj.text)}»` : `“${clip(obj.text)}”`}`
+            : obj.text;
+        })
+        .filter((line): line is string => !!line);
+      return story(
+        `${who('bodyId')} ${t.spokeWith} ${other ?? t.unnamed}`,
+        [
+          topic,
+          ...quoted.slice(0, 2),
+          d.first === true ? t.firstTalk : null,
+          where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+        ],
+      );
     }
     case 'collective': {
       const size = typeof d.size === 'number' ? d.size : 0;

@@ -655,3 +655,43 @@ the fix: pale rectangles across the top strip, no darkening at all), and
 `apps/web/test/sky.test.ts` (the offset is zero at the zenith, longest at a low
 sun, monotone in altitude, mirrored across the meridian in the world, capped,
 absent with no source up, and one whole simulated day agrees with `skyState`).
+
+## 18. What is said, and what is only happening (2026-11-18, session 69)
+
+Two overlays carry the world's talk, and they obey different rules because they
+answer different questions.
+
+**A speech bubble is a quotation and it belongs to the close view.** It is drawn
+only inside `TALK.READ_TILES` (14 tiles) of the camera, anchored over the head and
+never over the body, in the interface's own typeface (a `Text` inside the WebGL
+stage would be a bitmap blown up 2× at the follow zoom). Three rules:
+
+- **one bubble per mouth.** A second line from the same body replaces the first;
+  two bubbles over one head is a puppet show, not a conversation.
+- **turn-taking is visible.** Lines are released 2.4 s apart. A block of text that
+  appears at once is a transcript: the eye reads it as one voice, and the whole
+  point of hearing two people is that they take turns.
+- **a description is not a quotation.** With no mind answering, the exchange is
+  what the body layer can see ("Indica il cibo, senza parole."); it is drawn
+  italic, dimmer, and in the narration colour, never as speech. An exchange between
+  inhabitants is quieter than the player's own chat (`kind-talk` is translucent
+  slate, the player's line keeps the brighter bubble).
+
+**A badge is an action and it belongs to every distance.** A chip above the head,
+20 px on desktop and **24 px on touch** (a finger target, not a speck), translucent
+slate with a 14 px stroke glyph — never a coloured disc, never an emoji, never a
+letter. Six states announce themselves: `talk` (two facing heads), `nurse`,
+`shelter`, `sleep`, `drink`, `forage`. `idle` and `wander` carry nothing: a person
+standing or walking is the world's default, and a chip over every one of them would
+be a screen full of marks saying nothing. The one exception is a conversation — the
+body *is* standing, and the thing worth saying about it is who it is standing with.
+
+**They never both speak.** A body whose line is on screen keeps no badge. Two marks
+for one event is the interface talking over itself, which is the readability rule
+of §6 applied to the map.
+
+**The badge layer is a budget, not a selection.** At most 60 chips are drawn at
+once, nearest the centre of the screen first, so a market full of foragers cannot
+cost the frame. Everyone not drawn is still in the world, still on the map and still
+in the inhabitants drawer; the layer has its own switch beside the other layers for
+whoever wants the map bare.

@@ -23,6 +23,14 @@ export interface Bubble {
   /** Real time, not simulated: a bubble is an interface thing. */
   until: number;
   via: 'network' | 'fallback';
+  /**
+   * Whose words these are. `chat` is an answer to the player — the one
+   * conversation this screen is part of — and `talk` is an exchange between two
+   * inhabitants that the viewer happens to be standing close enough to hear. They
+   * are drawn differently on purpose: the player's own conversation is the
+   * brightest thing in the world, and the world's own talk is quieter.
+   */
+  kind?: 'chat' | 'talk';
 }
 
 export function SpeechLayer({
@@ -74,7 +82,7 @@ export function SpeechLayer({
             if (node) nodes.current.set(bubble.key, node);
             else nodes.current.delete(bubble.key);
           }}
-          className={`speech-bubble via-${bubble.via}`}
+          className={`speech-bubble via-${bubble.via} kind-${bubble.kind ?? 'chat'}`}
           role="status"
           title={bubble.text}
           onClick={() => onPick(bubble.bodyId)}

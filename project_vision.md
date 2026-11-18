@@ -4489,3 +4489,83 @@ outside its sheet, so the panel is a flex column with a scrollable middle and th
 actions pinned. **Rule for the future**: a preview is one shape with one edge, and
 a mode's primary action is always in sight on the smallest screen the project
 supports.
+
+## Session 69 — a conversation is a hold, and the chronicle hears only the first (2026-11-18)
+
+**The decision.** Inhabitants talk to each other. The unit was chosen so that the
+*capability* is in the world layer and only the *words* are outside it, which is
+the same split the will and the player's chat already follow.
+
+**A conversation is a hold, not a verb.** `Body.talk = { with, until }` is spent in
+`decide()` at step 6 — below every need, above the leash and the mind's tier. This
+was chosen over a new `BodyAction` for three reasons: `BodyAction` is the vocabulary
+of survival and a cultural verb would be content; a hold is *body state* and
+therefore survives a reload and is covered by the state hash without a new store;
+and it expires by itself, so no rule is needed to end a conversation. The hold is
+bounded twice (`TALK.MINUTES`, `TALK.LEAVE_TILES`) and the flame-front reflex sits
+above it, so a conversation is never a trap and never outranks danger.
+
+**Who talks is state, opened before the words.** `talkCandidate` is a pure function
+of the band and the minute; `openTalk` writes the hold *synchronously*, before the
+model is asked. Consequence, and the reason it was done this way: replay opens the
+same conversation at the same minute with no journal entry, and a gateway that
+never answers leaves a conversation that still happened.
+
+**The words are history, never input.** A model answer is validated (`parseTalk`),
+journaled **only if a mind answered** (the journal is replay; the bodies' silence is
+a pure function of their state and must not enter it), and delivered to the
+chronicle and to the screens. The simulation never reads a line back. This keeps a
+gateway-off world byte-identical in state to its pre-feature self, which was the
+acceptance test of the split.
+
+**The bond moves by the minutes, not by the words.** `keptCompany` closes 6 % of
+remaining trust and ≈7.5 % of affection per ten minutes of company. Words cannot
+buy a bond, and a conversation with a feared body does not open. Rewards and
+relations remain outcome-driven, as §"Every inhabitant is an agent" requires.
+
+**The chronicle tells a conversation only when it is news — the first exchange.**
+This was a measured correction, not a preference: the idle run produced 412 talk
+entries in six days and buried the world's real events. The rule now follows the
+repo's existing idiom for collective decisions ("the chronicle says so only when it
+is news"). Effect measured on the same run: 6 days → 63 entries, 12 days → 64,
+while injuries went 21 → 43 and weather 16 → 29. The count is bounded by *pairs who
+met*, not by time — the only bound an unbounded world can accept. Bubbles, badges
+and bonds are unaffected.
+
+**Words only within earshot; a badge beyond it.** `TALK.READ_TILES` = 14 tiles is
+the difference between a rumour and a fact: inside it the lines are bubbles over
+the two heads, released one at a time (2.4 s) because turn-taking is what makes
+them two people rather than a transcript; beyond it no words at all, and the map
+shows a chip over each head with the action the body is in. Both are DOM overlays
+anchored on `headPx`: no sprite is resized, no 3D, no camera rotation — the 2D
+isometric contract is untouched.
+
+**The language is a deployment property, not a viewer preference.** An exchange is
+stored once, because it is a fact of the world like an event in the chronicle. So
+`WORLD_SPEECH_LANG` (default `it`) decides how the people are *heard*, and the
+world's own invented words are still never translated.
+
+**Verdicts of this session.** *Kept*: `relation.keptCompany` (an outcome-shaped
+bond, reused as-is), the tick-payload convention that an interface-only field
+travels with the state (`BodyView.talkWith`), the battery of the transport layer.
+*Rewritten*: the chronicle emission (every exchange → first exchange only), with
+`TALK.SEVERITY` deleted rather than left dead; and `spokenBefore`, which read the
+bond's `lastAt` — a minute that moves for huddling, for carrying a child and for
+pushing past somebody, so nearly every pair would have counted as *already spoken*
+and their first conversation would never have been told. It reads `spokeAt`, which
+only a kept conversation writes. *Fixed during the work*: a local
+variable named `score` (a sandbox-audit forbidden word), a `partner` identifier in
+`body.ts` that the reproduction purity test forbids, and an assertion that read
+`BOND_TALK_AFFECTION` backwards. *New*: `packages/world/src/talk.ts`,
+`apps/web/src/ui/ActionBadges.tsx`, `apps/web/src/ui/talkBubbles.ts` and the three
+test files.
+
+**Open questions.** (1) One conversation at a time per world is a cadence, not a
+mechanism of crowds: the next unit is a per-region turn (one conversation per
+settlement per cadence) instead of a global one. (2) The conversation leaves a bond
+and a chronicle line but not yet a recallable **episodic memory** — `packages/memory`
+(FTS5) does not exist, so "what that person said to me" is not queryable; declared
+debt for S3. (3) Whether a conversation should be able to *transmit* a technique by
+itself: today it does so through the existing perception/teaching path (trust raised
+by company makes the next `TEACH_CHANCE` roll likelier), which was left alone rather
+than special-cased.

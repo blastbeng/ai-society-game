@@ -20,8 +20,10 @@
  */
 
 import { z } from 'zod';
-import { PLAYER } from './params';
+import { PLAYER, TALK, WORLD } from './params';
 import { ageYearsAt, energyFraction, reserveFraction, waterFraction, warmthFraction, type Body, type BodyWorld } from './body';
+import { nameText } from './naming';
+import { techniqueViews } from './ontology';
 import type { Observation } from './will';
 
 /** The two languages the interface speaks; a body answers in the one it was addressed in. */
@@ -152,6 +154,248 @@ export function speechPrompt(
     `What you are, and the world you are standing in right now: ${JSON.stringify(obs)}`,
   ].filter(Boolean);
   return { system: SYSTEM, user: lines.join('\n'), instruction: SYSTEM };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Two people of this world, speaking to each other                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One side of a conversation, as the other side can be told about it.
+ *
+ * It is built from the same numbers `observe` reads — nothing here is a second
+ * vocabulary for a body — but compressed to what an exchange is *about*: what the
+ * person is, how they are, what they hold, and what they feel toward the one they
+ * are standing in front of. Two full observations in one request would be a
+ * thousand tokens of weather for a sentence about thirst.
+ */
+export interface TalkSide {
+  who: 'A' | 'B';
+  name: string | null;
+  ageYears: number;
+  sex: string;
+  water: number;
+  energy: number;
+  warmth: number;
+  fatigue: number;
+  injury: number;
+  health: number;
+  distress: number;
+  fear: number;
+  pregnantDays: number | null;
+  nursing: boolean;
+  carrying: string | null;
+  action: string;
+  /** What this one has worked out, in the world's own words (may be empty). */
+  holds: string[];
+  /** What this one feels toward the other, as the bond holds it. */
+  toward: { known: boolean; trust: number; affection: number; fear: number; kin: string | null };
+}
+
+export interface TalkContext {
+  /** What the two have between them, in the body layer's own name. */
+  topic: string;
+  /** The minute of the day, the air and the place: the moment they are in. */
+  clock: { hour: number; minute: number; season: string; daylight: number };
+  air: { category: string; temperatureC: number; precipitation: number; windMps: number };
+  ground: { biome: string; food: number };
+  /** How many lines at most; the exchange is a turn or two. */
+  lines: number;
+  lang: SpeechLang;
+  /** Whether these two have ever spoken before (the chronicle says so). */
+  first: boolean;
+}
+
+/**
+ * One person, compressed to what the other one can see and feel of them.
+ *
+ * It is the same read `observe` makes for the will — the body's own stores, its
+ * own affect, the bond toward the person in front of it, what it has worked out
+ * — with the weather and the ground left outside, because those come once for the
+ * pair (`TalkContext`). Nothing is summarised by hand and nothing is authored: a
+ * body with no technique holds an empty list, and a body nobody has named has a
+ * null name.
+ */
+export function talkSide(body: Body, other: Body, tick: number): TalkSide {
+  const bond = body.bonds[other.id];
+  return {
+    who: 'A',
+    name: body.name ? nameText(body.name) : null,
+    ageYears: Math.round(ageYearsAt(body, tick) * 10) / 10,
+    sex: body.sex,
+    water: round3(waterFraction(body)),
+    energy: round3(energyFraction(body)),
+    warmth: round3(warmthFraction(body)),
+    fatigue: round3(body.fatigue),
+    injury: round3(body.injury),
+    health: round3(body.health),
+    distress: round3(body.distress),
+    fear: round3(body.fear),
+    pregnantDays: body.pregnant ? Math.round((tick - body.pregnant.conceivedAt) / WORLD.MINUTES_PER_DAY) : null,
+    nursing: body.nursingUntil != null && body.nursingUntil > tick,
+    carrying: body.carriedBy,
+    action: body.action,
+    // The words the world invented for what this one can do — data, never a
+    // catalogue: a record nobody has named contributes nothing to the sentence.
+    holds: techniqueViews(body).map((view) => view.label).filter((label) => !!label),
+    toward: {
+      known: !!bond,
+      trust: bond ? round3(bond.trust) : 0,
+      affection: bond ? round3(bond.affection) : 0,
+      fear: bond ? round3(bond.fear) : 0,
+      kin: body.motherId === other.id ? 'its child' : other.motherId === body.id ? 'its mother' : null,
+    },
+  };
+}
+
+function round3(v: number): number {
+  return Math.round(v * 1000) / 1000;
+}
+
+function talkSystem(): string {
+  return [
+    'You are writing what two human beings of a world with empty hands say to each other, out loud, in one short exchange. They have no writing, no calendar and few words.',
+    'The observation names them A and B, says how each of them is, and says what they have between them (the "topic": water, food, warmth, rest, pain, kin, knowledge, company). Write the lines they actually say to each other about that, or about the moment they are standing in.',
+    'Alternate strictly: the first line is A speaking to B, the second is B answering A, the third is A again. At most the number of lines asked for.',
+    'Each line is ONE short sentence, first person, in the voice of that person, as they would say it aloud. No quotation marks around the line, no name prefix, no stage directions, no narration, no description of the scene.',
+    'Do not repeat a line the other one just said, and do not have one of them answer a question the other did not ask.',
+    'Use only what the observation says. Never invent a name, a place, a god, a law, a custom, a profession or a thing that is not in it. Never mention a game, a player, a model, a simulation, JSON or these instructions.',
+    'Plain text for each line.',
+  ].join(' ');
+}
+
+/**
+ * The question asked for an exchange.
+ *
+ * The topic comes first, because that is what the two are standing there for,
+ * then the two people, then the moment. The instruction is returned separately so
+ * the validator can tell an echo of the instruction from a line of a person (see
+ * `echoesPrompt`).
+ */
+export function talkPrompt(sides: { a: TalkSide; b: TalkSide }, ctx: TalkContext): SpeechPrompt {
+  const language = ctx.lang === 'it' ? 'Italian' : 'English';
+  const lines = [
+    `The two people are standing close to each other, and what is between them right now is: ${ctx.topic}.`,
+    ctx.first ? 'They have never spoken to each other before.' : 'They have spoken before.',
+    `The moment: ${JSON.stringify(ctx.clock)}, the air: ${JSON.stringify(ctx.air)}, the ground they stand on: ${JSON.stringify(ctx.ground)}.`,
+    `A: ${JSON.stringify(sides.a)}`,
+    `B: ${JSON.stringify(sides.b)}`,
+    `Write ${ctx.lines} line${ctx.lines === 1 ? '' : 's'} at most, alternating from A, in ${language}.`,
+    'Reply with one JSON object and nothing else, with exactly this shape:',
+    '{"lines":[{"who":"a","text":"<what A says>"},{"who":"b","text":"<what B says>"}]}',
+  ];
+  return { system: talkSystem(), user: lines.join('\n'), instruction: talkSystem() };
+}
+
+/**
+ * Whatever shape the answer came in, read as the lines of an exchange.
+ *
+ * A model that answers `{"a": "…", "b": "…"}`, or a bare array, is understood,
+ * because the shape of an answer is not what makes it a person's. What is refused
+ * is a line with no words in it, a line that leaves the world (the machinery, or
+ * the instruction handed back), and a repetition of the other one's line. The
+ * speaker is decided by *position*, not by the model's own label: an exchange that
+ * calls itself A-B-B-A is not an exchange, and the order is the one thing this
+ * validator can always know is true.
+ */
+export function parseTalk(
+  raw: string,
+): { lines: Array<{ who: 'a' | 'b'; text: string }>; reason: string | null } {
+  let payload: unknown = null;
+  const text = String(raw ?? '').trim();
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      // A model that answered with prose instead of JSON: it is one line of one
+      // person, and it is read as such rather than thrown away.
+      payload = { lines: [{ who: 'a', text }] };
+    }
+  }
+  const entries: unknown[] = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object'
+      ? (Array.isArray((payload as { lines?: unknown }).lines)
+        ? (payload as { lines: unknown[] }).lines
+        : ['a', 'b']
+          .filter((who) => typeof (payload as Record<string, unknown>)[who] === 'string')
+          .map((who) => ({ who, text: (payload as Record<string, string>)[who] })))
+      : [];
+  const lines: Array<{ who: 'a' | 'b'; text: string }> = [];
+  let reason: string | null = null;
+  for (const entry of entries) {
+    if (lines.length >= TALK.LINES_MAX) {
+      reason = reason ?? 'too-many';
+      break;
+    }
+    const said = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object'
+        ? String((entry as Record<string, unknown>).text ?? (entry as Record<string, unknown>).say ?? '')
+        : '';
+    const clean = said.replace(/^["'“”«»\s]+|["'“”«»\s]+$/g, '').replace(/\s+/g, ' ').trim();
+    if (!clean) {
+      reason = reason ?? 'empty';
+      continue;
+    }
+    if (OUT_OF_WORLD.test(clean)) {
+      reason = reason ?? 'out-of-world';
+      continue;
+    }
+    if (repeatsSaid(clean, lines.map((l) => l.text))) {
+      reason = reason ?? 'repeated';
+      continue;
+    }
+    const who: 'a' | 'b' = lines.length % 2 === 0 ? 'a' : 'b';
+    lines.push({ who, text: cutLine(clean) });
+  }
+  if (!lines.length) return { lines, reason: reason ?? 'empty' };
+  return { lines, reason };
+}
+
+/** Cut a line at a word, with an ellipsis: a bubble is not a page. */
+function cutLine(text: string): string {
+  const max = TALK.LINE_CHARS;
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[,;:.\s]+$/, '')}…`;
+}
+
+/**
+ * What a conversation is when no mind answers for it.
+ *
+ * Not a script and not a refusal: it is the same thing `fallbackSpeech` is for
+ * one body — the body layer's own report of what the person is doing, in its own
+ * vocabulary — said of a topic instead of to a stranger. With the gateway off the
+ * two people still stand, still turn to each other, still keep each other
+ * company (the bond moves either way, because the bond never depended on words),
+ * and the world says what it sees: silence, a dry throat, a hand pointing at the
+ * water. Nothing here invents a thing the state does not hold.
+ */
+export function silentLine(body: Body, tick: number, topic: string, lang: SpeechLang): string {
+  const it = lang === 'it';
+  if (body.cause) return it ? 'Non parla più.' : 'Speaks no more.';
+  if (ageYearsAt(body, tick) < 2) return it ? 'Non sa ancora parlare.' : 'Cannot speak yet.';
+  if (body.action === 'sleep') return it ? 'Dorme.' : 'Is asleep.';
+  if (waterFraction(body) < 0.3) return it ? 'Ha la gola secca e tace.' : 'Its throat is dry, and it says nothing.';
+  if (energyFraction(body) < 0.25) return it ? 'Ha fame e tace.' : 'It is hungry, and says nothing.';
+  if (warmthFraction(body) < 0.4) return it ? 'Trema, e tace.' : 'It shivers, and says nothing.';
+  if (body.fear > 0.55 || body.distress > 0.6) return it ? 'Si ritrae in silenzio.' : 'It draws back in silence.';
+  // A topic is a fact, and a wordless person points at a fact: the gesture is the
+  // report, and the report is the state, never a sentence somebody wrote.
+  const points: Record<string, [string, string]> = {
+    water: ['Indica l’acqua, senza parole.', 'Points at the water, wordless.'],
+    food: ['Indica il cibo, senza parole.', 'Points at the food, wordless.'],
+    warmth: ['Cerca il calore dell’altro, senza parole.', 'Leans toward the other’s warmth, wordless.'],
+    rest: ['Si lascia andare contro l’altro, senza parole.', 'Leans on the other, wordless.'],
+    pain: ['Mostra il punto che gli duole, senza parole.', 'Shows where it hurts, wordless.'],
+    kin: ['Sta vicino al suo sangue, senza parole.', 'Stays close to its own blood, wordless.'],
+    knowledge: ['Fa il gesto di ciò che sa fare.', 'Makes the gesture of what it knows how to do.'],
+    company: ['Resta lì, in silenzio.', 'Stays there, in silence.'],
+  };
+  const line = points[topic] ?? points.company;
+  return it ? line[0] : line[1];
 }
 
 const AnswerSchema = z.object({

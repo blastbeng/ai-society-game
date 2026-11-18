@@ -595,6 +595,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .event-dot[data-kind="death"] { background: #8d8397; }
 .event-dot[data-kind="injury"] { background: #a86b5a; }
 .event-dot[data-kind="birth"] { background: #c9a86a; box-shadow: 0 0 0 3px rgba(201,168,106,.16); }
+/* A conversation is the quietest kind of news: a warm, low-contrast dot that
+   never competes with a birth, a death or an invention beside it. */
+.event-dot[data-kind="talk"] { background: #8fa9c4; box-shadow: 0 0 0 3px rgba(143,169,196,.12); }
 .unnamed { color: var(--faint); font-style: italic; }
 .npc-chat-who { color: var(--faint); font-size: 11px; margin-left: 8px; font-weight: 400; }
 .sheet-sub { font-size: 11.5px; color: #b9ccd8; margin-top: 2px; }
@@ -1144,6 +1147,52 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   to { opacity: 1; transform: translate(-50%, -100%); }
 }
 @media (max-width: 620px) { .speech-bubble { max-width: 200px; font-size: 12px; } }
+
+/* An exchange between two inhabitants, heard from close by. Quieter than the
+   player's own conversation and smaller: the player's words are the brightest
+   thing on the map, the world's own talk is a thing happening in it. */
+.speech-bubble.kind-talk {
+  border-color: rgba(150, 170, 200, 0.28);
+  background: rgba(12, 20, 32, 0.78);
+  color: #dbe4ef;
+  font-size: 11.5px;
+  max-width: 220px;
+  padding: 6px 9px;
+  box-shadow: 0 4px 14px rgba(2, 8, 16, 0.38);
+}
+.speech-bubble.kind-talk::after { border-right-color: rgba(150, 170, 200, 0.28); border-bottom-color: rgba(150, 170, 200, 0.28); }
+.speech-bubble.kind-talk.via-fallback { font-style: italic; color: #c3cddb; }
+
+/* What a body is doing, over its head, when its words are not on screen.
+   A DOM layer like the bubbles, for the same reason: crisp at every zoom and one
+   animation frame for all of them. It carries no words — an icon of a fact of the
+   state — so it also reads at the minimum zoom, where a person is 28 px tall. */
+.badge-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
+.action-badge {
+  position: absolute; transform: translate(-50%, -100%);
+  display: grid; place-items: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 1px solid rgba(150, 180, 210, 0.30);
+  background: rgba(9, 17, 28, 0.66);
+  color: #cfdcea;
+  box-shadow: 0 2px 6px rgba(2, 8, 16, 0.35);
+  pointer-events: auto; cursor: pointer;
+  visibility: hidden;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.action-badge:hover { background: rgba(24, 40, 60, 0.92); color: #f2f8ff; }
+/* Two people speaking: the one mark on the map that is a relationship and not a
+   need, so it is the one that carries a warm accent. */
+.action-badge.badge-talk { border-color: rgba(140, 200, 220, 0.55); color: #bfe7f2; background: rgba(10, 30, 44, 0.8); }
+.action-badge.badge-drink { color: #a8d8f0; }
+.action-badge.badge-forage { color: #d8c98c; }
+.action-badge.badge-sleep { color: #a9b6d6; }
+.action-badge.badge-shelter { color: #c2c8cf; }
+.action-badge.badge-nurse { color: #eab6c4; }
+@media (max-width: 620px) {
+  /* A finger is not a cursor: the badge is a touch target, so it grows. */
+  .action-badge { width: 24px; height: 24px; }
+}
 
 @media (max-width: 620px) {
   .map-body-sheet { right: 8px; left: 8px; width: auto; top: auto; bottom: 96px; max-height: 40vh; }

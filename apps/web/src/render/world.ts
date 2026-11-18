@@ -254,6 +254,12 @@ export interface BodyView {
   posture?: number;
   facing: number;
   action: string;
+  /**
+   * Who this body is speaking with at this minute, or null. A conversation is
+   * not an action: the body is standing and turned to the other one, and the map
+   * draws the exchange from this field (see `ActionBadges`).
+   */
+  talkWith?: string | null;
   alive: boolean;
   cause: string | null;
   energy: number;
@@ -3575,6 +3581,21 @@ export class WorldEngine {
 
   getZoom(): ZoomLevel {
     return this.zoom;
+  }
+
+  /**
+   * The tile the camera is looking at, in whole tiles.
+   *
+   * It is the one fact an overlay needs to answer a question the *world* asks
+   * rather than the screen: how far is the viewer from what is happening
+   * (`TALK.READ_TILES` — beyond that distance the words of a conversation are not
+   * drawn, only the badge over the head, exactly as a person across a valley
+   * hears nothing). The engine already computes it every frame for the header;
+   * this is that number, and not a second projection of it.
+   */
+  cameraTile(): { x: number; y: number } {
+    const at = this.screenCenterTile();
+    return { x: Math.round(at.x), y: Math.round(at.y) };
   }
 
   setLayers(opts: { weather?: boolean; clouds?: boolean; shadows?: boolean }): void {

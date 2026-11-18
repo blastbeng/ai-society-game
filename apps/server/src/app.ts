@@ -307,7 +307,19 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       event: { id: stored.id, tick: stored.tick, kind: stored.kind, severity: stored.severity, data: event.data },
     });
   };
-  const deliberator = new Deliberator({ client: llm, emit: record });
+  const deliberator = new Deliberator({
+    client: llm,
+    emit: record,
+    // A conversation the world holds has to reach the screens alive: the words
+    // are written between two ticks and the map has to show them where they
+    // happened, over the heads of the two who said them.
+    broadcast,
+    // The language the people of this world are *heard* in. One exchange is
+    // stored once, so it is a property of the deployment and not of the viewer —
+    // the same convention by which the chronicle tells its events in the
+    // reader's language while the world's invented words are never translated.
+    talkLang: process.env.WORLD_SPEECH_LANG === 'en' ? 'en' : 'it',
+  });
   /**
    * The player's hand: speech and matter, outside the tick and never awaited by
    * it. It shares the one gateway client with the will — the budget, the
@@ -1436,6 +1448,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
             // ideas that can be spoken of.
             void deliberator.maybeName(rt);
             void deliberator.maybeNameConcept(rt);
+            // The sixth question is the one that needs no model to be true: two
+            // people standing close enough, with nothing failing on either of
+            // them, stop and turn to each other. That much happens in the tick's
+            // own state before any word exists; what they say is asked here, and
+            // arrives later, into history.
+            void deliberator.maybeTalk(rt);
             continue;
           }
           void deliberator.maybe(rt);
@@ -1465,6 +1483,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
             speed: rt.row.speed,
             paused: !!rt.row.paused,
             bodies: bodiesView(rt),
+            // The conversations in force, so a screen that opens in the middle of
+            // one shows it without waiting for the next word. The words themselves
+            // travel when they are written, on their own message: a sentence is an
+            // event, not a property of the tick.
+            talks: rt.sim.talks,
             forcings: rt.sim.forcings,
             ground: rt.sim.ground,
             fires: rt.sim.fires,

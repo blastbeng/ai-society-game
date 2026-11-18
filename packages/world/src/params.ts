@@ -980,6 +980,19 @@ export const BODY = {
    * night, not nine hundred steps, and `contacts` counts occasions.
    */
   BOND_CONTACT_GAP_MINUTES: 30,
+  /**
+   * What one conversation is worth to a bond. The reference is the whole of
+   * `TALK.MINUTES`: a conversation kept to its end closes six per cent of the
+   * remaining trust and nearly eight of the affection, which is a little less
+   * than a cold night in a huddle (a quarter of the trust) and a great deal less
+   * than milk. A band that speaks every day becomes a band that knows each other;
+   * one that speaks once does not. The ease takes the edge off fear and of a
+   * grudge, in proportion to the same share: time spent harmlessly is evidence.
+   */
+  BOND_TALK_REFERENCE_MINUTES: 10,
+  BOND_TALK_GAIN: 0.06,
+  BOND_TALK_AFFECTION: 1.25,
+  BOND_TALK_EASE: 2,
 
   /**
    * Affect. Two continuous quantities, because a mood that is a word is a
@@ -1044,6 +1057,109 @@ export const BODY = {
   TILE_CACHE: 24000,
   WEATHER_CACHE: 4096,
   LOCAL_CACHE: 8192,
+} as const;
+
+/**
+ * Two people talking to each other.
+ *
+ * A conversation is not a verb of the body — the body layer's vocabulary is the
+ * handful of things a body does to survive, and `talk.ts` keeps it that way. A
+ * conversation is a **hold**: two bodies that are not failing at anything and
+ * that stand within a certain distance stay where they are for a while, and the
+ * words (when a mind answers for them) are history. The hold is state on the
+ * body; the words are journaled; the encounter is in the chronicle.
+ *
+ * Every number here is a threshold of the mechanism or a budget of one request.
+ * None of them limits how many people a world may have, how often they may meet
+ * over a life, or what they may say: a body that has talked waits, a body that
+ * has not talks again as soon as it is quiet and in company.
+ */
+export const TALK = {
+  /**
+   * How close two bodies must stand, in tiles, to hold a conversation: 2.4 tiles
+   * is under ten metres, which is the distance at which two naked people with no
+   * words for shouting actually speak. It is also under `ONTOLOGY.TEACH_REACH_TILES`
+   * (2.5): a conversation is exactly the situation in which one mind may show
+   * another what it has worked out, so the two mechanisms meet where they should.
+   */
+  RANGE_TILES: 2.4,
+  /**
+   * How long a conversation holds the two bodies, in simulated minutes. Ten: at
+   * the world's pace (two real hours per day) that is fifty seconds of a person
+   * standing and speaking — long enough to be seen, short enough that nobody
+   * starves for it, because the body layer keeps survival above company anyway.
+   */
+  MINUTES: 10,
+  /** How often the world looks for two people who could speak, simulated minutes. */
+  CADENCE_MINUTES: 10,
+  /**
+   * Simulated minutes a body waits after a conversation before it is drawn into
+   * another. An hour and a half: people spend most of a day apart, and a band of
+   * twenty that talked every ten minutes would be a chorus, not a band.
+   */
+  COOLDOWN_MINUTES: 90,
+  /** Below this age a body has no words to exchange yet: it is talked *to*. */
+  MIN_AGE_YEARS: 3,
+  /**
+   * A body takes part only while nothing is failing on it. These are the stores
+   * below which the body layer already has something more urgent to do (thirst,
+   * hunger), widened a little: a conversation is what a comfortable body does.
+   */
+  WATER_MIN: 0.45,
+  ENERGY_MIN: 0.35,
+  /** Above this distress a body is not company: it is a body with a problem. */
+  DISTRESS_MAX: 0.45,
+  /**
+   * A body that finds itself this far from the one it was speaking with has left
+   * the conversation, in tiles. It is not a leash: the hold only keeps a body
+   * that has nothing else to do, and a thirst pulls it away at the first step.
+   */
+  LEAVE_TILES: 6,
+  /**
+   * The size of a deficit (or of the gap between two bodies) that is worth
+   * naming as what a conversation is about, 0..1. A tenth: a body that has drunk
+   * and eaten still notices that the other one has not, and a pair with nothing
+   * at all between them is a pair standing in the same place.
+   */
+  TOPIC_SALIENCE: 0.1,
+  /** The most lines one exchange may carry: a turn or two, never a script. */
+  LINES_MAX: 3,
+  /** Characters of one line. A longer line is cut at a word: a bubble, not a page. */
+  LINE_CHARS: 240,
+  /**
+   * How far the camera may be from a speaker and still *read* the words, in
+   * tiles (56 m). Beyond it the map shows only the badge over the head: a player
+   * standing across a valley cannot hear a conversation, and drawing the words
+   * anyway would be an interface that lies about the world.
+   */
+  READ_TILES: 14,
+  /**
+   * The token room one exchange is asked for. Like `PLAYER.SPEAK_ANSWER_TOKENS`
+   * this is measured, not guessed: a reasoning model spends completion tokens on
+   * its thinking before it writes the lines, and a room too small returns an
+   * empty answer that is not a refusal.
+   */
+  ANSWER_TOKENS: 700,
+  /** How long the world waits for the words before the bodies stay silent. */
+  ANSWER_DEADLINE_MS: 45_000,
+  /**
+   * The weight the *first* exchange between two people carries in the chronicle.
+   *
+   * Only the first is told: two people who have already spoken talking again is
+   * the most ordinary thing a band does — it moves their bond and it shows on the
+   * screen while it lasts, but it is not news, and a chronicle that told every
+   * conversation would bury the inventions, the deaths and the storms under a
+   * line a minute. What is news is a stranger becoming somebody, and that happens
+   * once per pair.
+   */
+  SEVERITY_FIRST: 0.12,
+  /**
+   * The languages the people of this world can be *heard* in. The words are the
+   * interface's translation of what the bodies say — the same convention the
+   * chronicle uses for the events it tells — and the world's own invented words
+   * (its names, its lexemes) are never translated at all.
+   */
+  LANGS: ['it', 'en'] as const,
 } as const;
 
 /**

@@ -31,6 +31,8 @@ function rendered(lang: 'en' | 'it', e: ChronicleEvent, of = names): string {
 const KINDS = [
   'rain', 'snow', 'storm', 'fog', 'clear', 'frost', 'heat', 'drought', 'wind', 'flood',
   'fire', 'ground', 'birth', 'death', 'injury', 'technique', 'word', 'name', 'collective',
+  // Two inhabitants talking: the one record made of words rather than quantities.
+  'talk',
   // A band walking into a world that has lost everybody: the other way out of an
   // empty world, and an event like any other in the chronicle.
   'arrival',
@@ -143,6 +145,39 @@ describe('a record is never shown as a record', () => {
     // Nobody is named twice, however many fields name them.
     const two = describeEvent('en', event('technique', { bodyId: 'b-1', from: 'b-1' }), names);
     expect(two.cast).toEqual([{ id: 'b-1', name: 'Aru' }]);
+  });
+
+  it('quotes a conversation and describes a silence, and never confuses the two', () => {
+    const spoken = event('talk', {
+      state: 'spoke', bodyId: 'b-1', withId: 'b-2', topic: 'water', first: true,
+      via: 'network', model: 'someone',
+      spoken: [{ who: 'a', text: 'Hai ancora un po’ d’acqua?' }, { who: 'b', text: 'Poca.' }],
+      x: 10, y: 20,
+    });
+    const en = rendered('en', spoken, names);
+    // Who, with whom, about what, and the words as words — attributed, quoted.
+    expect(en).toContain('Aru spoke with Nemi');
+    expect(en).toContain('water');
+    expect(en).toContain('Aru: “Hai ancora un po’ d’acqua?”');
+    expect(en).toContain('Nemi: “Poca.”');
+    expect(en).toContain('the first time they spoke');
+    // The exchange is quoted above, so it is not listed a second time as data.
+    expect(en).not.toContain('What was said');
+    // No id where a name belongs, in either language.
+    expect(rendered('it', spoken, names)).toContain('ha parlato con');
+    expect(rendered('en', spoken, names)).not.toContain('b-1');
+
+    // With no mind answering there is nothing to quote: what the world saw of the
+    // two is a description, and it must not wear quotation marks.
+    const silent = event('talk', {
+      state: 'spoke', bodyId: 'b-1', withId: 'b-2', topic: 'food', first: true,
+      via: 'fallback', model: null,
+      spoken: [{ who: 'a', text: 'Indica il cibo, senza parole.' }],
+      x: 10, y: 20,
+    });
+    const quiet = rendered('en', silent, names);
+    expect(quiet).toContain('Indica il cibo, senza parole.');
+    expect(quiet).not.toMatch(/[“”«»]/);
   });
 
   it('does not shorten what it has no reason to shorten', () => {

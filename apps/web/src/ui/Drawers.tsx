@@ -488,6 +488,9 @@ function InhabitantsDrawer({
     return hay.toLowerCase().includes(query.trim().toLowerCase());
   });
   const open = bodies.find((b) => b.id === openId) ?? null;
+  // The name the world gave, or a person it has not named yet: the list says who
+  // somebody is talking *to*, and it never prints an engine key where a name goes.
+  const nameOf = (id: string): string => bodies.find((b) => b.id === id)?.name ?? t.unnamedPerson;
   return (
     <>
       <div className="search-row">
@@ -532,7 +535,11 @@ function InhabitantsDrawer({
                       {b.pregnancyDays != null ? ` · ${t.pregnancy}` : ''}
                     </span>
                     <span className="body-line-2">
-                      {b.alive ? actionLabel(lang, b.action) : `${t.deadNow}: ${causeLabel(lang, b.cause)}`}
+                      {!b.alive
+                        ? `${t.deadNow}: ${causeLabel(lang, b.cause)}`
+                        : b.talkWith
+                          ? `${t.actionTalk} · ${nameOf(b.talkWith)}`
+                          : actionLabel(lang, b.action)}
                       {' · '}
                       {b.water < 0.3 ? `${t.bodyWater} ${Math.round(b.water * 100)}%` : `${Math.round(b.energy * 100)}%`}
                     </span>

@@ -598,6 +598,7 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
 | `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway. A key is address-bound: the gateway's `LITELLM_API_KEY` is **only** sent to `LITELLM_BASE_URL`; another endpoint carries its own key or none. A provider key saved in the panel belongs to the endpoint, so every model behind it is addressed with it. An empty key (`""`) means *send no `Authorization` header* (session 38) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
+| `WORLD_SPEECH_LANG` | `it` | the language the people of the world are **heard** in, when they are heard at all: it is the language of the words a model writes for an exchange between two inhabitants and of the bodies' silent descriptions. `en` is the only other value. A conversation is stored **once** — it is a fact of the world, not a property of the viewer — so this is a deployment setting like the seed, not a UI preference. The world's own invented words are never translated |
 
 `data/` is owned by uid 1000 because the server container runs as `node`.
 
@@ -730,6 +731,20 @@ The state that makes a perceived body a person, moved only by measured outcomes:
 | `BOND_PREFERENCE_WEIGHT` | `0.3` | how far a bond can move the choice of whom to huddle with, as a fraction of the search radius |
 | `BOND_AVOID_ABOVE` / `BOND_FEAR_SPACE` | `0.35` / `2` | a body whose preference is below −this is passed over while another is in reach; a feared body is given up to three times a body's width in room |
 | `BOND_DISTRESS_CONTACT_C` | `0.45` | a body in distress seeks contact this much earlier (K of core temperature) |
+| `BOND_TALK_REFERENCE_MINUTES` | `10` | the minutes of company that count as one reference exchange for the bond: one whole conversation |
+| `BOND_TALK_GAIN` / `BOND_TALK_AFFECTION` / `BOND_TALK_EASE` | `0.06` / `1.25` / `2` | the share of the remaining gap one reference conversation closes in **trust** (6 %), the multiplier of that share for **affection** (1.25 ⇒ ≈7.5 %), and how much faster it wears a **grudge** down. Less than a cold night in a huddle (25 % of trust) and far less than a life spent together: words are cheap, minutes are not — and the bond moves by the minutes, never by what was said |
+| `TALK.RANGE_TILES` | `2.4` | how close two bodies must stand to hold a conversation (about ten metres: arm's reach and a half) |
+| `TALK.MINUTES` | `10` | how long a conversation holds them: ten simulated minutes, after which they simply stop being in one |
+| `TALK.CADENCE_MINUTES` | `10` | how often the world considers whether *anybody* is talking — **one** conversation at a time per world, so a band of twenty is not a chorus. It is the cost knob of the feature: one model call per cadence |
+| `TALK.COOLDOWN_MINUTES` | `90` | after a conversation a body waits this long before it is drawn into another: people spend most of a day apart |
+| `TALK.MIN_AGE_YEARS` | `3` | below this a body has no words to exchange yet: it is talked **to**, not with |
+| `TALK.WATER_MIN` / `TALK.ENERGY_MIN` / `TALK.DISTRESS_MAX` | `0.45` / `0.35` / `0.45` | who is *comfortable enough* to talk: no conversation is opened with a body that is thirsty, out of fuel or in distress — and the hold is spent below every need in `decide`, so a body needed elsewhere walks away without a rule about leaving |
+| `TALK.LEAVE_TILES` | `6` | how far the other one may drift before the conversation is simply over for this body (a hold is not a leash) |
+| `TALK.TOPIC_SALIENCE` | `0.1` | the deficit or the gap between the two that is worth speaking about; below it the exchange is about knowledge, kinship, or the fact that they are standing there |
+| `TALK.LINES_MAX` / `TALK.LINE_CHARS` | `3` / `240` | the shape of one exchange as the interface and the chronicle receive it: at most three lines, at most 240 characters each. A **budget of a payload**, never a limit on what people may say over a life |
+| `TALK.READ_TILES` | `14` | how close the camera must be to **hear** a conversation: inside it the words are drawn as bubbles over the two heads, beyond it the map shows only the badge over each head. The difference between a rumour and a fact |
+| `TALK.ANSWER_TOKENS` / `TALK.ANSWER_DEADLINE_MS` | `700` / `45 000` | room and clock for the one question a conversation asks. Past the clock the two stay silent and the exchange continues as what the body layer can see of it |
+| `TALK.SEVERITY_FIRST` | `0.12` | the weight in the chronicle of the **first** exchange between two people — and the only exchange that is told: see session 69 |
 | `HUDDLE_SHARERS` | `3` | whose skin the huddle heat is credited to: the nearest three, as the huddle term saturates at three |
 | `DISTRESS_TAU_HOURS` / `FEAR_TAU_HOURS` | `3` / `6` | how long the hour a body has had stays in its mood |
 | `DISTRESS_COLD_SPAN_K` / `DISTRESS_HUNGER_BELOW` / `DISTRESS_INJURY_SPAN` / `DISTRESS_SICK_SPAN` | `2.5` / `0.35` / `0.4` / `0.5` | the deficit of core temperature, glycogen, injury and health that is a whole distress |
@@ -1195,6 +1210,144 @@ numbers.
 | night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
 
 ## 5. What changed
+
+### 2026-11-18, session 69 — two inhabitants talk to each other, and the world hears only the first time
+
+The operator's request, in one sentence: *"as with a user chatting with an NPC, the
+NPCs must be able to talk among themselves — integrated with the code and with the
+chronicle: speech bubbles if we get close enough, and only an indicator over the
+head when we are far."*
+
+**A conversation is a hold, not a verb.** `BodyAction` is the handful of things a
+body does to stay alive (`drink`, `forage`, `sleep`, `shelter`, `nurse`, `wander`,
+`idle`), and it does not grow a cultural verb for talking: a person standing and
+speaking *is* a person standing, and the map can draw the exchange from the hold.
+So `Body.talk = { with, until }` (`packages/world/src/talk.ts`) is spent in
+`decide()` at **step 6** — below thirst, a cry, cold, sleep and hunger, above the
+leash home and above the mind's own tier. That placement is the whole rule: a body
+that is needed elsewhere never reaches it and therefore *walks away from the
+conversation without a rule about leaving*. A hold is also bounded twice — by
+`TALK.MINUTES` and by `TALK.LEAVE_TILES`, the distance the other one may drift —
+so nobody can be trapped by it. Fire is answered earlier still (the flame-front
+reflex), so two people never chat while the grass burns under them.
+
+**Who talks is state, opened before any word exists.** `talkCandidate` walks the
+band in its own order, takes the first pair that is alive, old enough, awake, not
+carried, comfortable enough and far enough from their last conversation, within
+`TALK.RANGE_TILES` **on the same terrace** (a conversation across a cliff edge is
+two people shouting, and the world has no word for that yet), and `openTalk`
+writes the hold on both bodies *synchronously*, before the model is asked. A
+replay opens exactly the same conversation at exactly the same minute; a chain
+that never answers leaves a conversation that still happened.
+
+**The words are history, and they are never read back.** The question is asked
+outside the tick (`Deliberator.maybeTalk`), validated by `parseTalk` (a line that
+leaves the world — model talk, meta-talk, an answer to a question nobody asked —
+is refused), and delivered to three separate places: the live record (while the
+hold lasts), the journal (only if a mind answered, because the journal *is*
+replay), and the chronicle. The simulation never reads a line again. With the
+gateway off the two still stand, still turn to each other, and the exchange is
+described in the body layer's own vocabulary ("Indica il cibo, senza parole.") —
+drawn in italics, because it is a description and not a quotation.
+
+**The bond moves by the minutes, never by the words.** `relation.keptCompany`
+closes `BOND_TALK_GAIN` of the remaining trust and `BOND_TALK_AFFECTION` times as
+much affection per `BOND_TALK_REFERENCE_MINUTES` of company, and wears a grudge
+down. Words cannot buy a bond: a world with the gateway off keeps exactly the same
+bonds as one with it on, and a conversation with a body it fears never opens.
+
+**The chronicle tells it only when it is news — the first exchange.** This was the
+defect the idle run exposed. A band of eighteen talking every few minutes produced
+**412 chronicle entries in six days**, burying the inventions, the injuries and
+the weather under a line a minute. A conversation already moves the bond, already
+shows on the screen while it lasts, and is the most ordinary thing a band does;
+what is news is a *stranger becoming somebody*, and that happens once per pair. So
+`deliverTalk` emits only when `first` (the bond's `lastAt` is state, not a
+counter, and a replay reads the same minute). Measured on the same idle run,
+gateway off, nobody acting:
+
+| Run | talk entries | injury | weather | pairs met |
+| --- | --- | --- | --- | --- |
+| 6 simulated days | **63** | 21 | 16 | 133 |
+| 12 simulated days | **64** | 43 | 29 (a storm) | 150 |
+
+Doubling the time adds **one** line to the chronicle about talking, while the
+world's other events go on growing: the count is now bounded by *pairs who met*,
+not by time, and the bound rises only with the number of people — which is exactly
+what an unbounded world needs. Bubbles, badges and the bond are unaffected: every
+conversation still happens, still shows, still moves the bond.
+
+**The screen: words close, a badge far.** `planTalkBubbles` is a pure function of
+the record and of where the camera is. Inside `TALK.READ_TILES` (14 tiles) the
+lines are drawn as bubbles over the two heads, released **one at a time**
+(`TALK_LINE_GAP_MS`, 2.4 s) because two people answering each other take a breath
+and a block of text is a transcript, not a conversation. Beyond it, no words at
+all: the map shows the badge over each head instead (`ui/ActionBadges.tsx`) — a
+small chip whose glyph is `body.action` and `body.talkWith`, never a guess from a
+sprite or a timer. A body whose line is on screen keeps **no** badge (two marks for
+one event is the interface talking over itself), and the layer is a rendering
+budget of 60 nodes nearest the screen centre, never a cap on the world. The badge
+layer covers every action the map could not otherwise show — `talk`, `nurse`,
+`shelter`, `sleep`, `drink`, `forage` — and has its own switch in the layer
+settings.
+
+**Where else it is integrated.** The inhabitant sheet says *"Speaking <name>"*
+next to the action; the inhabitants drawer shows `Speaking · <name>` and finds the
+body in one click; the chronicle drawer renders the exchange as a sentence in the
+reader's language with the topic, and never quotes a silent description as if
+somebody had said it out loud; a standing conversation survives a reload (it is in
+the snapshot) and is dropped when its minute is over (it is history, and history is
+the chronicle); `WORLD_SPEECH_LANG` decides the language the people are heard in,
+once per deployment, because an exchange is a fact of the world and not a property
+of the viewer.
+
+**Audits.** Cap: the only new limit is `BADGE_BUDGET` (60 DOM nodes) and
+`TALK.LINES_MAX`/`LINE_CHARS` (the payload of one exchange) — both rendering, both
+declared, neither a cap on the simulated state; no `MAX_` was added to
+`packages/world`. Sandbox: 0 forbidden words in the added lines (the nine `grep`
+hits are the word *question*); nothing ends the world, and the idle run above is
+the proof that the world produces events — including conversations — with nobody
+acting. 2D: the feature adds two **DOM overlays** and one field on `BodyView`; no
+3D, no mesh, no camera rotation, elevation untouched. Scale: both overlays anchor
+on `point.headPx`, which derives from `HUMAN_HEIGHT_PX`; no sprite is resized, and
+the mobile chip is 24 px.
+
+**A defect found while reviewing the record, and fixed.** `spokenBefore` read the
+bond's `lastAt`, which moves for *every* occasion a pair ever had — a mother
+carrying a child, an hour of shared shade, a way pushed past somebody. In a band
+nearly everybody has shared a night with somebody, so most *first* conversations
+would have been classified as "not news" and would never have reached the
+chronicle — the feature would have been silent about exactly the moment it exists
+to tell. It reads `spokeAt` now, which only `keptCompany` writes, and looks at both
+sides of the pair. A regression test gives two bodies a bond with `lastAt` set and
+`spokeAt` absent and asserts that their first words **are** news.
+
+**Verified.** `npm run typecheck` 0; `npx vitest run` **879 tests in 84 files
+green** (29 of them new: 14 on the mechanism in `packages/world/test/talk.test.ts`,
+8 on the boundary and the record in `apps/server/test/talk.test.ts` — including the
+first-exchange rule and the `spokeAt` regression — 6 on the distance and the
+turn-taking in `apps/web/test/talkbubbles.test.ts`, 1 on the chronicle's sentence);
+`npm run build` green; the idle runs above. The x86 host `ops@192.0.2.12` was
+**offline** on 2026-11-18 (ssh timed out), so everything ran on the deploy host;
+no browser MCP was available on it, so this session ships **no screenshot** and
+declares it: the two overlays were verified by the tests above, by the built
+bundle (`action-badge` and `kind-talk` are in the shipped CSS, the Italian label in
+the shipped JS) and against §18 of the style bible.
+
+**Deployed.** `./scripts/deploy.sh` on 2026-11-18: typecheck, the 879 tests, both
+bundles and both arm64 images green, then `systemctl restart
+docker-compose@ai-society-game`; both containers up five minutes later, the server
+`healthy`, `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`.
+
+**Known limits, declared.** (1) One conversation at a time per world
+(`TALK.CADENCE_MINUTES`): a band of sixty meets in one exchange every ten
+simulated minutes, which is a cadence, not a mechanism of crowds — the next unit
+for it is a per-region turn rather than a global one. (2) The conversation leaves a
+bond and a chronicle line, not yet an **episodic memory**: `packages/memory`
+(FTS5) does not exist yet, so "what that person said to me" is carried by the bond
+and by the chronicle, not by a recallable record — declared debt for S3. (3) The
+silent description is drawn as a bubble in italics; it is the same convention the
+player's own chat already follows, and it is visually distinct from speech.
 
 ### 2026-11-17, session 68 — the model panel's dead button, a truncation that is not an error, and one provider per group
 

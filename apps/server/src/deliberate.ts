@@ -19,9 +19,10 @@
  */
 
 import {
-  BODY, COLLECTIVE, NAMING, ONTOLOGY, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate, copyWord,
-  factsOfBody, nameIdea, nameText, proposeFromHistory, reflexChoices, ruleSignature, wordFor,
-  type CollectiveCluster, type Lexeme, type ReflexChoice, type Technique,
+  BODY, COLLECTIVE, NAMING, ONTOLOGY, TALK, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate, copyWord,
+  factsOfBody, knows, nameIdea, nameText, openTalk, proposeFromHistory, reflexChoices, ruleSignature, talkCandidate,
+  wordFor, worldTime,
+  type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 // The will lives behind its own entry point so that the browser bundle never
 // carries the validator (zod) for a decision that is made on the server.
@@ -30,6 +31,9 @@ import {
   parseConceptClaim, parseIntention, willPrompt,
   type Intention,
 } from '@ais/world/will';
+import {
+  parseTalk, silentLine, talkPrompt, talkSide, type SpeechLang, type TalkContext, type TalkSide,
+} from '@ais/world/speech';
 import {
   conceptNamingPrompt, conditionsOfRule, inheritedParts, nameFor, namingPrompt, parseConceptWord, parseName,
   reflexName, type BandHabit, type PersonName, type PersonToName,
@@ -47,7 +51,7 @@ export interface JournalEntry {
    * together (`collective`). Absent in a snapshot written before the open
    * ontology existed, where every entry was an intention.
    */
-  kind?: 'intention' | 'concept' | 'collective' | 'name';
+  kind?: 'intention' | 'concept' | 'collective' | 'name' | 'talk';
   /**
    * The minds a collective answer bound, when the question was asked of a group:
    * the seed body's own id is `bodyId`, the rest are here. Kept because replay
@@ -67,6 +71,16 @@ export interface JournalEntry {
   intention: Intention | null;
   /** The record a concept answer produced, when it produced one. */
   technique?: Technique | null;
+  /**
+   * What the two said, when the entry is an exchange a mind wrote: the lines as
+   * they were delivered, in order. Nothing in the simulation ever reads this back
+   * — a conversation changes no decision (`relation.keptCompany` is moved by the
+   * minutes, not by the words) — but it is what the mind answered, and every
+   * answer that was used belongs in the record that a replay reads instead of a
+   * network. An exchange no mind answered is not here at all: its silence is
+   * recomputed from the same state.
+   */
+  spoken?: TalkLine[];
   accepted: boolean;
   /** Why an answer was refused: `schema`, `half-a-place`, `too-far`, … */
   reason: string | null;
@@ -121,6 +135,10 @@ export interface WillStatus {
   lastNameTick: number | null;
   /** How often the world asks for a word for an idea nobody has named yet. */
   wordMinutes: number;
+  /** How often the world lets two people speak, and how many exchanges it made. */
+  talkMinutes: number;
+  talked: number;
+  lastTalkTick: number | null;
   /** Ideas named since the world began, and words a validator refused. */
   namedIdeas: number;
   refusedWords: number;
@@ -138,6 +156,21 @@ export interface DeliberatorOptions {
   namingMinutes?: number;
   /** How often the world asks for a word for an idea nobody has named yet. */
   wordMinutes?: number;
+  /** How often the world lets two people who could speak do it, simulated minutes. */
+  talkMinutes?: number;
+  /**
+   * The language the people of this world are *heard* in. The words are the
+   * interface's translation of what the bodies say, exactly as the chronicle
+   * translates the events it tells: the world's own invented words are never
+   * translated, and a body has no language of its own to be faithful to.
+   */
+  talkLang?: SpeechLang;
+  /**
+   * Where an exchange that just happened is announced to the screens. An
+   * interface concern only: the words are already in the state, in the chronicle
+   * and in the journal, and a world with nobody watching says them to nobody.
+   */
+  broadcast?: (message: Record<string, unknown>) => void;
   /**
    * Where an idea that arrived from outside the tick goes into the chronicle.
    * The ticker owns the event store; the will must not reach into it, and the
@@ -155,6 +188,9 @@ export class Deliberator {
   private readonly namingCadence: number;
   private readonly wordCadence: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
+  private readonly talkCadence: number;
+  private readonly talkLang: SpeechLang;
+  private readonly broadcast: ((message: Record<string, unknown>) => void) | null;
   private lastAskTick: number | null = null;
   private lastInventTick: number | null = null;
   private lastConveneTick: number | null = null;
@@ -179,6 +215,27 @@ export class Deliberator {
   private namedIdeas = 0;
   private refusedWords = 0;
   private lastError: string | null = null;
+  /** The last minute two people were let into a conversation, and how many. */
+  private lastTalkTick: number | null = null;
+  private talkInFlight = false;
+  private talked = 0;
+  /**
+   * Whether these two have spoken before, in this world's own memory of them.
+   *
+   * It is the bond's `spokeAt` and **not** its `lastAt`, and the difference is the
+   * whole point: `lastAt` moves for every occasion a pair has ever had — a mother
+   * carrying a child, an hour of shared shade in the cold, a way pushed past
+   * somebody — so reading it would call two people who huddled through a night
+   * *already spoken* the next morning, and their first conversation would never
+   * reach the chronicle. `spokeAt` is written only by `keptCompany`, i.e. only by
+   * a conversation kept to its end, and it is state like everything else: a
+   * replay reads the same minute and says the same thing.
+   */
+  private spokenBefore(rt: WorldRuntime, a: string, b: string): boolean {
+    const of = (from: string, to: string): number | undefined =>
+      rt.sim.bodies.find((body) => body.id === from)?.bonds[to]?.spokeAt;
+    return of(a, b) != null || of(b, a) != null;
+  }
 
   constructor(opts: DeliberatorOptions = {}) {
     this.client = opts.client ?? null;
@@ -194,6 +251,12 @@ export class Deliberator {
     // speak about, so this is the shortest cadence in the engine.
     this.namingCadence = opts.namingMinutes ?? NAMING.CADENCE_MINUTES;
     this.wordCadence = opts.wordMinutes ?? NAMING.CONCEPT_CADENCE_MINUTES;
+    // A conversation is the cheapest question the world asks and the most human:
+    // two people standing near each other, asked what they say. It has its own
+    // cadence, its own hold and its own silence.
+    this.talkCadence = opts.talkMinutes ?? TALK.CADENCE_MINUTES;
+    this.talkLang = opts.talkLang ?? 'it';
+    this.broadcast = opts.broadcast ?? null;
     this.emit = opts.emit ?? null;
   }
 
@@ -225,6 +288,9 @@ export class Deliberator {
       refusedNames: this.refusedNames,
       lastNameTick: this.lastNameTick,
       wordMinutes: this.wordCadence,
+      talkMinutes: this.talkCadence,
+      talked: this.talked,
+      lastTalkTick: this.lastTalkTick,
       namedIdeas: this.namedIdeas,
       refusedWords: this.refusedWords,
       lastNameConceptTick: this.lastNameConceptTick,
@@ -948,4 +1014,229 @@ export class Deliberator {
     });
   }
 
+  /**
+   * Let two people who could speak do it, if it is time. Returns immediately.
+   *
+   * This is the one question the world asks that is not about a body: two bodies
+   * are standing within arm's reach of each other on the same terrace with
+   * nothing failing on either of them, and the world lets them stop and turn to
+   * each other for ten measured minutes (`TALK.MINUTES`).
+   *
+   * **Who talks is decided before any model is asked, and it is state**: the
+   * hold, the facing and the minute they began are opened here, synchronously,
+   * as a pure function of where those two are and how they are. A replay opens
+   * exactly the same conversation at exactly the same minute. What arrives later
+   * is only *what was said*, which the simulation never reads back — which is
+   * why a slow chain cannot change the world, and a chain that never answers
+   * leaves a conversation that still happened and still moved the bond.
+   */
+  maybeTalk(rt: WorldRuntime): Promise<void> | null {
+    // A paused world is not lived in. Opening a hold would stop two bodies and
+    // start minutes that cannot pass, so nothing is opened until time moves again.
+    if (rt.row.paused) return null;
+    if (this.talkInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastTalkTick != null && tick - this.lastTalkTick < this.talkCadence) return null;
+    const pair = talkCandidate(rt.sim.bodies, tick);
+    if (!pair) return null;
+    this.lastTalkTick = tick;
+    this.talkInFlight = true;
+    this.talked++;
+    // The exchange is already true of the world before a single word exists: two
+    // people stopped, turned, and stayed. `openTalk` writes the hold on both
+    // bodies; the body layer will keep them there only while nothing else pulls.
+    const first = !this.spokenBefore(rt, pair.a.id, pair.b.id);
+    const talk = openTalk(pair.a, pair.b, tick, pair.topic);
+    // Replaced, never mutated: the browser and the runtime compare by reference.
+    rt.sim.talks = [...rt.sim.talks, talk];
+    // The caller is the ticker and it does not await this: the world keeps going
+    // whether or not a model ever answers.
+    return this.converse(rt, talk, first).finally(() => { this.talkInFlight = false; });
+  }
+
+  private async converse(rt: WorldRuntime, talk: Talk, first: boolean): Promise<void> {
+    const tick = talk.startedAt;
+    const a = rt.sim.bodies.find((body) => body.id === talk.a);
+    const b = rt.sim.bodies.find((body) => body.id === talk.b);
+    if (!a || !b) return;
+    // Two compressed views of the two people, and one moment shared between
+    // them: the weather and the ground are the same for both, so they are asked
+    // once (`TalkContext`) instead of twice inside each side.
+    const sides = {
+      a: { ...talkSide(a, b, tick), who: 'A' as const },
+      b: { ...talkSide(b, a, tick), who: 'B' as const },
+    };
+    const seen = observe(rt.bodyWorld, a, tick);
+    const ctx: TalkContext = {
+      topic: talk.topic,
+      clock: seen.clock,
+      air: {
+        category: seen.air.category,
+        temperatureC: seen.air.temperatureC,
+        precipitation: seen.air.precipitation,
+        windMps: seen.air.windMps,
+      },
+      ground: { biome: seen.ground.biome, food: seen.ground.food },
+      lines: TALK.LINES_MAX,
+      lang: this.talkLang,
+      first,
+    };
+    const input = { topic: talk.topic, first, a: sides.a, b: sides.b, clock: ctx.clock, air: ctx.air, ground: ctx.ground };
+
+    let lines: TalkLine[] = [];
+    let via: 'network' | 'fallback' = 'fallback';
+    let model: string | null = null;
+    let answer = '';
+    let latencyMs = 0;
+    let reason: string | null = null;
+
+    if (this.client?.enabled) {
+      try {
+        const prompt = talkPrompt(sides, ctx);
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          // The fast chain: these are two people standing in front of each
+          // other, not a deliberation, and one exchange is one short answer.
+          { chain: 'fast', json: true, maxTokens: TALK.ANSWER_TOKENS, deadlineMs: TALK.ANSWER_DEADLINE_MS },
+        );
+        model = completion.model;
+        answer = completion.content;
+        latencyMs = completion.latencyMs;
+        const parsed = parseTalk(completion.content);
+        // The verdict is recorded against the model, so the chain learns which
+        // of its models can hold the role of a person and offers the others last.
+        this.client.noteAnswer(completion.model, parsed.lines.length > 0);
+        if (parsed.lines.length) {
+          lines = parsed.lines;
+          via = 'network';
+          this.lastError = null;
+        } else {
+          reason = parsed.reason ?? 'empty';
+        }
+      } catch (err) {
+        this.lastError = said(err);
+        reason = this.lastError;
+      }
+    } else {
+      reason = 'no client';
+    }
+
+    if (!lines.length) {
+      // No mind, but not a refusal: the two people still stood together, and the
+      // world says what it sees of them — a dry throat, a hand pointing at the
+      // water — one line each, alternating like a real exchange.
+      const saidBy: TalkLine[] = [
+        { who: 'a', text: silentLine(a, tick, talk.topic, this.talkLang) },
+        { who: 'b', text: silentLine(b, tick, talk.topic, this.talkLang) },
+      ];
+      lines = saidBy[0].text === saidBy[1].text ? saidBy.slice(0, 1) : saidBy;
+    }
+    this.deliverTalk(rt, talk, { lines, via, model, input, answer, latencyMs, reason, first });
+  }
+
+  /**
+   * Put an exchange where it belongs: in the live record while the hold lasts, in
+   * the journal and the chronicle for ever, and on the screens if anybody is
+   * looking.
+   *
+   * The three destinations are deliberately separate. The state is what the bodies
+   * are doing and it stops when the ten minutes stop, because a conversation that
+   * is over is not something a body is still in. The journal is replay, so it
+   * keeps the whole answer and the whole normalized input. The chronicle is the
+   * world's own history, and it keeps what a person reading it would be told.
+   */
+  private deliverTalk(
+    rt: WorldRuntime,
+    talk: Talk,
+    out: {
+      lines: TalkLine[];
+      via: 'network' | 'fallback';
+      model: string | null;
+      input: unknown;
+      answer: string;
+      latencyMs: number;
+      reason: string | null;
+      first: boolean;
+    },
+  ): void {
+    const tick = talk.startedAt;
+    // The hold may already be over at high speed: the words are still history and
+    // still belong in the chronicle, but a finished conversation is not resumed.
+    if (rt.sim.talks.some((t) => t.id === talk.id)) {
+      rt.sim.talks = rt.sim.talks.map((t) => (t.id === talk.id ? { ...t, lines: out.lines, via: out.via } : t));
+    }
+    // The journal is the answer of a mind, like every other entry in it: it exists
+    // so that a replay reads a record instead of a network. A conversation that no
+    // mind answered is not an answer — the bodies' silence is a pure function of
+    // their state, and a replay computes it again — so it is **not** journaled.
+    // That keeps a world with the gateway off identical in its state, and it keeps
+    // the snapshot from carrying a kilobyte of observation per exchange for words
+    // the simulation never reads.
+    if (out.via === 'network') {
+      rt.sim.journal.push({
+        tick,
+        bodyId: talk.a,
+        kind: 'talk',
+        members: [talk.a, talk.b],
+        model: out.model,
+        latencyMs: out.latencyMs,
+        via: 'network',
+        input: out.input,
+        answer: out.answer,
+        intention: null,
+        spoken: out.lines,
+        accepted: true,
+        reason: null,
+      });
+    }
+    // The chronicle says so only when it is news — the same rule the collective
+    // decision follows. Two people who have already spoken to each other talking
+    // again is the most ordinary thing in a band: it moves their bond, it shows on
+    // the screen while it lasts, and it is not an event. The first exchange is,
+    // because it is how a stranger stops being one. Without this the chronicle of
+    // a band of eighteen gains seventy lines a day and buries what the world
+    // invented, and the count of talk entries would grow with time instead of
+    // with the number of people who met.
+    if (out.first) {
+      this.emit?.({
+        kind: 'talk',
+        severity: TALK.SEVERITY_FIRST,
+        data: {
+          state: 'spoke',
+          bodyId: talk.a,
+          withId: talk.b,
+          topic: talk.topic,
+          first: true,
+          // The lines as they were delivered — a mind's, or the bodies' silence
+          // reported in the world's own vocabulary. The chronicle tells them; the
+          // simulation never reads them again.
+          spoken: out.lines,
+          via: out.via,
+          model: out.model,
+          at: talk.startedAt,
+          x: Math.round(talk.x * 10) / 10,
+          y: Math.round(talk.y * 10) / 10,
+          clock: worldTime(tick),
+        },
+      }, rt);
+    }
+    // An interface concern only: with nobody watching, the words are said to
+    // nobody and the world is exactly the same.
+    this.broadcast?.({
+      type: 'talk',
+      talk: {
+        id: talk.id,
+        a: talk.a,
+        b: talk.b,
+        x: talk.x,
+        y: talk.y,
+        startedAt: talk.startedAt,
+        until: talk.until,
+        topic: talk.topic,
+        lines: out.lines,
+        via: out.via,
+      },
+      at: tick,
+    });
+  }
 }

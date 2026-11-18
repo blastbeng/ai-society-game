@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
+import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PickMarkView, PublicWorld, Session, ShiftView,
+  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PickMarkView, PublicWorld,
+  Session, ShiftView, TalkView,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { nightGrade, nightGradient, stormColor, stormGrade } from './render/grade';
@@ -19,6 +20,8 @@ import { NpcChat } from './ui/NpcChat';
 import { ExtinctPrompt } from './ui/ExtinctPrompt';
 import { LlmSettingsModal } from './ui/LlmSettingsModal';
 import { SpeechLayer, type Bubble } from './ui/SpeechLayer';
+import { ActionBadges } from './ui/ActionBadges';
+import { planTalkBubbles } from './ui/talkBubbles';
 import { Compass } from './ui/Compass';
 import { Minimap } from './ui/Minimap';
 import { Settings, type LayerSettings } from './ui/Settings';
@@ -32,6 +35,16 @@ import { dict, type Lang } from './i18n';
 import './styles.css';
 
 const FALLBACK_SEED = hashSeed('society');
+
+/**
+ * Real time between two lines of an exchange, in milliseconds.
+ *
+ * It is an interface number and nothing else — the world's own cadence is
+ * `TALK.CADENCE_MINUTES` and lives in the engine — because what it paces is the
+ * *reading*: a line that follows instantly reads as one block of text, and two
+ * people answering each other take a breath.
+ */
+const TALK_LINE_GAP_MS = 2400;
 
 const stored = (key: string): string | null => {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -65,6 +78,9 @@ export default function App() {
     clouds: true,
     shadows: true,
     minimap: true,
+    // The badges over the heads, on by default: above all at the zoom levels
+    // where a body is a body and its action is not readable from the sprite.
+    badges: true,
   });
   const [chronicle, setChronicle] = useState<ChronicleEvent[]>([]);
   const [speed, setSpeed] = useState(1);
@@ -123,16 +139,49 @@ export default function App() {
    * its line is a crash, not a warning.
    */
   const bubbleSeq = useRef(0);
-  const say = useCallback((bodyId: string, text: string, via: 'network' | 'fallback' = 'network') => {
+  const say = useCallback((
+    bodyId: string,
+    text: string,
+    via: 'network' | 'fallback' = 'network',
+    kind: 'chat' | 'talk' = 'chat',
+  ) => {
     if (!text) return;
     bubbleSeq.current += 1;
     const key = `b${bubbleSeq.current}`;
     const until = Date.now() + Math.min(14_000, 5_000 + text.length * 55);
-    setBubbles((rows) => [...rows.filter((b) => b.bodyId !== bodyId), { key, bodyId, text, until, via }]);
+    setBubbles((rows) => [...rows.filter((b) => b.bodyId !== bodyId), { key, bodyId, text, until, via, kind }]);
   }, []);
   const expireBubble = useCallback((key: string) => {
     setBubbles((rows) => rows.filter((b) => b.key !== key));
   }, []);
+  /** Who has a line on screen right now: their badge would be a second mark. */
+  const speaking = useMemo(() => new Set(bubbles.map((b) => b.bodyId)), [bubbles]);
+
+  /**
+   * An exchange between two inhabitants, said on the screen they are standing on.
+   *
+   * Two things decide what a viewer gets. **Distance**: the words are drawn only
+   * if the camera is inside `TALK.READ_TILES` of the place the conversation is
+   * happening, because a player across a valley does not hear two people talking
+   * — beyond that the map shows the badge over the heads (`ActionBadges`) and
+   * nothing else, which is the difference between a rumour and a fact. **Order**:
+   * the lines are revealed one after the other, never all at once, because an
+   * exchange that appears as a block is a transcript and a transcript is not two
+   * people speaking.
+   *
+   * `seen` remembers the exchanges whose words have already been drawn: the same
+   * conversation arrives once as a message and then again with every tick while it
+   * holds, and a line of it must not be re-said on every frame.
+   */
+  const seenTalks = useRef(new Set<string>());
+  const speakLines = useCallback((talk: TalkView) => {
+    const planned = planTalkBubbles(talk, engineRef.current?.cameraTile() ?? null, seenTalks.current, TALK_LINE_GAP_MS);
+    const via = talk.via === 'network' ? 'network' as const : 'fallback' as const;
+    for (const line of planned) {
+      if (line.delayMs === 0) say(line.bodyId, line.text, via, 'talk');
+      else window.setTimeout(() => say(line.bodyId, line.text, via, 'talk'), line.delayMs);
+    }
+  }, [say]);
 
   const t = dict(lang);
 
@@ -223,12 +272,18 @@ export default function App() {
         const m = JSON.parse(String(ev.data)) as {
           type?: string; tick?: number; speed?: number; paused?: boolean; bodies?: BodyView[];
           world?: PublicWorld; bodyId?: string; answer?: string; via?: string; forcings?: ForcingView[];
-          ground?: ShiftView[]; fires?: FireView[];
+          ground?: ShiftView[]; fires?: FireView[]; talk?: TalkView; talks?: TalkView[];
         };
         // Somebody spoke to a body — this screen's player or another who shares
         // the world — so the words hang over the head of the body that answered.
         if (m.type === 'speech' && m.bodyId && m.answer) {
           say(m.bodyId, m.answer, m.via === 'fallback' ? 'fallback' : 'network');
+          return;
+        }
+        // Two inhabitants of this world spoke to each other. The words are drawn
+        // where they were said, if this viewer is close enough to hear them.
+        if (m.type === 'talk' && m.talk) {
+          speakLines(m.talk);
           return;
         }
         if (m.type === 'reset' && m.world) {
@@ -252,11 +307,25 @@ export default function App() {
           // a fall, and the fire it started, arrive with no act behind them.
           if (Array.isArray(m.ground)) setGround(m.ground);
           if (Array.isArray(m.fires)) setFires(m.fires);
+          // The conversations still holding. The words of one that was already
+          // delivered travel with it, so a screen that opens in the middle of an
+          // exchange sees what the two are saying instead of two bodies standing
+          // still for no visible reason. `seenTalks` is pruned to the live ones,
+          // so the memory of what has been said is bounded by the world, not by
+          // the length of a session.
+          if (Array.isArray(m.talks)) {
+            const live = new Set<string>();
+            for (const talk of m.talks) {
+              live.add(talk.id);
+              speakLines(talk);
+            }
+            for (const id of seenTalks.current) if (!live.has(id)) seenTalks.current.delete(id);
+          }
         }
       } catch { /* ignore malformed frame */ }
     };
     return () => { ws?.close(); };
-  }, [session, preview, serverOk, applyNewWorld, say]);
+  }, [session, preview, serverOk, applyNewWorld, say, speakLines]);
 
   useEffect(() => {
     engineRef.current?.setLayers({ weather: layers.weather, clouds: layers.clouds, shadows: layers.shadows });
@@ -751,6 +820,16 @@ export default function App() {
             onPaint={onPaintStroke}
           />
         )}
+        {/* What each body is doing, over its head, wherever a word would not be
+            heard: the map's answer at every zoom, drawn from the state. */}
+        <ActionBadges
+          bodies={bodies}
+          engine={engineRef.current}
+          lang={lang}
+          speaking={speaking}
+          enabled={layers.badges}
+          onPick={selectBody}
+        />
         {/* Words said in the world are drawn where they were said: over the head
             of the body that answered, above the map and below the panels. */}
         <SpeechLayer

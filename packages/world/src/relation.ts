@@ -46,6 +46,13 @@ export interface Bond {
   debtKcal: number;
   /** Simulated minute of the last outcome attributed to this pair. */
   lastAt: number;
+  /**
+   * Simulated minute these two last stood and spoke with each other, or absent
+   * if they never have. It is what the prompt means by "they have spoken
+   * before": a bond that has only ever been warmed by being carried, or by an
+   * hour of shared shade, is not the same thing as having talked.
+   */
+  spokeAt?: number;
   /** How many measured outcomes this pair has produced. */
   contacts: number;
   /** That body is dead: the bond is a memory and never moves again. */
@@ -192,6 +199,40 @@ export function blocked(
   bond.resentment = close(bond.resentment, share * BODY.BOND_BLOCK_RESENTMENT);
   bond.trust = Math.max(0, bond.trust * (1 - share * 0.1));
   touch(bond, tick);
+}
+
+/**
+ * Two bodies kept each other company for a while.
+ *
+ * This is the outcome of a *conversation* and it is deliberately blind to what
+ * was said: nothing in the world reads a line of dialogue back into a decision,
+ * so the bond must not move because a model wrote something warm. What moved it
+ * is the thing two people physically did — stood within arm's reach of each
+ * other, turned to face each other, for a measured number of minutes — and the
+ * size of the move is that number, not the words. A conversation is also the
+ * first *occasion* between two bodies that had none, so it is how `knows`
+ * becomes true of a stranger.
+ */
+export function keptCompany(
+  a: { id: string; bonds: Record<string, Bond> },
+  b: { id: string; bonds: Record<string, Bond> },
+  minutes: number,
+  tick: number,
+): void {
+  const share = clamp(minutes / BODY.BOND_TALK_REFERENCE_MINUTES, 0, 1) * BODY.BOND_TALK_GAIN;
+  if (!(share > 0)) return;
+  for (const [body, otherId] of [[a, b.id], [b, a.id]] as Array<[{ bonds: Record<string, Bond> }, string]>) {
+    const bond = bondOf(body, otherId, tick);
+    if (bond.dead) continue;
+    bond.trust = close(bond.trust, share);
+    bond.affection = close(bond.affection, share * BODY.BOND_TALK_AFFECTION);
+    // A conversation is evidence against a grudge and against fear: the body it
+    // was afraid of spent an hour not harming it.
+    bond.fear = Math.max(0, bond.fear * (1 - BODY.BOND_TALK_EASE * share));
+    bond.resentment = Math.max(0, bond.resentment * (1 - BODY.BOND_TALK_EASE * share));
+    bond.spokeAt = tick;
+    touch(bond, tick);
+  }
 }
 
 /**
@@ -351,6 +392,9 @@ export function normalizeBond(id: string, raw: Partial<Bond>, tick: number): Bon
     resentment: clamp(n(raw.resentment), 0, 1),
     debtKcal: n(raw.debtKcal),
     lastAt: n(raw.lastAt) || tick,
+    // Absent, never invented: a bond from a world before people spoke carries no
+    // memory of a conversation, and the first one it has is the first it has.
+    ...(typeof raw.spokeAt === 'number' && Number.isFinite(raw.spokeAt) ? { spokeAt: raw.spokeAt } : {}),
     contacts: Math.max(0, Math.round(n(raw.contacts))),
     dead: raw.dead === true,
   };

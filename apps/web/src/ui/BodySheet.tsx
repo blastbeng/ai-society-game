@@ -165,7 +165,21 @@ export function BodySheet({
         <div className="stat"><div className="stat-label">{t.age}</div><div className="stat-value">{Math.floor(body.ageYears)} {t.years}</div></div>
         <div className="stat"><div className="stat-label">{t.height}</div><div className="stat-value">{body.heightM.toFixed(2)} m</div></div>
         <div className="stat"><div className="stat-label">{t.mass}</div><div className="stat-value">{body.massKg.toFixed(0)} kg</div></div>
-        <div className="stat"><div className="stat-label">{t.action}</div><div className="stat-value">{actionLabel(lang, body.action)}</div></div>
+        <div className="stat">
+          <div className="stat-label">{t.action}</div>
+          <div className="stat-value">
+            {/* A body that is speaking is standing, and saying only "standing"
+                would hide the one thing happening to it. The sheet names the
+                person it is speaking with, and that name is a door to them. */}
+            {body.talkWith ? (
+              <>
+                {t.actionTalk}
+                {' '}
+                {names?.(body.talkWith) ?? t.unnamedPerson}
+              </>
+            ) : actionLabel(lang, body.action)}
+          </div>
+        </div>
         <div className="stat"><div className="stat-label">{t.coreTemp}</div><div className="stat-value">{body.coreC.toFixed(1)} °C</div></div>
         <div className="stat"><div className="stat-label">{t.livedFor}</div><div className="stat-value">{Math.floor(body.livedMinutes / 1440)} d</div></div>
         {body.pregnancyDays != null ? (

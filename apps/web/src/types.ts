@@ -3,6 +3,28 @@ import type { BodyView, FrameInfo } from './render/world';
 
 export type { BodyView, ConceptView };
 
+/**
+ * A conversation in force between two inhabitants, as the wire carries it.
+ *
+ * It is the same record the server keeps in the state (`Talk`): two bodies, where
+ * they stand, the minute the hold began and ends, and the lines if the words have
+ * arrived. The screen reads it twice — when the words come they are drawn over
+ * the heads, and while the hold lasts the map knows who is speaking with whom
+ * from `talkWith` on each body, which is what the badges show.
+ */
+export interface TalkView {
+  id: string;
+  a: string;
+  b: string;
+  x: number;
+  y: number;
+  startedAt: number;
+  until: number;
+  topic: string;
+  lines: Array<{ who: 'a' | 'b'; text: string }>;
+  via: 'pending' | 'network' | 'fallback';
+}
+
 export interface SpawnPublic {
   x: number;
   y: number;
