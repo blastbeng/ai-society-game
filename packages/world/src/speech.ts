@@ -288,6 +288,83 @@ export function talkPrompt(sides: { a: TalkSide; b: TalkSide }, ctx: TalkContext
 }
 
 /**
+ * The payload a model meant to send, wherever it left it.
+ *
+ * A model is asked for one JSON object, and it usually answers with one — but it
+ * also wraps it: behind a code fence, after a label (`A: …`, `Here: …`), or with
+ * a sentence of its own before or after. A reader that accepted only an answer
+ * starting with a brace therefore left the whole object in the speech bubble, and
+ * the failure was seen live: two inhabitants of an English world said out loud
+ * `A: {"lines":[{"who":"A","text":"Rest, pain, and companionship."}, …]}`.
+ *
+ * So the braces are looked for anywhere in the answer, the balanced span between
+ * them is parsed, and what is inside is what the model said. Nothing is
+ * *invented* here: an answer with no readable object still comes back `null`, and
+ * its caller decides (see `holdsStructure`) whether it is prose or machinery.
+ */
+function payloadIn(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    /* wrapped or prose: looked at below */
+  }
+  const start = trimmed.search(/[[{]/);
+  if (start < 0) return null;
+  const open = trimmed[start];
+  const close = open === '{' ? '}' : ']';
+  // A brace inside a quoted line is a character of that line, never the end of
+  // the object; JSON strings are double-quoted, so only `"` opens and closes one.
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = start; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (escaped) { escaped = false; continue; }
+    if (quoted) {
+      if (ch === '\\') { escaped = true; continue; }
+      if (ch === '"') quoted = false;
+      continue;
+    }
+    if (ch === '"') { quoted = true; continue; }
+    if (ch === open) depth++;
+    else if (ch === close && --depth === 0) {
+      try {
+        return JSON.parse(trimmed.slice(start, i + 1));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a text still carries the furniture of a payload.
+ *
+ * A JSON object being said out loud is not a person speaking: it is a validator
+ * that let the machinery through. The test is the shape and not a list of words
+ * — braces, or the open of an array of strings — because what must be refused is
+ * a structure, whatever its keys are called.
+ */
+function holdsStructure(text: string): boolean {
+  return /[{}]/.test(text) || /\[\s*"/.test(text);
+}
+
+/** The lines a parsed payload carries, whatever shape it was written in. */
+function entriesOf(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (typeof payload === 'string') return [payload];
+  if (!payload || typeof payload !== 'object') return [];
+  const obj = payload as Record<string, unknown>;
+  if (Array.isArray(obj.lines)) return obj.lines;
+  return ['a', 'b']
+    .filter((who) => typeof obj[who] === 'string')
+    .map((who) => ({ who, text: obj[who] }));
+}
+
+/**
  * Whatever shape the answer came in, read as the lines of an exchange.
  *
  * A model that answers `{"a": "…", "b": "…"}`, or a bare array, is understood,
@@ -301,28 +378,20 @@ export function talkPrompt(sides: { a: TalkSide; b: TalkSide }, ctx: TalkContext
 export function parseTalk(
   raw: string,
 ): { lines: Array<{ who: 'a' | 'b'; text: string }>; reason: string | null } {
-  let payload: unknown = null;
   const text = String(raw ?? '').trim();
-  if (text) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      // A model that answered with prose instead of JSON: it is one line of one
-      // person, and it is read as such rather than thrown away.
-      payload = { lines: [{ who: 'a', text }] };
-    }
-  }
-  const entries: unknown[] = Array.isArray(payload)
-    ? payload
-    : payload && typeof payload === 'object'
-      ? (Array.isArray((payload as { lines?: unknown }).lines)
-        ? (payload as { lines: unknown[] }).lines
-        : ['a', 'b']
-          .filter((who) => typeof (payload as Record<string, unknown>)[who] === 'string')
-          .map((who) => ({ who, text: (payload as Record<string, string>)[who] })))
-      : [];
+  const payload = text ? payloadIn(text) : null;
   const lines: Array<{ who: 'a' | 'b'; text: string }> = [];
   let reason: string | null = null;
+  // Prose is one line of one person, read as such rather than thrown away. The
+  // furniture of an object is not prose and not a person: a payload that could
+  // not be read at all still holds braces and labels, and saying it out loud is
+  // what put `A: {"lines": …}` in a bubble over somebody's head.
+  const entries: unknown[] = payload !== null
+    ? entriesOf(payload)
+    : text && !holdsStructure(text)
+      ? [text]
+      : [];
+  if (!entries.length && !reason) reason = text ? 'schema' : 'empty';
   for (const entry of entries) {
     if (lines.length >= TALK.LINES_MAX) {
       reason = reason ?? 'too-many';
@@ -508,13 +577,28 @@ export function parseSpeech(
   opts: { previous?: readonly string[] } = {},
 ): { answer: string | null; reason: string | null } {
   let text = String(raw ?? '').trim();
-  if (text.startsWith('{')) {
-    try {
-      const json = JSON.parse(text) as Record<string, unknown>;
-      const picked = json.answer ?? json.say ?? json.text ?? json.line;
-      if (typeof picked === 'string') text = picked;
-    } catch {
-      /* not JSON after all: it is the line */
+  const payload = payloadIn(text);
+  if (typeof payload === 'string') {
+    text = payload;
+  } else if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const json = payload as Record<string, unknown>;
+    const picked = json.answer ?? json.say ?? json.text ?? json.line;
+    if (typeof picked === 'string') {
+      text = picked;
+    } else {
+      // An exchange where one line was asked for: a body has one mouth, so the
+      // turn that closes it is the answer and the rest is the model talking to
+      // itself. Better a person's line than a transcript, and better both than
+      // the object said out loud.
+      const said = entriesOf(payload)
+        .map((entry) => (typeof entry === 'string'
+          ? entry
+          : entry && typeof entry === 'object'
+            ? String((entry as Record<string, unknown>).text ?? (entry as Record<string, unknown>).say ?? '')
+            : ''))
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (said.length) text = said[said.length - 1];
     }
   }
   // A quoted line is a line; a prefixed one (`You: …`, `Answer: …`) is the same.
@@ -522,6 +606,9 @@ export function parseSpeech(
   text = text.replace(/^(?:you|answer|reply|risposta|tu)\s*:\s*/i, '');
   text = text.replace(/\s+/g, ' ').trim();
   if (!text) return { answer: null, reason: 'empty' };
+  // What is still a payload after every reading is not a line of anybody's: a
+  // body does not say `{"lines": …}` out loud.
+  if (holdsStructure(text)) return { answer: null, reason: 'schema' };
   // A line that names the machinery is the model speaking, not the body: the
   // refusal is silent to the player, who reads the body's own act instead.
   if (OUT_OF_WORLD.test(text)) return { answer: null, reason: 'out-of-world' };

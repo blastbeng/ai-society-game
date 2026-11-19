@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER, BodyWorld, findSpawn, spawnBand, type Body } from '../src/index';
 import { observe } from '../src/will';
-import { speechPrompt, parseSpeech, fallbackSpeech, echoesPrompt, answersQuestion } from '../src/speech';
+import { speechPrompt, parseSpeech, parseTalk, fallbackSpeech, echoesPrompt, answersQuestion } from '../src/speech';
 
 /**
  * One person from outside the world addresses one body.
@@ -158,6 +158,62 @@ describe('an answer is validated before it is shown', () => {
     // Cut at a word, never mid-word: the last character before the ellipsis is
     // the end of a word, not a fragment of one.
     expect(cut.slice(0, -1).trimEnd().endsWith('word')).toBe(true);
+  });
+});
+
+describe('the machinery is never said out loud', () => {
+  // Seen live on the map: a bubble over an inhabitant's head read
+  // `A: {"lines":[{"who":"A","text": …}]}`. The model had answered in the shape
+  // it was asked for, but with a label in front of the object, so the reader did
+  // not recognise it and fell back to "it is prose" — and the prose was a payload.
+  const WRAPPED = 'A: {"lines":[{"who":"A","text":"Rest, pain, and companionship."},'
+    + '{"who":"B","text":"I feel tired, but grateful for the company."}]}';
+
+  it('reads the payload a model wrapped, instead of saying it out loud', () => {
+    const parsed = parseTalk(WRAPPED);
+    expect(parsed.lines.map((l) => l.text)).toEqual([
+      'Rest, pain, and companionship.',
+      'I feel tired, but grateful for the company.',
+    ]);
+    // The speaker is decided by position, whatever label the model used.
+    expect(parsed.lines.map((l) => l.who)).toEqual(['a', 'b']);
+    // A fence and a sentence around the object are wrappers like any other.
+    const fenced = 'Here it is:\n```json\n{"lines":[{"who":"a","text":"Cold tonight."},'
+      + '{"who":"b","text":"Cold, yes."}]}\n```';
+    expect(parseTalk(fenced).lines.map((l) => l.text)).toEqual(['Cold tonight.', 'Cold, yes.']);
+  });
+
+  it('refuses a message that is only the furniture of an object', () => {
+    // Cut before its end, or simply not JSON: there is no line in it, and a body
+    // does not say a brace out loud.
+    for (const broken of [
+      'A: {"lines":[{"who":"A","text":"Rest, pain, and',
+      '{"who":"A","text":"unquoted, no closing',
+    ]) {
+      const parsed = parseTalk(broken);
+      expect(parsed.lines, broken).toEqual([]);
+      expect(parsed.reason, broken).toBe('schema');
+    }
+  });
+
+  it('keeps prose a person said, and a bare line with a colon in it', () => {
+    expect(parseTalk('The water is far.').lines.map((l) => l.text)).toEqual(['The water is far.']);
+    // A colon is grammar, not a payload: only the shape of an object is refused.
+    expect(parseTalk('Listen: the water is far.').lines.map((l) => l.text))
+      .toEqual(['Listen: the water is far.']);
+  });
+
+  it('never hands the player a payload when one body is addressed', () => {
+    // The one-to-one chat asked for one line and got an exchange: the turn that
+    // closes it is the body's answer, and the object itself is never shown.
+    const parsed = parseSpeech(WRAPPED);
+    expect(parsed.answer).toBe('I feel tired, but grateful for the company.');
+    // A payload that cannot be read at all is a refusal, not a bubble: the caller
+    // asks another model, and the body layer answers if none does.
+    expect(parseSpeech('A: {"lines":[{"who":"A","text":"Rest, pain').reason).toBe('schema');
+    // The shapes that were already understood still are.
+    expect(parseSpeech('{"answer":"Dark is coming."}').answer).toBe('Dark is coming.');
+    expect(parseSpeech('Dark is coming.').answer).toBe('Dark is coming.');
   });
 });
 

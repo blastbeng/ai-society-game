@@ -1279,6 +1279,56 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 
 ## 5. What changed
 
+### 2026-11-19, session 77 — the machinery is not said out loud
+
+**The report.** An operator's screenshot: the speech bubble over an inhabitant's
+head read `A: {"lines":[{"who":"A","text":"Rest, pain, and companionship."}, …]}`.
+A payload was being said out loud, where a person's line belongs.
+
+**Why it was wrong.** The exchange prompt asks for
+`{"lines":[{"who":"a","text":"…"}]}`; this model answered the same object with a
+label in front of it — `A: {…}` — because the prompt itself shows its sides as
+`A: …` / `B: …`. The validator (`parseTalk`, `packages/world/src/speech.ts`) read
+an answer only if it *started* with a brace, and fell back to "prose instead of
+JSON: it is one line of one person" for everything else. So the whole object
+became one spoken line, cut to `TALK.LINE_CHARS` (240) — which is exactly the
+length of the bubble in the screenshot. The one-to-one chat (`parseSpeech`) had
+the same hole for any shape it did not name (`answer`/`say`/`text`/`line`).
+
+**What is done.**
+
+- **`payloadIn(text)`** — the object is looked for *anywhere* in the answer: a
+  balanced, string-aware scan starts at the first `{`/`[` and parses the span
+  between it and its own closing brace, so a code fence, a label, or a sentence
+  before or after the object are wrappers, not content. Nothing is invented: an
+  answer with no readable object still comes back `null`.
+- **`entriesOf(payload)`** — the shapes already understood (`{lines:[…]}`,
+  `{a,b}`, a bare array) are read from wherever the object was found; a bare JSON
+  string is one line. The speaker is still decided by position, never by the
+  model's own label.
+- **`holdsStructure(text)`** — what is left holding the furniture of a payload
+  (braces, or the open of an array of strings — a brace the model never closed)
+  is **refused** with reason `schema` instead of being drawn: a body does not say
+  `{"lines": …}`. Prose is still prose — `Listen: the water is far.` is one line.
+- **`parseSpeech`** reads through the same function, and settles the case where an
+  exchange was returned for a question that asked one line: the body answers with
+  the turn that closes it, and the object never reaches the player.
+
+**Measured.**
+
+- `parseTalk` on the exact text of the screenshot → `['Rest, pain, and
+  companionship.', 'I feel tired, but grateful for the company.']` with `who`
+  `a`,`b`; the same object inside a fenced `json` block preceded by `Here it is:`
+  → the same two lines.
+- `parseTalk('A: {"lines":[{"who":"A","text":"Rest, pain')` → `[]`, reason
+  `schema`; `parseSpeech` of the same → `answer: null`, reason `schema`.
+- `parseSpeech(<the screenshot payload>)` → *"I feel tired, but grateful for the
+  company."*
+- Tests: `packages/world/test/speech.test.ts`, 4 new cases (17 in the file),
+  **972 tests green in 95 files**, `npm run typecheck` green on the six projects.
+- Deployed through `sudo systemctl restart docker-compose@ai-society-game`
+  (build on this host, arm64).
+
 ### 2026-11-19, session 75 — a memory is a fact, and the reader writes the sentence
 
 **The report.** The repository's own declared debt, §8, declared 2026-11-18
@@ -6829,6 +6879,33 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 77 — a payload in a bubble (2026-11-19)
+
+- **Unit of work.** One validator hole, closed: `parseTalk` / `parseSpeech` in
+  `packages/world/src/speech.ts` (`payloadIn`, `entriesOf`, `holdsStructure`) and
+  their tests in `packages/world/test/speech.test.ts`. No UI, no state, no
+  persistence and no renderer touched — the bubble was honest, the line it was
+  given was not a line.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the diff): one
+  hit, `trimmed.slice(start, i + 1)` — the balanced span of a JSON object read out
+  of one model answer, bounded by the answer's own length. Nothing capped in the
+  simulated state; `TALK.LINES_MAX` and `TALK.LINE_CHARS` are unchanged.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero
+  occurrences. No state machine ends the world, no UI element asks the player for
+  a goal; an idle run still produces its own events (unchanged by this session).
+- **2D isometric / scale / art gates.** Not touched: the change is a pure
+  function over a model's answer. The bubble keeps the placement, the tail and
+  the y-sorted anchoring it had (`ui/talkBubbles.ts`, `ui/SpeechLayer.tsx`
+  unchanged).
+- **Verdict on what was read.** `parseTalk`'s prose fallback: **kept**, but only
+  for text that is not a payload (a model answering a sentence instead of JSON is
+  a person's line and must not be thrown away). `parseSpeech`'s `{…}`-only reading: **rewritten**
+  (it now reads the same shapes from anywhere, like the exchange does).
+  `holdsStructure`: **new**, because "recognise the payload" and "do not show
+  structure" are two different guards and the second one catches the payload a
+  model cut off mid-object.
 
 ### Session 76 — the veils follow the camera (2026-11-19)
 

@@ -4989,3 +4989,68 @@ from the screen but placed in their own layers, and only a night makes a wrong
 one visible. The rule this session writes down — *a rectangle derived from the
 camera is recomputed where the camera is, and the frame loop is where the camera
 is* — is the check to apply to the next layer of that kind.
+
+## Session 77 — a payload is machinery, and a bubble is a person's line (2026-11-19)
+
+**The report.** A screenshot of the map: the bubble over an inhabitant read
+`A: {"lines":[{"who":"A","text":"Rest, pain, and companionship."}, …]}`. The
+operator's reading was exact — *"I should see only the text, not a JSON object"*.
+
+**What was wrong, mechanically.** The exchange prompt (`talkPrompt`) shows its two
+sides as `A: {…}` / `B: {…}` and asks for `{"lines":[{"who":"a","text":"…"}]}`.
+This model answered the object it was asked for **with the label in front of it**,
+`A: {…}`, in the shape of the prompt's own lines. `parseTalk` read an answer only
+if it *started* with a brace, so the object fell into the "prose instead of JSON:
+it is one line of one person" branch and the whole payload became one spoken line,
+cut at `TALK.LINE_CHARS` (240 — the length of the bubble in the picture). The
+one-to-one chat had the same hole in a narrower form: `parseSpeech` read `{…}`
+only when the answer began with a brace, and only the four fields it named.
+
+**The decision: the payload is looked for anywhere, and structure is never said.**
+Three small pure functions in `packages/world/src/speech.ts`:
+
+- `payloadIn(text)` — one JSON parse of the trimmed answer, and, if that fails, a
+  balanced, string-aware scan from the first `{`/`[` to its own closing brace. A
+  code fence, a label and a sentence around the object are wrappers, not content.
+- `entriesOf(payload)` — the shapes already understood (`{lines:[…]}`, `{a,b}`, a
+  bare array, a bare string) read from wherever the object was found. The speaker
+  is still decided **by position**, never by the model's label: the validator
+  cannot be lied to about who spoke first.
+- `holdsStructure(text)` — a text that still holds braces, or the open of an array
+  of strings, is a payload that could not be read (a model that cut its own object
+  off), and it is refused with `schema` rather than drawn. This is deliberately
+  *not* a blacklist of keys: what is refused is a shape, not a vocabulary.
+
+The prose fallback is **kept** — a model that answers with a sentence instead of
+JSON spoke a line of a person and must not be thrown away — but it is now prose
+only. In the chat, an answer that comes back as an exchange for a question that
+asked for one line is settled by taking the turn that closes it: a body has one
+mouth, and the rest is the model talking to itself.
+
+**Why this is a one-line-of-code-class fix and not a UI patch.** The bubble was
+honest: it drew what it was given. Filtering the payload in `SpeechLayer` would
+have hidden the defect in one view while leaving the object in the chronicle, in
+the journal, in the conversation record and in the memories built from it
+(`rememberTalk`), where it would be re-shown by the next reader. The validator is
+the only place where a model's answer becomes a line of the world, so it is the
+only place where this can be true.
+
+**Verdicts.** *Kept*: the prose fallback, `cutLine`, the position-decides-speaker
+rule, the bubble layer in full (`ui/talkBubbles.ts`, `ui/SpeechLayer.tsx` are
+untouched). *Rewritten*: `parseSpeech`'s `{…}`-only reading. *New*: `payloadIn`,
+`entriesOf`, `holdsStructure` and four tests. *Deleted*: nothing.
+
+**Measured.** `parseTalk` on the exact text of the screenshot returns the two
+sentences of the two people; the same object inside a fenced `json` block preceded by
+`Here it is:` returns the same two lines; `parseTalk('A: {"lines":[{"who":"A",
+"text":"Rest, pain')` returns `[]` with `schema`; `parseSpeech` of the screenshot
+payload returns *"I feel tired, but grateful for the company."*; `Listen: the
+water is far.` is still one line. 972 tests in 95 files green, six typecheck
+projects green, deployed through the systemd unit.
+
+**Open question.** The same class of leak exists wherever a model's raw text is
+shown without passing a validator: the chronicle's `reason`, the admin's last
+error, and anything a future feed (MCP) writes into an event. The rule this
+session writes down — *a model's answer becomes words of the world only through a
+validator, and a validator refuses a shape it does not understand* — is the check
+to apply to the next reader of a model's text.
