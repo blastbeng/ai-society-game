@@ -361,6 +361,12 @@ export interface MemoryHit {
   kind: string;
   about: string | null;
   place: { x: number; y: number } | null;
+  /**
+   * The facts the memory is about, as short strings in the engine's vocabulary
+   * (`{ name, cause, sex }`, `{ name, said }`). Absent on a row written before
+   * they existed, whose `text` is then the only reading of it.
+   */
+  facts?: Record<string, string> | null;
   text: string;
   salience: number;
   provenance: string;

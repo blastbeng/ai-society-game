@@ -61,6 +61,19 @@ export interface MemoryRecord {
   about: string | null;
   /** Where the body was, in tiles, or null when it does not matter. */
   place: { x: number; y: number } | null;
+  /**
+   * The facts the memory is *about*, as short strings in the engine's own
+   * vocabulary — never a sentence. A death is `{ name, cause, sex }`, an exchange
+   * is `{ name, said }`.
+   *
+   * It exists because a sentence has a language and a reader has one too: the
+   * store used to hold `"Aru died of thirst"` and an Italian reader met an
+   * English line about their own person. `text` is not gone — it is what the
+   * search index is made of, and what a row written before this bag existed
+   * still says — but a reader that finds the facts composes its own words from
+   * them, and the store never again decides which language the world is read in.
+   */
+  facts?: Record<string, string>;
   /** The memory in the body's own terms: a sentence the caller composed. */
   text: string;
   /**
@@ -101,19 +114,47 @@ export interface MemoryStore {
   forget(id: string): void;
   /** Drop everything one body remembers — a life that ended with nobody to tell. */
   forgetBody(bodyId: string): void;
+  /**
+   * Drop everything a **world** remembers — every mind in it.
+   *
+   * A world that was reset is a new world: its seed, its ground, its band and its
+   * chronicle are new, and the memories of the people who lived there belonged to
+   * a life the new one has not lived. They must go with it, because a body's id is
+   * derived from the seed and the index — reset a world to the same seed and the
+   * same ids come back, so the new band would open the sheet of a person and read
+   * the death of somebody who never existed here. (Found in session 75, in the
+   * deployed store: 844 rows of several incarnations of the same world.)
+   */
+  forgetWorld(worldId: string): void;
   /** One record by id, or null: how a caller explains what a body holds. */
   read(id: string): MemoryRecord | null;
   close(): void;
 }
 
-const COLUMNS = 'id, world, body, at, kind, about, place, salience, provenance, text';
+const COLUMNS = 'id, world, body, at, kind, about, place, salience, provenance, text, facts';
 
 function rowToRecord(row: Record<string, unknown>): MemoryRecord {
   let place: { x: number; y: number } | null = null;
   if (typeof row.place === 'string' && row.place) {
     try { place = JSON.parse(row.place) as { x: number; y: number }; } catch { place = null; }
   }
-  return {
+  let facts: Record<string, string> | undefined;
+  if (typeof row.facts === 'string' && row.facts) {
+    try {
+      const bag = JSON.parse(row.facts) as unknown;
+      // A bag that is not a bag is not a memory's facts: the record is still
+      // readable, and its text still says what it said.
+      if (bag && typeof bag === 'object' && !Array.isArray(bag)) {
+        facts = Object.fromEntries(
+          Object.entries(bag as Record<string, unknown>)
+            .filter(([, v]) => typeof v === 'string')
+            .map(([k, v]) => [k, v as string]),
+        );
+        if (Object.keys(facts).length === 0) facts = undefined;
+      }
+    } catch { facts = undefined; }
+  }
+  const record: MemoryRecord = {
     id: String(row.id),
     worldId: String(row.world),
     bodyId: String(row.body),
@@ -125,6 +166,10 @@ function rowToRecord(row: Record<string, unknown>): MemoryRecord {
     salience: Number(row.salience),
     provenance: String(row.provenance),
   };
+  // Absent, not null: a row written before facts existed simply has none, and a
+  // reader must be able to tell "no facts" from "facts that are empty".
+  if (facts) record.facts = facts;
+  return record;
 }
 
 /**
@@ -178,7 +223,8 @@ export function openMemory(file: string): MemoryStore {
       place TEXT NOT NULL DEFAULT '',
       salience REAL NOT NULL DEFAULT 0,
       provenance TEXT NOT NULL DEFAULT '',
-      text TEXT NOT NULL
+      text TEXT NOT NULL,
+      facts TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS memory_body_at ON memory(body, at DESC);
     CREATE INDEX IF NOT EXISTS memory_body_kind ON memory(body, kind);
@@ -199,21 +245,31 @@ export function openMemory(file: string): MemoryStore {
       INSERT INTO memory_fts(rowid, text) VALUES (new.rowid, new.text);
     END;
   `);
+  // A store written by an older build has the same table without `facts`. The
+  // column is added in place, and every existing row keeps an empty bag: it is
+  // not rewritten, because a memory is what it was when it was lived, and the
+  // sentence it already holds is still true — only no longer the only reading of
+  // it. (The interface falls back to that sentence when there are no facts.)
+  const columns = db.prepare('PRAGMA table_info(memory)').all() as Array<{ name?: unknown }>;
+  if (!columns.some((column) => column.name === 'facts')) {
+    db.exec("ALTER TABLE memory ADD COLUMN facts TEXT NOT NULL DEFAULT ''");
+  }
   // An upsert and not `INSERT OR REPLACE`: a replace deletes the old row without
   // firing the delete trigger (SQLite only fires it with recursive_triggers on),
   // and the index would keep the words of the memory it replaced.
   const insert = db.prepare(`
-    INSERT INTO memory (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO memory (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       world = excluded.world, body = excluded.body, at = excluded.at, kind = excluded.kind,
       about = excluded.about, place = excluded.place, salience = excluded.salience,
-      provenance = excluded.provenance, text = excluded.text
+      provenance = excluded.provenance, text = excluded.text, facts = excluded.facts
   `);
   const one = db.prepare(`SELECT ${COLUMNS} FROM memory WHERE id = ?`);
   const byBodyCount = db.prepare('SELECT COUNT(*) AS n FROM memory WHERE body = ?');
   const allCount = db.prepare('SELECT COUNT(*) AS n FROM memory');
   const drop = db.prepare('DELETE FROM memory WHERE id = ?');
   const dropBody = db.prepare('DELETE FROM memory WHERE body = ?');
+  const dropWorld = db.prepare('DELETE FROM memory WHERE world = ?');
 
   const run = (record: MemoryRecord): void => {
     insert.run(
@@ -227,6 +283,7 @@ export function openMemory(file: string): MemoryStore {
       record.salience,
       record.provenance,
       record.text,
+      record.facts && Object.keys(record.facts).length ? JSON.stringify(record.facts) : '',
     );
   };
 
@@ -253,7 +310,7 @@ export function openMemory(file: string): MemoryStore {
       const terms = searchTerms(query);
       if (!terms) return this.recent(bodyId, opts);
       const rows = db.prepare(`
-        SELECT m.id, m.world, m.body, m.at, m.kind, m.about, m.place, m.salience, m.provenance, m.text,
+        SELECT m.id, m.world, m.body, m.at, m.kind, m.about, m.place, m.salience, m.provenance, m.text, m.facts,
                bm25(memory_fts) AS rank
         FROM memory_fts JOIN memory m ON m.rowid = memory_fts.rowid
         WHERE memory_fts MATCH ? AND m.body = ?${kindsClause(opts.kinds)}
@@ -265,7 +322,7 @@ export function openMemory(file: string): MemoryStore {
     recent(bodyId, opts = {}) {
       const limit = Math.max(1, Math.min(500, opts.limit ?? 20));
       return (db.prepare(`
-        SELECT m.id, m.world, m.body, m.at, m.kind, m.about, m.place, m.salience, m.provenance, m.text
+        SELECT m.id, m.world, m.body, m.at, m.kind, m.about, m.place, m.salience, m.provenance, m.text, m.facts
         FROM memory m WHERE m.body = ?${kindsClause(opts.kinds)}
         ORDER BY m.at DESC, m.salience DESC, m.id ASC
         LIMIT ${limit}
@@ -282,6 +339,9 @@ export function openMemory(file: string): MemoryStore {
     },
     forgetBody(bodyId) {
       dropBody.run(bodyId);
+    },
+    forgetWorld(worldId) {
+      dropWorld.run(worldId);
     },
     read(id) {
       const row = one.get(id) as Record<string, unknown> | undefined;

@@ -5,14 +5,15 @@ import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { memoryId, openMemory, type MemoryRecord, type MemoryStore } from '@ais/memory';
+import { openMemory, type MemoryStore } from '@ais/memory';
 import {
   BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris,
-  moonIllumination, nameText, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
 import { Deliberator } from './deliberate';
+import { deathMemories } from './remember';
 import { PlayerActions, PlayerError } from './player';
 import { loadLlmRuntime, saveLlmRuntime, validateOverrides, type LlmSecrets } from './llm-settings';
 import {
@@ -329,46 +330,19 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * This is not a display: a body's memories are the material its mind reaches
    * for (the store is queried with the body's own words, and the sheet shows
    * what it holds), and it is the only way a death outlives the instant it
-   * happened. What is *not* here is any narrative: the sentence is the bare fact
-   * of the world — who, of what, where — and no meaning is put on it by the
-   * engine. Meaning, if there is any, is the band's business.
+   * happened. What is *not* here is any narrative: the record holds the bare
+   * facts — who, of what, where — and no meaning is put on them by the engine.
+   * Meaning, if there is any, is the band's business; the words are the
+   * reader's, and `remember.ts` composes them from the facts (§session 75).
    */
   const rememberDeath = (event: SimEvent, rt: WorldRuntime): void => {
     if (event.kind !== 'death') return;
     const data = event.data as { bodyId?: string; cause?: string; x?: number; y?: number };
     const deadId = typeof data.bodyId === 'string' ? data.bodyId : '';
     if (!deadId) return;
-    const dead = rt.sim.bodies.find((b) => b.id === deadId);
-    if (!dead) return;
-    const name = dead.name ? nameText(dead.name) : 'someone';
     const cause = typeof data.cause === 'string' ? data.cause : 'unknown';
-    const where = { x: Math.round(dead.x), y: Math.round(dead.y) };
-    const text = `${name} died of ${cause}`;
-    const records: MemoryRecord[] = [];
-    for (const body of rt.sim.bodies) {
-      if (body.id === deadId || body.cause) continue;
-      const bond = body.bonds[deadId];
-      const saw = body.aware.some((p) => p.id === deadId);
-      if (!bond && !saw) continue;
-      // What it mattered is what the two had between them: a stranger seen to
-      // fall is a shock, a person one had shared days with is a grief.
-      const closeness = bond
-        ? Math.min(1, 0.4 + (bond.contacts ?? 0) / 40 + (bond.affection ?? 0) * 0.4)
-        : 0.25;
-      const salience = Math.max(0.25, Math.min(1, saw ? closeness : closeness * 0.7));
-      const base = {
-        worldId: rt.row.id,
-        bodyId: body.id,
-        at: rt.row.tick,
-        kind: 'death',
-        about: deadId,
-        place: where,
-        text,
-        salience,
-        provenance: 'death',
-      };
-      records.push({ id: memoryId(base), ...base });
-    }
+    const records = deathMemories(rt.row.id, rt.row.tick, rt.sim.bodies, deadId, cause);
+    if (!records.length) return;
     try {
       memory.rememberAll(records);
     } catch { /* a memory that cannot be written must not stop the world */ }
@@ -818,6 +792,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // rebuilt here, so the running simulation never reads a tile of the world
     // that no longer exists.
     store.resetWorld(rt.row.id, seed, req.user!.id);
+    // The minds of the world that no longer exists go with it. A body's id is
+    // made of the seed and its index, so a reset to the same seed brings the
+    // same ids back: without this, the new band would open the sheet of a
+    // person and read the death of somebody who never lived here (session 75;
+    // the deployed store held 844 rows from several incarnations).
+    try {
+      memory.forgetWorld(rt.row.id);
+    } catch { /* a store that cannot be written must not stop the world being reset */ }
     rt.row = store.getWorld(rt.row.id)!;
     rt.spawn = spawnFor(seed);
     rt.bodyWorld = new BodyWorld(seed);

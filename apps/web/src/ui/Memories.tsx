@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { worldTime } from '@ais/world';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
+import { memoryKindLabel, memoryLine } from './memoryline';
 import type { MemoryHit } from '../types';
 
 /**
@@ -68,22 +69,33 @@ export function Memories({ bodyId, lang }: { bodyId: string; lang: Lang }) {
         <p className="sheet-empty">{failed ? t.remembersNoMatch : query.trim() ? t.remembersNoMatch : t.remembersNone}</p>
       ) : (
         <ul className="memory-list">
-          {shown.map((memory) => {
-            const clock = worldTime(memory.at);
-            return (
-              <li key={memory.id} className="memory-row">
-                <span className="memory-when mono">
-                  {clock.year}-{String(clock.dayOfYear).padStart(3, '0')} {String(clock.hour).padStart(2, '0')}:
-                  {String(clock.minute).padStart(2, '0')}
-                </span>
-                <span className={`memory-kind kind-${memory.kind}`}>{memory.kind}</span>
-                <span className="memory-text">{memory.text}</span>
-              </li>
-            );
-          })}
+          {shown.map((memory) => <MemoryRow key={memory.id} memory={memory} lang={lang} />)}
         </ul>
       )}
       <p className="sheet-hint">{t.remembersHint}</p>
     </>
+  );
+}
+
+/**
+ * One thing a person remembers, as the sheet draws it.
+ *
+ * It is a component of its own so that the words a reader meets can be held to
+ * their claim without a browser: the badge names the kind in the reader's
+ * language, and the line is composed from the record's facts (`memoryline.ts`),
+ * because the store keeps no prose in one language that every reader must
+ * accept. The minute is the world's own clock, never the computer's.
+ */
+export function MemoryRow({ memory, lang }: { memory: MemoryHit; lang: Lang }) {
+  const clock = worldTime(memory.at);
+  return (
+    <li className="memory-row">
+      <span className="memory-when mono">
+        {clock.year}-{String(clock.dayOfYear).padStart(3, '0')} {String(clock.hour).padStart(2, '0')}:
+        {String(clock.minute).padStart(2, '0')}
+      </span>
+      <span className={`memory-kind kind-${memory.kind}`}>{memoryKindLabel(memory.kind, lang)}</span>
+      <span className="memory-text">{memoryLine(memory, lang)}</span>
+    </li>
   );
 }

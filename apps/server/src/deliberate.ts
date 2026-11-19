@@ -39,7 +39,8 @@ import {
   reflexName, type BandHabit, type PersonName, type PersonToName,
 } from '@ais/world/naming';
 import { LlmClient, LlmUnavailable, jsonFromText, type LlmMetrics } from '@ais/llm';
-import { memoryId, type MemoryRecord, type MemoryStore } from '@ais/memory';
+import type { MemoryStore } from '@ais/memory';
+import { talkMemories } from './remember';
 import { noteProduced, type SimEvent, type WorldRuntime } from './sim';
 
 /** One answered deliberation, as it is persisted and replayed. */
@@ -1364,27 +1365,17 @@ export class Deliberator {
     const a = rt.sim.bodies.find((body) => body.id === talk.a);
     const b = rt.sim.bodies.find((body) => body.id === talk.b);
     if (!a || !b) return;
-    const name = (body: WorldRuntime['sim']['bodies'][number]): string =>
-      (body.name ? nameText(body.name) : 'someone');
-    const records: MemoryRecord[] = [
-      { mine: a, other: b },
-      { mine: b, other: a },
-    ].map(({ mine, other }) => {
-      const base = {
-        worldId: rt.row.id,
-        bodyId: mine.id,
-        at: talk.startedAt,
-        kind: 'talk',
-        about: other.id,
-        place: { x: Math.round(talk.x), y: Math.round(talk.y) },
-        text: `I spoke with ${name(other)}: ${said}`,
-        // A first exchange is how a stranger stops being one; the same words
-        // said again between people who know each other are ordinary company.
-        salience: out.first ? 0.5 : 0.3,
-        provenance: out.via === 'network' ? 'talk' : 'talk-silence',
-      };
-      return { id: memoryId(base), ...base };
-    });
+    const records = talkMemories(
+      rt.row.id,
+      talk.startedAt,
+      { x: talk.x, y: talk.y },
+      a,
+      b,
+      said,
+      out.first,
+      out.via === 'network' ? 'talk' : 'talk-silence',
+    );
+    if (!records.length) return;
     try {
       this.memory.rememberAll(records);
     } catch { /* a memory that cannot be written must not stop the world */ }

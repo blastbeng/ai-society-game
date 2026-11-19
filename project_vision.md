@@ -100,6 +100,34 @@ a face of two or more levels keeps 0.86 of the ground's own tone (`face.ts`), an
 a one-level step keeps the ground's tone exactly, because one terrace is 12–18 m
 of slope and a meadow crossed by a contour line must read as the same grass.
 
+### 2026-11-19 — A memory is a fact, and the sentence belongs to the reader
+
+The episodic memory of a body stores **facts**, never prose in one language:
+`{ name, cause, sex }` for a death, `{ name, said }` for an exchange, beside the
+`kind`, the place, the minute and the salience (`MemoryRecord.facts`,
+`packages/memory`). The sentence is composed where it is read, in the reader's
+language, by `apps/web/src/ui/memoryline.ts`, from the dictionary and the facts.
+
+This is the same rule as the one light and the one weather, applied to words: a
+sentence stored once is a decision about every reader the record will ever have,
+taken at the write and impossible to undo — and it is how an Italian came to read
+*"Aru died of thirst"* in their own person's sheet. Two corollaries:
+
+- **A fact the dictionary does not know is shown in the world's own word**
+  (`sunstroke`), never in a translation nobody measured; and what a person *said*
+  is never translated, because an exchange belongs to the language the world
+  speaks (`WORLD_SPEECH_LANG`), not to the language of whoever opens the sheet.
+- **A row written before the facts existed keeps its sentence.** The store is not
+  rewritten by a migration of prose: a memory is what it was when it was lived, and
+  parsing a sentence to recover a cause would be a guess dressed as a fact.
+
+And the rule that came with it — **a reset is a new world, and its minds go with
+it.** A body's id is the seed and its index, so a reset to the same seed brings the
+same ids back; a memory store that outlives its world hands the new band the deaths
+of a life it never lived (`MemoryStore.forgetWorld`, called by
+`/api/world/reset`). Anything a world owns — chronicle, bodies, minds — is dropped
+together, or the boundary between two lives is not a boundary.
+
 ### 2026-11-10 — Deployment is systemd, never `docker compose up -d`
 
 `docker-compose@ai-society-game.service` runs `docker compose up

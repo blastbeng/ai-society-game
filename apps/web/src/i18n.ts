@@ -292,6 +292,30 @@ const EN: Dict = {
   remembersNone: 'It has lived nothing worth keeping yet: an hour it spent, a word it heard, a death it saw. Memories are written by the world as it happens to this person.',
   remembersNoMatch: 'Nothing it keeps is about that.',
   remembersHint: 'This is the person\'s own store of hours, not the chronicle: the world\'s history is told once, and each person carries its own share of it — its own weight, its own words.',
+  /**
+   * How a memory reads. The store keeps the facts (`{ name, cause, sex }`,
+   * `{ name, said }`) and the reader's language composes the sentence, so an
+   * Italian never meets an English line about their own person again. A row
+   * written before the facts existed has only its sentence, and that is what is
+   * shown: `memoryLine()` prefers the facts and never invents any.
+   */
+  memoryDeath: '{name} died of {cause}',
+  memoryTalk: 'I spoke with {name}: {said}',
+  /** The word for one who has died, where the language needs it to agree. */
+  memoryDeadM: '',
+  memoryDeadF: '',
+  /** The interface's own word for a person the world has not named yet. */
+  memorySomeone: 'someone',
+  memoryKindDeath: 'death',
+  memoryKindTalk: 'conversation',
+  deathCauseDehydration: 'thirst',
+  deathCauseStarvation: 'hunger',
+  deathCauseHypothermia: 'cold',
+  deathCauseHyperthermia: 'heat',
+  deathCauseInjury: 'wounds',
+  deathCauseAge: 'old age',
+  deathCauseFire: 'the fire',
+  deathCauseUnknown: 'a cause nobody wrote down',
   bodySheetHint: 'This is what the person is, not what it thinks: needs, temperature, wounds, and the people it can see. Its decisions come from the simulation and, later, from its own will.',
   livedFor: 'Lived',
   weatherNone: 'No weather',
@@ -961,6 +985,21 @@ const IT: Dict = {
   remembersNone: 'Non ha ancora vissuto nulla che valga la pena di tenere: un\'ora passata, una parola udita, una morte vista. I ricordi li scrive il mondo, accadendo a questa persona.',
   remembersNoMatch: 'Fra ciò che conserva non c\'è nulla su questo.',
   remembersHint: 'Questo è il magazzino delle ore della persona, non la cronaca: la storia del mondo si racconta una volta, e ogni persona ne porta la propria parte — col proprio peso, con le proprie parole.',
+  memoryDeath: '{name} è {dead} di {cause}',
+  memoryTalk: 'Ho parlato con {name}: {said}',
+  memoryDeadM: 'morto',
+  memoryDeadF: 'morta',
+  memorySomeone: 'qualcuno',
+  memoryKindDeath: 'morte',
+  memoryKindTalk: 'conversazione',
+  deathCauseDehydration: 'sete',
+  deathCauseStarvation: 'fame',
+  deathCauseHypothermia: 'freddo',
+  deathCauseHyperthermia: 'caldo',
+  deathCauseInjury: 'ferite',
+  deathCauseAge: 'vecchiaia',
+  deathCauseFire: 'fuoco',
+  deathCauseUnknown: 'una causa che nessuno ha scritto',
   bondTrust: 'fiducia',
   bondAffection: 'attaccamento',
   bondFear: 'paura',

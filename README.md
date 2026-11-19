@@ -1279,6 +1279,88 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 
 ## 5. What changed
 
+### 2026-11-19, session 75 — a memory is a fact, and the reader writes the sentence
+
+**The report.** The repository's own declared debt, §8, declared 2026-11-18
+(session 70) and never closed: *"A memory's text is written in one language, and
+it is the server's. `rememberDeath` writes `"<name> died of <cause>"` and
+`rememberTalk` writes `"I spoke with <name>: <said>"`, so an Italian reader meets
+an English line in their own person's Remembers list."* It was the **only prose
+in the interface that the interface did not compose itself**, and it was the one
+place where the language of the world was decided once, at the write, for every
+reader the record would ever have.
+
+**Why it was wrong — the sentence was stored, so the language was.** A memory is a
+*record of a fact*: who, of what, where, when. The store kept the fact correctly
+(`kind`, `about`, `place`, `at`, `salience`, `provenance`) and then baked a
+sentence on top of it, in whatever language the server happened to be written in.
+No reader could undo that: the interface had nothing to compose from.
+
+**What is done.**
+
+- **The record carries the facts.** `MemoryRecord.facts?: Record<string, string>`
+  — `{ name, cause, sex }` for a death, `{ name, said }` for an exchange — stored
+  as a JSON column (`packages/memory/src/index.ts`), written and read whole,
+  never parsed for meaning. `text` stays, because it is what the FTS5 index is
+  made of and what a row written before the bag existed still says; the id is
+  unchanged, so nothing already in a store is rewritten.
+- **A store from an older build gains the column in place.** `PRAGMA table_info`
+  and one `ALTER TABLE … ADD COLUMN facts TEXT NOT NULL DEFAULT ''`: every
+  existing row keeps an empty bag and is readable exactly as it was. Proven on a
+  hand-built copy of the old schema (`packages/memory/test/memory.test.ts`).
+- **The two writers are pure functions now** (`apps/server/src/remember.ts`),
+  lifted out of the 1 700-line `app.ts` and out of `deliberate.ts`:
+  `deathMemories(worldId, at, bodies, deadId, cause)` and
+  `talkMemories(worldId, at, where, a, b, said, first, provenance)`. Selection and
+  weight are unchanged (a bonded witness weighs more than one who only saw it, a
+  first exchange 0.5 against 0.3, the dead and the already-dead get nothing), and
+  `apps/server/test/remember.test.ts` (8 cases) holds both halves — who keeps it,
+  and what facts it is made of. A person the world has **not named** has no `name`
+  in the bag: the interface has its own word for *someone*, and writing the
+  engine's English one there would have been the same defect in a new place.
+- **The reader composes the line** (`apps/web/src/ui/memoryline.ts`): one template
+  per language (`{name} died of {cause}` / `{name} è {dead} di {cause}`), the
+  participle agreeing with the sex the body layer measured, and the eight causes
+  the body layer can write translated (`dehydration → thirst / sete`,
+  `hypothermia → cold / freddo`, …). A cause the dictionary does not know is shown
+  in the **world's own word** rather than in a guessed translation. The words a
+  person *said* are never translated: an exchange is kept in the language the
+  world speaks.
+- **The badge was English too.** `<span>{memory.kind}</span>` printed `death` and
+  `talk` on an Italian screen; it now prints *morte* / *conversazione* and falls
+  back to the raw kind, because a kind is an open string the world may add.
+- **The row is a component** (`MemoryRow`), so what a reader meets is held to its
+  claim without a browser: the test renders the markup and reads the words.
+
+**The bug found on the way — a reset did not take its world's minds with it.** A
+body's id is the seed and its index (`(seed>>>0).toString(36) + '-' + n`), so a
+world reset to the **same seed** brings the same ids back, and the new band would
+open a sheet and read the death of somebody who never lived there. The deployed
+store proved it: **844 memory rows of four incarnations** of `society` (88 deaths,
+754 exchanges), the latest stamped at simulated minute 81 917 while the world
+stood at 10 223, under body prefixes (`1b0nyyt-…`) that no longer exist beside the
+current one (`1vv5ow5-…`). `MemoryStore.forgetWorld(worldId)` is new, and
+`/api/world/reset` calls it: a reset is a new world, and its chronicle and its
+minds go together (tested: the other world's rows under the very same body id are
+untouched).
+
+**Verified.** `npm run typecheck` — the six projects exit 0. `packages/memory`
+**16 tests** (was 10: the bag, the empty bag, the rewrite, one body's facts never
+in another's search, the legacy table gaining the column, `forgetWorld`),
+`apps/server/test/remember.test.ts` **8**, `apps/web/test/memoryline.test.ts`
+**15** (both languages, both sexes, unknown cause, legacy row, unknown kind, the
+no-other-language sweep over all eight causes, and the rendered row). The whole
+suite and the deploy are recorded at the end of this entry.
+
+**Declared, not hidden.** The rows written before this session keep the sentence
+they were written with — the store is not rewritten, because a memory is what it
+was when it was lived — and the interface shows that sentence. In the deployed
+store that is 88 death and 754 exchange records; the ones whose body ids no
+longer exist in the world are unreachable today and are dropped by the next
+reset. No browser screenshot of the panel: no credentials for this deployment are
+available to this session, so the words are proven on the rendered markup (the
+same door `terms.test.ts` uses for the sheet), not by a frame.
+
 ### 2026-11-19, session 74 — the hour is painted inside the world, and a face is not chalk
 
 **The report.** Not the operator this time: the repository's own declared debt —
@@ -6748,6 +6830,25 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 75 — a memory is a fact (2026-11-19)
+
+Run on this session's tree (`grep` over `apps/web/src`, `apps/server/src`,
+`packages/world/src` — there is no `packages/sim`: the deterministic engine is
+`apps/server/src/sim.ts` over `packages/world`), plus the six `tsc --noEmit`
+projects and the whole suite. The build host `192.0.2.12` was **offline** this
+session (`ssh`: *No route to host*), so everything ran on `armhost`.
+
+| Audit | Result |
+| --- | --- |
+| Cap | `\bcap\b` **34**, `MAX_` **173**, `\.slice(` **80**, `\blimit\b` **70** over the three trees — every one pre-existing (the garment `cap` in `bodysprite.ts`, the chunk-budget comments that say a budget is a *time* budget "not a cap", the spawn search's `slice` of candidates, the LLM context budgets). **The diff adds none**: `git diff -U0 \| grep '^+' \| grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` → **0**. The new bag of facts is unbounded in what it may hold (a record is written whole or not at all) and `forgetWorld` is a `DELETE`, never a keep-N |
+| Sandbox | the strict grep `\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b` → **22 hits, none added**: `score` **18** (the *place* score of the spawn search, `spawn.ts`/`types.ts`/`App.tsx`), `ending` **3** (`ending flat`, a chain hint, `ending in a wall of ground`), `game over` **1** (`ui/extinct.ts`, which says an extinct band is *not* a game over); `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter` → **0**. This session adds no control, no badge and no goal: it changes the *words* of one existing list (*Ricorda* / *Remembers*), so no UI element can ask the player for anything. No state machine ends the world, and the idle run is untouched (`apps/server/test/sim.test.ts`, green) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the three trees → **0**. No renderer file is touched at all this session — not the tiles, not the depth bands, not the camera, not a sprite: the changed interface file draws a `<li>` of three `<span>`s with the classes it already had |
+| Scale | `TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28, `ZOOM_LEVELS` `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM` 1 — **no value changed**, and `iso.test.ts` (the 28/28/32/48/64/96/128 ladder) is green. The memory row's typography is the CSS that was already there (`memory-when` / `memory-kind` / `memory-text`), so a longer Italian sentence wraps in the same column and the panel's height is unchanged in kind |
+| Art gate | no screenshot: no credentials for this deployment are available to this session, so the panel was judged on rendered markup instead of a frame — `apps/web/test/memoryline.test.ts` renders `MemoryRow` in both languages and reads the words a player meets. Nothing visual was added: no palette, no icon, no new class. The style bible is unaffected (no asset changed) |
+| i18n | both dictionaries gain the same **15** keys (`memoryDeath`, `memoryTalk`, `memoryDeadM/F`, `memorySomeone`, two kind labels, eight cause words), and the sweep in the test asserts that **no English cause word can appear in an Italian line** over all eight causes × both sexes. `terms.test.ts` (the whole-dictionary reading) is green |
+| Purity | `apps/web/src/ui/memoryline.ts` imports the dictionary and nothing else; `apps/server/src/remember.ts` imports `@ais/memory` and `nameText` and nothing else. No `Date`, no `Math.random`, no network in either. The two writers are pure functions of bodies and a cause |
+| Determinism | a memory is **not** in the snapshot and not in the digest (unchanged and by design: `deliberate.ts` says so, and `packages/world/test/determinism.test.ts` is untouched). The facts change nothing the simulation reads: the store is a mind's, not the world's. `forgetWorld` touches only the store, on the reset path, which already throws the chronicle away |
+
 ### Session 74 — the hour is painted inside the world (2026-11-19)
 
 Run on this session's tree (`grep` over `apps/web/src`, `apps/server/src`,
@@ -9066,16 +9167,53 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   40× less ground and a third of the time. If an operator still finds the falls
   themselves too close together, that is one number to turn with a measurement —
   and it is not turned here on taste alone.
-- **A memory's text is written in one language, and it is the server's
-  (declared 2026-11-18, session 70).** `rememberDeath` writes
-  `"<name> died of <cause>"` and `rememberTalk` writes `"I spoke with <name>:
-  <said>"`, so an Italian reader meets an English line in their own person's
-  Remembers list. A memory is a **fact with a provenance** (`kind`, `about`,
-  `place`, `salience`, `at`), and the honest fix is to render the fact in the
-  reader's language — or to let the world speak one language, as
-  `WORLD_SPEECH_LANG` already does for conversations — not to add a second
-  hand-written sentence. Until then the two kinds of memory are the only prose the
-  interface shows that it did not compose itself.
+- ~~**A memory's text is written in one language, and it is the server's**
+  (declared 2026-11-18, session 70; **closed 2026-11-19, session 75**).~~
+  `rememberDeath` wrote `"<name> died of <cause>"` and `rememberTalk` wrote
+  `"I spoke with <name>: <said>"`, so an Italian reader met an English line in
+  their own person's Remembers list. A memory is a **fact with a provenance**, and
+  it now carries the facts (`{ name, cause, sex }`, `{ name, said }`): the
+  interface composes the sentence in the reader's language, the badge prints
+  *morte* / *conversazione* instead of `death` / `talk`, and a cause nobody
+  translated is shown in the world's own word. The rows written before the fix
+  keep the sentence they were written with, by design (see below).
+- **The memories written before the facts existed keep their one sentence
+  (declared 2026-11-19, session 75).** The deployed store held **844** rows at the
+  time of the fix — 88 deaths, 754 exchanges — and none of them has a facts bag,
+  so the interface falls back to the sentence it was written with: an Italian
+  reader still meets an English frame on a record older than this session. The
+  store is not rewritten, because a memory is what it was when it was lived, and
+  re-deriving a cause or a quoted line by parsing prose would be a guess dressed
+  as a fact. New records read in the reader's language from the first minute.
+- **A reset now takes the world's minds with it (fixed 2026-11-19, session 75).**
+  Before this session a reset left every memory behind, and because a body's id is
+  the seed and its index, a reset to the same seed brought the same ids back: the
+  new band would read the deaths of a life it never lived. The deployed store had
+  rows of four incarnations (the newest stamped at simulated minute 81 917 while
+  the world stood at 10 223). `MemoryStore.forgetWorld` is called by
+  `/api/world/reset`. The rows of *other* incarnations already in a store are
+  unreachable (their body ids belong to seeds this world no longer has) and are
+  dropped by the next reset; nothing rewrites them from here.
+- **The tests write to the deployed memory store, and on 2026-11-19 they emptied
+  it (declared, open — next unit).** `createServer` resolves the memory file as
+  `MEMORY_FILE` → `DATA_DIR/memory.db` → `./data/memory.db`, while the thirteen
+  server suites pass only `dbFile` (a temp path) and none passes a memory path
+  (`grep createServer apps/server/test/*.test.ts`). So `npm test` run from the
+  deploy directory opens the *real* `data/memory.db`, and the `forgetWorld` call
+  this session added to `/api/world/reset` then deleted the world `society`'s
+  rows through a throwaway server. Measured after the 05:36–05:53 full run: the
+  store went from **844** rows to **6**, with 76 of 94 pages free and the deleted
+  sentences still readable in the free pages (`strings`), while `audit_log` shows
+  no reset (`world.reset` last at 2026-11-18T14:52) and the tick never stopped.
+  The six survivors are the rows written by the running server after that run.
+  No production code is wrong — the fault is that a test can reach production
+  data at all. Next unit, in this order: `ServerOptions.memFile`, defaulting to
+  `memory.db` beside `dbFile` when `dbFile` is given (so no suite can ever touch
+  `./data`), the same for `MEMORY_FILE` in `.env.example`, a test that asserts
+  two servers with different `dbFile`s never share a memory file, and a check
+  that `npm test` leaves `data/memory.db` byte-identical. Until then: run the
+  suite only outside the deploy directory, or with `DATA_DIR`/`MEMORY_FILE`
+  pointed at a temp path.
 - **A death is answered, and standing there is all the world does with it yet
   (declared 2026-11-18, session 71).** The mourn hold exists (session 71): the
   people who knew the dead walk to the body, stop at their own distance, turn to it
