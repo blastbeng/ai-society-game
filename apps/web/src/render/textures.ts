@@ -448,12 +448,21 @@ function drawWall(
       pts.push([px, topAt(px) + d]);
       stroke(ctx, pts, '#332c26', 1, 0.45);
     }
-    // Grass or snow lip along the top edge.
-    const lip = 4 + Math.round(rnd() * 3);
+    // Grass or snow lip along the top edge: the ground breaking off, two or three
+    // pixels of it and no more.
+    //
+    // It used to be `def.top` — the palette's *lit* grass — four to seven pixels
+    // deep with one pixel more every third column (`x % 3 === 0`), which is the
+    // ladder of pale dashes that followed every contour of the map and read as a
+    // rope laid on the meadow, at noon as much as at night. A lip is the ground
+    // it hangs over (`def.bank`, the tone the ground actually renders at), and
+    // snow keeps its own, because snow lies on a lip and *is* the brightest thing
+    // on the ground.
+    const lip = 2 + Math.round(rnd() * 1);
     for (let x = 0; x < W; x++) {
       const px = flipX(x);
-      ctx.fillStyle = shade(def.top, (rnd() - 0.5) * 0.1);
-      ctx.fillRect(px, topAt(px), 1, lip + (x % 3 === 0 ? 1 : 0));
+      ctx.fillStyle = shade(def.snow ? def.top : def.bank, (rnd() - 0.5) * 0.08);
+      ctx.fillRect(px, topAt(px), 1, lip + (x % 4 === 0 ? 1 : 0));
     }
     // Moss and hangovers.
     for (let i = 0; i < 9; i++) {

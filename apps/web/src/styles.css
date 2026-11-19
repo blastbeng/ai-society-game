@@ -155,11 +155,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .atmosphere { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .grade { position: absolute; inset: 0; transition: opacity 900ms ease; }
-/* The colours and the caps of the two veils are `render/grade.ts`, measured
-   there against a floor of legibility: the CSS only paints what it is given, so
-   there is no second set of numbers that could disagree with the test. */
-.grade-night { background: var(--night-gradient); opacity: var(--night); mix-blend-mode: multiply; }
-.grade-storm { background: var(--storm-color); opacity: var(--storm); mix-blend-mode: multiply; }
+/* Night and storm are *not* here: they are the light the world is lit by and
+   they are drawn by the map's own pipeline, under its flames (`render/grade.ts`
+   owns the colours and the floor of legibility). A multiply layer above the
+   canvas dims the light a night has in it — a lamp, a fire, a window — which is
+   how a night becomes a grey film. What stays on this side of the canvas is the
+   light of the sky around the edges of the picture: the warm glow of a low sun
+   and the haze of fog. */
 .grade-warm {
   background: radial-gradient(circle at var(--sun-x) var(--sun-y), rgba(255, 186, 108, 0.62), rgba(255, 143, 80, 0.16) 34%, transparent 66%);
   opacity: var(--warm);

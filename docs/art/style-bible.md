@@ -106,6 +106,23 @@ Rules:
   brightness, warm on the lit side, cool in the shadow.
 - Night is a colour grade, not a black veil: cool blue, lamps warm, contrast
   kept so a body still reads.
+- **The grade lives inside the scene, under the light emitters** (2026-11-19,
+  session 74). `render/grade.ts` gives the night one multiply veil
+  (`rgb(30,46,92)`, at most 0.70), the storm a second
+  (`rgb(30,44,70)`, at most 0.24) and an additive haze (`rgb(10,16,34)`) under
+  both so a shadow at night is blue rather than black; they are sprites in the
+  world layer, below the flames and the lamps, and `App.tsx` + `styles.css` hold
+  **no** grade of the map. A veil over the canvas multiplies the lit window and
+  the fire together with the grass, which is why a night used to read as grey
+  fog. Floor: `darkestSurvivor()` ≥ `MIN_BRIGHTNESS` 0.30 of the darkest
+  channel with both veils at their worst; a night alone leaves 0.382.
+- **A riser is shaded, never chalked** (2026-11-19, session 74). A face of two or
+  more elevation levels keeps `CLIFF_FACE_TONE` 0.86 of the ground's own tone
+  plus a `CLIFF_FACE_DICE` 6 tonal dice per tile; a **one-level** step keeps the
+  ground's tone exactly, because one terrace is 12–18 m of slope and a contour
+  line across a meadow must read as the same grass. A face brighter than the
+  ground above it (232–252 of 255, as it was) draws a ribbon of chalk along every
+  contour and a row of pale quads at night: a lighting error, not a style.
 - Weather is drawn from the simulated field (cloud cover, wind, precipitation,
   fog). If the header says rain and the map is dry, the header is wrong.
 

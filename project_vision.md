@@ -73,6 +73,33 @@ plausible: a moon below the horizon lit the ground for a whole session because
 its phase was read without its altitude. Corollary: **light is a function, never
 state**; it enters the snapshot only through the tick it is derived from.
 
+### 2026-11-19 — The hour is painted inside the pipeline, never over it
+
+The light of the hour and of the weather is drawn **in the world layer of the 2D
+renderer**, as sprites between the ground and the light emitters
+(`apps/web/src/render/grade.ts`, `world.ts`): a `multiply` veil for the night, a
+second for the storm, and an additive haze under them so a shadow at night is
+blue rather than black. The veils sit **below the flames, the lamps and the
+fires**, and above the terrain, the shadows and the objects.
+
+It used to be two `div`s stacked over the canvas with `mix-blend-mode: multiply`,
+and that is why the night read as a grey film: a veil above the canvas multiplies
+**everything**, including the light the game draws — a lit window went dark
+together with the grass it stood on — and it cannot know where anything is, so
+the only lever it has is opacity. Measured on a night in the same camera
+(session 74): the map was **1.065 of noon's luminance**, i.e. brighter than the
+day it was grading, with **0.519** of noon's saturation. A grade that dims the
+lamps cannot be beautiful *and* legible; a grade inside the pipeline can be both.
+
+Corollary, binding: **the CSS holds no grade of the world**. `styles.css` may
+darken the interface chrome; anything that changes the colour of the map is a
+sprite in the scene, derived from the ephemeris (`skyState`) and the weather of
+the place the camera is looking at — never from a second formula in the
+stylesheet. And the **riser between two elevation levels is not a wall of chalk**:
+a face of two or more levels keeps 0.86 of the ground's own tone (`face.ts`), and
+a one-level step keeps the ground's tone exactly, because one terrace is 12–18 m
+of slope and a meadow crossed by a contour line must read as the same grass.
+
 ### 2026-11-10 — Deployment is systemd, never `docker compose up -d`
 
 `docker-compose@ai-society-game.service` runs `docker compose up

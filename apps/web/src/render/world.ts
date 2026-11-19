@@ -15,6 +15,8 @@ import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
+import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
+import { faceTone } from './face';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
@@ -49,6 +51,25 @@ function patchDensity(x: number, y: number): number {
 }
 /** Degrees of sun azimuth change that justify repainting the overview maps. */
 const MAP_REPAINT_DEGREES = 12;
+/**
+ * How far the camera may travel before the air it draws is re-sampled at once
+ * instead of being eased across (`snapWeather`). A follow walks a body a few
+ * tiles, a pan walks the map; a jump — the chronicle's "centre on this place", a
+ * spawn, a screenshot — is a different sky.
+ */
+const WEATHER_SNAP_TILES = 8;
+/**
+ * How often the drawn weather re-reads the sky of its own place, in wall-clock
+ * milliseconds of the renderer (not simulated minutes: it is a smoothing clock).
+ * The simulated weather moves on the scale of minutes, so nine tenths of a
+ * second is finer than the state it follows; a camera that *arrives* somewhere
+ * else does not wait for it (`snapWeather`).
+ */
+const WEATHER_REFRESH_MS = 900;
+/** A colour in 0..255 per channel, as PixiJS wants it. */
+function rgbOf(c: readonly [number, number, number]): number {
+  return (Math.round(c[0]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[2]);
+}
 /** A press that travels further than this is a drag, not a tap. */
 const TAP_SLOP_PX = 8;
 /** Two taps closer than this in time and space are a double tap. */
@@ -534,6 +555,22 @@ export class WorldEngine {
   private cloudLayer = new Container();
   private rainLayer = new Container();
   private snowLayer = new Container();
+  /**
+   * The light of the hour and the weather, inside the scene.
+   *
+   * Two multiply veils and one additive lift, in the world layer, covering the
+   * viewport in world units: the night's blue, the storm's slate and the air's
+   * own light under them (`grade.ts` owns the colours and the floor). They sit
+   * *above* the ground, the shade, the things that stand on it and the deck, and
+   * *below* everything that emits light — a flame, the hand's preview, the
+   * selection — which is the whole reason they are drawn here and not in the CSS:
+   * a veil over the canvas dims the fire too, and then a night has no warm light
+   * in it at all.
+   */
+  private nightVeil!: Sprite;
+  private stormVeil!: Sprite;
+  private nightHaze!: Sprite;
+  private veilSet = '';
   private fogSprite: TilingSprite;
   private flash: Graphics;
   private views = new Map<string, ChunkView>();
@@ -579,7 +616,7 @@ export class WorldEngine {
   private statusTimer = 0;
   private weatherTimer = 0;
   private targetWeather: Weather;
-  private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0 };
+  private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0, precip: 0 };
   private lastWeather: Weather;
   private drag: { id: number; x: number; y: number } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
@@ -770,6 +807,10 @@ export class WorldEngine {
       console.warn('[world] the map is not on the GPU:', this.rendererName);
     }
 
+    // The order of this container *is* the drawing order, and it is a rule:
+    // the ground and its marks, the shade that lies on it, the things that stand
+    // on it, the deck, the light of the hour, and last what must stay above the
+    // light — the hand's preview, the flames, the selection.
     this.worldLayer.addChild(this.groundLayer);
     this.worldLayer.addChild(this.shadowLayer);
     this.worldLayer.addChild(this.objectLayer);
@@ -777,7 +818,8 @@ export class WorldEngine {
     // piece of ground, so it pans and zooms with it, and its shadow can never be
     // left behind under a camera that moved. The shade lies over the things that
     // stand on the ground (a cloud's shade darkens the canopy too) and the
-    // clouds are drawn above everything.
+    // clouds are drawn above everything of the world but the light itself: a
+    // cloud at night is a dark cloud, not a white one.
     this.worldLayer.addChild(this.cloudShadowLayer);
     this.worldLayer.addChild(this.cloudLayer);
     for (const band of [this.groundLayer, this.shadowLayer, this.objectLayer]) band.sortableChildren = true;
@@ -803,9 +845,24 @@ export class WorldEngine {
     this.worldLayer.position.set(0, 0);
     this.worldLayer.scale.set(1);
 
+    // The light of the hour, over the world it lights and under the light the
+    // world makes. A white texture, one tint and one alpha each: the whole cost
+    // is three draw calls on the batch, and nothing is rendered twice.
+    const veil = (blend: BLEND_MODES): Sprite => {
+      const s = new Sprite(Texture.WHITE);
+      s.blendMode = blend;
+      s.eventMode = 'none';
+      s.alpha = 0;
+      this.worldLayer.addChild(s);
+      return s;
+    };
+    this.nightVeil = veil(BLEND_MODES.MULTIPLY);
+    this.stormVeil = veil(BLEND_MODES.MULTIPLY);
+    this.nightHaze = veil(BLEND_MODES.ADD);
+
     // Where a hand is about to act: a soft ring on the ground, drawn above the
-    // tile bands and under nothing. It is a preview of a real footprint, not a
-    // form field, and it disappears the moment the hand closes.
+    // tile bands, above the night and under nothing. It is a preview of a real
+    // footprint, not a form field, and it disappears the moment the hand closes.
     this.previewGfx = new Graphics();
     this.previewGfx.zIndex = 1e6;
     this.previewGfx.eventMode = 'none';
@@ -821,10 +878,12 @@ export class WorldEngine {
     this.worldLayer.addChildAt(this.pickGfx, 1);
     this.scarLayer.eventMode = 'none';
     this.worldLayer.addChildAt(this.scarLayer, 2);
+    // The flames last of all: fire is *light*, so it is drawn after the veil of
+    // the hour and is never darkened by the night it is lighting.
     this.fireGlow = new Graphics();
     this.fireGlow.eventMode = 'none';
     this.fireGlow.blendMode = BLEND_MODES.ADD;
-    this.worldLayer.addChildAt(this.fireGlow, 3);
+    this.worldLayer.addChild(this.fireGlow);
     this.cloudShadowLayer.eventMode = 'none';
     this.cloudLayer.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
@@ -844,6 +903,7 @@ export class WorldEngine {
     this.lastWeather = w;
     this.smooth.cloud = w.cloud;
     this.smooth.fog = w.fog;
+    this.smooth.precip = w.precipitation;
 
     this.buildClouds();
     this.buildPrecipitation();
@@ -876,6 +936,30 @@ export class WorldEngine {
       ? heightWith(this.seed, this.camX, this.camY, this.shifts)
       : undefined;
     return weatherAt(this.seed, minutes, this.camX, this.camY, height, this.forcings);
+  }
+
+  /**
+   * The air of the place the camera just arrived at, at once.
+   *
+   * `updateWeather` refreshes its target once every nine ticks of the ticker and
+   * the screen eases toward it, which is right for walking and wrong for a jump:
+   * a camera that goes from a downpour to a clear valley would paint the valley
+   * with the weather it left behind for as long as the ease takes — and a
+   * screenshot, a follow that teleports or a `focus` from the chronicle would be
+   * a picture of a place under a sky it is not under.
+   */
+  private snapWeather(): void {
+    const w = this.weatherAtCamera(this.simMinutes);
+    this.targetWeather = w;
+    this.lastWeather = w;
+    this.smooth.cloud = w.cloud;
+    this.smooth.fog = w.fog;
+    this.smooth.precip = w.precipitation;
+    this.smooth.rain = w.precipKind === 'rain' || w.precipKind === 'storm' ? Math.min(1, w.precipitation / 2.6) : 0;
+    this.smooth.snow = w.precipKind === 'snow' ? Math.min(1, w.precipitation / 4) : 0;
+    this.weatherTimer = WEATHER_REFRESH_MS;
+    // The deck and the rain are placed from the new air on the next frame.
+    this.veilSet = '';
   }
 
   /**
@@ -1534,14 +1618,37 @@ export class WorldEngine {
     this.worldLayer.x = Math.round(w / 2 - isoX(this.camX, this.camY) * this.zoom);
     const freeH = Math.max(120, h - this.viewInsetBottom);
     this.worldLayer.y = Math.round(freeH / 2 - (isoY(this.camX, this.camY, this.camLevel) + TILE_H / 2) * this.zoom);
+    this.placeVeils();
+  }
+
+  /**
+   * The veils cover the viewport *in world units*, so they pan and zoom with the
+   * ground they grade: the rectangle is the screen expressed in the world layer's
+   * own coordinates, recomputed wherever that transform is. A veil sized from
+   * the screen instead would slide off the map the moment the camera moved.
+   */
+  private placeVeils(): void {
+    if (!this.nightVeil) return;
+    const w = this.app.screen.width / this.zoom;
+    const h = this.app.screen.height / this.zoom;
+    const x0 = -this.worldLayer.x / this.zoom - 2;
+    const y0 = -this.worldLayer.y / this.zoom - 2;
+    for (const v of [this.nightVeil, this.stormVeil, this.nightHaze]) {
+      v.position.set(x0, y0);
+      v.width = w + 4;
+      v.height = h + 4;
+    }
   }
 
   focus(x: number, y: number, level?: number, instant = false): void {
+    const jumped = Math.hypot(x - this.camX, y - this.camY) > WEATHER_SNAP_TILES;
     this.camX = x;
     this.camY = y;
     if (level !== undefined) this.camLevel = level;
     const tile = this.loadedTile(Math.round(x), Math.round(y));
     if (!level && tile) this.camLevel = tile.level;
+    // A jump is a different air (see `snapWeather`); a walk is the same one.
+    if (jumped) this.snapWeather();
     this.applyCamera();
     this.updateVisible(instant);
   }
@@ -2561,12 +2668,18 @@ export class WorldEngine {
     // mirror and a small tonal step per tile break the ribbon: without them a
     // 40-tile cliff repeats the same six stones forty times.
     //
-    // A one-level step, though, is the ground itself rolling: it takes the tone
+    // A one-level step, though, is the ground grading itself: it takes the tone
     // of the grass above it, exactly. The face is a 20 px tall band along every
     // contour line of a meadow, so a face painted at its own brightness — or at
     // a dice roll of its own, as it was — turned every gentle slope into a
     // striped staircase across the screen.
-    const v = levels <= 1 ? groundTone : 232 + (tile.paint % 5) * 5;
+    //
+    // A real cliff is a *shadowed* face, and it used to be tinted 232–252, i.e.
+    // nearly white: the brightest thing the map drew at every hour, and under a
+    // night veil a row of pale quads following the landform. It now takes the
+    // ground's own tone, a step below it (`faceTone`): a rock face is lit by the
+    // sky only at its lip, so it must sit *under* the grass above it.
+    const v = faceTone(groundTone, levels, tile.paint);
     sprite.tint = (v << 16) | (v << 8) | v;
     // The face stands on the south edge of its tile and is covered by the
     // ground of the tile in front of it unless it is drawn *after* that tile.
@@ -2629,6 +2742,38 @@ export class WorldEngine {
     for (const view of this.views.values()) this.applyViewLighting(view, sky);
   }
 
+  /**
+   * The hour and the weather as the *light of the world*: three layers written
+   * only when their numbers change, from the same `light` the header, the eyes
+   * of a body, the compass and the shadows read (`grade.ts` owns the colours and
+   * the floor of legibility).
+   *
+   * It runs every frame and costs three comparisons: the figures move with the
+   * simulated minute, so a world at 1024× must not show a night that is twelve
+   * seconds of wall clock old — which is what a twelve-second shadow pass would
+   * have left on the screen.
+   */
+  private applyAtmosphere(): void {
+    if (!this.nightVeil) return;
+    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const light = Math.max(sky.daylight, sky.moonlight * 0.55);
+    const night = nightVeil(light);
+    const storm = stormVeil(this.smooth.cloud, this.smooth.precip);
+    const haze = nightHaze(light);
+    const key = `${night.alpha.toFixed(4)}|${storm.alpha.toFixed(4)}|${haze.toFixed(4)}`;
+    if (key === this.veilSet) return;
+    this.veilSet = key;
+    this.nightVeil.tint = rgbOf(night.rgb);
+    this.nightVeil.alpha = night.alpha;
+    this.nightVeil.visible = night.alpha > 0.004;
+    this.stormVeil.tint = rgbOf(storm.rgb);
+    this.stormVeil.alpha = storm.alpha;
+    this.stormVeil.visible = storm.alpha > 0.004;
+    this.nightHaze.tint = rgbOf(NIGHT_HAZE_RGB);
+    this.nightHaze.alpha = haze;
+    this.nightHaze.visible = haze > 0.004;
+  }
+
   /** The map's hillshade reads the same ephemeris as the ground and the shadows:
    * one sun, one azimuth, one strength — never a second lighting rig. */
   private overviewLight(): MapLight {
@@ -2677,14 +2822,13 @@ export class WorldEngine {
   /** Lighting is per chunk: a chunk arriving must not re-tint the whole world. */
   private applyViewLighting(view: ChunkView, sky: SkyState | null): void {
     if (view.map) {
-      // A painted map is a texture, not a lit tile: the hour is applied as one
-      // tint from the same `ambient` the sky and the header read. A new moon
-      // night dims the strategic view to 55 %, never to black.
+      // A painted map is a texture and not lit tiles, and the hour is no longer
+      // this sprite's business: the veils of `applyAtmosphere` grade the whole
+      // scene, the painted map included. It used to be dimmed here from the sky's
+      // ambient as well, which at night multiplied the night twice.
       const sprite = view.sprites[0] as Sprite | undefined;
       if (!sprite) return;
-      const a = sky ? 0.55 + 0.45 * Math.min(1, sky.ambient) : 1;
-      const v = Math.round(Math.max(0, Math.min(1, a)) * 255);
-      sprite.tint = (v << 16) | (v << 8) | v;
+      sprite.tint = 0xffffff;
       return;
     }
     if (!sky) {
@@ -2828,7 +2972,7 @@ export class WorldEngine {
   private updateWeather(dt: number): void {
     this.weatherTimer -= dt;
     if (this.weatherTimer <= 0) {
-      this.weatherTimer = 900;
+      this.weatherTimer = WEATHER_REFRESH_MS;
       const w = this.weatherAtCamera(this.simMinutes);
       this.targetWeather = w;
       this.lastWeather = w;
@@ -2837,6 +2981,10 @@ export class WorldEngine {
     const rate = 1 - Math.exp(-dt / 1400);
     this.smooth.cloud += (tw.cloud - this.smooth.cloud) * rate;
     this.smooth.fog += (tw.fog - this.smooth.fog) * rate;
+    // The millimetres the storm veil is measured in, smoothed like everything
+    // else on screen: a shower that starts in one frame would otherwise slam a
+    // slate rectangle over the map.
+    this.smooth.precip += (tw.precipitation - this.smooth.precip) * rate;
     const rainTarget = tw.precipKind === 'rain' || tw.precipKind === 'storm' ? Math.min(1, tw.precipitation / 2.6) : 0;
     const snowTarget = tw.precipKind === 'snow' ? Math.min(1, tw.precipitation / 4) : 0;
     this.smooth.rain += (rainTarget - this.smooth.rain) * rate;
@@ -2967,9 +3115,13 @@ export class WorldEngine {
     this.clockAnchor.real = performance.now();
     this.clockAnchor.minutes = minutes;
     this.timeFrozen = true;
+    // The hour is part of the air: a frozen clock must re-sample it at once, or
+    // the shot shows the weather of the hour before.
+    this.snapWeather();
     // The shadow pass runs every 12 s of wall clock; a screenshot must not wait
     // for it, nor show the previous hour.
     this.applyShadowLighting();
+    this.applyAtmosphere();
     this.emitStatus();
   }
 
@@ -3111,6 +3263,7 @@ export class WorldEngine {
     }
 
     this.updateWeather(dt);
+    this.applyAtmosphere();
 
     // The band breathes with the world clock: the walk cycle is a function of
     // the simulated minute, and the follow camera holds the body the player is
@@ -3168,7 +3321,12 @@ export class WorldEngine {
     if (!this.opts.onFrame) return;
     const c = this.screenCenterTile();
     const sky = skyState(this.simMinutes, c.x, c.y);
-    const w = weatherAt(this.seed, this.simMinutes, c.x, c.y, c.height, this.forcings);
+    // The weather the *map* is drawn from, not a second sample of it. The header,
+    // the rain, the deck, the shadows and the veil of the hour must be one
+    // answer: this used to sample the centre tile with the tile's own height while
+    // the rain and the deck sampled the camera's, and a "cloudy" header over a
+    // map in a downpour was the visible result.
+    const w = this.weatherAtCamera(this.simMinutes);
     this.opts.onFrame({
       // Pixi reports Infinity until a second frame has been measured.
       fps: Number.isFinite(this.app.ticker.FPS) ? Math.round(this.app.ticker.FPS) : 0,

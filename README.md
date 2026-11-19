@@ -1248,24 +1248,140 @@ name; the reflex below is the equivalent fallback of §"Determinism, LLM, replay
 | `NAMING.BAND_TILES` | `60` | the reach of a band's speech: two groups further apart keep two vocabularies |
 | `WORLD.HEIGHT_CACHE_CELLS` | `16 384` | entries of the ground's lattice memo (`terrain.ts`), rounded down to a power of two and evicted by collision. It answers a height the generation pass has already computed for the same lattice point — a tile reads its own height and four gradient neighbours, and the field behind each read is twenty-two octaves of noise. It is a cache of a *pure function*: it bounds memory, never the world, it is not in the snapshot nor in the digest, and a cold process computes exactly the fields a warm one computes (four tests in `packages/world/test/determinism.test.ts`) |
 
-Grade of the screen (`apps/web/src/render/grade.ts`, session 59). The two
-`multiply` veils the interface paints over the map, and the floor they may not
-cross. They are the only place the hour and the weather are allowed to darken the
-world, and the CSS receives them as variables (`--night`, `--night-gradient`,
-`--storm`, `--storm-color`), so the stylesheet holds no second copy of these
-numbers.
+Grade of the screen (`apps/web/src/render/grade.ts`, rewritten in session 74).
+The hour and the weather are painted **inside the 2D pipeline** — two `multiply`
+veils and one additive haze in the world layer, under the flames and the lamps —
+and never as a CSS layer above the canvas: a veil over the canvas multiplies the
+lamps, the fires and the HUD too, which is how a night became a grey film. The
+stylesheet holds no copy of these numbers.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `NIGHT_GRADE_MAX` | `0.40` | the most opaque the night veil may be, as the opacity of a `multiply` layer (was `0.62`, cap-less, written in the CSS) |
-| `STORM_GRADE_MAX` | `0.24` | the most opaque the storm veil may be (was `0.70` with no cap) |
-| `NIGHT_GRADE_STOPS` | `rgb(148,163,191)` → `rgb(131,147,175)` → `rgb(141,157,183)` | the night veil's gradient top → bottom. The cold blue of the sky at 3 a.m., and light enough that the world survives it |
-| `STORM_GRADE_RGB` | `rgb(30, 44, 70)` | the storm veil's one slate |
-| `STORM_FULL_MM_H` | `8` | precipitation at which the storm veil is at its strongest |
-| `MIN_BRIGHTNESS` | `0.55` | **the floor of legibility**: the fraction of the darkest channel that must survive *both* veils at their worst (`darkestSurvivor()`, tested). Below it a screen brightness cannot put the colour back |
-| night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass |
+| `NIGHT_VEIL_RGB` | `[30, 46, 92]` | the night's one colour: a real multiply, so blue survives and red does not, and a night is cold instead of grey |
+| `NIGHT_VEIL_MAX` | `0.70` | the most opaque the night veil may be, at zero light. It is a cap, not a target: the survival floor below decides when it has gone too far |
+| `NIGHT_HAZE_RGB` | `[10, 16, 34]` | the additive lift under the veil, so a shadow at night is blue and not black — the air's own light, not a second veil |
+| `STORM_VEIL_RGB` | `[30, 44, 70]` | the storm's one slate |
+| `STORM_VEIL_MAX` | `0.24` | the most opaque the storm veil may be (was `0.70` with no cap) |
+| `STORM_FULL_MM_H` | `8` | precipitation at which precipitation alone asks for the storm's full weight (the veil mixes 0.2 cloud and 0.5 precipitation, normalised by 0.7) |
+| `MIN_BRIGHTNESS` | `0.30` | **the floor of legibility**: the fraction of the darkest channel that must survive *both* veils at their worst (`darkestSurvivor()`, tested). It returns **0.3014**; the night alone returns **0.3824** (`nightSurvivor()`) |
+| night light | `max(daylight, moonlight × 0.55)` | the one light the grade reads, from the same ephemeris as the header, the shadows and the compass. A full moon buys a **0.315** veil against a new moon's `0.70` |
+
+Renderer constants that go with it (`apps/web/src/render/world.ts`,
+`face.ts`):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `WEATHER_REFRESH_MS` | `900` | how often the drawn weather re-reads the sky of its own place, in renderer milliseconds. The simulated weather moves on the scale of minutes, so this is finer than the state it follows |
+| `WEATHER_SNAP_TILES` | `8` | a camera that *arrives* further than this from where it was re-reads the weather at once (`snapWeather()`) instead of easing toward it — otherwise a jump across a valley carries the old sky with it for nine frames |
+| `CLIFF_FACE_TONE` | `0.86` | how much of the ground's own tone a cliff face (two or more levels) keeps: a face sees the sky edge-on and must sit *under* the grass above it |
+| `CLIFF_FACE_DICE` | `6` | how far the per-tile tonal dice may move a cliff face, in 0..255 units, so a forty-tile cliff is not one flat wall |
+| terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-19, session 74 — the hour is painted inside the world, and a face is not chalk
+
+**The report.** Not the operator this time: the repository's own declared debt —
+§8, declared 2026-11-17 (session 56) and still open after eighteen sessions:
+*"the night grade reads as a pale veil on the map … the next art unit is the
+night pass (one ambient colour for the map derived from the ephemeris, with the
+elevation faces re-tinted rather than whitened)"*. A bug takes priority over a
+feature, and this one had been measured, named and postponed. It is closed here.
+
+**Why it was wrong — the grade was outside the scene.** `App.tsx` painted two
+`div`s with `mix-blend-mode: multiply` over the canvas, fed by `nightGradient()`
+and `stormColor()` in `render/grade.ts` and handed to the stylesheet as
+`--night` / `--storm`. A veil above the canvas multiplies **everything the canvas
+drew**, the lit windows and the additive flame light included, so the only lever
+it had was opacity: to keep a night readable it had to be shallow, and it could
+not know where anything was. It also graded the day in the wrong direction — with
+the three stops of session 59 the night came out **brighter than noon**.
+
+Measured on the same camera and simulated minute, on the same 800×400 crop of
+ground (700–1500 × 420–820, HUD excluded): before = `3f54a33` in a worktree,
+after = this tree, `scripts/capture.mjs` on the local Chromium (SwiftShader),
+`--w 1600 --h 1000`.
+
+| | before | after |
+| --- | --- | --- |
+| night luminance / noon | **1.064** | **0.551** |
+| night saturation / noon | **0.519** | **0.821** |
+| noon, measured | 109.3 | 110.9 |
+
+A night that is 1.06 of noon is not a night; a night at 0.55 of noon with 0.82 of
+its colour is a moonless night that still reads.
+
+**What is done.**
+
+- **`render/grade.ts` rewritten.** One night colour `NIGHT_VEIL_RGB = [30,46,92]`
+  with a cap (`NIGHT_VEIL_MAX` 0.70), one storm slate `[30,44,70]` (cap 0.24), and
+  an additive haze `NIGHT_HAZE_RGB = [10,16,34]` under them so a shadow at night
+  is blue rather than black. All pure functions of `(light, cloud,
+  precipitation)`; the CSS variables, the three-stop gradient and `stormColor()`
+  are gone. `MIN_BRIGHTNESS` is now **0.30** of the darkest channel with both
+  veils at their worst; `darkestSurvivor()` returns **0.3014**, `nightSurvivor()`
+  **0.3824**, and a full moon buys a 0.315 veil against a new moon's 0.70.
+- **The three veils are sprites in `worldLayer`** (`world.ts`): `Texture.WHITE`,
+  MULTIPLY / MULTIPLY / ADD, sized to the viewport in `placeVeils()` (called from
+  `applyCamera()`, so a pan or a zoom cannot leave an ungraded band) and re-tinted
+  in `applyAtmosphere()` from `skyState` and the smoothed weather. They sit after
+  the cloud layers and **before `fireGlow`**, which moved from `addChildAt(…, 3)`
+  to `addChild`: the flames are now the one thing a night does not dim, which is
+  what "lamps warm against a cool night" means.
+- **The overview band stopped dimming twice**: the 10 %/25 % map tint is forced to
+  white; the hour is the veil's business, not a second multiply.
+- **The header and the map read the same weather.** `emitStatus()` reports
+  `weatherAtCamera()` instead of a second `weatherAt(screen centre)`; `smooth`
+  gained `precip` (the storm veil was reading a value that never moved);
+  `snapWeather()` re-reads the sky when the camera **arrives** more than
+  `WEATHER_SNAP_TILES` (8) away, or when the clock is frozen. That lag is what
+  made the first capture after the change look uniformly darkened: the spawn's
+  sky carried 0.82 cloud and 4.4 mm/h while the shot's camera had 0.33 and 0 —
+  a storm veil of 0.151 against 0.023, i.e. six times the darkening, from a
+  weather the player was not standing in.
+- **A face is shaded, not chalked.** `addWall` tinted every cliff 232–252 of 255 —
+  the brightest thing the map drew at any hour — and the sprite's 4–7 px lip was
+  painted in the lit **grass** palette. On the ground that is the ribbon of chalk
+  along every contour, and the row of pale quads at night. Both now come from the
+  ground's own tone: `render/face.ts` (5 tests) gives 0.86 of it for a face of two
+  or more levels plus a ±6 tonal dice per tile, and **exactly** the ground's tone
+  for a one-level step — one terrace is 12–18 m of slope (`WORLD.LEVEL_STEPS`), so
+  a contour line across a meadow must read as the same grass. The lip is 2–3 px in
+  the cliff's own colour (`textures.ts`).
+- `WEATHER_REFRESH_MS` (900) and `WEATHER_SNAP_TILES` (8) are named constants, not
+  a literal 900 written twice.
+
+**Verified.** `npm run typecheck` — the six projects exit 0. The whole suite is
+green on this tree: **92 files / 935 tests, 2 022 s wall**, two workers, on
+`armhost` (before this session: 91 files / 926 tests). `apps/web/test/face.test.ts` is new (5
+tests: a one-level step keeps the ground's tone for every tone and every dice
+roll; a cliff is always under it; it stays within a readable band; the dice is
+bounded and really moves; the byte is clamped); `apps/web/test/grade.test.ts`
+rewritten (11 tests on the new floor, the moonlit/new-moon ordering and the
+channel order that makes a night cold instead of grey). Screenshots of this
+session, on the shipped code: `docs/verification/s74-noon-1600.png` (11:59),
+`s74-night-1600.png` (23:30), `s74-night-390.png` (390×844), and
+`s74-night-overview.png` (0.5× overview). Nothing floats, nothing flickers, the
+y-sorting and the tiling are untouched (no sprite was added to the depth bands —
+the veils are screen-space children of the world layer and carry no `zIndex`), and
+north is up in all four. The same camera at 11:59 and 23:30 on the shipped
+artefacts gives **0.589** of noon's luminance and **0.634** of its saturation —
+a different minute and a different moon from the controlled pair above, and
+quoted so the two are not confused.
+
+**Deployed without the x86 host.** `192.0.2.12` was offline all session
+(`ssh`: *No route to host*, at 00:52 and again at 03:14), so the build, the
+typecheck and the suite ran here. `npm run build` produced
+`index-K9FvKCRU.js` (1 113.56 kB) and `index-BBNhl14i.css` (72.90 kB); only
+`apps/web` changed, so only the **web** image was rebuilt
+(`blastbeng/ai-society-game-web:latest`, 1.3 s export) and the unit restarted
+with `sudo systemctl restart docker-compose@ai-society-game` at 03:26 — never
+`docker compose up -d`. `GET /api/health` answered **14 s** later; `GET
+/api/status` → world `society`, tick 8 871.6, **851 events**, digest
+`bd4aeb8406f3759f`, will enabled, journal 816. The client the deploy serves is
+the bundle just built (`index-K9FvKCRU.js`, `index-BBNhl14i.css`) and that
+stylesheet contains **0** occurrences of `grade-night`/`grade-storm`: the veils
+that made the night grey are not in production any more.
 
 ### 2026-11-18, session 73 — the map repaints what changed, and nothing else
 
@@ -6632,6 +6748,25 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 74 — the hour is painted inside the world (2026-11-19)
+
+Run on this session's tree (`grep` over `apps/web/src`, `apps/server/src`,
+`packages/world/src` — there is no `packages/sim`: the deterministic engine is
+`apps/server/src/sim.ts` over `packages/world`), plus the six `tsc --noEmit`
+projects and the whole suite. The build host `192.0.2.12` was **offline** this
+session (`ssh`: *No route to host*, twice), so everything ran on `armhost`.
+
+| Audit | Result |
+| --- | --- |
+| Cap | `\bcap\b` **35**, `MAX_` **173**, `\.slice(` **80**, `\blimit\b` **79** over the three trees — every one pre-existing: the **garment** `cap` (`bodysprite.ts`, a hat, 11 hits), `stream.ts`'s two comments that say the chunk budget is a *time* budget "not a cap", `world.ts`'s "the ceiling is a viewport fact, not a world cap", `paint.ts`'s `limit` (the radius of a painted tile's diamond), and the physics/telemetry bounds counted in §6 of sessions 55–73. **The diff adds none**: `git diff -U0 apps/web/src/render/world.ts \| grep '^+' \| grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` → **0**, and `grade.ts`/`face.ts` carry no `slice`, no `MAX_`, no array bound. `NIGHT_VEIL_MAX` and `STORM_VEIL_MAX` are **ceilings of an effect**, not of the world: the veil never hides a body, a tile or an event |
+| Sandbox | the strict grep `\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b` over the three trees → **22 hits, none added**: `score` **18** (the *place* score of the spawn search, `spawn.ts`/`types.ts`/`App.tsx`, carried to the minimap), `ending` **3** (`ending flat` in a muscle comment, a chain hint in `i18n.ts`, `ending in a wall of ground` in `fault.ts`), `game over` **1** (`ui/extinct.ts`, which says an extinct band is **not** a game over); `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter` → **0**. This session adds no element to the interface at all: it deletes two `div`s from `App.tsx` and two rules from `styles.css`. No state machine ends the world, no UI asks the player for a goal, and the idle run is untouched and green (`apps/server/test/sim.test.ts`, the physical chronicle of 12 tests) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over `apps/web/src` + `packages/world/src` → **0**. The three veils are `Sprite(Texture.WHITE)` in `worldLayer` — the same 2D sprite pipeline, the same texture, the same container — so the grade is drawn by the renderer that draws the tiles, in the order the depth bands give it (`after cloudLayer`, `before fireGlow`). They carry **no `zIndex`** and are positioned in the layer's space in `placeVeils()` from the camera, so y-sorting, the elevation bands and the elevation *state* are untouched; nothing floats, nothing clips, north is up, and the camera still only pans, zooms and follows |
+| Scale | `TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28, `ZOOM_LEVELS` `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM` 1 — **no value changed**. `iso.test.ts` asserts the floors (`28 / 28 / 32 / 48 / 64 / 96 / 128 px` along the ladder) and is green; the 390×844 shot shows the same body height as before |
+| Art gate | four screenshots on this tree: `docs/verification/s74-noon-1600.png` (11:59, 1600×1000), `s74-night-1600.png` (23:30), `s74-night-390.png` (23:30, 390×844), `s74-night-overview.png` (23:30, 0.5×). The night is cold and blue with the ground still readable, the cliff risers are the ground's own tone instead of chalk, no seam, no hole, no floating sprite, no z-fighting; the 20-tile tiling test is untouched (no terrain texture changed except the 2–3 px lip of a face). The palettes were checked against `docs/art/style-bible.md` §2/§4, which now carries the two rules of this session |
+| Weather | one state, three readers: the header (`emitStatus` → `weatherAtCamera`), the map (the same `weatherAtCamera` in `updateWeather`/`snapWeather`) and the storm veil (`stormVeil(smooth.cloud, smooth.precip)`). The bug this audit found — the header reading a *different* point from the map, and the veil reading a `precip` that never moved — is fixed in this session and recorded above. No second weather formula exists in the stylesheet any more |
+| Purity | `apps/web/src/render/grade.ts` and `face.ts` import nothing at all; `world.ts` imports them. No `Date`, no `Math.random` in either new module (the renderer's own particles still use `Math.random`, untouched and outside the simulation) |
+| Determinism | nothing here enters the snapshot: the grade is a pure function of `(light, cloud, precipitation)` derived from the ephemeris and the weather, both already deterministic from the seed; `packages/world/test/determinism.test.ts` and the state digest are untouched |
+
 ### Session 73 — the map repaints what changed (2026-11-18)
 
 The four audits were run on this session's tree with `grep` over `apps/web/src`,
@@ -8030,6 +8165,21 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-19, session 74 — the x86 host was offline, everything ran on
+`armhost`.** `ssh ops@192.0.2.12` answered *No route to host* at 00:52 and
+again at 03:14 (no wake-on-LAN was attempted, per §Build), so the green baseline,
+the implementation, the six `tsc --noEmit` projects, the suite (**92 files / 935
+tests, 2 022 s** with `--poolOptions.threads.maxThreads=2`) and the four
+screenshots all ran here. The captures used `scripts/capture.mjs` — the local
+Chromium with SwiftShader through `playwright-core`, the dev server on `:5173`
+with `?preview=1` and the `window.__ais` hook — not a remote browser MCP, because
+there was no remote host to drive. Under the load of the suite the 1600×1000
+night shot timed out twice in `waitForFunction(() => !!window.__ais)` (180 s);
+it succeeded in **14 s** once the suite was done, which is what that timeout was
+measuring. The Pi's weak GPU is visible in the cost: a 1600×1000 frame on
+SwiftShader takes seconds, so the screenshots are of the *scene*, never of a
+frame budget — no fps claim is made in this session.
+
 **2026-11-18, session 73 — fluidity was measured on the x86 host, in a real
 browser, on the production bundle.** `ssh ops@192.0.2.12` was up (16 cores,
 load 3.5–6.7, `strata-host` holding 78 % of the RAM: another task's work, which was
@@ -8977,17 +9127,27 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   for it — one `mode` discriminant over one evaluated delta — and the four
   preview washes of this session are the palette it will join.
 
-- **The night grade reads as a pale veil on the map (declared 2026-11-17,
-  session 56, found while checking the brush).** At night with a clear sky the
-  isometric map is desaturated by a light grey-blue film rather than graded to
-  moonlight, and the terrain's elevation faces show as pale quads: the style
-  bible asks for *cool moonlight* and warm lamps against it, and what the map
-  does is closer to fog. It is **not** this session's doing — `night-1x.png`
-  (00:24, winter, night) has the same grade, and an A/B pair at one simulated
-  minute with no tool in hand and with the ground form open showed the brush
-  changes nothing about it. The measurement is the pair of shots quoted in §6;
-  the next art unit is the night pass (one ambient colour for the map derived
-  from the ephemeris, with the elevation faces re-tinted rather than whitened).
+- ~~**The night grade reads as a pale veil on the map** (declared 2026-11-17,
+  session 56; **closed 2026-11-19, session 74**).~~ It was a CSS `multiply` veil
+  above the canvas: it could only lower opacity uniformly, so a night was
+  brighter than noon (`1.064` of noon's luminance) and lost half its colour
+  (`0.519` of noon's saturation). The grade now lives inside the 2D pipeline
+  (`grade.ts`), below the flames and the lamps, and the cliff faces take the
+  ground's own tone instead of 232–252 of 255. Measured on the same camera and
+  minute: `0.551` of noon's luminance and `0.821` of its saturation. The shots
+  of sessions 56–73 that still carry the pale grade (`night-1x.png`,
+  `moonlit-night-1600.png`, `new-moon-night-1600.png`) are kept as the **before**
+  of this fix; `s74-night-1600.png`, `s74-night-390.png` and
+  `s74-night-overview.png` are the shipped one.
+- **The night is one colour, and it is not a lighting pass (declared
+  2026-11-19, session 74).** The map now has an ambient veil and an additive
+  haze, both derived from the ephemeris and the weather of the place under the
+  camera — but it still has **no dynamic lights**: a fire, a lamp or a lit window
+  is drawn above the veil and is therefore *not* dimmed, which is the point of
+  putting the grade inside the scene, yet it does not *cast* light on the ground
+  around it either. That is the S8 light pass (soft falloff from the atlas, off
+  on the lowest tier); what this session bought is the precondition — a veil that
+  can be under a light instead of over it.
 - **On a phone the ground form's preview line sits under the pinned act until the
   sheet is scrolled (declared 2026-11-17, session 56).** The act is deliberately
   pinned so it can never be out of reach; the numbers above it are read by
@@ -9698,10 +9858,12 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   The sensor now reads the light of the moon through the same `moonlightFactor`
   the sky and the interface use: a full moon brings the eyes to 20 tiles, a new
   moon leaves 16, and the ground is no longer lit by a moon that has already set.
-  What remains is the light pass of S8 (the 2D lamps and the night grade) and the
-  measured consequence on survival, which this session did not re-run over
-  centuries: the effect is a few tiles of reach on some nights, and the mortality
-  curves of §"Mortality over a decade" were not re-measured.
+  What remains is the light pass of S8 (**the night grade half of this note was
+  closed on 2026-11-19, session 74** — the hour is now painted inside the 2D
+  pipeline and the cliff faces are shaded instead of chalked; the *lamps* are
+  still to come) and the measured consequence on survival, which this session did
+  not re-run over centuries: the effect is a few tiles of reach on some nights,
+  and the mortality curves of §"Mortality over a decade" were not re-measured.
 - **The moon's light is a legibility of the senses, not a lux.** `SIGHT_MOON_GAIN`
   0.5 says a full moon grants half of the dark-to-day adaptation. Night vision is
   logarithmic and the physical ratio between moonlight and sunlight is 1:400 000,

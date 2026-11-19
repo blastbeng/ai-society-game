@@ -6,7 +6,6 @@ import type {
   Session, ShiftView, TalkView,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
-import { nightGrade, nightGradient, stormColor, stormGrade } from './render/grade';
 import { appendStrokeSample } from './ui/stroke';
 import { GroundEditor } from './ui/GroundEditor';
 import type { WorldEngine } from './render/world';
@@ -774,14 +773,12 @@ export default function App() {
   const canAdmin = user?.role === 'admin' || !!session?.canAdmin;
   const ready = !!world && !!spawnPoint;
 
-  // The grade of the screen is the light of the sky, not a second formula: a set
-  // moon no longer glows, and a moonless night is as dark as the eyes find it.
-  const day = frame ? frame.daylight : 0.6;
-  const moonLight = frame ? frame.moonlight : 0;
-  const light = Math.max(day, moonLight * 0.55);
-  const cloud = frame?.weather.cloud ?? 0;
+  // The hour and the weather are painted by the map's own pipeline, inside the
+  // scene and under its lights (`render/grade.ts`): the night and the storm are
+  // the light the world is lit by, not a film above the canvas. What is left to
+  // the DOM is the light the *sky* throws on the edges of the picture — the warm
+  // glow around the sun at its lowest and the fog's haze.
   const fog = frame?.weather.fog ?? 0;
-  const precipitation = frame?.weather.precipitation ?? 0;
   const warmth = frame ? Math.max(0, 1 - Math.abs(Math.min(20, Math.max(-3, frame.sun.altitude)) - 7) / 13) : 0;
   const azimuth = frame?.sun.azimuth ?? 180;
   const glowX = 50 + Math.sin((azimuth * Math.PI) / 180) * 62;
@@ -789,13 +786,6 @@ export default function App() {
   const atmosphereStyle = {
     '--sun-x': `${glowX}%`,
     '--sun-y': `${glowY}%`,
-    // The two veils are capped against one measured floor of legibility
-    // (`render/grade.ts`): a moonless storm is the darkest the screen is ever
-    // allowed to be, and it still leaves the world readable.
-    '--night': `${nightGrade(light)}`,
-    '--night-gradient': nightGradient(),
-    '--storm': `${stormGrade(cloud, precipitation)}`,
-    '--storm-color': stormColor(),
     '--warm': `${warmth * 0.5}`,
     '--fog': `${fog * 0.45}`,
   } as CSSProperties;
@@ -839,8 +829,8 @@ export default function App() {
           onPick={selectBody}
         />
         <div className="atmosphere" style={atmosphereStyle} aria-hidden>
-          <div className="grade grade-night" />
-          <div className="grade grade-storm" />
+          {/* No night veil and no storm veil here: they are inside the scene,
+              where a flame can be drawn after them and stay warm. */}
           <div className="grade grade-warm" />
           <div className="grade grade-fog" />
           <div className="vignette" />
