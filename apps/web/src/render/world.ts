@@ -16,6 +16,7 @@ import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
+import { veilRect } from './veilrect';
 import { faceTone } from './face';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
@@ -571,6 +572,9 @@ export class WorldEngine {
   private stormVeil!: Sprite;
   private nightHaze!: Sprite;
   private veilSet = '';
+  /** The viewport as the veils were last given it: three numbers rewritten per
+   * frame are cheaper than three sprite resizes that changed nothing. */
+  private veilPlaced = '';
   private fogSprite: TilingSprite;
   private flash: Graphics;
   private views = new Map<string, ChunkView>();
@@ -1624,19 +1628,26 @@ export class WorldEngine {
   /**
    * The veils cover the viewport *in world units*, so they pan and zoom with the
    * ground they grade: the rectangle is the screen expressed in the world layer's
-   * own coordinates, recomputed wherever that transform is. A veil sized from
-   * the screen instead would slide off the map the moment the camera moved.
+   * own coordinates (`veilRect`), recomputed wherever that transform is.
+   *
+   * "Wherever" is the whole point: it used to be called only by `applyCamera`, so
+   * a zoom or a drag — which move the layer without it — left the night veil at
+   * the size and place of the zoom level before. At night that is a dark
+   * rectangle of half the screen over a world that is no longer graded. Every
+   * path that touches the transform now comes through here, and the frame loop
+   * calls it too, so no future path can miss it. Identical rectangles are
+   * skipped: a still camera costs one string compare.
    */
   private placeVeils(): void {
     if (!this.nightVeil) return;
-    const w = this.app.screen.width / this.zoom;
-    const h = this.app.screen.height / this.zoom;
-    const x0 = -this.worldLayer.x / this.zoom - 2;
-    const y0 = -this.worldLayer.y / this.zoom - 2;
+    const r = veilRect(this.app.screen.width, this.app.screen.height, this.zoom, this.worldLayer.x, this.worldLayer.y);
+    const key = `${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}`;
+    if (key === this.veilPlaced) return;
+    this.veilPlaced = key;
     for (const v of [this.nightVeil, this.stormVeil, this.nightHaze]) {
-      v.position.set(x0, y0);
-      v.width = w + 4;
-      v.height = h + 4;
+      v.position.set(r.x, r.y);
+      v.width = r.w;
+      v.height = r.h;
     }
   }
 
@@ -3263,6 +3274,10 @@ export class WorldEngine {
     }
 
     this.updateWeather(dt);
+    // Before the veils are painted, the rectangle they cover is read from the
+    // camera as it is *now* — whatever moved it (follow, zoom, drag, a resize,
+    // a path added later). Identical rectangles cost one compare.
+    this.placeVeils();
     this.applyAtmosphere();
 
     // The band breathes with the world clock: the walk cycle is a function of
@@ -3609,6 +3624,9 @@ export class WorldEngine {
     this.drag.y = e.clientY;
     this.worldLayer.x += dx;
     this.worldLayer.y += dy;
+    // A drag moves the graded rectangle with the ground: at night a veil left
+    // behind is a dark band on the side the camera came from.
+    this.placeVeils();
     this.syncCameraFromLayer();
   };
 
@@ -3772,6 +3790,7 @@ export class WorldEngine {
   private panBy(dx: number, dy: number): void {
     this.worldLayer.x += dx;
     this.worldLayer.y += dy;
+    this.placeVeils();
     this.syncCameraFromLayer();
     this.updateVisible(false);
   }
@@ -3819,6 +3838,10 @@ export class WorldEngine {
     this.worldLayer.scale.set(target);
     this.worldLayer.x = px - wx * target;
     this.worldLayer.y = py - wy * target;
+    // The veils grade the viewport, and the viewport has just changed size in
+    // world units: without this the night stayed a rectangle of the previous
+    // zoom level, half the screen wide, over ground it no longer covered.
+    this.placeVeils();
     this.syncCameraFromLayer();
     this.applyDetailLod();
     if (bandChanged) this.rebuildForBand();

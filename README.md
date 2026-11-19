@@ -6830,6 +6830,55 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 76 — the veils follow the camera (2026-11-19)
+
+An operator's report — *"at night a dark rectangle appears when I zoom out"* —
+was correct, and the defect was ours: it came in with Session 74's veils.
+
+- **What was wrong.** The night, the storm and the air's blue are painted
+  *inside* the scene (`apps/web/src/render/grade.ts`), as three multiply/add
+  sprites sized to the viewport **in world units**. Their rectangle was
+  recomputed by `applyCamera()` alone — and a wheel zoom, a drag and the pan keys
+  move `worldLayer` *without* calling it. The veil therefore kept the size and
+  the place of the zoom level before: at 50 % it covered a rectangle of exactly
+  half the screen while the ground around it stayed ungraded. By day its alpha is
+  zero, which is why every daytime screenshot passed — and why the artifact is
+  visible in the shipped `docs/verification/s74-night-overview.png`
+  (kept as the record of the bug: a 455 × 300 px darker rectangle inside a
+  900 × 560 viewport).
+- **The fix.** The geometry is now a pure function
+  (`apps/web/src/render/veilrect.ts`, with the margin in *screen* pixels so it
+  stays a margin at every zoom), and `placeVeils()` is called by **every** path
+  that moves the transform — `applyCamera`, `zoomTo`, `panBy`, the pointer drag —
+  **and once per frame in the tick**, so no path added later can miss it. An
+  identical rectangle costs one string compare and no sprite resize.
+- **Verdicts.** `grade.ts` — *kept* (one source of truth, floors, colours).
+  `placeVeils` — *fixed* (the call sites were incomplete, the maths was right).
+  `veilrect.ts` — *new* (the maths, testable without a renderer).
+- **Measured, in a real browser** (`playwright` gateway MCP, a scratch world on
+  `vite` + a temp SQLite DB, `freezeTime(23:00)`, `zoomOut()` from 1× to 0.5×):
+  the graded rectangle after the zoom is `(-6,-6)-(1286,726)` on a 1280 × 720
+  viewport — covered. The rectangle the old code would have left is
+  `(155.5, 85.5)-(1124.5, 634.5)` — the reported dark rectangle, reproduced
+  numerically. At 390 × 844 it is `(-6,-6)-(396,850)`.
+  Screenshots: `docs/verification/night-zoomed-out-1600.png`,
+  `docs/verification/night-zoomed-out-390.png`.
+- **Audits.** cap `35 cap / 174 MAX_ / 89 slice( / 88 limit` — all in rendering
+  budgets, stream caches, pagination and LLM context, none on simulated state;
+  sandbox `22` matches, all legitimate (`spawn.ts` site *score*, "a memory is not
+  a score", "is not a game over", "instead of ending flat"); 3D/voxel `0`;
+  scale — untouched this session (`HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`,
+  `bodyScreenPx` unchanged), the mobile shot still shows an identifiable body at
+  0.5×; purity and determinism untouched (no state, no RNG, no tick write).
+- **Tests.** `apps/web/test/veilrect.test.ts` — the rectangle covers the screen
+  at every shipped `ZOOM_LEVELS` from several cameras and three viewports,
+  covers it *right after* a zoom-out at the cursor, is the viewport plus the
+  documented margin, and cannot grow without bound on a degenerate zoom.
+  `tsc` over the six projects and the whole suite green.
+- **Host.** `192.0.2.12` was not used this session: the defect is a client
+  renderer and the verification needed a browser (software WebGL2 · SwiftShader
+  on `armhost`). The build and the deploy ran on `armhost`.
+
 ### Session 75 — a memory is a fact (2026-11-19)
 
 Run on this session's tree (`grep` over `apps/web/src`, `apps/server/src`,

@@ -4930,3 +4930,62 @@ fluidity target; fluidity is measured only on `ops@192.0.2.12`. (3) A chunk's
 first paint is still a 2–8 ms event per chunk; a pre-warmed ring around the view
 would remove it, and it is not worth its memory until a zoom-out stutter is
 observed on a real player's machine.
+
+## Session 76 — the veil is the viewport, and the viewport moves (2026-11-19)
+
+**The report.** *"At night a dark rectangle appears when I zoom out."* The
+operator was right and the defect was ours: Session 74 moved the hour and the
+weather from two CSS `mix-blend-mode` divs into three sprites **inside** the
+scene, so that a flame would stay warm at 3 a.m. The move was correct; the
+placement was not complete.
+
+**What was wrong, mechanically.** A veil inside the world layer is sized in
+*world* units — the viewport divided by the zoom, offset by the layer's own
+translation. That rectangle was recomputed by `applyCamera()` alone. `zoomTo`,
+`panBy` and the pointer drag write `worldLayer.x/y/scale` **without** calling it,
+because they are the player moving the camera rather than the camera moving
+itself. After a wheel step the veil therefore kept the size and the place of the
+zoom level before: at 50 % it graded a rectangle of exactly half the screen and
+the ground around it stayed at daytime brightness — a dark rectangle, in the
+middle of the picture, at night. By day its alpha is zero and nothing showed;
+that is why every daytime screenshot passed, and why the artifact is visible in
+the shipped `docs/verification/s74-night-overview.png` (455 × 300 px of a
+900 × 560 viewport). A dark rectangle at night is a **readability** bug, not a
+cosmetic one: the part of the world outside the veil claims the sun is up.
+
+**The decision: the geometry is a pure function.** `render/veilrect.ts` owns
+`veilRect(screenW, screenH, zoom, layerX, layerY)` and its margin, expressed in
+*screen* pixels and converted at the current zoom (`VEIL_MARGIN_PX`, 6), because
+a margin in world units is nothing at 10 % and covers the layer's pixel rounding
+at 2×. It has no Pixi in it, so the contract "the graded rectangle covers the
+screen at every zoom, from every camera" is a unit test and not a screenshot.
+
+**The decision: every path that moves the transform places the veils, and the
+frame loop places them too.** `applyCamera`, `zoomTo`, `panBy`, the drag and the
+tick all call `placeVeils()`; the tick call is the structural guarantee — a path
+added in a future session cannot forget, because it does not have to remember.
+Identical rectangles are skipped (`veilPlaced`), so a still camera pays one
+string comparison and no sprite resize: the two press on the same frame, but one
+is *correct by construction* and the other is correct by everyone's memory.
+
+**Verdicts.** *Kept*: `grade.ts` in full (colours, floors, one source of truth
+for `light`), the decision to grade inside the scene rather than above it, the
+three-sprite cost model. *Fixed*: `placeVeils` — the maths was right, its call
+sites were incomplete — plus the guard against resizing unchanged sprites.
+*New*: `veilrect.ts` and its test. *Deleted*: nothing.
+
+**Measured, in a browser** (`playwright` gateway MCP; a scratch world on `vite`
++ a temporary SQLite in `/tmp`, never the live one: `freezeTime(23:00)`, then
+`zoomOut()` from 1× to 0.5× on a 1280 × 720 viewport). The graded rectangle after
+the step is `(-6,-6)-(1286,726)`; the rectangle the old code left would have been
+`(155.5, 85.5)-(1124.5, 634.5)` — the report, reproduced numerically. At
+390 × 844: `(-6,-6)-(396,850)`. Before/after images:
+`docs/verification/s74-night-overview.png` (the bug) and
+`docs/verification/night-zoomed-out-1600.png`, `-390.png` (the fix).
+
+**Open question.** The same class of defect can hide in anything placed in world
+units from a camera fact: the cloud deck, the fog sprite and the rain are sized
+from the screen but placed in their own layers, and only a night makes a wrong
+one visible. The rule this session writes down — *a rectangle derived from the
+camera is recomputed where the camera is, and the frame loop is where the camera
+is* — is the check to apply to the next layer of that kind.
