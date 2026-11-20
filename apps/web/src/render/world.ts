@@ -14,7 +14,7 @@ import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_
 import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
-import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, type SkyState } from './sky';
+import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type SkyPhase, type SkyState } from './sky';
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
 import { faceTone } from './face';
@@ -277,6 +277,14 @@ export interface FrameInfo {
   daylight: number;
   /** Light of the moon on the ground, 0..1 — zero whenever the moon is down. */
   moonlight: number;
+  /**
+   * The phase the map is actually lit by. At warp this is the phase of the day's
+   * exposure (`SkyState.phase`), not the clock's hour, so the header cannot say
+   * "night" over a sunlit world.
+   */
+  phase: SkyPhase;
+  /** 0..1: how much of the light is the mean of the day rather than the instant. */
+  warp: number;
   zoom: number;
   humanPx: number;
 }
@@ -1893,7 +1901,7 @@ export class WorldEngine {
   /** The band's shadows, from the same ephemeris that lights the ground. */
   private applyBodyLighting(): void {
     if (this.bodies.size === 0) return;
-    const sky = this.showShadows ? skyState(this.simMinutes, this.camX, this.camY) : null;
+    const sky = this.showShadows ? this.skyAt(this.camX, this.camY) : null;
     const g = sky?.shadow;
     for (const item of this.bodies.values()) {
       const v = item.view;
@@ -2611,7 +2619,7 @@ export class WorldEngine {
     }
 
     this.views.set(key, view);
-    this.applyViewLighting(view, this.showShadows ? skyState(this.simMinutes, this.camX, this.camY) : null);
+    this.applyViewLighting(view, this.showShadows ? this.skyAt(this.camX, this.camY) : null);
     this.applyViewDetail(view);
   }
 
@@ -2754,7 +2762,7 @@ export class WorldEngine {
 
   private applyShadowLighting(): void {
     // One ephemeris for sky, compass, header and ground: no second formula.
-    const sky = this.showShadows ? skyState(this.simMinutes, this.camX, this.camY) : null;
+    const sky = this.showShadows ? this.skyAt(this.camX, this.camY) : null;
     for (const view of this.views.values()) this.applyViewLighting(view, sky);
   }
 
@@ -2771,7 +2779,7 @@ export class WorldEngine {
    */
   private applyAtmosphere(): void {
     if (!this.nightVeil) return;
-    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const sky = this.skyAt(this.camX, this.camY);
     const light = Math.max(sky.daylight, sky.moonlight * 0.55);
     const night = nightVeil(light);
     const storm = stormVeil(this.smooth.cloud, this.smooth.precip);
@@ -2793,7 +2801,7 @@ export class WorldEngine {
   /** The map's hillshade reads the same ephemeris as the ground and the shadows:
    * one sun, one azimuth, one strength — never a second lighting rig. */
   private overviewLight(): MapLight {
-    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const sky = this.skyAt(this.camX, this.camY);
     const light = skyLight(sky);
     // No sun and no moon above the ground: the relief keeps its colours and is
     // raked by nothing. A set moon is not a dim sun.
@@ -2810,7 +2818,7 @@ export class WorldEngine {
    */
   private repaintMaps(): void {
     if (!isOverviewZoom(this.zoom)) return;
-    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const sky = this.skyAt(this.camX, this.camY);
     // The hillshade follows the one light the sky says is up; with none up it is
     // unraked, and moving from light to no light is itself a repaint.
     const angle = skyLight(sky)?.azimuth ?? 0;
@@ -3022,7 +3030,7 @@ export class WorldEngine {
     // on the other side of it in the afternoon. `sky.shadow` is the geometry the
     // trees, the boulders and the compass already read: the deck inherits the
     // one answer instead of asking for a second one.
-    const sky = skyState(this.simMinutes, this.camX, this.camY);
+    const sky = this.skyAt(this.camX, this.camY);
     const shade = deckShadow(sky.shadow, CLOUD_LAYER.DECK_PX);
     const camPx = isoX(this.camX, this.camY);
     const camPy = isoY(this.camX, this.camY, this.camLevel);
@@ -3113,7 +3121,7 @@ export class WorldEngine {
    * asks the engine. Dev-only in practice: nothing in the game calls it.
    */
   sky(): SkyState {
-    return skyState(this.simMinutes, this.camX, this.camY);
+    return this.skyAt(this.camX, this.camY);
   }
 
   /**
@@ -3164,6 +3172,24 @@ export class WorldEngine {
     this.paused = paused;
     this.clockAnchor.real = performance.now();
     this.clockAnchor.minutes = minutes;
+  }
+
+  /**
+   * How much of the light of one frame is the mean of the day, 0..1.
+   *
+   * Zero at a pace the eye can follow — the sky is then one exact instant — and
+   * rising with the speed once a day lasts less than a minute and a half, until
+   * the light is the whole day's mean and can no longer strobe (see `SKY_WARP`).
+   * A paused or frozen clock is one instant, so it asks for no exposure.
+   */
+  private get warpBlend(): number {
+    if (this.paused || this.timeFrozen) return 0;
+    return skyWarpBlend(this.speed, WORLD.SIM_MINUTES_PER_REAL_SECOND);
+  }
+
+  /** The sky above a point: one ephemeris, read as a sample or as an exposure. */
+  private skyAt(x: number, y: number): SkyState {
+    return skyState(this.simMinutes, x, y, this.warpBlend);
   }
 
   setSpeed(speed: number, paused: boolean): void {
@@ -3340,7 +3366,7 @@ export class WorldEngine {
   private emitStatus(): void {
     if (!this.opts.onFrame) return;
     const c = this.screenCenterTile();
-    const sky = skyState(this.simMinutes, c.x, c.y);
+    const sky = this.skyAt(c.x, c.y);
     // The weather the *map* is drawn from, not a second sample of it. The header,
     // the rain, the deck, the shadows and the veil of the hour must be one
     // answer: this used to sample the centre tile with the tile's own height while
@@ -3364,6 +3390,8 @@ export class WorldEngine {
       moonIllumination: sky.moonIllumination,
       daylight: sky.daylight,
       moonlight: sky.moonlight,
+      phase: sky.phase,
+      warp: sky.warp,
       zoom: this.zoom,
       // The floor, not the raw projection: in the overview band a body is drawn
       // clamped to `MIN_HUMAN_PX`, and the diagnostics panel must report what is

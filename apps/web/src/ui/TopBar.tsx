@@ -26,6 +26,9 @@ interface Props {
   onOpenUser: () => void;
 }
 
+/** The sky's four phases, as the dictionary spells them. */
+const PHASE_LABEL = { dawn: 'dawn', day: 'daylight', dusk: 'dusk', night: 'night' } as const;
+
 export function TopBar(props: Props) {
   const t = dict(props.lang);
   const f = props.frame;
@@ -33,19 +36,14 @@ export function TopBar(props: Props) {
   const category = weather ? weatherCategory(weather) : 'clear';
   const clock = f?.clock;
   const season = clock ? t[clock.season] : '—';
-  const phase = clock
-    ? clock.hour < 5 || clock.hour >= 21
-      ? t.night
-      : clock.hour < 7
-        ? t.dawn
-        : clock.hour < 12
-          ? t.daylight
-          : clock.hour < 17
-            ? t.daylight
-            : clock.hour < 20
-              ? t.dusk
-              : t.night
-    : '—';
+  /*
+    The phase is the sky's, not a table of hours: the map is lit by `FrameInfo.phase`,
+    which the renderer takes from the same ephemeris that draws the sun, the shadows
+    and the compass. Two tables (one here, one there) drifted apart at high latitudes
+    and, once the speed was raised, said "night" over a world that the exposure was
+    lighting with a whole day. At warp the phase is the day's, and the tooltip says so.
+  */
+  const phase = f ? t[PHASE_LABEL[f.phase]] : '—';
   const hh = clock ? String(clock.hour).padStart(2, '0') : '--';
   const mm = clock ? String(clock.minute).padStart(2, '0') : '--';
 
@@ -68,7 +66,12 @@ export function TopBar(props: Props) {
       <div className="time-weather">
         {/* The full date is always in the title: on a narrow screen the bar
             keeps the hour and the season, and this is where the rest is. */}
-        <div className="clock-block" title={clock ? `${t.year} ${clock.year} · ${t.today} ${clock.dayOfYear} · ${season} · ${phase}` : undefined}>
+        <div
+          className="clock-block"
+          title={clock
+            ? `${t.year} ${clock.year} · ${t.today} ${clock.dayOfYear} · ${season} · ${phase}${f && f.warp > 0 ? ` (${t.warpLight})` : ''}`
+            : undefined}
+        >
           <div className="clock-time">{hh}:{mm}</div>
           <div className="clock-date">
             <span className="date-year">{clock ? `${t.year} ${clock.year} · ${t.today} ${clock.dayOfYear}` : '—'}</span>

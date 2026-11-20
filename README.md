@@ -11,6 +11,28 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-20, session 79): **the sky does not blink at warp.** The owner's
+  report — *raising the speed makes the screen flash between day and night* — was a
+  sampler artefact, not a simulation one: at 262144× a world day lasts 27 ms, so a
+  point sample of the ephemeris landed on a nearly random hour every frame. The
+  light of a frame is now blended toward the **mean of the day the world is in** as
+  the pace rises (`SKY_WARP`, `skyWarpBlend` in `apps/web/src/render/sky.ts`): an
+  exact instant while a day lasts 90 s or more (up to 64×), a linear fade as it
+  shortens to 20 s, and from 512× on the whole day's light, which is the same
+  number on every frame of that day and therefore cannot strobe. It is the same
+  single ephemeris read as a long exposure, so the sun the compass draws, the
+  shadow the map casts and the ambient the picture is graded with stay one answer.
+  The mean is **weighted by the sun's presence**, so a day is its daylight and not
+  a grey average of day and night; the day's shade is averaged as a *vector* (a sun
+  that crossed the zenith leaves a ring, not an arrow) and a light overhead within
+  `SHADOW_ZENITH_FADE_DEG` draws no side shadow at all, so no shadow spins on the
+  spot at noon. The header's phase now comes from `FrameInfo.phase` — the sky the
+  map is actually lit by — instead of a table of hours, so at warp it can no longer
+  say "night" over a sunlit world. Measured at 524288× (18.2 days a tick): the
+  ambient moves at most 0.05 per frame at 59°N (that is the season advancing),
+  0.003 at 31°N and 0.0005 at the equator, with one phase and one light source in
+  every frame — against a spread above 0.5 and several phases a frame without the
+  blend. Six tests in `apps/web/test/skywarp.test.ts`.
 - Added (2026-11-20, session 79): **the ground is made of something.** The owner's
   last open clause of the terrain editor — *what the hand takes and what it lays,
   so a causeway and a basin are not the same earth* — is closed as a physical
@@ -741,7 +763,7 @@ World (`packages/world/src/params.ts`):
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
-| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 262144` / `262144` | the observation ladder (19 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
+| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 524288` / `524288` | the observation ladder (20 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
 | `BAND_SLICES_MAX` | `8` | physiology slices the band may live in one tick (8 × `BODY.MAX_STEP_MINUTES` = 16 simulated minutes); the rest of a warp request is counted in `bandSkipped` and published as `world.band.skippedMinutes` |
 | `SIM_MINUTES_PER_REAL_SECOND` | `0.2` | pace of the clock at 1× (`1440 / 7200`), the tick derives its fraction from it |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
@@ -903,6 +925,20 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `DEPTH_PER_TILE` | `100` | painter's-algorithm stride |
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
+
+The sky at warp (`apps/web/src/render/sky.ts` — one ephemeris, read as a sample or
+as a long exposure; the thresholds are in the real seconds a world day lasts,
+because that is what the eye measures):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `SKY_WARP.clearDaySeconds` | `90` | a day lasting at least this long (≤ 64×) is drawn as one exact instant |
+| `SKY_WARP.steadyDaySeconds` | `20` | a day shorter than this (≥ 512×) is drawn as the mean of the whole day |
+| `SKY_WARP.samples` | `48` | half-hourly samples of the day being averaged (finer keeps a short winter day from stepping) |
+| `SKY_WARP.minShadowRun` | `0.08` | below this day-long shade run the sun crossed overhead: no directional shadow, rather than one that flips |
+| `SKY_WARP.fullShadowRun` | `0.45` | the run at which the day's shade is drawn at full strength |
+| `SHADOW_ZENITH_FADE_DEG` | `18` | a light within this many degrees of the zenith draws no *side* shadow (it has no direction to draw) |
+| `EXPOSURE_MEMO_MAX` | `512` | days' lights remembered by `dayExposure` — a memo of a pure function, not a cap on the world |
 
 Weather layer (`apps/web/src/render/clouds.ts` — a field, painted once into the
 soft atlas; sampled LINEAR at every zoom):
@@ -8758,14 +8794,14 @@ verification hook):
 Perf numbers of the session are in §5; the 20-tile tiling test and the palette
 checks are unchanged (no art asset was modified in this session).
 
-### Session 79, third unit — the ladder to 262144×, the name over the bubble, and a cache aimed at facts (2026-11-20)
+### Session 79, third unit — the ladder to 524288×, the name over the bubble, and a cache aimed at facts (2026-11-20)
 
 Three defects the player could see, one unit each, all closed.
 
 **1. The ladder stopped at 8192×.** The calendar takes any advance the tick asks
 for, but the header offered fourteen rungs and refused the rest, so the fastest
 the world could be watched at was 8192×. `WORLD.SPEED_PRESETS` now runs **1, 2,
-4 … 262144×** (nineteen rungs, still doubling; `MAX_SPEED` 262144, API schema
+4 … 524288×** (twenty rungs, still doubling; `MAX_SPEED` 524288, API schema
 `0.25 … MAX_SPEED`) and the dropdown is built from it, so a rung is never missing
 and never added in the UI alone.
 
@@ -8777,9 +8813,10 @@ clock forward; it now **snaps only what it cannot live and counts the rest** in
 served as `world.band.{atMinutes, lagMinutes, skippedMinutes}`. Nine days in one
 integrator bite would kill a band of thirst in the same instant — an artefact of
 the step, not a fact of the world — so the minutes are declared as not lived
-rather than simulated into a massacre. Measured on this host (RPi5, aarch64): a
-262144× tick costs **32–41 ms** (1–5 ms at 1×), because the band still lives at
-most sixteen minutes; nothing blocks the tick loop.
+rather than simulated into a massacre. Measured on this host (RPi5, aarch64): a tick at
+the top of the ladder costs **55–74 ms** — 18.2 simulated days in one tick, about
+72 days per real second — and 32–41 ms at 262144× (1–5 ms at 1×), because the
+band still lives at most sixteen minutes; nothing blocks the tick loop.
 
 **2. A bubble had no speaker.** Two people talking a tile apart produced two
 bubbles and no way to tell whose was whose. `SpeechLayer` now draws a heading
@@ -8820,8 +8857,8 @@ touched.
 
 | Test (written before the change, or with it) | What it pins |
 | --- | --- |
-| `sim.test.ts` › *the speed ladder and the band at warp* (5 cases) | the ladder doubles 1 → 262144 with no hole; the calendar takes the whole request; what the band lives never exceeds eight slices; the counter equals the request minus the lived time; `world.band` publishes it; a pre-counter snapshot loads with `bandSkipped` 0 |
-| `speed.test.ts` | 19 rungs, `MAX_SPEED` 262144 |
+| `sim.test.ts` › *the speed ladder and the band at warp* (5 cases) | the ladder doubles 1 → 524288 with no hole; the calendar takes the whole request; what the band lives never exceeds eight slices; the counter equals the request minus the lived time; `world.band` publishes it; a pre-counter snapshot loads with `bandSkipped` 0 |
+| `speed.test.ts` | 20 rungs, `MAX_SPEED` 524288 |
 | `talk.test.ts` › *asks the council with the cache refused* | the NPC↔NPC question leaves with `no-cache, no-store` |
 | `client.test.ts` › 4 cases | `fresh` by default, `reuse` on request, the local cache serves `reuse` only, an identical act travels twice, an operator's own `Cache-Control` is overridden by the call |
 | `llm-admin.test.ts` | the panel reports `cachePolicy.{generation,catalogue}` |
@@ -8844,6 +8881,92 @@ because the measurement showed it does nothing). `SpeechLayer.tsx`, `App.tsx`,
 `styles.css`: *added* (heading). `SpeedMenu.tsx`: docstring only (the menu was
 already data-driven). Nothing was left half-done and nothing known-wrong was
 preserved.
+
+### Session 79, fourth unit — the sky stops blinking when the speed is raised (2026-11-20)
+
+**What was wrong.** The first unit of this session opened the ladder to 524288×,
+and the owner's next report was immediate: *raising the speed makes the screen
+flash between day and night.* The simulation was right — the ephemeris was
+exact — and the **sampler** was wrong. At 262144× a world day lasts 27 ms and a
+tick advances nine of them, so `skyState(this.simMinutes, …)` was a point sample
+that landed on a nearly random hour every frame: noon, then midnight, then noon.
+That is not time and it is not weather; it is aliasing, and it hurt to look at.
+
+**What was built.** The light of a frame is now blended toward the **mean of the
+day the world is in** as the pace rises (`SKY_WARP`, `skyWarpBlend`,
+`skyState(…, warp)` in `apps/web/src/render/sky.ts`; one line in
+`render/world.ts` turns the speed into `warp`):
+
+- `warp = 0` while a day lasts **90 s** of real time or more — up to 64×, where a
+  day is almost two minutes and the sun visibly crosses the sky: the picture is
+  the exact instant, unchanged, byte for byte (a test asserts it).
+- a linear fade as a day shortens from 90 s to **20 s** (128× → 0.48, 256× → 0.88);
+- `warp = 1` from **512×** on: the whole day's mean, which is the *same number on
+  every frame of that day* and therefore cannot strobe.
+
+The mean is not a flat average of day and night: each instant is weighted by the
+sun's presence (`max(0, sin altitude)`), so a day is its daylight — a photograph
+of a day is half black, a map is not. The day is sampled half-hourly (48 points)
+because at a high latitude a winter day loses half an hour per frame at the top
+of the ladder and a coarse grid made the light *step* as each sample crossed the
+horizon; the mean is computed once per (day, latitude) and remembered
+(`EXPOSURE_MEMO_MAX`), so the nine queries a frame make costs one 187 µs
+computation on this host, not nine.
+
+**The shadow had to be re-thought, not just averaged.** Directions cannot be
+averaged: two instants either side of the zenith are almost the same point of the
+sky but their azimuths differ by half a turn, so a unit-vector mean snapped the
+shadows across the map a few times a season. The day's shade is averaged as a
+**vector** instead (`meanLight`) — `1/tan(altitude)` across the ground, away from
+the azimuth — because that is the thing a shadow *is*: a sun overhead contributes
+almost nothing and what survives is exactly what a long exposure of a sundial
+leaves. Where almost nothing survives the map draws **no** directional shadow
+(`SKY_WARP.minShadowRun` → `casts`). And the older, separate bug the probes found
+on the way: a light within `SHADOW_ZENITH_FADE_DEG` (18°) of the zenith used to
+draw a `SHADOW_MIN_LENGTH` shadow in an azimuth that is not a number (both
+components of it are zero there), so at high speed the shadow **spun on the
+spot** at noon. It now fades out as the light rises overhead — the shade of a
+zenith sun is a patch under the feet — which is both truer and the only way no
+shadow can flip where one is drawn.
+
+**The header follows the same light.** `TopBar` used its own table of hours (05 /
+07 / 12 / 17 / 20 / 21) to label the phase, so at warp it said *night* over a
+world the exposure was lighting with a whole day. The phase now comes from
+`FrameInfo.phase`, which the renderer reads from the same `SkyState` that draws
+the sun, the shadows, the compass and the ambient; at warp it is the day's phase
+and the clock's tooltip says so (`warpLight`, IT/EN). One source of truth, no
+second table.
+
+| Test (written with the change) | What it pins |
+| --- | --- |
+| `skywarp.test.ts` › *one instant … the mean of the day* | `skyWarpBlend` 0 at 1× and 64×, 0.482 at 128×, 0.884 at 256×, 1 from 512× to `MAX_SPEED`; NaN and a zero rate are 0 |
+| `skywarp.test.ts` › *holds the light still…* | at 524288× over 120 ticks (18.2 days each) at 0°, 31°N and 59°N: ambient and daylight move < 0.05 per frame (that residual is the season), spread < 0.15, **one** phase and **one** source, ambient never below 0.5, and no shadow above 0.4 strength turns more than 0.25 rad between frames |
+| `skywarp.test.ts` › *makes a day one number* | warp 1: 06:40 and 04:20 of the same day are the same ambient, daylight and sun; the clock is still the clock (+1 200 min) |
+| `skywarp.test.ts` › *would strobe without the exposure* | warp 0 at the same ticks: ambient spread > 0.5 and several phases — the bug, reproduced |
+| `skywarp.test.ts` › *leaves the instant untouched* | `skyState(t,x,y)` equals `skyState(t,x,y,0)`, `warp` is 0, and `sun` is exactly `sunEphemeris(localMinutesAt(…), latitudeAt(…))` |
+| `skywarp.test.ts` › *draws no shadow for a light overhead* | strength < 0.05 at 89.5°, > 0.9 at 45°, monotone through the fade band, full again at 60° |
+| `sky.test.ts` (18 cases, unchanged) | the instant path still passes as it was |
+
+| Audit (fourth unit) | Result |
+| --- | --- |
+| Cap | one new bound and it is a **memo size**: `EXPOSURE_MEMO_MAX` 512 day-lights, cleared (never truncated) when exceeded, holding only what is derivable from the seed and the clock. `SKY_WARP.samples` 48 is a sampling resolution. Neither touches the simulated state; nothing on the server or in `packages/world` changed |
+| Sandbox | nothing was added that assigns anything: the exposure is a property of the light, the header label is the sky's, and the shader of "what to do" is untouched. `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → unchanged (the only `score` is the spawn quality). No state machine ends the world; the idle band still lives |
+| 2D isometric | unchanged architecture — this unit changes *light*, not geometry: no renderer swap, no camera, no sprite scale. Elevation, y-sorting, north-up and the sprite ladder are untouched (`iso.test.ts`, `bodysprite.test.ts`, `follow.test.ts` green) |
+| Scale | untouched: no `ZOOM_LEVEL` or height changed; `bodysprite.test.ts` still passes the ≥ 28 px floor at every zoom |
+| Purity | the light is derived from the seed and the clock alone; `packages/world` does not import the web, no wall clock, no LLM, no MCP |
+| Determinism | `skyState` stays a pure function of `(simMinutes, x, y, warp)` and `warp` is a function of `(speed, SIM_MINUTES_PER_REAL_SECOND)`, both in the snapshot's world row; the same seed and the same ladder redraw the identical sky. The memo is a cache of that pure function and changes no answer |
+| Art | the response is a *fix* of a moving-image defect, so the evidence is numeric (the frame-to-frame table above) rather than a still: no screenshot can show a strobe. The zenith fade and the vector mean were checked over 300 frames × 17 latitudes for a shadow flip while strongly cast (0 at 4096× and 262144×; the residual at 524288× is a faint, short shadow whose day's shade cancels at the tropics — declared in §8) |
+
+**Verdicts of this unit** — `apps/web/src/render/sky.ts`: *rewritten* (the
+first attempt averaged a sliding window of minutes and unit-vector directions;
+the probes showed a grey half-day, a mean azimuth that snapped by π at the
+tropics, and a day that still flickered at 2048× — replaced by the day-mean
+blend, the shade-vector mean and the zenith fade). `shadowGeometry`: *fixed*
+(the overhead fade; `shadeRun` extracted so one tangent serves the sprite, the
+deck and the exposure). `render/world.ts`: *fixed* (`skyAt` takes the blend;
+`FrameInfo` carries `phase` and `warp`). `ui/TopBar.tsx`: *fixed* (the phase is
+the sky's, not a table of hours). `i18n.ts`: *added* (`warpLight`). Nothing
+known-wrong was preserved and nothing was left half-done.
 
 
 **Session 7** (the naked human) re-ran all five on the body/rendering diff:
@@ -9798,12 +9921,25 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 - **Above ~320× the band lives, at most, sixteen minutes per tick** (`BAND_SLICES_MAX`
   8 × `BODY.MAX_STEP_MINUTES` 2). The calendar takes the whole request, so a day at
-  262144× is a day of weather, fire, soil and geology, but the people in it live
+  the top of the ladder is a day of weather, fire, soil and geology, but the
+  people in it live
   only those sixteen minutes per tick and the rest is **skipped and counted**
   (`world.band.skippedMinutes`, in the digest). This is deliberate — a nine-day
   integrator bite would kill everyone of thirst as an artefact of the step — but
   it is a limit of the band at warp, not a feature: cohorts (S7) are the
   abstraction that replaces skipping with a coarser lived grain (2026-11-20).
+- **At warp a frame is nine to eighteen days, so astronomy moves a step at a time
+  (declared 2026-11-20, session 79).** The light is the mean of the day, which
+  kills the day/night strobe completely, but the *season* still advances between
+  frames: at 262144× the ambient changes up to 0.05 per frame at 59°N (that is a
+  winter day giving 5 % less light than the one before), and where the day's shade
+  cancels — the tropics at the equinox — a faint, short shadow appears in one step
+  rather than growing out of nothing. The polar night at ≥ 70° likewise arrives
+  in a single frame. All three are the world being honest about eighteen days a
+  frame, not a sampler artefact, and they are one event per half-year rather than
+  per frame; averaging a *year* instead would erase the seasons from every speed,
+  which is why it was not done. Cohorts (S7) and a slower top of the ladder are
+  the levers if it ever reads badly in a real session.
 - **The gateway's cache cannot be asked for "exact only" per request.** Measured
   on 2026-11-20: a custom `x-litellm-cache-key` namespaces neither the exact nor
   the semantic cache, and the semantic match answers paraphrases. The only

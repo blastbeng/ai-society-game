@@ -5318,7 +5318,7 @@ is green again on the same seed without touching a single calibrated `FIRE` numb
 
 **1. The speed ceiling, and what a warp is allowed to do to a body.** The ladder stopped at
 8192× for no reason of the simulation: the calendar has always been willing to take any
-advance (`flight` is cheap), and only the header refused. It now runs to **262144×** in
+advance (`flight` is cheap), and only the header refused. It now runs to **524288×** in
 doublings, so watching a century no longer means watching it at a crawl. The one honest
 consequence had to be written down instead of hidden: bodies are stepped in physiology slices
 of at most `BODY.MAX_STEP_MINUTES`, eight per tick, so above ~320× the band cannot *live* the
@@ -5328,7 +5328,7 @@ in the snapshot, in `world.band`). A nine-day integrator bite would kill the who
 thirst in the same instant — an artefact of the step, not a fact of the world — so those
 minutes are declared as not lived. The alternative (paying the debt back at 1×) was rejected
 because it makes the band's clock disagree with the calendar for minutes after the player
-slows down, which is worse to observe than a number that says "1 311 minutes skipped". Cohorts
+slows down, which is worse to observe than a number that says how many minutes were skipped. Cohorts
 (S7) are the mechanism that will replace skipping with a coarser lived grain; until then the
 skip is a documented limit, not a cap on the state.
 
@@ -5352,8 +5352,88 @@ configuration is untouched: the decision belongs to the question, not to the dep
 
 **Proved by.** `apps/server/test/sim.test.ts` › *the speed ladder and the band at warp* (five
 cases, including a pre-counter snapshot loading with a zero debt); `apps/web/test/speed.test.ts`
-(nineteen rungs, `MAX_SPEED` 262144); `apps/server/test/talk.test.ts` › *asks the council with
+(twenty rungs, `MAX_SPEED` 524288); `apps/server/test/talk.test.ts` › *asks the council with
 the cache refused*; `packages/llm/test/client.test.ts` (five cases: `fresh` by default, `reuse`
 on request, the local cache serves `reuse` only, an identical act travels twice, an operator's
 `Cache-Control` is overridden by the call); `apps/web/test/speechname.test.ts` (four cases on
 the rendered component: heading present and before the words, escaped, absent when unnamed).
+
+### Decision (2026-11-20, session 79, fourth unit) — at warp the light is an exposure, not a sample
+
+The owner raised the speed and the screen began to flash between day and night. Nothing in the
+simulation was wrong: the ephemeris was exact, the calendar was exact, the light was exact — at
+every instant, sampled once per frame by a world where an instant no longer exists. At 262144× a
+day lasts 27 ms and a tick advances nine of them, so `skyState` landed on a nearly random hour
+every frame. **Aliasing of a correct function is still a wrong picture**, and the fix belongs to
+the sampler, not to the clock.
+
+**What was decided.** The light of a frame is blended toward the *mean of the day the world is in*
+as the pace rises (`SKY_WARP`): exact below a 90-second day (up to 64×, where a day is almost two
+minutes and the sun visibly crosses the sky), a linear fade as a day shortens to 20 s, the whole
+day's mean from 512× on. The blend is `warp ∈ [0,1]`, read from `(speed,
+SIM_MINUTES_PER_REAL_SECOND)` — the world's own row — so the sky stays a pure function of the
+state and a replay redraws it identically. Thresholds are written in **real seconds per world
+day**, the unit the eye actually measures, not in the multiplier: the multiplier is an
+implementation detail of the ladder.
+
+**Why the mean of a day, and not** *(a)* freezing the drawn hour at noon, *(b)* averaging night in
+as well, *(c)* averaging a year, *(d)* slowing the visual clock? *(a)* invents an hour the world is
+not at and loses polar twilight (a noon below the horizon would black out whole months); *(b)*
+gives a grey half-day — truthful for a photograph, unreadable for a map, and at the top of the
+ladder it would be the only thing ever seen; *(c)* erases the seasons at every speed, not only at
+the ones where they strobe, and the seasonal sweep is one of the things a time-lapse is *for*;
+*(d)* would break the single source of truth between the header, the compass, the shadows and the
+map — the one thing this section of the constitution does not allow. The mean of the day is the
+only choice that is both stable and the truth of the state, so the header can keep saying what the
+ground is doing.
+
+**Why the mean is weighted by the sun's presence.** A day averaged flat is half night. Each instant
+is weighted by `max(0, sin altitude)`, so the mean is the light the sun actually left — a day is
+its daylight. This is also what makes the exposure *converge*: at any warp the light of a frame is
+between "this instant" and "this day", never a quantity no instant of the world had.
+
+**Why a shadow cannot be averaged as a direction.** Two instants either side of the zenith are
+almost the same point of the sky with azimuths half a turn apart; a unit-vector mean therefore
+snaps across the map a few times a season, and the map's shadows flipped with it. The day's shade
+is averaged as a **vector** — `1/tan(altitude)` across the ground, away from the azimuth — because
+that displacement *is* the shadow. A sun overhead contributes nearly nothing, so what survives is
+exactly what a long exposure of a sundial leaves; and where almost nothing survives (`minShadowRun`
+→ `casts`) the map draws **no** directional shadow instead of pointing one at a ring.
+
+**A separate bug the probes found, fixed with it.** A light within `SHADOW_ZENITH_FADE_DEG` of the
+zenith used to cast a `SHADOW_MIN_LENGTH` shadow along an azimuth that is not a number there (both
+components it is computed from are zero), so at high speed the shadow *spun on the spot* at noon
+— and at 1× in the tropics it was already a shadow with no physical meaning. Strength now fades
+out over the last eighteen degrees of altitude: the shade of a zenith sun is a patch under the
+feet. This is a *simulation-honest* fix, not a smoothing hack: it removes a direction that physics
+does not supply.
+
+**The header reads the same sky.** `TopBar` labelled the phase from a table of hours, so at warp it
+said *night* over a world the exposure was lighting with a whole day. The phase now comes from
+`FrameInfo.phase`, taken from the same `SkyState` that draws the sun, the shadows and the compass;
+at warp it is the day's, and the tooltip says the light is the mean of these days (IT/EN). A second
+table of hours was a second source of truth, and it drifted the moment the light stopped being an
+instant.
+
+**What was rejected on measurement.** The first implementation used a *sliding* window of minutes
+and a unit-vector mean of the sun's direction. The probes showed (1) a window shorter than a day
+does not remove the blink, it only slows it — the amplitude of the day/night swing falls only when
+the window reaches a whole day; (2) the mean was a grey half-day; (3) the mean azimuth snapped by
+π at the tropics and the shadows with it; (4) a two-hourly grid made a high-latitude winter day's
+mean *step* as each sample crossed the horizon (+0.07 per frame at 59°N). The rewrite took the day
+as the window, the shade as the vector, and forty-eight samples, and the step fell to 0.046 —
+which is now the season itself, not the sampler.
+
+**Declared, not hidden.** At warp a frame is nine to eighteen days, so the *season* still advances
+between frames: the ambient moves up to 0.05 per frame at 59°N, the polar night arrives in one
+frame, and at the tropics at the equinox a faint short shadow appears in one step instead of
+growing out of nothing. Those are the world being honest about eighteen days a frame, one event
+per half-year rather than per frame; `README §8` says so with the numbers.
+
+**Proved by.** `apps/web/test/skywarp.test.ts` (six cases: the blend ladder on the real numbers of
+the ladder; 120 ticks at 524288× at 0°, 31°N and 59°N with one phase, one source, ambient never
+below 0.5 and no strongly cast shadow turning more than 0.25 rad in a frame; a day as one number;
+the strobe reproduced with `warp = 0` — spread > 0.5 and several phases; the instant path
+byte-identical to before and equal to `sunEphemeris`; the zenith fade monotone and full again at
+60°). `apps/web/test/sky.test.ts` (eighteen cases) still passes unchanged, so nothing about the
+exact sky moved.

@@ -130,9 +130,9 @@ export const WORLD = {
   /**
    * The observation multipliers offered to the player, and the fastest one
    * accepted from the API. They change how fast the world is lived, never what
-   * it is: at 1× a person crosses the screen at the pace of a person, at 262144×
-   * a year of the world passes in a few seconds and the band is a blurred
-   * shimmer of lives.
+   * it is: at 1× a person crosses the screen at the pace of a person, at the top
+   * of the ladder (524288×) a year of the world passes in about five seconds and
+   * the band is a blurred shimmer of lives.
    *
    * The ladder doubles at every step and nothing in it is a special case: a
    * multiplier is a request for *time*, and the two layers of the world answer
@@ -164,9 +164,9 @@ export const WORLD = {
    */
   SPEED_PRESETS: [
     1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192,
-    16384, 32768, 65536, 131072, 262144,
+    16384, 32768, 65536, 131072, 262144, 524288,
   ] as const,
-  MAX_SPEED: 262144,
+  MAX_SPEED: 524288,
   /**
    * Physiology slices the band may be stepped with in one tick.
    *

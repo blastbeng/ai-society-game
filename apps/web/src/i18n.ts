@@ -357,6 +357,8 @@ const EN: Dict = {
   night: 'Night',
   dawn: 'Dawn',
   dusk: 'Dusk',
+  /* The light at warp is the mean of the days, not of one instant. */
+  warpLight: 'the mean light of these days',
   eventsEmpty: 'The chronicle is empty. The weather is working: the first rain, the first frost and the first flood will be written here by the world itself.',
   concepts: 'Concepts',
   lexicon: 'Lexicon',
@@ -1058,6 +1060,7 @@ const IT: Dict = {
   night: 'Notte',
   dawn: 'Alba',
   dusk: 'Tramonto',
+  warpLight: 'la luce media di questi giorni',
   eventsEmpty: 'La cronaca è vuota. Il tempo sta lavorando: la prima pioggia, la prima gelata e la prima piena saranno scritte qui dal mondo stesso.',
   concepts: 'Concetti',
   lexicon: 'Lessico',

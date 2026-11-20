@@ -319,8 +319,8 @@ describe('the physical chronicle', () => {
 });
 
 describe('the speed ladder and the band at warp', () => {
-  it('offers every doubling up to 262144×', () => {
-    expect(WORLD.MAX_SPEED).toBe(262144);
+  it('offers every doubling up to 524288×', () => {
+    expect(WORLD.MAX_SPEED).toBe(524288);
     expect(WORLD.SPEED_PRESETS[0]).toBe(1);
     expect(WORLD.SPEED_PRESETS[WORLD.SPEED_PRESETS.length - 1]).toBe(WORLD.MAX_SPEED);
     for (let i = 1; i < WORLD.SPEED_PRESETS.length; i++) {
