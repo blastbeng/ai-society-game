@@ -32,7 +32,10 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
   ambient moves at most 0.05 per frame at 59°N (that is the season advancing),
   0.003 at 31°N and 0.0005 at the equator, with one phase and one light source in
   every frame — against a spread above 0.5 and several phases a frame without the
-  blend. Six tests in `apps/web/test/skywarp.test.ts`.
+  blend. Seven tests in `apps/web/test/skywarp.test.ts`; the last reads the **night
+  veil's own alpha** — the overlay that actually flashed — and shows it never
+  exceeds 0.065 and never steps more than 0.025, against a 0.55 swing without the
+  blend.
 - Added (2026-11-20, session 79): **the ground is made of something.** The owner's
   last open clause of the terrain editor — *what the hand takes and what it lays,
   so a causeway and a basin are not the same earth* — is closed as a physical
@@ -8944,6 +8947,7 @@ second table.
 | `skywarp.test.ts` › *makes a day one number* | warp 1: 06:40 and 04:20 of the same day are the same ambient, daylight and sun; the clock is still the clock (+1 200 min) |
 | `skywarp.test.ts` › *would strobe without the exposure* | warp 0 at the same ticks: ambient spread > 0.5 and several phases — the bug, reproduced |
 | `skywarp.test.ts` › *leaves the instant untouched* | `skyState(t,x,y)` equals `skyState(t,x,y,0)`, `warp` is 0, and `sun` is exactly `sunEphemeris(localMinutesAt(…), latitudeAt(…))` |
+| `skywarp.test.ts` › *keeps the night veil off the screen* | the overlay that flashed, read from `nightVeil(max(daylight, moonlight·0.55))` over the same 120 ticks: alpha ≤ 0.065 (a 59°N winter day — the season) and never stepping more than 0.025, against a 0.55 spread with `warp = 0` |
 | `skywarp.test.ts` › *draws no shadow for a light overhead* | strength < 0.05 at 89.5°, > 0.9 at 45°, monotone through the fade band, full again at 60° |
 | `sky.test.ts` (18 cases, unchanged) | the instant path still passes as it was |
 
@@ -8955,7 +8959,7 @@ second table.
 | Scale | untouched: no `ZOOM_LEVEL` or height changed; `bodysprite.test.ts` still passes the ≥ 28 px floor at every zoom |
 | Purity | the light is derived from the seed and the clock alone; `packages/world` does not import the web, no wall clock, no LLM, no MCP |
 | Determinism | `skyState` stays a pure function of `(simMinutes, x, y, warp)` and `warp` is a function of `(speed, SIM_MINUTES_PER_REAL_SECOND)`, both in the snapshot's world row; the same seed and the same ladder redraw the identical sky. The memo is a cache of that pure function and changes no answer |
-| Art | the response is a *fix* of a moving-image defect, so the evidence is numeric (the frame-to-frame table above) rather than a still: no screenshot can show a strobe. The zenith fade and the vector mean were checked over 300 frames × 17 latitudes for a shadow flip while strongly cast (0 at 4096× and 262144×; the residual at 524288× is a faint, short shadow whose day's shade cancels at the tropics — declared in §8) |
+| Art | the defect is temporal, so a still cannot show it and the evidence is read from the layer that flashed: `nightVeil`'s alpha never exceeds 0.065 and never steps more than 0.025 at 524288×, where it used to swing 0 → 0.55 at the frame rate (both numbers asserted). The light itself is still the day's, not a grey average — the map is daylight at every warp (ambient ≥ 0.9 at 59°N, 0.995 at the equator). The zenith fade and the vector mean were checked over 300 frames × 17 latitudes for a shadow flip while strongly cast (0 at 4096× and 262144×; the residual at 524288× is a faint, short shadow whose day's shade cancels at the tropics — declared in §8) |
 
 **Verdicts of this unit** — `apps/web/src/render/sky.ts`: *rewritten* (the
 first attempt averaged a sliding window of minutes and unit-vector directions;

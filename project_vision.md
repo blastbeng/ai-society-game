@@ -5430,10 +5430,11 @@ frame, and at the tropics at the equinox a faint short shadow appears in one ste
 growing out of nothing. Those are the world being honest about eighteen days a frame, one event
 per half-year rather than per frame; `README §8` says so with the numbers.
 
-**Proved by.** `apps/web/test/skywarp.test.ts` (six cases: the blend ladder on the real numbers of
-the ladder; 120 ticks at 524288× at 0°, 31°N and 59°N with one phase, one source, ambient never
-below 0.5 and no strongly cast shadow turning more than 0.25 rad in a frame; a day as one number;
-the strobe reproduced with `warp = 0` — spread > 0.5 and several phases; the instant path
-byte-identical to before and equal to `sunEphemeris`; the zenith fade monotone and full again at
-60°). `apps/web/test/sky.test.ts` (eighteen cases) still passes unchanged, so nothing about the
-exact sky moved.
+**Proved by.** `apps/web/test/skywarp.test.ts` (seven cases: the blend ladder on the real numbers
+of the ladder; 120 ticks at 524288× at 0°, 31°N and 59°N with one phase, one source, ambient never
+below 0.5 and no strongly cast shadow turning more than 0.25 rad in a frame; the **night veil's own
+alpha** — the layer that flashed — never above 0.065 and never stepping more than 0.025, against a
+0.55 spread with `warp = 0`; a day as one number; the strobe reproduced with `warp = 0` — spread
+> 0.5 and several phases; the instant path byte-identical to before and equal to `sunEphemeris`;
+the zenith fade monotone and full again at 60°). `apps/web/test/sky.test.ts` (eighteen cases) still
+passes unchanged, so nothing about the exact sky moved.

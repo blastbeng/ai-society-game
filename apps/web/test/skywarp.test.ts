@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SKY_WARP, shadowGeometry, skyState, skyWarpBlend } from '../src/render/sky';
 import { WORLD, latitudeAt, localMinutesAt, sunEphemeris } from '@ais/world';
+import { nightVeil } from '../src/render/grade';
 
 /**
  * The sky at warp.
@@ -122,6 +123,27 @@ describe('the sky at warp', () => {
     expect(plain.sun).toEqual(sunEphemeris(localMinutesAt(t, X), latitudeAt(y)));
     // And a warp of 1 reports itself, because the header says so.
     expect(skyState(t, X, y, 1).warp).toBe(1);
+  });
+
+  it('keeps the night veil off the screen, which is the layer that flashed', () => {
+    /*
+      The blink the owner saw was this overlay: `applyAtmosphere` paints
+      `nightVeil(max(daylight, moonlight * 0.55))` over the whole map every frame.
+      A still screenshot cannot show a strobe, so the proof is read from the veil
+      itself — the alpha that covers the world, tick by tick.
+    */
+    for (const y of PLACES) {
+      const veil = sweep(y, 1).map((s) => nightVeil(Math.max(s.daylight, s.moonlight * 0.55)).alpha);
+      // A high-latitude winter day is genuinely dimmer — 6% of a night veil at
+      // 59°N — and that is the season, not the sampler: what matters is that it
+      // cannot step.
+      expect(Math.max(...veil), `latitude ${latitudeAt(y).toFixed(0)}`).toBeLessThan(0.08);
+      expect(jump(veil), `latitude ${latitudeAt(y).toFixed(0)}`).toBeLessThan(0.03);
+      // Without the exposure the same ticks paint a night at full strength and
+      // take it away again: the flash, in the numbers.
+      const raw = sweep(y, 0).map((s) => nightVeil(Math.max(s.daylight, s.moonlight * 0.55)).alpha);
+      expect(spread(raw), `latitude ${latitudeAt(y).toFixed(0)}`).toBeGreaterThan(0.4);
+    }
   });
 
   it('draws no shadow for a light overhead, so a direction that does not exist is not drawn', () => {
