@@ -7039,18 +7039,26 @@ the place button under it.
   the palette in `MATERIALS`, which `docs/art/style-bible.md` now lists. Also
   measured: before the `grows` gate a sand causeway still carried the meadow's
   tufts and flowers; with it, bare earth carries no cover. Captures (this
-  session, `playwright`, dev server, `?preview=1`):
-  `docs/verification/ground-earth-meadow-default.png` (1×, the spawn's meadow in
-  rain — the vegetated ground, which reads as ground and not as a colour) and
-  `docs/verification/ground-earth-meadow-follow.png` (2×, the same view: rock
-  faces, terraces, flowers, the shadow of a crown). The tiling test on a 20-tile
-  patch is unchanged; the earth frames use the same organic diamond mask and the
+  session, the local Chromium + SwiftShader driven by `scripts/capture.mjs` on the
+  dev server, `?preview=1` — no remote browser MCP is configured in this session):
+  `docs/verification/ground-earth-meadow-default.png` (1600×1000, 1×, the spawn's
+  meadow in rain — the vegetated ground, which reads as ground and not as a
+  colour), `docs/verification/ground-earth-meadow-follow.png` (1600×1000, 2×, the
+  same view: rock faces, terraces, flowers, the shadow of a crown) and
+  `docs/verification/ground-earth-meadow-390.png` (390×844, the mobile layout on
+  the same ground: header compact, compass, zoom controls and the five drawers all
+  inside the frame, no broken layout, targets above 44 px). The tiling test on a
+  20-tile patch is unchanged; the earth frames use the same organic diamond mask and the
   same slow `paint` field, so no checkerboard.
   **Known limit of the harness:** `scripts/capture.mjs --x/--y/--level` (and
   `--shift` with it) returns a blank frame on this build — the camera override
   lands but nothing is drawn — so the laid-earth shot of the session could not be
-  retaken after the substance thresholds moved, and the two captures above are
-  from the default camera. The pixel path itself is covered by
+  retaken after the substance thresholds moved, and the three captures above are
+  from the default camera. The **deployed** bundle cannot be captured at all from
+  here, and this is by design: `?preview=1` is a dev-only path and the world needs
+  a login, so a headless browser without an account reaches the sign-in screen and
+  not the map (checked this session: the bundle boots and its renderer asks for a
+  WebGL2 context — headless Chromium needs the flags at line 676 to have one). The pixel path itself is covered by
   `apps/web/test` (atlas keys `e:<substance>:<variant>`) and by the world tests;
   the harness override is declared debt, not a game defect.
 - **Purity.** Diff grep of `packages/world/src` and `apps/server/src` for
@@ -8781,6 +8789,32 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-20, session 79 — x86 online, both units measured there, deploy on `armhost`.**
+The host answered (`16` cores, load 2.5). Synchronisation was git only: the mirror at
+`/home/ops/ai-society-game.git` took `2502c40..182d97d`, and the checkout
+`/home/ops/ai-society-game` (which sat at an older commit, `033a393`) was moved with
+`git fetch origin main` + `git reset --hard FETCH_HEAD`; its one untracked file
+(`scripts/.probe-tmp.ts`, a probe of an earlier session) was left in place, untouched.
+**One install was needed**: that checkout's `node_modules/@ais/memory` link did not exist
+(`packages/memory` was added after its last install), so the first `tsc` stopped on
+`TS2307: Cannot find module '@ais/memory'` in `apps/server/src/{app,deliberate,remember}.ts`.
+`npm install --prefer-offline` recreated the workspace link (1 package added) and also
+pruned four `libc` fields from `package-lock.json` — an npm-version artifact, reverted, so
+the checkout tracks the committed lockfile. Then, on `182d97d`: `npm run typecheck` **0**
+in all six projects; `npx vitest run --maxWorkers=8` **98 files / 999 tests, 160.7 s,
+0 failures** (against 1 178.6 s for the same suite on the Pi, single pool); `npm run build`
+**0** (596 modules, `index-DyTtWurc.js` 1 119.82 kB / 345.20 kB gzip).
+Deploy on the Pi (this machine): `npm run build`, the two `docker build`s
+(`server:latest`, `web:latest` — the Dockerfiles only copy `dist`, so no rebuild of
+dependencies), `sudo systemctl restart docker-compose@ai-society-game`; after 25 s the unit
+is `active` and `/api/health` answers `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`.
+Screenshots this session: the local Chromium + SwiftShader through `scripts/capture.mjs` on
+the dev server, 1600×1000 at 1× and 2× and 390×844 mobile — **no remote browser MCP was
+configured in this session**, so `playwright-mcp-remote` / `chrome-devtools-mcp-remote` were
+not used and the captures are declared as produced by that script. Capturing the deployed
+bundle is impossible from here by design (the preview path is dev-only and the world needs a
+login), which the art-gate paragraph records.
+
 **2026-11-20, session 78, second unit — x86 online again, deploy on `armhost`.**
 Fresh clone `/home/ops/ais-s79` from the mirror (again, the old checkout was not
 touched). Baseline `7010a90` re-measured on the host rather than trusted: **96
@@ -9668,6 +9702,26 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **A laid earth is right on the surface and wrong on its face (declared
+  2026-11-20, session 79).** A ground shift now carries the substance it moved and
+  the surface of a dug terrace is painted from it (`e:<material>:<variant>`), but
+  the **vertical faces** of that terrace still come from `wallGroupFor(biome)`: the
+  wall of a sand pit dug in a meadow is grass-green. The earth is right where a
+  body walks and wrong where it looks; the fix is wall art per material, and it is
+  one unit, not a redesign. Also open from the same unit: whether the bearing is
+  enough of a material model once a body can *build* with it (a load, a slope, a
+  footing), to be decided when something in the world measures it.
+- **The capture harness draws the dev bundle only (declared 2026-11-20, session
+  79).** `scripts/capture.mjs --x/--y/--level` (and `--shift` with it) returns a
+  blank frame on this build — the camera override lands and nothing is drawn — so a
+  shot of a specific spot (the laid earth of this session) could not be taken. And
+  the deployed bundle cannot be captured at all from this host: `?preview=1` is a
+  dev-only path and the world needs a login, so a headless browser reaches the
+  sign-in screen and not the map. What that costs: the art gate is judged on the
+  dev server with the same modules and the same atlas, and a *deployed* screenshot
+  needs an account. It is debt of the harness, not of the game.
+
 
 - **On a real GPU the client is now GPU-bound, and what is left of the map passes
   is two events, not a stutter (declared 2026-11-18, session 73).** After the fire
