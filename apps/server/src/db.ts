@@ -112,10 +112,18 @@ export class Store {
   readonly dataDir: string;
   readonly seedFile: string | undefined;
 
-  constructor(dbFile: string) {
+  /**
+   * `seedFile` is the caller's, not the process's. A server used to write the
+   * option into `process.env.USERS_SEED_FILE`, which made one instance's seed
+   * file the seed file of every store the process opened afterwards — the same
+   * fault as resolving a world's paths from the environment instead of from the
+   * database. A deployment still names it in the environment, which is the
+   * fallback when no caller names it.
+   */
+  constructor(dbFile: string, seedFile?: string) {
     this.dataDir = dirname(dbFile);
     mkdirSync(this.dataDir, { recursive: true });
-    this.seedFile = process.env.USERS_SEED_FILE;
+    this.seedFile = seedFile ?? process.env.USERS_SEED_FILE;
     this.db = new DatabaseSync(dbFile);
     this.db.exec('PRAGMA journal_mode=WAL;');
     this.db.exec('PRAGMA synchronous=NORMAL;');

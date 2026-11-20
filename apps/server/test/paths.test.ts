@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,8 +18,11 @@ import { createServer, worldPaths, type ServerContext } from '../src/app';
  * The rule now is that **a world's files are beside that world's database**. One
  * database, one memory store, one secret, all in the same directory: a store
  * opened on one file cannot reach another world's state, and a test that points
- * at a temporary directory cannot reach a deployed one. This file is the test
- * that, because it was written first and failed first.
+ * at a temporary directory cannot reach a deployed one.
+ *
+ * This file is that rule as a test: it was written first, it failed first (all
+ * ten cases, against the code that had the hole), and it passes against the one
+ * that closes it.
  */
 
 const dirs: string[] = [];
@@ -34,7 +37,7 @@ function tempDir(): string {
 /** A secret long enough for the store's own policy, and never a real one. */
 const TEST_SECRET = 'test-secret-value-0123456789abcdef';
 
-async function open(dir: string, opts: { memFile?: string } = {}): Promise<ServerContext> {
+async function open(dir: string, opts: { memFile?: string; seedFile?: string } = {}): Promise<ServerContext> {
   const server = await createServer({
     dbFile: join(dir, 'world.db'),
     appSecret: TEST_SECRET,
@@ -164,6 +167,20 @@ describe('the files a world owns', () => {
     expect(a.memory.count()).toBe(0);
     expect(b.memory.count()).toBe(1);
     expect(b.memory.recall('b-b1', 'Oca')).toHaveLength(1);
+  });
+
+  it('a seed file belongs to the server that named it, not to the process', async () => {
+    // The option used to be written into `process.env.USERS_SEED_FILE`, so the
+    // next server a process opened inherited the previous one's seed file — the
+    // same fault as the paths, one field over.
+    const seed = join(tempDir(), 'users.seed.json');
+    writeFileSync(seed, JSON.stringify({ 'owner@example.com': 'scrypt$aa$bb' }));
+    const named = await open(tempDir(), { seedFile: seed });
+    const plain = await open(tempDir());
+    expect(named.store.seedFile).toBe(seed);
+    expect(plain.store.seedFile).not.toBe(seed);
+    // What a server without a seed file gets is the deployment's, and only that.
+    expect(plain.store.seedFile).toBe(process.env.USERS_SEED_FILE);
   });
 
   it('a memory store named by an option is used instead of the one beside the database', async () => {

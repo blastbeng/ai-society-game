@@ -298,8 +298,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   // Every file of this world comes from one database, so a caller that names a
   // database has named all of them and cannot reach another world's files.
   const paths = worldPaths(opts);
-  if (opts.seedFile) process.env.USERS_SEED_FILE = opts.seedFile;
-  const store = new Store(paths.dbFile);
+  // The seed file is passed, never written into the process's environment: one
+  // server's option must not become the next server's state.
+  const store = new Store(paths.dbFile, opts.seedFile);
   const appSecret = opts.appSecret || process.env.APP_SECRET || loadAppSecret(paths.secretFile);
   const encKey = deriveKey(`${appSecret}:totp`);
 
