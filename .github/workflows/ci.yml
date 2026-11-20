@@ -1,0 +1,159 @@
+name: CI
+
+# The same four things scripts/build.sh does on the x86 host — typecheck, the
+# whole suite, the two bundles, the two images — run on every push, so that
+# "green" is a fact about the repository and not about one machine.
+#
+# It never pushes an image and never deploys. The images the world runs on are
+# built on the Pi from these same Dockerfiles by scripts/build.sh, and deploying
+# is `systemctl restart docker-compose@ai-society-game`: a red run therefore
+# cannot leave a half-deployed world behind, and a green run cannot race the
+# deploy for the `latest` tag.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  # Dependencies move while nobody is pushing; this is the run that notices.
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The same major as both Dockerfiles (`node:22-*`), and the version the
+  # reference host runs. node:sqlite — which the server uses directly — needs no
+  # flag from 22.13 on.
+  NODE_VERSION: '22'
+
+jobs:
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+  test:
+    name: test (${{ matrix.area }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The suite is one command locally; split three ways here because the
+        # areas share no state and a failure then names the area. Counts at
+        # session 79: 42 / 28 / 30 files.
+        area: ['packages', 'apps/server', 'apps/web']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Two threads is the cap in vitest.config.ts for the 4-core SBC; a runner
+      # is the same size but does not share it with a running world, so the
+      # check gets all four.
+      - run: npx vitest run ${{ matrix.area }} --poolOptions.threads.maxThreads=4 --reporter=verbose
+
+  build:
+    name: build
+    needs: [typecheck, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      # The images only copy dist/, so the two bundles are the whole handover.
+      # Tarred rather than uploaded as two paths, so that the artifact layout is
+      # stated here instead of inferred from a least common ancestor.
+      - run: tar -czf dist.tgz apps/web/dist apps/server/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist.tgz
+          retention-days: 7
+
+  images:
+    name: images (linux/arm64)
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: .
+      - run: tar -xzf dist.tgz && rm dist.tgz
+
+      # The deploy target is a 64-bit ARM SBC, so the image that is checked is
+      # the image that is deployed — a tag on an x86 runner would prove nothing.
+      # Neither Dockerfile compiles anything (they copy the two bundles), so
+      # there is no native build under emulation: only the base pull and the
+      # COPY, which is why this stays a couple of minutes.
+      - name: server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/server/Dockerfile
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: blastbeng/ai-society-game-server:ci
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
+
+      - name: web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: blastbeng/ai-society-game-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: the arm64 images must boot
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/arm64 \
+            --entrypoint node blastbeng/ai-society-game-server:ci \
+            -e 'console.log("server image node", process.version)'
+          docker run --rm --platform linux/arm64 \
+            --entrypoint sh blastbeng/ai-society-game-server:ci \
+            -c 'test -s /app/server.cjs && echo "server bundle present"'
+
+          docker run -d --name web --platform linux/arm64 -p 8081:80 \
+            blastbeng/ai-society-game-web:ci
+          for _ in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8081/ -o /tmp/index.html; then break; fi
+            sleep 1
+          done
+          test -s /tmp/index.html || { docker logs web; exit 1; }
+          grep -q '<div id="root"' /tmp/index.html && echo "web image serves the SPA"
+          docker rm -f web
