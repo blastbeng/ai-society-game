@@ -64,20 +64,44 @@ const SEED_ACCOUNTS = [
   { email: 'member@example.com', displayName: 'Giuliobro88', role: 'user' as const },
 ];
 
+/**
+ * Addresses an account was once created under, and the address it is named by
+ * now. They are the same person: a world bootstrapped before the spelling was
+ * corrected holds the old row, and bootstrap would otherwise create a second
+ * account for someone who already has one.
+ *
+ * Adoption renames the row in place — same id, same password hash, same role,
+ * same status, same world membership — and only when the current address is not
+ * already taken, so no second account is ever deleted.
+ */
+const LEGACY_EMAILS: ReadonlyArray<readonly [legacy: string, current: string]> = [
+  ['member.legacy@example.com', 'member@example.com'],
+];
+
 const INITIAL_WORLD_ID = 'society';
 
 function readSeedHashes(path: string | undefined): Record<string, string> {
   if (!path || !existsSync(path)) return {};
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    // The file is written by hand (or by an account tool), so both shapes are
+    // read: `{ "someone@example.org": "scrypt$…" }` and the wrapped
+    // `{ "users": { … } }`. A wrapper that is silently skipped is the same as a
+    // seed file that is not there — the hash would lose to a generated password
+    // and nobody would know why.
+    const table = isSeedTable(raw.users) ? raw.users : raw;
     const out: Record<string, string> = {};
-    for (const [email, value] of Object.entries(raw)) {
+    for (const [email, value] of Object.entries(table)) {
       if (typeof value === 'string' && value.startsWith('scrypt$')) out[email.toLowerCase()] = value;
     }
     return out;
   } catch {
     return {};
   }
+}
+
+function isSeedTable(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -252,6 +276,7 @@ export class Store {
   }
 
   private bootstrap(): void {
+    this.adoptLegacyEmails();
     const seeds = readSeedHashes(this.seedFile);
     const now = Date.now();
     const ids = new Map<string, string>();
@@ -292,6 +317,20 @@ export class Store {
     // account. The default is the first historical account.
     const masterEmail = (process.env.MASTER_ADMIN_EMAIL || SEED_ACCOUNTS[0].email).toLowerCase();
     this.db.prepare('UPDATE users SET is_master = CASE WHEN lower(email) = ? THEN 1 ELSE 0 END').run(masterEmail);
+  }
+
+  /**
+   * Give a row that carries an old address the address it is named by now.
+   *
+   * Idempotent and non-destructive: it runs on every open, does nothing once the
+   * row is renamed, and never touches a row when the current address already has
+   * an owner (two accounts are two people until a human says otherwise).
+   */
+  private adoptLegacyEmails(): void {
+    for (const [legacy, current] of LEGACY_EMAILS) {
+      if (this.getUserByEmail(current)) continue;
+      this.db.prepare('UPDATE users SET email = ? WHERE lower(email) = lower(?)').run(current, legacy);
+    }
   }
 
   getSetting(key: string): string | null {

@@ -21,7 +21,10 @@ services:
       PORT: '8080'
       HOST: '0.0.0.0'
       DATA_DIR: /data
-      USERS_SEED_FILE: /secrets/users.seed.json
+      # The constitution's seed file: the account whose password it holds is not
+      # created with a generated password. The whole .secrets directory is mounted,
+      # so the name here is the file's name on the host, not a copy of it.
+      USERS_SEED_FILE: /secrets/ai-society-game.users.seed.json
       LOG_LEVEL: ${LOG_LEVEL:-info}
       WORLD_SEED: ${WORLD_SEED:-society}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}

@@ -11,6 +11,17 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-20, session 78, second unit): **the second historical account
+  has one address — `member@example.com` — everywhere.** `Store.bootstrap`
+  adopts a row left under the old `.com` address by renaming it in place (same
+  id, password hash, role, status, world membership) instead of creating a second
+  account for the same person; `docker-compose.yml` now names the seed file that
+  is really mounted (`/secrets/ai-society-game.users.seed.json`, the
+  constitution's `.secrets` file) so a hash placed there actually wins; and the
+  seed reader accepts both the flat and the `{ "users": { … } }` shape.
+  `apps/server/test/seed-accounts.test.ts` holds the rule in 6 cases, two of
+  which failed against the code they were written for.
+
 - Fixed (2026-11-20, session 78): **a world is a directory.** `createServer`
   resolved two of the three files a world owns — the bodies' episodic memory and
   `app.secret` — from `DATA_DIR` instead of from the database it was handed, while
@@ -1298,6 +1309,40 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-20, session 78, second unit — the second account has one address
+
+The member's account is `member@example.com`. The code already said so;
+this unit makes the claim true of a world built before it did, and makes the
+seed file that can name the account's password actually read.
+
+- **Adoption, not a second account.** `Store.bootstrap` now runs
+  `adoptLegacyEmails` before it creates anything: a row carrying
+  `member.legacy@example.com` is renamed to `.it` in place — same id, password
+  hash, role, status, `must_change_password` and the same `world_access` row —
+  and only when `.it` is not already taken. Running it twice changes nothing. A
+  `.com` row that is not the historical id is left where it is, because two
+  accounts are two people until a human says otherwise.
+- **The seed file was never read on the deployment.** `docker-compose.yml`
+  pointed `USERS_SEED_FILE` at `/secrets/users.seed.json`; the mounted file is
+  `/secrets/ai-society-game.users.seed.json`, so the constitution's "if that
+  file holds a hash for one of these emails, that hash wins" was silently dead —
+  the account was created with a generated password and nothing said why. The
+  path now names the real file.
+- **Both seed-file shapes are read.** The reader took a flat
+  `{ "email": "scrypt$…" }` map and ignored the wrapped `{ "users": { … } }`
+  shape the deployment's file actually has. It accepts either now.
+- `apps/server/test/seed-accounts.test.ts` (6 cases, written first) holds the
+  rule: bootstrap creates exactly the two documented addresses and no `.com`
+  account; a legacy row is adopted rather than duplicated; a foreign `.com` row
+  is left alone; the hash is read from either file shape; a second bootstrap
+  changes nothing. Two of the six failed against the code they were written for
+  (no adoption step, wrapper unread); six pass now.
+- Measured: `npx vitest run apps/server/test/seed-accounts.test.ts` → 6/6; the
+  x86 host → typecheck 6 projects clean, unit suite 96 files / 989 tests green.
+  The deployed `/data/world.db` already holds `.it` only (read-only query), so
+  there was nothing to migrate there: the adoption step is the guard for a world
+  that was not so lucky.
 
 ### 2026-11-19, session 77 — the machinery is not said out loud
 
@@ -9543,13 +9588,16 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   pinned so it can never be out of reach; the numbers above it are read by
   scrolling the sheet (`max-height: 60vh`). The alternative — a shorter sheet —
   would leave less ground to paint on, which is worse for a tool.
-- **The seed account is `member@example.com` in code and tests, while the
-  constitution writes `member.legacy@example.com` (declared 2026-11-17, session
-  56).** The `.it` address is what `SEED_ACCOUNTS` (`apps/server/src/db.ts`) and
-  the server tests use, and what the deployed world already holds. Changing it is
-  a migration of an existing account, not a text edit: until the owner says which
-  address is the real one, the code keeps the account it created, and this note is
-  the flag.
+- **Closed (2026-11-20, session 78): the seed account's address is
+  `member@example.com`, everywhere and by decision.** The debt opened in
+  session 56 said the constitution wrote `.com` while the code kept `.it`. The
+  owner has settled it: `.it` is the address. The world is made to say the same
+  thing — `Store.bootstrap` adopts a row left under the old address by renaming it
+  in place (same id, password hash, role, status and world membership) instead of
+  creating a second account for the same person, `docker-compose.yml` names the
+  seed file that is really mounted so a hash placed there wins, and
+  `apps/server/test/seed-accounts.test.ts` fails if the spelling, the adoption or
+  the file shape drifts. There is nothing left to schedule.
 
 - **The band is pinned, and both ways out are measured and blocked (declared
   2026-11-16, session 51).** A home range is the place a body was born into and

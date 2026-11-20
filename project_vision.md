@@ -5165,3 +5165,50 @@ session worked and with nobody playing: events 1 998 → 2 004, memories 255 →
 while a caller supplies an identity: a scratch run inherits what it did not name. The
 check for the next such path is *does this file come from the thing it belongs to, or
 from the shell?* If it comes from the shell, two callers of the same code share it.
+
+## Session 78, second unit — an account is one address (2026-11-20)
+
+**Decision.** The second historical account is `member@example.com`, in the
+constitution, in the engine, in the tests, in the seed file and in every world. The owner
+settled a debt the project had carried since session 56, where the constitution was read
+as saying `.com` while the code had created `.it`; the answer is `.it`, and the task was
+to make the world agree with it rather than to leave a spelling to be remembered.
+
+**What "everywhere" costs.** An address is an identity, and an identity is a row with a
+foreign key pointing at it, so the fix is not a text edit. `Store.bootstrap` now runs
+`adoptLegacyEmails` before it creates an account: a row carrying the old address is
+renamed *in place* — same id, same password hash, same role, same status, same
+`world_access` row — and only when the current address has no owner. It is idempotent
+(second open: nothing), non-destructive (a `.com` row that is not the historical id is
+left alone; two accounts are two people until a human merges them) and it costs one
+prepared statement per legacy pair at open time.
+
+**The same guarantee was dead one file away.** `docker-compose.yml` pointed
+`USERS_SEED_FILE` at `/secrets/users.seed.json`, and the file mounted from
+`/opt/docker/compose/.secrets` is `ai-society-game.users.seed.json`. So the sentence "if
+that file holds a hash for one of these emails, that hash wins" had never been true on
+the deployment: the account was bootstrapped with a generated password, silently, and the
+only way to notice was to place a hash and watch it lose. The path now names the real
+file, and `readSeedHashes` accepts the wrapped `{ "users": { … } }` shape as well as the
+flat one, because the file that exists uses the wrapper and the reader had been ignoring
+it. A seed file that is read but whose shape is skipped is the same as no file at all.
+
+**Tests first, again.** `apps/server/test/seed-accounts.test.ts`, six cases: the two
+documented addresses are the two created; no `.com` account is created; a legacy row is
+adopted with id, hash, role, status and membership intact; a foreign `.com` row survives;
+the hash is taken from either file shape; a second bootstrap leaves the rows identical.
+The adoption case and the wrapped-shape case failed against the code as it stood (3 rows
+after adoption; the generated hash instead of the file's), which is what makes the six
+green cases evidence rather than ceremony.
+
+**Measured.** Local: 6/6. x86 host `192.0.2.12`: typecheck 6 projects clean, unit suite
+96 files / 989 tests green (983 + 6, no test removed). Deployment: read-only query on
+`/data/world.db` shows exactly `owner@example.com` (admin, master) and
+`member@example.com` (user, active, onboarding cleared) — no `.com` row exists, so
+the adoption step is a guard for worlds bootstrapped before this session, not a migration
+of this one.
+
+**Open question — none for the address.** The remaining shape worth watching is the
+inverse: a name that lives in three places (constitution, environment, database) will
+drift again in whichever place is not tested. The seed accounts are now the tested ones;
+`MASTER_ADMIN_EMAIL` is the next name of that kind, and it is environment-only today.
