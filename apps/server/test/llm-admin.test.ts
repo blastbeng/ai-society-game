@@ -143,7 +143,8 @@ describe('the master admin owns the gateway', () => {
     expect(JSON.stringify(body)).not.toContain('sk-live-test-key-0123456789');
     // The required header cannot be turned off from the panel.
     expect(body.config.headers['Cache-Control']).toBeUndefined();
-    expect(body.requiredHeaders['Cache-Control']).toBe('cache');
+    expect(body.cachePolicy.generation).toBe('no-cache, no-store');
+    expect(body.cachePolicy.catalogue).toBe('cache');
     expect(body.config.chainSpec).toBe('probe-model|second-model');
 
     // The key is at rest encrypted, not as plaintext in the settings table.
@@ -179,7 +180,9 @@ describe('the master admin owns the gateway', () => {
     const result = res.json().results[0];
     expect(result.ok).toBe(true);
     expect(result.model).toBe('probe-model');
-    const sent = fake.headers.find((h) => h['cache-control'] === 'cache');
+    // A probe is a generation: it must be a fresh answer, or it says nothing
+    // about whether the model is answering at all.
+    const sent = fake.headers.find((h) => h['cache-control'] === 'no-cache, no-store');
     expect(sent).toBeTruthy();
     expect(sent?.authorization).toBe('Bearer sk-live-test-key-0123456789');
     expect(sent?.['x-test']).toBe('1');

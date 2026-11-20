@@ -153,6 +153,18 @@ export default function App() {
   const expireBubble = useCallback((key: string) => {
     setBubbles((rows) => rows.filter((b) => b.key !== key));
   }, []);
+  /**
+   * The name over a bubble: read from the live band, never stored in the line.
+   *
+   * Names are the world's own (S3): a person can be nameless, and a name can be
+   * learned or lost. Reading it at draw time keeps the bubble honest — it shows
+   * who the body is *now*, and shows nothing rather than a stale label.
+   */
+  const nameOf = useCallback((bodyId: string) => {
+    const body = bodiesRef.current.find((row) => row.id === bodyId) ?? null;
+    return body?.name ?? null;
+  }, []);
+
   /** Who has a line on screen right now: their badge would be a second mark. */
   const speaking = useMemo(() => new Set(bubbles.map((b) => b.bodyId)), [bubbles]);
 
@@ -827,6 +839,7 @@ export default function App() {
           engine={engineRef.current}
           onExpire={expireBubble}
           onPick={selectBody}
+          nameOf={nameOf}
         />
         <div className="atmosphere" style={atmosphereStyle} aria-hidden>
           {/* No night veil and no storm veil here: they are inside the scene,

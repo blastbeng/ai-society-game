@@ -4,7 +4,7 @@ import { WORLD } from '@ais/world';
 /**
  * The observation multiplier, as a dropdown.
  *
- * The ladder is `WORLD.SPEED_PRESETS` (1× … 8192×, doubling at every step) and
+ * The ladder is `WORLD.SPEED_PRESETS` (1× … 262144×, doubling at every step) and
  * it is *all* of it: the header used to print four buttons and to hide the last
  * two on a narrow screen, which is a lie about what the world can be asked for.
  * A dropdown holds the whole ladder at every width and keeps one control the

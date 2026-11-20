@@ -35,12 +35,19 @@ export interface Bubble {
 }
 
 export function SpeechLayer({
-  bubbles, engine, onExpire, onPick,
+  bubbles, engine, onExpire, onPick, nameOf,
 }: {
   bubbles: Bubble[];
   engine: WorldEngine | null;
   onExpire: (key: string) => void;
   onPick: (bodyId: string) => void;
+  /**
+   * Whose mouth this is, read from the live band rather than copied into the
+   * bubble: a name is not a caption of a sentence, it is a fact about a body,
+   * and if the body is not in the band (or has no name yet) the bubble simply
+   * has no heading instead of inventing one.
+   */
+  nameOf?: (bodyId: string) => string | null;
 }) {
   const nodes = useRef(new Map<string, HTMLDivElement>());
 
@@ -95,21 +102,25 @@ export function SpeechLayer({
 
   return (
     <div className="speech-layer" aria-live="polite" aria-atomic="false">
-      {bubbles.map((bubble) => (
-        <div
-          key={bubble.key}
-          ref={(node) => {
-            if (node) nodes.current.set(bubble.key, node);
-            else nodes.current.delete(bubble.key);
-          }}
-          className={`speech-bubble via-${bubble.via} kind-${bubble.kind ?? 'chat'}`}
-          role="status"
-          title={bubble.text}
-          onClick={() => onPick(bubble.bodyId)}
-        >
-          {bubble.text}
-        </div>
-      ))}
+      {bubbles.map((bubble) => {
+        const who = nameOf?.(bubble.bodyId) ?? null;
+        return (
+          <div
+            key={bubble.key}
+            ref={(node) => {
+              if (node) nodes.current.set(bubble.key, node);
+              else nodes.current.delete(bubble.key);
+            }}
+            className={`speech-bubble via-${bubble.via} kind-${bubble.kind ?? 'chat'}`}
+            role="status"
+            title={who ? `${who}: ${bubble.text}` : bubble.text}
+            onClick={() => onPick(bubble.bodyId)}
+          >
+            {who ? <span className="speech-who">{who}</span> : null}
+            {bubble.text}
+          </div>
+        );
+      })}
     </div>
   );
 }

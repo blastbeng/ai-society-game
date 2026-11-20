@@ -43,8 +43,12 @@ function runtime(tick = 0): WorldRuntime {
 }
 
 /** A gateway that answers with whatever the test says, without a socket. */
-function client(content: string | (() => never)): LlmClient {
-  const fetchImpl = (async () => {
+function client(content: string | (() => never), seen?: Array<Record<string, string>>): LlmClient {
+  const fetchImpl = (async (_url: string, init?: RequestInit) => {
+    // Only the questions, not the catalogue: a fact may be reused, an act may not.
+    if (seen && String(_url).endsWith('/chat/completions')) {
+      seen.push(Object.fromEntries(new Headers(init?.headers).entries()));
+    }
     if (typeof content === 'function') content();
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
   }) as unknown as typeof fetch;
@@ -215,6 +219,23 @@ describe('the cadence and the guard', () => {
     // Inside the cadence, and with the two still talking, there is nothing to ask.
     rt.row.tick += 30;
     expect(deliberator.maybeTalk(rt)).toBeNull();
+  });
+
+  it('asks the council with the cache refused, because a meeting is not a lookup', async () => {
+    const rt = runtime();
+    const [a] = twoTogether(rt);
+    const seen: Array<Record<string, string>> = [];
+    const answer = JSON.stringify({ lines: [{ who: 'A', text: 'Il vento si e alzato.' }] });
+    const deliberator = new Deliberator({
+      ...GATE_OFF, client: client(answer, seen), talkMinutes: 60, talkLang: 'it',
+    });
+    await deliberator.maybeTalk(rt);
+    expect(seen.length).toBeGreaterThan(0);
+    // `no-cache` (do not read an answer for this question) and `no-store` (do
+    // not keep one): the gateway's cache matches semantically, so a conversation
+    // allowed to read it would answer every similar meeting with one sentence.
+    for (const headers of seen) expect(headers['cache-control']).toBe('no-cache, no-store');
+    expect(a.talk).not.toBeNull();
   });
 
   it('asks nothing at all when nobody can talk', () => {

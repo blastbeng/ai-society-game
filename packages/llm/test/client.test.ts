@@ -34,7 +34,7 @@ interface Fake {
   close: () => Promise<void>;
   /** Requests that carried `response_format`. */
   jsonRequests: number;
-  /** The headers of every request, in order: the cache header must always be there. */
+  /** The headers of every request, in order: the cache policy travels with each one. */
   headers: Record<string, string>[];
 }
 
@@ -473,17 +473,31 @@ describe('degradation is the normal condition', () => {
     expect(fake.counts['model-a']).toBe(before);
   });
 
-  it('stops at the budget, and an identical question is answered from the cache', async () => {
-    const fake = await gateway(() => ({ status: 200, content: '{"action":"idle"}' }));
+  it('stops at the budget, and an identical question is asked again when it speaks', async () => {
+    // The world asks the same words twice all the time — two people greeting each
+    // other in the same weather — and the answer must be a *new* answer, not the
+    // sentence of the previous meeting. So a generation asks to be fresh even
+    // when the words are identical, and the budget is spent on both.
+    const fake = await gateway((_model, n) => ({ status: 200, content: `{"n":${n}}` }));
     const c = client(fake, { budgetPerMinute: 2, chain: parseChain('model-a') });
-    const first = await ask(c) as { via: string };
+    const first = await ask(c) as { via: string; content: string };
     expect(first.via).toBe('network');
-    const second = await ask(c) as { via: string };
+    const second = await ask(c) as { via: string; content: string };
+    expect(second.via).toBe('network');
+    expect(second.content).not.toBe(first.content);
+    expect(fake.counts['model-a']).toBe(2);
+    // A different question is a different request; the budget is a real ceiling.
+    await expect(c.complete([{ role: 'user', content: 'another' }])).rejects.toBeInstanceOf(LlmUnavailable);
+  });
+
+  it('answers an identical question from the cache only when the caller reuses it', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }));
+    const c = client(fake, { budgetPerMinute: 5, chain: parseChain('model-a') });
+    const first = await c.complete([{ role: 'user', content: 'catalogue' }], { cache: 'reuse' }) as { via: string };
+    const second = await c.complete([{ role: 'user', content: 'catalogue' }], { cache: 'reuse' }) as { via: string };
+    expect(first.via).toBe('network');
     expect(second.via).toBe('cache');
     expect(fake.counts['model-a']).toBe(1);
-    // A different question is a different request; the budget is a real ceiling.
-    await c.complete([{ role: 'user', content: 'another' }]);
-    await expect(c.complete([{ role: 'user', content: 'a third' }])).rejects.toBeInstanceOf(LlmUnavailable);
   });
 
   it('drops response_format for a model that rejects it, and keeps the answer', async () => {
@@ -682,14 +696,48 @@ describe('a catalogue that is still loading is not a verdict on an id', () => {
 });
 
 describe('the gateway is configuration the deployment shares', () => {
-  it('always sends Cache-Control: cache, plus the headers the admin configured', async () => {
-    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }));
-    // A differently-cased attempt to turn the cache off is dropped: the header
-    // is part of the protocol of this deployment, not a preference.
-    const c = client(fake, { headers: { 'X-World': 'society', 'cache-control': 'no-store' } });
+  it('asks the gateway for a fresh answer, plus the admin headers', async () => {
+    const fake = await gateway((_model, n) => ({ status: 200, content: `{"n":${n}}` }));
+    // An operator's own cache-control is dropped and replaced by the policy of
+    // the call: the cache decision belongs to the question, not to the panel.
+    const c = client(fake, { headers: { 'X-World': 'society', 'cache-control': 'cache' } });
     await ask(c);
-    expect(fake.headers[0]['cache-control']).toBe('cache');
+    await ask(c);
+    expect(fake.headers[0]['cache-control']).toBe('no-cache, no-store');
+    expect(fake.headers[1]['cache-control']).toBe('no-cache, no-store');
     expect(fake.headers[0]['x-world']).toBe('society');
+    // Both the read and the write are refused: an act's sentence left in the
+    // cache is bait for the next semantically similar act of somebody else.
+    expect(fake.headers[0]['x-litellm-cache-key']).toBeUndefined();
+  });
+
+  it('asks with the cache reused when the answer is a fact, because its answer is its words', async () => {
+    const fake = await gateway(() => ({ status: 200, content: '{"ok":true}' }));
+    const c = client(fake);
+    // Two different facts, so both really travel: an identical one would be
+    // answered by our own cache and never reach the gateway.
+    await c.complete([{ role: 'user', content: 'list the models' }], { cache: 'reuse' });
+    await c.complete([{ role: 'user', content: 'list the chains' }], { cache: 'reuse' });
+    expect(fake.headers[0]['cache-control']).toBe('cache');
+    expect(fake.headers[1]['cache-control']).toBe('cache');
+  });
+
+  it('answers a fact from its own cache, and never answers an act from one', async () => {
+    const fake = await gateway((_model, n) => ({ status: 200, content: `{"n":${n}}` }));
+    const c = client(fake, { chain: parseChain('model-a') });
+    const fact = [{ role: 'user' as const, content: 'handbook' }];
+    const first = await c.complete(fact, { cache: 'reuse', json: true });
+    const again = await c.complete(fact, { cache: 'reuse', json: true });
+    expect(again.content).toBe(first.content);
+    expect(again.via).toBe('cache');
+    expect(fake.counts['model-a']).toBe(1);
+
+    const act = [{ role: 'user' as const, content: 'good evening' }];
+    const one = await c.complete(act, { json: true });
+    const two = await c.complete(act, { json: true });
+    expect(two.content).not.toBe(one.content);
+    expect(two.via).not.toBe('cache');
+    expect(fake.counts['model-a']).toBe(3);
   });
 
   it('uses the fast chain for the one-to-one chat', async () => {

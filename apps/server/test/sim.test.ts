@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, WORLD, weatherAt, weatherCategory, worldTime } from '@ais/world';
 import {
-  bodiesView, createRuntime, detectEvent, prepareSave, realSecondsPerDay, simMinutesPerTick, simulateDays,
+  bodiesView, createRuntime, detectEvent, prepareSave, publicWorld, realSecondsPerDay, simMinutesPerTick, simulateDays,
   spawnFor, stateDigest, stepRuntime, tickIntervalMs,
   type SimState, type WorldRow,
 } from '../src/sim';
@@ -290,10 +290,13 @@ describe('the physical chronicle', () => {
     // `talks` is the conversations *in force*, and at t=0 nobody has opened one:
     // an empty list, which is the honest shape of a band that has not yet stood
     // still long enough to speak to anybody.
+    // `bandSkipped` is the same ledger seen from the other side: at t=0 the band
+    // has been handed no time it did not live, so the debt is zero — a counter,
+    // not a record of the world.
     expect(keys).toEqual([
-      'bodies', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings', 'ground', 'groundSeq',
-      'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory', 'prevTemp',
-      'prevWind', 'soil', 'talks', 'wetRun',
+      'bandSkipped', 'bodies', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings', 'ground',
+      'groundSeq', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory',
+      'prevTemp', 'prevWind', 'soil', 'talks', 'wetRun',
     ]);
     expect(rt.sim.foraged).toEqual([]);
     expect(rt.sim.fires).toEqual([]);
@@ -312,5 +315,58 @@ describe('the physical chronicle', () => {
     expect(rt.sim.bodies.every((b) => b.effects.length === 0)).toBe(true);
     expect(rt.sim.bodies.every((b) => Object.keys(b.baselines).length === 0)).toBe(true);
     expect(JSON.stringify(rt.sim)).not.toMatch(/"(conceptId|ruleId|signature|lexeme)"|"word":"[^"]+"/);
+  });
+});
+
+describe('the speed ladder and the band at warp', () => {
+  it('offers every doubling up to 262144×', () => {
+    expect(WORLD.MAX_SPEED).toBe(262144);
+    expect(WORLD.SPEED_PRESETS[0]).toBe(1);
+    expect(WORLD.SPEED_PRESETS[WORLD.SPEED_PRESETS.length - 1]).toBe(WORLD.MAX_SPEED);
+    for (let i = 1; i < WORLD.SPEED_PRESETS.length; i++) {
+      expect(WORLD.SPEED_PRESETS[i]).toBe(WORLD.SPEED_PRESETS[i - 1] * 2);
+    }
+  });
+
+  it('lets the calendar run ahead and counts the minutes the band never lived', () => {
+    const rt = createRuntime({ ...worldRow(11), speed: WORLD.MAX_SPEED });
+    const askedFrom = rt.row.tick;
+    stepRuntime(rt);
+    const asked = rt.row.tick - askedFrom;
+    // What the band lived is the request minus what the ledger says it never
+    // lived: the clock is snapped to the calendar, so `lastBodyTick` alone can
+    // no longer tell the two apart, and the counter is the honest measure.
+    const lived = asked - rt.sim.bandSkipped;
+    // The calendar takes the whole request; the band takes what a tick may pay
+    // for; the rest is counted, not hidden.
+    expect(asked).toBeGreaterThan(1000);
+    expect(lived).toBeGreaterThan(0);
+    expect(lived).toBeLessThanOrEqual(WORLD.BAND_SLICES_MAX * BODY.MAX_STEP_MINUTES + 1e-6);
+    expect(rt.sim.lastBodyTick).toBe(rt.row.tick);
+    expect(rt.sim.bandSkipped).toBeGreaterThan(0);
+    expect(rt.sim.bandSkipped).toBeLessThan(asked);
+  });
+
+  it('skips nothing at 1×, where the band can live every minute', () => {
+    const rt = createRuntime(worldRow(5));
+    for (let i = 0; i < 10; i++) stepRuntime(rt);
+    expect(rt.sim.bandSkipped).toBe(0);
+    expect(rt.sim.lastBodyTick).toBeCloseTo(rt.row.tick, 6);
+  });
+
+  it('publishes the band clock and what a fast-forward cost it', () => {
+    const rt = createRuntime(worldRow(5));
+    const fresh = publicWorld(rt.row, rt.spawn, rt.sim);
+    expect(fresh.band).toEqual({ atMinutes: rt.sim.lastBodyTick, lagMinutes: 0, skippedMinutes: 0 });
+    rt.row.speed = WORLD.MAX_SPEED;
+    stepRuntime(rt);
+    const warp = publicWorld(rt.row, rt.spawn, rt.sim) as { band: { skippedMinutes: number } };
+    expect(warp.band.skippedMinutes).toBeGreaterThan(0);
+  });
+
+  it('survives a reload of a snapshot written before the counter existed', () => {
+    const row = worldRow(5);
+    const rt = createRuntime({ ...row, sim_state: JSON.stringify({ prevCategory: 'clear', prevTemp: 12, prevWind: 1, lastBodyTick: 42 }) });
+    expect(rt.sim.bandSkipped).toBe(0);
   });
 });

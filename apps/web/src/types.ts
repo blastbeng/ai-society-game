@@ -45,6 +45,16 @@ export interface PublicWorld {
   speed: number;
   paused: boolean;
   spawn: SpawnPublic;
+  /**
+   * The band's own clock, next to the calendar's.
+   *
+   * `atMinutes` is the simulated minute the population has actually lived to and
+   * `skippedMinutes` is what a fast-forward outran (see `WORLD.SPEED_PRESETS`):
+   * above the band's capacity the calendar keeps the whole advance and the band
+   * skips the rest, so the number is published instead of hidden. Null on a
+   * payload from a server that predates it.
+   */
+  band?: { atMinutes: number; lagMinutes: number; skippedMinutes: number } | null;
 }
 
 export interface SessionUser {
@@ -170,7 +180,14 @@ export interface LlmProbeResult {
 
 export interface LlmPayload {
   config: LlmConfigView;
-  requiredHeaders: Record<string, string>;
+  /**
+   * What the gateway is asked to do with its cache, published to the panel.
+   *
+   * `generation` is everything that speaks — a chat line, a talk between two
+   * people, a deliberation — and it never reads or writes the cache; `catalogue`
+   * is the model list, whose answer really is a function of the words.
+   */
+  cachePolicy: { generation: string; catalogue: string };
   metrics: LlmMetricsView;
   scope: { worlds: number; shared: boolean };
 }

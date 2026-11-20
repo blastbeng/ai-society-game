@@ -65,7 +65,7 @@ export interface LlmConfig {
   chainSpec: string;
   fastChainSpec: string;
   visionChainSpec: string;
-  /** Extra request headers. `Cache-Control: cache` is always added on top. */
+  /** Extra request headers. The cache policy of each call is added on top. */
   headers: Record<string, string>;
   /** Ask for a JSON object; dropped for the process if a model rejects the field. */
   jsonMode: boolean;
@@ -87,14 +87,48 @@ export interface LlmOverrides {
 }
 
 /**
- * LiteLLM turns its own response cache on when the caller asks for it with this
- * header. It is part of the protocol of this deployment, not a preference: every
- * request the game makes must carry it, so it is added *after* the configurable
- * headers and cannot be removed from the admin panel.
+ * Caching is worth having, and it has to be aimed at the right question.
+ *
+ * A cache answers *a question that has already been asked*. That is exactly what
+ * a world wants for a **fact** — the catalogue of models, a health probe, a fixed
+ * handbook line — and exactly what it must never do for an **act**: an utterance,
+ * a decision, a name being invented. An act is a different act every time it is
+ * made, even when the words come out the same, and answering the second one with
+ * the first one's sentence is what "the NPC always says the same thing" looked
+ * like on screen.
+ *
+ * The gateway caches both exactly and *semantically*, so its cache can answer a
+ * question that was never asked (`"name an animal"` and `"which animal would you
+ * name?"` are one entry). Measured against the deployed gateway on 2026-11-20:
+ * `Cache-Control: cache` prices a repeat of any wording at 120–280 ms against
+ * 1 200–1 800 ms for the model, and the match is semantic — a paraphrase of an
+ * already-answered question hit as well. A custom `x-litellm-cache-key` does
+ * **not** namespace either the exact or the semantic cache there (a never-seen
+ * key hit anyway), so the only per-request lever is on/off, and pretending
+ * otherwise would be security theatre in a header.
+ *
+ * Hence two policies, chosen by the caller and never by a global default:
+ * - `fresh` — `no-cache, no-store`: do not read an answer for this, do not keep
+ *   one. Every act of the world uses this. Writing is refused too, because an
+ *   act's sentence left in the cache is bait for the next semantically similar
+ *   act of somebody else.
+ * - `reuse` — `cache`: the same words legitimately mean the same answer, so the
+ *   gateway may serve it. Facts only.
+ *
+ * `fresh` is the default because a new call site is far more likely to be an act
+ * than a fact, and a wrong default there breaks the world silently.
+ *
+ * The provider's cache configuration is not ours to change, and is untouched:
+ * this is the client deciding, per question, whether a memory of an answer is an
+ * answer.
  */
-export const REQUIRED_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-  'Cache-Control': 'cache',
+export const CACHE_HEADERS: Readonly<Record<'reuse' | 'fresh', Record<string, string>>> = Object.freeze({
+  reuse: Object.freeze({ 'Cache-Control': 'cache' }),
+  fresh: Object.freeze({ 'Cache-Control': 'no-cache, no-store' }),
 });
+
+/** Which of the two policies a request asks for. See `CACHE_HEADERS`. */
+export type CachePolicy = 'reuse' | 'fresh';
 
 /** An endpoint is its address without the trailing slashes: one spelling per host. */
 export function normalizeBase(url: string): string {
@@ -281,18 +315,22 @@ function headerOverrides(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 /**
- * The headers of a request: the configurable ones first, then the required ones,
- * so `Cache-Control: cache` always wins whatever an operator typed in a
- * differently-cased variant of the same name.
+ * The headers of a request: the configurable ones, then the cache decision of
+ * the caller, so the policy always wins whatever an operator typed in a
+ * differently-cased variant of the same name — a deployment cannot accidentally
+ * hand a conversation the cache by adding `Cache-Control` to `LLM_HEADERS`.
  */
-export function headersFor(extra: Record<string, string> = {}): Record<string, string> {
+export function headersFor(
+  extra: Record<string, string> = {},
+  cache: CachePolicy = 'fresh',
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(extra)) {
     if (!key.trim()) continue;
     if (key.toLowerCase() === 'cache-control') continue;
     out[key] = value;
   }
-  for (const [key, value] of Object.entries(REQUIRED_HEADERS)) out[key] = value;
+  for (const [key, value] of Object.entries(CACHE_HEADERS[cache])) out[key] = value;
   return out;
 }
 

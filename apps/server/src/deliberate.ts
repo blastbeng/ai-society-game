@@ -1192,7 +1192,10 @@ export class Deliberator {
           [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
           // The fast chain: these are two people standing in front of each
           // other, not a deliberation, and one exchange is one short answer.
-          { chain: 'fast', json: true, maxTokens: TALK.ANSWER_TOKENS, deadlineMs: TALK.ANSWER_DEADLINE_MS },
+          // Never from a cache: the gateway answers a semantically equal prompt
+          // with the sentence it gave the last pair, and two people who have
+          // never met would say the same thing on the same afternoon.
+          { chain: 'fast', json: true, maxTokens: TALK.ANSWER_TOKENS, deadlineMs: TALK.ANSWER_DEADLINE_MS, cache: 'fresh' },
         );
         model = completion.model;
         answer = completion.content;

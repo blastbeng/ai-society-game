@@ -118,7 +118,7 @@ export interface ServerContext {
 const loginSchema = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(400), code: z.string().max(12).optional() });
 const passwordSchema = z.object({ currentPassword: z.string().min(1).max(400), newPassword: z.string().min(1).max(400) });
 const totpCodeSchema = z.object({ code: z.string().min(4).max(12) });
-// The ladder the header offers runs 1× … 8192× in doublings; the API accepts
+// The ladder the header offers runs 1× … `WORLD.MAX_SPEED` in doublings; the API accepts
 // anything between a quarter of real time and `WORLD.MAX_SPEED`, because a
 // client is not the only possible caller and a slower look is a legitimate one.
 const speedSchema = z.object({ speed: z.number().min(0.25).max(WORLD.MAX_SPEED), paused: z.boolean() });
@@ -436,7 +436,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         // the gateway panel from everybody else, and the API enforces it again.
         master: !!user.is_master,
       },
-      world: publicWorld(rt.row, rt.spawn),
+      world: publicWorld(rt.row, rt.spawn, rt.sim),
       mustChangePassword: !!user.must_change_password,
       totpEnabled: !!user.totp_enabled,
       // A world's own administration (its name, its reset) is the owner's; the
@@ -521,7 +521,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   app.get('/api/public/world', async () => {
     const row = initialWorld();
     const rt = runtimes.get(row.id)!;
-    return publicWorld(rt.row, rt.spawn);
+    return publicWorld(rt.row, rt.spawn, rt.sim);
   });
 
   // -------------------------------------------------------------------------
@@ -695,7 +695,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         headers: runtime.overrides.headers,
         models,
       },
-      requiredHeaders: { 'Cache-Control': 'cache' },
+      // Not a header any more but a decision of the client, published so the
+      // panel can say what it is: a generation never reads or writes a cache
+      // (see `CachePolicy` in packages/llm), a catalogue may.
+      cachePolicy: { generation: 'no-cache, no-store', catalogue: 'cache' },
       metrics: llm.metrics(),
       // The configuration is not per world: say so where the admin reads it, and
       // count the worlds in the database, not only those already ticking.
@@ -718,7 +721,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const moon = moonEphemeris(rt.row.tick, latitudeAt(rt.spawn.y));
     const count = store.countEvents(rt.row.id);
     return {
-      world: publicWorld(rt.row, rt.spawn),
+      world: publicWorld(rt.row, rt.spawn, rt.sim),
       weather,
       clock,
       sun,
@@ -816,7 +819,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     applySavedWorld(store, rt);
     store.audit(rt.row.id, req.user!.id, 'world.speed', parsed.data);
     broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused });
-    return publicWorld(rt.row, rt.spawn);
+    return publicWorld(rt.row, rt.spawn, rt.sim);
   });
 
   app.post('/api/world/reset', async (req, reply) => {
@@ -851,7 +854,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const first = detectEvent(seed, rt.spawn, rt.sim, 0);
     if (first) store.insertEvent(rt.row.id, 0, first.kind, first.severity, first.data);
     store.audit(rt.row.id, req.user!.id, 'world.reset', { seed });
-    const world = publicWorld(rt.row, rt.spawn);
+    const world = publicWorld(rt.row, rt.spawn, rt.sim);
     broadcast({ type: 'reset', world });
     return world;
   });
@@ -930,8 +933,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     store.renameWorld(rt.row.id, parsed.data.name);
     rt.row = store.getWorld(rt.row.id)!;
     store.audit(rt.row.id, req.user!.id, 'world.rename', { name: parsed.data.name });
-    broadcast({ type: 'world', world: publicWorld(rt.row, rt.spawn) });
-    return publicWorld(rt.row, rt.spawn);
+    broadcast({ type: 'world', world: publicWorld(rt.row, rt.spawn, rt.sim) });
+    return publicWorld(rt.row, rt.spawn, rt.sim);
   });
 
   /* ------------------------------------------------------------------------ */
@@ -1262,7 +1265,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   app.get('/api/worlds', async (req) => {
     const worlds = store.listWorldsFor(req.user!.id).map((w) => {
       const rt = runtimes.get(w.id);
-      return rt ? publicWorld(rt.row, rt.spawn) : { id: w.id, name: w.name, seed: w.seed, tick: w.tick, speed: w.speed, paused: !!w.paused };
+      return rt ? publicWorld(rt.row, rt.spawn, rt.sim) : { id: w.id, name: w.name, seed: w.seed, tick: w.tick, speed: w.speed, paused: !!w.paused };
     });
     return { worlds, canCreate: false };
   });
@@ -1494,7 +1497,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     }));
     const snapshot = {
       format: 'ais-world-snapshot/1',
-      world: { ...publicWorld(rt.row, rt.spawn), simState: rt.sim },
+      world: { ...publicWorld(rt.row, rt.spawn, rt.sim), simState: rt.sim },
       digest: stateDigest(rt.row, rt.sim, count),
       events,
       params: {

@@ -1159,6 +1159,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   animation: bubble-in 160ms ease-out;
 }
 .speech-bubble.via-fallback { border-color: rgba(160, 172, 190, 0.32); color: #dfe6ee; font-style: italic; }
+/* Who is speaking, in a size below the line. A bubble is anchored to a head, and
+   at the follow zoom that head is 140 px tall: a 10 px name reads as a label on
+   the bubble without competing with the words, and it is the same typeface as
+   the interface so it stays crisp at every zoom (the words are DOM for exactly
+   that reason). */
+.speech-who {
+  display: block; margin: 0 0 3px;
+  font-size: 10px; line-height: 1.2;
+  letter-spacing: 0.05em; text-transform: uppercase;
+  color: rgba(168, 214, 226, 0.85);
+}
+/* The world's own talk is quieter than the player's conversation, name included:
+   the difference between hearing two people and being spoken to. */
+.speech-bubble.kind-talk .speech-who { color: rgba(150, 176, 196, 0.72); }
 .speech-bubble::after {
   content: ''; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
   transform: translateX(-50%) rotate(45deg);

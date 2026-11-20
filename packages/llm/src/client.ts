@@ -27,10 +27,13 @@
  *    property of the network and not of the world.
  *
  * Every request carries `Cache-Control: cache` (plus whatever the master admin
- * configured), so the gateway can answer a repeated question from its own cache.
+ * configured). Caching is then a decision per question, never a property of the
+ * deployment: see `CachePolicy` in `config.ts` and the `cache` option of
+ * `complete` — anything that speaks asks to be fresh, a catalogue may be reused.
  */
 
 import {
+  CachePolicy,
   DEFAULT_CHAIN, DEFAULT_FAST_CHAIN, DEFAULT_VISION_CHAIN,
   headersFor, loadLlmConfig, llmConfigured, maskSecret, resolveApiKey,
   type KeySource, type LlmConfig, type LlmModel,
@@ -713,6 +716,21 @@ export class LlmClient {
        * again is asking the same model to be somebody else.
        */
       avoid?: readonly string[];
+      /**
+       * Whether this question may be answered from a cache — ours or the
+       * gateway's. **`fresh` by default**, because nearly every question this
+       * game asks is an act of a world: a conversation, a decision, a line said
+       * by a person. Two people meeting twice under the same sky produce prompts
+       * that look identical to a cache and are not the same moment, and the
+       * gateway matches them *semantically*, so a cached answer to one becomes
+       * the only sentence the other can ever say.
+       *
+       * `reuse` is for a fact: an answer that really is a function of the words,
+       * where the same words must give the same answer — a catalogue of models,
+       * a fixed probe, a handbook line. Nothing that speaks or decides asks for
+       * it.
+       */
+      cache?: CachePolicy;
     } = {},
   ): Promise<Completion> {
     const chainName: ChainName =
@@ -734,11 +752,17 @@ export class LlmClient {
     // An answer already in hand costs nothing: it is not a model request, so it
     // does not spend the budget and it is not stopped by an open breaker.
     const key = JSON.stringify([chainName, this.config.maxTokens, opts.json ?? false, asked]);
+    // Which cache policy this question carries. `fresh` is the default and the
+    // honest one for anything that speaks (see the option's doc): the answer is
+    // *this* act and must not come out of a memory of another.
+    const cachePolicy: CachePolicy = opts.cache ?? 'fresh';
     // A retry that excludes a model is a retry *because the first answer could
     // not be used*: serving the same answer out of the cache would ask the same
     // model to be somebody else. The cache is read and written only when the
-    // question is being asked of the whole chain.
-    const hit = opts.avoid?.length ? undefined : this.cache.get(key);
+    // question is being asked of the whole chain **and** the caller accepted an
+    // answer that may be remembered.
+    const cacheable = cachePolicy === 'reuse' && !opts.avoid?.length;
+    const hit = cacheable ? this.cache.get(key) : undefined;
     if (hit) {
       this.cacheHits++;
       this.log({ kind: 'ask', chain: chainName, model: hit.model, tried: [hit.model], ok: true, latencyMs: 0, status: null, via: 'cache', reason: null });
@@ -924,7 +948,7 @@ export class LlmClient {
           this.lastError = null;
           this.recordSuccess(model.id);
           this.closeBreaker();
-          if (!opts.avoid?.length) this.remember(key, out.content, model.id);
+          if (cacheable) this.remember(key, out.content, model.id);
           this.log({ kind: 'ask', chain: chainName, model: model.id, tried, ok: true, latencyMs: out.latencyMs, status: 200, via: 'network', reason: null });
           return { content: out.content, model: model.id, latencyMs: out.latencyMs, via: 'network', tried };
         } catch (err) {
@@ -1224,7 +1248,9 @@ export class LlmClient {
         method: 'GET',
         headers: {
           ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
-          ...headersFor(this.config.headers),
+          // A catalogue is the one thing whose answer really is a function of the
+          // words: it may be cached.
+          ...headersFor(this.config.headers, 'reuse'),
         },
         signal: controller.signal,
       });
@@ -1485,7 +1511,7 @@ export class LlmClient {
   private async askModel(
     model: LlmModel,
     messages: ChatMessage[],
-    opts: { json?: boolean; maxTokens?: number; deadlineAt?: number },
+    opts: { json?: boolean; maxTokens?: number; deadlineAt?: number; cache?: CachePolicy },
   ): Promise<{ content: string; latencyMs: number }> {
     let lastError: Error | null = null;
     const asked = Math.max(0, opts.maxTokens ?? this.config.maxTokens);
@@ -1553,7 +1579,7 @@ export class LlmClient {
   private async once(
     model: LlmModel,
     messages: ChatMessage[],
-    opts: { json?: boolean; maxTokens?: number; timeoutMs?: number },
+    opts: { json?: boolean; maxTokens?: number; timeoutMs?: number; cache?: CachePolicy },
   ): Promise<string> {
     const controller = new AbortController();
     const timeoutMs = opts.timeoutMs ?? this.config.timeoutMs;
@@ -1577,7 +1603,11 @@ export class LlmClient {
         // request no server should have to read: a local endpoint expects the
         // header to be absent, and a third-party host expects a key it was given.
         ...(key ? { authorization: `Bearer ${key}` } : {}),
-        ...headersFor(this.config.headers),
+        // The cache decision travels with the question: `no-cache, no-store` for
+        // an act (nothing to read, nothing to keep), `cache` for a fact. It is
+        // the only lever that works — measured against the gateway, a custom
+        // cache key does not namespace its semantic match.
+        ...headersFor(this.config.headers, opts.cache ?? 'fresh'),
       };
       let res = await this.fetchImpl(`${base}/chat/completions`, {
         method: 'POST',

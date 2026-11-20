@@ -5313,3 +5313,47 @@ ring, and the assertion that the decision is not the south goal the axis asks fo
 against the old reflex (first way taken, unconditionally) the test fails; against the new
 one it passes. `apps/server/test/fire-life.test.ts` — "does not kill the band it crosses" —
 is green again on the same seed without touching a single calibrated `FIRE` number.
+
+### Decision (2026-11-20, session 79, third unit) — three things the player could see, closed
+
+**1. The speed ceiling, and what a warp is allowed to do to a body.** The ladder stopped at
+8192× for no reason of the simulation: the calendar has always been willing to take any
+advance (`flight` is cheap), and only the header refused. It now runs to **262144×** in
+doublings, so watching a century no longer means watching it at a crawl. The one honest
+consequence had to be written down instead of hidden: bodies are stepped in physiology slices
+of at most `BODY.MAX_STEP_MINUTES`, eight per tick, so above ~320× the band cannot *live* the
+tick it is handed. The old code snapped the band's clock forward and said nothing. It now
+snaps only what it cannot live and **counts the rest** (`SimState.bandSkipped`, in the digest,
+in the snapshot, in `world.band`). A nine-day integrator bite would kill the whole band of
+thirst in the same instant — an artefact of the step, not a fact of the world — so those
+minutes are declared as not lived. The alternative (paying the debt back at 1×) was rejected
+because it makes the band's clock disagree with the calendar for minutes after the player
+slows down, which is worse to observe than a number that says "1 311 minutes skipped". Cohorts
+(S7) are the mechanism that will replace skipping with a coarser lived grain; until then the
+skip is a documented limit, not a cap on the state.
+
+**2. A bubble must say who is speaking.** Names are the world's (Rule Zero), so the heading
+reads the body's *current* name at draw time and draws nothing when there is no name. No
+placeholder, no id, no "unnamed": a label invented by the interface would be the first piece of
+authored content in the product.
+
+**3. The cache is right, aimed at the right question.** A cache answers a question that has
+already been asked; that is what a **fact** wants and what an **act** must never get. The
+gateway caches both exactly and semantically, and the game used to force `Cache-Control: cache`
+on every request, so two inhabitants meeting twice (or a player repeating a phrasing) got the
+same sentence — the visible symptom was an NPC that always said the same thing. Measured
+against the deployed gateway: a repeat or a *paraphrase* is served in 120–280 ms instead of
+1 200–1 844 ms at the model, and a never-seen `x-litellm-cache-key` **also** hit, so a custom
+key namespaces neither cache there. Hence no key theatre: the policy is `reuse` (a fact) or
+`fresh` (an act, `no-cache, no-store`, so nothing is read *and nothing is written* — an act's
+sentence left in the cache is bait for the next similar act), `fresh` is the default, and the
+two chat sites say `fresh` explicitly. Our in-process cache serves `reuse` only. LiteLLM's
+configuration is untouched: the decision belongs to the question, not to the deployment.
+
+**Proved by.** `apps/server/test/sim.test.ts` › *the speed ladder and the band at warp* (five
+cases, including a pre-counter snapshot loading with a zero debt); `apps/web/test/speed.test.ts`
+(nineteen rungs, `MAX_SPEED` 262144); `apps/server/test/talk.test.ts` › *asks the council with
+the cache refused*; `packages/llm/test/client.test.ts` (five cases: `fresh` by default, `reuse`
+on request, the local cache serves `reuse` only, an identical act travels twice, an operator's
+`Cache-Control` is overridden by the call); `apps/web/test/speechname.test.ts` (four cases on
+the rendered component: heading present and before the words, escaped, absent when unnamed).

@@ -741,7 +741,8 @@ World (`packages/world/src/params.ts`):
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
-| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 8192` / `8192` | the observation ladder (14 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
+| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 262144` / `262144` | the observation ladder (19 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
+| `BAND_SLICES_MAX` | `8` | physiology slices the band may live in one tick (8 × `BODY.MAX_STEP_MINUTES` = 16 simulated minutes); the rest of a warp request is counted in `bandSkipped` and published as `world.band.skippedMinutes` |
 | `SIM_MINUTES_PER_REAL_SECOND` | `0.2` | pace of the clock at 1× (`1440 / 7200`), the tick derives its fraction from it |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
 | `SYNODIC_MONTH_DAYS` | `29.530 588` | moon phase |
@@ -8757,6 +8758,94 @@ verification hook):
 Perf numbers of the session are in §5; the 20-tile tiling test and the palette
 checks are unchanged (no art asset was modified in this session).
 
+### Session 79, third unit — the ladder to 262144×, the name over the bubble, and a cache aimed at facts (2026-11-20)
+
+Three defects the player could see, one unit each, all closed.
+
+**1. The ladder stopped at 8192×.** The calendar takes any advance the tick asks
+for, but the header offered fourteen rungs and refused the rest, so the fastest
+the world could be watched at was 8192×. `WORLD.SPEED_PRESETS` now runs **1, 2,
+4 … 262144×** (nineteen rungs, still doubling; `MAX_SPEED` 262144, API schema
+`0.25 … MAX_SPEED`) and the dropdown is built from it, so a rung is never missing
+and never added in the UI alone.
+
+One thing had to be made honest with it. Above ~320× the band cannot live the
+whole tick: bodies are stepped in physiology slices of at most
+`BODY.MAX_STEP_MINUTES`, eight per tick. The old code quietly snapped the band's
+clock forward; it now **snaps only what it cannot live and counts the rest** in
+`SimState.bandSkipped`, which rides in the state digest and in the snapshot and is
+served as `world.band.{atMinutes, lagMinutes, skippedMinutes}`. Nine days in one
+integrator bite would kill a band of thirst in the same instant — an artefact of
+the step, not a fact of the world — so the minutes are declared as not lived
+rather than simulated into a massacre. Measured on this host (RPi5, aarch64): a
+262144× tick costs **32–41 ms** (1–5 ms at 1×), because the band still lives at
+most sixteen minutes; nothing blocks the tick loop.
+
+**2. A bubble had no speaker.** Two people talking a tile apart produced two
+bubbles and no way to tell whose was whose. `SpeechLayer` now draws a heading
+(`.speech-who`, 10 px uppercase, quieter than the words) read from the live band
+by `App.nameOf` at draw time, not copied into the bubble — so it is the body's
+current name and survives a rename. A body the world has not named yet gets **no
+heading**: the interface does not invent names (Rule Zero), and `null`, `''` and a
+missing reader all draw nothing. The name is escaped (it comes from the world) and
+`title` becomes `name: words`.
+
+**3. A conversation came out of a cache.** The gateway caches both exactly and
+*semantically*, and every request used to force `Cache-Control: cache`: two
+inhabitants meeting twice under the same sky, or a player saying something a
+similar sentence had already asked, received the sentence of the previous
+conversation. That reads as a broken mind, and it is the one thing a cache must
+never do.
+
+The policy is now a decision of the call, named for what it is (`packages/llm`):
+`reuse` (`Cache-Control: cache`) for a **fact** — the catalogue, a fixed probe,
+anything whose answer really is a function of the words; `fresh`
+(`no-cache, no-store`) for an **act** — a line of speech, a decision, a name being
+invented. `fresh` is the default, because a new call site is far more likely to be
+an act than a fact. `no-store` matters as much as `no-cache`: an act's sentence
+left in the cache is bait for the next semantically similar act of somebody else.
+The two chat sites (NPC↔NPC in `Deliberate.talk`, player chat in
+`Player.speak`) say `cache: 'fresh'` in so many words. Our own in-process cache
+serves only `reuse`, so a repeated greeting is asked again.
+
+Measured against the deployed gateway on 2026-11-20, same model, same words:
+`Cache-Control: cache` prices the repeat at **121–280 ms** against
+**1 200–1 844 ms** at the model — and a *paraphrase* of an already-answered
+question hit too (193 ms), which is the semantic cache. A never-seen
+`x-litellm-cache-key` **also** hit (176 ms), so a custom key namespaces neither
+the exact nor the semantic cache there: it was removed rather than kept as
+security theatre in a header. With `no-cache, no-store`, three identical calls
+each took 1.2–1.5 s — no read, no write. The LiteLLM configuration was not
+touched.
+
+| Test (written before the change, or with it) | What it pins |
+| --- | --- |
+| `sim.test.ts` › *the speed ladder and the band at warp* (5 cases) | the ladder doubles 1 → 262144 with no hole; the calendar takes the whole request; what the band lives never exceeds eight slices; the counter equals the request minus the lived time; `world.band` publishes it; a pre-counter snapshot loads with `bandSkipped` 0 |
+| `speed.test.ts` | 19 rungs, `MAX_SPEED` 262144 |
+| `talk.test.ts` › *asks the council with the cache refused* | the NPC↔NPC question leaves with `no-cache, no-store` |
+| `client.test.ts` › 4 cases | `fresh` by default, `reuse` on request, the local cache serves `reuse` only, an identical act travels twice, an operator's own `Cache-Control` is overridden by the call |
+| `llm-admin.test.ts` | the panel reports `cachePolicy.{generation,catalogue}` |
+| `speechname.test.ts` (4 cases, SSR of the real component) | the heading exists, comes before the words, escapes markup, is absent when the world has not named the body, and titles the bubble |
+
+| Audit (third unit) | Result |
+| --- | --- |
+| Cap | `MAX_SPEED` and `SPEED_PRESETS` bound a **control**, not the state; `BAND_SLICES_MAX` bounds one integrator **step**, and the time it cannot pay is counted (`bandSkipped`), published and in the digest — nothing about the calendar, the world or the band is truncated silently. No new `MAX_`, `slice(` or `limit` touches the simulated state |
+| Sandbox | nothing was added that assigns anything to anybody: the speed menu is an observation tool, the bubble heading is a name the *world* gave, and the cache policy only decides who answers. `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → unchanged (the single `score` is the spawn quality). No state machine ends the world; the idle band keeps living (`sim.test.ts` *"grows on its own when nobody is playing"*) |
+| 2D isometric | untouched by this unit (no renderer, camera or sprite change); the bubble is a DOM overlay anchored above the head as before |
+| Scale | untouched; `bodysprite.test.ts` still pins the ladder at every `ZOOM_LEVEL` |
+| Purity | the world never reads a cache decision and no cultural noun was added; `packages/llm` is not imported by `packages/world` |
+| Determinism | `bandSkipped` and `speed` are both inside the digest (they are fields of `SimState` and of the world row), so the same seed + the same ladder produces the same hash, and the replay of a journal does not depend on any cache |
+
+**Verdicts of this unit** — `params.ts` and `sim.ts` (the warp accounting):
+*fixed* (silent snap → counted snap). `packages/llm/src/config.ts` and
+`client.ts` (the cache policy): *rewritten* (a single forced `cache` header, then
+a unique-key bypass, replaced by the two named policies — the key was removed
+because the measurement showed it does nothing). `SpeechLayer.tsx`, `App.tsx`,
+`styles.css`: *added* (heading). `SpeedMenu.tsx`: docstring only (the menu was
+already data-driven). Nothing was left half-done and nothing known-wrong was
+preserved.
+
+
 **Session 7** (the naked human) re-ran all five on the body/rendering diff:
 
 | Audit (session 7) | Result |
@@ -9707,6 +9796,21 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **Above ~320× the band lives, at most, sixteen minutes per tick** (`BAND_SLICES_MAX`
+  8 × `BODY.MAX_STEP_MINUTES` 2). The calendar takes the whole request, so a day at
+  262144× is a day of weather, fire, soil and geology, but the people in it live
+  only those sixteen minutes per tick and the rest is **skipped and counted**
+  (`world.band.skippedMinutes`, in the digest). This is deliberate — a nine-day
+  integrator bite would kill everyone of thirst as an artefact of the step — but
+  it is a limit of the band at warp, not a feature: cohorts (S7) are the
+  abstraction that replaces skipping with a coarser lived grain (2026-11-20).
+- **The gateway's cache cannot be asked for "exact only" per request.** Measured
+  on 2026-11-20: a custom `x-litellm-cache-key` namespaces neither the exact nor
+  the semantic cache, and the semantic match answers paraphrases. The only
+  per-call lever is on/off (`reuse` / `fresh`), so any call that must be cached
+  says `reuse` explicitly and any call whose answer is an *act* says `fresh`.
+  Facts cached today: the model catalogue. If a future fact-ask is added and is
+  left on the default, it will cost money, not correctness.
 - **A laid earth is right on the surface and wrong on its face (declared
   2026-11-20, session 79).** A ground shift now carries the substance it moved and
   the surface of a dug terrace is painted from it (`e:<material>:<variant>`), but

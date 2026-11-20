@@ -35,6 +35,20 @@ export interface SimState {
   /** Simulated minute of the last physiology step of the band. */
   lastBodyTick: number;
   /**
+   * Simulated minutes the band has *not* lived because the calendar outran it.
+   *
+   * The world clock is a request for time; the band is stepped in physiology
+   * slices (`BODY.MAX_STEP_MINUTES`) and a tick may pay for at most
+   * `WORLD.BAND_SLICES_MAX` of them. Above that pace — some 320× on the shipped
+   * tick — the remainder is skipped in this tick: the calendar, the weather and
+   * the ground keep the whole advance, the band does not. It is a deliberate
+   * limit of the population's fidelity at warp and not a silent truncation: the
+   * number is in the snapshot, in the state digest and in `world.band` for any
+   * screen that wants to say it, and `cohorts` (S7) is the unit that will
+   * replace it with a real aggregate step. Zero at 1× and below the threshold.
+   */
+  bandSkipped: number;
+  /**
    * The conversations in force at this minute — and *only* those: a conversation
    * whose hold ran out is history, and history is the chronicle, not the snapshot
    * (see `settleTalks`). They are state because the hold has to survive a reload
@@ -169,6 +183,7 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     lastEventAt: {},
     bodies: spawnBand(seed, spawn, tick, bodyWorld),
     lastBodyTick: tick,
+    bandSkipped: 0,
     // Nobody has spoken to anybody yet: the first exchange of the world is one
     // the mechanism has to bring about.
     talks: [],
@@ -213,6 +228,7 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         bodies: (Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld))
           .map((b) => normalizeBody(b, row.tick)),
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
+        bandSkipped: typeof parsed.bandSkipped === 'number' && parsed.bandSkipped >= 0 ? parsed.bandSkipped : 0,
         // A snapshot written before people spoke to each other is a band in the
         // middle of no conversation: the past is not invented. A conversation
         // whose minute is over when the world comes back is not resumed.
@@ -790,6 +806,17 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
  * interval is: it advances by the simulated time the tick advanced, cut into
  * slices of at most `BODY.MAX_STEP_MINUTES`. It never reads the wall clock and
  * never waits on anything.
+ *
+ * A tick pays for at most `WORLD.BAND_SLICES_MAX` slices (8 × 2 minutes at the
+ * constants of this build, which is the pace of a band up to ~320×). Above that
+ * the calendar keeps the whole advance and the band skips the remainder; the
+ * skipped minutes are counted in `bandSkipped`, saved with the world and
+ * reported in `world.band`, so a fast-forward is a *measured* loss of
+ * population fidelity and never an invisible one. The alternative — handing the
+ * band nine-day slices — is not a coarser world but a dead one: every body
+ * would starve in the same instant because no decision can happen inside a
+ * slice. Cohorts (S7) are the mechanism that will make warp honest; until then
+ * this is the documented debt, not a cap on the world.
  */
 function stepBand(rt: WorldRuntime): SimEvent[] {
   const out: SimEvent[] = [];
@@ -799,7 +826,7 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // is a step and not a teleport.
   let remaining = rt.row.tick - rt.sim.lastBodyTick;
   let guard = 0;
-  while (remaining > 1e-6 && guard < 8) {
+  while (remaining > 1e-6 && guard < WORLD.BAND_SLICES_MAX) {
     const dt = Math.min(BODY.MAX_STEP_MINUTES, remaining);
     guard++;
     rt.sim.lastBodyTick += dt;
@@ -819,10 +846,14 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
     settleCodex(rt, slice, rt.sim.lastBodyTick);
     out.push(...slice);
   }
-  // A world loaded from a snapshot of an older world, or one woken after a
-  // frozen process, must not march away from the clock: the band is brought up
-  // to date once instead of walking the gap for an hour of real time.
-  if (rt.row.tick - rt.sim.lastBodyTick > 1e-6) rt.sim.lastBodyTick = rt.row.tick;
+  // What the slices did not cover is the band's debt at warp: the clock keeps
+  // it (the calendar has already lived it) and the band does not. Counted, not
+  // hidden — `world.band.skippedMinutes` is where a screen or a test reads it.
+  const unpaid = rt.row.tick - rt.sim.lastBodyTick;
+  if (unpaid > 1e-6) {
+    rt.sim.bandSkipped += unpaid;
+    rt.sim.lastBodyTick = rt.row.tick;
+  }
   // A body the air has taken back entirely leaves the state: there is nothing
   // left to draw, to perceive or to visit. It is not a truncation of history —
   // the death is in the chronicle and in the memories of everybody who was
@@ -1003,7 +1034,23 @@ export function realSecondsPerDay(): number {
   return (WORLD.MINUTES_PER_DAY / simMinutesPerTick()) * (tickIntervalMs() / 1000);
 }
 
-export function publicWorld(row: WorldRow, spawn: SpawnPoint): Record<string, unknown> {
+/**
+ * The world as the interface reads it: the calendar, and the band's own clock.
+ *
+ * `band.atMinutes` is the minute the band has actually lived to (it equals the
+ * calendar below warp and falls behind it above the band's capacity), and
+ * `band.skippedMinutes` is everything it never lived because a fast-forward
+ * outran it. Both are state, not decoration: the interface can say "the band is
+ * behind the calendar" instead of showing a silent lie.
+ */
+export function publicWorld(row: WorldRow, spawn: SpawnPoint, sim?: SimState): Record<string, unknown> {
+  const band = sim
+    ? {
+      atMinutes: sim.lastBodyTick,
+      lagMinutes: Math.max(0, row.tick - sim.lastBodyTick),
+      skippedMinutes: sim.bandSkipped,
+    }
+    : null;
   return {
     id: row.id,
     name: row.name,
@@ -1012,6 +1059,7 @@ export function publicWorld(row: WorldRow, spawn: SpawnPoint): Record<string, un
     speed: row.speed,
     paused: !!row.paused,
     spawn,
+    band,
   };
 }
 

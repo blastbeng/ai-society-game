@@ -415,6 +415,10 @@ export class PlayerActions {
               {
                 chain: 'fast',
                 maxTokens: PLAYER.SPEAK_ANSWER_TOKENS,
+                // A conversation is not a lookup: the gateway's semantic cache
+                // would answer the phrasing with the sentence it gave whoever
+                // asked something like it before (see `CachePolicy`).
+                cache: 'fresh',
                 deadlineMs: PLAYER.SPEAK_ANSWER_DEADLINE_MS,
                 avoid,
               },
