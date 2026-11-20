@@ -3,7 +3,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { openMemory, type MemoryStore } from '@ais/memory';
 import {
@@ -58,9 +58,51 @@ declare module 'fastify' {
 
 export interface ServerOptions {
   dbFile?: string;
+  /**
+   * Where the bodies' episodic memory lives. Default: `memory.db` beside
+   * `dbFile`, because the memories belong to the world in that database and to
+   * no other (see `worldPaths`).
+   */
+  memFile?: string;
   appSecret?: string;
   logger?: boolean;
   seedFile?: string;
+}
+
+/**
+ * The files one world owns, and where they are.
+ *
+ * A world is a directory, not a path argument: its database, its bodies'
+ * memories and the key that decrypts its users' TOTP secrets sit side by side,
+ * so naming one database names all three. This matters for two reasons.
+ *
+ * One: a body's memories never travel, so two databases opened in one process
+ * must not be handed one store — a body id is derived from its seed and index,
+ * and two worlds can produce the same id for two different people.
+ *
+ * Two: the deployed world is `DATA_DIR` (the container mounts `./data` at
+ * `/data`), while every test names a temporary `dbFile`. When the other files
+ * were resolved from `DATA_DIR` alone, a test run wrote its bodies' memories
+ * into the world it ships and `forgetWorld` deleted from it. The paths now come
+ * from the database, so a run that points somewhere else writes somewhere else.
+ */
+export interface WorldPaths {
+  /** The authoritative state: worlds, snapshots, events, users, the Codex. */
+  dbFile: string;
+  /** The bodies' episodic memory: FTS5, its own file. */
+  memFile: string;
+  /** The HS256 key and the AES key derived from it, created on first run. */
+  secretFile: string;
+}
+
+export function worldPaths(opts: ServerOptions = {}, env: NodeJS.ProcessEnv = process.env): WorldPaths {
+  const dbFile = opts.dbFile || env.DB_FILE || join(env.DATA_DIR || './data', 'world.db');
+  const dir = dirname(dbFile);
+  return {
+    dbFile,
+    memFile: opts.memFile || env.MEMORY_FILE || join(dir, 'memory.db'),
+    secretFile: join(dir, 'app.secret'),
+  };
 }
 
 export interface ServerContext {
@@ -253,11 +295,12 @@ function round(v: number, digits = 2): number {
 }
 
 export async function createServer(opts: ServerOptions = {}): Promise<ServerContext> {
-  const dataDir = process.env.DATA_DIR || './data';
-  const dbFile = opts.dbFile || process.env.DB_FILE || `${dataDir}/world.db`;
+  // Every file of this world comes from one database, so a caller that names a
+  // database has named all of them and cannot reach another world's files.
+  const paths = worldPaths(opts);
   if (opts.seedFile) process.env.USERS_SEED_FILE = opts.seedFile;
-  const store = new Store(dbFile);
-  const appSecret = opts.appSecret || process.env.APP_SECRET || loadAppSecret(dataDir);
+  const store = new Store(paths.dbFile);
+  const appSecret = opts.appSecret || process.env.APP_SECRET || loadAppSecret(paths.secretFile);
   const encKey = deriveKey(`${appSecret}:totp`);
 
   const app = Fastify({
@@ -294,7 +337,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * has no cap. The two are queried differently, they grow differently, and a
    * mind's past does not need to travel with the digest of the world.
    */
-  const memory = openMemory(process.env.MEMORY_FILE || join(dataDir, 'memory.db'));
+  const memory = openMemory(paths.memFile);
   const runtimes = new Map<string, WorldRuntime>();
   const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
   for (const row of allWorlds) {

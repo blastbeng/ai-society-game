@@ -96,6 +96,15 @@ export interface RecallOptions {
 
 /** The store, as the server sees it. */
 export interface MemoryStore {
+  /**
+   * The file this store is open on, as it was given.
+   *
+   * A body's memories never travel, so which file a store is open on is part of
+   * what a caller has to know: it is how a process can see that two worlds were
+   * not handed one store, and how a deployment can check that a test run did not
+   * open the store of the world it ships.
+   */
+  readonly file: string;
   /** Write one memory. The same id twice is the same memory. */
   remember(record: MemoryRecord): void;
   /** Write several, in one transaction: a death is one act, not N writes. */
@@ -291,6 +300,8 @@ export function openMemory(file: string): MemoryStore {
     kinds && kinds.length ? ` AND m.kind IN (${kinds.map(() => '?').join(', ')})` : '';
 
   return {
+    // Reported back so a caller can see which file a world's memories are in.
+    file,
     remember(record) {
       run(record);
     },

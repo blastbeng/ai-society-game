@@ -80,10 +80,19 @@ function readSeedHashes(path: string | undefined): Record<string, string> {
   }
 }
 
-export function loadAppSecret(dataDir: string): string {
+/**
+ * The HS256 key and the key that encrypts TOTP secrets, read from or created at
+ * `file`. A deployment sets `APP_SECRET`; a development run keeps a generated
+ * secret beside its own world's database, mode 600, and reuses it so a restart
+ * does not invalidate its sessions or its encrypted TOTP secrets.
+ *
+ * The file is named by the caller (`worldPaths`) rather than by `DATA_DIR`, so a
+ * run that points at its own database cannot read or write the secret of the
+ * world it is only testing.
+ */
+export function loadAppSecret(file: string): string {
   if (process.env.APP_SECRET && process.env.APP_SECRET.length >= 16) return process.env.APP_SECRET;
-  const file = join(dataDir, 'app.secret');
-  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(dirname(file), { recursive: true });
   if (existsSync(file)) {
     try {
       const value = readFileSync(file, 'utf8').trim();
