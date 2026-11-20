@@ -6924,8 +6924,17 @@ the place button under it.
   (see the idle line below), and the chronicle grew during this session on its own.
 - **2D isometric / scale / art gates.** Not touched: no render, asset, layout or scale
   parameter is in the diff (`grep -iE "three\.js|babylon|mesh|voxel|block"` on the diff
-  → 0). The drawn world is the one session 77 shipped; a screenshot of the deployed map
-  after the restart is recorded below as the visual smoke check.
+  → 0; no file under `apps/web/src/render` is in it). The visual check is therefore the
+  deployed world *after* the restart, drawn by the shipped 2D pipeline:
+  `docs/verification/session78-map-1600.png` (1600×1000) and
+  `docs/verification/session78-map-390.png` (390×844) — the green spawn, a river with
+  its sand banks, trees and rocks each anchored on its tile with its own body-shaped
+  shadow along the light, the long shadow of higher ground falling across the grass,
+  terraced faces where the ground steps, no seam and no hole along the water's edge,
+  and the same world at both sizes with `scrollWidth 390 = innerWidth 390` on the
+  phone. The header of the login card reads
+  `society · tick 28968` on the desktop capture and `tick 28982` on the phone one, taken
+  a minute apart: the world kept ticking while it was photographed.
 - **Verdicts on what was read.** `createServer`'s path block: **rewritten** (one
   resolver, three files, one database). `loadAppSecret(dataDir)`: **rewritten** to take
   the file it reads. `openMemory`'s eager `mkdirSync`: **kept** — a store is created by
