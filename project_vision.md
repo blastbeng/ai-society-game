@@ -5054,3 +5054,114 @@ error, and anything a future feed (MCP) writes into an event. The rule this
 session writes down — *a model's answer becomes words of the world only through a
 validator, and a validator refuses a shape it does not understand* — is the check
 to apply to the next reader of a model's text.
+## Session 78 — a world is a directory (2026-11-20)
+
+**The defect this session closed is the one session 75 wrote down as the next
+unit.** A test run emptied the deployed world's memory store: 844 records became 6.
+The diagnosis there was exact and the prescription was exact — `ServerOptions.memFile`,
+defaulting beside `dbFile`, the environment documented, a test that two servers with
+different databases never share a store, a check that the run leaves `data/memory.db`
+byte-identical. This session did that, and did one thing more, because the diagnosis
+was narrow in a way that was itself the bug.
+
+**The decision: a world is a directory, and one database names it.**
+`createServer` took its database from an option and its other files from the
+environment — `MEMORY_FILE` → `DATA_DIR/memory.db` → `./data/memory.db`, and
+`app.secret` under `DATA_DIR` unconditionally. Every suite names its own temporary
+`dbFile` (that is how a test world exists), so every suite inherited the deployed
+directory for two of the three files a world owns. The memory store is where that
+showed up, because a suite calls `forgetWorld`; `app.secret` had the identical hole and
+would only have shown it as a suite that did not pass `appSecret` reading — or creating
+— the key that decrypts the deployed users' TOTP secrets.
+
+So the rule written down here is not "add a memory option". It is: **the files a world
+owns live beside that world's database, and naming the database names them.**
+`worldPaths(opts, env)` is the single place that knows it:
+
+```
+dbFile     = opts.dbFile     || env.DB_FILE     || DATA_DIR/world.db
+memFile    = opts.memFile    || env.MEMORY_FILE || dirname(dbFile)/memory.db
+secretFile =                                    dirname(dbFile)/app.secret
+```
+
+A deployment changes nothing (`DATA_DIR=/data` still gives `/data/world.db`,
+`/data/memory.db`, `/data/app.secret`, so the shipped world's files did not move and
+no migration was needed). A caller that points at a database points at a world, and a
+suite that points at a temporary directory writes in that temporary directory.
+`MEMORY_FILE` and `memFile` remain for a deployment that truly wants the store on
+another disk — they are overrides, not the rule, and an option beats the environment so
+a caller is never overridden by the shell it happened to be started in.
+
+**Why the store stays a separate file.** Session 75's reasoning holds: the snapshot is
+the world and is rewritten every `WORLD.SAVE_SECONDS`, while a store of memories grows
+with every hour every body lives and has no cap. Putting memories in the world database
+would have made the leak disappear by merging the two files — and would have coupled a
+mind's past to the world's digest, which is exactly what must stay apart. The fix is
+therefore about *where a file is chosen*, not about *what is in which file*.
+
+**The tests were written first and failed first.**
+`apps/server/test/paths.test.ts`, ten cases: the resolution order, an option beating
+the environment, `DATA_DIR` as the deployed world, a database named without a
+directory, a server given only a database never resolving the run directory's
+`./data/memory.db`, the store landing beside its own database and nowhere else, two
+worlds opened in one process not sharing a store, one world's `forgetWorld` leaving the
+other's rows whole, and an explicit `memFile` used instead of the one beside the
+database. Against the code they were written for — `git stash` of the three source
+files — all ten fail; restored, all ten pass. That is the proof that they hold the
+behaviour rather than the implementation.
+
+Two worlds sharing a store is not a hypothetical. A body's id is derived from its seed
+and its index, so two worlds built from the same seed produce the same body ids; one
+store behind both would answer a body's recall with another world's person. The test
+names that directly rather than only asserting two paths differ.
+
+**The watch.** `scripts/test-unit.sh` now runs the suite with `data/` snapshot-hash
+before and after and fails if anything changed. It plants a sentinel when the host has
+no `data/` — so a host that ships no world still proves the suites stay out of the run
+directory — and it says in plain words when the watch is skipped, because a running
+`game-server` container is the legitimate writer of that directory and a comparison
+there would prove nothing. The script was also **untracked**: this README documented a
+command that had never been committed. An undocumented file and an uncommitted one are
+the same defect — a future session reads the docs and believes the machine exists — so
+it is in the repository now.
+
+**Verdicts.** *Rewritten*: `createServer`'s path block (one resolver, three files, one
+database); `loadAppSecret`, which now takes the file it reads instead of a directory it
+guesses. *Fixed*: `MemoryStore`, which now reports the file it is open on — a caller
+has no other way to see that two worlds were not handed one store. *Kept*: the memory
+store as a separate file, `openMemory`'s eager create, every path default of the
+deployed world. *New*: `worldPaths`, `ServerOptions.memFile`, ten tests, the watch.
+*Deleted*: nothing.
+
+**The same fault was in the same function, one field over, and was found by
+looking.** `createServer` wrote `ServerOptions.seedFile` into
+`process.env.USERS_SEED_FILE`. A caller that named a seed file therefore named it for
+every server the process opened afterwards — a second world, a second suite sharing a
+worker — and the environment mutation outlived the call that made it. It is fixed
+(Store takes the argument, the environment is the fallback a deployment uses) because a
+known defect is not postponed, and because it is the same sentence: *an instance option
+must not become process state*. The generalisation is now a rule to audit by: an option
+that is written into `process.env` is an option with a lifetime longer than its caller.
+
+**A tree is frozen while a run reads it.** The first deploy of this session was
+started before the seed-file fix and the fix was written into the tree while the
+suite was reading it; the run saw two versions of one repository, failed its own new
+case and stopped at the gate without building an image. That is the gate working, and
+it is a rule worth writing down: a test run and a build read the working tree, so
+editing it mid-run verifies a repository that never existed. The deploy was restarted
+from a commit nobody touched while it ran.
+
+**Measured.** x86 host `192.0.2.12`: baseline `8e80f2a` **95 files / 972 tests**,
+typecheck 0, build 0, 124 s; final commit `ac0b585` **96 files / 983 tests** (+11),
+typecheck 0, `npm run build` 0, the suite run three times through
+`./scripts/test-unit.sh`. The watch
+reported `data/` byte-identical after 982 tests when the directory the *baseline* run
+had leaked into was present, and *No such file or directory* after the same suite when
+there was no `data/` at all — while the baseline run on that host had created
+`data/memory.db` (36 864 bytes) from nothing. The deployed world, measured while this
+session worked and with nobody playing: events 1 998 → 2 004, memories 255 → 430.
+
+**Open question.** The same shape of bug is any state path taken from the environment
+while a caller supplies an identity: a scratch run inherits what it did not name. The
+check for the next such path is *does this file come from the thing it belongs to, or
+from the shell?* If it comes from the shell, two callers of the same code share it.

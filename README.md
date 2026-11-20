@@ -11,6 +11,24 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Fixed (2026-11-20, session 78): **a world is a directory.** `createServer`
+  resolved two of the three files a world owns — the bodies' episodic memory and
+  `app.secret` — from `DATA_DIR` instead of from the database it was handed, while
+  every suite names its own temporary `dbFile`. So `npm test` started from the
+  deploy directory opened and wrote the **shipped** world's store, and
+  `forgetWorld` deleted from it: session 75 found 844 records become 6.
+  `worldPaths` (`apps/server/src/app.ts`) now derives all three from one database —
+  `DB_FILE`, `memory.db` beside it, `app.secret` beside it, with `MEMORY_FILE` or
+  `memFile` moving the store deliberately — `MemoryStore` reports the file it is
+  open on, and `apps/server/test/paths.test.ts` holds the rule in 11 cases: two
+  worlds opened in one process cannot share a store, `forgetWorld` empties one
+  world and leaves the other whole, a suite naming a database cannot resolve
+  `./data/memory.db`, and a seed file belongs to the server that named it rather
+  than to the process. All 11 fail against the code they were written for and pass
+  against this one. `scripts/test-unit.sh`, which this README documents but which
+  had never been committed, is now in the repository and watches `data/` across a
+  run: byte-identical before and after, or it says plainly that the watch is
+  skipped because a deployed `game-server` is writing that directory itself.
 - Fixed (2026-11-18, session 72): **a fire ends when its heads go out, and a
   generation is a measurement.** An operator watching the world reported fires
   arriving often and killing everybody before they could reproduce, and nobody
@@ -594,6 +612,7 @@ so there is never a second copy of the world.
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
 | `npm test` | the whole suite: **65 files, 686 tests**, threaded — **1 015 s on the RPi5** alone (session 56), **~39 minutes** when it is also running the browser harnesses (2354.7 s, session 47), because the heavy files are the world's own month-long simulations; on the x86 host it is **160 s** (session 52) |
+| `./scripts/test-unit.sh` | `npm test` **with the run directory watched**: `data/` must come back byte-identical, because that is the deployed world on this machine. With no `data/` the watch plants a sentinel and removes it; with a `game-server` container running it says the watch is skipped, since then the directory is written by the world itself (session 78) |
 | `node scripts/paint-check.mjs --login email:password [--mobile --w 390 --h 844]` | **the ground can be painted by a hand**: opens a real session (never `?preview=1`, which draws no state), refuses to go on unless the moved ground the map draws is the ground `/api/world/state` holds, finds dry ground with the engine's own `hitAt` over the whole brush disc, paints a stroke with the mouse (or a held finger on a phone), asserts the form's footprint is on the map, applies it and reads the record back from the state. Exits non-zero on any of it (session 56) |
 | `npx tsx scripts/measure-terrain.ts` | **what the ground costs**: the same harness the generator's price is read with — a tile in flooded ground, a tile in fresh ground, one fresh hydrology block, the memo's size and a chunk digest. Session 53 measured 0.0028 → 0.0013 ms (flooded, x86) and 0.0292 → 0.0255 ms (fresh) at digest `02e5eefcd50c`; the next session reads the same three numbers instead of remembering a different one |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
@@ -622,8 +641,9 @@ Copy `.env.example` to `.env` (never commit it).
 | `COOKIE_SECURE` | `0` | set to `1` behind the external HTTPS proxy |
 | `APP_SECRET` | *(generated)* | JWT/TOTP key; if empty the server keeps `data/app.secret` |
 | `LOG_LEVEL` | `info` | `debug`/`info`/`warn`/`error` |
-| `DATA_DIR` | `./data` | SQLite database, WAL, app secret |
-| `DB_FILE` | `$DATA_DIR/world.db` | explicit database path |
+| `DATA_DIR` | `./data` | the directory a deployed world lives in: its database, its bodies' memories, its app secret |
+| `DB_FILE` | `$DATA_DIR/world.db` | explicit database path. The other two files follow **it**, not `DATA_DIR`: `memory.db` and `app.secret` are written beside the database named, which is what keeps a test run that names a temporary `dbFile` out of the shipped world |
+| `MEMORY_FILE` | `memory.db` beside `DB_FILE` | the bodies' episodic memory (FTS5). Its own file on purpose — the snapshot is the world and is rewritten every `WORLD.SAVE_SECONDS`, while a store of memories grows with every hour every body lives and has no cap |
 | `USERS_SEED_FILE` | *(none)* | `scrypt$…` hashes for the two seed accounts, **outside the repo** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | server bind |
 | `LITELLM_BASE_URL` | `http://192.0.2.11:4000/v1` | the single exit point to the models: the deploy host's **published** port, which resolves both from the game network and from the host. Never a container alias (`litellm:4000`) and never a name that does not resolve (`gateway.internal:4000`) |
@@ -6880,6 +6900,83 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 78 — a world is a directory (2026-11-20)
+
+- **Unit of work.** One declared defect, closed in the order session 75 prescribed
+  and one file wider: the paths a world owns. `worldPaths` and `ServerOptions.memFile`
+  in `apps/server/src/app.ts`, `loadAppSecret(file)` in `apps/server/src/db.ts`,
+  `MemoryStore.file` in `packages/memory/src/index.ts`, the ten cases in
+  `apps/server/test/paths.test.ts`, the watch in `scripts/test-unit.sh`, and
+  `.env.example` / §3 for the rule. No simulation, no renderer, no UI file touched.
+- **Why the whole rule and not only the memory path.** The defect was not one
+  missing option: a server took its database from an option and everything else from
+  `DATA_DIR`, so any future file a world owns inherits the same hole. `app.secret`
+  already had it — a suite that did not pass `appSecret` would have read or created
+  the key that decrypts the deployed users' TOTP secrets. Deriving all three from the
+  database makes the hole structural instead of patched.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines): zero
+  hits. Nothing in the simulated state is bounded by this change; a memory store still
+  has no cap and a world still has no size.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero occurrences.
+  No state machine ends the world and no UI element asks a player for a goal.
+  The idle run is the deployed world itself: it has been ticking with nobody playing
+  (see the idle line below), and the chronicle grew during this session on its own.
+- **2D isometric / scale / art gates.** Not touched: no render, asset, layout or scale
+  parameter is in the diff (`grep -iE "three\.js|babylon|mesh|voxel|block"` on the diff
+  → 0). The drawn world is the one session 77 shipped; a screenshot of the deployed map
+  after the restart is recorded below as the visual smoke check.
+- **Verdicts on what was read.** `createServer`'s path block: **rewritten** (one
+  resolver, three files, one database). `loadAppSecret(dataDir)`: **rewritten** to take
+  the file it reads. `openMemory`'s eager `mkdirSync`: **kept** — a store is created by
+  being opened, and now it is created where the world is. `MemoryStore`: **fixed** — it
+  now says which file it is. `scripts/test-unit.sh`: **rewritten and committed**; it had
+  been documented by this README while never being in the repository, which is the same
+  class of defect as an untracked file that everyone believes exists. Nothing deleted.
+- **Determinism / replay.** Untouched by construction: no simulated value, no digest
+  input, no journal entry is involved. The world's digest is a function of the state
+  and the seed, and the state's files are now chosen by the caller rather than by the
+  shell's environment — which is what makes a test run reproducible on a deployed host.
+- **The same fault, one field over: the seed file.** `createServer` also wrote
+  `ServerOptions.seedFile` into `process.env.USERS_SEED_FILE`, so a server opened
+  later in the same process — a second world, or a second suite in one worker —
+  inherited the first one's seed file. `Store` now takes it as a constructor
+  argument and falls back to the environment, which is where a deployment names it;
+  `paths.test.ts` holds the case (the server that named it has it, the next one has
+  only what the deployment set). Verdict: **fixed**, found by auditing the function
+  the unit was in rather than by a failing test.
+- **Measured**, x86 host `192.0.2.12`. Baseline (`8e80f2a`, 8 threads): **95 files,
+  972 tests**, typecheck 0, build 0, 124 s. Final commit (`ac0b585`, same host):
+  **96 files, 983 tests** (+11 in `paths.test.ts`), `npm run typecheck` 0,
+  `npm run build` 0 — run three times through `./scripts/test-unit.sh`. The watch
+  said, in order: with the `data/` directory the *baseline* run had leaked into the
+  clone, **`data/` byte-identical after 982 tests**; with no `data/` at all, a
+  sentinel planted, **982 green**, `ls data` → *No such file or directory*
+  afterwards; and the same for the final commit (983). The baseline run on that same
+  host had created `data/memory.db` (36 864 bytes) out of nothing: that file is the
+  defect, and its absence is the fix.
+- **One orphan row, declared.** The negative check (`git stash` of the three source
+  files) was run from the deploy directory, so the *old* code wrote one test record
+  into the deployed store (`world` = `w-b`) and `forgetWorld` removed that test
+  world's other rows. The orphan was found and deleted in this session (`DELETE` on
+  exactly that world, body and text), and the deployed store now holds `society`
+  alone. The check belongs outside the deploy directory; the fix makes the inside
+  case impossible, but the fix was not in place while the check ran.
+- **A deploy was aborted and re-run, and the reason is a rule.** The first
+  `./scripts/deploy.sh` of this session (09:08) was started from the tree *before* the
+  seed-file fix, and the three files were edited while its `npm test` was reading them.
+  The run finished `982 passed | 1 failed` — the seed-file case, against a tree that was
+  two versions at once — and `deploy.sh` stopped before building an image, which is the
+  gate doing its job. Nothing was deployed from that run. The suite was then run green on the
+  frozen commit (`ac0b585`, 983 tests) and the deploy restarted from a tree nobody
+  touched while it ran. **A tree is frozen while a run reads it**; editing it mid-run
+  tests a repository that does not exist.
+- **Idle run (nobody playing).** The deployed world, alone: `events` 1 998 → 2 004
+  and memories 255 → 430 while this session was working, with the chronicle's own
+  kinds at the top (`technique` 1 165, `word` 412, `talk` 120, `collective` 113,
+  `rain` 62, `clear` 60). No player action, no objective, no end: the world produced
+  all of it by itself.
+
 ### Session 77 — a payload in a bubble (2026-11-19)
 
 - **Unit of work.** One validator hole, closed: `parseTalk` / `parseSpeech` in
@@ -8392,6 +8489,19 @@ checks are unchanged (no art asset was modified in this session).
 
 ## 7. Hosts
 
+**2026-11-20, session 78 — the x86 host was online: the suite and the build ran
+there, the images were built here.** `ssh ops@192.0.2.12` (x86_64, 16 cores,
+Node 22.22.1) answered, so the authoritative run is remote: the tree was synced by
+git — pushed to `github.com/blastbeng/ai-society-game` and to the bare mirror
+`/home/ops/ai-society-game.git`, then pulled into a **fresh clone**
+`/home/ops/ais-s78`, because the checkout `/home/ops/ai-society-game` is
+twenty-five commits behind and carries an untracked `scripts/.probe-tmp.ts` from an
+older session; it was **not touched**. Numbers: baseline `8e80f2a` **95 files / 972
+tests, 124 s**, typecheck 0, build 0; final `ac0b585` **96 files / 983 tests**,
+`npm run typecheck` 0, `npm run build` 0, three runs through
+`./scripts/test-unit.sh`. The two `docker build` steps and the systemd restart ran on
+`armhost` — the only machine that builds the `arm64` images.
+
 **2026-11-19, session 74 — the x86 host was offline, everything ran on
 `armhost`.** `ssh ops@192.0.2.12` answered *No route to host* at 00:52 and
 again at 03:14 (no wake-on-LAN was attempted, per §Build), so the green baseline,
@@ -9320,26 +9430,33 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   `/api/world/reset`. The rows of *other* incarnations already in a store are
   unreachable (their body ids belong to seeds this world no longer has) and are
   dropped by the next reset; nothing rewrites them from here.
-- **The tests write to the deployed memory store, and on 2026-11-19 they emptied
-  it (declared, open — next unit).** `createServer` resolves the memory file as
-  `MEMORY_FILE` → `DATA_DIR/memory.db` → `./data/memory.db`, while the thirteen
-  server suites pass only `dbFile` (a temp path) and none passes a memory path
-  (`grep createServer apps/server/test/*.test.ts`). So `npm test` run from the
-  deploy directory opens the *real* `data/memory.db`, and the `forgetWorld` call
-  this session added to `/api/world/reset` then deleted the world `society`'s
-  rows through a throwaway server. Measured after the 05:36–05:53 full run: the
-  store went from **844** rows to **6**, with 76 of 94 pages free and the deleted
-  sentences still readable in the free pages (`strings`), while `audit_log` shows
-  no reset (`world.reset` last at 2026-11-18T14:52) and the tick never stopped.
-  The six survivors are the rows written by the running server after that run.
-  No production code is wrong — the fault is that a test can reach production
-  data at all. Next unit, in this order: `ServerOptions.memFile`, defaulting to
-  `memory.db` beside `dbFile` when `dbFile` is given (so no suite can ever touch
-  `./data`), the same for `MEMORY_FILE` in `.env.example`, a test that asserts
-  two servers with different `dbFile`s never share a memory file, and a check
-  that `npm test` leaves `data/memory.db` byte-identical. Until then: run the
-  suite only outside the deploy directory, or with `DATA_DIR`/`MEMORY_FILE`
-  pointed at a temp path.
+- **The tests used to write to the deployed memory store (declared 2026-11-19,
+  session 75 — closed 2026-11-20, session 78).** `createServer` resolved the memory
+  file as `MEMORY_FILE` → `DATA_DIR/memory.db` → `./data/memory.db`, while every
+  server suite passes only `dbFile` (a temp path) and none passed a memory path. So
+  `npm test` run from the deploy directory opened the *real* `data/memory.db`, and the
+  `forgetWorld` call session 75 added to `/api/world/reset` deleted the world
+  `society`'s rows through a throwaway server: after the 05:36–05:53 full run the store
+  went from **844** rows to **6**, with 76 of 94 pages free and the deleted sentences
+  still readable in the free pages (`strings`), while `audit_log` showed no reset
+  (`world.reset` last at 2026-11-18T14:52) and the tick never stopped.
+  **Closed as prescribed, and wider than prescribed.** `worldPaths(opts, env)` derives
+  `dbFile`, `memFile` and `secretFile` from one database, so naming a database names the
+  whole world (`app.secret` had the same hole); `ServerOptions.memFile` and `MEMORY_FILE`
+  move the store when a deployment genuinely wants it elsewhere; `MemoryStore.file`
+  reports the file a store is open on; `.env.example` and §3 document the rule.
+  `apps/server/test/paths.test.ts` is 10 cases — resolution order, option over
+  environment, two worlds in one process cannot share a store, one world's
+  `forgetWorld` leaves the other's rows, and a suite naming a database never resolves
+  `./data/memory.db` — and all 11 fail on the code they were written against
+  (`git show 8e80f2a:` of the three source files in the x86 clone: **11 failures**,
+  and that run created `data/memory.db`, 36 864 bytes, in the directory it was
+  started from; the committed files restored: **11 pass**, nothing created). The
+  first negative check, run in this working tree, used `git stash` and left one
+  orphan row in the deployed store — removed in this session, declared in §6.
+  `scripts/test-unit.sh` watches `data/` across a run and fails if anything under it
+  changes, plants a sentinel when the host ships no world, and says so when a running
+  `game-server` is the writer. No suite needs `DATA_DIR` or `MEMORY_FILE` set any more.
 - **A death is answered, and standing there is all the world does with it yet
   (declared 2026-11-18, session 71).** The mourn hold exists (session 71): the
   people who knew the dead walk to the body, stop at their own distance, turn to it
