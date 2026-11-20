@@ -8808,6 +8808,10 @@ Deploy on the Pi (this machine): `npm run build`, the two `docker build`s
 (`server:latest`, `web:latest` — the Dockerfiles only copy `dist`, so no rebuild of
 dependencies), `sudo systemctl restart docker-compose@ai-society-game`; after 25 s the unit
 is `active` and `/api/health` answers `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`.
+Idle check after the restart, with nobody playing: `/api/status` went from tick
+`99 332.9` to `99 337.8` in 45 s of wall clock, digest `26ba44…` → `31446a…`, air
+`22.6` → `22.8 °C` — the world writes itself while nobody watches, which is the
+sandbox's own gate.
 Screenshots this session: the local Chromium + SwiftShader through `scripts/capture.mjs` on
 the dev server, 1600×1000 at 1× and 2× and 390×844 mobile — **no remote browser MCP was
 configured in this session**, so `playwright-mcp-remote` / `chrome-devtools-mcp-remote` were
