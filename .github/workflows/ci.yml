@@ -47,16 +47,18 @@ jobs:
       - run: npm run typecheck
 
   test:
-    name: test (${{ matrix.area }})
+    name: test (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # The suite is one command locally; split three ways here because the
-        # areas share no state and a failure then names the area. Counts at
-        # session 79: 42 / 28 / 30 files.
-        area: ['packages', 'apps/server', 'apps/web']
+        # Sharded by file across four runners rather than by area: the first run
+        # (one shard for packages, i.e. the 39 files of packages/world) took 482 s
+        # while apps/web took 31 s, and a private repository's runner has two
+        # vCPUs, so oversubscribing one job buys nothing. Splitting the files
+        # across runners is the only parallelism that is actually parallel.
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,10 +66,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci --no-audit --no-fund
-      # Two threads is the cap in vitest.config.ts for the 4-core SBC; a runner
-      # is the same size but does not share it with a running world, so the
-      # check gets all four.
-      - run: npx vitest run ${{ matrix.area }} --poolOptions.threads.maxThreads=4 --reporter=verbose
+      # The default two threads of vitest.config.ts is what a two-vCPU runner
+      # can carry; --shard composes with it, so four runners give eight workers.
+      - run: npx vitest run --shard=${{ matrix.shard }}/4 --reporter=dot
 
   build:
     name: build
