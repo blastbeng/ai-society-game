@@ -739,6 +739,7 @@ moving while nobody is pushing.
   | `87a51a8` | 483 s | red in `images`: nginx cannot resolve `game-server` |
   | `97c82e6` | 567 s | **green**, 1019 tests; `packages` shard alone 482 s |
   | `9401f0d` | 397 s | **green**, sharded 4 ways; longest shard 316 s |
+  | `32baf10` | 351 s | **green** (docs), the shards this time better balanced |
 
   `images` costs 47–53 s of that: two arm64 base pulls, two `COPY`s, two boots.
   A duration-balanced split (vitest shares files, not seconds, so one shard
