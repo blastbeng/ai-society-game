@@ -1339,7 +1339,9 @@ seed file that can name the account's password actually read.
   changes nothing. Two of the six failed against the code they were written for
   (no adoption step, wrapper unread); six pass now.
 - Measured: `npx vitest run apps/server/test/seed-accounts.test.ts` → 6/6; the
-  x86 host → typecheck 6 projects clean, unit suite 96 files / 989 tests green.
+  x86 host → baseline `7010a90` **96 files / 983 tests**, after the change
+  **97 files / 989 tests** and typecheck 6 projects clean, plus the same suite
+  green on `armhost` during the deploy.
   The deployed `/data/world.db` already holds `.it` only (read-only query), so
   there was nothing to migrate there: the adoption step is the guard for a world
   that was not so lucky.
@@ -6945,6 +6947,42 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 78, second unit — the second account has one address (2026-11-20)
+
+- **Unit of work.** An identity, closed where it lives: `LEGACY_EMAILS` and
+  `adoptLegacyEmails` in `apps/server/src/db.ts` (called first in `bootstrap`),
+  `readSeedHashes` accepting the wrapped `{ "users": { … } }` shape,
+  `USERS_SEED_FILE` in `docker-compose.yml` naming the file that is actually
+  mounted, and `apps/server/test/seed-accounts.test.ts` (6 cases, written before
+  the fix; two failed then). No simulation, no renderer, no UI file touched.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines):
+  zero hits. An adoption step is one `UPDATE` per legacy address; it bounds nothing
+  and truncates nothing.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): one hit, the
+  string `'pending'` in a test fixture — an account status, containing `ending` by
+  accident. No state machine ends the world and no UI element asks a player for a
+  goal. The deployed world kept ticking through this session with nobody playing.
+- **2D isometric / scale / art gates.** Not touched: no file under
+  `apps/web/src/render`, no asset, no scale parameter. Diff grep for
+  `three|babylon|perspectivecamera|orbitcontrols|voxel|mesh` → zero. The previous
+  unit's captures (`docs/verification/session78-map-1600.png`,
+  `...-390.png`) still describe the shipped pipeline, and the container was
+  restarted onto the same bundle.
+- **Purity.** Diff grep of `apps/server/src` for cultural nouns
+  (`religion|tribe|chief|currency|caste|clan`) → zero. The seed accounts are
+  deployment identity, not world content.
+- **Determinism.** The change touches `users` and nothing the simulation reads: no
+  tick input, no seed, no state hash. The world in `/data/world.db` was byte-stable
+  across the restart apart from WAL bookkeeping, and `"worlds":1` with the same
+  owner is what `/api/health` reports before and after.
+- **Verdicts.** `SEED_ACCOUNTS` — **kept** (already the right spelling; now the
+  tested one). `bootstrap` — **fixed** (adoption). `readSeedHashes` — **fixed**
+  (wrapper shape). `docker-compose.yml` seed path — **fixed** (named a file that
+  did not exist, so the constitution's override was dead). README debt entry
+  "the seed account is `.it` in code while the constitution writes `.com`" —
+  **closed**, with the owner's decision recorded.
+
 ### Session 78 — a world is a directory (2026-11-20)
 
 - **Unit of work.** One declared defect, closed in the order session 75 prescribed
@@ -8542,6 +8580,21 @@ checks are unchanged (no art asset was modified in this session).
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
 ## 7. Hosts
+
+**2026-11-20, session 78, second unit — x86 online again, deploy on `armhost`.**
+Fresh clone `/home/ops/ais-s79` from the mirror (again, the old checkout was not
+touched). Baseline `7010a90` re-measured on the host rather than trusted: **96
+files / 983 tests, 0 failures**, typecheck 0. Final `e3fb5b9`: typecheck 6
+projects 0, **97 files / 989 tests**, the same run on `armhost` inside
+`./scripts/deploy.sh` (989 passed), `npm run build` 0, both `arm64` images built,
+`systemctl restart docker-compose@ai-society-game` green, `/api/health` →
+`{"ok":true,"db":"ok","worlds":1}`. Inside the container afterwards:
+`USERS_SEED_FILE=/secrets/ai-society-game.users.seed.json` resolves to a file that
+exists (it did not before this session), `/app/server.cjs` carries
+`adoptLegacyEmails`, and a read-only query on `/data/world.db` returns exactly
+`owner@example.com` (admin, master) and `member@example.com` (user,
+active) — no `.com` row. No screenshots were taken: this unit changes no pixel,
+so the art gate of the previous unit still stands (`docs/verification/session78-*`).
 
 **2026-11-20, session 78 — the x86 host was online: the suite and the build ran
 there, the images were built here.** `ssh ops@192.0.2.12` (x86_64, 16 cores,
