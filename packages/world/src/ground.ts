@@ -6,6 +6,10 @@ import { ventBounds, ventCoversAt, ventDeltaAt, ventFieldOf } from './eruption';
 import { heightAt, LAPSE_PER_M, MOISTURE_PER_M, type TerrainSample } from './terrain';
 import type { FaultField, FaultLine } from './fault';
 import type { VentField, VentLine } from './eruption';
+// Type-only: `material.ts` reads this module, and an import that is erased at
+// compile time cannot make that a cycle. The earth a record carries is a name in
+// a closed set, and the set lives where the physics that decides it lives.
+import type { MaterialId } from './material';
 
 /**
  * The ground can move, and the world reads the ground it stands on.
@@ -116,6 +120,15 @@ export interface GroundShift {
   tick: number;
   /** Who moved it — provenance. The world never reads it. */
   by: string;
+  /**
+   * The earth the act took, and therefore the earth it laid: the whole of a
+   * causeway being different from a basin is this one word. It is read from the
+   * ground as it stood where the hand worked (see `material.ts`), written when
+   * the act is made, and absent on every record made before the world knew what
+   * its ground was made of — such a record is read as the earth of its own
+   * place, which is what it took.
+   */
+  material?: MaterialId;
   /**
    * The ground the hand painted, as flat `[x0, y0, x1, y1, …]` pairs of tiles,
    * sorted by (y, x). It is the **footprint of the act**: the tiles that go down
@@ -576,45 +589,58 @@ export function groundPlaneOf(
 }
 
 /**
- * Caches of a pure function (the shape of a record on a seed). Evicting one
- * costs a recomputation and can never change the world: this is a cache, not a
- * limit on what the world may contain.
+ * The memo of a pure function: the shape of one record on one seed.
+ *
+ * It is keyed by the **record object**, and guarded by the numbers the shape is
+ * made of, because the record is the identity of its shape and because a key
+ * built by hashing the painted footprint cost more than computing the shape:
+ * a 13 × 13 stroke hashed 169 integers *per tile*, and a chunk of twenty acts
+ * took **870 ms against 19 ms** for an untouched one (measured, session 79).
+ * A record is replaced, never mutated (see `POOL_INDEX`), so an entry against a
+ * record object dies with it and nothing has to be evicted; the scalars are
+ * compared anyway, so a record that is changed after its shape was read is read
+ * afresh instead of keeping a shape it no longer has.
  */
-const SHAPES = new Map<string, GroundShape>();
-const SHAPE_CACHE_MAX = 1_024;
+interface ShapeMemo {
+  seed: number;
+  x: number;
+  y: number;
+  radiusTiles: number;
+  dropM: number;
+  spreadTiles: number;
+  mode: GroundShift['mode'];
+  planeM: GroundShift['planeM'];
+  strength: number | undefined;
+  biasM: number | undefined;
+  volumeM3: number | undefined;
+  cells: readonly number[] | undefined;
+  fault: GroundShift['fault'];
+  vent: GroundShift['vent'];
+  pool: GroundShift['pool'];
+  shape: GroundShape;
+}
 
-/**
- * A key that names the shape and nothing else. The painted footprint is folded
- * whole (count and every tile): two different strokes must never share a shape,
- * because the shape is what the ground reads.
- */
-function shapeKey(seed: number, s: GroundShift): string {
-  let paint = '-';
-  if (s.cells && s.cells.length) {
-    let h = 0x811c9dc5;
-    for (const v of s.cells) {
-      const n = Math.round(v);
-      h = Math.imul(h ^ (n & 0xff), 0x01000193);
-      h = Math.imul(h ^ ((n >> 8) & 0xff), 0x01000193);
-      h = Math.imul(h ^ ((n >> 16) & 0xff), 0x01000193);
-    }
-    paint = `${s.cells.length}:${(h >>> 0).toString(36)}`;
-  }
-  const plane = s.planeM == null ? '-' : s.planeM.toFixed(3);
-  const strength = s.strength == null ? '-' : s.strength.toFixed(3);
-  const volume = s.volumeM3 == null ? '-' : s.volumeM3.toFixed(1);
-  const bias = s.biasM == null ? '-' : s.biasM.toFixed(3);
-  // A rupture is a different shape for the same numbers, so the line it runs
-  // along is part of what makes a shape this shape.
-  const line = s.fault
-    ? `f:${s.fault.dxTiles}:${s.fault.dyTiles}:${s.fault.widthTiles}:${s.fault.fadeTiles}`
-    : 'b';
-  const vent = s.vent
-    ? `v:${s.vent.coneM}:${s.vent.coneTiles}:${s.vent.craterM}:${s.vent.craterTiles}:`
-      + `${s.vent.flowM}:${s.vent.flowTiles}:${s.vent.flowDX}:${s.vent.flowDY}`
-    : 'n';
-  return `${seed}:${s.x}:${s.y}:${s.radiusTiles}:${s.dropM}:${s.spreadTiles}:${s.mode ?? 'dig'}:`
-    + `${plane}:${strength}:${bias}:${volume}:${paint}:${line}:${vent}`;
+const SHAPES = new WeakMap<GroundShift, ShapeMemo>();
+
+/** Whether the memo still describes this record on this seed. */
+function sameShapeAs(m: ShapeMemo, seed: number, s: GroundShift): boolean {
+  return m.seed === seed
+    && m.x === s.x && m.y === s.y && m.radiusTiles === s.radiusTiles
+    && m.dropM === s.dropM && m.spreadTiles === s.spreadTiles && m.mode === s.mode
+    && m.planeM === s.planeM && m.strength === s.strength && m.biasM === s.biasM
+    && m.volumeM3 === s.volumeM3 && m.cells === s.cells
+    && m.fault === s.fault && m.vent === s.vent && m.pool === s.pool;
+}
+
+/** File a shape against the record it was derived from, and return it. */
+function rememberShape(seed: number, s: GroundShift, shape: GroundShape): GroundShape {
+  SHAPES.set(s, {
+    seed, x: s.x, y: s.y, radiusTiles: s.radiusTiles, dropM: s.dropM,
+    spreadTiles: s.spreadTiles, mode: s.mode, planeM: s.planeM,
+    strength: s.strength, biasM: s.biasM, volumeM3: s.volumeM3,
+    cells: s.cells, fault: s.fault, vent: s.vent, pool: s.pool, shape,
+  });
+  return shape;
 }
 
 /**
@@ -623,9 +649,8 @@ function shapeKey(seed: number, s: GroundShift): string {
  * agree to the metre.
  */
 export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
-  const key = shapeKey(seed, shift);
-  const hit = SHAPES.get(key);
-  if (hit) return hit;
+  const memo = SHAPES.get(shift);
+  if (memo && sameShapeAs(memo, seed, shift)) return memo.shape;
 
   // A rupture is the other geometry of the same fact: a line, with a side that
   // goes down and a side that goes up. It has no bowl and no heap, and its two
@@ -663,9 +688,7 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
       pitM: 0,
       biasM: 0,
     };
-    SHAPES.set(key, shape);
-    if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
-    return shape;
+    return rememberShape(seed, shift, shape);
   }
 
   const field = faultFieldOf(shift);
@@ -693,9 +716,7 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
       biasM: 0,
       fault: field,
     };
-    SHAPES.set(key, shape);
-    if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
-    return shape;
+    return rememberShape(seed, shift, shape);
   }
 
   // An eruption is the third geometry: a cone that came up from below, a summit
@@ -726,9 +747,7 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
       biasM: 0,
       vent,
     };
-    SHAPES.set(key, shape);
-    if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
-    return shape;
+    return rememberShape(seed, shift, shape);
   }
 
   const mode: GroundMode = GROUND_MODES.includes(shift.mode as GroundMode)
@@ -830,9 +849,7 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
   };
   // The bowl's depth is the hand's depth when the bowl is the painted ground,
   // and the one the volume gives it when the painted ground is what receives.
-  SHAPES.set(key, shape);
-  if (SHAPES.size > SHAPE_CACHE_MAX) SHAPES.delete(SHAPES.keys().next().value as string);
-  return shape;
+  return rememberShape(seed, shift, shape);
 }
 
 /**
@@ -897,7 +914,33 @@ export function groundDeltaAt(
   x: number,
   y: number,
 ): number {
-  if (!shifts || shifts.length === 0) return 0;
+  return groundAt(shifts, seed, x, y).delta;
+}
+
+/**
+ * How high the moved ground stands and **which act moved it there**, in one walk.
+ *
+ * The two answers cost one loop, not two, and that is not a micro-optimisation:
+ * a world that has moved ground generates its tiles through this path, and a
+ * second loop per tile made a chunk of twenty acts cost **975 ms against 24 ms**
+ * for an untouched one (measured, session 79). The act is returned rather than
+ * its material because `material.ts` reads this module and naming is its job —
+ * the earth a record carries is stated once, where the physics that decides it
+ * lives, and an import that would close a cycle is not made to avoid a table.
+ *
+ * "Which act" is the newest record whose own contribution at this tile is not
+ * zero: the earth a later act laid lies on top of the earth an earlier one did,
+ * which is the order the hand acted in. A record whose bounding box holds the
+ * tile and whose shape does not — the corner of a bowl — moved nothing here and
+ * names nothing.
+ */
+export function groundAt(
+  shifts: readonly GroundShift[] | undefined,
+  seed: number,
+  x: number,
+  y: number,
+): { delta: number; shift: GroundShift | null } {
+  if (!shifts || shifts.length === 0) return { delta: 0, shift: null };
   const planet = heightAt(seed, x, y);
   // A smoothing is the only mode that reads a neighbour, and it reads the
   // planet's: four heights, computed once for the whole loop (never inside it),
@@ -908,6 +951,7 @@ export function groundDeltaAt(
       + heightAt(seed, x, y - 1) + heightAt(seed, x, y + 1)) / 4;
   }
   let delta = 0;
+  let shift: GroundShift | null = null;
   for (const s of shifts) {
     // A pool moved water, not ground: the elevation field does not know it.
     if (s.pool) continue;
@@ -917,18 +961,24 @@ export function groundDeltaAt(
     // that goes down and the side that comes up carry the same volume in
     // opposite signs, so nothing here is taken from or laid on another place.
     if (shape.fault) {
-      delta += faultDeltaAt(shape.fault, x, y);
+      const own = faultDeltaAt(shape.fault, x, y);
+      delta += own;
+      if (own !== 0) shift = s;
       continue;
     }
     // A vent adds the cone, takes back the summit and lays the apron, all as a
     // function of the point alone: nothing here reads the standing ground.
     if (shape.vent) {
-      delta += ventDeltaAt(shape.vent, x, y);
+      const own = ventDeltaAt(shape.vent, x, y);
+      delta += own;
+      if (own !== 0) shift = s;
       continue;
     }
-    delta += deltaOfShift(shape, planet + delta, neighbourMean, x, y);
+    const own = deltaOfShift(shape, planet + delta, neighbourMean, x, y);
+    delta += own;
+    if (own !== 0) shift = s;
   }
-  return delta;
+  return { delta, shift };
 }
 
 /**
@@ -1116,9 +1166,13 @@ export function applyGround(
   x: number,
   y: number,
   shifts?: readonly GroundShift[],
-): TerrainSample {
+): TerrainSample & { shift?: GroundShift | null } {
   if (!groundMovesAt(shifts, seed, x, y)) return t;
-  const height = t.height + groundDeltaAt(shifts, seed, x, y);
+  // One walk for the height and for the act that made it: the material of this
+  // tile is read from `shift` by `material.ts` without a second loop (session 79
+  // measured 975 ms against 24 ms per chunk when it was asked twice).
+  const { delta, shift } = groundAt(shifts, seed, x, y);
+  const height = t.height + delta;
   const d = Math.max(0, height) - Math.max(0, t.height);
   const e = 2;
   const hx = heightWith(seed, x + e, y, shifts) - heightWith(seed, x - e, y, shifts);
@@ -1131,6 +1185,9 @@ export function applyGround(
     slope: Math.hypot(hx, hy) / (2 * e),
     gradX: hx / (2 * e),
     gradY: hy / (2 * e),
+    // The act whose own ground this tile is: `material.ts` names its earth, so a
+    // tile knows what it is made of without asking the world's history again.
+    shift,
   };
 }
 
@@ -1158,6 +1215,11 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
     }
     const modeIndex = s.mode ? GROUND_MODES.indexOf(s.mode) : 0;
     fold(modeIndex + 1);
+    // The earth the act laid is part of the shape of the world: two acts of the
+    // same geometry on the same ground, one carrying sand and one clay, leave
+    // two different grounds and every cache keyed by this signature must see it.
+    // The name is folded as it is, so this module needs no table of materials.
+    if (s.material) for (let i = 0; i < s.material.length; i++) fold(s.material.charCodeAt(i) + 1);
     // A levelling, a filling and a smoothing are what they worked to and how
     // hard: two acts on the same stroke that used a different plane leave
     // different ground, and every cache keyed by this signature must see that.

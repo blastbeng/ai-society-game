@@ -7,6 +7,7 @@ import { canStep, tileAt, type Tile } from './chunk';
 import { weatherAt, type ClimateForcing, type Weather } from './weather';
 import { heightWith, type GroundShift } from './ground';
 import { groundFood } from './biomes';
+import { bearingFactor } from './material';
 import { burntAt, fireHeatAt, type Fire } from './fire';
 import { lossAt, type PickMark } from './pick';
 import { WaterReach, type WaterKind } from './waterreach';
@@ -1804,8 +1805,48 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     const ox = front ? body.x - front.x : 0;
     const oy = front ? body.y - front.y : 0;
     const side = Math.sign((hx / hlen) * oy - (hy / hlen) * ox) || 1;
-    const ax = (-hy / hlen) * side;
-    const ay = (hx / hlen) * side;
+    /**
+     * Which of the ways out the ground actually carries. The flank it is on is
+     * the one it means to take, but a flank is a direction, not a promise: a
+     * burnt body on a steep face covers a fifth of its walk, and a body that
+     * keeps to its flank because the axis says so crawls until the fire has it.
+     *
+     * So each way out is costed by what the body would meet on it — the climb,
+     * the loose earth, the wade and, above all, the flame — over a few samples
+     * across the run. The ways are the two flanks (square to the head, the way
+     * round a front), the radial out of the fire (the way out of a ring, where a
+     * flank keeps the same distance), and back the way it came. Ties go to the
+     * flank it is already on, so a body with open ground around it still does
+     * not cross in front of the flames.
+     */
+    const wayCost = (wx: number, wy: number): number => {
+      let cost = 0;
+      for (let i = 1; i <= FIRE.ESCAPE_SAMPLES; i++) {
+        const d = (FIRE.FLY_TILES * i) / FIRE.ESCAPE_SAMPLES;
+        const px = body.x + wx * d;
+        const py = body.y + wy * d;
+        const ground = world.tile(Math.round(px), Math.round(py));
+        if (ground.water) cost += FIRE.ESCAPE_WADE_COST;
+        cost += Math.max(0, ground.slope - FIRE.ESCAPE_SLOPE_M) * FIRE.ESCAPE_SLOPE_COST;
+        cost += (1 - bearingFactor(ground.material)) * FIRE.ESCAPE_GROUND_COST;
+        cost += Math.min(1, world.heatHere(px, py)) * FIRE.ESCAPE_FIRE_COST;
+      }
+      return cost;
+    };
+    // Radially out of the fire, or the head's own direction when the record
+    // carries no front to measure from.
+    const rx = front ? body.x - front.x : Number.NaN;
+    const ry = front ? body.y - front.y : Number.NaN;
+    const rlen = Math.hypot(rx, ry);
+    const ways: Array<{ x: number; y: number; cost: number }> = [
+      { x: (-hy / hlen) * side, y: (hx / hlen) * side },
+      { x: (-hy / hlen) * -side, y: (hx / hlen) * -side },
+      ...(rlen > 0 ? [{ x: rx / rlen, y: ry / rlen }] : []),
+      { x: -hx / hlen, y: -hy / hlen },
+    ].map((w) => ({ ...w, cost: wayCost(w.x, w.y) }));
+    const way = ways.reduce((best, w) => (w.cost < best.cost ? w : best));
+    const ax = way.x;
+    const ay = way.y;
     body.action = 'wander';
     body.goalX = Math.round(body.x + ax * FIRE.FLY_TILES);
     body.goalY = Math.round(body.y + ay * FIRE.FLY_TILES);
@@ -2307,6 +2348,10 @@ function signalsAround(body: Body, band: Body[], grid: BodyGrid<Body> | undefine
 function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
   let speed = BODY.WALK_MPS;
   if (to.water) speed *= BODY.WADE_SPEED;
+  // The ground carries a foot as well as the legs do: sand gives, a bog holds,
+  // snow drags (`MATERIALS` in `material.ts`). One number per substance, read
+  // here and nowhere else, so the earth a hand lays is a fact a body walks on.
+  speed *= bearingFactor(to.material);
   const slope = to.slope;
   if (slope > 1) speed *= Math.max(BODY.SLOPE_MIN_SPEED, 1 / (1 + BODY.SLOPE_SLOWDOWN * (slope - 1)));
   speed *= 1 - 0.55 * body.injury;

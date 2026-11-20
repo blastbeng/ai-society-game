@@ -2355,8 +2355,13 @@ export class WorldEngine {
       // a green tuft beside a straw one would read as one).
       const cover = BIOMES[tile.biome].cover ?? 'lush';
 
-      // Ground
-      const ground = new Sprite(this.art.ground(tile.biome, tile.paint));
+      // Ground. A tile whose surface an act laid is drawn from the earth it was
+      // made of; every other tile keeps its biome's own ground, so a causeway
+      // of sand stays sand in the middle of a marsh and a pit dug into clay
+      // shows the clay it cut.
+      const ground = new Sprite(tile.earth
+        ? this.art.earth(tile.earth, tile.paint)
+        : this.art.ground(tile.biome, tile.paint));
       // The frame is larger than the diamond: the anchor keeps the diamond's
       // north vertex on the tile position while the ragged lip spills outside.
       ground.anchor.set(0.5, GROUND_ANCHOR_Y);

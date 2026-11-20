@@ -55,8 +55,33 @@ never from a per-biome label:
 | shade (never black) | `#101a0c` at ≤ 0.2 alpha | — | — |
 | UI night | `#0b1220` … `#16233a`, accent `#5fd0c8` | — | — |
 
+The **earth a hand moves** is a palette of its own, because it is a different
+question: a biome's ground is painted from its climate, a laid earth from its
+substance (`MATERIALS` in `packages/world/src/material.ts`). Same painter, same
+organic diamond mask, same slow variation field, same tonal range — the nine
+earths sit beside the biome grounds, not on top of them.
+
+| Earth | Base | Light | Dark | Reads as |
+| --- | --- | --- | --- | --- |
+| rock | `#6f6a63` | `#8b857c` | `#55504b` | fractured bedrock: chips and cracks |
+| gravel | `#8b8272` | `#a39a88` | `#6f6759` | a fan of stones, lit on top |
+| sand | `#c9b184` | `#ddc79a` | `#ab9469` | wind ripples, fine grain |
+| silt | `#9a8f78` | `#b3a892` | `#7d735f` | smooth, settled, barely speckled |
+| clay | `#a86a4c` | `#bd8462` | `#8a5339` | desiccation cracks on a warm flat |
+| soil | `#6b5540` | `#7f684f` | `#54412f` | dark crumbs of the top layer |
+| peat | `#4a3d2c` | `#5d4d38` | `#382d20` | a pressed mat of fibres |
+| snow | `#e8eef0` | `#f6fafb` | `#cdd8dd` | crust with a cold blue hollow |
+| ice | `#bcd6de` | `#d6e9ee` | `#9fbfc9` | flat, pale, cracked |
+
 Rules:
 
+- **Bare earth casts no cover.** `MATERIALS[id].grows` is false for rock, gravel,
+  sand, snow and ice: a causeway of sand laid across a meadow carries no tuft and
+  no flower. A green blade standing in laid sand is the same class of bug as a
+  lawn in the desert.
+- **A laid tile is painted from the substance at every zoom.** The play band uses
+  `e:<material>:<variant>`; the overview band uses `MATERIALS[id].ground[1]`.
+  If the two disagree, one of them is lying about the ground.
 - **Warm and desaturated.** Nothing is pure `#00ff00` and nothing is grey mush:
   every ground keeps three tones plus a straw accent.
 - **No pure black and no pure white in the world.** Shadows are `#101a0c` at

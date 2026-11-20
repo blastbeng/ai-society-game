@@ -7,6 +7,7 @@ import {
   type BiomeDef, type BiomeId, type TreeSpecies, type WaterSample,
 } from './biomes';
 import { waterAt } from './hydrology';
+import { growsIn, materialOf, shiftMaterial, type MaterialId } from './material';
 
 export interface Tree {
   species: TreeSpecies;
@@ -45,6 +46,20 @@ export interface Tile {
   terrainHeight: number;
   level: number;
   biome: BiomeId;
+  /**
+   * What this tile's surface is made of — the earth a hand laid on it, or the
+   * planet's own (`material.ts`). The walk reads it for its bearing, the map
+   * paints it, and it is derived, never stored: a tile is rebuilt from the seed
+   * and the moved ground exactly as the height is.
+   */
+  material: MaterialId;
+  /**
+   * The material this tile wears because an act **laid** it there, and `null`
+   * where the surface is the planet's own. The two are the same word when no
+   * earth has moved, but the map needs to know the difference: a meadow is drawn
+   * from its biome, a causeway from the earth it was built of.
+   */
+  earth: MaterialId | null;
   temperature: number;
   moisture: number;
   slope: number;
@@ -131,6 +146,18 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
   const biome = classifyBiome(t, sample);
   const def = BIOMES[biome];
 
+  // What the surface is made of. The earth a hand laid is read first — it is the
+  // surface a body meets and the map paints — and where nothing has moved the
+  // planet's own substance is derived from the ground as it stands.
+  // The act that moved this tile was found by the same walk that computed its
+  // height (`applyGround`), so naming the earth costs a lookup and not a second
+  // pass over the world's history.
+  const earth = t.shift ? shiftMaterial(seed, t.shift) : null;
+  const material = earth ?? materialOf(t, water, seed, x, y);
+  // Bare earth brings no seed with it: a causeway of sand laid across a meadow
+  // does not sprout the meadow it was cut from.
+  const bare = earth !== null && !growsIn(earth);
+
   let height = t.height;
   if (sample.kind === 'river') height = Math.min(height, sample.surface - WORLD.RIVER_BED_CARVE_M);
   if (sample.kind === 'lake') height = Math.min(height, sample.surface - 0.25);
@@ -148,7 +175,7 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
   let reed = 0;
   let pebble = 0;
 
-  if (!water) {
+  if (!water && !bare) {
     const patch = vegetationNoise(seed, x, y);
     const region = valueNoise(seed ^ 0x5eed9, x * 0.018, y * 0.018);
     const slopePenalty = t.slope > 2.4 ? 0.25 : t.slope > 1.2 ? 0.65 : 1;
@@ -207,7 +234,7 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
   }
 
   return {
-    x, y, height, terrainHeight: t.height, level, biome,
+    x, y, height, terrainHeight: t.height, level, biome, material, earth,
     temperature: t.temperature, moisture: t.moisture, slope: t.slope,
     gradX: t.gradX, gradY: t.gradY,
     water, waterLevel, tree, rock, shrub, tuft, flower, reed, pebble,

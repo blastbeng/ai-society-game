@@ -25,6 +25,12 @@ const x = opt('x', null);
 const y = opt('y', null);
 const level = opt('level', null);
 const zoom = opt('zoom', null);
+// Ground the hand moved, for a shot of what the map does with it:
+// `--shift x,y,radius,dropM,spreadTiles,material[,mode]` (a dig by default). The
+// preview page draws the planet and no state, so a record is the only way to see
+// laid earth without a session — and the record is the same shape the server
+// writes, which is what makes the shot a verification and not a mock.
+const shift = opt('shift', null);
 const wait = Number(opt('wait', 2500));
 const mobile = opt('mobile', 'false') === 'true';
 // A band of bodies only exists behind a session: `--login email:password` signs
@@ -132,6 +138,7 @@ await page.evaluate(
   },
   [x === null ? null : Number(x), y === null ? null : Number(y), level === null ? null : Number(level), time === null ? null : Number(time), zoom === null ? null : Number(zoom)],
 );
+
 // The first-run card is a dismissal, not content: a verification shot shows the
 // world, so it is closed when it is up.
 const gotIt = page.getByRole('button', { name: /got it|ho capito/i });
@@ -241,6 +248,36 @@ if (fires) {
     [fires],
   );
   await page.waitForTimeout(900);
+}
+// Ground a hand moved, as one record of the same shape the server writes:
+// `--shift dx,dy,radius,dropM,spreadTiles,material[,mode]`, placed that many
+// tiles from the camera centre. It is how laid earth gets a shot without a
+// session — and because the record carries the *material*, the screenshot shows
+// the substance the map paints, not a recoloured tile.
+if (shift) {
+  await page.evaluate(
+    ([spec]) => {
+      const e = window.__ais;
+      const [ox, oy, radius, drop, spread, material, mode] = String(spec).split(',');
+      const r = Math.max(1, Number(radius));
+      const x = Math.round(e.camX + Number(ox || 0));
+      const y = Math.round(e.camY + Number(oy || 0));
+      const cells = [];
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (dx * dx + dy * dy <= r * r) cells.push(x + dx, y + dy);
+        }
+      }
+      e.setShifts([{
+        id: 'capture-shift', x, y, radiusTiles: r,
+        dropM: Number(drop), spreadTiles: Number(spread),
+        tick: Number.isFinite(e.simMinutes) ? e.simMinutes : 0, by: 'capture',
+        cells, mode: mode || 'dig', material,
+      }]);
+    },
+    [shift],
+  );
+  await page.waitForTimeout(1400);
 }
 // The world menu is opened the way a player opens it: a right button on a
 // desktop, a finger held still on a phone. `--menu point` asks about the middle

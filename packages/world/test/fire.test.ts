@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   BodyWorld, FIRE, WORLD, advanceFire, atWorkHere, burntAreaTiles, burntAt, findSpawn, fireDistance, fireEdgeAt,
-  fireHeatAt, fireReach, fireShape, fireSignature, groundFood, headOf, normalizeFire, sectorStep, spreadRate, tileAt,
+  decide, fireHeatAt, fireReach, fireShape, fireSignature, groundFood, headOf, normalizeFire, sectorStep, spawnBand,
+  spreadRate, stepBodies, tileAt,
   weatherAt, type Fire,
 } from '../src';
 
 /**
  * The ground can burn, and the fire is a fact of the world.
- *
  * These tests are about the *mechanism*: a front made of sectors that each read
  * their own ground and air, the ring the flames occupy, the ground a scar takes
  * and gives back, and the rules that matter — a front crosses what carries a
@@ -133,6 +133,7 @@ describe('what burns is bare, and it comes back', () => {
   it('makes the ground barren for the body that forages on it', () => {
     const world = new BodyWorld(SEED);
     // Ground that carries food near the spawn: what a forager would walk to.
+    const SAMPLE = [0, 1, 2].map((i) => Math.round((FIRE.FLY_TILES * (i + 1)) / FIRE.ESCAPE_SAMPLES));
     let place: { x: number; y: number } | null = null;
     for (let r = 2; r <= 40 && !place; r++) {
       for (let a = 0; a < 24 && !place; a++) {
@@ -384,5 +385,54 @@ describe('the front is not a circle: the ground and the wind shape it', () => {
     expect(a.stopped).toBe(b.stopped);
     // And a step is never undone: a front does not give ground back.
     expect(Math.min(...a.fire.radii)).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('a body in the flames leaves by ground it can walk', () => {
+  it('turns from the flank the axis points at when that flank is a wall', () => {
+    // A place on the world's own ground with a wall to its south — the flank a
+    // body standing square on the head is sent to — and open ground to its north
+    // and east. Searched, not written, so the rule is tested on real terrain.
+    const SAMPLE = [0, 1, 2].map((i) => Math.round((FIRE.FLY_TILES * (i + 1)) / FIRE.ESCAPE_SAMPLES));
+    const flat = (x: number, y: number) => {
+      const t = tileAt(SEED, x, y);
+      return t.slope <= 0.5 && !t.water;
+    };
+    let place: { x: number; y: number } | null = null;
+    for (let r = 10; r <= 400 && !place; r += 4) {
+      for (let a = 0; a < 24 && !place; a++) {
+        const th = (a / 24) * Math.PI * 2;
+        const x = Math.round(spawn.x + Math.cos(th) * r);
+        const y = Math.round(spawn.y + Math.sin(th) * r);
+        if (!flat(x, y)) continue;
+        const wallSouth = SAMPLE.filter((d) => tileAt(SEED, x, y + d).slope > 1.2).length >= 2;
+        const openNorth = SAMPLE.every((d) => flat(x, y - d));
+        const openEast = SAMPLE.every((d) => flat(x + d, y));
+        if (wallSouth && openNorth && openEast) place = { x, y };
+      }
+    }
+    expect(place).not.toBeNull();
+
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, spawn, 0, world)[0];
+    // Square on the head, at the front of a ring: the flank the reflex would
+    // take unaided is due south, into the wall.
+    body.x = place!.x + 4;
+    body.y = place!.y;
+    body.action = 'idle';
+    body.actionUntil = 0;
+    body.lastDecision = 0;
+    world.now = TICK;
+    world.setFires([fireAt(place!.x, place!.y, { radii: round(4) })]);
+    expect(world.heatHere(body.x, body.y)).toBeGreaterThan(0);
+    // The decision itself, not a walk that could answer for something else.
+    decide(world, body, TICK, [body]);
+    expect(body.action).toBe('wander');
+    // Not south: the wall is to the south, and a body does not walk into it
+    // because the axis said so.
+    expect(body.goalY).toBeLessThanOrEqual(body.y);
+    // Nor is the way it chose a climb: the ground ahead of it is ground a body
+    // can cross.
+    expect(tileAt(SEED, body.goalX, body.goalY).slope).toBeLessThanOrEqual(FIRE.ESCAPE_SLOPE_M);
   });
 });

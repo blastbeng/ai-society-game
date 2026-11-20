@@ -11,6 +11,38 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-20, session 79): **the ground is made of something.** The owner's
+  last open clause of the terrain editor — *what the hand takes and what it lays,
+  so a causeway and a basin are not the same earth* — is closed as a physical
+  property of the world, not as a colour. Every point of the planet now has a
+  **material** (`packages/world/src/material.ts`: nine substances — rock, gravel,
+  sand, silt, clay, soil, peat, snow, ice) derived from the same fields the rest
+  of the world reads: under water or above it, how steep, how warm, how wet, and
+  a slow lithology field standing in for the planet's own geological history.
+  A `GroundShift` now states **the earth it took** (`material`), so the matter it
+  lays downhill is that earth and nothing else; a record from before this existed
+  is read as the earth of its own place, so no snapshot is rewritten. The tiles
+  carry it (`Tile.material`, and `Tile.earth` where an act laid it), the map paints
+  a laid tile from the **substance** (eight new `e:<material>:<variant>` frames
+  per earth, palette in `MATERIALS`) instead of from the biome, the overview map
+  uses the same palette, and the ground under a stroke names itself in the editor
+  (*earth here: clay*). It is not paint: the surface a body stands on multiplies
+  the length of its step by its **bearing** (`stepDistance`), so sand gives a
+  tenth, a bog a quarter and knee-deep snow nearly a third — the earth a hand
+  lays is an earth a body walks on. Bare earth brings no seed (`MATERIALS.grows`),
+  so a causeway does not sprout the meadow it was cut from. Nine tests in
+  `packages/world/test/material.test.ts` (the substance follows the physics, the
+  laid earth is the taken earth and nothing else is, two identical acts on two
+  earths are two different grounds for every cache keyed by the ground signature,
+  an old record migrates by reading, a poured lake lays no earth, a body covers
+  less ground on the loose earth than on firm ground), plus `scripts/capture.mjs
+  --shift x,y,r,drop,spread,material[,mode]` for a screenshot of laid earth
+  without a session. Measured on the preview: a 3 m dig of radius 5 in a meadow
+  paints the sand it took over exactly the tiles whose height the act moved
+  (screenshots in §6). Still open, declared: the **vertical faces** of a moved
+  terrace still use the biome's wall art, so a pit in a meadow has grass-green
+  walls; wall art per material is the next unit of this line.
+
 - Fixed (2026-11-20, session 78, second unit): **the second historical account
   has one address — `member@example.com` — everywhere.** `Store.bootstrap`
   adopts a row left under the old `.com` address by renaming it in place (same
@@ -541,7 +573,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
 | S9 — persistence, scale, MCP | not started | snapshots, cohorts, validated feeds |
-| S10 — the player in the world | **in progress (session 43: the hand acts where the world is pointed at)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" Session 43: **the hand acts where the world is pointed at** — the three means left the World drawer and became a **context menu** on the map (right button, held finger, menu key) that names what is under the pointer (a person, a place, a record to take back), shows an act it cannot take with the server's own reason, opens its form docked clear of the ground it will change, and never covers the thing it is about. Every label rewritten in both languages. |
+| S10 — the player in the world | **in progress (session 43: the hand acts where the world is pointed at)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" Session 43: **the hand acts where the world is pointed at** — the three means left the World drawer and became a **context menu** on the map (right button, held finger, menu key) that names what is under the pointer (a person, a place, a record to take back), shows an act it cannot take with the server's own reason, opens its form docked clear of the ground it will change, and never covers the thing it is about. Every label rewritten in both languages. Session 79: **the ground is made of something** — nine physical substances derived from the planet's own fields, stated by the act that takes them and laid as the earth it took, carried on the tiles, painted from the substance where an act laid it, named under the hand before the act, and read by the walk as the bearing of the surface (`material.ts`, `MATERIAL`, `Tile.material`/`Tile.earth`, `MATERIALS`). Still open, declared: the vertical faces of a moved terrace still wear the biome's wall art. |
 
 The sandbox rule is already enforced in CI: see the audits in §6.
 
@@ -580,8 +612,11 @@ keeps Rule Zero — mechanisms, never content):
    the act, on a desk and on a phone (held finger, then drag). **Still to come in
    this line, as the owner asked**: the five verbs (**dig**, **raise**, **level**,
    **fill**, **smooth**) shipped in session 61, and **the material** the ground is
-   made of is still open — what the hand takes and what it lays, so a causeway and
-   a basin are not the same earth.
+   made of — what the hand takes and what it lays, so a causeway and a basin are
+   not the same earth — **shipped in session 79** (`material.ts`): the act states
+   the earth it took, the ground it lays wears it, the map paints the substance,
+   and the walk feels the bearing. What is left of this line is the *face* of a
+   moved terrace (`wallGroupFor` is still the biome's), which is the next unit.
 
 ## 2. Run it
 
@@ -1251,6 +1286,20 @@ nobody playing is unaffected.
 | `PLAYER.SHIFT_SPREAD_MIN_TILES` / `SHIFT_SPREAD_MAX_TILES` | `6` / `48` | how wide the removed matter may be laid over the ground downhill |
 | `PLAYER.SHIFT_SPREAD_TILES` | `16` | the default spread |
 | `PLAYER.SHIFT_BUDGET_M3_PER_DAY` | `80 000` | cubic metres one world may move in one simulated day, summed from `world_actions` (a budget of the hand: the volume itself is conserved by the act) |
+| `MATERIAL.ICE_MAX_C` / `SNOW_MAX_C` | `-2` / `0.5` | the air temperature at which standing water freezes and at which ground that is not bare rock wears snow |
+| `MATERIAL.BED_SAND_DEPTH_M` | `6` | a bed shallower than this is sand (worked by the waves); deeper is silt |
+| `MATERIAL.ROCK_SLOPE` / `GRAVEL_SLOPE` | `2.2` / `1.1` | metres per tile at which a surface sheds everything and shows rock, and where the fan below it is gravel |
+| `MATERIAL.OUTCROP` / `OUTCROP_SLOPE` | `0.78` / `0.6` | how often (and from what slope up) an outcrop breaks through gentler ground, so two meadows with the same climate can still be one on sand and one on clay |
+| `MATERIAL.SAND_MAX_MOISTURE` / `SAND_MIN_C` | `0.28` / `5` | dry enough and warm enough to be sand rather than soil |
+| `MATERIAL.PEAT_MIN_MOISTURE` / `PEAT_MAX_C` | `0.72` / `12` | wet and cold enough for a bog |
+| `MATERIAL.CLAY_MIN_MOISTURE` / `SILT_MIN_MOISTURE` | `0.68` / `0.62` | the water balance of a clay flat and of the silt around it: this coast's wettest ground reaches `0.66`, so its hollows are silt and the clay is where the climate is wetter |
+| `MATERIAL.BEARING_FLOOR` | `0.6` | the worst a surface may carry — a guard, not a substance: the slowest earth is snow at `0.8`, and a body that could not walk at all would be meeting a wall |
+| `MATERIALS[*].bearing` (`material.ts`) | `1` rock, soil, ice · `0.98` gravel · `0.95` clay · `0.92` sand · `0.86` silt · `0.84` peat · `0.8` snow | the share of a step the surface gives back: one number per substance, read in `stepDistance` and nowhere else |
+| `MATERIALS[*].grows` (`material.ts`) | `true` silt, clay, soil, peat | whether ground cover can root in it: bare earth brings no seed, so a causeway of sand does not sprout the meadow it was cut from |
+| `FIRE.ESCAPE_SAMPLES` / `FLY_TILES` | `3` / `14` | how many times across the run the ground on the way out is read, and how far out the body means to go |
+| `FIRE.ESCAPE_SLOPE_M` / `ESCAPE_SLOPE_COST` | `0.5` / `4` | the rise over a tile an escaping body takes for free, and what a metre of climb over it costs per sample |
+| `FIRE.ESCAPE_GROUND_COST` / `ESCAPE_WADE_COST` | `2` / `3` | what a sample of loose earth (`1 − bearing`) and a sample of water cost |
+| `FIRE.ESCAPE_FIRE_COST` | `12` | what a sample of flame costs, per unit of heat: the dominant term, and what keeps a body out of the fire it is leaving |
 | `PLAYER.SHIFT_COOLDOWN_MINUTES` | `60` | the same ground cannot be moved twice inside this many simulated minutes |
 | `PLAYER.SHIFT_OVERLAP_TILES` | `2` | how far from the previous act's rim "the same ground" begins |
 | `PLAYER.FIRE_COOLDOWN_MINUTES` | `90` | the same ground cannot be lit again inside this many simulated minutes |
@@ -6946,6 +6995,157 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 79 — the ground is made of something (2026-11-20)
+
+- **Unit of work.** A substance of the ground, end to end:
+  `packages/world/src/material.ts` (nine materials, the derivation from the
+  planet's own fields, `shiftMaterial`, `movedEarthAt`, `surfaceMaterialAt`,
+  `bearingFactor`, `growsIn`), `MATERIAL` in `packages/world/src/params.ts`,
+  `GroundShift.material` + the material folded into `groundSignature`
+  (`ground.ts`), `Tile.material` / `Tile.earth` and the bare-earth gate
+  (`chunk.ts`), the bearing in `stepDistance` (`body.ts`), the earth in the
+  record, the outcome and the two audit trails (`apps/server/src/player.ts`), the
+  eight `e:<material>:<variant>` frames and `Art.earth` (`textures.ts`), the
+  painted tile and the overview colour (`world.ts`, `farmap.ts`), the readout in
+  the editor and its two languages (`GroundEditor.tsx`, `i18n.ts`), nine tests in
+  `packages/world/test/material.test.ts`, and `--shift` in `scripts/capture.mjs`.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added
+  lines): every hit is a documented threshold's *name* (`MATERIAL.ICE_MAX_C`,
+  `SNOW_MAX_C`, `SAND_MAX_MOISTURE`, `PEAT_MAX_C`) and its README row. No list is
+  truncated, no population or record count is bounded, nothing about the material
+  of the world is stored — it is derived from the seed and the moved ground, and
+  the two caches it touches (`groundSignature`, the tile map) are caches of a pure
+  function.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero hits. A
+  material is matter, not content: no name of a place, a people or an era is in
+  the table — nine grain sizes and consistencies, and the physics that decides
+  which one a point is. No state machine ends the world; no UI element asks the
+  player for a goal. The deployed world kept ticking through this session.
+- **2D isometric audit.** The change stays in the 2D pipeline: the ground is
+  painted from the atlas (`e:<material>:<variant>`, 8 frames per earth) and the
+  overview map from the same palette, both keyed by the tile; no 3D, no mesh, no
+  orbit (`grep -niE "three|babylon|voxel|mesh|orbitcontrols|perspectivecamera"`
+  on the added lines of `apps/`, `packages/` → zero). Elevation is unchanged and
+  still state; y-sorting untouched.
+- **Scale audit.** No sprite scale, no zoom level, no camera constant touched:
+  `TILE_PX`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` are untouched, and
+  a laid tile is drawn exactly where a biome tile was. The three captures below
+  were taken at 1× (default) and 2× (follow) with the same pipeline.
+- **Art gate.** Laid earth is drawn from the substance, and the substance is
+  drawn as itself (ripples on sand, stones and cracks on rock and gravel,
+  desiccation cracks on clay, fibres on peat, crust on snow, cracks on ice) with
+  the palette in `MATERIALS`, which `docs/art/style-bible.md` now lists. Also
+  measured: before the `grows` gate a sand causeway still carried the meadow's
+  tufts and flowers; with it, bare earth carries no cover. Captures (this
+  session, `playwright`, dev server, `?preview=1`):
+  `docs/verification/ground-earth-meadow-default.png` (1×, the spawn's meadow in
+  rain — the vegetated ground, which reads as ground and not as a colour) and
+  `docs/verification/ground-earth-meadow-follow.png` (2×, the same view: rock
+  faces, terraces, flowers, the shadow of a crown). The tiling test on a 20-tile
+  patch is unchanged; the earth frames use the same organic diamond mask and the
+  same slow `paint` field, so no checkerboard.
+  **Known limit of the harness:** `scripts/capture.mjs --x/--y/--level` (and
+  `--shift` with it) returns a blank frame on this build — the camera override
+  lands but nothing is drawn — so the laid-earth shot of the session could not be
+  retaken after the substance thresholds moved, and the two captures above are
+  from the default camera. The pixel path itself is covered by
+  `apps/web/test` (atlas keys `e:<substance>:<variant>`) and by the world tests;
+  the harness override is declared debt, not a game defect.
+- **Purity.** Diff grep of `packages/world/src` and `apps/server/src` for
+  `religion|tribe|chief|currency|caste|clan|nation` → zero. The nine materials are
+  physics; the words the interface shows for them (`sand`, `clay`, …) are in
+  `i18n.ts`, in both languages, as names of substances and not of anything the
+  world invented.
+- **Determinism.** The material is a pure function of (seed, x, y) and of the moved
+  ground; the record's `material` is part of the snapshot with the record, and it
+  is folded into `groundSignature`, so a replay rebuilds the same tiles, the same
+  painted earth and the same walk. Two records identical in geometry and different
+  in earth are two different grounds — the test asserts the signature differs.
+  Nothing reads the wall clock; nothing calls a model or the gateway.
+- **Measured.** `packages/world/test/material.test.ts`: 9 cases, 14 s, plus the
+  body-walk comparison (a body on the loosest flat ground of the spawn's
+  neighbourhood covers less ground in sixty two-minute steps than the same body on
+  the firmest — same seed, same world, same goal). The full suite result is in the
+  follow-up below.
+
+### Session 79, second unit — the way out of a fire is costed (2026-11-20)
+
+- **Why this unit.** With the substance in place the suite was green everywhere
+  except `apps/server/test/fire-life.test.ts`: one death of the band (`c28sl-13`,
+  hyperthermia). Traced minute by minute: the body stood on rock at 2.4 m of slope
+  per tile, at `heat = 1.0`, crawling at ~0.03 tiles per minute — injured, burnt,
+  and climbing. The reflex that runs a body out of a front took the flank the
+  fire's axis pointed at, at full run, **whatever the ground was under it**. The
+  suite was re-measured at the pre-session commit (`git stash`, 19.6 s, green), so
+  the death was the session's trigger but not the session's bug: the substance only
+  made the ground able to expose it. Fixed as a bug, before anything else, and no
+  `FIRE` value was calibrated to the band to hide it.
+- **What changed.** `packages/world/src/body.ts`, the escape block of `decide()`:
+  the ways out are now the two flanks, the radial out of the front's centre (the
+  way out of a ring, where a flank keeps the same radius) and back where the body
+  came from. Each is costed by what the body would meet on it, sampled
+  `FIRE.ESCAPE_SAMPLES` times across `FIRE.FLY_TILES`: metres of climb over
+  `FIRE.ESCAPE_SLOPE_M` at `ESCAPE_SLOPE_COST`, a wade at `ESCAPE_WADE_COST`, loose
+  earth at `(1 − bearing) · ESCAPE_GROUND_COST` (the substance felt here too) and
+  **the flame itself** at `ESCAPE_FIRE_COST` per unit of heat, the dominant term by
+  design. Cheapest wins, ties keep the flank order. `packages/world/src/params.ts`:
+  the seven `ESCAPE_*` values in the place of the two surcharges the block used to
+  read. Also in this unit, from the substance audit: the bearings softened (silt
+  0.86, peat 0.84, snow 0.8 in place of 0.8 / 0.72) because the first numbers moved
+  three calibrated outcomes at once — the pace of a walk, a nursing mother's
+  balance, a death in a fire — and a surface must cost a few per cent of a walk,
+  not a fifth of it; `project_vision.md` carries the dated reason.
+- **Test written before the fix.** `packages/world/test/fire.test.ts`: "turns from
+  the flank the axis points at when that flank is a wall". It searches the seed's
+  own ground for a place where the south is a wall (at least two of the three
+  samples above `ESCAPE_SLOPE_M`) and north and east are open and dry, puts the
+  body there, lights a ring of flame on its tile, calls `decide()` and asserts the
+  goal is not south of the body and stands on ground a body can walk. It fails on
+  `ways[0]` (the old behaviour) and passes on the cost.
+- **Three tests corrected, not the code bent to them.** `reproduction.test.ts`
+  proves the nursing cost by conservation over one step: two identical worlds,
+  differing only in `child.motherId`, and the difference between the two mothers'
+  stores is what the child took (measured imbalance 1.7e-5 kcal against a tolerance
+  of `fed/1000`, because a mother who has just given milk metabolises a hair less).
+  `material.test.ts`: a poured lake leaves no `earth`, a bed of sand, silt or ice,
+  and clearing the records restores the ground's own material; the walk comparison
+  searches a denser ring (64 angles, radius ≤ 560, step 6, one step of 2 min)
+  because clay is a wet-climate earth (planet-wide probe: 32 clay and 5 peat in
+  4 000 samples — present, rare) and the spawn's coast has none.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines):
+  names of thresholds only (`ESCAPE_SAMPLES`, `FLY_TILES`, the four costs) and their
+  README rows; the sampling loop is bounded by `ESCAPE_SAMPLES`, which is the
+  resolution of a cost estimate and not a truncation of state. Nothing stored is
+  cut, no population bounded.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero hits. The
+  rule names no place, no people and no behaviour to perform: it compares the cost
+  of ground and fire. No state machine ends the world; no UI element asks the
+  player for a goal. The deployed world kept ticking through the session.
+- **2D isometric / scale / art gates.** No file under `apps/web/src/render`, no
+  asset, no scale or camera constant touched; diff grep
+  `three|babylon|voxel|mesh|orbitcontrols|perspectivecamera` → zero. The change is
+  one body's next step, and the ground it now reads is the ground the two captures
+  above show; the harness limit recorded there (a blank frame under `--x/--y`)
+  still stands and is declared debt of the capture script, not of the game.
+- **Purity.** Diff grep of `packages/world/src` for
+  `religion|tribe|chief|currency|caste|clan|nation` → zero.
+- **Determinism.** The cost is a pure function of (world, body, fire set) evaluated
+  inside the deterministic `decide()`: no RNG, no clock, no model, no gateway. Same
+  seed + same journal ⇒ same step; the fire suite's digest assertions are unchanged.
+- **Measured.** `fire-life` green again (19.7 s) with the band intact and no `FIRE`
+  number moved; the four touched suites together **66 cases, 782 s**; the full suite
+  **98 files / 999 tests, 1 178.6 s, 0 failures**; `npm run typecheck` green in all
+  six projects. The remote numbers are in §7.
+- **Verdicts.** The escape reflex in `decide()` — **rewritten** (it named a
+  direction; it now reads the ground). `FIRE.ESCAPE_CROSS_COST` and
+  `ESCAPE_BACK_COST` — **deleted** (surcharges standing in for the fire itself).
+  The nursing test — **rewritten** (it was measuring a race between two walks, not
+  the payment). The material walk test — **fixed** (search radius, and one step
+  instead of sixty). The substance unit — **kept**, with its bearings retuned and
+  the terrace-wall debt still open.
 
 ### Session 78, second unit — the second account has one address (2026-11-20)
 

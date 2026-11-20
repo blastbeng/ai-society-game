@@ -1,5 +1,8 @@
 import { BaseTexture, Rectangle, SCALE_MODES, Texture } from 'pixi.js';
-import { BIOMES, BIOME_LIST, ROCK_VARIANTS, TREE_VARIANTS, type BiomeDef, type BiomeId, type TreeSpecies } from '@ais/world';
+import {
+  BIOMES, BIOME_LIST, MATERIALS, MATERIAL_IDS, ROCK_VARIANTS, TREE_VARIANTS,
+  type BiomeDef, type BiomeId, type MaterialId, type TreeSpecies,
+} from '@ais/world';
 import { LEVEL_PX, SPRITE_H, SPRITE_W, TILE_H, TILE_PAD, TILE_W } from './iso';
 import { TREE_FIT, TREE_SPECIMENS, treeFrame } from './flora';
 import { CLOUD, cloudAlphaAt, fogAlphaAt, shadowAlphaAt } from './clouds';
@@ -188,6 +191,112 @@ function drawGround(ctx: CanvasRenderingContext2D, def: BiomeDef, variant: numbe
       ctx.beginPath();
       ctx.ellipse(TILE_PAD + 6 + rnd() * (TILE_W - 20), TILE_PAD + 4 + rnd() * (TILE_H - 16), 3 + rnd() * 5, 1 + rnd() * 2, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  ctx.restore();
+  organicDiamondMask(ctx, SPRITE_W, SPRITE_H, TILE_PAD, seed);
+}
+
+/** How many frames of each substance's ground are baked (see `Art.earth`). */
+export const EARTH_VARIANTS = 8;
+
+/**
+ * The ground a hand moved, painted as the substance it is.
+ *
+ * It is the same diamond, the same organic mask and the same roughness as
+ * `drawGround` — a patch of laid earth must sit in the world, not on it — but the
+ * palette comes from `MATERIALS` and the detail comes from the material's own
+ * physics: sand ripples, gravel is a scatter of stones, clay dries into cracks,
+ * peat is a mat of fibres, snow is crust with a blue hollow, ice is flat and
+ * cracked. Nothing here names a place: it is what the substance looks like.
+ */
+function drawEarth(ctx: CanvasRenderingContext2D, id: MaterialId, variant: number, seed: number): void {
+  const rnd = mulberry32(seed);
+  const def = MATERIALS[id];
+  const toned = (variant - (EARTH_VARIANTS - 1) / 2) / (EARTH_VARIANTS - 1) * 0.05;
+  const base = shade(def.ground[0], toned);
+  const light = shade(def.ground[1], toned);
+  const dark = shade(def.ground[2], toned);
+  ctx.save();
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, SPRITE_W, SPRITE_H);
+
+  // Broad tonal patches first: every substance has damp and dry, packed and
+  // loose, and a flat fill reads as a coloured tile instead of as ground.
+  for (let i = 0; i < 5; i++) {
+    softBlob(ctx, rnd() * SPRITE_W, rnd() * SPRITE_H, 8 + rnd() * 16, 4 + rnd() * 8, rnd() < 0.5 ? light : dark, 0.1 + rnd() * 0.08);
+  }
+  speckle(ctx, rnd, 120, [light, dark], 0.3, 1, SPRITE_W, SPRITE_H);
+
+  if (id === 'sand') {
+    // Wind ripples: long, shallow, and never parallel to the tile edge.
+    for (let i = 0; i < 6; i++) {
+      const y = TILE_PAD + rnd() * TILE_H;
+      const pts: [number, number][] = [];
+      for (let k = 0; k <= 8; k++) pts.push([k * 9, y + Math.sin(k * 0.9 + rnd() * 0.6) * 1.6]);
+      stroke(ctx, pts, rnd() < 0.6 ? light : dark, 1, 0.22);
+    }
+  } else if (id === 'gravel' || id === 'rock') {
+    // Stones, not specks: a scatter of little filled shapes with a lit top edge.
+    const n = id === 'gravel' ? 26 : 16;
+    for (let i = 0; i < n; i++) {
+      const x = TILE_PAD + rnd() * TILE_W;
+      const y = TILE_PAD + rnd() * TILE_H;
+      const r = 1 + rnd() * (id === 'gravel' ? 1.8 : 2.6);
+      ctx.fillStyle = rnd() < 0.5 ? light : dark;
+      ctx.globalAlpha = 0.55 + rnd() * 0.3;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.6, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    if (id === 'rock') {
+      // Cracks: a bedrock surface is fractured, not sanded.
+      for (let i = 0; i < 3; i++) {
+        const x = TILE_PAD + rnd() * TILE_W;
+        const y = TILE_PAD + rnd() * TILE_H;
+        const pts: [number, number][] = [[x, y]];
+        for (let k = 1; k <= 4; k++) pts.push([x + k * (2 + rnd() * 3), y + (rnd() - 0.5) * 5]);
+        stroke(ctx, pts, dark, 1, 0.45);
+      }
+    }
+  } else if (id === 'clay' || id === 'silt') {
+    // A clay flat cracks as it dries; silt keeps the fine grain of what settled.
+    if (id === 'clay') {
+      for (let i = 0; i < 4; i++) {
+        const x = TILE_PAD + rnd() * TILE_W;
+        const y = TILE_PAD + rnd() * TILE_H;
+        stroke(ctx, [[x, y], [x + 3 + rnd() * 4, y + 2 + rnd() * 3], [x + 5 + rnd() * 4, y + 4 + rnd() * 4]], dark, 1, 0.4);
+      }
+    } else {
+      speckle(ctx, rnd, 70, [light], 0.22, 1);
+    }
+  } else if (id === 'peat') {
+    // A mat of fibres, pressed and dark.
+    for (let i = 0; i < 24; i++) {
+      const x = TILE_PAD + rnd() * TILE_W;
+      const y = TILE_PAD + rnd() * TILE_H;
+      stroke(ctx, [[x, y], [x + 2 + rnd() * 4, y - 1 + rnd() * 2]], rnd() < 0.5 ? light : dark, 1, 0.35);
+    }
+  } else if (id === 'snow') {
+    speckle(ctx, rnd, 150, ['#ffffff', '#eaf4f5', '#c4d9e4'], 0.5, 1);
+    for (let i = 0; i < 3; i++) softBlob(ctx, rnd() * SPRITE_W, rnd() * SPRITE_H, 9 + rnd() * 12, 4 + rnd() * 6, '#a9c2d1', 0.16);
+  } else if (id === 'ice') {
+    for (let i = 0; i < 3; i++) {
+      const x = TILE_PAD + rnd() * TILE_W;
+      const y = TILE_PAD + rnd() * TILE_H;
+      stroke(ctx, [[x, y], [x + 4 + rnd() * 6, y + 1 + rnd() * 2], [x + 8 + rnd() * 6, y + (rnd() - 0.5) * 5]], '#f2fbfe', 1, 0.5);
+    }
+  } else {
+    // Soil: crumbs of the top layer, the darkest and warmest of the earths.
+    for (let i = 0; i < 18; i++) {
+      const x = TILE_PAD + rnd() * TILE_W;
+      const y = TILE_PAD + rnd() * TILE_H;
+      ctx.fillStyle = rnd() < 0.5 ? light : dark;
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(Math.round(x), Math.round(y), 1 + Math.floor(rnd() * 2), 1);
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -2145,6 +2254,16 @@ export function buildTextures(): TextureAsset {
         drawGround(ctx, def, v, 0x51a7 + def.id.length * 977 + v * 2971));
     }
   }
+  // The earth a hand moved. A biome's ground is painted from its climate; the
+  // earth a hand lays is painted from what it *is* (`MATERIALS`), so a causeway
+  // of sand across a marsh and a pit cut into clay read as the substances they
+  // are instead of as a slightly different meadow.
+  for (const id of MATERIAL_IDS) {
+    for (let v = 0; v < EARTH_VARIANTS; v++) {
+      atlas.add(`e:${id}:${v}`, SPRITE_W, SPRITE_H, (ctx) =>
+        drawEarth(ctx, id, v, 0x2b71 + id.length * 733 + v * 1613));
+    }
+  }
 
   const waterRetreats = 2;
   const waterFrames = 3;
@@ -2330,6 +2449,15 @@ export class Art {
 
   ground(biome: BiomeId, variant: number): Texture {
     return this.tex(`g:${biome}:${variant % 10}`);
+  }
+
+  /**
+   * The ground an act laid: painted from the substance, not from the biome.
+   * `variant` is the same slow per-tile field the biome ground uses, so a laid
+   * patch varies across itself instead of repeating one tile.
+   */
+  earth(material: MaterialId, variant: number): Texture {
+    return this.tex(`e:${material}:${variant % EARTH_VARIANTS}`);
   }
 
   water(depth: number, mask: number, retreat: number, frame: number): Texture {

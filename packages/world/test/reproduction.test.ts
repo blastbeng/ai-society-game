@@ -176,11 +176,43 @@ describe('a mother feeds a child that cannot feed itself', () => {
       bonds: {},
     };
     const pair = [mother, child];
-    const motherBefore = mother.energyKcal + mother.fatKcal;
-    advance(world, pair, 0, 2 * DAY);
-    // The newborn has been fed, and the mother has paid for it.
+
+    // That she pays for the milk is proved by conservation on one step, not by
+    // a store read after two days: over two days she forages, walks and sweats,
+    // and the difference between two lives answers for the weather as much as
+    // for the child — the old assertion turned red on a 20 % change of the
+    // bearing of the ground (session 79), which is not what it is about. One
+    // step, and the same woman and the same child on the same ground, the child
+    // hers in one world and a stranger's in the other: nothing else can differ,
+    // so what leaves her is exactly what the child's bond records.
+    const keptWorld = new BodyWorld(17);
+    const keptChild: Body = { ...child, motherId: null };
+    const keptMother: Body = { ...mother };
+    const keptPair = [keptMother, keptChild];
+    const store = (b: Body) => b.energyKcal + b.fatKcal;
+    const before = [store(mother), mother.waterL, store(keptMother), keptMother.waterL];
+    advance(world, pair, 0, 1);
+    advance(keptWorld, keptPair, 0, 1);
+    const fed = child.bonds[mother.id]?.debtKcal ?? 0;
+    const givenWater = mother.waterL - before[1] - (keptMother.waterL - before[3]);
+    expect(fed).toBeGreaterThan(0);
+    // Her loss over the step, minus the loss of the same woman whose step the
+    // breast did not enter, is the milk: kcal and litres both. Not to the last
+    // digit — a body that has just given a third of a kcal away metabolises a
+    // hair less than one that has not — so the imbalance is asked to be a
+    // thousandth of what she gave, which is still a statement about the milk
+    // and not about the day.
+    const imbalance = store(mother) - before[0] - (store(keptMother) - before[2]) + fed;
+    expect(Math.abs(imbalance)).toBeLessThan(fed / 1000);
+    expect(givenWater).toBeLessThan(0);
+    expect(child.waterL).toBeGreaterThan(0.15);
+    // Spreading the mother gave her the child's own record by reference; the
+    // child's store must move without the mother's map moving with it.
     expect(child.energyKcal).toBeGreaterThan(5);
-    expect(mother.energyKcal + mother.fatKcal).toBeLessThan(motherBefore);
+
+    advance(world, pair, 2, 2 * DAY);
+    // The newborn has been fed for two days, and she has kept giving.
+    expect(child.bonds[mother.id]?.debtKcal ?? 0).toBeGreaterThan(fed);
 
     // A dead mother nurses nobody. What proves it is the two records of the
     // transfer, not the child's energy: a child is a body of its own and may

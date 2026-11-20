@@ -1531,6 +1531,69 @@ export const FLORA = {
   REGROWTH_DAYS: 6,
 } as const;
 
+/**
+ * The material of the ground: what a place is made of, and how far a step
+ * carries on it.
+ *
+ * These are the thresholds of `materialOf` (`material.ts`), and every one of
+ * them is a fact about matter, not a difficulty setting: the temperature at
+ * which standing water freezes, the depth at which a sea bed stops being sand
+ * and becomes silt, the slope at which a surface sheds and shows rock, the
+ * water balance of a bog. The names of the nine substances and their colours are
+ * in `MATERIALS`; these are the numbers that decide *which* of them a point is.
+ *
+ * A material that never changed anything would be paint, so the surface a body
+ * stands on multiplies the length of its step by its **bearing** (see
+ * `MATERIALS`): rock and soil carry a walker as far as the seed's own ground
+ * did, sand about a tenth less, a bog a quarter, knee-deep snow nearly a third.
+ * That is the whole of the effect on the simulation — one number per substance,
+ * read in one place (`stepDistance`) — and it is what makes a causeway across a
+ * marsh a thing a person would want, and a basin dug into clay a place that
+ * holds water instead of swallowing it.
+ */
+export const MATERIAL = {
+  /** At or below this air temperature standing water is ice. */
+  ICE_MAX_C: -2,
+  /** At or below this, ground that is not bare rock wears snow. */
+  SNOW_MAX_C: 0.5,
+  /** A bed shallower than this is sand (worked by the waves); deeper is silt. */
+  BED_SAND_DEPTH_M: 6,
+  /** A slope this steep (metres per tile) sheds everything and shows rock. */
+  ROCK_SLOPE: 2.2,
+  /** The fan below it: gravel, or rock where the rock is bare. */
+  GRAVEL_SLOPE: 1.1,
+  /**
+   * How often a rounded outcrop breaks through gentler ground, and the least
+   * slope it does it on. Without this the material of a flat place would be a
+   * pure lookup of its climate, and two meadows a hundred metres apart could
+   * not be one on sand and one on clay.
+   */
+  OUTCROP: 0.78,
+  OUTCROP_SLOPE: 0.6,
+  /** Dry enough, and warm enough, to be sand rather than soil. */
+  SAND_MAX_MOISTURE: 0.28,
+  SAND_MIN_C: 5,
+  /** Wet and cold: what a bog accumulates. */
+  PEAT_MIN_MOISTURE: 0.72,
+  PEAT_MAX_C: 12,
+  /**
+   * The water balance of the ground water *laid*: silt on a floodplain and clay
+   * where it stands and dries. It is deliberately far above an ordinary meadow's
+   * (0.45–0.55), because a meadow is not a river bank: at 0.50 the whole of the
+   * spawn was silt, every step cost a fifth more than the seed's own pace, and a
+   * band that used to reach the water before dark no longer did. Measured, not
+   * guessed (session 79: the walk, the fire and the nursing tests all failed).
+   */
+  CLAY_MIN_MOISTURE: 0.68,
+  SILT_MIN_MOISTURE: 0.62,
+  /**
+   * The worst a surface may carry — a floor, never a substance: the slowest
+   * earth in `MATERIALS` is snow at 0.72, and a body that could not walk at all
+   * would be meeting a wall, which the walk already knows how to refuse.
+   */
+  BEARING_FLOOR: 0.6,
+} as const;
+
 /** Drawing: pixel height of one elevation terrace at 1x. Single source of truth. */
 export const LEVEL_PX = WORLD.LEVEL_PX;
 
@@ -1628,6 +1691,37 @@ export const FIRE = {
   FEAR_PER_MIN: 0.5,
   /** Tiles a body runs from a front it is standing in. */
   FLY_TILES: 14,
+  /**
+   * How a body running from a front weighs the ground on the way out, sampled at
+   * `ESCAPE_SAMPLES` distances across the run.
+   *
+   * A body is not carried by its intention: a burnt body on a steep face crawls
+   * at a fraction of its walk, and the flank that looked nearest the axis is the
+   * one that holds it in the flames. The ways out — the flank it is on, the
+   * other flank, the radial out of the fire, back the way it came — are costed
+   * in one unit (a metre of climb, a tile of loose earth, a wade, a unit of
+   * heat), so a better ground does not alone send a body through flames it has
+   * already left behind: the flame is the dominant term by design. Session 79: a
+   * body burnt on a rocky knoll at 2.4 m per tile was left crawling at a fifth
+   * of its walk until it died of its burns, and the old reflex had no way to
+   * know — it kept to the flank the axis pointed at whatever the ground was.
+   */
+  ESCAPE_SAMPLES: 3,
+  /** Rise over a tile, in metres, that an escaping body takes without cost. */
+  ESCAPE_SLOPE_M: 0.5,
+  /** Cost of one metre of climb over a tile, per sample. */
+  ESCAPE_SLOPE_COST: 4,
+  /** Cost of a tile of loose earth (`1 − bearing` is the unit), per sample. */
+  ESCAPE_GROUND_COST: 2,
+  /** Cost of a sample taken in water: a wade is not a run. */
+  ESCAPE_WADE_COST: 3,
+  /**
+   * Cost of a sample taken in flame, per unit of heat. The dominant term by
+   * design: it is what keeps a body out of the fire it is leaving, and it makes
+   * the surcharges a "cross in front" or "go back through it" rule unnecessary,
+   * because the ground itself says which way is burning.
+   */
+  ESCAPE_FIRE_COST: 12,
   /** How far the smoke of a front is read, in tiles (a fire is seen from afar). */
   SMOKE_TILES: 18,
   /**

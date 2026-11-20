@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, advanceEffort, bodyView, energyFraction, environmentFor, fatCapacity,
+  BODY,
+  bearingOf, BodyWorld, WORLD, advanceEffort, bodyView, energyFraction, environmentFor, fatCapacity,
   findSpawn, frameFraction, glycogenCapacity, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies,
   waterCapacity, waterFraction,
   type Body,
@@ -114,7 +115,15 @@ describe('a body is a mammal with needs, not a character', () => {
       }
     }
     expect(steps).toBeGreaterThanOrEqual(5);
-    expect(walked / steps).toBeCloseTo(perStep, 4);
+    // The legs are the legs; the ground is the ground. Since session 79 the
+    // surface a body stands on carries it differently (`MATERIALS[*].bearing`),
+    // so the step is the documented pace **of firm ground** and is longer or
+    // shorter exactly as the earth under the feet says. Asserting the bare pace
+    // would have been true only on soil, and false the moment a band crossed a
+    // sand bank — which is the world working, not a bug.
+    const under = world.tile(Math.round(body.x), Math.round(body.y));
+    expect(walked / steps).toBeCloseTo(perStep * bearingOf(under.material), 4);
+    expect(bearingOf(under.material)).toBeLessThanOrEqual(1);
   });
 
   it('moves: a band that cannot move would starve standing still', () => {

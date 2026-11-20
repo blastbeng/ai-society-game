@@ -1841,6 +1841,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 
 /* The water is the one outcome the hand cannot read off the ground, so it gets
    its own line and its own colour: blue when water arrives, sand when it goes. */
+.ge-earth { margin-top: 6px; font-size: 11.5px; line-height: 1.5; color: #d9c8a3; }
 .ge-water { margin-top: 7px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
 .ge-water.wet { color: #a8d6f5; }
 .ge-water.dry { color: #e6cf9c; }

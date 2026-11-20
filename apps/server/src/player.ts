@@ -32,9 +32,11 @@ import {
   faultFieldOf, faultHits, faultSeverity, faultShift, strikeAt,
   eruptionSeverity, ventFieldOf, ventFires, ventHits, ventShift,
   basinOf, isWaterMode, pourInto, drainFrom, poolLine,
+  planetMaterialAt,
   type BasinReading, type BlastHit, type Body, type BrushShape, type ClimateField, type ClimateForcing,
   type Crater, type Eruption, type Fall,
-  type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type PoolLine, type Quake, type Storm,
+  type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type MaterialId,
+  type PoolLine, type Quake, type Storm,
   type VentField, type VentHit, type WaterSample,
 } from '@ais/world';
 import {
@@ -125,6 +127,12 @@ export interface GroundResult {
   /** Where the removed matter came to rest, and how high it stands now. */
   deposit: { x: number; y: number; height: number };
   volumeM3: number;
+  /**
+   * The earth the act took and laid — one name for what the ground of that place
+   * was made of, stated in the outcome as the height is. `null` for a water act,
+   * which moves water and leaves the ground under it as it was.
+   */
+  earth: MaterialId | null;
   /**
    * What the water did to the ground the act moved, read from the hydrology the
    * world already had plus the record just written (`basin.ts`). It is the
@@ -1250,9 +1258,16 @@ export class PlayerActions {
       }
     }
 
+    // The earth this act takes — read from the ground as it stands *before* the
+    // act, where the hand works. It is what the hand digs out and what it lays
+    // at the end of the run: a causeway is the earth of the bank it was cut
+    // from, and a basin dug into clay is clay. A water act moves no ground, so
+    // it takes no earth.
+    const earthTaken = waterMode ? null : planetMaterialAt(rt.row.seed, x, y, rt.sim.ground);
     const probe: GroundShift = {
       id: `ground-${rt.sim.groundSeq}`,
       x, y, radiusTiles, dropM: depthM, spreadTiles, tick, by: user.id,
+      ...(earthTaken ? { material: earthTaken } : {}),
       ...(cells ? { cells, mode } : {}),
       ...(pool ? { pool } : {}),
       ...(reads && cells && mode !== 'smooth'
@@ -1301,6 +1316,8 @@ export class PlayerActions {
       after: { height: round(afterHeight, 1), level: levelOfHeight(afterHeight) },
       deposit: { x: depositX, y: depositY, height: round(heightWith(rt.row.seed, depositX, depositY, rt.sim.ground), 1) },
       volumeM3: Math.round(shape.volumeM3),
+      // What was taken and what is now lying there: the same earth, stated once.
+      earth: earthTaken,
       water: basinOf(rt.row.seed, prior, probe),
       waterAtCentre: {
         before: { kind: here.water?.kind ?? null, depth: round(here.water?.depth ?? 0, 2) },
@@ -1312,6 +1329,7 @@ export class PlayerActions {
       rt.row.id, user.id, tick, 'shift', null,
       {
         x, y, radiusTiles, depthM, spreadTiles, ...(cells ? { cells, mode } : {}),
+        ...(earthTaken ? { material: earthTaken } : {}),
         ...(pool ? { volumeM3: round(movedM3, 0) } : {}),
         ...(probe.planeM != null ? { planeM: round(probe.planeM, 2) } : {}),
         ...(mode === 'smooth' ? { strength, biasM: round(probe.biasM ?? 0, 3) } : {}),
@@ -1319,6 +1337,7 @@ export class PlayerActions {
     );
     this.store.audit(rt.row.id, user.id, 'player.shift', {
       x, y, radiusTiles, depthM, spreadTiles, ...painted, volumeM3: outcome.volumeM3,
+      ...(earthTaken ? { material: earthTaken } : {}),
       ...(probe.planeM != null ? { planeM: round(probe.planeM, 2) } : {}), actionId,
     });
     // The shape of the planet is not what it would have been: that is history.
@@ -1331,6 +1350,9 @@ export class PlayerActions {
         after: outcome.after,
         deposit: outcome.deposit,
         volumeM3: outcome.volumeM3,
+        // What the ground there is made of, in the chronicle as in the record: a
+        // causeway of sand and a pit dug into clay are not the same event.
+        earth: outcome.earth,
         ...painted,
         // The water is part of what happened, not a decoration on the report: a
         // hollow that filled and a lake that was taken away are both events of

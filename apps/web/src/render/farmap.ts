@@ -1,4 +1,4 @@
-import { BIOMES, WORLD, type Chunk, type Tile } from '@ais/world';
+import { BIOMES, MATERIALS, WORLD, type Chunk, type Tile } from '@ais/world';
 
 /**
  * The overview band (`isOverviewZoom`) draws the world as a **map of the same
@@ -204,6 +204,10 @@ function shadeTile(tile: Tile, light: MapLight): [number, number, number] {
   let boost = 1;
   if (tile.water) {
     hex = waterHex(tile);
+  } else if (tile.earth) {
+    // The earth a hand laid, in the same palette the tile art is painted from: a
+    // causeway is visible from the overview, not only from the play zoom.
+    hex = MATERIALS[tile.earth].ground[1];
   } else if (tile.tree) {
     // Canopy, not a forest-coloured tile: the darkest ground ramp of the biome is
     // what a wood looks like from above.

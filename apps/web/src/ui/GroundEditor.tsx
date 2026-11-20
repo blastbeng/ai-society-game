@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   PLAYER, WORLD, basinOf, brushCells, drainFrom, groundBiasOf, groundPlaneOf, groundShapeOf, heightWith,
-  isWaterMode, poolLine, pourInto, shiftVolumeM3, strokeTiles, waterEdges,
-  type BasinReading, type BrushShape, type GroundMode, type GroundShift, type PoolLine,
+  isWaterMode, planetMaterialAt, poolLine, pourInto, shiftVolumeM3, strokeTiles, waterEdges,
+  type BasinReading, type BrushShape, type GroundMode, type GroundShift, type MaterialId, type PoolLine,
 } from '@ais/world';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
@@ -169,8 +169,14 @@ export function GroundEditor({
       after: heightWith(seed, cx, cy, [...ground, probe as GroundShift]),
       volumeM3: Math.round(probe.volumeM3 ?? shapeOf?.volumeM3 ?? 0),
       areaM2: Math.round((used.length / 2) * tileArea),
+      /**
+       * The earth under the stroke, read from the same field the server reads it
+       * from: it is what the hand digs out and what it will lay, so the hand is
+       * told before it acts which substance it is about to move.
+       */
+      earth: waterMode ? null : planetMaterialAt(seed, cx, cy, ground),
     };
-  }, [probe, used, shapeOf, seed, ground, tileArea]);
+  }, [probe, used, shapeOf, seed, ground, tileArea, waterMode]);
 
   const budget = limits?.shiftBudgetM3PerDay ?? PLAYER.SHIFT_BUDGET_M3_PER_DAY;
   const spent = limits?.shiftSpentTodayM3 ?? 0;
@@ -562,6 +568,13 @@ export function GroundEditor({
             {readout.planeM != null ? <span>{t.groundPlane} {Math.round(readout.planeM)} m</span> : null}
             <span>{tiles.toLocaleString()} {t.tiles} · {readout.areaM2.toLocaleString()} m²</span>
           </div>
+          {/* What the ground under the stroke is made of: the hand is about to
+              take it and lay it, and it is the same earth at both ends. */}
+          {readout.earth ? (
+            <div className="ge-earth">
+              {t.groundEarth.replace('{earth}', String(t[`mat_${readout.earth}` as keyof typeof t] ?? readout.earth))}
+            </div>
+          ) : null}
           {/* The water arrives a beat after the heights, because it costs a
               block: the hand must not be left without a number while it waits,
               and the line says so instead of showing the empty state of a tool

@@ -5212,3 +5212,104 @@ of this one.
 inverse: a name that lives in three places (constitution, environment, database) will
 drift again in whichever place is not tested. The seed accounts are now the tested ones;
 `MASTER_ADMIN_EMAIL` is the next name of that kind, and it is environment-only today.
+
+## Session 79 — the ground is made of something (2026-11-20)
+
+**Decision.** The world has a **material** at every point of its surface, and it is
+physics, not paint. Nine substances (`rock`, `gravel`, `sand`, `silt`, `clay`, `soil`,
+`peat`, `snow`, `ice`) are derived from the fields the rest of the world already reads —
+submerged or not and how deep, how steep, how warm, how wet — plus one slow lithology
+field that stands in for the planet's geological history, so two meadows with the same
+climate can still be one on sand and one on clay. The set is closed because the engine
+must reason about it (one bearing per substance) and draw it (one palette per substance);
+*which* of the nine a place is made of is a function of the world, exactly as the biome
+is. No name of a place, a people or an era is in that table.
+
+**Why now.** It was the last open clause the owner named for the terrain editor — *what
+the hand takes and what it lays, so a causeway and a basin are not the same earth*. Until
+this session a hand could move matter but every moved metre was the same earth: the dig
+was a hole, the deposit a heap, and the world had no opinion about either.
+
+**How it stays a capability and not a decoration.** A material that only changed a colour
+would have been a lie, so it changes three things and they are the only three:
+1. **The act states the earth it took.** `GroundShift.material` is read from the ground as
+   it stood where the hand worked, and it is what lies where the matter falls. A record
+   made before this session says nothing and is read as the earth of its own place — the
+   migration is by reading, never a flag day, and no snapshot is rewritten.
+2. **The walk feels the surface.** `stepDistance` multiplies the step by the substance's
+   `bearing`: rock, soil and ice 1.0; gravel 0.98; clay 0.95; sand 0.92; silt 0.86; peat
+   0.84; snow 0.8, with a documented floor of 0.6 that is a guard and not a substance
+   (a surface that stopped a person outright would be a wall, and the walk already has a
+   rule for walls). This is the whole of the effect on the simulation, in one place.
+   The first numbers were harsher (silt 0.8, snow 0.72) and they moved the spawn's own
+   band enough to change three calibrated outcomes — the pace of a walk, the balance of a
+   nursing mother, a death in a fire — which was the signal that the substance had to be
+   *felt* without rewriting the world around it: a surface costs a few per cent of a walk,
+   not a fifth of it.
+3. **Bare earth brings no seed.** `MATERIALS[id].grows` is false for rock, gravel, sand,
+   snow and ice, so the ground cover of a place is not drawn where a hand laid an earth
+   nothing roots in. Measured on the capture: before the gate a sand causeway carried the
+   meadow's tufts and flowers; after it, it does not.
+
+**Where it lives, and the one rule that keeps the readers honest.** `material.ts` owns the
+derivation, the table (`MATERIALS`: palette, bearing, `grows`) and the three readers a
+record needs (`shiftMaterial`, `movedEarthAt`, `surfaceMaterialAt`). The tiles carry it as
+derived state (`Tile.material`, and `Tile.earth` where an act laid it) — never stored, so
+a replay rebuilds the same ground; the map paints a laid tile from the substance
+(`e:<material>:<variant>`, eight frames per earth) and the overview map uses the same
+palette, so a causeway is visible at every zoom; the ground under a stroke names itself in
+the editor before the act. The material is folded into `groundSignature`, because two acts
+of identical geometry on the same ground, one carrying sand and one clay, leave two
+different grounds, and a cache keyed by the old signature would repaint a causeway as the
+meadow the previous act left there.
+
+**Trade-off accepted.** The palette of the nine earths is a *second* ground palette next to
+the biome grounds. That is deliberate: a biome ground is painted from its climate (a
+meadow, a steppe), and a laid earth must be painted from its substance (sand is sand in a
+marsh and on a dune). The two are kept in one style by the same painter, the same organic
+diamond mask, the same slow variation field and the same tonal range; the style bible lists
+the palette.
+
+**Declared debt (next unit of this line).** The **vertical faces** of a moved terrace still
+use `wallGroupFor(biome)`, so the wall of a sand pit dug in a meadow is grass-green. The
+earth is right on the surface and wrong on the face; the fix is wall art per material, and
+it is one unit, not a redesign.
+
+**Open question.** When a body can build, a causeway of sand across a marsh will be the
+first construction the world makes out of a material it chose — and the question that
+follows is whether `grows` is enough of a material model for that, or whether a builder
+must also ask how a substance *holds* (a load, a slope, a footing). The bearing was the
+right first property because it is measured by the walk; the second property should be
+chosen the same way — only when something in the world measures it.
+
+### Decision (2026-11-20, session 79, follow-up) — the way out of a fire is costed, not assumed
+
+The substance changed the pace of a walk by a few per cent, and within the same session
+that was enough to kill a body in `fire-life`: the reflex that runs a body out of a front
+chose its flank from the head's axis alone — square to the wind, the side it happened to be
+on — and walked that flank whatever the ground was. On a rocky knoll at 2.4 m per tile, a
+body with burns covers a fifth of its walk, so it crawled along the foot of the wall while
+the flames had it. The reflex was right about the *shape* of the escape (a front carries a
+body sideways, not downwind) and had no idea what it was walking on.
+
+**The rule now.** The ways out are the two flanks, the radial out of the fire (the way out
+of a ring, where a flank keeps the same radius) and back the way it came. Each is costed by
+what the body would meet on it, sampled `FIRE.ESCAPE_SAMPLES` times across `FIRE.FLY_TILES`:
+metres of climb over a tile, a tile of loose earth (`1 − bearing`, so the substance is felt
+here too), a wade, and **the flame itself** at `FIRE.ESCAPE_FIRE_COST` per unit of heat.
+The flame is the dominant term by design: it is what keeps the surcharge bookkeeping out of
+the code — no "crossing in front costs 6" — because the ground says which way is burning.
+Ties go to the flank the body is already on, so open ground on all sides does not make it
+cross in front of the flames.
+
+**Why costed and not scripted.** The old code named a direction; the new code reads the
+world it is escaping through. Nothing about fire is written in a table of cases, and the
+same cost function is the one a body would use to choose a path in any other emergency.
+
+**Proved by.** `packages/world/test/fire.test.ts` — "turns from the flank the axis points at
+when that flank is a wall": a place searched on the seed's own ground with a wall to the
+south and open ground to the north and east, a body square on the head at the front of a
+ring, and the assertion that the decision is not the south goal the axis asks for. Run
+against the old reflex (first way taken, unconditionally) the test fails; against the new
+one it passes. `apps/server/test/fire-life.test.ts` — "does not kill the band it crosses" —
+is green again on the same seed without touching a single calibrated `FIRE` number.

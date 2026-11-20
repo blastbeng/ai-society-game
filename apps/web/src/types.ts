@@ -1,4 +1,4 @@
-import type { ConceptView } from '@ais/world';
+import type { ConceptView, MaterialId } from '@ais/world';
 import type { BodyView, FrameInfo } from './render/world';
 
 export type { BodyView, ConceptView };
@@ -245,6 +245,12 @@ export interface ShiftView {
   tick: number;
   /** The account that moved it, for the one who may take it back. */
   by: string;
+  /**
+   * The earth the act took and laid (`material.ts`). Absent on a record made
+   * before the world knew what its ground was made of; such a record is read as
+   * the earth of its own place, by the same rule the server reads it with.
+   */
+  material?: MaterialId;
   /** The ground the hand painted, when it painted one: flat `[x, y, …]` tiles. */
   cells?: number[];
   /** Which way the painted ground moved. Absent means the circle tool's `dig`. */
@@ -496,6 +502,11 @@ export interface GroundView {
   after: { height: number; level: number };
   deposit: { x: number; y: number; height: number };
   volumeM3: number;
+  /**
+   * The earth the act took and laid: what the hand dug out of the ground and
+   * what now lies where it fell. `null` for a water act, which moves no ground.
+   */
+  earth: MaterialId | null;
   /** The other half of the outcome: what the water did. */
   water: BasinView;
   waterAtCentre: {
