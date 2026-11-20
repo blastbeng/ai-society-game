@@ -701,6 +701,49 @@ so there is never a second copy of the world.
 | `node scripts/gesture-check.mjs --url 'http://127.0.0.1:5173/?preview=1'` | **the map can be moved**: a browser presses, drags, holds, pinches, wheels and types at the canvas, reads the engine's own pointer state and **exits non-zero** if any of them is dead (11 assertions, session 45). Needs a WebGL2 browser; on the x86 host run it with `CHROMIUM_PATH=/usr/bin/google-chrome` against a `vite --host 127.0.0.1` dev server there (the Pi's `/usr/bin/chromium` **does** do WebGL2 through ANGLE/SwiftShader with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` — session 47 corrected the earlier "the Pi has no WebGL2" claim — it is slow, so a frame can take seconds) |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --panel llm-providers --login email:password --out docs/verification/x.png` | a **real-session** shot of a window instead of the map: it signs in through the API, opens Admin → the model gateway through the rail, shows that tab, and falls back to a CDP capture when the blurred veil over an animated canvas never gives Playwright a stable frame (`--panel llm-endpoint\|llm-providers\|llm-chains\|llm-health`) |
 
+### Continuous integration
+
+`.github/workflows/ci.yml` (session 79) runs the four things `scripts/build.sh`
+does by hand — so that "green" is a fact about the repository and not about one
+machine. Triggers: every push, every pull request, `workflow_dispatch`, and a
+weekly cron (Monday 04:00 UTC), which is the run that notices dependencies
+moving while nobody is pushing.
+
+| Job | What it does |
+| --- | --- |
+| `typecheck` | `npm ci` + `npm run typecheck` |
+| `test (shard N/4)` | the whole suite across four runners, `--shard=N/4`, two threads each (the config's own cap) |
+| `build` | `npm run build`, then `apps/web/dist` + `apps/server/dist` handed over as one `dist.tgz` artifact |
+| `images (linux/arm64)` | both Dockerfiles built for **arm64 — the architecture of the deploy host**, then **booted**: the server image prints its node version and proves `/app/server.cjs`; the web image gets a `game-server` stub on a user network, serves the SPA and proxies `/api/health` |
+
+- **It never pushes an image and never deploys**, and it needs no secret. `latest`
+  on the Pi is built there by `scripts/build.sh`; deployment is a systemd restart.
+  A workflow that published would race both, and a red run cannot leave a
+  half-deployed world behind.
+- **No emulation cost**: neither Dockerfile compiles anything (they copy the two
+  bundles), so the arm64 build is a base pull and a `COPY`; the layer cache is
+  per image (`type=gha,scope=server|web`).
+- **Node 22**, the major of both Dockerfiles and of the reference host;
+  `node:sqlite` needs no flag from 22.13 on.
+- The web image does not start on its own: `deploy/nginx.conf` resolves
+  `game-server:8080` at startup, and without that name nginx exits. The boot
+  check therefore supplies the name (a stub container on `ci-net`) instead of
+  relaxing the check — the first run failed exactly there, which is why the
+  check exists.
+- **Measured**, three runs on 2026-11-20 (private repo, two-vCPU runners, `gh`
+  not installed — a run is read with `GET
+  /repos/blastbeng/ai-society-game/actions/runs`):
+
+  | Run | Wall | Result |
+  | --- | --- | --- |
+  | `87a51a8` | 483 s | red in `images`: nginx cannot resolve `game-server` |
+  | `97c82e6` | 567 s | **green**, 1019 tests; `packages` shard alone 482 s |
+  | `9401f0d` | 397 s | **green**, sharded 4 ways; longest shard 316 s |
+
+  `images` costs 47–53 s of that: two arm64 base pulls, two `COPY`s, two boots.
+  A duration-balanced split (vitest shares files, not seconds, so one shard
+  inherits `packages/world`) is the next improvement if push volume grows.
+
 ## 3. Environment
 
 Copy `.env.example` to `.env` (never commit it).
@@ -9003,6 +9046,35 @@ known-wrong was preserved and nothing was left half-done.
 | Scale | `bodysprite.test.ts` still pins the ladder (≥ 28 px at every zoom, ≥ 36 px at the play zooms, 120–144 px at 2×) and now also the lying frame: as long as the standing body is tall, centred, with a margin on every side so the sleeper cannot be clipped. Population does not change either number |
 | Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` §5 |
 
+**Session 79, fifth unit — the repository checks itself** (2026-11-20)
+
+Green was a fact about one machine. `scripts/build.sh` on `192.0.2.12` was the
+only thing that ran typecheck, the suite, the two bundles and the two images,
+and it ran when someone remembered to run it. The repository now carries
+`.github/workflows/ci.yml`: every push, every pull request, `workflow_dispatch`
+and a weekly cron run the same four steps on GitHub's runners.
+
+What it does not do is as deliberate as what it does. It **pushes no image and
+deploys nothing**, and it needs no secret: `latest` on the Pi is built on the Pi
+by `scripts/build.sh`, deployment is `systemctl restart
+docker-compose@ai-society-game`, and a workflow that published would race both —
+a red run must not be able to leave a half-deployed world, and a green run must
+not be able to replace a running one.
+
+The two images are built for **`linux/arm64`**, the architecture of the deploy
+host, from the same two Dockerfiles. Neither Dockerfile compiles anything (they
+`COPY` the esbuild bundle and the Vite `dist`), so nothing runs under emulation:
+the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
+
+| Audit (session 79, fifth unit) | Result |
+| --- | --- |
+| Sandbox | nothing added touches the game: the workflow is YAML outside `apps/` and `packages/`, it displays no text to a player and assigns nothing to anybody. The only strings it contains are paths, image tags and the stub's JSON |
+| Cap | three new bounds, all of them about the runner rather than the world: `timeout-minutes` 15/30/20/40, `retention-days: 7` on the `dist.tgz` artifact, and the four-way shard count. No cap, slice or limit on the simulated state; `apps/`, `packages/` and the Dockerfiles are untouched by this unit |
+| 2D isometric / scale / art | not applicable by construction — no rendering, sprite, camera, scale or asset file was modified; the map the suite draws in `*.test.ts` is the same suite, now run on two machines instead of one |
+| Purity / determinism | included: the suite that runs sharded is the whole suite, purity tests among them. CI never starts a world, so it cannot influence a state hash |
+| Publish | verified by the API rather than by claim: three runs read through `GET /actions/runs` — `87a51a8` red (the web image could not resolve its upstream), `97c82e6` green 1019 tests / 567 s, `9401f0d` green sharded / 397 s |
+| Verdicts | **added**: `.github/workflows/ci.yml`. **fixed**: the web image's boot check — nginx resolves `game-server:8080` at startup, so the check creates `ci-net` with a stub under that name and then asks for the SPA and for a proxied `/api/health` (verified first on the Pi, native arm64, before being pushed). **rewritten after measurement**: the test job went from three area shards to `--shard=N/4` when the first green run showed 482 s in one shard and 31 s in another |
+
 ## 7. Hosts
 
 **2026-11-20, session 79 — x86 online, both units measured there, deploy on `armhost`.**
@@ -9923,6 +9995,13 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **CI proves that the images assemble and boot, not that they run a world**
+  (declared 2026-11-20, session 79). The workflow needs no secret and pushes
+  nothing, so `latest` stays the Pi's own build and deployment stays a systemd
+  restart: a release still needs the Pi (or the x86 mirror) to build and
+  `/api/health` to answer. It runs the suite a second time — the mirror on
+  `192.0.2.12` stays the authority the deploy is decided on — and, on a private
+  repository with two-vCPU runners, a push spends roughly twelve job-minutes.
 - **Above ~320× the band lives, at most, sixteen minutes per tick** (`BAND_SLICES_MAX`
   8 × `BODY.MAX_STEP_MINUTES` 2). The calendar takes the whole request, so a day at
   the top of the ladder is a day of weather, fire, soil and geology, but the

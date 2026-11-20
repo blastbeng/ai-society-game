@@ -5438,3 +5438,54 @@ alpha** — the layer that flashed — never above 0.065 and never stepping more
 > 0.5 and several phases; the instant path byte-identical to before and equal to `sunEphemeris`;
 the zenith fade monotone and full again at 60°). `apps/web/test/sky.test.ts` (eighteen cases) still
 passes unchanged, so nothing about the exact sky moved.
+
+## Decision (2026-11-20, session 79, fifth unit) — green must be a property of the repository, not of one machine
+
+**Decided.** The repository carries a CI workflow (`.github/workflows/ci.yml`) that runs the four
+things `scripts/build.sh` does by hand — typecheck, the whole suite, the two bundles, the two
+`linux/arm64` images — on every push, every pull request, a weekly cron and on demand. CI is an
+**observer**: it pushes no image, deploys nothing, and therefore needs no secret. It builds for
+`arm64`, the architecture of the deploy host, and it **boots** both images rather than only
+assembling them.
+
+**Why an observer and not a deployer.** The world runs on one SBC, the images are built there from
+these same Dockerfiles, and deploying is `systemctl restart docker-compose@ai-society-game`. A
+workflow that published `latest` would race that build; a workflow that deployed would be able to
+put a half-built world into service from a machine that cannot see the running one. The division
+stays: **GitHub answers "is this commit well-formed?"; the Pi answers "is this world running?"** The
+x86 mirror remains the authority the deploy decision is made on — CI is a second, always-on reading,
+not the gate.
+
+**Why the images and not just the code.** A green suite next to a Dockerfile that no longer copies
+what the build emits is the exact failure this project can least afford, because the failure appears
+only at deploy time on a machine somebody is watching by hand. Building both images and booting them
+on every push moves that failure to the commit that causes it. The boot check is not decorative
+either: the web image's first attempt failed because `deploy/nginx.conf` resolves `game-server:8080`
+at startup and exits when nothing answers to that name — a fact about compose that no unit test can
+express. The fix was to **supply the name** (a stub on `ci-net`) and then ask the container for both
+the SPA and a proxied `/api/health`, not to relax the check.
+
+**Why shards by file and not by area.** The first green run measured 482 s for `packages` (39 files of
+`packages/world`) against 31 s for `apps/web`, on a two-vCPU private runner where the config's own
+two threads are already the ceiling — raising `maxThreads` to 4 was oversubscription, not
+parallelism. Four runners with `--shard=N/4` brought the wall from 567 s to 397 s. Sharding shares
+files, not seconds, so one shard still inherits the world's simulation tests; a duration-balanced
+split (a stored timing table) is the named next improvement, deliberately not built before the volume
+of pushes justifies it.
+
+**What was rejected.** Publishing images to Docker Hub from CI (needs secrets, races the Pi's build,
+and `latest` would mean two different things); deploying from CI (cannot verify the running world);
+running the suite once in CI and dropping the mirror run (the mirror is where the deploy is decided,
+and its numbers are the ones quoted in every session); `maxThreads=4` on two cores (measured, kept
+out).
+
+**Declared.** CI never starts a world, so the **idle run** that proves the sandbox — the chronicle
+growing with nobody playing — remains a session obligation, not a CI one. And a push now spends
+roughly twelve job-minutes on a private repository; the cost is noted so that a future session
+weighing more shards weighs them against it.
+
+**What proves it.** Three runs read through the API rather than asserted: `87a51a8` red in `images`
+(nginx upstream), `97c82e6` green with 1019 tests and a 482 s shard, `9401f0d` green sharded with a
+397 s wall and 47 s of `images`. The boot step's output is in the log: `server image node v22.23.5`,
+`server bundle present`, `web image serves the SPA`, and the stub's `{"ok":true,"path":"/api/health"}`
+returned through nginx.
