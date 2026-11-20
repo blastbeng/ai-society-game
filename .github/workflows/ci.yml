@@ -138,9 +138,17 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
+      # An image that builds is not an image that runs. The web image is nginx
+      # with deploy/nginx.conf, and that file resolves its upstream
+      # (`game-server:8080`) at startup: on its own the container exits with
+      # "host not found in upstream". So the check gives it the name it expects —
+      # a stub on a user network — and then asks it for both the shell and a
+      # proxied /api call, which is the whole contract of that container.
       - name: the arm64 images must boot
         run: |
           set -euo pipefail
+          trap 'docker logs web 2>/dev/null || true; docker rm -f web game-server 2>/dev/null || true; docker network rm ci-net 2>/dev/null || true' EXIT
+
           docker run --rm --platform linux/arm64 \
             --entrypoint node blastbeng/ai-society-game-server:ci \
             -e 'console.log("server image node", process.version)'
@@ -148,12 +156,20 @@ jobs:
             --entrypoint sh blastbeng/ai-society-game-server:ci \
             -c 'test -s /app/server.cjs && echo "server bundle present"'
 
-          docker run -d --name web --platform linux/arm64 -p 8081:80 \
+          docker network create ci-net
+          docker run -d --network ci-net --name game-server --platform linux/arm64 \
+            --entrypoint node node:22-bookworm-slim \
+            -e 'require("http").createServer((q,s)=>{s.setHeader("content-type","application/json");s.end(JSON.stringify({ok:true,path:q.url}))}).listen(8080)'
+          docker run -d --network ci-net --name web --platform linux/arm64 -p 8081:80 \
             blastbeng/ai-society-game-web:ci
-          for _ in $(seq 1 45); do
-            if curl -fsS http://127.0.0.1:8081/ -o /tmp/index.html; then break; fi
+
+          for _ in $(seq 1 60); do
+            if curl -fsS -m 2 http://127.0.0.1:8081/ -o /tmp/index.html; then break; fi
             sleep 1
           done
-          test -s /tmp/index.html || { docker logs web; exit 1; }
-          grep -q '<div id="root"' /tmp/index.html && echo "web image serves the SPA"
-          docker rm -f web
+          test -s /tmp/index.html
+          grep -q '<div id="root"' /tmp/index.html
+          echo "web image serves the SPA"
+          curl -fsS -m 5 http://127.0.0.1:8081/api/health | tee /tmp/api.json
+          grep -q '"path":"/api/health"' /tmp/api.json
+          echo "web image proxies /api to game-server:8080"
