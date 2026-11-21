@@ -9426,16 +9426,26 @@ answered at the start of the session, died once and came back mid-session, and t
 standing decision from session 81 was followed: the typecheck, the suite in four
 shards, the bundle build and the screenshots all ran there; the Pi built the arm64
 images and restarted the unit. Synchronisation was git only — the local `main` was
-pushed to the bare mirror (`a22a9e4..e0d1169`), the checkout fast-forwarded, and
-this session's working tree crossed as a `git diff` applied with `git apply`
-(never rsync). Measured there: `npm run typecheck` **0**; `npx vitest run` in four
-shards **102 files / 1 037 tests, 0 failures** (shards 262 + 259 + 250 + 266, the
-slowest 102.9 s); `npm run build` **0**. The first run of the suite was **1 failed**
-(the idle-run vocabulary, §6 — a threshold the world moved, not a defect), and the
-run after the widening is the green one quoted. On the Pi: the targeted suites of
-the files this unit touched (**shore 9, hydrology, determinism, spawn, ground 27,
-sim**) green natively, then `npm run build`, both arm64 images, and the systemd
-restart. Reminder for the next session: the Pi had **~0.3 GB** free RAM and 5.4 GB
+pushed to the bare mirror (`a22a9e4..e0d1169`, then `e0d1169..1ab863a` and
+`1ab863a..6fca709` for the unit and its audits), the checkout fast-forwarded, and
+the uncommitted working tree crossed as a `git diff` applied with `git apply`
+(never rsync) until the commit superseded it. Measured there: `npm run typecheck`
+**0**; `npx vitest run` in four parallel shards **102 files / 1 037 tests, 0
+failures** (shards 262 + 259 + 250 + 266, the slowest 102.9 s); `npm run build`
+**0**. The first run of the suite was **1 failed** (the idle-run vocabulary, §6 —
+a threshold the world moved, not a defect), and the run after the widening is the
+green one quoted; the green run was then repeated on the committed tree, shard for
+shard, same counts. On the Pi, on the shipped host: `npm run typecheck` **0**
+(42.9 s), the targeted suites of every file this unit touched (**shore 9,
+hydrology, determinism, spawn, ground 27, editable ground, sim — 102 tests**) green
+natively, `npm run build` **0** (13.7 s, `index-BC5JYpzY.js`), both arm64 images
+(3.0 s / 2.9 s), and the systemd restart. The deployed stack answers
+`/api/health` `{"ok":true,"worlds":1}` and `/api/status` with world `society` at
+tick `16 128 195`, digest `6f63ce91fb047e12`, weather `rain 11.5 °C`, and the
+served `index-BC5JYpzY.js` is the bundle the Pi built in this same session, so
+what is running is what was verified. The two documentation commits after the
+restart (`1ab863a..6fca709`: README and one PNG) need no rebuild — nothing in
+`dist` derives from them. Reminder for the next session: the Pi had **~0.3 GB** free RAM and 5.4 GB
 in swap while its own `game-server` ticked, so a full local suite must be started
 with `--poolOptions.forks.singleFork` and nothing else running, or it is killed
 silently (this session's first background `npm test` was).
