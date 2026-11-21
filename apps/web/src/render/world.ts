@@ -343,6 +343,13 @@ export interface BodyView {
   cause: string | null;
   /** What the air has taken back of a dead body, 0..1 (state of the world). */
   decay?: number;
+  /**
+   * On the ground — lying or dead — as the world itself says it (`postureOf`).
+   * The sprite, its shadow and its hit box all read this one flag, so a body
+   * that has decided to sleep but is still walking to its bed is drawn, shaded
+   * and picked as the walking body it is.
+   */
+  onGround: boolean;
   energy: number;
   reserve: number;
   water: number;
@@ -1925,7 +1932,7 @@ export class WorldEngine {
       // trees use) and flattened, then stretched as the source drops. One light,
       // one formula, and a person no longer casts the same dark ellipse as a
       // pebble.
-      const lying = !v.alive || v.action === 'sleep';
+      const lying = v.onGround;
       if (lying) {
         // A body on the ground throws the shade of a body on the ground: its own
         // lying silhouette, a hair away from the light. It is never turned to the
@@ -2096,7 +2103,7 @@ export class WorldEngine {
       // crown; on the ground, the long low shape that is actually drawn there,
       // or a sleeper would be impossible to click and a walker impossible to
       // miss on the tiles beside them.
-      const lying = v.action === 'sleep' || !v.alive;
+      const lying = v.onGround;
       const h = lying
         ? (bodyFrame(v.heightM, true, this.bodyScale).h - 8) / this.bodyScale
         : v.heightM * (HUMAN_HEIGHT_PX / 1.78);
@@ -2127,7 +2134,7 @@ export class WorldEngine {
     const rect = this.canvas().getBoundingClientRect();
     const v = item.view;
     const z = this.zoom;
-    const lying = v.action === 'sleep' || !v.alive;
+    const lying = v.onGround;
     const frame = bodyFrame(v.heightM, lying, this.bodyScale);
     const hWorld = lying ? (frame.h - 8) / this.bodyScale : v.heightM * (HUMAN_HEIGHT_PX / 1.78);
     const wWorld = lying ? frame.w / this.bodyScale : 30;
@@ -4067,6 +4074,7 @@ function lookOf(v: BodyView): BodyLook {
     injury: v.injury,
     alive: v.alive,
     action: v.action,
+    onGround: v.onGround,
     // The belly is drawn from the state of the pregnancy, never from an age or
     // a label: a body that is not carrying is a body with no belly.
     pregnant: v.pregnancyDays != null && v.gestationDays > 0 ? v.pregnancyDays / v.gestationDays : 0,

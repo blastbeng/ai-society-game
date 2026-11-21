@@ -866,8 +866,10 @@ World (`packages/world/src/params.ts`):
 | `SEA_BED_SHEET_MIN_M` | `0.25` | the thinnest sheet of sea water the world holds above its floor |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
-| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 524288` / `524288` | the observation ladder (20 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
-| `BAND_SLICES_MAX` | `8` | physiology slices the band may live in one tick (8 × `BODY.MAX_STEP_MINUTES` = 16 simulated minutes); the rest of a warp request is counted in `bandSkipped` and published as `world.band.skippedMinutes` |
+| `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 524288` / `524288` | the observation ladder (20 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`). A rung is a *request*: the world answers it with the fastest one it can live (`maxLiveSpeed`, session 83) |
+| `BAND_SLICES_MAX` | `8` | physiology slices the band may live in one tick — the pace a tick can pay for a body's life |
+| `BAND_MINUTES_PER_TICK` | `16` | the most simulated time one tick may advance the calendar (`BAND_SLICES_MAX × BODY.MAX_STEP_MINUTES`): the one clock never runs ahead of the people. At the 250 ms tick this makes 256× the fastest rung a host lives, and 524288× is stored as 256× |
+| `BAND_` outcomes | — | `world.band` publishes `atMinutes`, `lagMinutes` and `skippedMinutes`; all three are 0 since session 83 — a non-zero `skippedMinutes` now means a misconfigured tick interval, not a fast-forward |
 | `SIM_MINUTES_PER_REAL_SECOND` | `0.2` | pace of the clock at 1× (`1440 / 7200`), the tick derives its fraction from it |
 | `MINUTES_PER_DAY` / `DAYS_PER_YEAR` | `1440` / `365` | open calendar, 64-bit-safe |
 | `SYNODIC_MONTH_DAYS` | `29.530 588` | moon phase |
@@ -7135,6 +7137,79 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 83 — a sleeper in motion, and a calendar that ran ahead of its people (2026-11-21)
+
+- **Why this unit.** The owner reported four sightings and asked whether they
+  were implemented properly: *lying people sometimes move*, *the dead move too*,
+  *nobody new is ever born*, *corpses do not decompose unless someone buries
+  them*. Each was checked against the state, the model and the renderer before a
+  line was touched. Two were real, one is not a defect at all, one is a real
+  mechanism with a missing capability beside it.
+
+  | report | verdict | evidence |
+  | --- | --- | --- |
+  | a lying body moves | **real, and it was in the drawing** | `postureOf` tested `action === 'sleep'` *before* the walk, so a body that had decided to sleep was `lying` for the whole 7–12-tile walk to its bed. A 20-day probe (seed 1234) counted **3 953 body-steps of a "lying" body in motion, 2 339 of them before it had arrived anywhere**. The sprite (`poseFor`), the shadow (`applyBodyLighting`) and the pick box each re-derived "asleep" from `action`: three copies of one wrong guess. |
+  | the dead move | **not reproduced** | 20 days, ~1.6 M body-steps: `deadMoved: 0`. `stepBodies` skips `body.cause` before movement, `resolveSpacing` skips the dead, `carry` never lifts one, `poseFor` returns a static dead pose and the renderer eases a corpse with `k = 1`. What does change is what the air does to it: `decay` settles it into the ground, fades and tints it, and its shadow patch swings with the sun — all derived from state, none of it a walking corpse. |
+  | nobody new is born | **real, and not in the birth code** | The mechanism is whole and green (`reproduction.test.ts`: a band conceives within 22 days of its first weeks, delivers at exactly `GESTATION_DAYS` 280, and the child survives). The live world at the time of the report: `row.tick` **11 200 sim days**, `bandSkipped` **11 189 of them** — the band had been alive for **11 days**. Ages, pregnancies, weaning and old age were read off the *calendar*, so the band was 42.5 years old, four people had died of an old age they never lived, and thirty years of history contained two births. A population cannot grow in a history its people did not live. |
+  | corpses do not decompose | **implemented** | `decayAfter` runs in every physiology step for every body with a `cause`, whoever is standing by it: 0.09/day at 15 °C, doubling every 10 °C, moisture- and frost-gated, removed from the state at `DECAY.GONE_AT` 0.995 in `sim.ts`. The four corpses in the live state sat at `decay` 0.20–0.71 precisely because the band had lived 11 days, not because burial was missing. **Burial and burial rites do not exist**, by Rule Zero: `mourn` (standing by the dead) is the only thing the world has invented so far, and a grave has to be invented by the world, not written here. |
+
+- **What changed — the posture.** `postureOf` now asks whether the body is still
+  walking *before* it asks what the body is doing: sleep is a decision, and a
+  body that has decided to sleep is on its feet until it stops. The answer is
+  computed **once**, in the state, and published as `BodyView.onGround`; the
+  sprite, its shadow and its hit box all read that one flag instead of
+  re-deriving it from `action` (three `action === 'sleep'` guesses deleted from
+  `apps/web/src/render/world.ts` and one from `bodysprite.ts`).
+- **What changed — the clock.** There is now one clock, and it cannot outrun the
+  people who live it. A tick advances the calendar by at most
+  `WORLD.BAND_MINUTES_PER_TICK` (16 = `BAND_SLICES_MAX` 8 × `BODY.MAX_STEP_MINUTES`
+  2), and a speed above what the host can live is answered with the fastest rung
+  it can (`maxLiveSpeed()`, **256×** at the 250 ms tick) both when it is set
+  (`PATCH /api/world/:id`) and when a world is loaded (`createRuntime`), with the
+  tick clamp as the guarantee behind both. `bandSkipped` therefore stays **0**,
+  and a body's age, a gestation and a decay can only advance by minutes that
+  were actually stepped.
+
+  This reverses a design recorded in `params.ts` up to session 82 ("the calendar
+  keeps the whole advance, the band skips the remainder, counted in
+  `bandSkipped`"). The count was honest; the world was not, because *every*
+  biological clock is read off the same calendar. The rejected alternative was
+  to give the band a second clock of its own lived minutes: it would fix ages
+  and gestations but leave two clocks to disagree about memory, the chronicle
+  and the Codex for ever. Cohorts (S7) remain the abstraction that will let the
+  calendar move faster honestly.
+
+- **Measured after** (same probes, same seeds):
+
+  | | before | after |
+  | --- | --- | --- |
+  | a "lying" body in motion, 20 days (seed 1234) | 3 953 steps | **0** |
+  | calendar days vs lived days, live world | 11 200 vs 11 | equal, by construction |
+  | band liveable speed at the 250 ms tick | unlimited request, lives 16 min/tick | **256× stored and lived** |
+  | a year at the fastest honest rung | — | **2.9 h** of real time; a gestation **2.2 h** |
+  | births in `reproduction.test.ts` | green | green |
+
+- **What the owner will see.** The existing `society` world keeps its history and
+  its scars: it is 30 years old and its people are 33–85, four of them already
+  gone. It can still bear children — four women are fertile — but at 1× (one
+  simulated day every two real hours) a pregnancy is 23 real days. At 256× it is
+  2.2 hours. A **reset** of the world (Admin → *reset*) starts a band whose
+  calendar and lives keep the same time from the first minute, which is what the
+  corrected engine expects; the old world is not repaired by this session and is
+  not silently rewritten.
+
+- **Audits of this session.** Cap audit: the only new bound is
+  `BAND_MINUTES_PER_TICK`, a bound on the *rate of the clock*, annotated in
+  `params.ts`; no `slice(`/`MAX_` on the simulated state was added, and no
+  population, concept, settlement or event is truncated anywhere.
+  Sandbox audit: no objective, quest, mission, score, unlock, win/lose or
+  authored content was added; the report's answers are measurements, and the
+  recommended next unit is a mechanism (cohorts), not content. 2D-isometric
+  audit: the new `onGround` flag only makes the drawing agree with the state —
+  no renderer, projection or camera change. Scale audit: untouched (no sprite
+  scale, no zoom level). Purity: `postureOf` remains a pure function of the body;
+  `maxLiveSpeed` is a pure function of the interval and the constants.
 
 ### Session 82 — the sea has a shelf (2026-11-21)
 

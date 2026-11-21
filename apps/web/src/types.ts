@@ -46,13 +46,16 @@ export interface PublicWorld {
   paused: boolean;
   spawn: SpawnPublic;
   /**
-   * The band's own clock, next to the calendar's.
+   * The band's clock, which is the world's one clock.
    *
-   * `atMinutes` is the simulated minute the population has actually lived to and
-   * `skippedMinutes` is what a fast-forward outran (see `WORLD.SPEED_PRESETS`):
-   * above the band's capacity the calendar keeps the whole advance and the band
-   * skips the rest, so the number is published instead of hidden. Null on a
-   * payload from a server that predates it.
+   * `atMinutes` is the simulated minute the population has lived to, `lagMinutes`
+   * how far the calendar is ahead of it and `skippedMinutes` how much of its own
+   * life a fast-forward handed it without it living: all three are 0 since
+   * session 83, because the calendar waits for the people who live it (see
+   * `WORLD.SPEED_PRESETS`). The fields stay published so that a snapshot written
+   * before that correction, or a host whose tick interval is longer than the
+   * band can pay for, says so instead of hiding it. Null on a payload from a
+   * server that predates it.
    */
   band?: { atMinutes: number; lagMinutes: number; skippedMinutes: number } | null;
 }

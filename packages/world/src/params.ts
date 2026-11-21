@@ -147,39 +147,39 @@ export const WORLD = {
   SAVE_SECONDS: 10,
 
   /**
-   * The observation multipliers offered to the player, and the fastest one
-   * accepted from the API. They change how fast the world is lived, never what
-   * it is: at 1× a person crosses the screen at the pace of a person, at the top
-   * of the ladder (524288×) a year of the world passes in about five seconds and
-   * the band is a blurred shimmer of lives.
+   * The observation multipliers offered to the player. They change how fast the
+   * world is lived, never what it is: at 1× a person crosses the screen at the
+   * pace of a person.
    *
    * The ladder doubles at every step and nothing in it is a special case: a
-   * multiplier is a request for *time*, and the two layers of the world answer
-   * it differently on purpose.
+   * multiplier is a *request* for time, and the world answers it up to the pace
+   * its people can be lived at. There is one clock, not two. A tick advances it
+   * by `minutesPerTick × speed`, but never by more than `BAND_MINUTES_PER_TICK`,
+   * because the band is what makes the calendar mean anything: a body's needs
+   * are honest only at `BODY.MAX_STEP_MINUTES` a slice, and `BAND_SLICES_MAX`
+   * slices are what one tick may pay for. Above that the calendar **waits**, and
+   * the speed stored for the world is snapped down to the fastest rung it can
+   * actually live (see `maxLiveSpeed`), so the header never promises a pace the
+   * world is not keeping.
    *
-   * - The **calendar** (weather, climate, hydrology, fires, the ground, the
-   *   chronicle) advances by the whole request: `row.tick += minutesPerTick ×
-   *   speed`. Those layers are cheap and are what a fast-forward is for.
-   * - The **band** advances by at most `BAND_SLICES_MAX` physiology slices of at
-   *   most `BODY.MAX_STEP_MINUTES` per tick, because a body's needs are honest
-   *   only at that granularity: step twenty people in one nine-day bite and
-   *   every one of them dies of thirst in the same instant, which is an
-   *   artefact of the integrator and not a fact of the world.
+   * This is a correction, dated 2026-11-21. Until session 83 the calendar took
+   * the whole request and the band's clock was snapped forward over the minutes
+   * it had not lived, counted in `bandSkipped`. The count was honest and the
+   * world was not: ages, pregnancies, weaning and old age were read off the
+   * calendar, so a band asked for the top of the ladder aged thirty years in
+   * eleven lived days — the live world reached 11 200 calendar days with 11
+   * lived, four people dead of an old age they never lived and two births in
+   * thirty years. The gap between the calendar and the lived time is exactly the
+   * bug the user saw as "nobody is ever born": a population cannot grow in a
+   * history its people did not live. Cohorts (S7) are the abstraction that will
+   * let a distant population be lived at a coarser grain and so let the calendar
+   * move faster honestly; until then it waits for its people and `bandSkipped`
+   * stays zero.
    *
-   * Above the band's capacity the remainder is **not lived**: nobody can live
-   * nine days in one integrator bite without dying of thirst in the same
-   * instant, which would be an artefact of the step and not a fact of the world.
-   * The band's clock is snapped forward, and the minutes it was handed but did
-   * not live are counted in `bandSkipped` and reported by the status payload
-   * (`world.band.skippedMinutes`) instead of being hidden: the calendar keeps
-   * the whole request, the band keeps its honesty, and the gap between the two
-   * is a number a player can read. Cohorts (S7) are the abstraction that will
-   * let a distant population be lived at a coarser grain rather than skipped.
-   *
-   * Determinism survives the ladder because the slice never changes with the
-   * speed; only how many of them a tick contains, and that is a constant, so
-   * the same seed walked up and down the same rungs produces the same band,
-   * the same `bandSkipped`, and the same state hash.
+   * Determinism is untouched: the slice never changes with the speed, only how
+   * many of them a tick contains, and that is a constant, so the same seed
+   * walked up and down the same rungs produces the same band and the same state
+   * hash.
    */
   SPEED_PRESETS: [
     1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192,
@@ -187,15 +187,23 @@ export const WORLD = {
   ] as const,
   MAX_SPEED: 524288,
   /**
-   * Physiology slices the band may be stepped with in one tick.
-   *
-   * Not a cap on the world and not a cap on the calendar: it is how much of one
-   * tick's request the bodies may actually live. 8 × `BODY.MAX_STEP_MINUTES` = 16
-   * simulated minutes per tick, which at the 250 ms tick is the pace of a band
-   * up to ~320×; above that the rest is counted in `bandSkipped` and never
-   * simulated (see `SPEED_PRESETS` for why, and for what the count is for).
+   * Physiology slices the band may be stepped with in one tick: how much of a
+   * body's life one tick can pay for. 8 × `BODY.MAX_STEP_MINUTES` = 16 simulated
+   * minutes per tick, which at the 250 ms tick is a band up to 256× (see
+   * `BAND_MINUTES_PER_TICK`). It bounds the clock, and it is never a quantity of
+   * time that is thrown away.
    */
   BAND_SLICES_MAX: 8,
+
+  /**
+   * The most simulated time one tick may advance the calendar: what the band is
+   * able to live in a tick, and therefore all the time the world's one clock may
+   * claim. `BAND_SLICES_MAX × BODY.MAX_STEP_MINUTES` at the constants of this
+   * build (16 minutes). It is the bound the speed ladder is answered with, not a
+   * cap on the state: the world does not lose time, it declines to run ahead of
+   * the people who live it.
+   */
+  BAND_MINUTES_PER_TICK: 16,
 
   /** Time. One tick is one simulated minute of engine time. */
   MINUTES_PER_HOUR: 60,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, cryOf, decide, facingToward, findSpawn, glycogenCapacity, lineOfSight, perceive,
+  BODY, BodyWorld, WORLD, bodyView, cryOf, decide, facingToward, findSpawn, glycogenCapacity, lineOfSight, perceive,
   postureOf, signalOf, spawnBand, stepBodies, waterCapacity,
   type Body, type BodySignal, type Ground,
 } from '../src/index';
@@ -127,12 +127,24 @@ describe('what a body perceives of another', () => {
   it('reads a body on the ground as lying and a dead body as dead', () => {
     const asleep: Body = { ...spawnBand(3, spawnOf(3), 0, new BodyWorld(3))[0] };
     asleep.action = 'sleep';
+    // A body that has decided to sleep is not lying yet: it is walking to its
+    // bed, and the drawing laid it down for the whole walk (live world, 3 953
+    // steps of a "lying" body in motion, 2026-11-21).
+    asleep.goalX = asleep.x + 8;
+    asleep.goalY = asleep.y;
+    asleep.engaged = false;
+    expect(postureOf(asleep)).toBe('walking');
+    // Arrived — nothing left to walk to — it stops, and then it is on the ground.
+    asleep.goalX = null;
+    asleep.goalY = null;
     expect(postureOf(asleep)).toBe('lying');
     const dead: Body = { ...asleep, cause: 'age' };
     expect(postureOf(dead)).toBe('dead');
     // And it carries no cry and no intent to walk.
     expect(signalOf(dead, 0).cry).toBe(0);
     expect(signalOf(dead, 0).posture).toBe('dead');
+    // The view says the same thing once, so no layer has to guess it again.
+    expect(bodyView(dead, 0).onGround).toBe(true);
   });
 
   it('gives a body nothing to perceive when it is alone', () => {

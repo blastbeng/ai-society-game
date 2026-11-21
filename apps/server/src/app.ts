@@ -21,8 +21,8 @@ import {
   hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, policySummary, prepareSave, publicWorld, spawnFor,
-  stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, maxLiveSpeed, policySummary, prepareSave,
+  publicWorld, spawnFor, stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
 } from './sim';
 
 const COOKIE = 'ais_session';
@@ -814,10 +814,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
     const parsed = speedSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
-    rt.row.speed = parsed.data.speed;
+    /**
+     * The request is answered with the fastest rung this host can actually
+     * live: above it the calendar would have to run ahead of the band, and a
+     * history its people did not live is not a faster world but a false one
+     * (see `maxLiveSpeed`). The stored speed — and therefore the header — is the
+     * pace the world is really being lived at.
+     */
+    rt.row.speed = Math.min(parsed.data.speed, maxLiveSpeed());
     rt.row.paused = parsed.data.paused ? 1 : 0;
     applySavedWorld(store, rt);
-    store.audit(rt.row.id, req.user!.id, 'world.speed', parsed.data);
+    store.audit(rt.row.id, req.user!.id, 'world.speed', { ...parsed.data, applied: rt.row.speed });
     broadcast({ type: 'tick', tick: rt.row.tick, speed: rt.row.speed, paused: !!rt.row.paused });
     return publicWorld(rt.row, rt.spawn, rt.sim);
   });

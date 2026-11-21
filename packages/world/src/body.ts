@@ -342,6 +342,15 @@ export interface BodyView {
    * corpse with it and the sheet says it; a living body is always 0.
    */
   decay: number;
+  /**
+   * Whether the body is drawn on the ground — lying, or dead. It is `postureOf`
+   * asked once, here, and read by everything that draws or picks a body: the
+   * sprite, its shadow and its hit box must agree, and none of them should
+   * re-derive "is it asleep" from the action. A sleeper still walking to its bed
+   * is on its feet, and the drawing used to lay it down because it read the
+   * intention instead of the posture (measured in the live world, 2026-11-21).
+   */
+  onGround: boolean;
   /** 0..1 fractions of capacity, for the sheet and the bars. */
   energy: number;
   reserve: number;
@@ -1266,13 +1275,22 @@ export function signalOf(body: Body, tick: number): BodySignal {
 /**
  * What a body is doing, as far as the eye can tell. A body on the ground is
  * distinguishable from one standing, and a dead body is not asleep.
+ *
+ * The order of the two tests is the whole point. Sleep is a *decision*, and a
+ * body that has decided to sleep still has to walk to its bed: read in the other
+ * order, every step of that walk was a body lying down and sliding over the
+ * grass, and the sprite, the shadow and the hit box all drew it. The live world
+ * of 2026-11-21 spent 3 953 steps with a "lying" body in motion, 2 339 of them
+ * before it had arrived anywhere. A body is on its feet until it stops, whatever
+ * it has decided to do when it gets there.
  */
 export function postureOf(body: Body): Posture {
   if (body.cause) return 'dead';
-  if (body.action === 'sleep') return 'lying';
   if (body.goalX != null && body.goalY != null && !body.engaged) return 'walking';
+  if (body.action === 'sleep') return 'lying';
   return 'standing';
 }
+
 
 /**
  * How loud a body's cry is, 0..1.
@@ -3744,6 +3762,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     alive: !body.cause,
     cause: body.cause,
     decay: body.cause ? round(body.decay ?? 0, 3) : 0,
+    onGround: postureOf(body) === 'lying' || postureOf(body) === 'dead',
     energy: round(energyFraction(body), 3),
     reserve: round(reserveFraction(body), 3),
     water: round(waterFraction(body), 3),

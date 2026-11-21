@@ -89,6 +89,7 @@ function view(over: Partial<BodyView> = {}): BodyView {
     alive: true,
     cause: null,
     decay: 0,
+    onGround: false,
     energy: 0.62,
     reserve: 0.3,
     water: 0.71,

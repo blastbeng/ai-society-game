@@ -65,6 +65,7 @@ const body = (over: Partial<BodyView> = {}): BodyView => ({
   action: 'forage',
   alive: true,
   cause: null,
+  onGround: false,
   energy: 0.62,
   reserve: 0.3,
   water: 0.71,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, WORLD, weatherAt, weatherCategory, worldTime } from '@ais/world';
 import {
-  bodiesView, createRuntime, detectEvent, prepareSave, publicWorld, realSecondsPerDay, simMinutesPerTick, simulateDays,
-  spawnFor, stateDigest, stepRuntime, tickIntervalMs,
+  bodiesView, createRuntime, detectEvent, maxLiveSpeed, prepareSave, publicWorld, realSecondsPerDay, simMinutesPerTick,
+  simulateDays, spawnFor, stateDigest, stepRuntime, tickIntervalMs,
   type SimState, type WorldRow,
 } from '../src/sim';
 
@@ -335,23 +335,54 @@ describe('the speed ladder and the band at warp', () => {
     }
   });
 
-  it('lets the calendar run ahead and counts the minutes the band never lived', () => {
+  it('stores the top of the ladder as the fastest rung this host can live', () => {
     const rt = createRuntime({ ...worldRow(11), speed: WORLD.MAX_SPEED });
+    expect(rt.row.speed).toBe(maxLiveSpeed());
+    expect(rt.row.speed).toBeLessThan(WORLD.MAX_SPEED);
+  });
+
+  it('refuses to run the calendar ahead of the band, even if the speed is forced', () => {
+    // The stored speed is clamped on the way in; the tick is clamped again, so a
+    // snapshot written before the correction, or a longer tick interval, cannot
+    // hand the calendar a minute the band did not live.
+    const rt = createRuntime(worldRow(11));
+    rt.row.speed = WORLD.MAX_SPEED;
     const askedFrom = rt.row.tick;
     stepRuntime(rt);
-    const asked = rt.row.tick - askedFrom;
-    // What the band lived is the request minus what the ledger says it never
-    // lived: the clock is snapped to the calendar, so `lastBodyTick` alone can
-    // no longer tell the two apart, and the counter is the honest measure.
-    const lived = asked - rt.sim.bandSkipped;
-    // The calendar takes the whole request; the band takes what a tick may pay
-    // for; the rest is counted, not hidden.
-    expect(asked).toBeGreaterThan(1000);
-    expect(lived).toBeGreaterThan(0);
-    expect(lived).toBeLessThanOrEqual(WORLD.BAND_SLICES_MAX * BODY.MAX_STEP_MINUTES + 1e-6);
-    expect(rt.sim.lastBodyTick).toBe(rt.row.tick);
-    expect(rt.sim.bandSkipped).toBeGreaterThan(0);
-    expect(rt.sim.bandSkipped).toBeLessThan(asked);
+    expect(rt.row.tick - askedFrom).toBeCloseTo(WORLD.BAND_MINUTES_PER_TICK, 9);
+    expect(rt.sim.bandSkipped).toBe(0);
+    expect(rt.sim.lastBodyTick).toBeCloseTo(rt.row.tick, 9);
+  });
+
+  it('answers the ladder with the fastest rung the host can actually live', () => {
+    const fastest = maxLiveSpeed();
+    expect(WORLD.SPEED_PRESETS).toContain(fastest);
+    // What it lives in a tick fits the band's budget, and the next rung up does
+    // not: that is what makes the answer honest rather than approximate.
+    expect(fastest * simMinutesPerTick()).toBeLessThanOrEqual(WORLD.BAND_MINUTES_PER_TICK + 1e-9);
+    const next = WORLD.SPEED_PRESETS[WORLD.SPEED_PRESETS.indexOf(fastest) + 1];
+    if (next != null) expect(next * simMinutesPerTick()).toBeGreaterThan(WORLD.BAND_MINUTES_PER_TICK);
+    // At the default interval that is 256×, and it is what 524288× is stored as.
+    expect(fastest).toBe(256);
+  });
+
+  it('never ages a body through time the world did not live', () => {
+    // The bug the user saw as "nobody is ever born": the calendar ran 30 years
+    // while the band lived 11 days, and ages, pregnancies and old age were read
+    // off the calendar. The lived clock is the one clock, so a body's age can
+    // only move by the minutes it was actually stepped through.
+    const rt = createRuntime(worldRow(13));
+    rt.row.speed = WORLD.MAX_SPEED;
+    const ages = rt.sim.bodies.map((b) => rt.row.tick - b.bornAt);
+    const ticks = 25;
+    for (let i = 0; i < ticks; i++) stepRuntime(rt);
+    const lived = rt.row.tick - rt.sim.lastBodyTick;
+    expect(Math.abs(lived)).toBeLessThan(1e-6);
+    for (let i = 0; i < rt.sim.bodies.length; i++) {
+      const grew = (rt.row.tick - rt.sim.bodies[i].bornAt) - ages[i];
+      expect(grew).toBeGreaterThan(0);
+      expect(grew).toBeLessThanOrEqual(ticks * WORLD.BAND_MINUTES_PER_TICK + 1e-6);
+    }
   });
 
   it('skips nothing at 1×, where the band can live every minute', () => {
@@ -361,14 +392,18 @@ describe('the speed ladder and the band at warp', () => {
     expect(rt.sim.lastBodyTick).toBeCloseTo(rt.row.tick, 6);
   });
 
-  it('publishes the band clock and what a fast-forward cost it', () => {
+  it('publishes the band clock, and a fast-forward that costs it nothing', () => {
     const rt = createRuntime(worldRow(5));
     const fresh = publicWorld(rt.row, rt.spawn, rt.sim);
     expect(fresh.band).toEqual({ atMinutes: rt.sim.lastBodyTick, lagMinutes: 0, skippedMinutes: 0 });
     rt.row.speed = WORLD.MAX_SPEED;
     stepRuntime(rt);
-    const warp = publicWorld(rt.row, rt.spawn, rt.sim) as { band: { skippedMinutes: number } };
-    expect(warp.band.skippedMinutes).toBeGreaterThan(0);
+    const warp = publicWorld(rt.row, rt.spawn, rt.sim) as { band: { atMinutes: number; lagMinutes: number; skippedMinutes: number } };
+    // The band is not behind the calendar, because the calendar did not go on
+    // without it: no minute is skipped at any rung of the ladder.
+    expect(warp.band.skippedMinutes).toBe(0);
+    expect(warp.band.lagMinutes).toBe(0);
+    expect(warp.band.atMinutes).toBeCloseTo(rt.row.tick, 6);
   });
 
   it('survives a reload of a snapshot written before the counter existed', () => {

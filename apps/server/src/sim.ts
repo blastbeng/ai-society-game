@@ -267,6 +267,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
   } catch {
     sim = freshSimState(row.seed, spawn, row.tick);
   }
+  // A world loaded with a speed this host cannot live is answered with the pace
+  // it can: the header must never advertise a fast-forward that the calendar
+  // would have to run ahead of its people to keep (see `maxLiveSpeed`).
+  row.speed = Math.min(row.speed, maxLiveSpeed());
   return { row, spawn, sim, bodyWorld };
 }
 
@@ -737,7 +741,19 @@ function settleTalks(rt: WorldRuntime): void {
 export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   if (rt.row.paused) return [];
   const prevTick = rt.row.tick;
-  rt.row.tick += simMinutesPerTick() * rt.row.speed;
+  /**
+   * The one clock may not outrun the people who live it. A tick advances the
+   * calendar by at most what the band can be stepped through
+   * (`WORLD.BAND_MINUTES_PER_TICK`): the rest of the request is not owed to
+   * anybody, because a year the band did not live is a year that did not happen
+   * to it — and every one of its ages, pregnancies and deaths is read off the
+   * same clock. Above the band's capacity the world's answer to a faster request
+   * is `maxLiveSpeed`, which the world's own speed is snapped to when it is set;
+   * this line is the guarantee even if the interval or an old snapshot asks for
+   * more (see the dated decision in `project_vision.md`, session 83).
+   */
+  const asked = simMinutesPerTick() * rt.row.speed;
+  rt.row.tick += Math.min(asked, WORLD.BAND_MINUTES_PER_TICK);
   const out: SimEvent[] = [];
   // A conversation that ran out before anybody decided anything: the two bodies
   // are free again, and what it did to their bond is recorded before the band
@@ -808,15 +824,16 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
  * never waits on anything.
  *
  * A tick pays for at most `WORLD.BAND_SLICES_MAX` slices (8 × 2 minutes at the
- * constants of this build, which is the pace of a band up to ~320×). Above that
- * the calendar keeps the whole advance and the band skips the remainder; the
- * skipped minutes are counted in `bandSkipped`, saved with the world and
- * reported in `world.band`, so a fast-forward is a *measured* loss of
- * population fidelity and never an invisible one. The alternative — handing the
- * band nine-day slices — is not a coarser world but a dead one: every body
- * would starve in the same instant because no decision can happen inside a
- * slice. Cohorts (S7) are the mechanism that will make warp honest; until then
- * this is the documented debt, not a cap on the world.
+ * constants of this build), and that budget is also the bound of the clock
+ * (`WORLD.BAND_MINUTES_PER_TICK`): the tick never hands the band more time than
+ * these slices cover, so this loop always covers what it is given and the
+ * remainder is zero. Handing the band nine-day slices is not a coarser world but
+ * a dead one — every body would starve in the same instant, because no decision
+ * fits inside the slice — so the answer to a faster request is a slower
+ * calendar, not a band that skips its own life. `bandSkipped` stays a field of
+ * the state because an old snapshot or a longer tick interval can still owe the
+ * band minutes; when that happens they are counted here and reported in
+ * `world.band` rather than hidden.
  */
 function stepBand(rt: WorldRuntime): SimEvent[] {
   const out: SimEvent[] = [];
@@ -1027,6 +1044,27 @@ export function tickIntervalMs(): number {
 /** Simulated minutes advanced by one tick at 1x. */
 export function simMinutesPerTick(): number {
   return (tickIntervalMs() / 1000) * WORLD.SIM_MINUTES_PER_REAL_SECOND;
+}
+
+/**
+ * The fastest rung of the ladder this host can actually live, as a stored
+ * speed: the largest preset whose minutes-per-tick fit inside what one tick may
+ * pay for the band (`WORLD.BAND_MINUTES_PER_TICK`).
+ *
+ * At the 250 ms default that is 256× (12.8 minutes a tick); 512× would ask for
+ * 25.6 and be refused. It is not a cap on the world and not a cap on the state:
+ * it is the pace at which the calendar and the people keep the same time, and it
+ * is what a request for more is answered with, so no header ever advertises a
+ * fast-forward that only skips lives. Cohorts (S7) will raise it by letting a
+ * distant population be lived at a coarser grain.
+ */
+export function maxLiveSpeed(): number {
+  const perTick = simMinutesPerTick();
+  if (!(perTick > 0)) return WORLD.MAX_SPEED;
+  const ceiling = WORLD.BAND_MINUTES_PER_TICK / perTick;
+  let best: number = WORLD.SPEED_PRESETS[0];
+  for (const speed of WORLD.SPEED_PRESETS) if (speed <= ceiling + 1e-9) best = speed;
+  return best;
 }
 
 /** Real seconds one simulated day takes at 1x — the documented pace of the world. */

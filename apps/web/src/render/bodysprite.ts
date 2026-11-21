@@ -96,6 +96,14 @@ export interface BodyLook {
   alive: boolean;
   action: string;
   /**
+   * Whether the world says this body is on the ground — lying or dead, from
+   * `postureOf` and carried in the view. It is read instead of re-deriving it
+   * from the action: a body that has decided to sleep is still walking to its
+   * bed, and laying it down on the strength of the decision drew a figure
+   * sliding over the grass (live world, 2026-11-21).
+   */
+  onGround: boolean;
+  /**
    * A covering the *world* has invented for this body (0/undefined = none).
    * Day 0 is `undefined`: no cloth exists, so the body is drawn in underwear.
    * When a clothing concept is written, this carries it and the figure dresses.
@@ -286,7 +294,8 @@ export const GAIT_SIM_SECONDS = GAIT_SECONDS * SIM_SECONDS_PER_REAL;
 
 export function poseFor(look: BodyLook, facing: number, moving: boolean, minutes: number): BodyPose {
   if (!look.alive) return { dir: screenDir(facing), frame: 0, lying: true, dead: true, moving: false };
-  const lying = look.action === 'sleep';
+  // The posture comes from the world, not from what the body intends to do next.
+  const lying = look.onGround;
   // Four frames per stride: the near leg forward, passing, the far leg forward,
   // passing. Two frames read as a limp at every speed.
   const step = Math.floor((minutes * 60) / GAIT_SIM_SECONDS);

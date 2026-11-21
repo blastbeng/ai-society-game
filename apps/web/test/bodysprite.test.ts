@@ -9,7 +9,7 @@ import { HUMAN_HEIGHT_PX, MIN_HUMAN_PX, ZOOM_LEVELS, bodyScreenPx } from '../src
 function look(over: Partial<BodyLook> = {}): BodyLook {
   return {
     id: 'x-1', sex: 'female', skin: 1, hair: 2, hairStyle: 1, build: 1, heightM: 1.72,
-    injury: 0, alive: true, action: 'wander', ...over,
+    injury: 0, alive: true, action: 'wander', onGround: false, ...over,
   };
 }
 
@@ -81,7 +81,7 @@ describe('a body is drawn as a body, at a legible size', () => {
     expect(dirs.size).toBe(8);
     expect(screenDir(9)).toBe(1);
     expect(screenDir(-1)).toBe(7);
-    expect(poseFor(look({ action: 'sleep' }), 2, false, 0).lying).toBe(true);
+    expect(poseFor(look({ action: 'sleep', onGround: true }), 2, false, 0).lying).toBe(true);
     expect(poseFor(look({ alive: false }), 2, false, 0).dead).toBe(true);
     // A wounded body is a different sprite from a healthy one: the wound is in
     // the key, so the map cannot draw a healthy figure over a broken body.
@@ -133,8 +133,13 @@ describe('a body asleep lies on the grass as a body, not as a bundle', () => {
   });
 
   it('keeps the sleeper and the dead on the ground, and the living on their feet', () => {
-    expect(poseFor(look({ action: 'sleep' }), 2, false, 0).lying).toBe(true);
+    expect(poseFor(look({ action: 'sleep', onGround: true }), 2, false, 0).lying).toBe(true);
     expect(poseFor(look({ action: 'forage' }), 2, true, 0).lying).toBe(false);
+    // A sleeper still walking to its bed is on its feet: the pose follows the
+    // posture the world reports, never the intention inside it.
+    const toBed = poseFor(look({ action: 'sleep', onGround: false }), 2, true, 0);
+    expect(toBed.lying).toBe(false);
+    expect(toBed.moving).toBe(true);
     // The gait is a clock of the world, not a frame counter: the legs change
     // once per footfall of *real* time — `GAIT_SECONDS` of it — and they are
     // still when the body is still.

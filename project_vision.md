@@ -5695,3 +5695,65 @@ get those, and it is the next bathymetry unit if the world asks for it.
 `ops@192.0.2.12` (16 cores, 60 GB) as the operator instructed; the Pi kept only the arm64
 `docker build` and the systemd restart. Full suite: **102 files / 1 037 tests**, typecheck clean,
 build green.
+
+## Session 83 — one clock, because a history its people did not live is not a history (2026-11-21)
+
+**The decision.** *The calendar cannot run ahead of the band.* A tick advances the world's clock
+by at most `WORLD.BAND_MINUTES_PER_TICK` (`BAND_SLICES_MAX` 8 × `BODY.MAX_STEP_MINUTES` 2 = 16
+simulated minutes), and a speed request above what the host can live in that budget is answered
+with the fastest rung it can (`maxLiveSpeed()`: **256×** at the 250 ms tick) — at the API, when a
+world is loaded, and again in the tick as the guarantee. `sim.bandSkipped` is now a counter that
+stays at 0; a non-zero value means the tick interval has been configured longer than the band can
+pay for, and it is still published rather than hidden.
+
+**What it replaces, and why the old choice was wrong.** Until session 82 the calendar took the
+whole request (`row.tick += minutesPerTick × speed`) and the band lived at most 16 minutes of it;
+the rest was *counted* in `bandSkipped` and the band's clock snapped forward. The reasoning was
+recorded in `params.ts` and was that the count made the loss honest: "a fast-forward is a measured
+loss of population fidelity and never an invisible one". The count was honest. The world was not,
+because the band's *biology* is read off the same calendar: `ageYearsAt`, the ovulation cycle,
+`pregnant.dueAt`, `nursingUntil`, old age. The live `society` world on 2026-11-21 had reached
+**11 200 calendar days with 11 189 of them skipped**: its people were 42.5 years old having lived
+eleven days, four of them had died of an age they never lived, and thirty years of chronicle held
+two births. That is the owner's report *"I never see anyone born"*, and it was not a defect of the
+reproduction code — `reproduction.test.ts` is green and a band conceives in its first weeks and
+delivers at 280 days.
+
+**The alternative that was rejected.** Give the band a second clock of *lived* minutes and read
+only biology off it, leaving the calendar to the weather, the sky and the chronicle. It fixes ages
+and gestations in a smaller diff, and it was rejected because everything else the band writes is
+stamped with the world's clock — memories, the journal, the Codex provenance, the chronicle of a
+birth — and two clocks that disagree would put a person's childhood in one year and their
+invention in another. One clock that waits is a smaller lie than two clocks that cannot be
+reconciled.
+
+**The cost, measured.** At the 250 ms tick the fastest honest rung is 256×: a simulated day every
+28 s, a year in **2.9 h**, a gestation in **2.2 h**. Above that the world no longer goes faster; it
+waits. This is the price of the state not being truncated, and it is paid until **cohorts (S7)**
+let a distant population be lived at a coarser grain — the abstraction already named in the old
+comment as the way out. The ladder itself is unchanged (20 rungs to 524288×), because a rung is a
+request and the answer to it is a fact about the host: choosing 524288× stores 256× and the header
+then shows the pace the world is actually keeping.
+
+**The posture defect of the same session.** `postureOf` tested `action === 'sleep'` before the walk,
+so a body that had decided to sleep was `lying` for the whole walk to its bed: 3 953 steps of a
+"lying" body in motion in a 20-day probe, 2 339 of them before it had arrived anywhere. The order
+is now walking → lying → standing, and the answer is computed **once** in the state and published
+as `BodyView.onGround`. The sprite, its shadow and its hit box read that one flag; the three
+`action === 'sleep'` guesses in `apps/web/src/render/world.ts` and the one in `bodysprite.ts` are
+gone. The rule this leaves behind: *a drawing never re-derives a state the simulation already
+knows* — a second derivation is a second source of truth, and it drifts.
+
+**Not changed, by Rule Zero.** Burial and burial rites do not exist and were not written: `mourn`
+(standing by the dead) is what the world has invented. Corpses decompose on their own —
+`decayAfter`, 0.09/day at 15 °C, ×2 per 10 °C, removed at `GONE_AT` 0.995 — and the four corpses
+in the live state sat at `decay` 0.20–0.71 because the band had lived eleven days, not because
+nothing buried them.
+
+**Open, declared.** (1) The existing `society` world is not repaired: its ages were baked by the
+bug and a migration that re-aged its people would be inventing a past. A reset starts a coherent
+band; the old world keeps its history. (2) A host configured with a tick interval longer than 16
+minutes of band time per tick (`TICK_INTERVAL_MS` above ~80 s) would still skip, counted in
+`bandSkipped`. (3) The speed ladder's upper rungs are now requests the host cannot honour; the
+dropdown stores and shows the honoured rung, but the ladder itself is unchanged until cohorts make
+the upper rungs real.
