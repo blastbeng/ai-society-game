@@ -5489,3 +5489,66 @@ weighing more shards weighs them against it.
 397 s wall and 47 s of `images`. The boot step's output is in the log: `server image node v22.23.5`,
 `server bundle present`, `web image serves the SPA`, and the stub's `{"ok":true,"path":"/api/health"}`
 returned through nginx.
+
+## Session 80 — a face is what it is made of (2026-11-21)
+
+**The debt this closes.** Session 79 gave the ground a substance: a tile carries a `material`
+and a `paint` variant, and a terrace the player digs into clay is drawn as clay on top — but
+its *riser* was still the biome's wall art. A pit in a meadow showed meadow-coloured rock, a
+mound of gravel showed the meadow's stone, and a mound three levels high showed the same
+texture stretched. The declared debt was exact: "the vertical faces of a moved terrace still use
+the biome's wall art; wall art per material is the next unit."
+
+**What was wrong, in one sentence.** The renderer treated a face as a property of the *place*
+(the biome) when it is a property of the *substance* the ground is made of — which is precisely
+the confusion Rule Zero forbids in the other direction: the biome is physical, and so is what a
+cliff is cut from.
+
+**The decision — a face is a body, a bank and a brim.** Three parts, because they answer three
+different questions, and collapsing them was the old bug:
+
+- the **body** is the substance: its colours are `MATERIALS[material].ground`, its cliff gradient
+  darkens the lip and lightens the foot exactly as before, and each of the nine substances has
+  its own *grain* — `rock` strata, `gravel` pebbles, `sand` ripples, `silt` laminations, `clay`
+  wide bands with short wandering cracks, `soil` crumb, `peat` fibres, `snow` drifts, `ice`
+  sheen. The grain is a drawing of the material, not a label: nothing in the atlas says "clay".
+- the **bank** is the neutral shape a one-level step needs: no substance is exposed when a tile
+  rises by a single level, so the riser is a plain vertical face the colour of the ground above,
+  tinted per tile. This is why `faceTone` returns the ground tone *exactly* for `levels === 1` —
+  a one-level step must not read as a cliff.
+- the **brim** is the lip: two or three pixels of the ground above laid over the top of the
+  riser, plus a handful of darker clumps where the cut broke. A cut edge is neither the
+  substance below nor the lawn above; it is the ground above, seen edge-on, and without it every
+  terrace reads as a decal pasted onto the landscape.
+
+**The split in code.** `apps/web/src/render/face.ts` now owns the vocabulary — `faceOf(material)`
+(the body's tones and grain), `coverOf(biome, earth)` (what is on top: the laid earth first, the
+biome's own ground otherwise), `coverTint(colour, tone)` (a neutral cover multiplied by a tone
+without changing its hue). `textures.ts` bakes `face:<material>:<levels>:<variant>` instead of
+`wall:<biome>:<levels>:<variant>`, and `WALL_GROUPS`/`wallGroupFor`/`drawWall` are **deleted** —
+one art path for risers, not two. `world.ts` draws body + brim at the same anchor and flip, the
+brim scaled and tinted with the cover, its z-index a tenth above the body's so it lies on the
+lip and never fights it.
+
+**The trade-off, measured.** The atlas gained faces for nine substances × ten heights × two
+variants (180 bodies) and lost nine biome groups × ten × two; the bake is larger by roughly 40 %
+of the cliff page and still one 4096² atlas, unchanged in count. A face is now chosen by material
+instead of biome, so a dug pit and the cliff beside it can differ — which is the point.
+
+**What was rejected.** A per-biome × per-material matrix (90 groups, and no biome art for
+substances the biome never holds); drawing the brim as part of the body (it must be tinted with
+the *cover*, which the body does not know); keeping `drawWall` for the one-level case (one art
+path, or the old bug returns the moment someone edits only one).
+
+**What proves it.** `apps/web/test/face.test.ts` (9 tests, four of them new) asserts the split
+rather than the pixels: the body is the material's own tones and its grain; all nine grains are
+pairwise distinct; `coverOf('meadow','clay')` is the clay cover and not the meadow's;
+`coverTint('#c86432',128) === 0x643219` (each channel halved, hue intact) and clamps. Five
+captures kept in `docs/verification/`: a clay mound before and after (the terrace now reads as
+cut clay with a lit lip), a meadow pit (the excavation is soil, not rock), a gravel mound (pebbles,
+not meadow stone) and a three-level clay face (grain repeats but does not stretch into planks).
+Full suite on the x86 host: 100 files / 1023 tests in 193.6 s, typecheck clean, build green.
+
+**Open, declared.** A pale grid pattern appears on the water surface where water tiles meet a
+raised terrace — visible in the before/after gravel captures, unrelated to this unit. It is a
+water/terrace interaction, not a face bug, and it is the named next graphical unit.

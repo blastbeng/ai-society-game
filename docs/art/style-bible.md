@@ -744,3 +744,50 @@ once, nearest the centre of the screen first, so a market full of foragers canno
 cost the frame. Everyone not drawn is still in the world, still on the map and still
 in the inhabitants drawer; the layer has its own switch beside the other layers for
 whoever wants the map bare.
+
+## 19. Vertical faces: a face is what it is made of
+
+A riser between two elevation levels is **cut from the ground it exposes**. It is never painted
+with the art of the place, and never stretched from one texture.
+
+**The three parts, always all three.**
+
+| part | what it answers | how it is drawn |
+| --- | --- | --- |
+| **body** | what substance is exposed | `MATERIALS[material].ground` tones + that material's grain |
+| **bank** | the neutral one-level step | plain vertical face, light at the top, dark at the foot, tinted with the cover |
+| **brim** | the lip of the cut | 2–3 px of the cover laid over the top of the riser + 9 darker clumps, no mask |
+
+**Grain per substance** (a drawing of the matter, never a label or an icon):
+
+| substance | grain | reads as |
+| --- | --- | --- |
+| rock | strata | horizontal bedding bands, slightly wandering |
+| gravel | pebbles | small rounded clumps, varying value |
+| sand | ripples | fine cross-bedded lines, diagonal |
+| silt | laminations | many very thin horizontal layers |
+| clay | cracks | 4 wide bands, 8 thin layers, 5 short wandering cracks |
+| soil | crumb | loose granular speckle |
+| peat | fibres | short vertical/oblique strands |
+| snow | drifts | soft wide lobes, bright |
+| ice | sheen | vertical highlight streaks, pale blue |
+
+**Rules.**
+
+1. A one-level step is a **bank**, never a substance face: no rock is exposed by a 20 px rise.
+   `faceTone` returns the ground tone unchanged at `levels === 1`.
+2. The **brim is always tinted with the cover above**, never with the cliff tone; a dark brim
+   reads as a shadow and a missing lip.
+3. The brim sits **0.1 z-index above** its body at the same anchor and flip — it lies on the lip,
+   never beside it.
+4. Grain scales with the face height, so a 2-level and a 32-level face of the same material share
+   the vocabulary but not the density: grain repeats, it never stretches into planks.
+5. Nothing about a face may name a culture, a place or a biome. The biome decides **what is on
+   top**; the material decides **what the cut shows**.
+
+**Forbidden.** Biome wall art used as a riser for moved ground; a substance face tinted with the
+cliff gradient *and* the material colour (it goes muddy); a brim without clumps (a clean band
+reads as a UI rule); identical grain for two substances.
+
+**Verification.** `apps/web/test/face.test.ts` asserts the split (body tones, distinct grains,
+cover precedence, tint). Captures: `docs/verification/face-substance-*.png`.

@@ -11,6 +11,23 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-21, session 80): **a face is what it is made of, and its lip
+  is the ground it was cut from.** Session 79 gave the ground a substance and left
+  the risers as the declared open item: every vertical face was still keyed to a
+  four-way biome group, so a pit cut into a meadow had meadow-brown walls, a
+  causeway of gravel ended in the rock of the field it crossed, and a raised mound
+  of clay kept a **grass-green fringe on every terrace**. A face is now two
+  textures on one anchor — the *body*, one bake per material with the grain that
+  substance breaks into (bedding planes, loose stones, ripples, laminae,
+  desiccation cracks, crumbs and roots, fibres, drifts, sheen), and the *brim*,
+  baked neutral and tinted with the colour the tile above actually renders at
+  (`coverOf`/`coverTint`). A step of one level stays a neutral bank tinted the
+  same way, so a meadow's contours still read as grass and a clay terrace reads as
+  clay. Nine substances and three textures instead of the thirty-six pairs, the
+  tint never mixes two substances, and the brim is stretched by its body's own
+  factor so the diagonals meet on a stretched height. Measured on the same mound:
+  see `docs/verification/face-substance-clay-mound-before.png` against
+  `face-substance-clay-mound.png`. Section below.
 - Added (2026-11-20, session 79): **the sky does not blink at warp.** The owner's
   report — *raising the speed makes the screen flash between day and night* — was a
   sampler artefact, not a simulation one: at 262144× a world day lasts 27 ms, so a
@@ -7079,6 +7096,91 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 80 — a face is what it is made of (2026-11-21)
+
+- **Why this unit.** Session 79 ended with an explicit declaration: *"Still open,
+  declared: the vertical faces of a moved terrace still use the biome's wall art,
+  so a pit in a meadow has grass-green walls; wall art per material is the next
+  unit of this line."* The audit of that session's own screenshots made it plain
+  how wrong it was: a mound of laid clay came out with a **grass-green fringe on
+  every terrace** — the lip of the meadow it had been raised on. A face was keyed
+  to `wallGroupFor(biome)` (four groups: green, dry, snow, rock), so no face could
+  ever say what it was made of.
+- **Unit of work.** A riser is two things, and they are now drawn as two textures
+  on the same anchor:
+  - the **body** is the substance the cut exposes. It is baked once per material
+    (`face:<material>:<height>:<variant>`) in the material's own three tones, with
+    the grain that substance breaks into (`FACE_GRAIN`: bedding planes for rock,
+    loose stones for gravel, ripples for sand, laminae for silt, desiccation
+    cracks for clay, crumbs and root hairs for soil, fibres for peat, drifts for
+    snow, sheen and fractures for ice). The sprite is tinted with the ground's own
+    tone a step below it (`faceTone`) — it multiplies the substance by the light,
+    never by another substance;
+  - the **brim** is the cover the cut was made from, baked neutral once
+    (`brim:<variant>`) and tinted with the colour the tile above renders at
+    (`coverOf(biome, earth)` → `MATERIALS[earth].ground[0]` when a hand laid the
+    ground, else `BIOMES[biome].ground[0]`). It is stretched by the *same factor*
+    as its body, so on a height the atlas rounds up the two diagonals still meet.
+  A step of **one** level keeps the rule of session 78 — it is the ground grading
+  itself — so it is a single neutral bank (`bank`) tinted with the cover's own
+  colour: a meadow's contour lines stay grass, a clay terrace becomes clay. Files:
+  `apps/web/src/render/face.ts` (the substance/cover split, `faceOf`,
+  `FACE_GRAIN`, `coverOf`, `coverTint`), `apps/web/src/render/textures.ts`
+  (`drawBank`, `drawBody`, `drawBrim`, the bake loop, `Art.body`/`Art.bank`/
+  `Art.brim`; `WALL_GROUPS`, `wallGroupFor` and `drawWall` deleted),
+  `apps/web/src/render/world.ts` (`addWall`: body + brim, the tint rule), and four
+  new cases in `apps/web/test/face.test.ts`.
+- **Art gate.** Captures this session (`scripts/capture.mjs` on the dev server,
+  local Chromium + SwiftShader, `?preview=1`; no remote browser MCP configured):
+  `docs/verification/face-substance-clay-mound-before.png` and
+  `face-substance-clay-mound.png` (the same raised clay mound, same camera: green
+  fringes and meadow-brown walls against clay through and through),
+  `face-substance-meadow-pit.png` (a pit cut in the meadow: soil walls with the
+  meadow's thin green brim still on the lip), `face-substance-gravel-mound.png`
+  (a gravel causeway: stones, grey-tan throughout) and
+  `face-substance-tall-clay.png` (a 64 m scarp: the brim meets a *stretched* body
+  with no gap, and clay reads as clay at the base). The harness's `--shift` path
+  recorded as broken in session 79 **works on this build** (`--shift x,y,r,drop,
+  spread,material[,raise|dig]` drew every face in these captures), so that README
+  debt is closed.
+- **Measured.** The wall set went from 88 frames (4 groups × 11 heights × 2) to
+  198 bodies (9 materials × 10 heights × 2) + 2 brims + 1 bank, i.e. 0.84 M texels
+  to 1.88 M texels — **+4.1 MB of texture memory** in the same 4096² atlas, no
+  extra draw call per face beyond the brim (a face is two sprites where it was
+  one). Atlas capacity is 67 MB and the page starts every frame from it; the
+  pixel path is unchanged.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines):
+  the only hits are `Math.min(… W - 1 …)` inside the grain painters (clamping a
+  pixel to its frame, not a list to a length) and `Math.max(0, Math.min(255, …))`
+  in `coverTint` (a byte). No list is truncated, nothing about the world is
+  bounded, nothing is stored: a face is derived from the tile.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero hits. No
+  state machine ends the world; no UI element asks the player for a goal; the
+  deployed world kept ticking through this session.
+- **2D isometric audit.** The change is inside the 2D sprite pipeline: two
+  atlas frames per face, the same isometric parallelogram mask, the same
+  y-sorted `groundLayer`, the same elevation state. `grep -niE
+  "three|babylon|voxel|mesh|orbitcontrols|perspectivecamera"` on the added lines →
+  zero.
+- **Scale audit.** No scale parameter touched: `TILE_PX`, `HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS`, `DEFAULT_ZOOM` are untouched and no sprite of a body, prop or
+  plant changed size. The captures are all at 1×.
+- **Purity.** Diff grep for `religion|tribe|chief|currency|caste|clan|nation` →
+  zero. A grain is a physical habit of a substance, not a cultural word.
+- **Determinism.** A face is a pure function of the tile (material, cover,
+  dropped levels, `paint`, hillshade). Nothing new is stored, nothing reads the
+  wall clock, nothing calls a model or the gateway: two runs of the same seed draw
+  the same faces.
+- **Verification.** Full suite and bundles on the x86 host
+  (`ssh ops@192.0.2.12`, tree at `c207532`): typecheck of all six projects
+  clean, `vitest run` **100 files / 1023 tests passed in 193.6 s** (baseline
+  before the change: 100 files / 1019 tests), `npm run build` green
+  (`✓ built in 2.19 s`). New tests: `apps/web/test/face.test.ts` (`what a face is
+  made of`, four cases: the body is the material's own tones; every substance has
+  its own grain; the cover is the laid earth first; the neutral cover is tinted by
+  tone without changing hue).
 
 ### Session 79 — the ground is made of something (2026-11-20)
 
