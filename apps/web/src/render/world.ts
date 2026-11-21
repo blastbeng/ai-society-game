@@ -17,7 +17,7 @@ import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIG
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type SkyPhase, type SkyState } from './sky';
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
-import { faceTone } from './face';
+import { coverOf, coverTint, faceTone } from './face';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
@@ -2675,10 +2675,32 @@ export class WorldEngine {
     // fence every stream with grey stripes. Depth is expressed by water colour.
     if (diff <= 0) return;
     const levels = Math.max(1, Math.round(diff));
+    // A face is drawn in two parts, because it is two things. The *body* is the
+    // substance the cut exposes (`MATERIALS`): a causeway of gravel ends in
+    // gravel, a pit in clay has clay walls, an ice scarp is ice. The *brim* is
+    // the cover hanging over it, in the colour the ground above renders at — the
+    // grass of a meadow's scarp, the clay of a raised causeway, white over snow.
+    //
+    // Both used to be keyed to a four-way biome group, so every face was
+    // meadow-brown whatever it was made of, and a raised mound of clay kept a
+    // grass-green fringe on every terrace of the meadow it was built on.
+    const cover = coverOf(tile.biome, tile.earth);
+    // A one-level step is the ground grading itself: it takes the tone of the
+    // grass above it, exactly (the face is a 20 px band along every contour line
+    // of a meadow), and nothing but a neutral ramp tinted with the cover — any
+    // brightness or dice of its own turned every gentle slope into a striped
+    // staircase across the screen.
+    //
+    // A real cliff is a *shadowed* face, and it used to be tinted 232–252, i.e.
+    // nearly white: the brightest thing the map drew at every hour, and under a
+    // night veil a row of pale quads following the landform. It now takes the
+    // ground's own tone, a step below it (`faceTone`): a rock face is lit by the
+    // sky only at its lip, so it must sit *under* the grass above it.
+    const tone = faceTone(groundTone, levels, tile.paint);
     // Two baked variants of every face, picked per tile: a forty-tile terrace
     // made of one texture repeats the same six stones forty times.
-    const wall = this.art.wall(tile.biome, levels, tile.paint);
-    const sprite = new Sprite(wall.texture);
+    const body = levels <= 1 ? null : this.art.body(tile.material, levels, tile.paint);
+    const sprite = new Sprite(body ? body.texture : this.art.bank());
     if (dir === 'se') {
       sprite.anchor.set(0, 0);
       sprite.position.set(sx + 32, sySurface + 16);
@@ -2688,23 +2710,11 @@ export class WorldEngine {
       sprite.position.set(sx - 32, sySurface + 16);
     }
     sprite.height = levels * LEVEL_PX + 16;
-    // One face texture per (biome, height) is reused along a whole terrace. A
-    // mirror and a small tonal step per tile break the ribbon: without them a
-    // 40-tile cliff repeats the same six stones forty times.
-    //
-    // A one-level step, though, is the ground grading itself: it takes the tone
-    // of the grass above it, exactly. The face is a 20 px tall band along every
-    // contour line of a meadow, so a face painted at its own brightness — or at
-    // a dice roll of its own, as it was — turned every gentle slope into a
-    // striped staircase across the screen.
-    //
-    // A real cliff is a *shadowed* face, and it used to be tinted 232–252, i.e.
-    // nearly white: the brightest thing the map drew at every hour, and under a
-    // night veil a row of pale quads following the landform. It now takes the
-    // ground's own tone, a step below it (`faceTone`): a rock face is lit by the
-    // sky only at its lip, so it must sit *under* the grass above it.
-    const v = faceTone(groundTone, levels, tile.paint);
-    sprite.tint = (v << 16) | (v << 8) | v;
+    // The bank is neutral and takes the cover's own colour; the body is baked in
+    // the substance's colours and takes only the shade of the ground it stands
+    // under, so the tint multiplies the material with the light and never mixes
+    // two substances.
+    sprite.tint = body ? (tone << 16) | (tone << 8) | tone : coverTint(cover, groundTone);
     // The face stands on the south edge of its tile and is covered by the
     // ground of the tile in front of it unless it is drawn *after* that tile.
     // Sorting it with its own tile is what turned every terrace into a hairline.
@@ -2714,6 +2724,21 @@ export class WorldEngine {
       sprite.alpha = 0.9;
     }
     add(sprite);
+    if (body) {
+      // The cover over the cut: the same anchor and the same stretch as the
+      // body, so the two diagonals meet exactly at every terrace height.
+      const brimArt = this.art.brim(tile.paint);
+      const brim = new Sprite(brimArt.texture);
+      brim.anchor.set(0, 0);
+      brim.position.set(dir === 'se' ? sx + 32 : sx - 32, sySurface + 16);
+      if (dir === 'se') brim.scale.x = -1;
+      brim.height = brimArt.height * (sprite.height / body.height);
+      // The brim is the ground above, in the ground's own light: a lip that
+      // carried the face's shade would read as a dark line ruled over the edge.
+      brim.tint = coverTint(cover, groundTone);
+      brim.zIndex = sprite.zIndex + 0.1;
+      add(brim);
+    }
   }
 
   private unloadChunk(key: string, view: ChunkView): void {

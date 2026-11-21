@@ -13,6 +13,7 @@ import {
 import {
   canvas, hardParallelogramMask, jaggedTriangle, mix, mulberry32, organicDiamondMask, rgba, shade, softBlob, speckle, stroke,
 } from './paint';
+import { faceOf } from './face';
 
 /**
  * The entire visible art set is painted here, deterministically, from the same
@@ -433,50 +434,67 @@ function drawWater(
 }
 
 // ---------------------------------------------------------------------------
-// Cliffs
+// Faces: the substance below, the cover above
 // ---------------------------------------------------------------------------
 
-type WallGroup = 'green' | 'dry' | 'snow' | 'rock';
+/**
+ * The heights a body is baked at. The sprite is stretched to the exact terrace
+ * difference, so a handful of tall frames keeps the single atlas small without
+ * ever drawing a cliff at the wrong height.
+ */
+const WALL_HEIGHTS: number[] = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+/** The width of every face frame; the sprites stand on the tile's south edge. */
+const FACE_W = 32;
+/** How far the cover hangs over a cut, in pixels, before its own dice. */
+const BRIM_DEPTH = 8;
 
-const WALL_GROUPS: Record<
-  WallGroup,
-  { rock: [string, string, string]; top: string; moss: string; bank: string; snow?: boolean }
-> = {
-  // `top` is the *lit* colour of the palette, which is right for the grass lip
-  // hanging over a cliff. It is too bright for the riser of a one-level step:
-  // that face covers a contour line and must read as the ground itself. `bank` is
-  // therefore the colour the ground actually renders at, sampled from the map, so
-  // a rolling meadow has no pale ribbon following every contour it crosses.
-  green: { rock: ['#6f5a40', '#55432d', '#897050'], top: '#6f9f49', moss: '#557a3e', bank: '#3f7531' },
-  dry: { rock: ['#b08a63', '#8a6746', '#c8a379'], top: '#a89c63', moss: '#7f7749', bank: '#c8aa73' },
-  snow: { rock: ['#88949d', '#66737d', '#a8b6bf'], top: '#e7f0f1', moss: '#c7d7dd', bank: '#dfe8ea', snow: true },
-  rock: { rock: ['#726c62', '#534e47', '#8b8477'], top: '#777265', moss: '#5e6a50', bank: '#78736a' },
-};
-
-export function wallGroupFor(biome: BiomeId): WallGroup {
-  if (biome === 'snow' || biome === 'glacier') return 'snow';
-  if (biome === 'beach' || biome === 'desert' || biome === 'colddesert' || biome === 'badlands'
-    || biome === 'steppe' || biome === 'prairie' || biome === 'savanna') return 'dry';
-  if (biome === 'alpine' || biome === 'volcanic' || biome === 'ocean' || biome === 'shallow') return 'rock';
-  return 'green';
+/**
+ * A step of one terrace: the ground grading itself, drawn neutral.
+ *
+ * Nothing is drawn on it beyond the ramp. The lip, the tufts and the rock dashes
+ * that used to sit here were the dotted sawtooth the eye picked out across a
+ * whole meadow at 1x, and the ramp used to fall far enough to paint every
+ * contour of a rolling field as a dark ribbon — a hedge maze with no hedges.
+ * The tint is the cover's own colour (`coverTint`), so a meadow's bank is its
+ * grass and a causeway's bank is the clay it was laid from.
+ */
+function drawBank(ctx: CanvasRenderingContext2D): void {
+  const W = FACE_W;
+  const H = LEVEL_PX;
+  const totalH = H + 16;
+  const topAt = (x: number): number => (x / W) * 16;
+  for (let x = 0; x < W; x++) {
+    const yTop = topAt(x);
+    // A neutral ramp, white at the lip and about a tenth down at the base: the
+    // tint can only darken its texture, so the lit lip is 255 and the rest is
+    // relative to it.
+    const g = ctx.createLinearGradient(0, yTop - 2, 0, yTop + H + 2);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.28, '#f2f2f2');
+    g.addColorStop(1, '#e4e4e4');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, yTop - 2, 1, H + 4);
+  }
+  hardParallelogramMask(ctx, W, totalH, 16, H);
 }
 
 /**
- * Wall art is baked at four cliff heights and the sprite is stretched to the
- * exact terrace difference. A handful of tall frames keeps the single atlas
- * small without ever drawing a cliff at the wrong height.
+ * The body of a riser: the substance the cut exposes, in its own three tones
+ * (`faceOf`), with the grain that substance breaks into.
+ *
+ * A cliff is a shadowed face — it sees half the sky — so it is painted from its
+ * lit top down to a dark base, and the per-tile tint (`faceTone`) keeps it a
+ * step below the ground it rises from.
  */
-const WALL_HEIGHTS: number[] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
-
-function drawWall(
+function drawBody(
   ctx: CanvasRenderingContext2D,
-  group: WallGroup,
+  material: MaterialId,
   levels: number,
   seed: number,
   mirror = 0,
 ): void {
-  const def = WALL_GROUPS[group];
-  const W = 32;
+  const { tones, grain } = faceOf(material);
+  const W = FACE_W;
   const H = levels * LEVEL_PX;
   const totalH = H + 16;
   const rnd = mulberry32(seed);
@@ -491,123 +509,283 @@ function drawWall(
   // forty-tile terrace. The mirror only moves the *detail* along the face — the
   // silhouette stays put, or the face would be torn out of its tile.
   const flipX = (x: number): number => (mirror ? W - 1 - Math.floor(x) : Math.floor(x));
-  // A one-terrace step is a bank, not a wall. The gradient used to fall to
-  // -0.44 of the ground tone, which painted every meadow terrace as a dark green
-  // ribbon and turned rolling grassland into a hedge maze at 1x and 0.75x. A bank
-  // is read by a lit lip and a contact shadow, not by a dark body.
-  // The bank still fell to -0.24 of the ground tone and its contact shadow was
-  // painted as strongly as a cliff's: over rolling grassland that drew a dark
-  // ribbon stepping across the whole screen at 1x and 0.75x — a hedge maze with
-  // no hedges in it. A gentle step is now a lit lip fading into its own slope,
-  // and only a real cliff keeps a dark base.
-  // The bank's base tone is the ground's own average, not the palette's top
-  // colour: `def.top` is the lit grass of the palette and the painted ground
-  // dithers around a tone about a seventh below it, so a face keyed to `top`
-  // came out as a pale stripe following every contour of the meadow.
-  const stops: [number, number][] = levels <= 1
-    ? [[0, 0.04], [0.28, -0.03], [1, -0.09]]
-    : [[0, 0.1], [0.5, 0], [1, -0.34]];
+  const lit = shade(tones[1], 0.02);
+  const dark = shade(tones[2], -0.06);
+  const deep = shade(tones[2], -0.24);
 
   // The face is painted two pixels past the mask on both sides: the mask keeps a
   // two-pixel tolerance band to close the seams against the neighbouring tiles,
   // and an unpainted pixel there would come out pure black.
+  const stops: [number, number][] = [[0, 0.1], [0.5, 0], [1, -0.34]];
   for (let x = 0; x < W; x++) {
     const yTop = topAt(x);
     const g = ctx.createLinearGradient(0, yTop - 2, 0, yTop + H + 2);
-    for (const [t, v] of stops) g.addColorStop(t, shade(levels <= 1 ? def.bank : def.rock[0], v));
+    for (const [t, v] of stops) g.addColorStop(t, shade(tones[0], v));
     ctx.fillStyle = g;
     ctx.fillRect(x, yTop - 2, 1, H + 4);
   }
 
-  if (levels > 1) {
-    // Rock strata: irregular bands in face coordinates, following the slope.
-    for (let i = 0; i < 22; i++) {
-      const x0 = Math.floor(rnd() * W * 0.4);
-      const d = rnd() * H;
-      const len = 10 + rnd() * (W - x0);
-      const h = 1 + rnd() * (3 + H * 0.12);
-      ctx.globalAlpha = 0.1 + rnd() * 0.16;
-      ctx.fillStyle = rnd() < 0.55 ? shade(def.rock[2], -0.05) : shade(def.rock[1], 0.04);
-      ctx.beginPath();
-      for (let k = 0; k <= 4; k++) {
-        const x = flipX(Math.min(W - 1, x0 + (len * k) / 4));
-        ctx.lineTo(x, topAt(x) + d + (rnd() - 0.5) * 2);
-      }
-      for (let k = 4; k >= 0; k--) {
-        const x = flipX(Math.min(W - 1, x0 + (len * k) / 4));
-        ctx.lineTo(x, topAt(x) + d + h);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-    // Cracks.
-    for (let i = 0; i < 6; i++) {
-      let x = 3 + rnd() * (W - 6);
-      let d = rnd() * H * 0.75;
-      const pts: [number, number][] = [];
-      const n = 3 + Math.floor(rnd() * 4);
-      for (let k = 0; k < n; k++) {
-        const px = flipX(x);
-        pts.push([px, topAt(px) + d]);
-        x = Math.max(0, Math.min(W - 1, x + (rnd() - 0.5) * 4));
-        d = Math.min(H, d + 3 + rnd() * 8);
-      }
-      const px = flipX(x);
-      pts.push([px, topAt(px) + d]);
-      stroke(ctx, pts, '#332c26', 1, 0.45);
-    }
-    // Grass or snow lip along the top edge: the ground breaking off, two or three
-    // pixels of it and no more.
-    //
-    // It used to be `def.top` — the palette's *lit* grass — four to seven pixels
-    // deep with one pixel more every third column (`x % 3 === 0`), which is the
-    // ladder of pale dashes that followed every contour of the map and read as a
-    // rope laid on the meadow, at noon as much as at night. A lip is the ground
-    // it hangs over (`def.bank`, the tone the ground actually renders at), and
-    // snow keeps its own, because snow lies on a lip and *is* the brightest thing
-    // on the ground.
-    const lip = 2 + Math.round(rnd() * 1);
+  // A band across the whole face, following the slope: the unit every grain is
+  // drawn in.
+  const band = (d: number, h: number, colour: string, alpha: number): void => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colour;
     for (let x = 0; x < W; x++) {
       const px = flipX(x);
-      ctx.fillStyle = shade(def.snow ? def.top : def.bank, (rnd() - 0.5) * 0.08);
-      ctx.fillRect(px, topAt(px), 1, lip + (x % 4 === 0 ? 1 : 0));
+      ctx.fillRect(px, Math.round(topAt(px) + d), 1, Math.round(h));
     }
-    // Moss and hangovers.
-    for (let i = 0; i < 9; i++) {
-      const px = flipX(rnd() * W);
-      ctx.globalAlpha = 0.25 + rnd() * 0.3;
-      ctx.fillStyle = def.moss;
-      ctx.fillRect(px, topAt(px) + lip + rnd() * 7, 1 + Math.floor(rnd() * 2), 2 + Math.floor(rnd() * 4));
-      ctx.globalAlpha = 1;
-    }
-    if (def.snow) {
-      ctx.globalAlpha = 0.75;
-      for (let i = 0; i < 14; i++) {
-        const px = flipX(rnd() * W);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(px, topAt(px) + 2 + rnd() * 5, 2, 1);
+    ctx.globalAlpha = 1;
+  };
+
+  switch (grain) {
+    case 'strata': {
+      // Bedding planes: irregular shelves, each a lit top over its own shadow.
+      for (let i = 0; i < 22; i++) {
+        const x0 = Math.floor(rnd() * W * 0.4);
+        const d = rnd() * H;
+        const len = 10 + rnd() * (W - x0);
+        const h = 1 + rnd() * (3 + H * 0.12);
+        const pts: [number, number][] = [];
+        for (let k = 0; k <= 4; k++) {
+          const x = flipX(Math.min(W - 1, x0 + (len * k) / 4));
+          pts.push([x, topAt(x) + d + (rnd() - 0.5) * 2]);
+        }
+        ctx.globalAlpha = 0.1 + rnd() * 0.16;
+        ctx.fillStyle = rnd() < 0.55 ? lit : dark;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+        for (let k = pts.length - 1; k >= 0; k--) ctx.lineTo(pts[k][0], pts[k][1] + h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
+      // Fractures.
+      for (let i = 0; i < 6; i++) {
+        let x = 3 + rnd() * (W - 6);
+        let d = rnd() * H * 0.75;
+        const pts: [number, number][] = [];
+        const n = 3 + Math.floor(rnd() * 4);
+        for (let k = 0; k < n; k++) {
+          const px = flipX(x);
+          pts.push([px, topAt(px) + d]);
+          x = Math.max(0, Math.min(W - 1, x + (rnd() - 0.5) * 4));
+          d = Math.min(H - 1, d + 3 + rnd() * 8);
+        }
+        const px = flipX(x);
+        pts.push([px, topAt(px) + d]);
+        stroke(ctx, pts, deep, 1, 0.45);
+      }
+      break;
     }
-  } else {
-    // A single terrace step is a grassy bank, not a rock face and not a hedge.
-    // It is read by its shading, not by drawn texture: a lit lip at the top, a
-    // mid body, and a shadow that dissolves into the tile in front of it.
-    // A bank is bare grass. The lit lip, the two rock dashes and the tufts that
-    // hung over it were the dotted sawtooth the eye picked out all over a
-    // meadow; the grass above the step already carries its own tufts.
-    // Nothing is drawn on it: a step of one level is the grass rolling, and any
-    // detail on the riser becomes a dotted line running across the whole map.
+    case 'pebbles': {
+      // A mass of separate stones, each one a lit face over its own shadow.
+      for (let i = 0; i < 34; i++) {
+        const px = flipX(rnd() * W);
+        const w = 1 + Math.floor(rnd() * 3);
+        const h = 1 + Math.floor(rnd() * 2);
+        ctx.globalAlpha = 0.14 + rnd() * 0.3;
+        ctx.fillStyle = rnd() < 0.5 ? lit : dark;
+        ctx.fillRect(px, Math.round(topAt(px) + rnd() * H), w, h);
+        ctx.globalAlpha = 1;
+      }
+      // A few beds the mass settles into.
+      for (let i = 0; i < 3; i++) band(rnd() * H, 1, deep, 0.12);
+      break;
+    }
+    case 'ripples': {
+      // Sand blows into ripples: shallow wave lines, loose grains between them.
+      for (let i = 0; i < 16; i++) {
+        const d = rnd() * H;
+        const x0 = Math.floor(rnd() * W * 0.5);
+        const len = 8 + rnd() * 20;
+        ctx.globalAlpha = 0.1 + rnd() * 0.14;
+        ctx.fillStyle = i % 2 ? lit : deep;
+        for (let k = 0; k <= 8; k++) {
+          const x = flipX(Math.min(W - 1, x0 + (len * k) / 8));
+          const y = topAt(x) + d + Math.sin(k * 1.6 + i) * 1.2;
+          ctx.fillRect(x, Math.round(y), 1, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+      for (let i = 0; i < 24; i++) {
+        const px = flipX(rnd() * W);
+        ctx.globalAlpha = 0.12 + rnd() * 0.16;
+        ctx.fillStyle = rnd() < 0.5 ? lit : dark;
+        ctx.fillRect(px, Math.round(topAt(px) + rnd() * H), 1, 1);
+        ctx.globalAlpha = 1;
+      }
+      break;
+    }
+    case 'laminations': {
+      // Silt settles in laminae: fine, even, almost horizontal shelves.
+      let d = 0;
+      let i = 0;
+      while (d < H) {
+        band(d, 1 + (i % 3 === 0 ? 1 : 0), i % 2 ? dark : lit, 0.1 + (i % 4) * 0.02);
+        d += 2 + rnd() * 3;
+        i++;
+      }
+      break;
+    }
+    case 'cracks': {
+      // Clay dries and parts: broad tonal sheets, thin layers, and the desiccation
+      // cracks that open down them. The layers are what keep the cracks from
+      // reading as a row of planks: without them nine near-vertical lines on a
+      // tall face were a fence.
+      for (let i = 0; i < 4; i++) band(rnd() * H, 3 + rnd() * 6, i % 2 ? lit : dark, 0.08);
+      for (let i = 0; i < 8; i++) band(rnd() * H, 1, i % 2 ? lit : dark, 0.06 + rnd() * 0.05);
+      for (let i = 0; i < 5; i++) {
+        let x = 2 + rnd() * (W - 4);
+        let d = rnd() * H * 0.5;
+        const pts: [number, number][] = [];
+        const n = 2 + Math.floor(rnd() * 3);
+        for (let k = 0; k < n; k++) {
+          const px = flipX(x);
+          pts.push([px, topAt(px) + d]);
+          x = Math.max(0, Math.min(W - 1, x + (rnd() - 0.5) * 7));
+          d = Math.min(H - 1, d + 3 + rnd() * 7);
+        }
+        const px = flipX(x);
+        pts.push([px, topAt(px) + d]);
+        stroke(ctx, pts, deep, 1, 0.35 + rnd() * 0.2);
+      }
+      break;
+    }
+    case 'crumb': {
+      // Soil crumbles: crumbs everywhere, and the hairs of what grew in it.
+      for (let i = 0; i < 46; i++) {
+        const px = flipX(rnd() * W);
+        ctx.globalAlpha = 0.1 + rnd() * 0.22;
+        ctx.fillStyle = rnd() < 0.5 ? lit : deep;
+        ctx.fillRect(
+          px,
+          Math.round(topAt(px) + rnd() * H),
+          1 + Math.floor(rnd() * 2),
+          1 + Math.floor(rnd() * 2),
+        );
+        ctx.globalAlpha = 1;
+      }
+      for (let i = 0; i < 8; i++) {
+        const x = Math.floor(rnd() * W);
+        const d = rnd() * H * 0.7;
+        const n = 3 + Math.floor(rnd() * 8);
+        ctx.globalAlpha = 0.28 + rnd() * 0.2;
+        ctx.fillStyle = deep;
+        for (let k = 0; k < n; k++) {
+          const px = flipX(x + (rnd() - 0.5) * 2);
+          ctx.fillRect(px, Math.round(topAt(px) + d + k), 1, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+      break;
+    }
+    case 'fibres': {
+      // Peat is a mat of fibres: vertical streaks, dark and light in turn.
+      for (let i = 0; i < 26; i++) {
+        const px = flipX(rnd() * W);
+        const h = 2 + Math.floor(rnd() * 7);
+        ctx.globalAlpha = 0.14 + rnd() * 0.2;
+        ctx.fillStyle = rnd() < 0.5 ? lit : deep;
+        ctx.fillRect(px, Math.round(topAt(px) + rnd() * H), 1, h);
+        ctx.globalAlpha = 1;
+      }
+      break;
+    }
+    case 'drifts': {
+      // Snow lies in drifts: long shallow arcs, white against its own shadow.
+      for (let i = 0; i < 12; i++) {
+        const d = rnd() * H;
+        const x0 = Math.floor(rnd() * W * 0.4);
+        const len = 12 + rnd() * 20;
+        ctx.globalAlpha = 0.16 + rnd() * 0.2;
+        ctx.fillStyle = i % 3 === 0 ? dark : '#ffffff';
+        for (let k = 0; k <= 10; k++) {
+          const x = flipX(Math.min(W - 1, x0 + (len * k) / 10));
+          const y = topAt(x) + d + Math.sin((k / 10) * Math.PI) * 2;
+          ctx.fillRect(x, Math.round(y), 1, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+      break;
+    }
+    case 'sheen': {
+      // Ice shows its sheen and its fractures: slanted light, pale cracks.
+      for (let i = 0; i < 6; i++) {
+        const x0 = Math.floor(rnd() * W);
+        const d = rnd() * H * 0.6;
+        const len = 10 + rnd() * 20;
+        ctx.globalAlpha = 0.12 + rnd() * 0.14;
+        ctx.fillStyle = shade(tones[1], 0.3);
+        for (let k = 0; k < len; k++) {
+          const px = flipX(x0 + k * 0.25);
+          ctx.fillRect(px, Math.round(topAt(px) + d + k), 2, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+      for (let i = 0; i < 4; i++) {
+        let x = 2 + rnd() * (W - 4);
+        let d = rnd() * H * 0.5;
+        const pts: [number, number][] = [];
+        for (let k = 0; k < 4; k++) {
+          const px = flipX(x);
+          pts.push([px, topAt(px) + d]);
+          x = Math.max(0, Math.min(W - 1, x + (rnd() - 0.5) * 5));
+          d = Math.min(H - 1, d + 3 + rnd() * 6);
+        }
+        stroke(ctx, pts, shade(tones[2], -0.2), 1, 0.35);
+      }
+      break;
+    }
   }
 
-  // Contact shadow along the base of the face, in face coordinates too — a cliff
-  // grounds itself with it, a bank barely darkens the grass it rolls into.
-  ctx.globalAlpha = levels <= 1 ? 0 : 0.18;
+  // Contact shadow along the base of the face, in face coordinates too: a cliff
+  // grounds itself with it.
+  ctx.globalAlpha = 0.18;
   ctx.fillStyle = '#101a0c';
   for (let x = 0; x < W; x++) ctx.fillRect(x, topAt(x) + H - 2, 1, 2);
   ctx.globalAlpha = 1;
   hardParallelogramMask(ctx, W, totalH, 16, H);
+}
+
+/**
+ * The cover hanging over a cut, drawn neutral and tinted with the cover's own
+ * colour: a meadow over its scarp, clay over a causeway of clay, white over
+ * snow. Two or three pixels of it and no more — it used to be four to seven
+ * pixels deep with one more every third column, which is the ladder of pale
+ * dashes that followed every contour of the map and read as a rope laid on the
+ * meadow at every hour.
+ *
+ * No mask: the frame is *only* the brim, and `hardParallelogramMask` forces the
+ * rest of the frame opaque, which here would be a block of black.
+ */
+function drawBrim(ctx: CanvasRenderingContext2D, seed: number, mirror = 0): void {
+  const W = FACE_W;
+  const topAt = (x: number): number => (x / W) * 16;
+  const flipX = (x: number): number => (mirror ? W - 1 - Math.floor(x) : Math.floor(x));
+  const rnd = mulberry32(seed);
+  const lip = 2 + Math.round(rnd() * 1);
+  for (let x = 0; x < W; x++) {
+    const px = flipX(x);
+    // The band is white so the tint is exactly the cover's own colour; the dice
+    // is in brightness, so a long brim is not a ruled line.
+    ctx.fillStyle = shade('#ffffff', -rnd() * 0.06);
+    ctx.fillRect(px, topAt(px), 1, lip + (x % 4 === 0 ? 1 : 0));
+  }
+  // Clumps hanging over the edge, darker than the band: a tuft is the shaded
+  // side of whatever the cover is, grass or clay or snow.
+  for (let i = 0; i < 9; i++) {
+    const px = flipX(rnd() * W);
+    ctx.globalAlpha = 0.45 + rnd() * 0.4;
+    ctx.fillStyle = shade('#ffffff', -(0.26 + rnd() * 0.14));
+    ctx.fillRect(
+      px,
+      Math.round(topAt(px) + lip + rnd() * 3),
+      1 + Math.floor(rnd() * 2),
+      2 + Math.floor(rnd() * 3),
+    );
+    ctx.globalAlpha = 1;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2031,7 +2209,7 @@ function drawFog(ctx: CanvasRenderingContext2D): void {
  * visible on screen:
  *
  * 1. **Face coordinates.** Every measurement is `d` = depth below the isometric
- *    top edge, exactly as `drawWall` does it. A gradient in texture space is
+ *    top edge, exactly as a face body does it. A gradient in texture space is
  *    sampled at a different phase by each tile of a cascade, so the lip and the
  *    base of two neighbouring faces would sit at different heights and the fall
  *    line would come out as a row of ragged flags.
@@ -2283,11 +2461,20 @@ export function buildTextures(): TextureAsset {
     }
   }
 
-  for (const group of Object.keys(WALL_GROUPS) as WallGroup[]) {
+  // A face is two textures, not one per combination of the two: the *body* is
+  // the substance the cut exposes (one bake per material), the *brim* is the
+  // cover hanging over it (one neutral bake, tinted with the cover's colour),
+  // and a step of one level is a neutral bank tinted the same way. Nine
+  // substances and three textures instead of thirty-six pairs.
+  atlas.add('bank', FACE_W, LEVEL_PX + 16, (ctx) => drawBank(ctx));
+  for (let v = 0; v < 2; v++) {
+    atlas.add(`brim:${v}`, FACE_W, BRIM_DEPTH + 16, (ctx) => drawBrim(ctx, 0x1f4b + v * 733, v));
+  }
+  for (const id of MATERIAL_IDS) {
     for (const levels of WALL_HEIGHTS) {
       for (let v = 0; v < 2; v++) {
-        atlas.add(`wall:${group}:${levels}:${v}`, 32, levels * LEVEL_PX + 16, (ctx) =>
-          drawWall(ctx, group, levels, 0x7a11 + group.length * 101 + levels * 17 + v * 977, v));
+        atlas.add(`face:${id}:${levels}:${v}`, FACE_W, levels * LEVEL_PX + 16, (ctx) =>
+          drawBody(ctx, id, levels, 0x7a11 + id.length * 101 + levels * 17 + v * 977, v));
       }
     }
   }
@@ -2466,8 +2653,11 @@ export class Art {
     return this.tex(`w:${d}:${m}:${retreat % 2}:${frame % 3}`);
   }
 
-  wall(biome: BiomeId, levels: number, variant = 0): { texture: Texture; height: number } {
-    const group = wallGroupFor(biome);
+  /**
+   * The body of a riser: the substance it exposes. `levels` picks the smallest
+   * baked height that covers the drop; the sprite is stretched from there.
+   */
+  body(material: MaterialId, levels: number, variant = 0): { texture: Texture; height: number } {
     let chosen = WALL_HEIGHTS[WALL_HEIGHTS.length - 1];
     for (const h of WALL_HEIGHTS) {
       if (h >= levels) {
@@ -2476,9 +2666,26 @@ export class Art {
       }
     }
     return {
-      texture: this.tex(`wall:${group}:${chosen}:${variant & 1}`),
+      texture: this.tex(`face:${material}:${chosen}:${variant & 1}`),
       height: chosen * LEVEL_PX + 16,
     };
+  }
+
+  /**
+   * A step of one level: the ground itself, baked neutral and tinted with its
+   * own cover (`coverTint`), so it reads as the grass — or the clay, or the
+   * snow — that rills into it.
+   */
+  bank(): Texture {
+    return this.tex('bank');
+  }
+
+  /**
+   * The cover hanging over a cut, baked neutral and tinted with the cover's own
+   * colour: the lip of the ground the face was cut from.
+   */
+  brim(variant = 0): { texture: Texture; height: number } {
+    return { texture: this.tex(`brim:${variant & 1}`), height: BRIM_DEPTH + 16 };
   }
 
   waterfall(levels: number, frame: number, dir: 'se' | 'sw'): Texture {

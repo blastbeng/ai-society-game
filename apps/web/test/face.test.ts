@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CLIFF_FACE_DICE, CLIFF_FACE_TONE, faceTone } from '../src/render/face';
+import { MATERIALS, MATERIAL_IDS } from '@ais/world';
+import {
+  CLIFF_FACE_DICE, CLIFF_FACE_TONE, FACE_GRAIN, coverOf, coverTint, faceOf, faceTone,
+} from '../src/render/face';
 
 /**
  * The riser between two elevation levels, held to what the eye reads there.
@@ -62,5 +65,58 @@ describe('the face of a terrace', () => {
     expect(faceTone(250, 8, 4)).toBeLessThanOrEqual(255);
     expect(faceTone(0, 8, 0)).toBeGreaterThanOrEqual(0);
     expect(Number.isInteger(faceTone(127.6, 3, 2))).toBe(true);
+  });
+});
+
+/**
+ * What a face is made of.
+ *
+ * Every riser is two things: the *substance* the cut exposes and the *cover* the
+ * cut was made from. The map used to draw both from a four-way biome group, so a
+ * pit in a meadow had meadow-coloured walls, a causeway of gravel ended in the
+ * rock of the field it crossed, and a raised mound of clay kept a grass-green
+ * fringe on every terrace. These are the claims that keep the two apart.
+ */
+describe('what a face is made of', () => {
+  it('draws the body in the substance own tones, never the biome rock', () => {
+    for (const id of MATERIAL_IDS) {
+      const face = faceOf(id);
+      expect(face.tones).toBe(MATERIALS[id].ground);
+      expect(FACE_GRAIN[id]).toBe(face.grain);
+    }
+  });
+
+  it('gives every substance a grain of its own kind', () => {
+    // A grain is a physical habit, not decoration: bedding planes, loose stones,
+    // ripples, laminae, desiccation cracks, crumbs, fibres, drifts, sheen. Two
+    // substances that part in different ways must not share one.
+    const grainOf = (id: (typeof MATERIAL_IDS)[number]): string => FACE_GRAIN[id];
+    expect(grainOf('rock')).not.toBe(grainOf('soil'));
+    expect(grainOf('sand')).not.toBe(grainOf('clay'));
+    expect(grainOf('ice')).not.toBe(grainOf('snow'));
+    expect(new Set(MATERIAL_IDS.map(grainOf)).size).toBe(MATERIAL_IDS.length);
+  });
+
+  it('takes the cover from the ground above, laid earth first', () => {
+    // A causeway of clay is clay at its brim, not the grass of the field it was
+    // laid on — this is the fringe that used to hang off every raised terrace.
+    const meadow = coverOf('meadow', null);
+    expect(meadow).not.toBe(coverOf('meadow', 'clay'));
+    for (const id of MATERIAL_IDS) {
+      expect(coverOf('meadow', id)).toBe(MATERIALS[id].ground[0]);
+    }
+  });
+
+  it('tints a neutral cover by the tone of the light it stands in', () => {
+    // The bank and the brim are baked neutral, so the tint *is* the cover's
+    // colour at the ground's own brightness: white full tone is the colour
+    // itself, and nothing can be brighter than the cover.
+    expect(coverTint('#ffffff', 255)).toBe(0xffffff);
+    expect(coverTint('#ffffff', 0)).toBe(0x000000);
+    expect(coverTint('#808080', 255)).toBe(0x808080);
+    expect(coverTint('#ffffff', 999)).toBe(0xffffff);
+    expect(coverTint('#ffffff', -5)).toBe(0x000000);
+    // Half the tone is half every channel, so the hue of the cover survives.
+    expect(coverTint('#c86432', 128)).toBe(0x643219);
   });
 });
