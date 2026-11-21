@@ -357,30 +357,43 @@ function CodexDrawer({
           <div className="empty-glyph">◇</div>
           <p>{t.emptyOntology}</p>
         </div>
-      ) : (
-        <>
-          <div className="filter-row">
-            <span className="section-title">{t.concepts}</span>
-            <span className="count-pill">{codex.length}</span>
-          </div>
-          <ul className="technique-list">
-            {codex.map((record) => (
-              <TechniqueCard
-                key={record.id}
-                lang={lang}
-                view={record}
-                holders={record.holders}
-                origin={record.origin}
-                names={names}
-                onPick={onSelect}
-                onLocate={onLocate}
-              />
-            ))}
-          </ul>
-          <p className="sheet-hint">{t.inventedHint}</p>
-        </>
-      )}
-      <details className="codex-section" open={vocabulary.length > 0}>
+      ) : null}
+      {/*
+        Every branch of the Codex is folded the same way, and every one of them
+        starts folded: the drawer is a table of contents until the reader says
+        what they came for. Concepts used to be the exception — a bare heading no
+        chevron could close — which made the one list with content look like the
+        right answer and the four honest empty sections look broken.
+      */}
+      <details className="codex-section">
+        <summary>
+          <ChevronIcon width={14} height={14} />
+          <span>{t.concepts}</span>
+          <span className="count-pill">{codex.length}</span>
+        </summary>
+        {codex.length === 0 ? (
+          <div className="codex-empty">{t.notYet}</div>
+        ) : (
+          <>
+            <ul className="technique-list">
+              {codex.map((record) => (
+                <TechniqueCard
+                  key={record.id}
+                  lang={lang}
+                  view={record}
+                  holders={record.holders}
+                  origin={record.origin}
+                  names={names}
+                  onPick={onSelect}
+                  onLocate={onLocate}
+                />
+              ))}
+            </ul>
+            <p className="sheet-hint">{t.inventedHint}</p>
+          </>
+        )}
+      </details>
+      <details className="codex-section">
         <summary>
           <ChevronIcon width={14} height={14} />
           <span>{t.lexicon}</span>
@@ -408,7 +421,7 @@ function CodexDrawer({
         page of history — the rows live in the chronicle — and it is not a task,
         a rule or a role: the world assigns nothing to anybody here.
       */}
-      <details className="codex-section" open={collectives.length > 0}>
+      <details className="codex-section">
         <summary>
           <ChevronIcon width={14} height={14} />
           <span>{t.decisions}</span>
