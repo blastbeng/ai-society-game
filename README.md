@@ -35,7 +35,13 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
   field; `scripts/codex-check.mjs` holds the drawer: five sections, none open at
   rest, each opened and closed by its own summary (`s81-codex-folded.png`).
   Screenshots this session were produced on `ops@192.0.2.12` (see *Host
-  status* below).
+  status* below). Deployed the same evening: the arm64 images were built on the Pi
+  from the dists the x86 host compiled (the artifacts are tar-copied, never
+  committed), and the bundle actually served by `http://192.0.2.11:18090` is
+  `assets/index-B3u4lU58.js`, which carries `Math.pow(l,1.45` — the tint curve —
+  and whose four `codex-section` occurrences have **no `open` prop**. The world
+  kept running with nobody watching: tick `3675 → 3683` in 45 s of wall clock,
+  events `373`, weather `rain 25.5 °C` in the header's own source.
 - Added (2026-11-21, session 80): **a face is what it is made of, and its lip
   is the ground it was cut from.** Session 79 gave the ground a substance and left
   the risers as the declared open item: every vertical face was still keyed to a
