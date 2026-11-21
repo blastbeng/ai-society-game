@@ -7185,7 +7185,10 @@ the place button under it.
   at spawn). Where the tint used to run pale-to-navy in two tiles it now walks a
   shelf of fifteen, with a sand beach in front of it: shallow-then-deep reads at a
   glance, which is the Age of Empires legibility the backlog asks for — and it is
-  physics, not a paint. (Local `chromium` on the x86 host through
+  physics, not a paint. `docs/verification/s82-spawn-mobile-390.png` is the same
+  planet at 390 × 844, the frame a phone opens on (measured: 68.1 % land, 19.8 %
+  water, mean luminance 66.6, no broken layout, the whole frame is the map and the
+  controls stay ≥ 44 px). (Local `chromium` on the x86 host through
   `scripts/capture.mjs` against a `vite` dev server there, on `?preview=1`, i.e.
   the planet without state: a coast is terrain, not state.)
 - **Tests.** Nine new in `packages/world/test/shore.test.ts`: the shelf lays
@@ -7210,6 +7213,39 @@ the place button under it.
   own comment always meant — the vocabulary is a claim about the world, not about
   one year's luck — and it measures **five** (`clear, heat, rain, storm, flood`),
   12 093 events in six years.
+- **Audits of this session.** *Cap:* `grep -nE '\bcap\b|MAX_[A-Z0-9_]+|\.slice\(|\blimit\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/web/src`,
+  `apps/server/src` — every hit annotated: `Attention.senses.slice(0, ATTENTION_MAX)`
+  is the *attention* cache while `all` keeps every body the senses reached;
+  `PLAYER.POUR_MAX_TILES` / `pool.ts`'s `cap` is a tool refusing to pour a sea, not
+  a world refusing to hold one; `RIVER_MAX_WIDTH_TILES` and the `SPAWN_*`
+  family (`SEARCH_RADIUS`, `WATER_RADIUS`, `MOUNTAIN_RADIUS`,
+  `ELEVATION_MAX`, `TEMP_MIN/MAX`) shape generation; `MAX_STEP_MINUTES`/`MAX_SPEED`
+  bound one tick's real time, never the state. No cap was added by this unit — the shelf is a
+  function of depth, not a stored table, so it costs nothing to keep. *Sandbox:*
+  whole-word `grep -rniE` over `apps/web/src`, `apps/server/src`, `packages/*/src`
+  returns **23** lines: `objective` 0, `quest` 0, `mission` 0, `victory` 0,
+  `defeat` 0, `achievement` 0, `unlock` 0, `level up` 0, `campaign` 0, `chapter` 0,
+  `score` 19, `ending` 3, `game over` 1 (`win|lose` 17 are `window`, `winter`,
+  `loss` in prose). The 19 `score`s are the **spawn generator's own goodness
+  function** (`spawn.ts` ranks candidate cells; `SpawnPoint.score` ships it to the
+  client; `sim.ts`/`app.ts`/`memory` read it for diagnostics) — a world choosing
+  where to be born, not a number granted to a player; the 3 `ending`s and the one
+  `game over` are the sentences that say a species is *not* the end of the world
+  (`apps/web/src/ui/extinct.ts`: "no game over"). No state machine ends the world,
+  and no UI element asks the player for a goal. The idle run (six seed-years,
+  12 093 events, five kinds) is the standing proof that the chronicle grows with
+  nobody playing — and it is green in this session. *2D isometric:* the runtime
+  bundle contains **no** `three`/`babylon` (0 of 3 assets, `pixi.js` is the only
+  renderer); the camera has no rotation and no tilt; this unit changed one function
+  of the elevation field and **no sprite, no layer, no sort key**, so per-object
+  shadows, y-sorting and north-up are untouched; the shelf lives in the *state*
+  (`heightAt`), not in the paint. *Scale and art gate:* `TILE_PX`, `SPAWN_*`,
+  `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` were not touched, so the floors
+  measured in earlier sessions still hold by construction; the three desktop
+  captures plus the 390 × 844 one were reviewed against
+  `docs/art/style-bible.md` (palette, ecotone, 20-tile tiling: the shallows are a
+  gradient over the same autotiled ground, no seam, no repetition).
 - **Verdicts.** The sea's floor: **fixed** (it was the bare relief; the sea's own
   deposit is what makes a coast a coast). The water's tint, the bed's material,
   the river's sheet, the lake's rim: **kept**.
