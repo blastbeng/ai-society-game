@@ -190,6 +190,14 @@ interface GroundItem {
   gradY: number;
   /** Base tint from the tile's own tone, before the sun is applied. */
   base: number;
+  /**
+   * The bed of a water tile. Its ground is normally under the water and never
+   * seen; it shows only where the shore cut exposes it, and what the cut
+   * exposes is sediment the water is standing on, not the dry beach behind it.
+   * Drawn in the dry tone those slivers read as sand islands floating in the
+   * pond — one per tile, so the pond came out in a zig-zag of wedges.
+   */
+  wet: boolean;
 }
 
 interface ChunkView {
@@ -2387,9 +2395,11 @@ export class WorldEngine {
       // per-tile checkerboard.
       shade += tile.tone * 0.05;
       const g = Math.round(Math.max(0.84, Math.min(1, shade)) * 255);
-      ground.tint = (g << 16) | (g << 8) | g;
+      ground.tint = tile.water
+        ? (Math.round(g * 0.82) << 16) | (Math.round(g * 0.82) << 8) | Math.round(g * 0.86)
+        : (g << 16) | (g << 8) | g;
       add(ground, this.groundLayer);
-      view.ground.push({ sprite: ground, gradX: tile.gradX, gradY: tile.gradY, base: g });
+      view.ground.push({ sprite: ground, gradX: tile.gradX, gradY: tile.gradY, base: g, wet: !!tile.water });
 
       // Cliff faces toward the camera (south-east and south-west edges).
       this.addWall(tile, sx, sySurface, 'se', (o) => add(o, this.groundLayer), depth, g);
@@ -2933,10 +2943,12 @@ export class WorldEngine {
     for (const item of view.ground) {
       const tilt = -(item.gradX * lx + item.gradY * ly);
       const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
-      const v = Math.round(item.base * k);
+      // A bed under water is damp, and damp sediment is darker and cooler than
+      // the dry bank beside it; the same light falls on both (`k`).
+      const v = Math.round(item.base * k * (item.wet ? 0.82 : 1));
       // A touch of warmth in the light, cool in the shade.
-      const r = Math.min(255, Math.round(v * 1.02));
-      const b = Math.max(0, Math.round(v * 0.97));
+      const r = Math.min(255, Math.round(v * (item.wet ? 1 : 1.02)));
+      const b = Math.max(0, Math.round(v * (item.wet ? 1.05 : 0.97)));
       item.sprite.tint = (r << 16) | (v << 8) | b;
     }
   }
