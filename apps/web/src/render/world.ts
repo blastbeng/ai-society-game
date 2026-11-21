@@ -10,7 +10,7 @@ import {
   type WorldClock, type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
-import { Art, buildTextures, isSnowyBiome, waterBucket, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
+import { Art, buildTextures, isSnowyBiome, waterTint, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
@@ -141,7 +141,9 @@ function describeRenderer(app: Application): string {
 
 interface WaterAnim {
   sprite: Sprite;
-  depth: number;
+  /** The tint that came from the tile's water depth; the frame swap must not
+   * touch it, or the sea changes colour three times a second. */
+  tone: number;
   mask: number;
   retreat: number;
 }
@@ -2396,14 +2398,19 @@ export class WorldEngine {
       // Water
       if (tile.water) {
         const seaMask = 15 - (tile.waterNb & 15);
-        const depthBucket = waterBucket(tile.water.depth);
         const retreat = this.shoreRetreat(tile);
-        const water = new Sprite(this.art.water(depthBucket, seaMask, retreat, 0));
+        // Depth is the tint, not a texture: the sheet is the same for every
+        // tile with this shore shape, so a kilometre of sea is one bake shaded
+        // by the water above it and the tile grid cannot show through a colour
+        // step (`waterTint`).
+        const tone = waterTint(tile.water.depth);
+        const water = new Sprite(this.art.water(seaMask, retreat, 0));
+        water.tint = tone;
         water.anchor.set(0.5, GROUND_ANCHOR_Y);
         water.position.set(sx, sySurface);
         water.zIndex = depth + 26;
         add(water, this.groundLayer);
-        view.water.push({ sprite: water, depth: depthBucket, mask: seaMask, retreat });
+        view.water.push({ sprite: water, tone, mask: seaMask, retreat });
       }
 
       // Details: grass tufts, flowers, reeds, pebbles.
@@ -3295,7 +3302,7 @@ export class WorldEngine {
       this.waterFrame = (this.waterFrame + 1) % 3;
       for (const view of this.views.values()) {
         for (const w of view.water) {
-          w.sprite.texture = this.art.water(w.depth, w.mask, w.retreat, this.waterFrame);
+          w.sprite.texture = this.art.water(w.mask, w.retreat, this.waterFrame);
         }
       }
     }

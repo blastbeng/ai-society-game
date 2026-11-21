@@ -310,20 +310,51 @@ function drawEarth(ctx: CanvasRenderingContext2D, id: MaterialId, variant: numbe
 // ---------------------------------------------------------------------------
 
 /**
- * Water tones are a ramp, not three buckets: the colour of the sheet has to
- * change so gently with depth that the contour where one bucket ends does not
- * draw a stair-step band across the middle of a lake.
+ * Water tones are a ramp over the *water column*, not a ladder over the tiles.
+ *
+ * The sheet used to be baked in eight depth buckets and picked by the tile's
+ * depth, which quantised the colour to the tile grid: every contour between two
+ * buckets was drawn as the edge of a diamond, and a terraced bed laid a
+ * patchwork of pale diamonds across the sea (`docs/verification/
+ * water-tone-before.png`). Water colour is a property of the column of water,
+ * so the tone is continuous and a tile is *tinted* towards its depth instead of
+ * choosing a texture. Two tiles at the same depth are then the same water
+ * whatever the grid says, and the step between two neighbours is the bed's own
+ * gradient rather than an artefact of the bake.
  */
 const WATER_SHALLOW: [string, string, string] = ['#2d8b9c', '#3698a4', '#54b4b1'];
 const WATER_DEEP: [string, string, string] = ['#0f354a', '#143d54', '#1b475f'];
-export const WATER_BUCKETS = 8;
 
-export function waterTones(bucket: number): [string, string, string] {
-  const t = Math.max(0, Math.min(1, bucket / (WATER_BUCKETS - 1)));
-  // Heavy curve: the shallow buckets sit within a few RGB units of each other,
-  // so the contour between two of them cannot draw a diamond-shaped step across
-  // a lake. The bright turquoise of the shallows comes from the shore band.
-  const k = Math.pow(t, 1.45);
+/** Depths of the tone curve, in metres. Fine in the shallows where the eye
+ * reads the shore, coarse in the abyss where everything is one dark blue. The
+ * curve is interpolated between them, never snapped to them. */
+const WATER_DEPTH_STEPS = [0.35, 0.8, 1.6, 2.6, 4.5, 8, 16];
+
+/**
+ * Where a column of water `depth` metres deep sits on the tone curve, in [0,1].
+ * The old bucket ladder read `depth <= step[i] → i / (buckets − 1)`; this is
+ * the same curve with the steps interpolated instead of rounded, so a metre of
+ * water is worth a metre of colour at every depth.
+ */
+export function waterDepthT(depth: number): number {
+  if (!(depth > 0)) return 0;
+  const last = WATER_DEPTH_STEPS.length - 1;
+  if (depth >= WATER_DEPTH_STEPS[last]) return 1;
+  let below = 0;
+  for (let i = 0; i <= last; i++) {
+    const step = WATER_DEPTH_STEPS[i];
+    if (depth <= step) {
+      const span = step - below;
+      const within = span > 0 ? (depth - below) / span : 1;
+      return (i + within) / (WATER_DEPTH_STEPS.length);
+    }
+    below = step;
+  }
+  return 1;
+}
+
+export function waterTones(t: number): [string, string, string] {
+  const k = Math.pow(Math.max(0, Math.min(1, t)), 1.45);
   return [
     mix(WATER_SHALLOW[0], WATER_DEEP[0], k),
     mix(WATER_SHALLOW[1], WATER_DEEP[1], k),
@@ -331,20 +362,38 @@ export function waterTones(bucket: number): [string, string, string] {
   ];
 }
 
-/** Depth of each bucket, in metres. Fine in the shallows where the eye reads the
- * shore, coarse in the abyss where everything is one dark blue. */
-const WATER_DEPTH_STEPS = [0.35, 0.8, 1.6, 2.6, 4.5, 8, 16];
+function hexRgb(hex: string): [number, number, number] {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
 
-export function waterBucket(depth: number): number {
-  for (let i = 0; i < WATER_DEPTH_STEPS.length; i++) {
-    if (depth <= WATER_DEPTH_STEPS[i]) return i;
-  }
-  return WATER_BUCKETS - 1;
+/** The body colour of water `t` along the curve, in 0..255 numbers. */
+function waterBodyRgb(t: number): [number, number, number] {
+  const k = Math.pow(Math.max(0, Math.min(1, t)), 1.45);
+  const a = hexRgb(WATER_SHALLOW[1]);
+  const b = hexRgb(WATER_DEEP[1]);
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+/**
+ * The tint that turns the baked sheet — painted at the shallowest tone — into
+ * the water `depth` metres deep. Pixi tints multiply, so the bake is the
+ * brightest end of the curve and the deep sea is that sheet darkened; one
+ * texture per shore shape instead of one per depth, and a colour that moves
+ * with the water instead of with the tile.
+ */
+export function waterTint(depth: number): number {
+  const base = waterBodyRgb(0);
+  const body = waterBodyRgb(waterDepthT(depth));
+  const ch = (v: number, b: number): number => {
+    if (!(b > 0)) return 255;
+    return Math.max(0, Math.min(255, Math.round((255 * v) / b)));
+  };
+  return (ch(body[0], base[0]) << 16) | (ch(body[1], base[1]) << 8) | ch(body[2], base[2]);
 }
 
 function drawWater(
   ctx: CanvasRenderingContext2D,
-  depth: number,
   mask: number,
   /** How far the waterline retires inside the tile on land edges, in 3 px
    * steps (0..3). It comes from the elevation field: a tile whose bed is barely
@@ -354,7 +403,10 @@ function drawWater(
   seed: number,
 ): void {
   const rnd = mulberry32(seed);
-  const [deep, mid, light] = waterTones(depth);
+  // The sheet is baked at the shallowest tone and the depth is a per-tile tint
+  // (`waterTint`): the bake must not know the depth, or the depth would be
+  // quantised by the number of textures in the atlas.
+  const [deep, mid, light] = waterTones(0);
   const back = retreat * 3;
   ctx.save();
   // Painted full-bleed for the same reason as the ground: the organic diamond
@@ -2445,18 +2497,14 @@ export function buildTextures(): TextureAsset {
 
   const waterRetreats = 2;
   const waterFrames = 3;
-  // Open water only needs the depth ramp; a tile that touches land is shallow
-  // wherever it is, so the shore frames carry three buckets and both retreats.
+  // One sheet per shore shape, and *no* depth in the key: the depth is a tint
+  // (`waterTint`), so the eight depth buckets that used to be baked here are
+  // gone and the sea cannot be quantised to the tile grid by the atlas layout.
   for (let mask = 0; mask < 16; mask++) {
-    const depths = mask === 0
-      ? Array.from({ length: WATER_BUCKETS }, (_, i) => i)
-      : [0, 1, 2];
-    for (const depth of depths) {
-      for (let retreat = 0; retreat < waterRetreats; retreat++) {
-        for (let frame = 0; frame < waterFrames; frame++) {
-          atlas.add(`w:${depth}:${mask}:${retreat}:${frame}`, SPRITE_W, SPRITE_H, (ctx) =>
-            drawWater(ctx, depth, mask, retreat, frame, 0x2277 + depth * 31 + mask * 7 + retreat * 13 + frame * 3));
-        }
+    for (let retreat = 0; retreat < waterRetreats; retreat++) {
+      for (let frame = 0; frame < waterFrames; frame++) {
+        atlas.add(`w:${mask}:${retreat}:${frame}`, SPRITE_W, SPRITE_H, (ctx) =>
+          drawWater(ctx, mask, retreat, frame, 0x2277 + mask * 7 + retreat * 13 + frame * 3));
       }
     }
   }
@@ -2647,10 +2695,11 @@ export class Art {
     return this.tex(`e:${material}:${variant % EARTH_VARIANTS}`);
   }
 
-  water(depth: number, mask: number, retreat: number, frame: number): Texture {
-    const m = mask & 15;
-    const d = m === 0 ? Math.max(0, Math.min(WATER_BUCKETS - 1, depth)) : Math.min(2, depth);
-    return this.tex(`w:${d}:${m}:${retreat % 2}:${frame % 3}`);
+  /** The water sheet of a shore shape. The depth is not in the texture: it is
+   * the sprite's tint (`waterTint`), which is what keeps the sea continuous
+   * across tiles. */
+  water(mask: number, retreat: number, frame: number): Texture {
+    return this.tex(`w:${mask & 15}:${retreat % 2}:${frame % 3}`);
   }
 
   /**
