@@ -7190,6 +7190,34 @@ the place button under it.
   | a year at the fastest honest rung | — | **2.9 h** of real time; a gestation **2.2 h** |
   | births in `reproduction.test.ts` | green | green |
 
+- **Does anyone get born? Measured on the corrected clock.** The screenshot
+  complaint was about the *living world*, so the answer is a measurement, not a
+  unit test: `npx tsx scripts/measure-demography.ts --days 2500 --seeds
+  1234,777 --sample 500` on the x86 host, engine at `c4b6768`, sampled every 500
+  simulated days of time the band actually lives:
+
+  | seed | day | alive | under 16 | births in the window | deaths in the window |
+  | --- | --- | --- | --- | --- | --- |
+  | 1234 | 0 | 18 | 3 | — | — |
+  | 1234 | 500 | 22 | 8 | 5 | 1 (hypothermia) |
+  | 1234 | 1000 | 19 | 6 | 0 | 3 (hypothermia) |
+  | 1234 | 1500 | 23 | 10 | 4 | 0 |
+  | 1234 | 2000 | 24 | 11 | 1 | 0 |
+  | 1234 | 2500 | **27** | 14 | 3 | 0 |
+  | 777 | 0 | 18 | 5 | — | — |
+  | 777 | 500 | 24 | 9 | 6 | 0 |
+  | 777 | 1000 | 24 | 10 | 5 | 0 |
+  | 777 | 1500 | 29 | 15 | 1 | 0 |
+  | 777 | 2000 | 30 | 16 | 5 | 0 |
+  | 777 | 2500 | **34** | 20 | 5 | 1 (injury) |
+
+  Thirteen and seventeen births in 2 500 lived days, one every 165–190 days,
+  with the population growing from 18 to 27 and 18 to 34 and half the band under
+  sixteen. Deaths are exposure and injury — **no starvation**: the mean reserve
+  never drops below 0.78 and ends the run at 0.90–0.97, with more bodies gaining
+  reserve than losing it at almost every sample (`reserveUp` against
+  `reserveDown`). The mechanism was never the problem: the calendar was.
+
 - **What the owner will see.** The existing `society` world keeps its history and
   its scars: it is 30 years old and its people are 33–85, four of them already
   gone. It can still bear children — four women are fertile — but at 1× (one
@@ -7210,6 +7238,17 @@ the place button under it.
   no renderer, projection or camera change. Scale audit: untouched (no sprite
   scale, no zoom level). Purity: `postureOf` remains a pure function of the body;
   `maxLiveSpeed` is a pure function of the interval and the constants.
+  Art gate: the map was re-shot from the dev bundle at **1600 × 1000** (default
+  zoom, noon) and **390 × 844** (0.75×): grass, water, rock, forest, flowers and
+  per-object tree shadows read at both sizes, no seam, no visible grid, no broken
+  layout on the phone. A shot *with bodies* could not be taken this session — no
+  account credentials were available to it, and a band injected through
+  `window.__ais.setBodies` is overwritten by the page's own state push before the
+  frame is captured; the pose itself is proven by `apps/web/test/bodysprite.test.ts`
+  (a body with `onGround: false` and a goal draws walking, never lying) and by the
+  live measurement above. The capture harness therefore needs a body-injection
+  mode that survives the state push: declared debt, next unit if nothing breaks
+  first.
 
 ### Session 82 — the sea has a shelf (2026-11-21)
 

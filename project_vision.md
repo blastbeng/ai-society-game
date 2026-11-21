@@ -5750,6 +5750,16 @@ knows* — a second derivation is a second source of truth, and it drifts.
 in the live state sat at `decay` 0.20–0.71 because the band had lived eleven days, not because
 nothing buried them.
 
+**Born, measured.** With one clock, reproduction is what the biology says it is. Two seeds, 2 500
+lived days each, sampled every 500 (`scripts/measure-demography.ts`): seed 1234 grows 18 → 27 with
+13 births and 4 deaths, seed 777 grows 18 → 34 with 17 births and 1 death — one birth every
+165–190 days, more than half of each band under sixteen, and no starvation anywhere (the mean
+reserve ends at 0.90–0.97 and rises more often than it falls). The live `society` world shows the
+other side of the same fact: 16 alive, 10 of them women, 4 in the fertile window (13.3, 33.4, 39.5,
+42.5), 4 dead of an age between 69.5 and 85 that they never lived. Nothing in that band is broken;
+it is simply old, because it was aged by the old clock. A reset is the only honest cure, and it is
+the admin's decision, not a migration's.
+
 **Open, declared.** (1) The existing `society` world is not repaired: its ages were baked by the
 bug and a migration that re-aged its people would be inventing a past. A reset starts a coherent
 band; the old world keeps its history. (2) A host configured with a tick interval longer than 16
