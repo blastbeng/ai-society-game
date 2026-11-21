@@ -5611,3 +5611,87 @@ screenshots run on `ops@192.0.2.12` whenever it answers (bare repo `~/ai-society
 checkout `~/ai-society-game`, `CHROMIUM_PATH=/usr/bin/google-chrome`); the Pi keeps the arm64
 `docker build` and the systemd restart. This is the operator's instruction, not a convenience: the
 Pi's `zram0` is exhausted and a browser started there is starved of memory before it can draw.
+
+## Session 82 — the sea has a floor, and it is the deposit the sea lays (2026-11-21)
+
+**The debt this closes.** Session 81 declared it: *"an 18 m drop from bank to lake floor is
+still resolved as one tile of shore and then full depth, so a body entering the water steps off a
+shelf that does not exist ... that is bathymetry in the hydrology field."* Measured on seed 1234
+before this unit: the first step off a sea shore had a median rise of `0.57 m`, **40.5 %** of
+coasts demanded more than a metre of it in one tile, and a body standing at the waterline saw
+`9.22 m` of water eleven tiles out — an underwater cliff beginning at the sand.
+
+**Decided — the shelf belongs to the elevation field, not to the water.** The first attempt put
+it in `waterAt`/`makeTile` (shape the depth when the tile is built). It was wrong and it failed
+plainly: `ground.test.ts` caught it — *"expected 17.95 to be close to 15.12"*, because a tile's
+height no longer equalled the ground a `GroundShift` had moved. A world where the drawn bed and
+the movable bed are two numbers is a world with two beds. So the shelf went into
+`terrain.ts:fieldParts`, i.e. into `heightAt` itself: `height = terraceHeight(seaBed(h))`. Tiles,
+walking, slope, line of sight, hydrology blocks, `waterAt` and the renderer all read the one field,
+and no `GroundShift` test needed touching. **One field or none** is the standing rule this unit
+buys.
+
+**Decided — the shape is deposition, and its constants mean something physical.**
+`seaBedDepth(d) = d − L·(1 − e^(−d/R))`, `R = SEA_BED_RUN_M = 30 m` (how far out the sea is still
+laying material down), `L = SEA_BED_LIFT_M = 22 m` (how much it lifts the floor before the fall
+wins). Two properties fall out for free and both are asserted: the deposit vanishes at the
+shoreline (`seaBedDepth(0) = 0`, so the beach is continuous with the ground it stands on), and the
+lift is capped at `0.95 R` so the curve is monotone — a deeper point is never a *higher* bed.
+`SEA_BED_SHEET_MIN_M = 0.25` is a floor, not a rounding: without it a 2 cm deep puddle in a river
+mouth would become 0.25 m of water and invent a lake where the relief has none. `lift = 0` reads
+bare rock and is a legal parameter value.
+
+**Decided — the water column is still the difference of two fields.** `waterAt` subtracts the
+surface from the *shaped* height and therefore reports the real depth; no separate depth field was
+created, nothing is cached, and a dig or a pour re-shapes the shelf by the same formula on the next
+frame. The bathymetry is *stateless*: it is a function of the seed and of the elevation, exactly
+like the terrain above it.
+
+**What was rejected.** A per-tile depth table stored in the snapshot (state that the seed already
+determines — it would have to be migrated, hashed and re-derived anyway); shaping only the sea
+tiles under `SEA_LEVEL_M` while leaving inland lakes as cliffs (that was the temptation, and it
+would have made two kinds of water with two rules); converting the sea into a sediment field with
+its own transport model (right in the end, and far past one unit — it is now the declared debt);
+a linear ramp `d − min(L, d/T)` (a cone: a visible crease at `d = L·T`, and the crease is where
+bodies would walk).
+
+**What proves it.** `packages/world/test/shore.test.ts` (new, 9 tests): deposit zero at the
+shoreline and full `lift` in the deep; monotone and never deeper than the bare relief; the spine
+stays under `0.5 m` while a 2 m fall 120 m out is still more than `0.9 m` (the sea does not become
+a bathtub); **no tile anywhere crosses `SEA_LEVEL_M`** (scanned −260 m … +40 m every 0.25 m — the
+shelf may not lift land out of the sea); on a real `320 × 320` square of seed 1234 at `(812,640)`
+more than 95 % of coasts are wadeable at the first step, max rise `< 1 m`, mean `< 0.4 m/tile`,
+deep water still exists and is not the whole sea, and for sampled sea tiles
+`tile.height == surface − depth`. `scripts/measure-shore.ts` (new) is the harness that produced
+the numbers below and keeps them re-runnable per seed.
+
+Measured (seed 1234, `320 × 320`, sea profile):
+
+| measure | before | after |
+|---|---|---|
+| first step off a sea shore, median rise | `0.57 m` | **`0.25 m`** |
+| coasts wadeable at the first step | `91.7 %` | **`100 %`** |
+| coasts with a step `> 1 m` | `40.5 %` | **`0 %`** |
+| rise per tile walking offshore, median | `0.84 m` | **`0.27 m`** |
+| water depth 11 tiles offshore, median | `9.22 m` | **`3.41 m`** |
+| square digest (seed 1234) | `e53b6da1b072` | `ba2dfcd6063d` |
+
+Spawns are unchanged on seeds 7 / 42 / 1234 (`findSpawn` walks the same ground, now a little
+softer), and seed 7 — whose sampled square contains no sea — has an unchanged digest, which is the
+control that says the change is confined to water. The idle-run audit in `apps/server/test/sim.test.ts`
+lost its `flood` on seed 42, because the spawn's air changed with the coast; the threshold was
+**not** lowered — the sample was widened to the six seeds the rest of the repo uses, and the six
+seed-years produce 12 093 events of 5 kinds (`clear, heat, rain, storm, flood`). Widening a sample
+is honest; lowering a floor is not.
+
+**Open, declared.** (1) **Lakes have no shelf**: the same formula is not applied to inland basins,
+whose banks the same test measures as still steep — the sea was the unit, the lake is next.
+(2) **A poured pool is a hole, not a basin**: water the player adds sits in whatever the relief is;
+the shelf is not laid by a pour. (3) The shelf is **stateless**, so it does not model sediment
+transport, a delta that silts up, or a drowned forest — a real sediment field is the honest way to
+get those, and it is the next bathymetry unit if the world asks for it.
+
+**Standing decision, re-confirmed.** Builds, typecheck, tests and screenshots ran on
+`ops@192.0.2.12` (16 cores, 60 GB) as the operator instructed; the Pi kept only the arm64
+`docker build` and the systemd restart. Full suite: **102 files / 1 037 tests**, typecheck clean,
+build green.

@@ -69,6 +69,25 @@ export const WORLD = {
   RIVER_MAX_WIDTH_TILES: 4.2,
   /** A river tile is carved this far below its water surface. */
   RIVER_BED_CARVE_M: 1.6,
+  /**
+   * The deposit the sea lays on its own floor: how many metres of sediment lift
+   * the floor at full depth, and the depth over which that lift runs out.
+   *
+   * A floor read straight from the relief falls away from the shore at the slope
+   * of the ground, so the first metre below the surface is one tile wide and
+   * every coast is a wall a body cannot wade at. The sea drops what it carries
+   * where it slows down, so the first metres under its surface are its own
+   * deposit and the floor rises toward the coast:
+   * `floor = surface − max(d − lift·(1 − e^(−d/run)), sheet)`. The spine near
+   * the shore is `1 − lift/run` of the relief's own, so a gentle coast gets a
+   * wide shelf of shallows and a cliff coast a narrow one — the width of the
+   * shallows follows from the ground, never from a shape painted on the map.
+   * `lift = 0` reads the bare rock. Documented and measured in README §4.
+   */
+  SEA_BED_LIFT_M: 22,
+  SEA_BED_RUN_M: 30,
+  /** The thinnest sheet of sea water the world holds above its floor. */
+  SEA_BED_SHEET_MIN_M: 0.25,
 
   /** Spawn: the search is deterministic and always finds the same green place. */
   SPAWN_SEARCH_RADIUS_TILES: 4800,

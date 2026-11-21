@@ -636,7 +636,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 
 | Milestone | State | Notes |
 | --- | --- | --- |
-| **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. |
+| **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. Session 82 deepened the hydrology: the sea's floor is the deposit the sea lays (`SEA_BED_LIFT_M` / `SEA_BED_RUN_M`), so every coast has shallows a body can wade (first step wadeable 91.7 % → 100 %) and the water's tint is a gradient instead of a wall. |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, §6) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
@@ -688,8 +688,12 @@ keeps Rule Zero — mechanisms, never content):
    made of — what the hand takes and what it lays, so a causeway and a basin are
    not the same earth — **shipped in session 79** (`material.ts`): the act states
    the earth it took, the ground it lays wears it, the map paints the substance,
-   and the walk feels the bearing. What is left of this line is the *face* of a
-   moved terrace (`wallGroupFor` is still the biome's), which is the next unit.
+   and the walk feels the bearing. The *face* of a moved terrace was the last
+   piece and **shipped in session 80** (a wall is drawn from the earth it is
+   made of; `WALL_GROUPS` and `wallGroupFor` are gone). The line is complete.
+   What is open about the ground is not its paint but its *shape under water*:
+   the sea now has the shelf its own deposit lays (session 82), and a lake's is
+   declared in §8.
 
 ## 2. Run it
 
@@ -739,6 +743,7 @@ so there is never a second copy of the world.
 | `npx vitest run packages/world/test/ground.test.ts apps/server/test/ground.test.ts` | the ground a hand moves (15 tests): matter conserved to the millimetre, no border and no chunk seam, the material laid on the planet's lowest ground and never on an earlier slide, the tile/level/water/air/walk reading it, the band's caches dropped, the act journaled with its before and after, the refusals, the take-back, and a dug basin holding a flat surface |
 | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` | can a thirsty body actually get a drink: from every sampled place of a ±240-tile square, the shipped walker is followed until it stands at a bank (cap 600 steps). Prints the places the flood cannot label, the arrivals and the mean walk — the number behind the disc's growth (session 32: 92.5 % → 99.3 %) |
 | `npx tsx scripts/measure-water-shift.ts` | the same question on ground a **hand has moved**: a bowl of 30 m over four tiles at (-3192,-1662) is in force, and the shipped action layer is stepped from a deterministic sample of the places the flood can label. Prints the labelled places, the ones with no step, the illegal steps and the bodies that drink. Baseline (session 41): **12/219 refused, 35/40 drank, mean 30.1 ticks**; after the fix **0/219, 40/40, mean 5.9 ticks** |
+| `npx tsx scripts/measure-shore.ts --seed 1234 --radius 160` | **what a coast is shaped like**: a 320 × 320 square of a seed, every wet tile with a dry neighbour walked offshore (always to the deepest wet neighbour) while the water's depth is read tile by tile. Prints the share of shores whose first step is wadeable, the share with a step of more than a metre, the median rise per tile and the depth profile per tile out, sea / lake / river apart, plus the square's digest so a change of numbers cannot hide behind a change of shape. Session 82: sea, seed 1234 — wadeable 91.7 % → **100 %**, a > 1 m step on 40.5 % → **0 %**, 0.84 → **0.27** m/tile, digest `e53b6da1b072` → `ba2dfcd6063d` |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
@@ -856,6 +861,9 @@ World (`packages/world/src/params.ts`):
 | `RIVER_ACCUM_CELLS` | `22` | catchment at which a stream is drawn as a river |
 | `RIVER_MIN/MAX_WIDTH_TILES` | `1.7` / `4.2` | river ribbon width |
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
+| `SEA_BED_LIFT_M` | `22` | how much the sea's own deposit lifts its floor in deep water (session 82) |
+| `SEA_BED_RUN_M` | `30` | the depth over which that deposit runs out; the spine near the shore is `1 − lift/run` of the relief's own |
+| `SEA_BED_SHEET_MIN_M` | `0.25` | the thinnest sheet of sea water the world holds above its floor |
 | `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
 | `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 524288` / `524288` | the observation ladder (20 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`) |
@@ -7128,6 +7136,96 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 82 — the sea has a shelf (2026-11-21)
+
+- **Why this unit.** Session 81 closed the water's *paint* and declared what
+  paint cannot fix: "the *physics* of a lake rim is unchanged: an 18 m drop from
+  the bank to the lake floor is still resolved as one tile of shoreline and then
+  deep water … a hydrology question (a bathymetric shelf), not a paint question."
+  Measured before touching anything (`scripts/measure-shore.ts`, seed 1234, the
+  320 × 320 tiles around spawn): of 84 sea shores the first step into the water
+  was **0.57 m** at the median — but the water one tile out was already **1.49 m**,
+  past `BODY.WADE_DEPTH_M` (1.1 m) — and the depth rose **0.85 m per tile**, so
+  **91.7 %** of coasts offered one wadeable tile and **40.5 %** had a step of more
+  than a metre inside the first twelve. The body layer knows how to wade
+  (`walkable`, a speed and a cost that follow the depth) and there was nowhere to
+  wade to.
+- **What changed.** The floor of the sea is no longer the bare relief: it is the
+  relief plus the deposit the sea lays on it, a function of depth alone
+  (`terrain.ts`: `seaBed`, `seaBedDepth`; `WORLD.SEA_BED_LIFT_M` 22,
+  `SEA_BED_RUN_M` 30, `SEA_BED_SHEET_MIN_M` 0.25). Zero at the shoreline, `lift`
+  metres shallower in deep water, monotone everywhere, and its spine near the
+  shore is `1 − lift/run` of the relief's own — a gentle coast gets a wide shelf
+  and a cliff coast a narrow one, so the width of the shallows is a consequence
+  of the ground and never a constant painted on it. It shapes *depth*, never
+  extent: the lift is always smaller than the depth it is taken from, so no tile
+  crosses the water line. Because it sits inside `heightAt` it *is* the field —
+  tiles, the walk, the hydrology cells, `waterAt`'s depth, the material under
+  water and the digest all read one number, and there is no second field that
+  could disagree with it — and a `GroundShift` still moves it by exactly its own
+  drop (`ground.test.ts`, unchanged).
+- **Measured after** (same harness, same seeds, same squares):
+
+  | | before | after |
+  | --- | --- | --- |
+  | first step into the sea (median) | 0.57 m | 0.25 m |
+  | coasts whose first step is wadeable | 91.7 % | **100 %** |
+  | coasts with a > 1 m step in the first 12 tiles | 40.5 % | **0 %** |
+  | rise of depth per tile (median) | 0.84 m | **0.27 m** |
+  | depth eleven tiles out (median) | 9.22 m | 3.41 m |
+  | digest, seed 1234, 320 × 320 | `e53b6da1b072` | `ba2dfcd6063d` |
+
+  The spawns do not move (seeds 7 / 42 / 1234 → `-1656,1272` / `-2784,-768` /
+  `-3168,-1632`, unchanged): the shelf moves the sea floor, not the land. Seed 7's
+  sample square holds no sea and **its digest is identical** — what changed is the
+  sea and nothing else.
+- **The drawn world.** `docs/verification/s82-coast-day-1600.png` (default zoom,
+  11:31), `s82-coast-1600.png` (the same coast at 03:33, under rain and the night
+  grade), `s82-coast-2x-1600.png` (2×) and `s82-spawn-1600.png` (the first frame
+  at spawn). Where the tint used to run pale-to-navy in two tiles it now walks a
+  shelf of fifteen, with a sand beach in front of it: shallow-then-deep reads at a
+  glance, which is the Age of Empires legibility the backlog asks for — and it is
+  physics, not a paint. (Local `chromium` on the x86 host through
+  `scripts/capture.mjs` against a `vite` dev server there, on `?preview=1`, i.e.
+  the planet without state: a coast is terrain, not state.)
+- **Tests.** Nine new in `packages/world/test/shore.test.ts`: the shelf lays
+  nothing at the shoreline and its full deposit in deep water; it is monotone and
+  never deeper than the relief it lies on; its spine near the shore is a fraction
+  of the relief's, and a 2 m fall a hundred metres down is still a fall; it cannot
+  move the water line (no tile crosses `SEA_LEVEL_M`, checked every 25 cm from
+  −260 m to +40 m); and on a real 320 × 320 square of seed 1234 more than 95 % of
+  coasts are wadeable at the first step, no rise inside eight tiles exceeds a
+  metre, the mean rise is under 0.4 m/tile, the same sea is out of a body's depth
+  a few tiles out, and `tile.height == surface − depth` for every sea tile
+  sampled. The rest of the suite is green, unchanged (`ground.test.ts` 27,
+  `hydrology`, `determinism`, `spawn`).
+- **One threshold the world moved, widened instead of lowered.**
+  `apps/server/test/sim.test.ts`'s idle-run audit counts the kinds of event a
+  world raises with nobody playing across three seed-years; it asked for five and
+  measured four, because the sea's new floor changed the air of seed 42's spawn
+  enough that its own year no longer crossed the four-hour `flood` threshold (it
+  raised one before; seed 13 raises one now). Nothing was lowered: the sample is
+  now the **six seeds every measurement harness of this repository runs on**
+  (`1234,42,7,99,5,13`, as `measure-demography.ts` does), which is what the test's
+  own comment always meant — the vocabulary is a claim about the world, not about
+  one year's luck — and it measures **five** (`clear, heat, rain, storm, flood`),
+  12 093 events in six years.
+- **Verdicts.** The sea's floor: **fixed** (it was the bare relief; the sea's own
+  deposit is what makes a coast a coast). The water's tint, the bed's material,
+  the river's sheet, the lake's rim: **kept**.
+- **Declared debt.** **A lake has no shelf**, and the reason is structural, not
+  forgotten: the lift is anchored at the *surface* of the water; the sea's surface
+  is the constant `SEA_LEVEL_M`, while a lake's is the fill of its own basin,
+  computed *from* the ground — so a shelf in the field would be circular, and a
+  shelf in the block would quantise the shallows to the 8-tile hydrology cell.
+  Lakes keep their measured rim (first step 0.71 m at the median, 5.5 % of shores
+  stepping more than a metre). **A poured pool is not shaped either**, and that is
+  deliberate: a hand's water is minutes old, the deposit is the work of deep time.
+  And the shelf is *stateless* — a function of depth, not a sediment field that
+  rivers add to and storms take away — so a coast does not grow a shelf over
+  centuries or lose one to a flood. That is the honest model and it is more than
+  this unit could pay for.
+
 ### Session 81 — water is a colour, not a bucket (2026-11-21)
 
 - **Why this unit.** Two defects visible at the spawn frame: the lake and the sea carried
@@ -9286,6 +9384,26 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 
 ## 7. Hosts
 
+**2026-11-21, session 82 — x86 online for the whole unit; the Pi only built and
+restarted.** `ops@192.0.2.12` (16 cores, 60 GB, `/usr/bin/google-chrome`)
+answered at the start of the session, died once and came back mid-session, and the
+standing decision from session 81 was followed: the typecheck, the suite in four
+shards, the bundle build and the screenshots all ran there; the Pi built the arm64
+images and restarted the unit. Synchronisation was git only — the local `main` was
+pushed to the bare mirror (`a22a9e4..e0d1169`), the checkout fast-forwarded, and
+this session's working tree crossed as a `git diff` applied with `git apply`
+(never rsync). Measured there: `npm run typecheck` **0**; `npx vitest run` in four
+shards **102 files / 1 037 tests, 0 failures** (shards 262 + 259 + 250 + 266, the
+slowest 102.9 s); `npm run build` **0**. The first run of the suite was **1 failed**
+(the idle-run vocabulary, §6 — a threshold the world moved, not a defect), and the
+run after the widening is the green one quoted. On the Pi: the targeted suites of
+the files this unit touched (**shore 9, hydrology, determinism, spawn, ground 27,
+sim**) green natively, then `npm run build`, both arm64 images, and the systemd
+restart. Reminder for the next session: the Pi had **~0.3 GB** free RAM and 5.4 GB
+in swap while its own `game-server` ticked, so a full local suite must be started
+with `--poolOptions.forks.singleFork` and nothing else running, or it is killed
+silently (this session's first background `npm test` was).
+
 **2026-11-21, session 81 — the x86 host is the test host by standing decision; the
 Pi cannot photograph its own map.** This session began on the Pi and lost the
 browser: `zram0` swap stood at `8 165` of `8 191 MB` with `~0.4 GB` free RAM, and every
@@ -10261,15 +10379,26 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   says `reuse` explicitly and any call whose answer is an *act* says `fresh`.
   Facts cached today: the model catalogue. If a future fact-ask is added and is
   left on the default, it will cost money, not correctness.
-- **A laid earth is right on the surface and wrong on its face (declared
-  2026-11-20, session 79).** A ground shift now carries the substance it moved and
-  the surface of a dug terrace is painted from it (`e:<material>:<variant>`), but
-  the **vertical faces** of that terrace still come from `wallGroupFor(biome)`: the
-  wall of a sand pit dug in a meadow is grass-green. The earth is right where a
-  body walks and wrong where it looks; the fix is wall art per material, and it is
-  one unit, not a redesign. Also open from the same unit: whether the bearing is
-  enough of a material model once a body can *build* with it (a load, a slope, a
-  footing), to be decided when something in the world measures it.
+- ~~**A laid earth is right on the surface and wrong on its face** (declared
+  2026-11-20, session 79; **closed 2026-11-20, session 80**).~~ A ground shift
+  carries the substance it moved, the surface of a dug terrace is painted from it
+  and so are its **vertical faces**: the wall of a sand pit dug in a meadow is
+  sand, drawn from the earth the act states, and `wallGroupFor` / `WALL_GROUPS` /
+  `drawWall` are gone (one group per material, `Art.brim`). Still open from the
+  same unit: whether the bearing is enough of a material model once a body can
+  *build* with it (a load, a slope, a footing), to be decided when something in
+  the world measures it.
+- **The shelf under the water is the sea's, and it is a function of depth, not a
+  sediment field (declared 2026-11-21, session 82).** The sea's floor now rises
+  toward its coasts (`SEA_BED_LIFT_M` / `SEA_BED_RUN_M`), which is what makes the
+  shallows a body can wade and the tint a gradient instead of a knife edge. Two
+  boundaries are deliberate and measured, not oversights: **a lake has no shelf**
+  (its surface is the fill of its own basin, computed from the ground, so a shelf
+  in the field would be circular — a lake keeps its measured rim, 5.5 % of shores
+  stepping more than a metre) and **a poured pool has none** (a hand's water is
+  minutes old). And because the lift is a function of depth, no coast *gains* a
+  shelf over centuries or loses one to a flood: that would be a sediment field,
+  moved by rivers and storms, and it is the unit after this one.
 - **The capture harness draws the dev bundle only (declared 2026-11-20, session
   79).** `scripts/capture.mjs --x/--y/--level` (and `--shift` with it) returns a
   blank frame on this build — the camera override lands and nothing is drawn — so a

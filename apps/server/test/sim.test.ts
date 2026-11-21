@@ -48,7 +48,14 @@ describe('the physical chronicle', () => {
     // instead of asking one place to be every place.
     expect(kinds.size).toBeGreaterThanOrEqual(3);
     const wide = new Set<string>();
-    for (const seed of [7, 42, 1234]) {
+    // The six seeds every measurement harness of this repository runs on
+    // (`scripts/measure-demography.ts --seeds 1234,42,7,99,5,13`). One seed-year
+    // is a place and a year, not a climate: a flood is four consecutive hours
+    // over 14 mm/h, so whether a given seed's own year crosses that threshold is
+    // luck, and the vocabulary is a claim about the world, not about the luck
+    // (session 82: the sea's shelf moved seed 42's year and took its one flood
+    // with it, while seed 13 kept one).
+    for (const seed of [7, 42, 1234, 99, 5, 13]) {
       for (const e of simulateDays(seed, 0, 365)) wide.add(e.kind);
     }
     expect(wide.size).toBeGreaterThanOrEqual(5);

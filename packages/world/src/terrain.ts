@@ -85,7 +85,42 @@ function fieldParts(seed: number, x: number, y: number): FieldParts {
   h += mountain * Math.pow(ridge, 1.45) * 1550;
   h += (hills - 0.5) * 34;
   h += (micro - 0.5) * 3.4;
-  return { height: terraceHeight(h), continent: cont, mountain, ridge, mesa };
+  return { height: terraceHeight(seaBed(h)), continent: cont, mountain, ridge, mesa };
+}
+
+/**
+ * How deep the sea stands over its floor where the relief lies `depth` metres
+ * below the surface.
+ *
+ * The sea does not rest on the bare relief: it drops what it carries where it
+ * slows down, so the first metres under the surface are its own deposit and the
+ * floor rises toward the coast. A floor read straight from the relief falls away
+ * at the slope of the ground, which makes the first metre under the surface one
+ * tile wide — every coast a wall, no shallow water anywhere, and the tint the
+ * map draws (one metre of colour at every depth) a knife edge.
+ *
+ *     depth' = max(depth − lift·(1 − e^(−depth/run)), sheet)
+ *
+ * zero at the shoreline, `lift` metres shallower in deep water, monotone
+ * everywhere (its spine near the shore is `1 − lift/run` of the relief's own, so
+ * a gentle coast gets a wide shelf and a cliff coast a narrow one). It shapes
+ * depth, never extent: which tiles are sea is decided by the relief crossing
+ * `SEA_LEVEL_M`, and this cannot move the water line, because the lift is always
+ * smaller than the depth it is taken from.
+ */
+export function seaBedDepth(depth: number): number {
+  if (!(depth > 0)) return 0;
+  const run = WORLD.SEA_BED_RUN_M;
+  // A lift not smaller than the run would turn the profile downhill.
+  const lift = Math.min(WORLD.SEA_BED_LIFT_M, run * 0.95);
+  const shaped = run > 0 && lift > 0 ? depth - lift * (1 - Math.exp(-depth / run)) : depth;
+  return Math.max(shaped, Math.min(depth, WORLD.SEA_BED_SHEET_MIN_M));
+}
+
+/** The ground under the sea: the relief lifted by the sea's own deposit. */
+export function seaBed(height: number): number {
+  const depth = WORLD.SEA_LEVEL_M - height;
+  return depth > 0 ? WORLD.SEA_LEVEL_M - seaBedDepth(depth) : height;
 }
 
 /**

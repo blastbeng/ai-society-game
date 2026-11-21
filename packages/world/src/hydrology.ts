@@ -614,6 +614,9 @@ export function waterAt(
 ): WaterSample {
   const h = height ?? heightWith(seed, x, y, shifts);
   if (h < WORLD.SEA_LEVEL_M - 0.2) {
+    // The sea's surface is the sea level; the depth is the ground under it, and
+    // the ground already carries the sea's own shelf (`terrain.ts`, `seaBed`),
+    // so a coast is a slope a body can wade and not a wall at the first tile.
     return { kind: 'sea', surface: WORLD.SEA_LEVEL_M, depth: -h };
   }
 
