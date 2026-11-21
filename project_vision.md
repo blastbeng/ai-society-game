@@ -5552,3 +5552,62 @@ Full suite on the x86 host: 100 files / 1023 tests in 193.6 s, typecheck clean, 
 **Open, declared.** A pale grid pattern appears on the water surface where water tiles meet a
 raised terrace — visible in the before/after gravel captures, unrelated to this unit. It is a
 water/terrace interaction, not a face bug, and it is the named next graphical unit.
+
+## Session 81 — water is a colour, not a bucket (2026-11-21)
+
+**The debt this closes.** Session 80 declared it and named it: *"a pale grid pattern appears on
+the water surface"*. It was not a terrace interaction. The renderer baked the water sheet once per
+depth *bucket* — eight flat tones — so every tile of the same bucket was the same plate of colour,
+and the isometric tile edges read through the lake as a lattice. Two neighbouring tiles of the
+same bucket could not be told apart; two tiles either side of a bucket boundary jumped. A second
+defect sat under it: the ground *beneath* water was painted as dry ground, so every shallow rim
+looked like a sand island floating in the lake.
+
+**Decided — depth is a continuous field, so its paint is a curve, not a ladder.** The sheet is
+baked once at the shallowest tone and the depth becomes a **per-tile tint**
+(`waterDepthT(depth)` → `waterTones(t)`, `k = t ** 1.45` mixed between `WATER_SHALLOW` and
+`WATER_DEEP`, `waterTint(depth)` returning a `0xRRGGBB` multiplier). `1.45` is not a taste: a
+linear mix leaves the first metre almost white, a stronger exponent crushes the deep sea to one
+black, and `1.45` is the exponent at which the measured ramp is monotone with no step wider than a
+tint LSB *and* still covers more than 60 luminance units. Texture keys fall from 318 to 96 because
+the depth dimension is gone from the key — one sheet, many tints, which is also the cheaper atlas.
+
+**Decided — a bed under water is damp sediment, not dry land.** The ground sprite of a water tile
+is shaded at `0.82 ×` luminance with a cooler blue (`1.05 ×` on blue) at creation *and* in the
+per-frame light pass, so the light of the hour multiplies a bed that already knows it is wet, and
+the shore no longer reads as an island.
+
+**Decided — the world tree of the Codex opens folded.** All five `codex-section` branches are
+`<details>` without `open`. An interface that expands the branch it guesses you want is deciding
+for the observer; the constitution forbids the interface deciding anything. One click on the
+chevron opens exactly one branch, and that is the whole behaviour — identical for every branch,
+empty or not.
+
+**What was rejected.** Keeping the bucket ladder and softening its edges (a ladder with softer
+rungs is still a ladder: the tile grid survives as a gradient); baking 96 sheets at 96 depths
+(atlas cost for a result the tint gets for free); tinting the bed in the light pass only (the
+first frame before the pass would still show a sand island); opening the Codex on the first
+non-empty branch (an interface guessing).
+
+**What proves it.** `apps/web/test/watertone.test.ts` (5 tests): monotone darkening with no step
+above `0.6` luminance (measured maximum `0.518`, at depth `0.69` where 8-bit tint quantisation
+bites), ramp breadth `> 60`, the deep palette reachable, `waterTint(0) === 0xffffff`, bytes in
+range, and no plateau wide enough to be a bucket (`waterDepthT(d + 0.05) > waterDepthT(d)` for
+every `d`). `scripts/codex-check.mjs` asserts in-page that no `.codex-section` is `open` at rest,
+that one click opens exactly one and that a second click closes it. Measured on the drawn frame:
+largest adjacent-pixel step `16.0 → 9.0`, p99 `8.7 → 4.4`, share of steps `≥ 6` units
+`1.28 % → 0.20 %`, tile-block mode spread `13 → 5` RGB units, mean `|ΔL|` between blocks
+`3.55 → 1.40`; the transect through the lake reads `rgb(47,136,150)` before and `rgb(20,61,84)`
+after while the sand pixel is identical. Full suite on the x86 host: 101 files / 1 028 tests,
+typecheck clean, build green.
+
+**Open, declared.** The *physics* of the rim did not change with the paint: an 18 m drop from bank
+to lake floor is still resolved as one tile of shore and then full depth, so a body entering the
+water steps off a shelf that does not exist. That is bathymetry in the hydrology field — a real
+shelf between `SEA_LEVEL_M` and the bed — and it is the named next hydrology unit, not a colour.
+
+**Standing decision, recorded so no session re-derives it.** Builds, typecheck, tests and
+screenshots run on `ops@192.0.2.12` whenever it answers (bare repo `~/ai-society-game.git`,
+checkout `~/ai-society-game`, `CHROMIUM_PATH=/usr/bin/google-chrome`); the Pi keeps the arm64
+`docker build` and the systemd restart. This is the operator's instruction, not a convenience: the
+Pi's `zram0` is exhausted and a browser started there is starved of memory before it can draw.

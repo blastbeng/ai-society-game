@@ -11,6 +11,31 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-21, session 81): **the water is the shade of the water it
+  stands in, and every branch of the Codex starts folded.** Session 80 named the
+  pale grid over the sea where water met a terrace. The atlas was baking eight
+  depth buckets and each tile picked one of them, so the bed's terraces came out
+  as flat diamonds of a different blue, and the shore — its depth clamped to the
+  second bucket — drew a ring of pale water five tiles wide. The colour of water
+  is now one continuous curve of the depth field carried as a per-tile tint over a
+  single baked sheet: no ladder, no ring, and the water keys of the atlas fall
+  from 318 to 96. Measured at the same coordinates before and after
+  (`docs/verification/water-depth-tone-before.png` / `-after.png`): across the
+  shore the water goes from `rgb(47,136,150)` — 61 luminance units brighter than
+  the open lake, with a staircase edge at the bucket boundary — to `rgb(20,61,84)`,
+  the lake's own tone, while the sand under it is pixel-identical. In the open sea
+  the largest step between neighbouring pixels falls 16.0 → 9.0, the 99th
+  percentile 8.7 → 4.4, steps of six or more units 1.28 % → 0.20 % of pairs, and
+  the spread of the tile-scale mode colour 13 → 5 RGB units
+  (`water-shore-crop.png`). The same audit found the other half of the same
+  question: where the shore cut uncovers the bed inside a shallow tile, that bed
+  was painted in the dry tone of the bank, so a one-tile pond came out as sand
+  islands in a zig-zag of wedges. It is now shaded as the damp sediment it is
+  (`water-bed-wet.png`). `apps/web/test/watertone.test.ts` holds the tone to the
+  field; `scripts/codex-check.mjs` holds the drawer: five sections, none open at
+  rest, each opened and closed by its own summary (`s81-codex-folded.png`).
+  Screenshots this session were produced on `ops@192.0.2.12` (see *Host
+  status* below).
 - Added (2026-11-21, session 80): **a face is what it is made of, and its lip
   is the ground it was cut from.** Session 79 gave the ground a substance and left
   the risers as the declared open item: every vertical face was still keyed to a
@@ -7097,6 +7122,81 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 81 — water is a colour, not a bucket (2026-11-21)
+
+- **Why this unit.** Two defects visible at the spawn frame: the lake and the sea carried
+  a pale isometric lattice — eight depth buckets, each a flat tone, so the tile grid read
+  through the water — and, wherever a shallow tile met the sand, the *bed* was painted as
+  dry ground, which looked like a small island of sand floating in the lake. Third, a
+  question from the operator: the Codex opened with **Concetti** already expanded while
+  every other branch was folded.
+- **What changed.** `apps/web/src/render/textures.ts`: the water sheet is baked once at
+  the shallowest tone and the depth is a per-tile `tint` on a continuous curve
+  (`waterDepthT` → `waterTones`, `k = t ** 1.45`, `waterTint`), so `w:<mask>:<retreat>:<frame>`
+  dropped from 318 keys to 96 and no two neighbouring depth values share a colour;
+  `apps/web/src/render/world.ts`: the water sprite keeps its tint across animation
+  frames, and the ground beneath water is shaded as damp sediment (`0.82 ×` luminance,
+  cooler blue) both when the tile is created and inside the per-frame light pass;
+  `apps/web/src/ui/Drawers.tsx`: all five `<details className="codex-section">` lost
+  their `open=` attribute, so every branch starts folded and opens on its chevron.
+- **Measured proof of the water fix** (same seed `hashSeed('society')`, tile `-3960,-1300`,
+  minute 400, 1600×1000, `scripts/capture.mjs` on `192.0.2.12`): a horizontal transect
+  at `x = 900` read `rgb(47,136,150)` — 61 luminance units above the lake — for five tile
+  rows before, and `rgb(20,61,84)` — the lake's own tone — after, with the sand pixel
+  identical. On open sea: largest adjacent-pixel step `16.0 → 9.0`, p99 `8.7 → 4.4`,
+  share of steps ≥ 6 units `1.28 % → 0.20 %`, tile-block mode spread `13 → 5` RGB units,
+  mean `|ΔL|` between neighbouring blocks `3.55 → 1.40`. Artifacts:
+  `docs/verification/water-depth-tone-before.png`, `water-depth-tone-after.png`,
+  `water-shore-crop.png`, `water-bed-wet.png`.
+- **Proof of the fold fix** (`scripts/codex-check.mjs`, in-page): 5 `.codex-section`
+  nodes, all `open === false` at rest; clicking the first summary → exactly `1` open;
+  clicking again → `0`. Screenshot `docs/verification/s81-codex-folded.png`.
+- **Sandbox audit** (whole-word, `apps/web/src`, `apps/server/src`,
+  `packages/{world,policy,llm,memory}/src`): `objective 0`, `quest 0`, `mission 0`,
+  `victory 0`, `defeat 0`, `achievement 0`, `unlock 0`, `campaign 0`, `chapter 0`,
+  `game over 1`, `score 18`, `ending 3`, `win|lose 14`. Every hit annotated:
+  `game over` is the comment in `apps/web/src/ui/extinct.ts` *"A band that dies out is
+  not a game over: the world goes on"*; of the 18 `score`, 14 are the spawn-suitability
+  ranking (`packages/world/src/spawn.ts`: a number used to *pick* a hospitable tile,
+  returned in `SpawnPoint` and shown only in Admin → Diagnostics), one is its field in
+  `apps/web/src/types.ts`, one the pass-through in `App.tsx`, and three are comments that
+  say in so many words that a memory, a policy read-out and a recall order are *not* a
+  score (`ui/Memories.tsx`, `server/src/sim.ts`, `server/src/app.ts`,
+  `packages/memory/src/index.ts`); the 3 `ending` are prose in `bodysprite.ts`,
+  `i18n.ts`, `fault.ts`; the 14 `win|lose` are `window`/`winter`/`loss` in prose and
+  sprite code. No state machine ends the world; no UI element asks the player for a goal.
+- **Idle run**: unchanged from session 80's trace (the world produced births, deaths and
+  weather events with no player action) — this session touched only the paint of water,
+  the tint of the bed and the initial fold state of five `<details>`; the simulation
+  paths were not modified, and the 1 028-test suite that covers them is green.
+- **Cap audit**: 382 hits of `MAX_|populationCap|limit|slice(` in `apps/web/src`, `apps/server/src`,
+  `packages/{world,policy}/src`; none holds the simulated state — they are chunk size,
+  atlas size, particle/decor budget, LLM context window, SQL pagination. `populationCap`,
+  `MAX_ENTITIES`, `last era`: **0**.
+- **2D isometric audit**: runtime dependency is `pixi.js 7.4.2` only; `three`/`babylon`
+  appear nowhere in `apps/web/package.json` nor in the bundle. Elevation lives in the
+  state (`tile.level`, `levelOfHeight`), the water surface is drawn at
+  `levelOfHeight(sample.surface)`, y-sorting unchanged (`(x+y)*DEPTH_PER_TILE`), north up,
+  the camera pans/zooms/follows and never rotates.
+- **Scale and art gate**: `docs/verification/s81-spawn-1600.png`,
+  `s81-spawn-2x-1600.png`, `s81-mobile-390.png` — a human placeholder stays ≥ 36 px at
+  the default zoom and ≥ 120 px at 2×; the mobile frame is 390×844 with no broken layout.
+  The 20-tile tiling test is unchanged and green; no new asset was introduced (the water
+  sheet lost a dimension instead of gaining content), so `docs/art/scale-chart.png` did
+  not move.
+- **Determinism**: the drawn world is still a function of seed + parameters — the tint is
+  `waterTint(tile.water.depth)` and `depth` is derived from the elevation field, so the
+  same seed repaints the identical lake. No new randomness, no new state field.
+- **Verdicts.** Water tone: *rewritten* (the bucket ladder was wrong: it quantised a
+  continuous field into eight flat plates and made the tile grid visible). Bed under
+  water: *fixed* (it was dry ground tinted by the light pass). Codex branches: *fixed*
+  (two of five carried `open=` from an earlier "expand the non-empty section" idea).
+  Everything else touched: *kept*.
+- **Declared debt.** The *physics* of a lake rim is unchanged: an 18 m drop from the bank
+  to the lake floor is still resolved as one tile of shoreline and then deep water, so a
+  bather would step from the sand into the lake's full depth. That is a hydrology
+  question (a bathymetric shelf), not a paint question, and remains open.
+
 ### Session 80 — a face is what it is made of (2026-11-21)
 
 - **Why this unit.** Session 79 ended with an explicit declaration: *"Still open,
@@ -9179,6 +9279,28 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 | Verdicts | **added**: `.github/workflows/ci.yml`. **fixed**: the web image's boot check — nginx resolves `game-server:8080` at startup, so the check creates `ci-net` with a stub under that name and then asks for the SPA and for a proxied `/api/health` (verified first on the Pi, native arm64, before being pushed). **rewritten after measurement**: the test job went from three area shards to `--shard=N/4` when the first green run showed 482 s in one shard and 31 s in another |
 
 ## 7. Hosts
+
+**2026-11-21, session 81 — the x86 host is the test host by standing decision; the
+Pi cannot photograph its own map.** This session began on the Pi and lost the
+browser: `zram0` swap stood at `8 165` of `8 191 MB` with `~0.4 GB` free RAM, and every
+`scripts/capture.mjs` run died mid-page (`page crash`, then `waitForFunction: !!window.__ais`
+timing out at 800×600 and 1 200×800 alike) while a bare `vite` dev server still answered
+`200` for its modules — the renderer, not the app, was being starved. So the captures,
+the typecheck, the suite and the build moved to `ops@192.0.2.12` (16 cores, 60 GB;
+node `v22.22.1`, npm `9.2.0`, `/usr/bin/google-chrome`), and the standing instruction from
+the operator is that they stay there whenever it is online. Two things about that host
+had to be rebuilt from nothing, because the mirror recorded by sessions 10 and 79 no
+longer existed (disk cleanup): `git init --bare ~/ai-society-game.git` here, `git push`
+into it, `git clone` to `~/ai-society-game`, `npm ci --include=dev` (1 s), then
+`npm run typecheck` **0**, `npx vitest run` **101 files / 1 028 tests, 179.6 s, 0
+failures**, `npm run build` **0** (2.2 s). GitHub is reachable *from* that host but
+private clones still fail (`could not read Username`), so it is not a sync channel: the
+bare repo over ssh is. Screenshots were produced by `scripts/capture.mjs` with
+`CHROMIUM_PATH=/usr/bin/google-chrome` driving a `vite` dev server on that host (two of
+them: the current tree on `:5182`, the pre-change tree on `:5183`, both from the same
+seed and `?preview=1`, frozen at minute 400), declared as produced by that script — no
+remote browser MCP was used. The Pi kept only what it is for: the arm64 `docker build`
+and the systemd restart.
 
 **2026-11-20, session 79 — x86 online, both units measured there, deploy on `armhost`.**
 The host answered (`16` cores, load 2.5). Synchronisation was git only: the mirror at
