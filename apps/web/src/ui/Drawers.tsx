@@ -3,7 +3,7 @@ import {
   BIOME_LIST, WORLD, weatherCategory, windCompass, worldTime,
 } from '@ais/world';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
+  BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
   PublicWorld, SessionUser,
 } from '../types';
 import { api } from '../api';
@@ -29,7 +29,7 @@ interface Common {
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, selectedId, followingId,
+  kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, places, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   onLocate,
 }: Common & {
@@ -38,6 +38,8 @@ export function Drawer({
   bodies: BodyView[];
   codex: ConceptView[];
   collectives: CollectiveView[];
+  /** The places the band has held, in the order it took them (S6). */
+  places: CampView[];
   selectedId: string | null;
   followingId: string | null;
   onSpeed: (speed: number, paused: boolean) => void;
@@ -106,6 +108,7 @@ export function Drawer({
             lang={lang}
             codex={codex}
             collectives={collectives}
+            places={places}
             names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
             onSelect={onSelect}
             onLocate={onLocate}
@@ -325,11 +328,13 @@ function ChronicleDrawer({
  * instead of pretending to be a list.
  */
 function CodexDrawer({
-  lang, codex, collectives, names, onSelect, onLocate,
+  lang, codex, collectives, places, names, onSelect, onLocate,
 }: {
   lang: Lang;
   codex: ConceptView[];
   collectives: CollectiveView[];
+  /** The places the band has held, newest first is done here (S6). */
+  places: CampView[];
   names: NameOf;
   onSelect: (id: string | null) => void;
   onLocate: (place: { x: number; y: number }) => void;
@@ -349,7 +354,7 @@ function CodexDrawer({
   const vocabulary = [...words.values()].sort((a, b) => b.holders - a.holders || (a.word < b.word ? -1 : 1));
   // Sections that have no mechanism yet say so instead of pretending to be a
   // list. The lexicon is not one of them any more.
-  const silentSections = [t.institutions, t.places];
+  const silentSections = [t.institutions];
   return (
     <>
       {codex.length === 0 ? (
@@ -445,6 +450,47 @@ function CodexDrawer({
               ))}
             </ul>
             <p className="sheet-hint">{t.decisionsHint}</p>
+          </>
+        )}
+      </details>
+      {/* The places the band has held: the ground a group keeps its life on,
+          taken at a minute of the world's own calendar and left at another. A
+          place has no name until the world gives it one, so the Codex calls it
+          what it is — a ground, and the date it was held — and never invents a
+          name to fill the list. */}
+      <details className="codex-section">
+        <summary>
+          <ChevronIcon width={14} height={14} />
+          <span>{t.places}</span>
+          <span className="count-pill">{places.length}</span>
+        </summary>
+        {places.length === 0 ? (
+          <div className="codex-empty">{t.notYet}</div>
+        ) : (
+          <>
+            <ul className="word-list">
+              {[...places].reverse().map((place) => (
+                <li className="word" key={place.id}>
+                  {/* A place has no name yet, so the row says the only thing that
+                      is true of it: where it is. The coordinates are the world's
+                      own, not a label invented to fill the list. */}
+                  <button
+                    className="link-btn word-name"
+                    onClick={() => onLocate({ x: place.x, y: place.y })}
+                    title={`${t.aHoldGround} — ${t.centre}`}
+                  >
+                    {place.x}, {place.y}
+                  </button>
+                  <span className="word-kind">{place.untilYear === null ? t.held : t.leftBehind}</span>
+                  <span className="word-holders">
+                    {place.untilYear === null
+                      ? t.sinceWhen.replace('{y}', String(place.sinceYear)).replace('{d}', String(place.sinceDay))
+                      : t.untilWhen.replace('{y}', String(place.untilYear)).replace('{d}', String(place.untilDay ?? place.sinceDay))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="sheet-hint">{t.placesHint}</p>
           </>
         )}
       </details>

@@ -30,7 +30,7 @@ import { dict, type Lang } from '../i18n';
 const BADGE_BUDGET = 60;
 
 /** Which states announce themselves, in the order a tie is broken. */
-const ORDER = ['talk', 'mourn', 'nurse', 'shelter', 'sleep', 'drink', 'forage'] as const;
+const ORDER = ['talk', 'settle', 'mourn', 'nurse', 'shelter', 'sleep', 'drink', 'forage'] as const;
 type Badge = (typeof ORDER)[number];
 
 /**
@@ -48,7 +48,10 @@ function badgeOf(view: BodyView): Badge | null {
   if (
     action === 'mourn' || action === 'drink' || action === 'forage'
     || action === 'sleep' || action === 'shelter' || action === 'nurse'
+    || action === 'settle'
   ) {
+    // `settle` is a walk with a purpose — a body carrying the band to another
+    // ground — and it is worth announcing: it is the only time people move home.
     return action;
   }
   return null;
@@ -146,6 +149,7 @@ export function ActionBadges({
 function label(t: ReturnType<typeof dict>, badge: Badge): string {
   switch (badge) {
     case 'talk': return t.actionTalk;
+    case 'settle': return t.actionSettle;
     case 'mourn': return t.actionMourn;
     case 'drink': return t.actionDrink;
     case 'forage': return t.actionForage;
@@ -172,6 +176,16 @@ function Glyph({ badge }: { badge: Badge }) {
         <svg {...common}>
           <path d="M4.2 5.4h7.6M4.2 8.4h5.2" />
           <path d="M2.6 11.2c0-4 2.4-7 5.4-7s5.4 3 5.4 7" opacity=".45" />
+        </svg>
+      );
+    case 'settle':
+      // A footprint and an arrow leaving it: a walk that means another ground,
+      // not a stroll. The shape says "on the way", never "a place I know".
+      return (
+        <svg {...common}>
+          <path d="M4.6 12.6 11.6 5.4" />
+          <path d="M8.4 5.4h3.2v3.2" />
+          <circle cx="4.2" cy="13" r="1" opacity=".55" />
         </svg>
       );
     case 'mourn':

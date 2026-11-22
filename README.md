@@ -11,6 +11,38 @@ holds the constitution's binding decisions and the dated decision log. Read
 [`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
 visual: it is the referee for palette, scale and forbidden shortcuts.
 
+- Added (2026-11-22, session 89): **the band has a place, and it can leave it.**
+  Session 51 pinned the band and said why: *"give the band a place that belongs to
+  the group; then the band can travel, and it can travel together."* The place is
+  now a record of the simulation (`packages/world/src/camp.ts`): ground, minute
+  taken, minute left — no name, no kind, no leader, because who is on it is read
+  off the bodies. A place is **held** while the ground feeds it and is **let go**
+  when it does not: the ground is read hourly, and when a quarter of the holders
+  are hungry (half a day of patience) or the ground is eaten down past
+  `SPENT_PICKED` (three days of patience) the band sends one adult to look, on
+  rings from 26 to 100 tiles out, and takes the first ground that is dry,
+  watered, fresh and feeds better than the one they stand on. Nobody is
+  teleported: the walker walks, and on arrival the place is taken and every holder
+  is rehomed — *that* is "the band moves together". Measured on the shipped
+  runtime: a band of 18 on the spawn ground eats it to `picked 0.35` in 20 days
+  and **never leaves** (`places 1`, energy 0.867, 209 tiles walked per body a
+  day); the same band over 200 days holds the same place (`picked 0.27`, no
+  deaths) — the world says *stay*. At 60 bodies on the same seed and ground it
+  says the opposite: **13 places taken, 12 moves, 24.2 tiles of drift in 60 days,
+  all 55 living holders on the current ground**, energy 0.802 — a band that
+  outgrew its ground walks, and it walks together. Three defects were found and
+  fixed on the way, all of the same family — a number that looked right and was
+  measuring the wrong thing: the hourly look was a `tick % 60` on a clock that
+  advances in hundredths of a minute, so the ground was never read at all; the
+  water of a place was sampled on a 8-tile disc for a bank, so the spawn read
+  *dry* while bodies drank there (it now asks `BodyWorld.waterPath`, the same
+  flood the bodies use); and "spent" was the absolute food standing on the ground,
+  which declared a band's sustainably grazed ground exhausted (it is now the share
+  the band has actually eaten). 11 tests in `packages/world/test/camp.test.ts`, 4
+  in `apps/server/test/camp.test.ts` (born on a place; the place survives the save
+  with the same digest; a spent ground sends a body, the ground is taken, every
+  holder is rehomed). In the Codex, **Places** lists the grounds held and left
+  with their world dates and a *hold ground* button that centres the map on them.
 - Added (2026-11-21, session 81): **the water is the shade of the water it
   stands in, and every branch of the Codex starts folded.** Session 80 named the
   pale grid over the sea where water met a terrace. The atlas was baking eight
@@ -998,6 +1030,28 @@ The state that makes a perceived body a person, moved only by measured outcomes:
 | `DISTRESS_TAU_HOURS` / `FEAR_TAU_HOURS` | `3` / `6` | how long the hour a body has had stays in its mood |
 | `DISTRESS_COLD_SPAN_K` / `DISTRESS_HUNGER_BELOW` / `DISTRESS_INJURY_SPAN` / `DISTRESS_SICK_SPAN` | `2.5` / `0.35` / `0.4` / `0.5` | the deficit of core temperature, glycogen, injury and health that is a whole distress |
 
+**Places** (`packages/world/src/camp.ts` → `CAMP`, session 89). The place a band
+holds is a record of the simulation, not a label: ground, minute taken, minute
+left. Nothing else about it is stored (no name, no kind, no leader) — who is on
+it is read off the bodies, and what it is called is the world's to invent.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `GROUND_RADIUS_TILES` | `20` | the ground a place is: the same radius as `BODY.HOME_RADIUS_TILES`, so "the place" and "the leash" are the same 20 tiles and cannot disagree |
+| `SAMPLE_STEP_TILES` | `8` | sampling step over that disc (17 points): how much of the ground is read, never how much exists |
+| `SEARCH_RINGS_TILES` | `26, 34, 44, 58, 76, 100` | how far a band looks for another ground, nearest ring first — a band walks only as far as it has to |
+| `SEARCH_BEARINGS` | `16` | candidates per ring (22.5° apart), started at a bearing that is a hash of the place's id so not every camp in a world walks the same way |
+| `SPENT_PICKED` | `0.55` | a ground is **spent** when this share of its standing forage has been eaten out. A measure of the eating, not of the biome: a thin untouched savanna is hard, not spent |
+| `FRESH_PICKED` | `0.25` | a ground is **fresh** when at most this share is eaten: what a band is looking for when it sets out |
+| `WATER_REACH_TILES` | `12` | a place must have water a body can **walk** to within this many tiles — asked of `BodyWorld.waterPath`, the same flood the bodies use |
+| `HUNGRY_RESERVE` / `HUNGRY_SHARE` | `0.3` / `0.25` | a body below 30 % of its reserve is hungry; a quarter of the holders hungry strains the place today |
+| `PATIENCE_MINUTES` / `SPENT_PATIENCE_MINUTES` | `720` / `4 320` | how long a place may fail before the band sends somebody to look: half a day of hunger, three days of a ground eaten down — a hunger is an emergency, a spent ground is a season turning |
+| `REGARD_MINUTES` | `60` | how often the ground is read (kept as `Camp.regardedAt` in the state, because the band's clock advances in fractions of a minute and `tick % 60` is never even) |
+| `RECONSIDER_MINUTES` | `360` | after a search that found nothing, the next look is six hours later — a dry horizon is not looked at twice an hour |
+| `FOUNDING_LIMIT_MINUTES` | `4 320` | a body walking to another ground gives up after three days: an errand is not a wandering |
+| `ARRIVE_TILES` | `1.5` | how close the walker must stand for the place to be taken |
+| `BETTER_MARGIN` | `0.05` | the new ground must feed better than the old one by this share: a band does not cross a valley for a rounding error |
+
 Bodies on screen (`apps/web/src/render/bodysprite.ts`):
 
 | Parameter | Default | Meaning |
@@ -1514,6 +1568,142 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-22, session 89 — the band has a place, and it can leave it
+
+Session 51 measured the band and named the hole: it is born scattered around a
+point, nobody holds that point as a group, and every body is leashed to the
+*coordinates it was born at* — so a band can neither belong to a place nor move
+to another one. What was missing was not a behavior but a **record**: a place the
+simulation can hold, close and hand to everybody at once.
+
+**The record.** `packages/world/src/camp.ts` (new) holds a `Camp` — `{ id, x, y,
+since, until, strainedSince, sentAt, regardedAt }` — and nothing else. No name, no
+kind, no leader, no culture: who is on the ground is read off `body.campId`, and
+what the place is called is the world's to invent later, in the Codex. A body
+gained `campId` and `founding`; its `homeX/homeY` is now the *place's* ground,
+which is how "the band moves together" is implemented for free — rehome every
+holder and everybody's leash moves with them, with nobody teleported.
+
+**The mechanism.** Hourly (`CAMP.REGARD_MINUTES`) the ground a place stands on is
+read on the same field the bodies forage from:
+
+- `heldGround(world, x, y)` samples the 20-tile disc and reports how much of it
+  can still be foraged (`fed`), **how much of it has already been eaten**
+  (`picked`), how much of it is walkable, and whether there is water a body can
+  *walk* to (`waterPath`, the same flood the bodies use).
+- `noteStrain` turns that into the band's own signal: a quarter of the holders
+  below 30 % of their reserve is a strain *today*; a ground eaten past
+  `SPENT_PICKED` is a strain that is a *season turning*. The two get different
+  patience — 12 hours against 3 days — and the clock that starts is
+  `camp.strainedSince`, in the state and in the digest, not a scratch variable.
+- `nextPlace` walks rings outward from 26 to 100 tiles, sixteen bearings per ring,
+  and takes the nearest ground that is dry, walkable, watered, **fresh**
+  (`picked ≤ FRESH_PICKED`) and feeds better than the present one by
+  `BETTER_MARGIN` — a band walks only as far as it has to and never crosses a
+  valley for a rounding error.
+- The oldest adult holder with the most left in the tank is sent with a `settle`
+  intention (`FOUNDING_LIMIT_MINUTES` = 3 days, exempt from the intention radius
+  because the errand is what governs the distance). It walks. On arrival
+  (`ARRIVE_TILES`) a `camp` body event takes the place: the old one closes at that
+  minute, the new one opens, and every holder is rehomed.
+
+**Three bugs, one family.** Each was a number that looked right and measured the
+wrong thing; each is now a test.
+
+1. *The ground was never read.* The hourly look was `if (tick % 60 !== 0)
+   return` — and the band's clock advances in hundredths of a minute (0.05 per
+   real tick), so the modulo was never even. The place was never regarded, and
+   `sentAt` stayed `null` for whole runs. The interval is now `Camp.regardedAt`,
+   in the state.
+2. *Water was sampled, not walked.* `heldGround` set `water` when a sample on an
+   8-tile grid had a bank next door; a river is two tiles wide, so the ground the
+   band actually drinks from read **dry** (measured at the spawn: `water=false`
+   while bodies drank there). It now asks `waterPath`, so there is one notion of
+   "water I can reach" in the world and not two.
+3. *"Spent" was the wrong quantity.* It was `fed < 0.72` — the food standing on
+   the ground — which declares a band's sustainably grazed ground exhausted and
+   would make a thin savanna forever uninhabitable. It is now `picked ≥ 0.55`:
+   what the band has *eaten*, which regrows.
+
+A fourth, smaller thing: `campId` put the raw minute in the id, so a place was
+called `k-3144:-1642:80.94999999999997`. The minute is rounded: two places on the
+same tile in the same minute are the same place.
+
+**What the world says.** `npx tsx scripts/measure-ground.ts` (same seed 1234, same
+ground, three runs):
+
+| band | days | places | moves | drift | picked | holders | energy | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 18 | 20 | 1 | 0 | 0 | 0.35 | 18 | 0.867 | 0 |
+| 18 | 200 | 1 | 0 | 0 | 0.27 | 18 | 0.861 | 0 |
+| 60 | 60 | **13** | **12** | 24.2 | 0.30 | **55 of 55 alive** | 0.802 | 0 |
+
+The same mechanism answers *stay* and *go*: eighteen people live within what their
+ground regrows and never break camp across 200 days and two seasons; sixty people
+on the same ground take thirteen grounds in sixty days — one every five days —
+and every living holder is on the current one. Nothing was tuned to make either
+number come out: the first run was the reason the "spent" quantity had to be the
+eating and not the standing crop.
+
+**On screen.** The Codex has a **Places** section (folded at rest like every
+other): each ground held or left, with its world date (`since year 3, day 41`,
+`until year 3, day 46`), the open one marked *held* and the closed ones *left*,
+and a **the ground the band held** button that centres the map on it. The
+chronicle reads the three moments — *Set out for another ground* (who, how far,
+how many holders), *Took another ground* (how far, how many holders), *Left a
+ground* (after how many days) — and the body sheet says a walker is *walking to
+another ground*.
+
+**Verification.** 11 tests in `packages/world/test/camp.test.ts` (the record's
+lifetime, the ground read as fresh/spent, strain and its patience, the next place
+deterministic and never worse than the present one, rehome, the record carrying
+no label) and 4 in `apps/server/test/camp.test.ts`, which are the wiring the world
+cannot prove alone: a fresh world is born holding one place and every body holds
+it; the place survives a save with the same digest; and the whole decision runs on
+the shipped runtime — a ground eaten down, the owner sent, the 26 tiles walked,
+the place taken, and **every holder rehomed** to the new ground, with the taker's
+id in the event. Full suite: **106 files, 1 087 tests, all green** (the only
+failure was the state-shape test, which now pins `camps` and the record's key set
+so that a place can never quietly become a label). Typecheck green on
+`packages/world`, `apps/server`, `apps/web`; `npm run build` green; both images
+rebuilt and the unit restarted with the live world reloaded from its snapshot
+(`/api/health` 200, `/api/status` digest `8b0c97a2998745ae`).
+
+**Audits, this session.**
+
+- *Cap*: `populationCap` / `MAX_ENTITIES` / `lastEra` — **0**. 188 `MAX_`
+  occurrences, all physical or parametric bounds (`MAX_STEP_MINUTES`, temperature
+  scales, event radii, physiological maxima) or presentation budgets
+  (`MAX_INFLIGHT` 6 chunks, `MAX_ARRIVED` 64 in `apps/web/src/render/stream.ts`);
+  none caps the simulated state. 85 `.slice(` are string/array slicing and
+  payload cuts, 175 `limit` are API pagination, telemetry and LLM context. The
+  places array has no bound: a band can take as many grounds as it lives through.
+- *Sandbox*: `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`,
+  `unlock`, `level up`, `campaign`, `chapter` — **0**. `score` (18) is the spawn
+  generator's own ranking of candidate sites; `game over` (1) is a comment saying
+  a dead band is *not* one; `ending` (3) is prose. No state machine ends the
+  world, no element of the UI asks the player for a goal — Places lists grounds
+  and offers *centre the map*, and nothing else. Idle: `apps/server/test/sim.test.ts
+  › grows on its own when nobody is playing (idle run)` is green, and the 200-day
+  measurement is a world run to completion with no player input at all.
+- *2D isometric*: no `three`/`babylon` anywhere in the runtime bundle (PixiJS
+  7.4.2 sprite batching), the projection fixed in `apps/web/src/render/iso.ts`,
+  the only `rotate` in the renderer is the cast of a per-object shadow and the
+  sway of a canopy. Nothing in this session touched the camera, the tiles or the
+  layers.
+- *Scale*: `apps/web/test/iso.test.ts` and `bodysprite.test.ts` measure the
+  on-screen height of a body at every `ZOOM_LEVEL` against the floors; green in
+  the suite above. This session adds no sprite and changes no scale.
+- *Art gate*: **not obtainable this session**, and said rather than skipped. The
+  x86 host (`192.0.2.12`) is unreachable (`No route to host`), and on the Pi the
+  capture of a scratch world fails twice — the browser is closed under it
+  (out of memory) and the mobile pass times out waiting for the first frame,
+  which is the limit session 84 already measured (a full-screen world cannot be
+  painted beside the containers). The change is a folded text section in the
+  Codex plus three chronicle lines: no new art, no new sprite, nothing to judge
+  against the style bible. The frames remain part of the next session on the
+  reference host.
 
 ### 2026-11-20, session 78, second unit — the second account has one address
 
@@ -10940,6 +11130,18 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **A camp moves only when the band outgrows its ground (declared 2026-11-22,
+  session 89).** The place is left for two reasons and none other: a quarter of
+  the holders hungry (12 h of patience) or the ground eaten past `SPENT_PICKED`
+  (3 days). Measured on the shipped runtime: 18 people on the spawn ground eat it
+  to `picked 0.27–0.35` and hold the same place for 200 days with no deaths, so a
+  *normal* early run never moves — which is the world being right, not the
+  mechanism being dead (60 people on the same ground take 13 grounds in 60 days).
+  What a long run needs before the camp moves on its own is the pressure that does
+  not exist yet at eighteen people: births (the first birth in earlier runs came
+  after day 283, and a 200-day run has none) and seasonal scarcity. **A three-year
+  run — growth, carrying capacity, the first move caused by people rather than by
+  a test — is not measured and is the next unit in this area.**
 - **CI proves that the images assemble and boot, not that they run a world**
   (declared 2026-11-20, session 79). The workflow needs no secret and pushes
   nothing, so `latest` stays the Pi's own build and deployment stays a systemd
@@ -11189,8 +11391,17 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   `apps/server/test/seed-accounts.test.ts` fails if the spelling, the adoption or
   the file shape drifts. There is nothing left to schedule.
 
-- **The band is pinned, and both ways out are measured and blocked (declared
-  2026-11-16, session 51).** A home range is the place a body was born into and
+- ~~**The band is pinned, and both ways out are measured and blocked**~~
+  **Closed 2026-11-22 (session 89)**, on the conditions session 51 set. The home
+  is now the *group's* (`Camp`, `packages/world/src/camp.ts`): every body holds
+  `campId`, the leash is the place's ground, and a move rehomes everybody at
+  once, so the band that travels is the band that stays together — measured at 60
+  bodies: 13 grounds in 60 days, 24.2 tiles of drift, all 55 living holders on
+  the current ground, and `transmit.test.ts` still green because the band is never
+  dispersed. The second blocker (a path cheaper than ≈ 1.2 ms a tile) was closed
+  by session 53. The record below is how the defect was found and is kept as it
+  was written.
+  *(declared 2026-11-16, session 51).* A home range is the place a body was born into and
   returns to for life; with a ground that gives only what stands on it the band
   eats its range and cannot leave it (`6.6–11.0` tiles from where it started at
   thirty and at sixty days, `homeDriftTiles` 0.0). Letting a meal carry a body's

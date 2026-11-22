@@ -7,8 +7,9 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { openMemory, type MemoryStore } from '@ais/memory';
 import {
-  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, codexOf, heightWith, latitudeAt, moonEphemeris,
+  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, activeCamp, codexOf, heightWith, latitudeAt, moonEphemeris,
   moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  type Camp,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
@@ -21,7 +22,7 @@ import {
   hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, maxLiveSpeed, policySummary, prepareSave,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, maxLiveSpeed, placeView, policySummary, prepareSave,
   publicWorld, spawnFor, stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
 } from './sim';
 
@@ -758,6 +759,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // marks with the same regrowth the body layer senses, so a meadow on the
       // screen is a meadow the feet standing on it would find.
       foraged: rt.sim.foraged,
+      // The place the band holds and the places it has left (S6): the ground a
+      // group keeps its life on, each with the world's own dates. This is a
+      // record of geography and people, never a settlement with a name written
+      // in the code — the Codex shows what the world has, and nothing else.
+      place: placeView(activeCamp(rt.sim.camps)),
+      places: rt.sim.camps.map(placeView),
       // What the band has learned from living (S5): the state of the shared
       // policy and, per body, whether its own outcomes prove it has changed.
       // The journal rows are the witness of the last steps, not a copy of them.

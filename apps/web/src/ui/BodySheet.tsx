@@ -22,6 +22,7 @@ export function actionLabel(lang: Lang, action: string): string {
     shelter: t.actionShelter,
     nurse: t.actionNurse,
     mourn: t.actionMourn,
+    settle: t.actionSettle,
   };
   return map[action] ?? action;
 }

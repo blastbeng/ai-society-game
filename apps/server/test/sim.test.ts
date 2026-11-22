@@ -300,11 +300,18 @@ describe('the physical chronicle', () => {
     // `bandSkipped` is the same ledger seen from the other side: at t=0 the band
     // has been handed no time it did not live, so the debt is zero — a counter,
     // not a record of the world.
+    // `camps` is the ground the band stands on, and at t=0 it is exactly one
+    // place with no name and nobody but the people it was born with: geography,
+    // not culture. A place is taken and left (session 89); it is never invented.
     expect(keys).toEqual([
-      'bandSkipped', 'bodies', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings', 'ground',
-      'groundSeq', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory',
+      'bandSkipped', 'bodies', 'camps', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings',
+      'ground', 'groundSeq', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory',
       'prevTemp', 'prevWind', 'soil', 'talks', 'wetRun',
     ]);
+    expect(rt.sim.camps).toHaveLength(1);
+    expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
+      ['id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
+    );
     expect(rt.sim.foraged).toEqual([]);
     expect(rt.sim.fires).toEqual([]);
     expect(rt.sim.fireSeq).toBe(1);

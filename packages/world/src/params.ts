@@ -1475,6 +1475,117 @@ export const COLLECTIVE = {
 } as const;
 
 /**
+ * The camp: the place a band holds (S6).
+ *
+ * A camp is not a settlement and not a building — it is the ground a group of
+ * people keeps its life on, and it exists only as long as somebody holds it.
+ * The record is one place with a lifetime: taken at a minute, left at a minute.
+ *
+ * Two things made this hard before (session 51, 2026-11-16): a home that belongs
+ * to a *body* disperses the band, and a band that travels pays for the ground it
+ * walks over. The first is answered here — the home belongs to the place, and
+ * every holder of the place shares it, so the band moves as one because there is
+ * one anchor, not because a script says so. The second was answered by the
+ * terrain cache (session 53): a tile that was computed once is free to walk over.
+ *
+ * The numbers below are geometry and patience, never a capacity model: what a
+ * ground can feed is *measured* on the ground itself (the food standing on it)
+ * and what the band needs is *measured* on the bodies (their own reserve), which
+ * is why nothing here says how many people a place holds.
+ */
+export const CAMP = {
+  /**
+   * The ground a place is: the disc the band's leash lets it reach
+   * (`BODY.HOME_RADIUS_TILES`), not a circle drawn on the map. A place is the
+   * area its people can walk to and come back from in a day, and the chest of
+   * facts is the same one for both, so the two can never disagree.
+   */
+  GROUND_RADIUS_TILES: 20,
+  /**
+   * How far out the next place is looked for, nearest ring first: a band walks
+   * to the closest ground that feeds it, and only looks further if there is
+   * none. The last ring is the edge of what a band can reach in a season.
+   */
+  SEARCH_RINGS_TILES: [26, 34, 44, 58, 76, 100] as readonly number[],
+  /** Bearings tried on every ring: 16 is every 22.5°, the same in every world. */
+  SEARCH_BEARINGS: 16,
+  /**
+   * Tiles between two samples of a candidate ground (5 × 5 = 25 samples a
+   * site). The ground is a field, not a grid: 8 tiles is finer than the scale
+   * on which forage changes.
+   */
+  SAMPLE_STEP_TILES: 8,
+  /**
+   * When the ground is *spent*: the share of the standing forage the band has
+   * already picked out of it. This is a measure of the eating, not of the biome:
+   * a thin savanna ground nobody has touched is a hard place, not a spent one,
+   * and a rich forest eaten down to half is spent whatever it grows.
+   *
+   * It regrows (`FLORA.REGROWTH_DAYS`), which is what makes a strain a season
+   * and not a verdict: a band that stays within what its ground regrows never
+   * reaches this share and never has a reason to break camp.
+   */
+  SPENT_PICKED: 0.55,
+  /**
+   * A ground is *fresh* when at most this share of it has been picked: it is
+   * what a band is looking for when it sets out, so a place the last band ate
+   * down to `SPENT_PICKED` is not a place the next one takes.
+   */
+  FRESH_PICKED: 0.25,
+  /** Fresh water must be within this many tiles of a place, or nobody lives there. */
+  WATER_REACH_TILES: 12,
+  /**
+   * A body counts as hungry below this fraction of its energy reserve: the same
+   * threshold the body layer uses to feel hungry, so a hungry body and a hungry
+   * band are one fact and not two.
+   */
+  HUNGRY_RESERVE: 0.3,
+  /**
+   * The place is failing when this share of its holders are hungry: one person
+   * with an empty belly is not a reason to move a camp, a quarter of the band is.
+   */
+  HUNGRY_SHARE: 0.25,
+  /**
+   * A strain must hold for this long before the band acts on it (12 h): a bad
+   * afternoon is not a reason to move a camp, a bad day is.
+   */
+  PATIENCE_MINUTES: 720,
+  /**
+   * A *spent ground* is slower than hunger (3 days). Hunger is an emergency; a
+   * ground one has to walk all day to eat from is a season turning, and a band
+   * does not break camp because the afternoon was thin. The measurement of a
+   * 20-day run (2026-11-22) put a fed band at 209 tiles walked a body a day with
+   * the ground around it at 0.51 of what it held — the ground was going, not
+   * gone, which is exactly the state this clock describes.
+   */
+  SPENT_PATIENCE_MINUTES: 4320,
+  /**
+   * How often the place is looked at (1 h). The strain is a duration of days, so
+   * an hour is fine resolution; sampling the ground every tick would spend the
+   * tick's budget on an answer that cannot have changed. The last look is
+   * `Camp.regardedAt` in the state, not a modulo of the tick: the band's clock
+   * advances in fractions of a minute, and an `% 60` test on it never comes out
+   * even (measured, 2026-11-22: the place was never regarded at all).
+   */
+  REGARD_MINUTES: 60,
+  /**
+   * A place is reconsidered at most this often (6 h). Looking for a place costs
+   * a walk over the ground, and a band that has just set out is not asked again
+   * while it is on the way.
+   */
+  RECONSIDER_MINUTES: 360,
+  /** How long a body has to reach the place it was sent to before giving up (3 d). */
+  FOUNDING_LIMIT_MINUTES: 4320,
+  /** How close to the site counts as arrival, in tiles. */
+  ARRIVE_TILES: 1.5,
+  /**
+   * How much better the next ground must be to be worth leaving this one: one
+   * sample of the field, so that a band does not walk for a rounding error.
+   */
+  BETTER_MARGIN: 0.05,
+} as const;
+
+/**
  * Naming: how a world gets the sounds its people call each other and its ideas.
  *
  * Nothing here is a language and nothing here is a name. These are the bounds of

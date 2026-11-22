@@ -20,7 +20,8 @@
 // scarcity can change in a band that is already eating.
 
 import {
-  BODY, FLORA, WORLD, energyFraction, fatCapacity, glycogenCapacity, lossAt, reserveFraction,
+  BODY, CAMP, FLORA, WORLD, activeCamp, energyFraction, fatCapacity, glycogenCapacity, heldGround, lossAt,
+  reserveFraction,
 } from '@ais/world';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -113,9 +114,29 @@ function run(seed: number): void {
     const from = home.get(body.id);
     if (from) homeDrift += Math.hypot(body.homeX - from.x, body.homeY - from.y);
   }
+  // The place the band holds (S6): how many grounds it has taken in this run,
+  // how far that is from the ground it was born on, and how many of its people
+  // are hungry at the last minute. A place that never moves is a band that never
+  // ran out of ground — these three numbers are what tells the two apart.
+  const held = activeCamp(rt.sim.camps);
+  // The ground the band was born on, not a body's birth spot: the band is not born
+  // in one place (the spawn scatters them), the place is.
+  const origin = rt.sim.camps[0];
+  const holders = held ? rt.sim.bodies.filter((b) => b.campId === held.id && !b.cause) : [];
+  const hungryShare = holders.length
+    ? Number((holders.filter((b) => energyFraction(b) < CAMP.HUNGRY_RESERVE).length / holders.length).toFixed(2))
+    : 0;
   console.log(JSON.stringify({
     seed,
     take: TAKE,
+    places: rt.sim.camps.length,
+    campMoves: Math.max(0, rt.sim.camps.length - 1),
+    campDriftTiles: held && origin ? Number(Math.hypot(held.x - origin.x, held.y - origin.y).toFixed(1)) : 0,
+    campHolders: holders.length,
+    campHungryShare: hungryShare,
+    // How much of the held ground the band has eaten out (0 = untouched, 1 = bare):
+    // the number that says whether a place that never moved was rich or lucky.
+    campPicked: held ? Number(heldGround(rt.bodyWorld, held.x, held.y).picked.toFixed(2)) : 0,
     regrow: REGROW,
     days: Number((rt.row.tick / WORLD.MINUTES_PER_DAY).toFixed(1)),
     cpuSeconds: Math.round((Date.now() - started) / 1000),

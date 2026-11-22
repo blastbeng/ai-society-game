@@ -5989,3 +5989,72 @@ declared by session 86 and carried as the next art unit since, is closed. What
 remains open in this area is colour judgement, not geometry, and the frames are
 in `docs/verification/s88-scar-after-{1x,2x}-1600.png` and
 `s88-scar-after-mobile-390.png`.
+
+## Session 89 — the place is a record, and the band leaves it together (2026-11-22)
+
+**Decision (binding).** The band's relationship to space is a **record in the
+simulation**, not a coordinate on each body. A `Camp` — ground, minute taken,
+minute left — is held by bodies through `body.campId`, and `homeX/homeY` is the
+*place's* ground. There is no other way to "move the band": a move closes one
+place and opens another, and `rehome` hands the new ground to every holder at
+once. Consequences, each with a test:
+
+- **Nothing is teleported, and nothing is commanded.** The place moves when a
+  body *walks* to the new ground and stands on it; the arrival is a body event,
+  the same channel every other thing a body does uses. A `settle` intention is an
+  errand, so it is exempt from the intention radius (`BODY.INTENT_MAX_TILES`) and
+  bounded by its own (`CAMP.FOUNDING_LIMIT_MINUTES`, 3 days): an errand is not a
+  wandering.
+- **A place carries no label.** No name, no kind, no leader, no "village": the
+  record's key set is pinned by a test, so a future session cannot quietly turn
+  the place into authored content. When the world can name things (S3), the
+  `campId` is the subject it names — the words come from the lexicon, never from
+  this file.
+- **A ground is spent by being eaten, not by growing little.** `SPENT_PICKED`
+  (share of the standing forage the band has actually taken, `picked ≥ 0.55`) is
+  the second strain, next to hunger; `FRESH_PICKED` (≤ 0.25) is what a candidate
+  ground must be. The absolute version (`fed < 0.72`) was wrong in both
+  directions: it called a sustainably grazed ground exhausted and would have made
+  a thin savanna uninhabitable forever. **Measure the human act, not the biome's
+  potential** — the biome is a hard place or a rich one, only the eating can make
+  it spent.
+- **Two strains, two patiences.** Hunger (a quarter of the holders under 30 % of
+  their reserve) is an emergency and gets 12 hours; a spent ground is a season
+  turning and gets 3 days. One number for both would either starve bands or make
+  them wander daily.
+- **The world is allowed to say "stay".** No authored pressure was added to make
+  the camp move. Measured on the shipped runtime: 18 people on the spawn ground
+  eat it to `picked 0.35` in 20 days and to `0.27` across 200, and hold the same
+  place with 0 deaths; 60 people on the same ground take 13 grounds in 60 days
+  and keep all 55 living holders on the current one. The mechanism is proven by
+  the world's own numbers at two sizes, not by a script that makes it fire. Where
+  pressure will come from: growth (S1 births) and seasonal scarcity, both of which
+  exist as mechanisms and neither of which was invented here.
+- **An interval is a field, not a modulo.** `tick % CAMP.REGARD_MINUTES` never
+  fired: the band's clock advances 0.05 minutes per real tick, so the modulo was
+  never even and the ground was never read. Work that must happen "every N" now
+  keeps its own `regardedAt` in the state. This is a trap for every future
+  periodic system in the band layer, and it is written in `CAMP.REGARD_MINUTES`'s
+  doc and in the README.
+- **"Water I can reach" has one formula.** The camp asks `BodyWorld.waterPath`,
+  the same flood the bodies use. Sampling a disc for a bank is a second notion of
+  water, and it read the ground a band drinks from as dry (a river is two tiles
+  wide). Any future subsystem that needs "is there water here" must ask that
+  function or say why it cannot.
+
+**Trade-offs.** A search reads up to 6 rings × 16 bearings × 17 ground samples ≈
+1 700 `local()` lookups, at most once per 6 hours per place and only while
+strained — bounded, cached, and off the bodies' path. The ground is read hourly
+rather than every tick, so a strain can start up to an hour after the eating that
+caused it: accepted, because the patience is measured in days and the alternative
+is a modulo whose period is decided by a floating-point clock.
+
+**Debt closed.** Session 51's *"the band is pinned, and why it stays pinned"* —
+the first thing this project declared as a hole in the group layer — is closed:
+the band now belongs to a place, and the place can move.
+
+**Open.** Three-year runs (births → carrying capacity → the first move driven by
+growth rather than by a test) are not measured yet: 200 days at 18 bodies produce
+no births, so the pressure that will make the camp move in a *normal* run is a
+later unit. Naming a place is deliberately untouched until the lexicon can name
+anything.

@@ -1,4 +1,4 @@
-import { BODY, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
+import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
@@ -44,7 +44,7 @@ import {
  * does is derived from its needs, its senses and the world around it.
  */
 
-export type BodyAction = 'idle' | 'wander' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn';
+export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn';
 
 /**
  * Standing by one of its own who has died — the body's answer to a death.
@@ -274,6 +274,19 @@ export interface Body {
   /** Where the body returns when it has nothing to do. */
   homeX: number;
   homeY: number;
+  /**
+   * The place this body holds (`Camp.id`), or null when it holds none. The home
+   * above is the place's ground: when the place moves, every holder's home
+   * moves with it, which is what makes a band travel as one (S6).
+   */
+  campId: string | null;
+  /**
+   * A place this body was sent to make home and has not reached yet. The body
+   * walks there and the place is founded when it arrives (`camp` event); the
+   * errand expires after `CAMP.FOUNDING_LIMIT_MINUTES`, so a body that cannot
+   * get through does not walk forever.
+   */
+  founding: { x: number; y: number; since: number } | null;
   /** Quantised facing, 0..7 clockwise from +x (east), for the 8 sprite directions. */
   facing: number;
 
@@ -433,7 +446,11 @@ export interface BodyAwareness {
 }
 
 export interface BodyEvent {
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn';
+  /**
+   * `camp` is a place being taken: a body that was sent to make a home has
+   * arrived, and the world moves the band's place onto the ground it reached.
+   */
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -1747,6 +1764,21 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   const daylight = daylightAt(body, tick);
   const night = daylight < BODY.NIGHT_DAYLIGHT;
   /**
+   * An errand to a place comes before every reflex but hunger. It outlives the
+   * intention that began it — an intention lasts `BODY.INTENT_MINUTES` and a walk
+   * to another ground can take a day — so it is kept on the body, and the body
+   * walks it by day until it arrives or the errand expires. At night it stops and
+   * sleeps, and resumes at dawn: a band moves the way people move.
+   */
+  if (body.founding && !night && energy > CAMP.HUNGRY_RESERVE) {
+    body.action = 'settle';
+    body.goalX = body.founding.x;
+    body.goalY = body.founding.y;
+    body.engaged = false;
+    body.actionUntil = tick + BODY.DECISION_MINUTES;
+    return;
+  }
+  /**
    * The act this body took last is closed here, before it takes the next one,
    * with what it gave its own stores (S5). This is the only place an experience
    * is born: a body learns from what happened to it between two decisions, and
@@ -2060,6 +2092,15 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
           gy = body.homeY + Math.sin(angle) * r;
         }
         return order('wander', gx, gy, intent.minutes);
+      }
+      case 'settle': {
+        // A place to live on: the will names the ground, the body walks to it,
+        // and the place is founded when it gets there. Nobody is ordered to
+        // follow — the place moves, and the place is what they come home to.
+        if (!pointed || !pointed.sense.walkable || pointed.sense.water) return false;
+        body.founding = { x: pointed.x, y: pointed.y, since: tick };
+        world.setRoute(body.id, `${pointed.x},${pointed.y}`, null);
+        return order('settle', pointed.x, pointed.y, intent.minutes);
       }
       case 'nurse': {
         if (!(body.nursingUntil != null && body.nursingUntil > tick)) return false;
@@ -3017,13 +3058,39 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         body.facing = facingToward(Math.atan2(dead.y - body.y, dead.x - body.x));
         if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
       }
-    } else if (body.action === 'wander') {
-      moveToward(world, body, tick, dtMinutes, events, false);
+    } else if (body.action === 'wander' || body.action === 'settle') {
+      // A body on its way to a place takes the way round a wall: the errand is
+      // long and a river is not a reason to lose the band's ground.
+      moveToward(world, body, tick, dtMinutes, events, body.action === 'settle');
       if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
     } else if (tick >= body.actionUntil) {
       decide(world, body, tick, bodies, grid);
     }
     if (body.x !== wasX || body.y !== wasY) body.lastMoved = tick;
+    /**
+     * A body sent to a place: when it stands on it, the place is taken and the
+     * world hands it to the band (the `camp` event). A body that cannot get
+     * there gives the errand up after `CAMP.FOUNDING_LIMIT_MINUTES` — the band
+     * keeps the place it has, and another ground is looked for later.
+     */
+    if (body.founding) {
+      if (Math.hypot(body.founding.x - body.x, body.founding.y - body.y) <= CAMP.ARRIVE_TILES) {
+        events.push({
+          kind: 'camp',
+          bodyId: body.id,
+          severity: 0.5,
+          data: { x: body.founding.x, y: body.founding.y, ofId: body.id },
+        });
+        body.founding = null;
+      } else if (tick - body.founding.since > CAMP.FOUNDING_LIMIT_MINUTES) {
+        body.founding = null;
+        body.engaged = false;
+        body.goalX = null;
+        body.goalY = null;
+        body.action = 'idle';
+        body.actionUntil = tick;
+      }
+    }
   }
   /**
    * A death is answered by the people who knew the dead, and the chronicle says
@@ -3351,6 +3418,10 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     // Nobody is born with a name: the people around it name it, and until then
     // the world says so instead of inventing one.
     name: null,
+    // A child is born on its mother's ground, and holds her place until it is
+    // old enough to walk to another one.
+    campId: mother.campId,
+    founding: null,
     x: mother.x,
     y: mother.y,
     level: mother.level,
@@ -3709,9 +3780,13 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     lastMoved: tick,
     stepCarry: 0,
     // One home range for the band: people scatter, but they come back to the
-    // same place — which is why they can find each other in the dark.
+    // same place — which is why they can find each other in the dark. The place
+    // itself is founded by the world when the band is spawned (`camp.founded`),
+    // which hands every body its `campId` and the same anchor.
     homeX: spawn.x,
     homeY: spawn.y,
+    campId: null,
+    founding: null,
     facing: Math.floor(r(19) * 8),
     cause: null,
     diedAt: null,
@@ -3867,6 +3942,10 @@ export function normalizeBody(body: Body, tick: number): Body {
   // The past is not invented: a body is introduced to the people it will meet
   // from now on, and it starts as calm as its physiology says it is.
   if (!body.bonds || typeof body.bonds !== 'object' || Array.isArray(body.bonds)) body.bonds = {};
+  // A snapshot written before there were places holds none, and is on no errand:
+  // the world founds its place on load (`sim.restore`), which hands it the id.
+  if (body.campId === undefined) body.campId = null;
+  if (body.founding === undefined) body.founding = null;
   for (const id of Object.keys(body.bonds)) body.bonds[id] = normalizeBond(id, body.bonds[id], tick);
   if (typeof body.distress !== 'number' || !Number.isFinite(body.distress)) body.distress = 0;
   if (typeof body.fear !== 'number' || !Number.isFinite(body.fear)) body.fear = 0;

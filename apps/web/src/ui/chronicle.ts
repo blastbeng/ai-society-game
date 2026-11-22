@@ -71,6 +71,7 @@ const T = {
     frost: 'Frost', heat: 'Heat', drought: 'Drought', wind: 'Wind', flood: 'Flooding',
     fire: 'Fire', fall: 'A fall from the sky',
     arrival: 'Arrival', ground: 'The ground moved', death: 'Death', injury: 'Injury',
+    campSetOut: 'Set out for another ground', campTaken: 'Took another ground', campLeft: 'Left a ground',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     talk: 'A conversation', mourn: 'Mourning',
     weather: 'Weather',
@@ -164,6 +165,7 @@ const T = {
     rain: 'Pioggia', snow: 'Neve', storm: 'Tempesta', fog: 'Nebbia', clear: 'Il cielo si è aperto',
     frost: 'Gelo', heat: 'Caldo', drought: 'Siccità', wind: 'Vento', flood: 'Allagamento',
     fire: 'Incendio', fall: 'Una caduta dal cielo', arrival: 'Arrivo', ground: 'La terra si è mossa', death: 'Morte',
+    campSetOut: 'Partiti per un’altra terra', campTaken: 'Presa un’altra terra', campLeft: 'Lasciata una terra',
     injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     talk: 'Una conversazione', mourn: 'Lutto',
@@ -593,6 +595,24 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
         lines.push(t.groundWaterFell.replace('{share}', `${Math.round(water.drainedShare * 100)}`));
       }
       return story(verb, lines);
+    }
+    case 'camp': {
+      // A place has no name until the world gives it one, so the line says what
+      // happened to the ground: the band set out, the ground was taken, or the
+      // place was left. The numbers are the world's own (tiles, people).
+      const distance = typeof d.distance === 'number' ? `${num(d.distance)} ${lang === 'it' ? 'tessere' : 'tiles'}` : null;
+      const holders = typeof d.holders === 'number' ? `${d.holders} ${lang === 'it' ? 'persone' : 'people'}` : null;
+      if (d.phase === 'set-out') {
+        const by = typeof d.by === 'string' ? person(d.by) : null;
+        return story(t.campSetOut, [by, distance, holders]);
+      }
+      if (d.phase === 'taken') {
+        return story(t.campTaken, [distance, holders]);
+      }
+      const held = typeof d.heldMinutes === 'number' && d.heldMinutes > 0
+        ? `${Math.round(d.heldMinutes / 1440)} ${lang === 'it' ? 'giorni' : 'days'}`
+        : null;
+      return story(t.campLeft, [held]);
     }
     case 'arrival': {
       // A band walks into a world that is already here: the size, the day it

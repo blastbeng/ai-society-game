@@ -359,8 +359,36 @@ export interface WorldState {
   fires?: FireView[];
   /** The ground the band has eaten: what the map thins, and how far it has grown back. */
   foraged?: PickMarkView[];
+  /**
+   * The place the band holds, and the places it has left (S6). A place is the
+   * ground a group keeps its life on: it is held from a minute to a minute, and
+   * when it is left it becomes history the Codex can show.
+   */
+  place?: CampView | null;
+  places?: CampView[];
   events: number;
   digest: string;
+}
+
+/**
+ * One place, as the world holds it: the ground, when it was taken, when it was
+ * left, and the world's own calendar for both (`sinceYear`/`sinceDay` are the
+ * world's, not a day count the browser invented).
+ */
+export interface CampView {
+  id: string;
+  x: number;
+  y: number;
+  since: number;
+  until: number | null;
+  strainedSince: number | null;
+  sentAt: number | null;
+  /** The world's own calendar at the minute the ground was taken. */
+  sinceYear: number;
+  sinceDay: number;
+  /** The world's calendar at the minute it was left, or null while held. */
+  untilYear: number | null;
+  untilDay: number | null;
 }
 
 export type { FrameInfo };

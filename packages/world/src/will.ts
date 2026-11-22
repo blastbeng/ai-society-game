@@ -28,7 +28,7 @@ import { weatherCategory, windCompass } from './weather';
  * else: an invention that needs a new verb must first be expressible as one of
  * the core operations of the ontology (S2's next unit).
  */
-export const INTENT_ACTIONS = ['idle', 'wander', 'drink', 'forage', 'sleep', 'shelter', 'nurse'] as const;
+export const INTENT_ACTIONS = ['idle', 'wander', 'settle', 'drink', 'forage', 'sleep', 'shelter', 'nurse'] as const;
 
 export interface Intention {
   action: BodyAction;
@@ -79,7 +79,11 @@ export function parseIntention(raw: unknown, ctx: { tick: number; x: number; y: 
   const x = v.x ?? null;
   const y = v.y ?? null;
   if ((x === null) !== (y === null)) return { intention: null, reason: 'half-a-place' };
-  if (x !== null && y !== null) {
+  // `settle` names a place to live on, and the whole point of it is that the
+  // place is further away than a stroll: the radius that keeps an ordinary
+  // intention honest does not apply. The body's own errand limit does
+  // (`CAMP.FOUNDING_LIMIT_MINUTES`), so the walk still ends.
+  if (x !== null && y !== null && v.action !== 'settle') {
     if (Math.hypot(x - ctx.x, y - ctx.y) > BODY.INTENT_MAX_TILES) return { intention: null, reason: 'too-far' };
   }
   // `nurse` without a place is a verb with no object; the body refuses it at

@@ -8,6 +8,9 @@ import {
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
+ CAMP, activeCamp, foundedCamp, foundCamp, nextPlace, noteStrain, rehome,
+ ageYearsAt, energyFraction,
+ type Camp,
 } from '@ais/world';
 import type { PolicyRecord } from '@ais/policy';
 import { createHash } from 'node:crypto';
@@ -58,6 +61,19 @@ export interface SimState {
    * no visible reason.
    */
   talks: Talk[];
+  /**
+   * The places the band has held, in the order it took them (S6).
+   *
+   * A place is a record with a lifetime — the ground, the minute it was taken,
+   * the minute it was left — and it is state: a snapshot keeps it, the digest
+   * covers it, and a reload continues the same place instead of founding a new
+   * one from a body's anchor. The last one nobody has left is the place the band
+   * holds now (`activeCamp`); the others are history the Codex can show.
+   *
+   * A place is not a settlement, a territory or a name: those are the world's to
+   * invent. It is the ground a group of people keeps its life on.
+   */
+  camps: Camp[];
   /**
    * Every deliberation whose answer was used, in order: the normalized input
    * the model was given, the answer, the intention it produced. It is state —
@@ -173,6 +189,12 @@ export function spawnFor(seed: number): SpawnPoint {
 export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): SimState {
   const w = weatherAt(seed, tick, spawn.x, spawn.y, spawn.height);
   const bodyWorld = new BodyWorld(seed);
+  const bodies = spawnBand(seed, spawn, tick, bodyWorld);
+  // The place the band holds at t=0 is the ground it was born on: founded, not
+  // declared — and handed to every body, so no one is standing on another ground
+  // than the one they call home.
+  const camp = foundedCamp(spawn.x, spawn.y, tick);
+  rehome(bodies, camp);
   return {
     prevCategory: weatherCategory(w),
     prevTemp: w.temperature,
@@ -181,7 +203,8 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     soil: 0.5,
     lastSampleTick: tick,
     lastEventAt: {},
-    bodies: spawnBand(seed, spawn, tick, bodyWorld),
+    bodies,
+    camps: [camp],
     lastBodyTick: tick,
     bandSkipped: 0,
     // Nobody has spoken to anybody yet: the first exchange of the world is one
@@ -211,6 +234,38 @@ export function createRuntime(row: WorldRow): WorldRuntime {
   try {
     const parsed = JSON.parse(row.sim_state || '{}') as Partial<SimState>;
     if (parsed.prevCategory && typeof parsed.prevTemp === 'number') {
+      // A body saved by an older build is brought up to the current record
+      // (stature, pregnancy, parentage) instead of being read as a half-object.
+      const bodies = (Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld))
+        .map((b) => normalizeBody(b, row.tick));
+      /**
+       * The place the band holds. A snapshot written before there were places
+       * holds none: the ground is founded on load, at the anchor the bodies
+       * already share, and from then on the place is what moves. Its minute is
+       * the load's because the world does not invent a founding it did not see.
+       */
+      let camps: Camp[];
+      if (Array.isArray(parsed.camps) && parsed.camps.length) {
+        camps = parsed.camps.map((camp) => ({
+          ...foundedCamp(
+            typeof camp.x === 'number' ? camp.x : spawn.x,
+            typeof camp.y === 'number' ? camp.y : spawn.y,
+            typeof camp.since === 'number' ? camp.since : row.tick,
+          ),
+          until: typeof camp.until === 'number' ? camp.until : null,
+          strainedSince: typeof camp.strainedSince === 'number' ? camp.strainedSince : null,
+          sentAt: typeof camp.sentAt === 'number' ? camp.sentAt : null,
+          // A place written before the ground was read on an interval has not been
+          // read yet: it is read on the next tick instead of inheriting a look
+          // nobody gave it.
+          regardedAt: typeof camp.regardedAt === 'number' ? camp.regardedAt : 0,
+        }));
+      } else {
+        const home = bodies[0];
+        camps = [foundedCamp(home ? home.homeX : spawn.x, home ? home.homeY : spawn.y, row.tick)];
+      }
+      const held = activeCamp(camps);
+      if (held) rehome(bodies, held);
       sim = {
         prevCategory: parsed.prevCategory,
         prevTemp: parsed.prevTemp,
@@ -223,10 +278,8 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         lastEventAt: parsed.lastEventAt ?? {},
         // A snapshot written before the band existed spawns it once, from the
         // seed: the same people, at the same places, as any other run of it.
-        // A body saved by an older build is brought up to the current record
-        // (stature, pregnancy, parentage) instead of being read as a half-object.
-        bodies: (Array.isArray(parsed.bodies) && parsed.bodies.length ? parsed.bodies : spawnBand(row.seed, spawn, row.tick, bodyWorld))
-          .map((b) => normalizeBody(b, row.tick)),
+        bodies,
+        camps,
         lastBodyTick: parsed.lastBodyTick ?? row.tick,
         bandSkipped: typeof parsed.bandSkipped === 'number' && parsed.bandSkipped >= 0 ? parsed.bandSkipped : 0,
         // A snapshot written before people spoke to each other is a band in the
@@ -851,6 +904,13 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
     const events: BodyEvent[] = stepBodies(rt.bodyWorld, rt.sim.bodies, rt.sim.lastBodyTick, dt);
     const slice: SimEvent[] = [];
     for (const e of events) {
+      // A place being taken is not a line in the chronicle but a change of
+      // state: the band's ground moves on this minute, so the next slice is
+      // already walked toward the new home.
+      if (e.kind === 'camp') {
+        takePlace(rt, e, rt.sim.lastBodyTick, out);
+        continue;
+      }
       slice.push({
         kind: e.kind,
         severity: e.severity,
@@ -879,7 +939,135 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // the body layer and the browser both compare by identity.
   const gone = rt.sim.bodies.filter((b) => b.cause && (b.decay ?? 0) >= DECAY.GONE_AT);
   if (gone.length) rt.sim.bodies = rt.sim.bodies.filter((b) => !(b.cause && (b.decay ?? 0) >= DECAY.GONE_AT));
+  // The place the band holds, read once per tick after the band has lived it: a
+  // strain is a duration and not an instant, and another ground is looked for at
+  // most every `CAMP.RECONSIDER_MINUTES`. A place nobody holds is left.
+  stepCamp(rt, out);
   return out;
+}
+
+/**
+ * The place the band holds, and the day it stops feeding them (S6).
+ *
+ * This is the *reflex* of the group, not its mind: it measures the ground and
+ * the bodies, and when the band has been hungry for `CAMP.PATIENCE_MINUTES` it
+ * hands one body the errand of walking to the nearest ground that would feed
+ * them better. The errand is written into the same `intent` channel a
+ * deliberation uses — the body layer cannot tell them apart, and does not need
+ * to — so the world keeps moving when no model answers, and a deliberation that
+ * says `settle` on its own takes the same road.
+ *
+ * Nothing here is forced: the body walks, the place moves when it arrives, and
+ * everybody else follows because the ground they call home has moved under them.
+ */
+function stepCamp(rt: WorldRuntime, out: SimEvent[]): void {
+  const camp = activeCamp(rt.sim.camps);
+  if (!camp) return;
+  const tick = rt.sim.lastBodyTick;
+  // An hour is enough resolution for a strain that lasts days, and the ground is
+  // sampled on the same field the bodies forage from: looking every tick would
+  // spend the tick on an answer that cannot have changed. The interval is kept in
+  // the record — `tick % 60` on a clock that advances in hundredths of a minute
+  // is never even, which left the ground unread for the whole run.
+  if (tick - camp.regardedAt < CAMP.REGARD_MINUTES) return;
+  camp.regardedAt = tick;
+  const strain = noteStrain(rt.bodyWorld, camp, rt.sim.bodies, tick);
+  if (!strain.holders) {
+    // Nobody holds the ground any more: the place is left, and it is history.
+    camp.until = tick;
+    camp.strainedSince = null;
+    out.push({
+      kind: 'camp',
+      severity: 0.4,
+      data: { phase: 'left', x: camp.x, y: camp.y, since: camp.since, heldMinutes: Math.round(tick - camp.since), clock: worldTime(tick) },
+    });
+    return;
+  }
+  if (!strain.failing) return;
+  // Hunger is an emergency, a spent ground is a season turning: the two have
+  // their own patience, and the band does not break camp for a thin afternoon.
+  const patience = strain.hungry >= CAMP.HUNGRY_SHARE ? CAMP.PATIENCE_MINUTES : CAMP.SPENT_PATIENCE_MINUTES;
+  if (tick - (camp.strainedSince ?? tick) < patience) return;
+  if (camp.sentAt !== null && tick - camp.sentAt < CAMP.RECONSIDER_MINUTES) return;
+  // One look at the horizon, then patience again even if nothing was found: a
+  // band that searched the whole country this morning does not search it again
+  // this afternoon.
+  camp.sentAt = tick;
+  const site = nextPlace(rt.bodyWorld, camp);
+  if (!site) return;
+  // Whoever has the most left goes: the walk is the price of the new ground, and
+  // the band follows the place, not the person. Children are not sent.
+  let mover: Body | null = null;
+  for (const body of rt.sim.bodies) {
+    if (body.campId !== camp.id || body.cause) continue;
+    if (ageYearsAt(body, tick) < BODY.ADULT_AGE_YEARS) continue;
+    if (!mover || energyFraction(body) > energyFraction(mover)) mover = body;
+  }
+  if (!mover) return;
+  mover.intent = {
+    action: 'settle',
+    x: site.x,
+    y: site.y,
+    minutes: CAMP.FOUNDING_LIMIT_MINUTES,
+    because: 'camp:ground',
+    issuedAt: tick,
+    until: tick + CAMP.FOUNDING_LIMIT_MINUTES,
+  };
+  out.push({
+    kind: 'camp',
+    severity: 0.5,
+    data: {
+      phase: 'set-out',
+      from: { x: camp.x, y: camp.y },
+      to: site,
+      by: mover.id,
+      distance: Math.round(Math.hypot(site.x - camp.x, site.y - camp.y)),
+      hungry: Math.round(strain.hungry * 100) / 100,
+      fed: Math.round(strain.fed * 100) / 100,
+      picked: Math.round(strain.picked * 100) / 100,
+      spent: strain.spent,
+      holders: strain.holders,
+      clock: worldTime(tick),
+    },
+  });
+}
+
+/**
+ * A body has arrived where it was sent: the ground is taken, and the band is
+ * handed it on the same minute.
+ *
+ * The old place is closed in the record (it has a lifetime, and this is its end)
+ * and the new one opens at the ground the body reached. Everybody's anchor moves
+ * — that is the whole of the band moving together — and nobody is teleported:
+ * they walk, over the days it takes, because the ground they call home is now
+ * there.
+ */
+function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEvent[]): void {
+  const x = Number(event.data.x);
+  const y = Number(event.data.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const from = activeCamp(rt.sim.camps);
+  if (from && Math.round(from.x) === Math.round(x) && Math.round(from.y) === Math.round(y)) {
+    // The body walked to the ground the band already holds: nothing moves, and
+    // the chronicle is not told about a change that did not happen.
+    return;
+  }
+  const camp = foundCamp(rt.sim.camps, x, y, tick);
+  rehome(rt.sim.bodies, camp);
+  out.push({
+    kind: 'camp',
+    severity: 0.6,
+    data: {
+      phase: 'taken',
+      x: camp.x,
+      y: camp.y,
+      from: from ? { x: from.x, y: from.y } : null,
+      distance: from ? Math.round(Math.hypot(x - from.x, y - from.y)) : 0,
+      holders: rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause).length,
+      by: event.bodyId ?? null,
+      clock: worldTime(tick),
+    },
+  });
 }
 
 /** Is anybody still holding this idea, other than the body named? */
@@ -994,6 +1182,28 @@ function settleCodex(rt: WorldRuntime, events: SimEvent[], tick: number): void {
 /** The band as the client sees it: what a person standing next to them sees. */
 export function bodiesView(rt: WorldRuntime): BodyView[] {
   return rt.sim.bodies.map((b) => bodyView(b, rt.row.tick));
+}
+
+/**
+ * A place as the client sees it: the record, with the world's own dates on it.
+ *
+ * The dates are formatted on the server because the calendar is the world's
+ * (`worldTime`), not a day count the browser could invent; the map and the
+ * chronicle then show a place with the same date as the sky does.
+ */
+export function placeView(camp: Camp | null): (Camp & {
+  sinceYear: number; sinceDay: number; untilYear: number | null; untilDay: number | null;
+}) | null {
+  if (!camp) return null;
+  const since = worldTime(camp.since);
+  const until = camp.until === null ? null : worldTime(camp.until);
+  return {
+    ...camp,
+    sinceYear: since.year,
+    sinceDay: since.dayOfYear,
+    untilYear: until ? until.year : null,
+    untilDay: until ? until.dayOfYear : null,
+  };
 }
 
 /**

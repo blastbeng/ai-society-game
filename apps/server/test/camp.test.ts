@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { BODY, CAMP, WORLD, activeCamp, heldGround } from '@ais/world';
+import {
+  createRuntime, placeView, prepareSave, stateDigest, stepRuntime,
+  type SimEvent, type WorldRow,
+} from '../src/sim';
+
+/**
+ * The place a band holds, on the real runtime.
+ *
+ * The rules of the place live in `packages/world/test/camp.test.ts`; what is
+ * proved here is the wiring the world cannot prove alone — that a naked world is
+ * born on a place, that the place survives a save, and that a place whose ground
+ * is eaten down really moves its band, together, through the same tick every
+ * other behavior goes through.
+ */
+
+function row(seed: number): WorldRow {
+  return {
+    id: 'camp', name: 'camp', seed, owner_id: 'u', tick: 0, speed: 1, paused: 0,
+    sim_state: '{}', created_at: 0, updated_at: 0,
+  };
+}
+
+/** Step the runtime over one simulated day at the band's own resolution. */
+function stepDay(rt: ReturnType<typeof createRuntime>, day: number): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let minute = 0; minute < WORLD.MINUTES_PER_DAY; minute += 4) {
+    rt.row.tick = day * WORLD.MINUTES_PER_DAY + minute;
+    events.push(...stepRuntime(rt));
+  }
+  return events;
+}
+
+/**
+ * Eat the held ground out, on the same grid the strain is read on.
+ *
+ * The eating is written where the world keeps it — `sim.foraged`, the marks the
+ * snapshot carries — because a mark poked into the body layer alone is replaced
+ * on the next step by the state's own list (measured: the ground read fresh
+ * again four minutes after being stripped).
+ */
+function strip(rt: ReturnType<typeof createRuntime>, x: number, y: number): void {
+  for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
+    for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
+      if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
+      rt.sim.foraged.push({ x: x + dx, y: y + dy, at: 0, picked: 0.9 });
+    }
+  }
+  rt.bodyWorld.setPicks(rt.sim.foraged);
+}
+
+describe('a world nobody has touched is already somebody\'s place', () => {
+  it('is born on one place, and every body holds it', () => {
+    const rt = createRuntime(row(1234));
+    expect(rt.sim.camps).toHaveLength(1);
+    const camp = activeCamp(rt.sim.camps)!;
+    expect(camp.until).toBeNull();
+    expect(camp.x).toBe(Math.round(camp.x));
+    expect(camp.y).toBe(Math.round(camp.y));
+    for (const body of rt.sim.bodies) {
+      expect(body.campId).toBe(camp.id);
+      expect(body.homeX).toBe(camp.x);
+      expect(body.homeY).toBe(camp.y);
+    }
+    // The place is older than nothing: it is the minute the band was born.
+    expect(camp.since).toBeLessThanOrEqual(rt.sim.lastBodyTick);
+  });
+
+  it('dates the place on the world calendar, not on a counter', () => {
+    const rt = createRuntime(row(1234));
+    const view = placeView(activeCamp(rt.sim.camps)!)!;
+    expect(Number.isFinite(view.sinceYear)).toBe(true);
+    expect(view.sinceDay).toBeGreaterThanOrEqual(1);
+    expect(view.untilYear).toBeNull();
+  });
+});
+
+describe('a place survives the save', () => {
+  it('comes back with the same ground, the same age and the same digest', () => {
+    const rt = createRuntime(row(1234));
+    stepDay(rt, 0);
+    const before = activeCamp(rt.sim.camps)!;
+    const digest = stateDigest(rt.row, rt.sim, 0);
+
+    const restored = createRuntime(prepareSave(rt));
+    const after = activeCamp(restored.sim.camps)!;
+    expect(after).toEqual(before);
+    expect(restored.sim.camps).toEqual(rt.sim.camps);
+    expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
+  });
+});
+
+describe('a spent ground moves the band, and the band moves together', () => {
+  it('sends one body, takes the new ground when it stands on it, and rehomes every holder', () => {
+    const rt = createRuntime(row(1234));
+    const camp = activeCamp(rt.sim.camps)!;
+    const holders = rt.sim.bodies.filter((b) => b.campId === camp.id);
+    expect(holders.length).toBeGreaterThan(0);
+
+    // The scenario: the ground has been eaten down and the band has lived on it
+    // long enough for the patience of a spent place to run out. Nothing else is
+    // touched — the decision, the walk and the taking are the world's own.
+    strip(rt, camp.x, camp.y);
+    expect(heldGround(rt.bodyWorld, camp.x, camp.y).picked).toBeGreaterThanOrEqual(CAMP.SPENT_PICKED);
+    camp.strainedSince = rt.sim.lastBodyTick - CAMP.SPENT_PATIENCE_MINUTES - 1;
+
+    const events: SimEvent[] = [];
+    let taken: SimEvent | undefined;
+    for (let day = 1; day <= 4 && !taken; day += 1) {
+      for (const event of stepDay(rt, day)) {
+        events.push(event);
+        if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') taken = event;
+      }
+    }
+
+    const setOut = events.find((e) => e.kind === 'camp' && (e.data as { phase?: string }).phase === 'set-out');
+    expect(setOut).toBeDefined();
+    expect(taken).toBeDefined();
+
+    // One place closed, one place open, and nobody left behind on the old one.
+    expect(rt.sim.camps).toHaveLength(2);
+    const left = rt.sim.camps[0]!;
+    const next = activeCamp(rt.sim.camps)!;
+    expect(left.until).not.toBeNull();
+    expect(next.id).not.toBe(left.id);
+    expect(Math.hypot(next.x - camp.x, next.y - camp.y)).toBeGreaterThan(CAMP.SEARCH_RINGS_TILES[0]! - 2);
+    expect(activeCamp(rt.sim.camps)!.until).toBeNull();
+
+    for (const body of rt.sim.bodies) {
+      expect(body.campId).toBe(next.id);
+      expect(body.homeX).toBe(next.x);
+      expect(body.homeY).toBe(next.y);
+    }
+
+    // The place they walked to is a place they can live on: watered, fresh,
+    // and better than the one they left.
+    const there = heldGround(rt.bodyWorld, next.x, next.y);
+    expect(there.water).toBe(true);
+    expect(there.picked).toBeLessThanOrEqual(CAMP.FRESH_PICKED);
+    expect(there.fed).toBeGreaterThan(heldGround(rt.bodyWorld, camp.x, camp.y).fed);
+
+    // Nobody was teleported: the band is on the new ground because the body that
+    // walked there took it, and the record says who.
+    const data = taken!.data as { by?: string; from?: { x: number; y: number } };
+    expect(typeof data.by).toBe('string');
+    expect(data.from).toEqual({ x: camp.x, y: camp.y });
+    expect(rt.sim.bodies.some((b) => b.id === data.by)).toBe(true);
+    expect(rt.sim.bodies.find((b) => b.id === data.by)!.cause).toBeNull();
+  });
+});

@@ -29,3 +29,4 @@ export * from './transmit';
 export * from './lexicon';
 export * from './waterreach';
 export * from './naming';
+export * from './camp';

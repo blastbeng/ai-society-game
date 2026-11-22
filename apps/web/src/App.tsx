@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView, PickMarkView, PublicWorld,
-  Session, ShiftView, TalkView,
+  BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
+  PickMarkView, PublicWorld, Session, ShiftView, TalkView,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { appendStrokeSample } from './ui/stroke';
@@ -103,6 +103,8 @@ export default function App() {
   bodiesRef.current = bodies;
   const [codex, setCodex] = useState<ConceptView[]>([]);
   const [collectives, setCollectives] = useState<CollectiveView[]>([]);
+  /** The places the band has held (S6): the Codex shows them, the map can find them. */
+  const [places, setPlaces] = useState<CampView[]>([]);
   /** The perturbations of the air in force: the screen's sky is the simulated sky. */
   const [forcings, setForcings] = useState<ForcingView[]>([]);
   /** The ground this world has moved: the map draws the field the server reads. */
@@ -272,6 +274,7 @@ export default function App() {
     setBodies([]);
     setChronicle([]);
     setCodex([]);
+    setPlaces([]);
     setSelectedId(null);
     setFollowingId(null);
     setFrame(null);
@@ -521,6 +524,9 @@ export default function App() {
           if (Array.isArray(st.bodies)) setBodies(st.bodies);
           if (Array.isArray(st.codex)) setCodex(st.codex);
           if (Array.isArray(st.collectives)) setCollectives(st.collectives);
+          // The places are state, with the world's own dates on them: the Codex
+          // reads them from here, never from a name written in the client.
+          if (Array.isArray(st.places)) setPlaces(st.places);
           // The perturbations of the air are state, not a decoration: the map's
           // own weather field has to be the one the server simulates.
           if (Array.isArray(st.forcings)) setForcings(st.forcings);
@@ -916,6 +922,7 @@ export default function App() {
               bodies={bodies}
               codex={codex}
               collectives={collectives}
+              places={places}
               selectedId={selectedId}
               followingId={followingId}
               onLocate={locateAt}
