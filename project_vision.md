@@ -5907,6 +5907,24 @@ event: they stay correct with no engine at all (login ambience, a destroyed map)
 skipped frame costs one comparison. A speech bubble therefore expires at most one
 frame late — 33 ms at the default — which is a fade, not a lost word.
 
+**Second decision, same session: a measurement must not be able to exceed what it
+measures.** PixiJS' `Ticker.FPS` is `1000 / elapsedMS`, and `elapsedMS` is refreshed on
+the animation frames the cap *skips* — so a map capped at 30 answered **60** to the
+diagnostics. Two consequences, both binding:
+
+- **The map counts its own frames.** `createFrameMeter()` in `framerate.ts` is marked
+  once per executed frame and closes a one-second window; `FrameInfo.fps` and
+  `WorldEngine.measuredFPS` read it. `measured / allowed` may read `29 / 30`; it can
+  never read `60 / 30`. A rate that outruns its own limit hides exactly the stutter the
+  setting exists to fix, and a metric that lies is worse than no metric.
+- **The gate compares with a half-millisecond tolerance.** A strict `>=` against
+  `1000/30` turned a 30 fps cap on a 60 Hz display into **20 fps**, because two vsyncs
+  computed as `2 × 1000/60` can land a few ulps below `1000/30` and every second frame
+  was dropped. `FRAME_GATE_EPSILON_MS = 0.5` sits far below half the shortest rung's
+  interval (`1000/144/2 ≈ 3.5 ms`), so it absorbs arithmetic error without ever letting
+  a frame through early. This was found by a test, not by the eye: the cap looked
+  correct in the code and was 33 % slower in the arithmetic.
+
 **Not this unit.** A quality tier (particle budget, light passes, atlas size) is a
 different knob and stays where §"Performance without losing content" puts it; nothing
 here changes what the world contains.

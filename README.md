@@ -7183,20 +7183,51 @@ the place button under it.
   `ticker.deltaMS`, the clock reads `performance.now()` and `followStep` is a time
   constant, so the world advances identically at 30 and at 144; no chunk, sprite,
   LOD, body or state was touched. A cap draws fewer times, never less.
-- **The tests** (`apps/web/test/framerate.test.ts`, 9 tests): the ladder is exactly
+- **The tests** (`apps/web/test/framerate.test.ts`, 13 tests): the ladder is exactly
   `[30, 60, 90, 120, 144, 'unlimited']`, 30 is first **and** default (so the
   dropdown's default selection is 30, and a default outside the ladder would
   render a control with nothing chosen); Pixi units (`30 → 30`, `unlimited → 0`,
   `0`/`-5`/`Infinity` → no limit, `59.6 → 60`); the overlay interval; the labels;
   `parseFps` rejecting `null`, `''`, `45`, `0`, `-30`, `Infinity`, `sixty`; the
   gate passing one frame per interval (a 100 fps stream over 120 ms yields
-  `0, 40, 80`) and following a changed cap on a gate already running.
+  `0, 40, 80`) and following a changed cap on a gate already running. The meter
+  is held to its two promises: it reads the rate of the frames it was given
+  (≈30 at 1000/30 ms, ≈144 at 1000/144 ms), it reports nothing before a window
+  closes and nothing after a stall, and on a 60 Hz display under a 30 cap —
+  gated, so only drawn frames are marked — it reads `28…30.5`, never `60`.
+- **The evidence, from the reference host** (`ops@192.0.2.12`,
+  `--fresh --settings`, real engine on a scratch database; Chromium via
+  `google-chrome-stable`): `docs/verification/settings-frame-rate-1600.png`
+  (1600×1000) and `…-mobile-390.png` (390×844, touch), both with the card titled
+  **Interface**, the **Frame rate** group selected on `30 fps`, no overflow; the
+  harness reported `cap: 30`, `fpsChoice: "30"`, `fpsStored: "30"` on both, and
+  `fps` (measured, drawn frames) **2** and **11** — software rendering on a
+  settings overlay, and in any case *below* the cap, which is the point.
 - **Verified in a real browser** (dev server on the deploy host, `?preview=1`):
   `__ais.app.ticker.maxFPS === 30` on the running engine; picking `60`, `144`,
   `unlimited` sets `maxFPS` to `60`, `144`, `0` and writes `ais.fps`; a reload
   keeps the rung and the card shows it; a stored `45` is discarded, the card falls
   back to **30** and rewrites it; at 390 × 844 with touch the select is **44 px**
   tall and the card does not overflow the viewport.
+- **The measurement, made honest (same session).** The browser run exposed a lie
+  in the diagnostics: with `maxFPS = 30` the stat read **60**. PixiJS'
+  `Ticker.FPS` is `1000 / elapsedMS`, and `elapsedMS` is written on the animation
+  frames the cap **skips**, so anything asking between two drawn frames gets the
+  display's rate — a measurement that can exceed the limit it measures.
+  `framerate.ts` now exports `createFrameMeter(windowMs = 1000)`, which counts
+  the frames that were actually drawn (a one-second window, decaying to `0` after
+  a stall), `WorldEngine` marks it at the top of `tick` and reports
+  `FrameInfo.fps` / `measuredFPS` from it, and `capture.mjs` reads the same. The
+  stat can now read `29 / 30` and can never read `60 / 30`.
+- **A real bug the tests caught.** The gate's strict `>=` turned a 30 fps cap on a
+  60 Hz display into **20 fps**: two vsyncs land a few ulps *below* `1000/30`, so
+  every second frame was dropped and every third was kept. `FRAME_GATE_EPSILON_MS
+  = 0.5` absorbs it — below half the shortest rung's interval (1000/144/2 ≈
+  3.5 ms), so no frame is ever let through early.
+- **Green, on the build host** (`ops@192.0.2.12`, synced through the bare
+  mirror, never `rsync`): `npm run typecheck` over all six projects; the full
+  suite **103 files / 1055 tests** green (the four new meter tests included);
+  `npm run build` **2.06 s** (web `1 129.35 kB`, gzip `348.31 kB`).
 - **Verdict on the areas touched:** *kept and bounded* — the ticker and the two
   overlay loops were each right, they simply had no limit; *extended* —
   `Settings`, `MapCanvas`, `WorldEngine`, `FrameInfo`; *fixed* — the settings
