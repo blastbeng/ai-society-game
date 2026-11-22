@@ -2254,6 +2254,62 @@ function drawFog(ctx: CanvasRenderingContext2D): void {
   ctx.putImageData(img, 0, 0);
 }
 
+/** Frame of the ash decal, in texels. One texture serves every scar in the world. */
+export const ASH_FRAME = 96;
+
+/**
+ * Ash, as one decal: a soft, mottled, holed patch of burnt ground.
+ *
+ * Baked once, then drawn a few hundred times per fire with a tint per decal —
+ * which is what turns a single texture into ground. Three things carry it:
+ *
+ * - **the body** is a handful of overlapping soft blobs, so a decal has no
+ *   edge to see. An ash patch that ended on a line would be a diamond again;
+ * - **the holes** are ground the fire skipped: they are what makes the inner
+ *   part of a scar look like burnt *ground* and not like a stain laid over it;
+ * - **the grain** is the depth of the ash in greys, and the tint multiplies it,
+ *   so one texture is deep char and pale ash at once.
+ *
+ * It is painted in white on purpose: the colour belongs to the caller's tint.
+ */
+function drawAsh(ctx: CanvasRenderingContext2D): void {
+  const rnd = mulberry32(0xa51e);
+  const n = ASH_FRAME;
+  const c = n / 2;
+  for (let i = 0; i < 18; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = n * 0.2 * Math.sqrt(rnd());
+    softBlob(
+      ctx,
+      c + Math.cos(a) * r,
+      c + Math.sin(a) * r,
+      n * (0.2 + 0.16 * rnd()),
+      n * (0.14 + 0.12 * rnd()),
+      '#ffffff',
+      0.42,
+    );
+  }
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 26; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = n * 0.36 * Math.sqrt(rnd());
+    ctx.beginPath();
+    ctx.arc(c + Math.cos(a) * r, c + Math.sin(a) * r, 1.5 + rnd() * 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${0.45 + 0.55 * rnd()})`;
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  for (let i = 0; i < 220; i++) {
+    const v = 120 + Math.floor(rnd() * 135);
+    ctx.fillStyle = `rgba(${v},${v},${v},${0.12 + rnd() * 0.35})`;
+    ctx.fillRect(rnd() * n, rnd() * n, 1 + Math.floor(rnd() * 2), 1 + Math.floor(rnd() * 2));
+  }
+  ctx.restore();
+}
+
 /**
  * The water that spills over ONE terrace face.
  *
@@ -2618,6 +2674,7 @@ export function buildTextures(): TextureAsset {
     soft.add(`cloudshadow:${v}`, CLOUD.W, CLOUD.H, (ctx) => drawCloudShadow(ctx, v));
   }
   soft.add('fog', 256, 256, drawFog);
+  soft.add('ash', ASH_FRAME, ASH_FRAME, drawAsh);
   const softFrames = soft.build(1024, 1024);
   const softBases = new Set<BaseTexture>();
   softFrames.forEach((t, name) => {

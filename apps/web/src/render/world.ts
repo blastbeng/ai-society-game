@@ -12,6 +12,7 @@ import {
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterTint, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
+import { SCAR, groundChar, groundTint, scarDecals, type ScarTileInput } from './scar';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type SkyPhase, type SkyState } from './sky';
@@ -199,6 +200,16 @@ interface GroundItem {
    * pond — one per tile, so the pond came out in a zig-zag of wedges.
    */
   wet: boolean;
+  /** The tile this ground covers, so a fire can find it again. */
+  x: number;
+  y: number;
+  /** The tile's own dice, so the rim of a scar can be ragged (see `keptFor`). */
+  seed: number;
+  /**
+   * What is left of its colour after the fire (`groundChar`): 1 untouched.
+   * The lighting pass multiplies by it, the same way it multiplies by the sun.
+   */
+  kept: number;
 }
 
 interface ChunkView {
@@ -254,9 +265,9 @@ interface FlameTile {
   dx: number;
 }
 
-/** A chunk's scar: its geometry, the value it was painted from, its flames. */
+/** A chunk's scar: its decals, the value it was painted from, its flames. */
 interface ScarChunk {
-  g: Graphics;
+  c: Container;
   sig: string;
   flames: FlameTile[];
 }
@@ -1179,7 +1190,7 @@ export class WorldEngine {
     // layer under the whole screen.
     for (const [key, entry] of this.scar) {
       if (this.views.has(key)) continue;
-      entry.g.destroy();
+      entry.c.destroy({ children: true });
       this.scar.delete(key);
     }
     this.scarPending = waiting;
@@ -1227,9 +1238,10 @@ export class WorldEngine {
    * Paint one chunk of the scar, tile by tile, at each tile's own level.
    *
    * A single ellipse would be a decal lying flat over a terraced world and would
-   * sink into every hill it crossed; the diamonds follow the ground the way the
-   * tiles do. The rim is faded with the front's own coordinate, so the scar has
-   * an edge instead of a cut-out. The tiles the flames are standing on are
+   * sink into every hill it crossed; the ash follows the ground the way the
+   * tiles do. The shape — the depth field, the grains of the rim — is `scar.ts`,
+   * so this pass asks the world where each tile stands (`q`, `burnt`) and hands
+   * the answers over once. The tiles the flames are standing on are
    * *recorded* here and drawn by `drawFlames`, because finding them is the
    * expensive half (a distance, a sector and an edge per tile per fire) and
    * drawing them is not.
@@ -1237,18 +1249,19 @@ export class WorldEngine {
   private paintScarChunk(view: ChunkView, sig: string): void {
     let entry = this.scar.get(view.key);
     if (!entry) {
-      const g = new Graphics();
-      g.eventMode = 'none';
-      this.scarLayer.addChild(g);
-      entry = { g, sig: '', flames: [] };
+      const c = new Container();
+      c.eventMode = 'none';
+      this.scarLayer.addChild(c);
+      entry = { c, sig: '', flames: [] };
       this.scar.set(view.key, entry);
     }
     entry.sig = sig;
     entry.flames.length = 0;
-    const g = entry.g;
-    g.clear();
+    const c = entry.c;
+    c.removeChildren().forEach((child) => child.destroy());
     const tick = this.simMinutes;
     const box = this.viewBox(TILE_W * 2);
+    const ash: ScarTileInput[] = [];
     for (const tile of view.chunk.tiles) {
       const burnt = burntAt(this.fires, tile.x, tile.y, tick, tile);
       const front = fireHeatingAt(this.fires, tile.x, tile.y, tick, tile);
@@ -1257,30 +1270,16 @@ export class WorldEngine {
       const sy = isoY(tile.x, tile.y, tile.level);
       if (sx < box.x0 || sx > box.x1 || sy < box.y0 - TILE_H * 2 || sy > box.y1 + TILE_H) continue;
       if (burnt > 0.02) {
-        const diamond = [sx, sy, sx + TILE_W / 2, sy + TILE_H / 2, sx, sy + TILE_H, sx - TILE_W / 2, sy + TILE_H / 2];
         // Where this tile is inside the nearest front's own coordinate: 0 at
-        // its ignition, 1 on its edge. A scar that ended on `q > 1` would end on
-        // a stair-step of diamonds, so the last band is thinned by a noise drawn
-        // from the tile's own seed: the burn stops on a ragged line, the way a
-        // ground edge does everywhere else in this world (§3).
+        // its ignition, 1 on its edge. The shape the scar is drawn in is
+        // `scar.ts`'s business: an ash whose depth is a field of the ground and
+        // a rim that ends in grains. Here only the world is asked, once.
         let q = Infinity;
         for (const fire of this.fires) {
           const d = fireDistance(fire, tile.x, tile.y);
           if (d < q) q = d;
         }
-        const n = seedAt(tile.seed, 73);
-        // The boundary is irregular but continuous: the noise moves the *start*
-        // of the fade, it does not switch a tile on or off, because a per-tile
-        // threshold turned the edge of the scar into a chequerboard.
-        const edge = smoothstep(0.94 + 0.05 * n, 1, q);
-        const shade = burnt * (1 - edge);
-        if (shade > 0.03) {
-          // One ash, with a whisper of variation: two clearly different ashes
-          // read as a pattern of tiles, and burnt ground is a field, not a quilt.
-          g.beginFill(0x262019, (0.70 + 0.06 * n) * shade);
-          g.drawPolygon(diamond);
-          g.endFill();
-        }
+        ash.push({ x: tile.x, y: tile.y, sx, sy, seed: tile.seed, q, burnt });
       }
       if (front) {
         const shape = fireShape(front);
@@ -1297,7 +1296,80 @@ export class WorldEngine {
         entry.flames.push({ sx, sy, seed: tile.seed, q, inner, along, dx: shape.dx });
       }
     }
+    // The ash is sprites, not fills: one texture, one tint per decal, one
+    // batch. A decal is bigger than a tile and its neighbours overlap it, so
+    // the carpet has no tile edges in it at any zoom (§8, s86/s88).
+    const ashTex = this.art.tex('ash');
+    for (const d of scarDecals(ash, TILE_W, TILE_H)) {
+      const s = new Sprite(ashTex);
+      s.anchor.set(0.5, 0.5);
+      s.position.set(d.x, d.y);
+      s.width = d.w;
+      s.height = d.h;
+      s.alpha = d.alpha;
+      s.tint = d.tint;
+      s.scale.x *= d.flipX ? -1 : 1;
+      s.scale.y *= d.flipY ? -1 : 1;
+      s.eventMode = 'none';
+      c.addChild(s);
+    }
+    this.charGroundIn(view, tick);
     this.charPlantsIn(view, tick);
+    // The colour of the ground is the lighting pass's to write, and that pass
+    // runs every twelve seconds of wall clock: a scar painted now would lie on
+    // an unburnt lawn until it came round. A chunk whose ground changed is
+    // re-lit at once, and only that chunk.
+    this.applyViewLighting(view, this.showShadows ? this.skyAt(this.camX, this.camY) : null);
+  }
+
+  /**
+   * What the fire took from the ground of one chunk: its colour.
+   *
+   * The ash decals of `scar.ts` are holed, so the tile under them is part of the
+   * picture; a green lawn under grey ash reads as moss (s88). The multiplier is
+   * written on the ground item and applied by the lighting pass, so this walk is
+   * only a change-detector: a chunk whose ground has not changed is not touched,
+   * and the tint of the ground keeps moving with the sun as it always did.
+   */
+  private charGroundIn(view: ChunkView, tick: number): void {
+    for (const item of view.ground) {
+      // Only the fire changes the colour of the ground: a band that grazed a
+      // meadow takes its plants, not its soil.
+      const kept = this.keptFor(item.x, item.y, tick, undefined, item.seed);
+      if (item.kept === kept) continue;
+      item.kept = kept;
+    }
+  }
+
+  /**
+   * What is left of a tile's colour, faded across the rim of the scar.
+   *
+   * The colour of the ground is per tile — one sprite, one tint — so a burn that
+   * charred every tile it touched to the same depth would draw its own edge as a
+   * staircase of diamonds: the tile grid, visible exactly where the eye looks
+   * (the frame of s88 at 390×844 shows it, on the lower edge of the scar). The
+   * ash already thins across the last stretch of the front; the ground does the
+   * same, over a wider band, so the two agree and the edge is a gradient instead
+   * of a line.
+   */
+  private keptFor(x: number, y: number, tick: number, tile?: Tile, seed?: number): number {
+    const burnt = burntAt(this.fires, x, y, tick, tile);
+    if (burnt <= 0) return 1;
+    let q = Infinity;
+    for (const fire of this.fires) {
+      const d = fireDistance(fire, x, y);
+      if (d < q) q = d;
+    }
+    // A tile is not a cell of a grid: the front's own coordinate is nudged by
+    // the tile's dice, so two neighbours on the same contour do not step in
+    // brightness together and the end of the scar is a ragged edge rather than
+    // an arc of diamonds.
+    const dice = seed ?? tile?.seed;
+    if (dice !== undefined) q += (seedAt(dice, 77) - 0.5) * 0.14;
+    // Quantised like the ash, so a chunk is not re-lit on every simulated
+    // minute for a difference the eye cannot see.
+    const shade = Math.round((1 - smoothstep(SCAR.rimFrom, 1, q)) * 24) / 24;
+    return groundChar(Math.round(burnt * 24) / 24 * shade);
   }
 
   /**
@@ -2434,7 +2506,20 @@ export class WorldEngine {
         ? (Math.round(g * 0.82) << 16) | (Math.round(g * 0.82) << 8) | Math.round(g * 0.86)
         : (g << 16) | (g << 8) | g;
       add(ground, this.groundLayer);
-      view.ground.push({ sprite: ground, gradX: tile.gradX, gradY: tile.gradY, base: g, wet: !!tile.water });
+      // A chunk built inside a scar starts charred: the scar pass only runs on
+      // chunks whose signature moved, so ground that arrives burnt would
+      // otherwise keep its lawn until the next front crossed it.
+      view.ground.push({
+        sprite: ground,
+        gradX: tile.gradX,
+        gradY: tile.gradY,
+        base: g,
+        wet: !!tile.water,
+        x: tile.x,
+        y: tile.y,
+        seed: tile.seed,
+        kept: this.keptFor(tile.x, tile.y, this.simMinutes, tile),
+      });
 
       // Cliff faces toward the camera (south-east and south-west edges).
       this.addWall(tile, sx, sySurface, 'se', (o) => add(o, this.groundLayer), depth, g);
@@ -2980,11 +3065,12 @@ export class WorldEngine {
       const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
       // A bed under water is damp, and damp sediment is darker and cooler than
       // the dry bank beside it; the same light falls on both (`k`).
-      const v = Math.round(item.base * k * (item.wet ? 0.82 : 1));
-      // A touch of warmth in the light, cool in the shade.
-      const r = Math.min(255, Math.round(v * (item.wet ? 1 : 1.02)));
-      const b = Math.max(0, Math.round(v * (item.wet ? 1.05 : 0.97)));
-      item.sprite.tint = (r << 16) | (v << 8) | b;
+      // Burnt ground is not lit greener: `kept` is the fire's own multiplier,
+      // read from the same `burntAt` that decides where the ash lies.
+      // A bed under water is darker than the bank beside it (`k`, `wet`); burnt
+      // ground is darker still, by `kept`, the fire's own multiplier.
+      const v = Math.round(item.base * k * (item.wet ? 0.82 : 1) * item.kept);
+      item.sprite.tint = groundTint(v, item.wet, item.kept);
     }
   }
 

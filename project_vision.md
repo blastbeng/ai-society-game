@@ -5928,3 +5928,64 @@ diagnostics. Two consequences, both binding:
 **Not this unit.** A quality tier (particle budget, light passes, atlas size) is a
 different knob and stays where §"Performance without losing content" puts it; nothing
 here changes what the world contains.
+
+## Session 88 — a scar is a material on the ground, not a colour on the tiles (2026-11-22)
+
+**Decision (binding).** A burn scar is drawn as **one ash material scattered over
+the ground at sub-tile positions**, and the ground beneath it is **changed in its
+own colour**, never painted with a per-tile shape. Three consequences, each with a
+reason and each pinned by a test:
+
+- **The tile is the simulation's unit, never the picture's.** This layer has now
+  been wrong three times for the same reason: one diamond per tile with a dice
+  alpha (a quilt at 2×), one diamond per tile with a field alpha (a seamless
+  *slab*, which over a meadow reads as the shadow of a cloud), and — this session
+  — a carpet whose *ground* was left unburnt, so the holes in the ash showed a
+  green lawn with bright tufts and the whole scar read as moss. The rule that
+  comes out of it is general: **when a picture must be organic, the geometry is
+  decided below the tile and the field is read from the coordinates**, and the
+  tile's dice may decide only where a fleck falls, never its colour.
+- **A fire changes the tile as well as what lies on it.** The ash is deliberately
+  holed (`destination-out` in `drawAsh`): the ground shows through, which is what
+  makes it read as ground. Therefore the ground must be burnt too. The ground of
+  this world is one biome texture tinted by one grey, so `groundChar` is a
+  *multiplier on that grey* and it darkens grass, speckles and flowers at once —
+  the cheapest physics-honest way to char a tile, and `groundTint` warms it,
+  because charred earth is warm and the ash over it is not the green it covers.
+  This is the standing pattern for any future ground effect: **change the
+  multiplier, not the artwork.**
+- **A per-tile tint must fade across several tiles or it draws the grid.** Caught
+  on the mobile frame of this session, on the lower edge of the scar: a burn that
+  changes every tile it touched to the same darkness ends on a staircase of
+  diamonds, exactly where the eye is looking. The ground therefore starts fading
+  **before** the ash does (`SCAR.rimFrom` 0.7 < `SCAR.grainFrom` 0.86) and the
+  front's own coordinate is nudged by the tile's dice, so neighbours do not step
+  together. The price is declared: the outermost two to three tiles of a scar are
+  half-charred ground, not a crisp line — which is what a fire leaves anyway — and
+  the *picture* stays sharper than the grid because the decals are sub-tile.
+
+**Trade-off recorded.** The scar is now sprites (one texture, one tint per decal,
+one batch) instead of a `Graphics` of fills, and a chunk of scar is a `Container`
+whose children are rebuilt when the signature moves. The extra work is sprite
+creation on the frame thread, bounded as before by `SCAR_CHUNKS_PER_FRAME`; the
+saving is that the picture is one texture and the tints are a field, so no
+per-tile fill loop and no lattice. Measured on the Pi: a chunk of a 9-tile-radius
+scar carries ~140 decals (interior + soot + light + grains), i.e. one sprite per
+seven tiles — the layer is not a cost, the repaint cadence is, and that did not
+change.
+
+**Second decision, same session: the lighting pass may not lag the state it
+shows.** `applyShadowLighting` runs every twelve seconds of wall clock (a shadow
+length does not move faster), and it is the pass that writes the ground's tint. A
+scar painted at the pace of the front therefore lay on an **unburnt lawn** for up
+to twelve seconds — the exact lie the charring exists to prevent. A chunk whose
+ground changed is now re-lit at once, and only that chunk (`applyViewLighting` at
+the end of `paintScarChunk`). The general rule: **a pass that writes state-derived
+colour must be re-run by whoever changed the state, or its period becomes a
+visible stale frame.**
+
+**Debt closed.** *"The burn scar is drawn as hard-edged dark quads at 2×"*,
+declared by session 86 and carried as the next art unit since, is closed. What
+remains open in this area is colour judgement, not geometry, and the frames are
+in `docs/verification/s88-scar-after-{1x,2x}-1600.png` and
+`s88-scar-after-mobile-390.png`.

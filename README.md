@@ -7150,7 +7150,114 @@ giorno 3` / `Proposta da una persona senza nome, giorno 4 dell'anno 1` +
 The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
+### Session 88 — the ground the fire took is the ground that is drawn (2026-11-22)
+
+- **Why this unit.** The debt declared by s86 and left open since: *the burn scar
+  is drawn as hard-edged dark quads at 2×*. It was paint, not a simulation
+  defect, and the frames of s86/s88 show both halves of the failure. First a
+  diamond per tile whose alpha came from the tile's own dice: at 2× a quilt of
+  quads. Then a seamless slab with a field-driven alpha: no lattice, but a slab
+  of one flat colour over a meadow reads as **the shadow of a cloud**, not as
+  ground that burnt. The lesson this world keeps teaching, again: a tile is the
+  simulation's unit, never the picture's. The third attempt is the one in the
+  tree, and it is the one the frames support.
+- **What the scar is now.** A **carpet of ash decals** (`apps/web/src/render/scar.ts`):
+  one baked, mottled, *holed* ash texture (`drawAsh` in `textures.ts`, in the
+  LINEAR `soft` atlas) scattered at sub-tile positions, wider than a tile so
+  neighbours overlap and no tile edge is in the picture. Three properties do the
+  work and each is a test: the **tint is a field** of the ground (`ashDepth`, two
+  octaves of value noise over the coordinates — a lobe of deeper ash is a patch of
+  ground, not a tile), the **rim ends in grains** (`q` from `grainFrom` to 1
+  carries small decals, thinning and shrinking towards the front, because a fire
+  does not stop on a grid), and the tile's own dice is read **only for where a
+  decal falls**, never for its colour.
+- **What was still wrong in the first decal version, and what fixed it.** With
+  the ash in place the frames showed a **green lawn with bright tufts** under it:
+  the decals are holed on purpose, so the tile beneath them is part of the
+  picture, and it was unburnt. Half the scar was missing. Now the fire changes
+  the **ground** as well as what lies on it: `SCAR.charDark`/`groundChar` darken
+  the tile's own tint (the ground of this world is one biome texture tinted by one
+  grey, so darkening the tint darkens grass, speckles and flowers at once) and
+  `groundTint` warms it, because charred earth is warm and ash is not the green it
+  covers. `charGroundIn` hands the multiplier to the lighting pass, which already
+  multiplies by the sun.
+- **The tile grid, caught on the mobile frame.** A per-tile tint draws the end of
+  the scar as a staircase of diamonds — visible exactly where the eye looks
+  (`s88-scar-after-mobile-390.png`, first capture of the day, lower edge of the
+  burn). The ground now starts fading **before** the ash does (`SCAR.rimFrom`
+  0.7 < `grainFrom` 0.86) and the front's own coordinate is nudged by the tile's
+  dice, so the edge is a ragged gradient over two or three tiles and no two
+  neighbours step together. A test pins `rimFrom < grainFrom` and the width of the
+  band, because this is the third time this layer has drawn a lattice.
+- **The lighting lag.** The ground tint is written by `applyShadowLighting`, which
+  runs every twelve seconds of wall clock: a scar painted now lay on an unburnt
+  lawn for up to twelve seconds. A chunk whose ground changed is re-lit at once
+  and only that chunk (`applyViewLighting` at the end of `paintScarChunk`).
+- **Files.** `apps/web/src/render/scar.ts` (new planner: `SCAR`, `ashDepth`,
+  `groundChar`, `groundTint`, `scarDecals`), `apps/web/src/render/textures.ts`
+  (`ASH_FRAME`, `drawAsh`, `soft.add('ash', …)`), `apps/web/src/render/world.ts`
+  (`paintScarChunk` paints sprites, `charGroundIn`, `keptFor`, `GroundItem`
+  carries `x, y, seed, kept`, `applyTerrainLighting` multiplies by `kept`),
+  `apps/web/test/scar.test.ts` (17 tests), `scripts/capture.mjs` (`--fires` gains
+  an `out` minute, so the *scar* can be photographed with the flames gone).
+- **Verification.** `npm run typecheck` green on all six projects; `npx vitest
+  run` **104 files / 1 072 tests, 0 failures** (18 min, local); `npm run build`
+  green; deploy through `./scripts/deploy.sh` (build + `systemctl restart
+  docker-compose@ai-society-game`), `/api/health` and `/api/status` `ok`. The
+  frames of the art gate: `docs/verification/s88-scar-after-2x-1600.png`,
+  `s88-scar-after-1x-1600.png`, `s88-scar-after-mobile-390.png` (default and
+  follow zoom, desktop and 390×844), all with the flames out and the scar alone.
+- **The x86 host was offline all session** (`ssh: connect to host 192.0.2.12
+  port 22: No route to host`, retried before and after the work), so the baseline,
+  the suite and the build ran **locally on the RPi5** and are declared as such
+  (§7). The screenshots come from the local gateway `playwright` path
+  (`scripts/capture.mjs` + system Chromium), not from `playwright-mcp-remote`.
+
 ## 6. Audits of this session
+
+### Session 88 — audits (2026-11-22)
+
+- **Cap audit.** `grep -rnE '\b(cap|MAX_[A-Z_]+)\b' packages/sim/src apps/server/src apps/web/src/render`
+  → 53 hits, all of them **rendering and streaming budgets** (`MAX_ARRIVED`,
+  `MAX_INFLIGHT`, `SHADOW_MAX_LENGTH`, the frame-retry guards), none of them a
+  cap on the simulated state; this unit adds **no** cap and no `slice`/`limit` on
+  state. The scar pass keeps its one budget (`SCAR_CHUNKS_PER_FRAME`), which
+  bounds *how many chunks are repainted per frame*, never how much grows or
+  burns. `apps/web/test/scar.test.ts` asserts area monotonicity and determinism;
+  nothing in it truncates.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|campaign|chapter)\b'`
+  over `apps/web/src`, `apps/server/src`, `packages/sim/src` → **0 hits**. No
+  state machine ends the world, no UI element asks the player for a goal (this
+  unit adds none: the scar is drawn from `fires` and `burntAt`, both simulation
+  state), and the idle run is unchanged — the world keeps burning, regrowing and
+  recording in the chronicle with nobody acting.
+- **2D isometric audit.** `grep -rniE '\b(three|babylon)\b|@react-three|OrbitControls'`
+  over `apps/web/src` and `apps/web/package.json` → only the English word
+  "three" in prose; the runtime renderer is `pixi.js@7.4.2` (WebGL2 sprite
+  batching). The scar is sprites on `scarLayer`, y-sorted inside the world layer
+  by the same depth as the tiles they lie on; the camera still pans, zooms and
+  follows with no rotation and no tilt; north up.
+- **Scale audit.** Untouched: no `SPRITE_SCALE`, `HUMAN_HEIGHT_PX` or
+  `ZOOM_LEVELS` value moved; the three frames are at 2× (follow), 1× (default)
+  and 0.75× (mobile 390×844), and the humans' floor tests in `apps/web/test`
+  still pass unchanged (1 072 green).
+- **Weather / source of truth.** The scar reads `fires`, `burntAt` and the
+  ephemeris through the same `skyAt` the header, the compass and the shadows
+  read; `paintScarChunk` re-lights its chunk from that one function after
+  charring. No second formula was introduced.
+- **Art gate.** The four checks of §"Beautiful graphics": (1) the tiling test —
+  a decal is wider than a tile and the tint is a field, so no 20-tile patch
+  repeats and no tile edge is in the picture (tested); (2) the tile-grid check —
+  the mobile frame caught a staircase at the scar's edge and the ground now
+  fades across `rimFrom…1` with a per-tile jitter (tested); (3) readability —
+  charred earth is dark and warm, ash is pale, surviving grass is green, standing
+  trunks are black silhouettes, and the boulders are still grey (i.e. ash does
+  not read as stone); (4) the honest human gate — at 1× and 2× the first reader
+  recognises a burnt clearing in a meadow, not a cloud shadow and not a stain.
+- **Verdict on this area.** The `Graphics`-per-tile scar: **deleted** (it was the
+  debt). The decal carpet + charred ground: **kept**, with 17 tests. The
+  `GroundItem` record gained three fields and the lighting pass one multiplier;
+  nothing else in the renderer was rewritten.
 
 ### Session 87 — the world is drawn thirty times a second until you ask for more (2026-11-22)
 
@@ -9844,6 +9951,25 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 
 ## 7. Hosts
 
+**2026-11-22, session 88 — the x86 host was offline for the whole session; every
+verification ran locally on the RPi5.** `ssh -o ConnectTimeout=6 ops@192.0.2.12`
+answered `No route to host` before the baseline and again after the unit, and per
+the protocol the session neither blocked nor sent a wake-on-LAN: the typecheck,
+the suite, the bundle build and the screenshots all ran on the Pi and are
+declared as such. Measured locally: `npm run typecheck` **0** (all six
+projects); `npx vitest run` **104 files / 1 072 tests, 0 failures** (18 min,
+one process — the Pi had the RAM for it this time but nothing else must be
+running); `npm run build` **0** (web 12.3 s, `index-DOUc5mwM.js`, server bundle
+by esbuild); then `./scripts/deploy.sh` built both arm64 images and restarted the
+unit, and the stack answers `/api/health` `{"ok":true,"worlds":1}` and
+`/api/status` with world `society`, weather `clear 23.5 °C`, digest
+`64e27b71ab2c2f8a`. The screenshots were produced by the **local gateway
+`playwright` path** (`scripts/capture.mjs` driving `/usr/bin/chromium` against a
+Vite dev server on `127.0.0.1:5192`, `NODE_ENV=development`), never by
+`playwright-mcp-remote`. The next session that finds the x86 host up should run
+the suite there in shards and repeat the deploy, because the local run is the
+slower evidence and the Pi's four cores are the weak link, not the code.
+
 **2026-11-21, session 82 — x86 online for the whole unit; the Pi only built and
 restarted.** `ops@192.0.2.12` (16 cores, 60 GB, `/usr/bin/google-chrome`)
 answered at the start of the session, died once and came back mid-session, and the
@@ -11249,13 +11375,29 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   its demography, is not measured (`FIRE.*` is documented so a run can be tuned
   without touching the mechanism).
 - **The scar layer is an overlay rebuilt from the records, not the terrain's own
-  paint (declared 2026-11-15, session 42).** Because the radius grows every
-  simulated minute, painting the burn into the ground tiles would invalidate a
-  chunk's cache every minute; the layer is instead a `Graphics` of per-tile
-  diamonds at each tile's level, repainted on the minute and, throttled to
-  `BURN_REPAINT_MS`, when the camera leaves the ground it covered. It is drawn
-  above the ground and below the shadows, so a fire does not tint a body or a
-  tree — only the ground it took.
+  paint (declared 2026-11-15, session 42; shape rewritten 2026-11-22, session
+  88).** Because the radius grows every simulated minute, painting the burn into
+  the ground tiles would invalidate a chunk's cache every minute; the layer is
+  instead a **carpet of ash sprite decals** (`scar.ts`) at each tile's level,
+  repainted when the scar's signature moves and, throttled to `BURN_REPAINT_MS`,
+  when the camera leaves the ground it covered. It is drawn above the ground and
+  below the shadows, so a fire does not tint a body or a tree — only the ground
+  it took. The ground *tile* is charred through its tint (`groundChar`), which is
+  the one part of the burn that is per tile; its edge is faded across
+  `SCAR.rimFrom…1` with a per-tile jitter so the tile grid does not appear where
+  the scar ends. **The s86 debt — "the burn scar is drawn as hard-edged dark
+  quads at 2×" — is closed by that rewrite**; the quarrels that remain are
+  colour, not geometry, and the frames are in `docs/verification/s88-*`.
+- **The scar's edge is two to three tiles wide by construction (declared
+  2026-11-22, session 88).** The colour of the ground is one tint per tile, so a
+  burn that changed every tile it touched to the same depth would draw its own
+  edge as a staircase; the rim is therefore a gradient over `SCAR.rimFrom…1` of
+  the front's own coordinate, jittered by the tile's dice. The consequence a
+  player can see: the outermost two or three tiles of a scar are half-charred
+  ground rather than a crisp line, which is also what a real fire leaves. The ash
+  decals are not subject to it — they are sub-tile and end in grains at
+  `grainFrom` — so the *picture* of the scar is still sharper than the tile grid
+  underneath it.
 - **A bank that moves under the bodies is still a block's answer, not a body's
   (2026-11-15, session 41).** The water flood is re-made per 512-tile hydrology
   block and cached, so a slide or a sea-level act that re-routes water reaches a

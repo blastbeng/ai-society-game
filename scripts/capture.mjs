@@ -306,28 +306,34 @@ if (x !== null && y !== null) {
   );
   await page.waitForTimeout(Number(opt('settle', 2500)));
 }
-// A burn on the map: `--fires dx,dy,radius[,dx,dy]` lights one front that many
-// tiles from the camera centre, with a heading, through the same `setFires` the
-// state poll uses. The preview world has no simulation of its own, so the
-// record is handed in exactly as the server would hand it over — the scar that
-// appears is painted by the shipped renderer from those numbers.
+// A burn on the map: `--fires dx,dy,radius[,dx,dy[,outMinutes]]` lights one
+// front that many tiles from the camera centre, with a heading, through the same
+// `setFires` the state poll uses. The preview world has no simulation of its
+// own, so the record is handed in exactly as the server would hand it over — the
+// scar that appears is painted by the shipped renderer from those numbers.
+// A sixth number is the minutes since the front went out: with it the flames are
+// gone and what is left is the ash, which is what the art gate has to look at
+// (a live front covers its own rim with fire).
 const fires = opt('fires', null);
 if (fires) {
   await page.evaluate(
     ([spec]) => {
       const e = window.__ais;
-      const [ox, oy, r, hx, hy] = String(spec).split(',');
+      const [ox, oy, r, hx, hy, out] = String(spec).split(',');
       const x = Math.round(e.camX + Number(ox || 0));
       const y = Math.round(e.camY + Number(oy || 0));
+      const tick = Number.isFinite(e.simMinutes) ? e.simMinutes : 0;
+      const gone = out === undefined ? null : tick - Number(out);
       e.setFires([{
         id: 'shot-1',
         x, y,
-        tick: Number.isFinite(e.simMinutes) ? e.simMinutes : 0,
+        tick,
         dx: hx === undefined ? 1 : Number(hx),
         dy: hy === undefined ? 0 : Number(hy),
         windSpeed: 9,
         radiusTiles: Number(r || 10),
-        until: null,
+        until: gone,
+        spent: gone == null ? 0 : 0xffffff,
         by: 'screenshot',
       }]);
     },
