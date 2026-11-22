@@ -88,7 +88,7 @@ const drawer = opt('drawer', null);
 // The settings card, opened from the header. It needs no session — the header
 // offers it on the login screen too — and it is how the frame-rate control and
 // the rung it is on get photographed instead of read out of the source.
-const settings = opt('settings', null);
+const settings = flag('settings');
 const DRAWER_NAMES = {
   world: /^(world|mondo)$/i,
   chronicle: /^(chronicle|cronaca)$/i,
