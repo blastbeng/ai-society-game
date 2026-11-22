@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FIRE, WORLD, BODY, burntAreaTiles, burntAt, fallFires, fireAllSpent, fireHeatAt, fireShape,
-  groundFood, headOf, ignitionRefusal, sectorSpent, tileAt,
+  FIRE, WORLD, BODY, advanceFire, burntAreaTiles, burntAt, fallFires, fireAllSpent, fireHeatAt,
+  fireShape, groundFood, headOf, ignitionRefusal, sectorSpent, tileAt,
 } from '@ais/world';
-import type { Fall, Fire } from '@ais/world';
+import type { ClimateForcing, Fall, Fire } from '@ais/world';
 import { createRuntime, freshSimState, spawnFor, stepRuntime, type WorldRuntime } from '../src/sim';
 
 /**
@@ -209,5 +209,72 @@ describe('a front burns the ground it can reach, and then it is out', () => {
       expect(groundFood(tileAt(seed, fire.x, fire.y).biome, tileAt(seed, fire.x, fire.y).moisture, false))
         .toBeGreaterThan(0);
     }
+  });
+});
+
+/**
+ * A shore of standing water with dry ground on both sides: the one place where
+ * a front that steps over its own ground shows itself, because the far bank is
+ * every bit as burnable as the near one.
+ */
+function lakeShore(seed: number): { x: number; y: number } {
+  const spawn = spawnFor(seed);
+  for (let r = 4; r < 300; r++) {
+    for (let a = 0; a < 32; a++) {
+      const ang = (a / 32) * Math.PI * 2;
+      const dx = Math.cos(ang);
+      const dy = Math.sin(ang);
+      const x0 = Math.round(spawn.x + dx * r);
+      const y0 = Math.round(spawn.y + dy * r);
+      if (tileAt(seed, x0, y0).water) continue;
+      let land = 0;
+      while (land < 9 && !tileAt(seed, Math.round(x0 + dx * (land + 1)), Math.round(y0 + dy * (land + 1))).water) land++;
+      if (land < 1 || land > 6) continue;
+      let wide = 0;
+      while (wide < 12 && tileAt(seed, Math.round(x0 + dx * (land + 1 + wide)), Math.round(y0 + dy * (land + 1 + wide))).water) wide++;
+      const beyond = tileAt(seed, Math.round(x0 + dx * (land + 2 + wide)), Math.round(y0 + dy * (land + 2 + wide)));
+      if (!beyond.water) return { x: x0, y: y0 };
+    }
+  }
+  throw new Error('no lake near the spawn of this seed');
+}
+
+describe('a front takes the ground one tile at a time', () => {
+  it('stops at a lake instead of stepping over it', () => {
+    const seed = 511910741;
+    const shore = lakeShore(seed);
+    const tick = dryMinute(seed, shore.x, shore.y, 0);
+    // Dry air over the lake for a month: the only thing left that can stop the
+    // front is the water itself, so what it does at the shore is what it did.
+    const dry: ClimateForcing[] = [
+      {
+        id: 'dry', field: 'humidity', delta: -0.55, x: shore.x, y: shore.y,
+        radiusTiles: 200, from: tick, until: tick + 30 * WORLD.MINUTES_PER_DAY,
+      },
+    ];
+    let fire = spark(seed, shore.x, shore.y, tick, 'lake');
+    let stopped = false;
+    for (let m = 0; m < 8 * 60 && !stopped; m += 16) {
+      const step = advanceFire(seed, fire, tick + m, 16, dry);
+      fire = step.fire;
+      stopped = step.stopped;
+    }
+    const shape = fireShape(fire);
+    // It ran: a front that sat on its spark would satisfy the invariant for the
+    // wrong reason.
+    expect(shape.reach).toBeGreaterThan(FIRE.LOOKAHEAD_TILES * 4);
+    const crossed: string[] = [];
+    for (let i = 0; i < FIRE.SECTORS; i++) {
+      const d = shape.dirs[i];
+      for (let t = 1; t <= shape.radii[i]; t += 0.5) {
+        const x = Math.round(shape.cx + d.x * t);
+        const y = Math.round(shape.cy + d.y * t);
+        if (tileAt(seed, x, y).water) {
+          crossed.push(`sector ${i} at ${x},${y}`);
+          break;
+        }
+      }
+    }
+    expect(crossed, `the front burnt its way over standing water: ${crossed.join('; ')}`).toEqual([]);
   });
 });

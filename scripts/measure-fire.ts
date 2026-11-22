@@ -93,6 +93,18 @@ for (const seed of seeds) {
   console.log(`  ground burnt: ${Math.round(area)} tiles (${(area * WORLD.TILE_METRES * WORLD.TILE_METRES / 10_000).toFixed(1)} ha)`);
   console.log(`  comes back: ${FIRE.REGROWTH_DAYS} days`);
 
+  // How big it gets when nobody puts it out: the same front, thirty days at the
+  // engine's own step. A fire is a process with a place, not a ring that sweeps
+  // the planet — what bounds it is the ground it can stand on.
+  let long = spark(seed, place.x, place.y, tick0);
+  let longOut: string | null = null;
+  for (let t = tick0 + 16; t <= tick0 + 30 * 24 * 60; t += 16) {
+    const out = advanceFire(seed, long, t, 16);
+    long = out.fire;
+    if (out.stopped) { longOut = out.stopped; break; }
+  }
+  console.log(`  thirty days on: ${longOut ? `out: ${longOut}` : 'still running'} — reach ${fireReach(long).toFixed(1)} tiles, ground burnt ${Math.round(burntAreaTiles(long))} tiles`);
+
   // What the sea does to it: every water tile inside the fire's own box, and how
   // many of them the scar claims. A front stops at a bank, and the polygon its
   // sectors trace can close over a bay — the ground is the answer, not the shape.

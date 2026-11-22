@@ -1688,6 +1688,18 @@ export const FIRE = {
   SECTORS: 24,
   /** How far past the head of a sector its ground is read, in tiles. */
   LOOKAHEAD_TILES: 0.75,
+  /**
+   * How many points along a step the ground is read at, at most. A sector takes
+   * its whole step inside one tick, so the ground it crosses in that step has to
+   * be read along the way: reading only the far end lets a front step over a
+   * lake and reach the dry bank beyond it. One read per tile for an ordinary
+   * step (a front moves a few metres a minute, a tick is minutes), and a stride
+   * coarser than a tile only for a step longer than this, which no fire on this
+   * planet makes. At 24 sectors this is at most ~576 tile reads per fire per
+   * tick, ~5 µs each on the Pi: a burning fire costs a few milliseconds of a
+   * tick, and a world without fire costs nothing.
+   */
+  GROUND_PROBES: 24,
   /** Wind at which the front runs at its full wind factor, m/s. */
   WIND_REF_MPS: 8,
   /** What a dead calm still does: a fire crawls without wind, it does not stop. */

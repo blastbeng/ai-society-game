@@ -364,6 +364,31 @@ export interface SectorStep {
 }
 
 /**
+ * The ground a flame cannot stand on, whatever the air is doing: standing
+ * water, or ground with nothing left in it to burn. Null where it can stand.
+ *
+ * This is the rule that makes a front take the ground one tile at a time
+ * (`advanceFire` walks its step through it), and it is the same rule whether the
+ * front is deciding where to go next or being asked about a tile it is about to
+ * cross. A lake has no far bank: a flame that finds one here stops on the shore.
+ */
+export function flameGround(
+  seed: number,
+  x: number,
+  y: number,
+): { tile: ReturnType<typeof tileAt>; fuel: number; refusal: string | null } {
+  const tile = tileAt(seed, x, y);
+  if (tile.water) return { tile, fuel: 0, refusal: 'WET_GROUND' };
+  const fuel = groundFood(tile.biome, tile.moisture, false);
+  return { tile, fuel, refusal: fuel < FIRE.MIN_FUEL ? 'NO_FUEL' : null };
+}
+
+/** Whether a flame can stand on this tile at all, and why not if it cannot. */
+export function groundRefusal(seed: number, x: number, y: number): string | null {
+  return flameGround(seed, x, y).refusal;
+}
+
+/**
  * How fast the flames run along one direction at one point, in tiles per minute.
  *
  * Zero — which means *this sector cannot advance* — when the ground is water,
@@ -383,10 +408,10 @@ export function sectorStep(
   uy: number,
   forcings?: readonly ClimateForcing[],
 ): SectorStep {
-  const tile = tileAt(seed, x, y);
-  if (tile.water) return { rate: 0, refusal: 'WET_GROUND' };
-  const fuel = groundFood(tile.biome, tile.moisture, false);
-  if (fuel < FIRE.MIN_FUEL) return { rate: 0, refusal: 'NO_FUEL' };
+  const ground = flameGround(seed, x, y);
+  if (ground.refusal) return { rate: 0, refusal: ground.refusal };
+  const fuel = ground.fuel;
+  const tile = ground.tile;
 
   const w = weatherAt(seed, tick, x, y, undefined, forcings);
   if (w.precipitation >= FIRE.RAIN_STOPS_MM_H) return { rate: 0, refusal: 'RAINING' };
@@ -513,8 +538,37 @@ export function advanceFire(
       blocked.push(step.refusal ?? 'NO_FUEL');
       continue;
     }
+    // The air is one thing along the whole step — it is one tick — but the
+    // ground is not, and the flames have to be able to stand on every tile they
+    // cross. Reading only the far end is what let a front step over a lake and
+    // reach the dry bank on the other side: a fire that grows a hundred tiles a
+    // tick crosses everything in between without ever having stood on it. So the
+    // step is walked, one tile at a time, and it stops where the ground stops
+    // carrying it, keeping what it took up to there.
+    const want = step.rate * dtMinutes;
+    const first = FIRE.LOOKAHEAD_TILES;
+    const last = Math.max(want, first);
+    const span = last - first;
+    const probes = Math.max(1, Math.min(FIRE.GROUND_PROBES, Math.ceil(span) || 1));
+    let reached = 0;
+    let ground: string | null = null;
+    for (let k = 1; k <= probes; k++) {
+      const at = first + (span * k) / probes;
+      const gx = Math.round(fire.x + d.x * (r + at));
+      const gy = Math.round(fire.y + d.y * (r + at));
+      ground = groundRefusal(seed, gx, gy);
+      if (ground) break;
+      reached = Math.min(at, want);
+    }
+    radii[i] = r + reached;
+    if (ground) {
+      // These flames are out where the ground broke under them, and they are
+      // out for good: the weather does not change inside a tick.
+      spent |= 1 << i;
+      blocked.push(ground);
+      continue;
+    }
     running++;
-    radii[i] = r + step.rate * dtMinutes;
   }
   const next: Fire = { ...fire, radii, spent };
   // The front is out when every one of its heads has met ground or air that
