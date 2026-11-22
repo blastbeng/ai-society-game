@@ -1328,6 +1328,7 @@ what those reads allowed.
 | `FIRE.SPREAD_BASE_TILES_PER_MIN` | `1.4` | tiles a minute a sector runs at the reference wind, humidity and dry ground (5.6 m/min) |
 | `FIRE.SECTORS` | `24` | directions the front is divided into (15° of arc): each carries its own radius and reads its own ground; coarse enough that a front costs 24 tile reads a step |
 | `FIRE.LOOKAHEAD_TILES` | `0.75` | how far past the head of a sector its ground is read |
+| `FIRE.GROUND_PROBES` | `24` | how many points along one step the ground is read at, at most. A sector takes its whole step inside a tick, so the ground it crosses has to be read *along the way*: reading only the far end let a front step over a lake and reach the dry bank beyond it (session 85). One read a tile for an ordinary step; at 24 sectors this is ≤ ~576 tile reads per fire per tick, a few milliseconds of a tick (~5 µs a read on the Pi), and a world without fire costs nothing |
 | `FIRE.WIND_REF_MPS` / `WIND_MIN_FACTOR` | `8` / `0.25` | the wind at which the wind factor is 1, and what a dead calm still does |
 | `FIRE.WIND_ALIGN_GAIN` / `WIND_ALIGN_MIN` | `1.3` / `0.12` | how much a sector running straight downwind gains over one across it, at the reference wind, and the floor for a sector running into the wind (a fire into the wind creeps, it never stops) |
 | `FIRE.SLOPE_GAIN_PER_RISE` | `1.2` | the rate multiplier per metre the ground rises over one tile along the way the flames are going (`gradX`, `gradY` of the tile: the field the water drains on) |
@@ -7138,6 +7139,87 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 86 — the dead stop reporting what they were doing (2026-11-22)
+
+- **Why this unit.** Session 84's `--warp 8.6` corpse shot came back with the
+  inhabitant sheet reading **DEAD · Thiampol Vamglour · core 43.1 °C · ACTION:
+  Drinking**. The body was flat on the ground, its posture read `dead`, and the
+  line under its name still advertised the last thing it was doing before the
+  heat took it. This is the same family of lie as session 83's sleeper that
+  walked: a screen that says a dead person is drinking makes a player believe
+  the dead are alive, and the player is not wrong to believe what the sheet says.
+- **What was wrong.** `BodyView.action` was `BodyAction` and published
+  unconditionally, so every consumer of a body view — the sheet, the drawer row,
+  the chat header, the action badge — had to remember on its own whether the
+  body was alive. Four of them did it in four ways, and the sheet did not.
+- **What changed.** The view is the contract: `BodyView.action` is now
+  `BodyAction | null`, and `bodyView()` publishes `null` for a body with a cause
+  (with `needs`, `vitals` and `action` all suppressed; kin, techniques, bonds and
+  the name stay, because those are relations and history, not fresher verbs).
+  The corpse's own state keeps the verb — a replay of the last minutes must still
+  be able to say what the person was doing when they died, and the decision
+  journal must stay comparable — so nothing about determinism moved. The
+  consumers now follow the one rule instead of guessing: the renderer hands the
+  painter `action ?? 'idle'` (a corpse has no gait to drive), the badge refuses a
+  body with no action, and the sheet's ACTION row says `Dead · <cause>` from
+  `causeLabel`, which the world already carried and the sheet never read.
+- **The test** (`packages/world/test/body.test.ts`, *stops reporting what the
+  dead were doing*): a body is caught by death with `drink` in its hands; the
+  test asserts the view carries `action: null` and `alive: false`, the state
+  still carries `drink`, and the survivors in the same band still report theirs —
+  the silence is the corpse's, not the band's.
+- **Verdict on the area:** *fixed*. The four consumers were also *kept*: they
+  were each right about living bodies, they were only each deciding alone what a
+  dead one is. Only `apps/web/src/ui/ActionBadges.tsx` gained a guard;
+  `NpcChat.tsx` and `Drawers.tsx` already handled death and were not touched
+  (drawers were left declaring what they declared).
+- **Verification.** `npm run typecheck` green over all six projects; the new test
+  green; the full suite green locally (x86 host `192.0.2.12` offline at the
+  time of the run, see §2). The harness command that found the defect is the one
+  that proves the fix: `node scripts/capture.mjs --fresh --warp 8.6 --follow
+  first --width 1200` on a host with a real GPU.
+- **Audits.** Cap, sandbox, 2D isometric, scale and art gates are untouched by
+  this unit: no cap was added (`null` is the absence of a value, not a budget),
+  no objective or authored text was introduced, no renderer, sprite scale or
+  camera behaviour moved. The only new user-facing string is the existing
+  `t.deadNow` + `causeLabel`, both already in the dictionaries.
+- **Still open.** The burn scar is still drawn as hard-edged dark quads over the
+  ground at 2× (the `s84` frames show them as rectangles rather than a fire
+  edge); that is paint, and it is the next art unit, not a simulation defect.
+
+### Session 85 — a front takes the ground one tile at a time (2026-11-22)
+
+- **Why this unit.** The `s84` frames showed burnt quads lying *over lakes*.
+  The cause was not the paint: a fire sector took its whole step on the strength
+  of the ground at its far end. `advanceFire()` sampled one point a lookahead
+  beyond the head and then moved the radius by `rate × dt` — up to twenty tiles
+  in one tick at the engine's own step (16 band-minutes). Everything in between
+  was crossed without ever being stood on, so a front walked over lakes, rivers,
+  bare rock and the sea and reached the dry bank beyond them. In the deployed
+  world that process had run for 109 days: reach 42 667 tiles, 251 407 219 tiles
+  of ground burnt.
+- **What changed** (`packages/world/src/fire.ts`, `params.ts`). The step is now
+  walked: `flameGround()` is the single rule for what a flame can stand on
+  (water, or ground with nothing to burn); `sectorStep()` asks it at the head as
+  a front always did; `advanceFire()` asks it *along the way*, stopping the
+  sector on the shore and keeping what it took. `FIRE.GROUND_PROBES` (default
+  `24`, §5) documents the resolution and its cost — one read a tile for an
+  ordinary step, a few milliseconds of a tick in the worst case.
+- **Measured** (`scripts/measure-fire.ts --seeds`, thirty days with nobody
+  putting it out): seed `1234` was unbounded, is now out after 16.5 h
+  (`WET_GROUND`) at a reach of 133 tiles; the `society` seed was unbounded, is
+  now out after 6.5 h at 210 tiles. No water tile is ever inside a fire's box
+  any more (7 499 water tiles in the box, 0 scarred) — which is also where the
+  burnt quads over the lakes came from.
+- **The test** (`packages/world/test/fire.test.ts`) fails on the previous code
+  — 15 of 24 sectors walked over standing water — and passes now.
+- **Verdict on the area:** *rewritten* (the step, not the model): the sector
+  model, the wind/humidity factors and the flight reflex (`FIRE.FLY_TILES`) were
+  kept, because the defect was where the ground is read, not what a flame is.
+- **Note on this entry.** The code landed in `142009d` without its README
+  section; the measurements above are that commit's, recorded here so the
+  session record matches the repository.
 
 ### Session 84 — a world the harness may enter, and the flag that ate the next one (2026-11-21)
 

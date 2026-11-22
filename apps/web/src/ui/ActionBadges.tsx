@@ -41,7 +41,7 @@ type Badge = (typeof ORDER)[number];
  * the one thing worth saying about it is who it is standing with.
  */
 function badgeOf(view: BodyView): Badge | null {
-  if (!view.alive) return null;
+  if (!view.alive || !view.action) return null;
   if (view.talkWith) return 'talk';
   const action = view.action as Badge | 'idle' | 'wander';
   if (

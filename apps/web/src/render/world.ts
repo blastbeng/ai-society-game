@@ -4073,7 +4073,9 @@ function lookOf(v: BodyView): BodyLook {
     heightM: v.heightM,
     injury: v.injury,
     alive: v.alive,
-    action: v.action,
+    // A corpse carries no action (the world now clears it at death): the painter
+    // is given a neutral verb rather than the last thing the person was doing.
+    action: v.action ?? 'idle',
     onGround: v.onGround,
     // The belly is drawn from the state of the pregnancy, never from an age or
     // a label: a body that is not carrying is a body with no belly.

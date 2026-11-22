@@ -544,6 +544,34 @@ describe('the dead stay where they fell', () => {
     }
   }, 120_000);
 
+  it('stops reporting what the dead were doing', () => {
+    const spawn = findSpawn(43);
+    const world = new BodyWorld(43);
+    const bodies = spawnBand(43, spawn, 0, world);
+    const doomed = bodies[3];
+    // A body caught by death with a verb in its hands: the last thing it was
+    // doing is history, and a sheet that keeps repeating it reads as a corpse
+    // still drinking.
+    doomed.action = 'drink';
+    doomed.health = 0;
+    doomed.fatKcal = 0;
+    doomed.energyKcal = 0;
+    stepBodies(world, bodies, 3, 3);
+    expect(doomed.cause).not.toBeNull();
+    const view = bodyView(doomed, 3);
+    expect(view.alive).toBe(false);
+    expect(view.action).toBeNull();
+    // The record of the verb survives in the state — a replay of the last
+    // minutes must still be able to show what the person was doing when they
+    // died — but nothing a screen reads advertises it.
+    expect(doomed.action).toBe('drink');
+    // And the survivors still say what they are doing: the silence is the
+    // corpse's, not the band's.
+    const living = bodies.filter((body) => body !== doomed && !body.cause);
+    expect(living.length).toBeGreaterThan(0);
+    for (const body of living) expect(bodyView(body, 3).action).not.toBeNull();
+  }, 120_000);
+
   it('keeps a dead body out of every motion of the band', () => {
     const spawn = findSpawn(7);
     const world = new BodyWorld(7);

@@ -319,7 +319,8 @@ export interface BodyView {
   legRatio: number;
   posture: number;
   facing: number;
-  action: BodyAction;
+  /** What the body is doing now; null for a corpse, which is doing nothing. */
+  action: BodyAction | null;
   /**
    * Who this body is speaking with at this minute, or null.
    *
@@ -3756,9 +3757,15 @@ export function bodyView(body: Body, tick: number): BodyView {
     legRatio: round(body.legRatio, 3),
     posture: round(body.posture, 3),
     facing: body.facing,
-    action: body.action,
-    talkWith: body.talk && body.talk.until > tick ? body.talk.with : null,
-    mournsFor: body.mourn && body.mourn.until > tick ? body.mourn.of : null,
+    // A corpse is not doing anything. The body keeps its last action and its
+    // intent after death, so the sheet used to answer "Drinking" for a person
+    // who had been lying on the ground for hours: the one lie that makes a
+    // player believe the dead are still alive. A corpse has a cause, a place and
+    // a decay; what is left of the person is `bonds`, `techniques` and
+    // `livedMinutes`, and those stay.
+    action: body.cause ? null : body.action,
+    talkWith: !body.cause && body.talk && body.talk.until > tick ? body.talk.with : null,
+    mournsFor: !body.cause && body.mourn && body.mourn.until > tick ? body.mourn.of : null,
     alive: !body.cause,
     cause: body.cause,
     decay: body.cause ? round(body.decay ?? 0, 3) : 0,
@@ -3775,8 +3782,8 @@ export function bodyView(body: Body, tick: number): BodyView {
     pregnancyDays: body.pregnant ? round((tick - body.pregnant.conceivedAt) / WORLD.MINUTES_PER_DAY, 1) : null,
     gestationDays: BODY.GESTATION_DAYS,
     motherId: body.motherId && ageDaysAt(body, tick) <= BODY.WEAN_DAYS ? body.motherId : null,
-    fertile: fertileNow(body, tick),
-    aware: body.aware.map((p) => ({
+    fertile: !body.cause && fertileNow(body, tick),
+    aware: (body.cause ? [] : body.aware).map((p) => ({
       id: p.id,
       distance: round(p.distance, 2),
       bearing: round(p.bearing, 3),
@@ -3785,10 +3792,12 @@ export function bodyView(body: Body, tick: number): BodyView {
       kin: p.kin,
       heard: p.heard,
     })),
-    distress: round(body.distress, 2),
-    fear: round(body.fear, 2),
-    learning: body.policy ? learningView(body.policy) : null,
-    intent: body.intent
+    distress: body.cause ? 0 : round(body.distress, 2),
+    fear: body.cause ? 0 : round(body.fear, 2),
+    // The learning panel answers "is this person learning, and from what". A
+    // corpse is not learning from anything, and its last probe is not evidence.
+    learning: !body.cause && body.policy ? learningView(body.policy) : null,
+    intent: !body.cause && body.intent
       ? { action: body.intent.action, until: round(body.intent.until, 1), because: body.intent.because, sharedBy: body.intent.sharedBy ?? 0 }
       : null,
     bonds: bondViews(body),

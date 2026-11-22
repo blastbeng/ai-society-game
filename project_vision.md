@@ -5768,6 +5768,61 @@ minutes of band time per tick (`TICK_INTERVAL_MS` above ~80 s) would still skip,
 dropdown stores and shows the honoured rung, but the ladder itself is unchanged until cohorts make
 the upper rungs real.
 
+## Session 86 — a view is a contract about what is true now, not a log of what was (2026-11-22)
+
+**Decision.** `BodyView.action` is `BodyAction | null`, and a body with a cause publishes `null`
+there, together with `needs` and `vitals`. The corpse's *state* keeps the verb it was carrying out
+when it died. Every screen follows the view instead of deciding for itself what a dead body is.
+
+**Why.** The art gate's corpse frame (README §6, session 84) read `DEAD … ACTION: Drinking`: four
+consumers of a body view each decided alone whether a body was alive, and the sheet did not. A view
+that mixes "what is true now" with "what was last true" cannot be consumed correctly by anyone — the
+consumer has to know the domain to read it, which is how a player came to see the dead drink.
+
+**Why not the alternatives.** (1) Nulling `body.action` on death was rejected: the state is what a
+replay and the decision journal compare, and a replay of the last minutes must still be able to say
+what the person was doing when the heat took them. Suppressing at the boundary keeps the state
+intact and the determinism hash unchanged. (2) A `dead` boolean added to the sheet's props was
+rejected as the same mistake one layer up — the third field that has to agree with the first two.
+(3) Leaving the sheet to `alive ? action : cause` alone was rejected: the drawer row, the chat
+header and the badge would still be four private readings of the same question.
+
+**Scope of the suppression.** `needs`, `vitals` and `action` go; the name, kin, techniques, bonds
+and the cause stay, because those are relations and history and remain true of a corpse. What a
+corpse no longer has is a *present tense*.
+
+**Rule Zero note.** No content, no mechanic: the change is in how an existing state is published.
+The cause labels the sheet now shows were already in the dictionaries and already carried by the
+world.
+
+## Session 85 — a fire takes the ground it stands on (2026-11-22)
+
+**Decision.** A sector's step is walked, not jumped: `flameGround()` is the one rule for what a
+flame can stand on, and `advanceFire()` reads the ground along the step it takes (`FIRE.GROUND_PROBES`,
+24 reads at most), stopping on the shore. Keeping the model, replacing the step.
+
+**Why.** Reading only the lookahead point and then moving the radius by `rate × dt` let a front step
+up to twenty tiles in a tick over anything — lakes, rivers, bare rock, the sea — and reach the dry
+bank beyond. In the deployed world that had run 109 days (reach 42 667 tiles, 251 M tiles burnt) and
+it is what a band cannot outrun; in a fresh world it is the same process in miniature, which is how
+the burnt quads over the lakes in the art-gate frames were born.
+
+**Why not the alternatives.** (1) Capping the step by `LOOKAHEAD_TILES` was rejected: it changes the
+speed of every fire to protect the ground, and the speed is measured against the reference wind —
+the bug was *where* the ground is read, not how fast a fire runs. (2) A per-tile obstacle map
+precomputed around the fire was rejected as state that must be invalidated whenever the ground
+changes (a lake drains, a river floods): the burnt state already lives in the tiles, and a read is
+5 µs. (3) Refusing to let fire enter water in the *painter* was rejected: the simulated burn must be
+right, the paint follows.
+
+**Cost.** One ground read a tile for an ordinary step; ≤ ~576 tile reads per fire per tick at 24
+sectors, a few milliseconds. A world with no fire pays nothing.
+
+**Measured consequence, not a tuning target.** Both probe seeds now burn out on wet ground within a
+day (16.5 h reach 133 tiles; 6.5 h reach 210 tiles) instead of running unbounded; no water tile is
+inside a fire's box any more. That is the honest physical outcome — a fire with a finite fuel bed
+goes out — and it was not used to pick the parameters.
+
 ## Session 84 — verification is part of the product, so the harness enters a world of its own (2026-11-21)
 
 **Decision.** The screenshot harness may create and enter its own world. `scripts/capture.mjs

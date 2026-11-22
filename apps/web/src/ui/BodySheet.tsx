@@ -196,7 +196,19 @@ export function BodySheet({
                   names?.(body.mournsFor) ?? <span className="unnamed">{t.unnamedPerson}</span>
                 )}
               </>
-            ) : actionLabel(lang, body.action)}
+            ) : !body.alive ? (
+              // The world clears the action at death: a corpse has none to
+              // report, and the sheet says what killed it instead of repeating
+              // the last thing the person did while alive.
+              <>
+                {t.deadNow}
+                {body.cause ? ` · ${causeLabel(lang, body.cause)}` : ''}
+              </>
+            ) : body.action ? (
+              actionLabel(lang, body.action)
+            ) : (
+              t.actionIdle
+            )}
           </div>
         </div>
         <div className="stat"><div className="stat-label">{t.coreTemp}</div><div className="stat-value">{body.coreC.toFixed(1)} °C</div></div>
