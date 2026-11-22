@@ -512,7 +512,9 @@ if (scrollTo) {
 const info = await page.evaluate(() => {
   const e = window.__ais;
   return {
-    fps: Math.round(e.app.ticker.FPS),
+    // The frames actually drawn over the last second. `Ticker.FPS` counts the
+    // frames the cap skipped, so it can read 60 on a map capped at 30.
+    fps: e.measuredFPS ?? Math.round(e.app.ticker.FPS),
     // The cap in force, so a screenshot run can prove the frame rate the player
     // asked for is the one the map is drawing at (0 is Pixi's "no limit").
     cap: e.app.ticker.maxFPS,

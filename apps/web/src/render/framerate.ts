@@ -89,6 +89,19 @@ export function gameFps(): FpsChoice {
   return current;
 }
 
+/**
+ * How far short of the interval a frame may fall and still count as the next
+ * one, in ms.
+ *
+ * A 30 fps cap on a 60 Hz display means every second animation frame, and the
+ * two intervals are the same number computed two ways — `2 × 1000/60` can land a
+ * few ulps *below* `1000/30`, so a strict `>=` drops to every third frame and the
+ * map quietly runs at 20 fps. The tolerance is half a millisecond: far below half
+ * of the shortest rung's interval (1000/144/2 ≈ 3.5 ms), so no frame is ever let
+ * through early, and far above the arithmetic error it exists to absorb.
+ */
+const FRAME_GATE_EPSILON_MS = 0.5;
+
 export interface FrameGate {
   /** True when this frame is the map's: called once per animation frame. */
   due(now?: number): boolean;
@@ -109,11 +122,63 @@ export function createFrameGate(): FrameGate {
         last = at;
         return true;
       }
-      if (at - last >= step) {
+      if (at - last >= step - FRAME_GATE_EPSILON_MS) {
         last = at;
         return true;
       }
       return false;
+    },
+  };
+}
+
+export interface FrameMeter {
+  /** Called once per *executed* frame, with that frame's own clock. */
+  mark(now: number): void;
+  /** Frames per second over the last closed window; 0 before it closes or after a stall. */
+  value(now: number): number;
+}
+
+/**
+ * What the map is really drawing, counted on the frames themselves.
+ *
+ * Pixi's `Ticker.FPS` is `1000 / elapsedMS`, and `elapsedMS` is written on the
+ * animation frames the cap **skips** — so a map capped at 30 reports 60 to
+ * anything that asks between two drawn frames. A measurement that can exceed the
+ * limit it is measuring is not a measurement: this meter counts the frames that
+ * were actually drawn, so `measured / allowed` may read `29 / 30` and can never
+ * read `60 / 30`.
+ *
+ * The window closes once a second (the granularity the number is read at), and a
+ * map that stops drawing decays to 0 instead of holding a rate nobody has.
+ */
+export function createFrameMeter(windowMs = 1000): FrameMeter {
+  let start = Number.NaN;
+  let last = Number.NaN;
+  let count = 0;
+  let fps = 0;
+  return {
+    mark(now: number): void {
+      if (Number.isNaN(start)) {
+        start = now;
+        last = now;
+        count = 1;
+        return;
+      }
+      count += 1;
+      last = now;
+      const span = now - start;
+      if (span >= windowMs) {
+        // The mark that opens a window is the zero of the next one, so `count − 1`
+        // is the number of intervals the span really covers.
+        fps = ((count - 1) * 1000) / span;
+        start = now;
+        count = 1;
+      }
+    },
+    value(now: number): number {
+      if (Number.isNaN(start)) return 0;
+      if (now - last > windowMs * 2) return 0;
+      return fps;
     },
   };
 }

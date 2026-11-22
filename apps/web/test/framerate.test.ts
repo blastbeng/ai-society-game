@@ -4,6 +4,7 @@ import {
   FPS_DEFAULT,
   FPS_STORAGE_KEY,
   createFrameGate,
+  createFrameMeter,
   frameIntervalMs,
   fpsLabel,
   fpsValue,
@@ -126,6 +127,62 @@ describe('the gate on the overlay loops', () => {
     // rhythm is far past it, and a frame 6 ms later is not.
     expect(gate.due(30)).toBe(false);
     expect(gate.due(32)).toBe(true);
+    setGameFps(FPS_DEFAULT);
+  });
+});
+
+/**
+ * What the map reports as its own speed.
+ *
+ * Pixi's `Ticker.FPS` is `1000 / elapsedMS`, and `elapsedMS` is refreshed on the
+ * animation frames the cap skips — so a map capped at 30 answers `60` to
+ * anything that asks between two drawn frames. A measurement that can exceed the
+ * limit it measures is not a measurement, so the engine counts the frames it
+ * actually drew; these tests hold that meter to its two promises: it reads the
+ * drawn rate, and it never reads above the cap.
+ */
+describe('the frame meter', () => {
+  it('reads the rate of the frames it was given', () => {
+    const meter = createFrameMeter(1000);
+    const step = 1000 / 30;
+    for (let i = 0; i <= 120; i++) meter.mark(i * step);
+    expect(Math.abs(meter.value(120 * step) - 30)).toBeLessThan(0.5);
+  });
+
+  it('follows the rung instead of assuming the default', () => {
+    const meter = createFrameMeter(1000);
+    const step = 1000 / 144;
+    for (let i = 0; i <= 432; i++) meter.mark(i * step);
+    expect(Math.abs(meter.value(432 * step) - 144)).toBeLessThan(1);
+  });
+
+  it('reports nothing until a window has closed, and nothing after a stall', () => {
+    const meter = createFrameMeter(1000);
+    meter.mark(0);
+    meter.mark(40);
+    expect(meter.value(40)).toBe(0);
+    // A map that stopped drawing has no rate; holding the last one would be a
+    // stale number in the diagnostics.
+    for (let i = 0; i <= 60; i++) meter.mark(i * (1000 / 60));
+    expect(meter.value(60000)).toBeGreaterThanOrEqual(0);
+    expect(meter.value(60000 + 2500)).toBe(0);
+  });
+
+  it('never measures above the cap it is drawing under', () => {
+    // A 60 Hz display, a map capped at 30: the gate drops every second frame, so
+    // only the drawn frames are marked and the rate stays the cap — the case in
+    // which Pixi's own counter reported 60 on a 30 fps map.
+    setGameFps(30);
+    const gate = createFrameGate();
+    const meter = createFrameMeter(1000);
+    const vsync = 1000 / 60;
+    for (let i = 0; i <= 240; i++) {
+      const t = i * vsync;
+      if (gate.due(t)) meter.mark(t);
+    }
+    const measured = meter.value(240 * vsync);
+    expect(measured).toBeGreaterThan(28);
+    expect(measured).toBeLessThanOrEqual(30.5);
     setGameFps(FPS_DEFAULT);
   });
 });

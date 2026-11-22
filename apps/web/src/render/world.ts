@@ -22,7 +22,7 @@ import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from 
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
-import { FPS_DEFAULT, fpsValue, tickerMaxFPS } from './framerate';
+import { FPS_DEFAULT, createFrameMeter, fpsValue, tickerMaxFPS } from './framerate';
 import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
 import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
@@ -659,6 +659,12 @@ export class WorldEngine {
   /** Sun azimuth the overview maps were last painted at. */
   private mapAngle = Number.NaN;
   private statusTimer = 0;
+  /**
+   * The frames this map actually drew. Pixi's own `FPS` counts the animation
+   * frames the cap skips, so it can read 60 on a map capped at 30; this meter
+   * counts only the frames that ran, and is what Diagnostics reports.
+   */
+  private frameMeter = createFrameMeter();
   private weatherTimer = 0;
   private targetWeather: Weather;
   private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0, precip: 0 };
@@ -3274,6 +3280,9 @@ export class WorldEngine {
 
   private tick = (): void => {
     if (this.destroyed) return;
+    // One mark per frame the map really drew (the cap has already been applied
+    // by the ticker), so the reported rate is the drawn rate.
+    this.frameMeter.mark(performance.now());
     const dt = Math.min(100, this.app.ticker.deltaMS);
     const t = performance.now() / 1000;
 
@@ -3447,8 +3456,9 @@ export class WorldEngine {
     // map in a downpour was the visible result.
     const w = this.weatherAtCamera(this.simMinutes);
     this.opts.onFrame({
-      // Pixi reports Infinity until a second frame has been measured.
-      fps: Number.isFinite(this.app.ticker.FPS) ? Math.round(this.app.ticker.FPS) : 0,
+      // The frames actually drawn (see `frameMeter`), not Pixi's `Ticker.FPS`,
+      // which counts the frames the cap skipped and can read above the cap.
+      fps: Math.round(this.frameMeter.value(performance.now())),
       cap: this.frameCap,
       chunks: this.views.size,
       sprites: this.groundLayer.children.length + this.shadowLayer.children.length + this.objectLayer.children.length,
@@ -4060,6 +4070,11 @@ export class WorldEngine {
   get frameCap(): number {
     const limit = this.app.ticker.maxFPS;
     return limit > 0 ? limit : Number.POSITIVE_INFINITY;
+  }
+
+  /** The rate the map is really drawing at, in frames per second (0 before a window closes). */
+  get measuredFPS(): number {
+    return Math.round(this.frameMeter.value(performance.now()));
   }
 
   getLoading(): boolean {
