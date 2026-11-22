@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { WorldEngine } from '../render/world';
+import { createFrameGate } from '../render/framerate';
 import { placeBubbles, type BubbleBox } from './talkBubbles';
 
 /**
@@ -53,7 +54,14 @@ export function SpeechLayer({
 
   useEffect(() => {
     let frame = 0;
+    // A bubble is pinned to a head, and the head moves with the map: the layer
+    // writes at the player's frame rate, the same one the camera runs on. A line
+    // therefore leaves the screen at most one frame (a 33rd of a second at the
+    // default) after its moment, which is a fade and not a lost word.
+    const gate = createFrameGate();
     const step = (): void => {
+      frame = requestAnimationFrame(step);
+      if (!gate.due()) return;
       const now = Date.now();
       // Where each bubble *wants* to be, measured from the live nodes: the width
       // of a line is a fact of the typeface, not something the layer can know.
@@ -94,7 +102,6 @@ export function SpeechLayer({
         // nothing is worse than no tail at all.
         node.dataset.lift = spot.moved ? '1' : '0';
       }
-      frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);

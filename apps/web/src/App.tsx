@@ -24,6 +24,9 @@ import { planTalkBubbles } from './ui/talkBubbles';
 import { Compass } from './ui/Compass';
 import { Minimap } from './ui/Minimap';
 import { Settings, type LayerSettings } from './ui/Settings';
+import {
+  FPS_DEFAULT, FPS_STORAGE_KEY, fpsValue, parseFps, setGameFps, type FpsChoice,
+} from './render/framerate';
 import { Tutorial } from './ui/Tutorial';
 import { Login } from './ui/Login';
 import {
@@ -72,6 +75,12 @@ export default function App() {
   const [userMenu, setUserMenu] = useState(false);
   const [tutorial, setTutorial] = useState(() => stored('ais.tutorial') !== 'done');
   const [reducedMotion, setReducedMotion] = useState(() => stored('ais.reducedMotion') === '1');
+  /**
+   * How often the world may be drawn, 30 by default (§`render/framerate.ts`).
+   * A remembered value that is not one of the offered rungs is discarded rather
+   * than trusted: the default is what a fresh or corrupt preference gets.
+   */
+  const [fps, setFps] = useState<FpsChoice>(() => parseFps(stored(FPS_STORAGE_KEY)) ?? FPS_DEFAULT);
   const [layers, setLayers] = useState<LayerSettings>({
     weather: true,
     clouds: true,
@@ -474,6 +483,15 @@ export default function App() {
     persist('ais.reducedMotion', reducedMotion ? '1' : '0');
   }, [reducedMotion]);
 
+  // The frame rate is one number for the whole client: the map takes it through
+  // `MapCanvas`, the overlays that follow the map read it from the module holder,
+  // and both are told here. It changes nothing in the world — the clock runs on
+  // elapsed time — so it is remembered and applied without a reload.
+  useEffect(() => {
+    setGameFps(fps);
+    persist(FPS_STORAGE_KEY, String(fps));
+  }, [fps]);
+
   useEffect(() => {
     engineRef.current?.setForcings(forcings);
   }, [forcings]);
@@ -813,6 +831,7 @@ export default function App() {
             simMinutes={simMinutes}
             speed={speed}
             paused={paused}
+            maxFPS={fpsValue(fps)}
             ambient={!inGame}
             onFrame={onFrame}
             onLoading={onLoading}
@@ -1080,6 +1099,8 @@ export default function App() {
         onReducedMotion={setReducedMotion}
         layers={layers}
         onLayers={setLayers}
+        fps={fps}
+        onFps={setFps}
       />
 
       {/* The world can lose everybody. It is not an end of the game — the

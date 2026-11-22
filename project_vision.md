@@ -5870,3 +5870,43 @@ that is the point of the whole project, photographed by the project itself.
 **Open.** A `--scenario` flag that seeds a band of a given age (so a corpse or a winter is a
 one-minute shot) is the natural next step for the harness; it is not needed to close the art-gate
 debt and it must not become a way to photograph a world that never happened without saying so.
+
+## Session 87 — the frame rate is one number, and the world is not what it caps (2026-11-22)
+
+**Decision (binding).** The client draws at **30 frames per second by default**, and
+the player may raise it (60 / 90 / 120 / 144) or remove the limit; the choice is
+remembered per browser (`ais.fps`) and is a *setting*, not a build. Consequences,
+each with a reason:
+
+- **One holder, three readers.** `apps/web/src/render/framerate.ts` owns the number:
+  the map's `Ticker.maxFPS`, and one `createFrameGate()` per DOM loop that follows
+  the map (action badges, speech bubbles). Two caps would be two truths, and a badge
+  moving at 144 over a camera that moved at 30 is a lie about where a body is.
+- **The cap is a budget on drawing, never on the world.** `WorldEngine.tick` reads
+  `ticker.deltaMS`, the clock reads `performance.now()` and `followStep` is a time
+  constant; nothing in the simulation counts frames. So §"No limit" holds: a frame
+  rate never truncates, hides or thins the simulated state, and no LOD decision hangs
+  off it.
+- **30 is the default because the reference host is a Pi 5.** Sixty frames of a full
+  isometric scene — tiles, shadows, canopy, weather, the light of the hour, the light
+  pass — is what makes the floor machine stutter and run hot; thirty coherent frames
+  are a better product than sixty stuttering ones, and a desktop player can ask for
+  more. The default is therefore also the first rung, so the dropdown marks it as
+  selected and no control can render with nothing chosen.
+- **A remembered value is honoured only when it is a rung.** `parseFps` returns `null`
+  for anything else and the default wins: a `localStorage` written by a future build,
+  by a tampered browser or by half a string cannot put the client at 45 fps nobody
+  offered.
+- **Diagnostics say measured and allowed.** `FrameInfo.cap` sits next to
+  `FrameInfo.fps` (`12 / 30` is a slow machine, `30 / 30` is a choice): a frame rate
+  without its cap is a number nobody can act on.
+
+**Trade-off recorded.** The DOM overlays keep their own `requestAnimationFrame` loop
+and skip the work when the gate is shut, instead of being driven by the engine's frame
+event: they stay correct with no engine at all (login ambience, a destroyed map) and a
+skipped frame costs one comparison. A speech bubble therefore expires at most one
+frame late — 33 ms at the default — which is a fade, not a lost word.
+
+**Not this unit.** A quality tier (particle budget, light passes, atlas size) is a
+different knob and stays where §"Performance without losing content" puts it; nothing
+here changes what the world contains.

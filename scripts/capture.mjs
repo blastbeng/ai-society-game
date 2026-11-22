@@ -5,6 +5,7 @@
  *
  *   node scripts/capture.mjs --url http://127.0.0.1:5173/?preview=1 \
  *     --out docs/verification/spawn-1600.png --w 1600 --h 1000 --time 400
+ *   node scripts/capture.mjs --settings --out docs/verification/settings.png
  */
 import { chromium } from 'playwright-core';
 import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
@@ -84,6 +85,10 @@ const panel = opt('panel', null);
 // it is how a section of the interface gets a real-session screenshot instead of
 // a harness mounting the component.
 const drawer = opt('drawer', null);
+// The settings card, opened from the header. It needs no session — the header
+// offers it on the login screen too — and it is how the frame-rate control and
+// the rung it is on get photographed instead of read out of the source.
+const settings = opt('settings', null);
 const DRAWER_NAMES = {
   world: /^(world|mondo)$/i,
   chronicle: /^(chronicle|cronaca)$/i,
@@ -264,6 +269,14 @@ if (drawer) {
   await page.getByRole('button', { name: wanted }).first().click({ timeout: 30_000 });
   await page.waitForSelector('.drawer', { timeout: 30_000 });
   await page.waitForTimeout(Math.max(wait, 1200));
+}
+if (settings) {
+  // The header's gear is the only way in, and the card is the only place the
+  // frame rate is chosen: the shot photographs the control a player actually
+  // uses, and the run reports the rung it is resting on.
+  await page.getByRole('button', { name: /^(settings|impostazioni)$/i }).first().click({ timeout: 30_000 });
+  await page.waitForSelector('.settings-card', { timeout: 30_000 });
+  await page.waitForTimeout(Math.max(wait, 700));
 }
 if (panel) {
   // The rail is the only way in: a panel is what a player opens, not a route.
@@ -500,6 +513,13 @@ const info = await page.evaluate(() => {
   const e = window.__ais;
   return {
     fps: Math.round(e.app.ticker.FPS),
+    // The cap in force, so a screenshot run can prove the frame rate the player
+    // asked for is the one the map is drawing at (0 is Pixi's "no limit").
+    cap: e.app.ticker.maxFPS,
+    // The rung the settings card is on, when the card is open: the control and
+    // the engine must agree, and a fresh card must rest on the default.
+    fpsChoice: (document.querySelector('.settings-select')?.value) ?? null,
+    fpsStored: (() => { try { return localStorage.getItem('ais.fps'); } catch { return null; } })(),
     views: e.views ? e.views.size : null,
     tiles: e.worldLayer ? e.worldLayer.children.length : null,
     camera: e.camX !== undefined ? { x: e.camX, y: e.camY, level: e.camLevel } : null,

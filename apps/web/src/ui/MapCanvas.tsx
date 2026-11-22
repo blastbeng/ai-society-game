@@ -9,6 +9,12 @@ interface Props {
   simMinutes: number;
   speed: number;
   paused: boolean;
+  /**
+   * Frames per second the map may draw, `Infinity` for no limit. The page owns
+   * the choice (see `render/framerate.ts`); the canvas hands it to the engine at
+   * mount and keeps the running engine in step with it.
+   */
+  maxFPS: number;
   ambient?: boolean;
   onFrame?: (info: FrameInfo) => void;
   onLoading?: (loading: boolean, progress: number) => void;
@@ -21,7 +27,7 @@ interface Props {
 }
 
 export function MapCanvas({
-  seed, spawn, simMinutes, speed, paused, ambient, onFrame, onLoading, onEngine, onSelect, onContext, onPaint,
+  seed, spawn, simMinutes, speed, paused, maxFPS, ambient, onFrame, onLoading, onEngine, onSelect, onContext, onPaint,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -71,6 +77,7 @@ export function MapCanvas({
         seed,
         spawn,
         simMinutes,
+        maxFPS,
         onFrame: (info) => frameRef.current?.(info),
         onLoading: (loading, progress) => loadingRef.current?.(loading, progress),
         onSelect: (id) => selectRef.current?.(id),
@@ -129,6 +136,14 @@ export function MapCanvas({
   useEffect(() => {
     engineRef.current?.setTime(simMinutes, speed, paused);
   }, [simMinutes, speed, paused]);
+
+  // The cap is a setting, not a build: the engine that is already running takes
+  // it on the next frame. `maxFPS` is read from a ref because the mount effect
+  // above is keyed to the world, not to this — the value it captured at mount is
+  // the one the engine starts with, and this is what keeps it honest afterwards.
+  useEffect(() => {
+    engineRef.current?.setMaxFPS(maxFPS);
+  }, [maxFPS]);
 
   return <div ref={hostRef} className="map-host" />;
 }

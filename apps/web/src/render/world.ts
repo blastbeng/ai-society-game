@@ -22,6 +22,7 @@ import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from 
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
+import { FPS_DEFAULT, fpsValue, tickerMaxFPS } from './framerate';
 import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
 import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
@@ -262,6 +263,13 @@ interface ScarChunk {
 
 export interface FrameInfo {
   fps: number;
+  /**
+   * The frame rate the map is allowed to draw at, `Infinity` for no limit — the
+   * setting in force, next to the measured `fps`. Diagnostics show both: a screen
+   * reading 30 with a cap of 30 is the player's choice, and a screen reading 12
+   * with a cap of 30 is a machine that cannot keep up.
+   */
+  cap: number;
   chunks: number;
   /** World display objects that exist in memory (kept chunks included). */
   sprites: number;
@@ -419,6 +427,14 @@ export interface EngineOptions {
   seed: number;
   spawn: SpawnPoint;
   simMinutes: number;
+  /**
+   * Frames per second the map may draw, `Infinity` for as many as the machine
+   * can. It defaults to `FPS_DEFAULT` (30): the cap is the player's setting, and
+   * the first frames of a world must already respect it rather than wait for the
+   * screen to say so. It costs frames only — the clock and every animation
+   * advance on elapsed time, so the world runs identically at 30 and at 144.
+   */
+  maxFPS?: number;
   onFrame?: (info: FrameInfo) => void;
   onLoading?: (loading: boolean, progress: number) => void;
   /** Raised when the player picks a body on the map, or taps empty ground. */
@@ -940,6 +956,12 @@ export class WorldEngine {
 
     this.startWorkers();
     this.attachInput();
+    // The frame rate is the player's, not the machine's. Pixi's ticker limit is
+    // what keeps a full isometric scene from spending a Raspberry Pi 5's whole
+    // budget; the default is 30 (see `framerate.ts`), so the very first frames
+    // of a world are already capped and no session can draw the map at 144 by
+    // forgetting to ask.
+    this.setMaxFPS(opts.maxFPS ?? fpsValue(FPS_DEFAULT));
     app.ticker.add(this.tick);
     this.started = true;
   }
@@ -3427,6 +3449,7 @@ export class WorldEngine {
     this.opts.onFrame({
       // Pixi reports Infinity until a second frame has been measured.
       fps: Number.isFinite(this.app.ticker.FPS) ? Math.round(this.app.ticker.FPS) : 0,
+      cap: this.frameCap,
       chunks: this.views.size,
       sprites: this.groundLayer.children.length + this.shadowLayer.children.length + this.objectLayer.children.length,
       drawnChunks: this.drawnChunks,
@@ -4019,6 +4042,24 @@ export class WorldEngine {
 
   setReducedMotion(value: boolean): void {
     this.reducedMotion = value;
+  }
+
+  /**
+   * The frame rate the map may draw, `Infinity` for no limit.
+   *
+   * Pixi's ticker is the only loop that paints the world, so its `maxFPS` is the
+   * whole of the cap; 0 is how Pixi spells "no limit". Changing it does not
+   * rebuild a chunk, a sprite or the clock: the frames simply come less often,
+   * and every animation that reads `deltaMS` keeps its speed.
+   */
+  setMaxFPS(fps: number): void {
+    this.app.ticker.maxFPS = tickerMaxFPS(fps);
+  }
+
+  /** The cap in force, in frames per second; `Infinity` when there is none. */
+  get frameCap(): number {
+    const limit = this.app.ticker.maxFPS;
+    return limit > 0 ? limit : Number.POSITIVE_INFINITY;
   }
 
   getLoading(): boolean {

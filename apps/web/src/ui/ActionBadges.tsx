@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { BodyView, WorldEngine } from '../render/world';
+import { createFrameGate } from '../render/framerate';
 import { dict, type Lang } from '../i18n';
 
 /**
@@ -86,7 +87,13 @@ export function ActionBadges({
     // The nodes the last frame kept, so a badge that falls out of the budget or
     // off the screen is hidden without touching the ones that stayed.
     let shown: HTMLDivElement[] = [];
+    // The badges are pinned to the camera, so they move as often as the camera
+    // does: the map is capped by the player's frame rate, and re-placing a badge
+    // against a camera that has not moved is work that shows nothing.
+    const gate = createFrameGate();
     const step = (): void => {
+      frame = requestAnimationFrame(step);
+      if (!gate.due()) return;
       const cx = window.innerWidth / 2;
       const cy = window.innerHeight / 2;
       const near: Array<{ node: HTMLDivElement; d: number }> = [];
@@ -107,7 +114,6 @@ export function ActionBadges({
       const keep = near.slice(0, BADGE_BUDGET);
       for (const item of keep) item.node.style.visibility = 'visible';
       shown = keep.map((item) => item.node);
-      frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => {

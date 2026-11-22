@@ -750,7 +750,12 @@ function AdminDrawer({
           <Stat label={t.tick} value={world ? String(Math.round(world.tick)) : '—'} />
           <Stat label={t.chunks} value={frame ? `${frame.drawnChunks} / ${frame.chunks}` : '—'} />
           <Stat label={t.sprites} value={frame ? String(frame.sprites) : '—'} />
-          <Stat label={t.fps} value={frame ? String(frame.fps) : '—'} />
+          {/* Measured, then allowed: 12 / 30 is a machine that cannot keep up,
+              30 / 30 is the frame rate the player asked for. */}
+          <Stat
+            label={t.fps}
+            value={frame ? `${frame.fps} / ${Number.isFinite(frame.cap) ? frame.cap : '∞'}` : '—'}
+          />
           <Stat label={t.renderer} value={frame ? frame.renderer : '—'} />
           <Stat label={t.zoom} value={frame ? `${frame.zoom}×` : '—'} />
           <Stat label={t.humanScale} value={frame ? `${Math.round(frame.humanPx)} px` : '—'} />

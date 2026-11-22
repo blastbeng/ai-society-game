@@ -1031,6 +1031,18 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `DEPTH_PER_TILE` | `100` | painter's-algorithm stride |
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
+| `FPS_CHOICES` (Settings → Frame rate) | `30, 60, 90, 120, 144, unlimited` | the rungs the player may ask for (`apps/web/src/render/framerate.ts`) |
+| `FPS_DEFAULT` | `30` | what the game draws at until the player says otherwise: PixiJS `Ticker.maxFPS` for the map, and the interval of the DOM loops that follow it (badges, bubbles). Pixi spells "no limit" as `0` |
+| `ais.fps` | `30` | the key the rung is remembered under; a stored value that is not one of the rungs is discarded and the default wins |
+
+The frame rate is the player's, and the default is 30 (2026-11-22, session 87). It
+is the only performance knob the client ships, and it is spent on **drawing** and
+nowhere else: the clock, the follow camera and every animation read elapsed time
+(`ticker.deltaMS`, `performance.now()`, the time-based `followStep`), so the world
+advances identically at 30 and at 144 — a cap never removes a body, a chunk or a
+frame of content, it only draws fewer times. `Admin → Diagnostics` reads
+`measured / allowed`: `12 / 30` is a machine that cannot keep up, `30 / 30` is a
+choice.
 
 The sky at warp (`apps/web/src/render/sky.ts` — one ephemeris, read as a sample or
 as a long exposure; the thresholds are in the real seconds a world day lasts,
@@ -7139,6 +7151,85 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 87 — the world is drawn thirty times a second until you ask for more (2026-11-22)
+
+- **Why this unit.** Asked for one control: an FPS option in the settings, a
+  dropdown of `30 / 60 / 90 / 120 / 144 / unlimited` resting on **30**, and the
+  whole game drawing at 30 by default. It is a capability, not content: the one
+  place §"Performance without losing content" is paid for in the interface, and it
+  is what lets a Raspberry Pi 5 show the world without spending its whole budget
+  on redrawing it.
+- **What was wrong before.** There was **no cap at all**. PixiJS' ticker ran at
+  the display's rate (`Ticker.maxFPS` default `0`, its "no limit"), so the map was
+  painted as often as the machine could manage and the two DOM overlays that
+  follow it (`ActionBadges`, `SpeechLayer`) wrote positions on **every** animation
+  frame, against a camera that could only have moved on the map's frames.
+  `Admin → Diagnostics` reported a measured fps and never said what was allowed.
+- **What changed.** `apps/web/src/render/framerate.ts` is the single holder of the
+  number: `FPS_DEFAULT = 30`, `FPS_CHOICES`, `fpsValue`, `tickerMaxFPS` (Pixi's
+  `0` = no limit), `frameIntervalMs`, `parseFps`, `fpsLabel`, `setGameFps` /
+  `gameFps` and `createFrameGate`. `WorldEngine.setMaxFPS` sets
+  `app.ticker.maxFPS` and is applied **in the constructor, before the first
+  frame**; `WorldEngine.frameCap` reports it, and `FrameInfo` now carries `cap`
+  next to `fps`. `MapCanvas` takes `maxFPS` (initial value into the engine,
+  `useEffect` for a running one). `App` owns the choice, persists it under
+  `ais.fps` and hands it to the module holder. `ActionBadges` and `SpeechLayer`
+  gate their own `requestAnimationFrame` loops to the same interval. `Settings`
+  gained a **Frame rate** group with the dropdown (label + hint in EN and IT),
+  `Admin → Diagnostics` reads `measured / allowed`, and `scripts/capture.mjs`
+  gained `--settings` and reports `cap`, `fpsChoice`, `fpsStored`.
+- **What did not change.** The simulation. `WorldEngine.tick` reads
+  `ticker.deltaMS`, the clock reads `performance.now()` and `followStep` is a time
+  constant, so the world advances identically at 30 and at 144; no chunk, sprite,
+  LOD, body or state was touched. A cap draws fewer times, never less.
+- **The tests** (`apps/web/test/framerate.test.ts`, 9 tests): the ladder is exactly
+  `[30, 60, 90, 120, 144, 'unlimited']`, 30 is first **and** default (so the
+  dropdown's default selection is 30, and a default outside the ladder would
+  render a control with nothing chosen); Pixi units (`30 → 30`, `unlimited → 0`,
+  `0`/`-5`/`Infinity` → no limit, `59.6 → 60`); the overlay interval; the labels;
+  `parseFps` rejecting `null`, `''`, `45`, `0`, `-30`, `Infinity`, `sixty`; the
+  gate passing one frame per interval (a 100 fps stream over 120 ms yields
+  `0, 40, 80`) and following a changed cap on a gate already running.
+- **Verified in a real browser** (dev server on the deploy host, `?preview=1`):
+  `__ais.app.ticker.maxFPS === 30` on the running engine; picking `60`, `144`,
+  `unlimited` sets `maxFPS` to `60`, `144`, `0` and writes `ais.fps`; a reload
+  keeps the rung and the card shows it; a stored `45` is discarded, the card falls
+  back to **30** and rewrites it; at 390 × 844 with touch the select is **44 px**
+  tall and the card does not overflow the viewport.
+- **Verdict on the areas touched:** *kept and bounded* — the ticker and the two
+  overlay loops were each right, they simply had no limit; *extended* —
+  `Settings`, `MapCanvas`, `WorldEngine`, `FrameInfo`; *fixed* — the settings
+  card's title, which read **Layers** although the card holds the language, the
+  layers, the frame rate and the accessibility switch, and the diagnostics FPS
+  stat, which reported a measurement with no reference.
+- **Audits.** **Sandbox** (`grep -rnwiE` over `apps/web/src`, `apps/server/src`,
+  `packages/{world,policy,llm,mcp}/src`): `objective`, `quest`, `mission`,
+  `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter`
+  → **0**; `score` → 18, all the spawn search's own ranking of candidate places
+  (`packages/world/src/spawn.ts`) plus three comments in `Memories.tsx`,
+  `sim.ts`, `app.ts` that say a metric is **not** a score; `game over` → 1, the
+  comment in `apps/web/src/ui/extinct.ts` that says a dead band is *not* a game
+  over; `ending` → 3, prose ("ending flat", "ending in a wall", "ending at the
+  small text model"). No state machine ends the world and no new UI element asks
+  the player for anything: the settings card is controls. The idle run (the
+  chronicle grows with nobody playing) is asserted by
+  `apps/server/test/sim.test.ts` — *grows on its own when nobody is playing* — and
+  is green in this session's full run. **Cap**: this unit *adds* a budget, and it
+  is the one kind §"No limit" allows — it bounds drawing, not the simulated state
+  (`grep` of `cap|MAX_|slice(|limit` over the three trees adds only
+  `framerate.ts`, `frameCap`, `setMaxFPS`, `maxFPS` and the `cap` field).
+  **2D isometric**: untouched — no renderer, camera, sprite scale or z-order was
+  changed; the map is still the WebGL2 sprite pipeline, elevation is still state,
+  north is still up. **Scale gate**: untouched — human height per zoom level is
+  unaffected by how often the frame is drawn.
+- **Still open / declared debt.** The header's gear is a **34 px** target on
+  touch, below the 44 px floor of §"Controls"; it is a pre-existing control this
+  unit did not resize (the new select *is* 44 px on coarse pointers). And for the
+  next harness run: the deploy host's shell exports `NODE_ENV=production`, which
+  makes `import.meta.env.DEV` false even under `vite dev`, so `?preview=1` and the
+  dev `window.__ais` hook only appear when the dev server is started with
+  `NODE_ENV=development` (or the page is opened with `?harness=1`).
 
 ### Session 86 — the dead stop reporting what they were doing (2026-11-22)
 
