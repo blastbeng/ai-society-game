@@ -206,13 +206,23 @@ if (await gotIt.count()) {
   await page.waitForTimeout(600);
 }
 if (select || follow || talk) {
-  // Wait for the band to reach the map, then act on a real body.
-  await page.waitForFunction(
-    () => window.__ais && window.__ais.setBodies !== undefined && window.__ais.bodies && window.__ais.bodies.size > 0,
-    null,
-    { timeout: 120_000 },
-  );
-  await page.evaluate(
+  // Wait for the band to reach the map, then act on a real body. A world whose
+  // band did not survive to the moment asked for is still a world worth a shot —
+  // a wildfire can take all eighteen in a minute — so the wait ends with a
+  // sentence instead of a crash, and the shot goes on without a body to follow.
+  let band = 0;
+  try {
+    await page.waitForFunction(
+      () => window.__ais && window.__ais.setBodies !== undefined && window.__ais.bodies && window.__ais.bodies.size > 0,
+      null,
+      { timeout: 120_000 },
+    );
+    band = 1;
+  } catch {
+    // Not an error: the world is here, the people are not (yet, or any more).
+    process.stderr.write('[capture] no body on the map — the shot goes on without one\n');
+  }
+  if (band) await page.evaluate(
     ([sel, fol]) => {
       const e = window.__ais;
       // `first` is the band's first body: a scratch world the harness just made
