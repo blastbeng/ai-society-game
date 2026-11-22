@@ -7,16 +7,27 @@
  *     --out docs/verification/spawn-1600.png --w 1600 --h 1000 --time 400
  */
 import { chromium } from 'playwright-core';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : fallback;
 };
+// A switch is written `--fresh` or `--fresh true`, and never eats the next flag:
+// `--fresh --poses` is two switches, not a value called `--poses`.
+const flag = (name) => {
+  const i = args.indexOf(`--${name}`);
+  if (i < 0) return false;
+  const next = args[i + 1];
+  return next === undefined || next.startsWith('--') ? true : next !== 'false';
+};
 
-const url = opt('url', 'http://127.0.0.1:5173/?preview=1');
+let url = opt('url', 'http://127.0.0.1:5173/?preview=1');
 const out = resolve(opt('out', 'docs/verification/capture.png'));
 const width = Number(opt('w', 1600));
 const height = Number(opt('h', 1000));
@@ -32,13 +43,31 @@ const zoom = opt('zoom', null);
 // writes, which is what makes the shot a verification and not a mock.
 const shift = opt('shift', null);
 const wait = Number(opt('wait', 2500));
-const mobile = opt('mobile', 'false') === 'true';
+const mobile = flag('mobile');
 // A band of bodies only exists behind a session: `--login email:password` signs
 // in through the real API before the shot is taken, so a screenshot can show the
 // inhabitants and not just the planet.
 const login = opt('login', null);
 const select = opt('select', null);
 const follow = opt('follow', null);
+// A world of the harness's own: `--fresh` boots a scratch server (its own
+// database in a temp directory, never `./data`), signs in as the seeded admin
+// with the bootstrap password, walks the forced onboarding once, and points a
+// dev web at it. A band only exists behind a session, and the deployed world's
+// account belongs to its owner — so the art gate needs a world the harness may
+// enter. Nothing of the owner's world is read and nothing is written into the
+// repository: the door is the same API a browser uses, with credentials this
+// run invented.
+const fresh = flag('fresh');
+// `--warp <days>` drives that world forward until its people have lived that
+// many days, then pauses it, so a shot can be of a moment the band *lived*
+// (a sleep, a corpse, a winter) instead of t=0.
+const warp = opt('warp', null);
+// `--poses` stands four bodies around the camera centre — upright, walking
+// towards a goal, asleep on the ground and a body decaying — through the same
+// `setBodies` the state poll uses. It is a renderer shot, and the record is the
+// shape the server hands over, `onGround` included.
+const poses = flag('poses');
 // The conversation with one body is a window of its own, opened from the sheet:
 // `--talk` presses the sheet's own door, so the shot is of the window a player
 // gets, not of a component mounted by a harness. `--talk-say "..."` then types a
@@ -65,6 +94,20 @@ const DRAWER_NAMES = {
 
 mkdirSync(dirname(out), { recursive: true });
 
+// The scratch world is booted before the browser, because the page it opens is
+// the one that world serves. Everything it creates lives in a temp directory and
+// is removed with the process (unless `--keep-scratch`, for a post-mortem).
+let scratch = null;
+let loginAs = login;
+if (fresh) {
+  scratch = await bootScratchWorld();
+  // The session is obtained and the calendar is driven from *here*, not from the
+  // page: a renderer painting a full-screen tile world in software while a
+  // request loop runs inside it is how the browser used to die mid-warp.
+  scratch.cookies = await enterScratchWorld(scratch, warp ? Number(warp) : null);
+  url = opt('url', `http://127.0.0.1:${scratch.webPort}/?harness=1`);
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
   headless: true,
@@ -89,6 +132,14 @@ const context = await browser.newContext({
   isMobile: mobile,
   hasTouch: mobile,
 });
+// The scratch session was signed in beside the browser, so the cookie is handed
+// to the context before the first navigation: the page opens already signed in.
+if (scratch?.cookies?.length) {
+  const origin = new URL(url);
+  await context.addCookies(scratch.cookies.map(({ name, value }) => ({
+    name, value, domain: origin.hostname, path: '/',
+  })));
+}
 let page = await context.newPage();
 const errors = [];
 page.on('console', (m) => {
@@ -96,8 +147,8 @@ page.on('console', (m) => {
 });
 page.on('pageerror', (e) => errors.push(String(e)));
 
-if (login) {
-  const [email, password] = login.split(':');
+if (loginAs) {
+  const [email, password] = loginAs.split(':');
   const base = new URL(url).origin;
   await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   const signed = await page.evaluate(
@@ -128,7 +179,15 @@ await page.addInitScript(() => {
   try { localStorage.setItem('ais.tutorial', 'done'); } catch { /* private mode */ }
 });
 await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-await page.waitForFunction(() => !!window.__ais, null, { timeout: 180_000 });
+try {
+  await page.waitForFunction(() => !!window.__ais, null, { timeout: 180_000 });
+} catch (err) {
+  // A shot that never got a map must say why: the page's own words and the
+  // console's errors are the only evidence a headless run leaves.
+  const said = await page.evaluate(() => document.body?.innerText?.slice(0, 400)).catch(() => '(page gone)');
+  process.stderr.write(`[capture] no map: ${err.message}\n[capture] page says: ${said}\n[capture] errors: ${errors.slice(0, 5).join(' | ')}\n`);
+  throw err;
+}
 await page.evaluate(
   ([cx, cy, cl, ct, cz]) => {
     const e = window.__ais;
@@ -156,9 +215,13 @@ if (select || follow || talk) {
   await page.evaluate(
     ([sel, fol]) => {
       const e = window.__ais;
-      const id = fol || sel || [...e.bodies.keys()][0];
+      // `first` is the band's first body: a scratch world the harness just made
+      // has no ids to type on a command line.
+      const first = [...e.bodies.keys()][0] || null;
+      const pick = (v) => (v === 'first' ? first : v);
+      const id = pick(fol) || pick(sel) || first;
       if (id) e.selectBody(id);
-      if (fol) e.followBody(fol);
+      if (pick(fol)) e.followBody(pick(fol));
     },
     [select, follow],
   );
@@ -301,7 +364,7 @@ if (opt('body', 'false') === 'true') {
       sex: 'female', ageYears: 34.6, heightM: 1.66, massKg: 61,
       skin: 3, hair: 2, hairStyle: 1, build: 0.5,
       frame: 0.45, muscle: 0.4, legRatio: 0.48, posture: 0.1,
-      facing: 3, action: 'idle', alive: true, cause: null,
+      facing: 3, action: 'idle', alive: true, cause: null, onGround: false,
       energy: 0.6, reserve: 0.4, water: 0.7, warmth: 0.7, fatigue: 0.2,
       health: 1, injury: 0, coreC: 37, livedMinutes: 17_880_000,
       pregnancyDays: null, gestationDays: 273, motherId: null, fertile: true,
@@ -310,6 +373,46 @@ if (opt('body', 'false') === 'true') {
     }]);
   });
   await page.waitForTimeout(700);
+}
+// Four bodies in the four postures the body layer can hand the renderer, on the
+// tiles that are actually there: upright, walking towards a goal, asleep and so
+// lying on the ground, and a body decaying where it fell. `onGround` is what the
+// renderer reads; a walking body is `walking` even though its day was sleep.
+if (poses) {
+  await page.evaluate(() => {
+    const e = window.__ais;
+    const at = (dx, dy) => {
+      const x = Math.round(e.camX + dx);
+      const y = Math.round(e.camY + dy);
+      const tile = e.loadedTile ? e.loadedTile(x, y) : null;
+      return { x: x + 0.3, y: y + 0.3, level: tile ? tile.level : e.camLevel };
+    };
+    const one = (id, dx, dy, extra) => ({
+      id, ...at(dx, dy),
+      sex: 'female', ageYears: 34.6, heightM: 1.66, massKg: 61,
+      skin: 3, hair: 2, hairStyle: 1, build: 0.5,
+      frame: 0.45, muscle: 0.4, legRatio: 0.48, posture: 0.1,
+      facing: 3, action: 'idle', alive: true, cause: null, onGround: false,
+      energy: 0.6, reserve: 0.4, water: 0.7, warmth: 0.7, fatigue: 0.2,
+      health: 1, injury: 0, coreC: 37, livedMinutes: 17_880_000,
+      pregnancyDays: null, gestationDays: 273, motherId: null, fertile: true,
+      aware: [], distress: 0.3, fear: 0.1, bonds: [], knows: 0,
+      intent: null, techniques: [], techniqueCount: 0,
+      ...extra,
+    });
+    e.setBodies([
+      one('pose-standing', -1, -1, {}),
+      // A sleeper still on its way: the posture is `walking`, the day's action is
+      // `sleep` — the defect this harness exists to photograph.
+      one('pose-in-transit', 1.2, -0.6, { action: 'sleep', onGround: false, facing: 1 }),
+      one('pose-lying', 3, 0.4, { action: 'sleep', onGround: true, facing: 4 }),
+      one('pose-dead', 4.6, 1.6, {
+        alive: false, cause: 'exposure', onGround: true, facing: 5,
+        health: 0, decay: 0.45, coreC: 12,
+      }),
+    ]);
+  });
+  await page.waitForTimeout(900);
 }
 if (menu === 'body') {
   // The camera is locked on the body first, so the person is where the middle
@@ -416,3 +519,229 @@ if (!captured) {
 }
 console.log(JSON.stringify({ out, via: captured ? 'playwright' : 'cdp', ...info, errors: errors.slice(0, 8) }, null, 2));
 await browser.close();
+if (scratch) stopScratchWorld(scratch);
+
+/**
+ * A world the harness may enter.
+ *
+ * The art gate has to photograph a *band*, and a band only exists behind a
+ * session. The deployed world's account belongs to its owner, and the harness
+ * cannot invent the owner's password (it must not even know it). So a fresh
+ * database is opened in a temp directory, the seeded admin is signed in with the
+ * bootstrap password the engine documents, the forced onboarding is walked once
+ * with a password this run invented, and a dev web is pointed at that server.
+ *
+ * What this is not: a preview mode in the product, a fake band painted on the
+ * client, or a door into anyone's world. The server runs the real engine on a
+ * real (empty) database; the screenshots are of the shipped renderer; the
+ * session is an ordinary admin session with an ordinary login.
+ */
+async function bootScratchWorld() {
+  const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
+  const dir = mkdtempSync(join(tmpdir(), 'ais-capture-'));
+  const apiPort = await freePort();
+  const webPort = await freePort();
+  const env = {
+    ...process.env,
+    // Everything the server writes lands in the temp directory: never `./data`,
+    // never the database the owner's world lives in.
+    DATA_DIR: dir,
+    DB_FILE: join(dir, 'world.db'),
+    MEMORY_FILE: join(dir, 'memory.db'),
+    // The historical seed accounts are not known here; the bootstrap admin of a
+    // scratch world is seeded with the documented `default` password and nothing
+    // else may override it.
+    USERS_SEED_FILE: join(dir, 'no-seeds.json'),
+    APP_SECRET: 'scratch-world-for-verification-shots',
+    PORT: String(apiPort),
+    LOG_LEVEL: 'warn',
+  };
+  const serverLog = openSync(join(dir, 'server.log'), 'w');
+  // Both children lead their own process group and are stopped by group: a shot
+  // that throws must not leave a server and a dev web behind holding memory on
+  // the host (the reason the harness used to be followed by a `pkill vite`).
+  const server = spawn(process.execPath, ['apps/server/dist/server.cjs'], {
+    cwd: root,
+    env,
+    detached: true,
+    stdio: ['ignore', serverLog, serverLog],
+  });
+  server.on('exit', (code) => {
+    if (code !== null && code !== 0) process.stderr.write(`[capture] scratch server exited ${code}\n`);
+  });
+  await waitHttp(`http://127.0.0.1:${apiPort}/api/health`, 90_000, () => {
+    const tail = readFileSync(join(dir, 'server.log'), 'utf8').slice(-1500);
+    return `scratch server did not answer:\n${tail}`;
+  });
+  const email = await adminEmail(join(dir, 'world.db'));
+  const webLog = openSync(join(dir, 'web.log'), 'w');
+  // Vite directly, not `npm run dev`: npm would be the process killed while the
+  // real dev server it started lived on.
+  const web = spawn(join(root, 'node_modules/.bin/vite'), ['--port', String(webPort), '--strictPort', '--host', '127.0.0.1'], {
+    cwd: join(root, 'apps/web'),
+    env: { ...process.env, AIS_API: `http://127.0.0.1:${apiPort}` },
+    detached: true,
+    stdio: ['ignore', webLog, webLog],
+  });
+  await waitHttp(`http://127.0.0.1:${webPort}/`, 120_000, () => {
+    const tail = readFileSync(join(dir, 'web.log'), 'utf8').slice(-1500);
+    return `dev web did not answer:\n${tail}`;
+  });
+  process.stderr.write(`[capture] scratch world in ${dir} (api ${apiPort}, web ${webPort})\n`);
+  // `bootstrap` is what the engine seeds; `password` is what this run replaces it
+  // with during the forced onboarding, and what the game is then entered with.
+  return {
+    dir, apiPort, webPort, server, web, email,
+    bootstrap: 'default',
+    password: `capture-${webPort}-only`,
+  };
+}
+
+function stopScratchWorld(scratch) {
+  for (const child of [scratch.web, scratch.server]) {
+    if (!child || child.exitCode !== null) continue;
+    try {
+      // The group, not the process: vite is a child of its own shell, and a shot
+      // that dies must leave the host exactly as it found it.
+      process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      try { child.kill('SIGTERM'); } catch { /* already gone */ }
+    }
+  }
+}
+// A thrown shot (a crashed page, a closed socket) still takes its world with it.
+for (const signal of ['exit', 'SIGINT', 'SIGTERM', 'uncaughtException']) {
+  process.on(signal, (err) => {
+    if (signal === 'uncaughtException') process.stderr.write(`${err?.stack || err}\n`);
+    if (scratch) stopScratchWorld(scratch);
+    if (signal !== 'exit') process.exit(signal === 'uncaughtException' ? 1 : 0);
+  });
+}
+
+/** A port nothing is listening on, asked of the kernel. */
+function freePort() {
+  return new Promise((ok, no) => {
+    const srv = createServer();
+    srv.once('error', no);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => ok(port));
+    });
+  });
+}
+
+async function waitHttp(target, ms, fail) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    try {
+      const res = await fetch(target, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return;
+    } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(fail ? fail() : `${target} did not answer`);
+}
+
+/**
+ * Walk into the scratch world the way a browser does: login with the bootstrap
+ * password, replace it with one this run invented (the forced onboarding), and
+ * — if asked — drive the calendar forward before the page ever opens.
+ *
+ * The calendar is driven from here because the engine honours one clock: asking
+ * for a big speed is a request, and the world only lives what it lives. So the
+ * harness measures how fast this server actually runs and then chooses speeds
+ * that land on the moment asked for, instead of assuming a constant.
+ */
+async function enterScratchWorld(scratch, days) {
+  const jar = new Map();
+  const call = async (path, body) => {
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    const res = await fetch(`http://127.0.0.1:${scratch.apiPort}${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(cookie ? { cookie } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    for (const raw of res.headers.getSetCookie()) {
+      const [pair] = raw.split(';');
+      const at = pair.indexOf('=');
+      if (at > 0) jar.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+    return res;
+  };
+  const login = await call('/api/auth/login', { email: scratch.email, password: scratch.bootstrap });
+  if (!login.ok) throw new Error(`scratch login: HTTP ${login.status}`);
+  const changed = await call('/api/auth/password', {
+    currentPassword: scratch.bootstrap,
+    newPassword: scratch.password,
+  });
+  if (!changed.ok) throw new Error(`scratch onboarding: HTTP ${changed.status} ${await changed.text()}`);
+  if (days) await driveClock(days, call);
+  process.stderr.write(`[capture] session cookies: ${[...jar.keys()].join(', ')}\n`);
+  return [...jar].map(([name, value]) => ({ name, value }));
+}
+
+/** Let the band live `days` days, then stop the clock on that moment. */
+async function driveClock(days, call) {
+  const want = days * 1440;
+  const clock = async () => (await call('/api/public/world').then((r) => r.json())).tick || 0;
+  const speed = (value, paused) => call('/api/world/speed', { speed: value, paused });
+
+  const t0 = await clock();
+  const w0 = Date.now();
+  await speed(256, false);
+  await new Promise((r) => setTimeout(r, 800));
+  const t1 = await clock();
+  // Minutes of the world per second of the harness, for one unit of speed.
+  const perSpeed = (t1 - t0) / Math.max(0.2, (Date.now() - w0) / 1000) / 256;
+
+  // The engine caps how much a tick may live, so a world runs at most ~50 minutes
+  // per real second on this host: thirty days of the band is a quarter of an
+  // hour. The budget is therefore explicit and generous, and the wait is printed
+  // so a long shot is not mistaken for a hang.
+  const budget = Number(opt('warp-budget', 900)) * 1000;
+  const until = Date.now() + budget;
+  let tick = t1;
+  let said = 0;
+  while (Date.now() < until) {
+    const remaining = want - tick;
+    if (remaining <= 0) break;
+    // Arrive in about a sixth of a second: close enough that the frozen frame is
+    // the moment asked for, slow enough not to fly past it.
+    const rung = Math.min(256, Math.max(1, Math.round(remaining / Math.max(1e-6, perSpeed * 0.16))));
+    await speed(rung, false);
+    await new Promise((r) => setTimeout(r, 150));
+    tick = await clock();
+    const done = (tick - t1) / Math.max(1, want - t1);
+    if (done - said > 0.1) {
+      said = done;
+      process.stderr.write(`[capture] warp ${(done * 100).toFixed(0)}% — day ${(tick / 1440).toFixed(1)} of ${days}\n`);
+    }
+  }
+  // Back to a walk, not to a stop: a paused world streams no band to the page,
+  // and the page is where the shot is taken.
+  await speed(1, false);
+  if (!(tick > 0)) throw new Error('the calendar did not move');
+  const short = tick < want ? ' — the budget ran out first' : '';
+  process.stderr.write(`[capture] warped to ${(tick / 1440).toFixed(2)} days (asked ${days})${short}\n`);
+}
+
+/** The admin of the scratch database, read from the file this run invented. */
+async function adminEmail(dbFile) {
+  // `node:sqlite` is in the runtime the server needs anyway, so the harness does
+  // not depend on a package that a verification host may not have installed. The
+  // database is the one this run just created, so reading it is reading its own
+  // work — never the owner's world.
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const row = db.prepare("select email from users where is_master = 1 order by id limit 1").get()
+      || db.prepare("select email from users where role = 'admin' order by id limit 1").get();
+    if (!row) throw new Error('the scratch world seeded no admin');
+    return row.email;
+  } finally {
+    db.close();
+  }
+}
