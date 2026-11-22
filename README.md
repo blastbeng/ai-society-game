@@ -748,6 +748,7 @@ so there is never a second copy of the world.
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
 | `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
+| `CHROMIUM_PATH=/usr/bin/google-chrome node scripts/capture.mjs --fresh --follow first --zoom 2 --time 720 --w 1600 --h 1000 --out /tmp/x.png` | **a band, without anybody's password**: `--fresh` boots a scratch world in a temp directory (its own `world.db`, `USERS_SEED_FILE` pointed at nothing, never `./data`), signs in as the seeded admin with the bootstrap password, walks the forced onboarding with a password the run invents, hands that session's cookie to the browser and photographs the **real band** through the shipped renderer — the shot the art gate owed. `--warp <days> [--warp-budget s]` drives that world forward first, at the speeds it can actually live (measured, ~51 world-minutes per real second, so a day is ~28 s) and stops on the moment asked for; `--warp 25` is a ~20-minute shot on x86. `--poses` stands upright / walking-to-bed / lying / decaying bodies around the centre for a renderer shot. Flags are switches: `--fresh --poses` is two of them. Run it on the x86 host — the Pi's memory no longer holds a full-screen software-GL world beside its containers (session 84) |
 | `node scripts/measure-deck.mjs --time 480 --out /tmp/deck` | **where the weather layer actually is**: the same place and minute photographed twice (deck on, deck off) and subtracted, then printed as `{share, min, max, box}` plus each cloud's own position and its shade's offset. `min` is how much the layer darkens the grass (a positive `min` means it only brightens, i.e. no shade), `max` how bright the cloud is, `box` what part of the frame it touches. Options `--cloud --x --y --zoom --w --h --alpha --shadow-alpha`; session 47 used it to prove the shade follows the sun through one day |
 | `node scripts/chat-shot.mjs 'http://127.0.0.1:5173/tools/chat-harness.html' docs/verification/chat-390.png 390 844 mobile` | **the conversation window, measured**: photographs `apps/web/tools/chat-harness.html` (the window alone, shipped CSS, canned transcript) and writes the numbers beside the shot — where the header, thread, tray and composer are, whether the composer is inside the viewport, horizontal overflow, and every touch target's height. On a phone it also **simulates the keyboard** (`?keyboard=1`: the visual viewport shrinks to 55 %) and measures whether the composer is still in sight. URL options `?lang=en`, `?empty=1`, `?keyboard=1` |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --login email:password --talk --talk-say 'Hai acqua?' --out docs/verification/x.png` | the **real window over the real map**: signs in, selects the first living body, presses the sheet's own door and — with `--talk-say` — sends one line and waits for the answer (`--select <bodyId>` picks another body) |
@@ -7137,6 +7138,111 @@ The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
 ## 6. Audits of this session
+
+### Session 84 — a world the harness may enter, and the flag that ate the next one (2026-11-21)
+
+- **Why this unit.** Three sessions in a row ended with the same declared debt:
+  *the art gate cannot photograph a body*. A body only exists behind a session,
+  a session needs an account, and the only account on the deployed world belongs
+  to its owner — whose password the harness must not know and, if it did, must
+  not keep. So every art gate since was a shot of terrain at the login screen,
+  and the one thing the vision asks a screenshot to prove — that a person is a
+  person, follows, and lies down when asleep — was proven only by unit tests.
+  This unit builds a world the harness may enter.
+- **What `--fresh` is.** Before the browser exists, the harness makes a temp
+  directory, opens a server on it (`DATA_DIR`, `DB_FILE`, `MEMORY_FILE` all in
+  the temp directory, `USERS_SEED_FILE` pointed at a file that is not there, so
+  the historical seed hashes cannot interfere), waits for `/api/health`, signs in
+  as the seeded admin with the documented bootstrap password, replaces it through
+  the forced onboarding with one this run invents, and starts a dev web pointed
+  at that server (`AIS_API`). The cookie is handed to the browser context, so the
+  first frame the browser sees is the game. Then everything already in the
+  harness — `--follow`, `--zoom`, `--time`, `--x/--y`, `--drawer`, `--select` —
+  works on a **real band**.
+- **What it is not.** Not a preview mode in the product: no route, no flag and no
+  code path of `apps/web` or `apps/server` was changed. Not a fake band: the
+  server runs the real engine on a real (empty) database, and the screenshot is
+  the shipped renderer painting the real state. Not a door into anyone's world:
+  the database is a file in `/tmp` that the run deletes with itself.
+- **`--warp <days>`.** A cold world has nobody asleep at noon and nobody dead in
+  the first week, and the one-clock rule means the only way to age a band is to
+  let it live. So the harness drives `/api/world/speed` itself: it *measures* how
+  fast this server actually runs (0.2 world-minutes per second per unit of speed
+  ⇒ ~51 min/s at the ceiling of 256 ⇒ **one day per ~28 s**), then chooses rungs
+  that land within a tick of the moment asked for. `--warp 25` is a twenty-minute
+  shot on x86; the budget is explicit (`--warp-budget`) and every tenth of the
+  way is printed, so a long shot cannot be mistaken for a hang.
+- **`--poses`.** The four postures the body layer can hand the renderer, on the
+  tiles that are really there: upright, walking to bed (`action: 'sleep'` with
+  `onGround: false` — the defect of session 83), asleep and lying
+  (`onGround: true`), and a body decaying where it fell. It is a renderer shot
+  and says so; the band shots above need no synthetic record at all.
+- **Two defects found in the harness itself, fixed.** (1) The option reader was
+  `opt()`, which takes a value: `--fresh --poses` read `--poses` as the *value*
+  of `--fresh`, so the new mode silently did nothing and the run photographed the
+  login screen. Switches are now `flag()`, which never eats the next flag — and
+  `--mobile`, which had the same trap, now uses it too. (2) The children of a
+  run were never stopped when a shot threw: `stopScratchWorld` only ran on the
+  happy path, `npm run dev` was killed while the real vite it started lived on,
+  and four orphaned servers and four orphaned dev webs were found holding ~2 GB
+  of the Pi's 8 GB. Children now lead their own process group, are killed by
+  group, and are stopped from `exit`, `SIGINT`, `SIGTERM` and
+  `uncaughtException`. After the fix: **0 leftovers** after both a successful and
+  a failing run.
+- **The host this runs on.** The Pi could not do it: with the stack up it has
+  ~1 GB available and no swap, and chromium with software WebGL died mid-run
+  (`page.goto: Page crashed`, then `browserContext.newPage: Target page …
+  closed`). The same command on `192.0.2.12` with `CHROMIUM_PATH=/usr/bin/google-chrome`
+  ran clean with **`errors: []`**. Recorded in the command table: shots run on the
+  x86 host.
+- **Evidence taken (x86, this session).**
+  - `docs/verification/s84-band-1600.png` — 1600×1000, follow zoom (2×), frozen
+    at 15:30 on a rainy summer day: **18 human beings 112–141 px tall**, the
+    selected body inside the follow ring, needs bubbles above their heads, the
+    inhabitant sheet open on `Thiampol Vamglour` (50 years, 1.73 m, 81 kg, core
+    36.7 °C, warmth 96 %, distress 100 %), and a speech bubble carrying a memory
+    **in the band's own invented words**: `RIAMBRES — Indica l'acqua, senza
+    parole`. Nothing in that frame is written by us.
+  - `docs/verification/s84-band-390.png` — 390×844, `--mobile`: compact header
+    (03:30, 10 °C, Summer), bottom rail, compass with sun and moon, zoom controls,
+    and the same band 56–70 px tall at the phone's default zoom — above the 28 px
+    floor.
+  - `docs/verification/s84-place-1200.png` — `--x -3746 --y -861 --zoom 1`: the
+    camera landed where it was told (minimap reads `-3745, -860`, the band in
+    frame). This closes the old claim that `--x/--y` returns a blank frame: it was
+    never the camera, it was that with no session there was no world under it.
+- **Audits.** Cap: no cap added; the harness's `--warp-budget` limits *waiting*,
+  never the world. Sandbox: no objective, score, unlock or authored content; the
+  script writes no game state, and every string it writes is a flag name.
+  Determinism: the scratch world is a fresh seed per run — deliberately, since a
+  screenshot is not a replay; nothing in the engine's determinism changed (no
+  file under `packages/` or `apps/` was touched). 2D isometric: the shots are of
+  the shipped 2D pipeline, north up, y-sorted, per-object shadows, no 3D.
+  Scale: measured by the harness itself — `bodyPx` per body, 112–141 px at 2×,
+  56–70 px at 390 px wide. Purity: untouched. Art gate: the first frames of this
+  project that contain people, taken by the project itself.
+- **Verdict on the area.** Kept: `playwright-core` + system chromium (the reason
+  shots need no download), `window.__ais`, the existing `--select/--follow/
+  --drawer/--panel/--fires/--shift` surface. Fixed: option parsing, child process
+  hygiene, the failure path (a shot with no map now prints the page's own words
+  and the console's errors instead of a bare timeout). Added: `--fresh`,
+  `--warp`, `--poses`. Deleted: nothing.
+- **Still open.** `--warp` is honest but slow: ~28 s per simulated day is the
+  engine's own ceiling at this tick interval, so a shot of a *corpse* in a fresh
+  world is a twenty-minute run. A cheaper corpse would be a scenario flag that
+  seeds a band of a given age — worth doing when a session needs death on screen;
+  it is not needed to close the debt.
+- **A finding, reported and not fixed here (the next unit).** The first world
+  built by `--fresh` lost **all eighteen people on day 7.9**, in one event: sixteen
+  bodies recorded `hyperthermia` with core temperatures of 42.5–43.1 °C, water
+  0.58–0.88 and energy intact, all within a tenth of a day, and that world had
+  **12 fires in 25 days** (and 21 storms). A wildfire killing a band is a
+  legitimate outcome; a wildfire killing *everyone, standing still, with water in
+  their bodies* is a question the reflex layer must answer (is there flight from
+  fire? is the air heated by a fire applied per tile?) and it is not answered
+  here: this session's unit is the harness, and a rebalance guessed inside a
+  screenshot session would be exactly the kind of silent change the constitution
+  forbids. Recorded as the next unit, with the record above as its evidence.
 
 ### Session 83 — a sleeper in motion, and a calendar that ran ahead of its people (2026-11-21)
 

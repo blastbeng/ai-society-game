@@ -5767,3 +5767,51 @@ minutes of band time per tick (`TICK_INTERVAL_MS` above ~80 s) would still skip,
 `bandSkipped`. (3) The speed ladder's upper rungs are now requests the host cannot honour; the
 dropdown stores and shows the honoured rung, but the ladder itself is unchanged until cohorts make
 the upper rungs real.
+
+## Session 84 — verification is part of the product, so the harness enters a world of its own (2026-11-21)
+
+**Decision.** The screenshot harness may create and enter its own world. `scripts/capture.mjs
+--fresh` opens a database in a temp directory, starts the real server on it, signs in as the seeded
+admin with the documented bootstrap password, replaces that password through the forced onboarding
+with one the run invents, and points a dev web at it; the session cookie is handed to the browser.
+`--warp <days>` drives that world's calendar forward at the speeds it can actually live, measured
+rather than assumed, and stops within a tick of the moment asked for.
+
+**Why this and not the alternatives.** The art gate has to photograph a *band*, and three sessions
+declared that debt. Three ways out existed and two are wrong. A preview route in the product would
+ship a second way to draw a world (and an unauthenticated one) — the client is never the authority,
+and a fake band painted from a fake state is exactly the drift the architecture forbids. Asking the
+owner for credentials would make the verification depend on a secret, be unrepeatable by anyone
+reading the repository, and put a password in a shell history. A scratch world is neither: the engine
+is the real engine, the state is real state, the band is a real band that lives and dies on its own,
+and the run leaves nothing behind but a PNG.
+
+**What it costs, measured.** A day of the band is ~28 s of wall clock at the engine's ceiling (16
+band-minutes per tick × ~3.2 ticks/s ≈ 51 world-minutes per second), so `--warp 25` is a twenty-minute
+shot. That is the one-clock decision of session 83 showing up as a *verification* cost: a world cannot
+be aged faster than it can live. Accepted: cheap shots (spawn, a place, a zoom, a posture) are a
+minute; expensive ones (a corpse, a winter) are run deliberately, in the background, on the x86 host.
+
+**Where shots run.** Not on the Pi while the stack is up: with containers resident it has ~1 GB
+available and no swap, and chromium with software WebGL died mid-run in two different ways
+(`Page crashed`, then `Target page … closed`). The harness is unchanged — same command, same flags —
+and runs on `192.0.2.12` with `CHROMIUM_PATH=/usr/bin/google-chrome`, `errors: []`. This is a
+property of the *host*, declared in README §2, not a property of the game.
+
+**Two defects of the harness, fixed rather than worked around.** Option parsing treated every option
+as taking a value, so `--fresh --poses` gave `--fresh` the string `--poses` and the new mode silently
+did nothing — a verification tool that lies about what it ran is worse than no tool. And a failed
+shot left its server and its dev web alive: `stopScratchWorld` ran only on the happy path and killed
+the `npm` parent while the real vite lived on, which is how four servers and four dev webs were found
+holding ~2 GB of the Pi. Children now lead their own process group and are killed by group from
+`exit`, `SIGINT`, `SIGTERM` and `uncaughtException`.
+
+**Rule Zero note.** None of this is world content: no file under `packages/` or `apps/` was touched,
+no route was added, no state is written by the harness, and every human being in the resulting
+screenshots was conceived, named and taught by the simulation. The frames in `docs/verification/s84-*`
+contain a memory spoken in the band's own invented words (`RIAMBRES — Indica l'acqua, senza parole`);
+that is the point of the whole project, photographed by the project itself.
+
+**Open.** A `--scenario` flag that seeds a band of a given age (so a corpse or a winter is a
+one-minute shot) is the natural next step for the harness; it is not needed to close the art-gate
+debt and it must not become a way to photograph a world that never happened without saying so.
