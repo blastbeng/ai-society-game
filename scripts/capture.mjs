@@ -37,6 +37,13 @@ const x = opt('x', null);
 const y = opt('y', null);
 const level = opt('level', null);
 const zoom = opt('zoom', null);
+// One world, every band: `--zooms 1,0.5,0.25,0.1` re-shoots the same camera at
+// each zoom without reloading — same tick, same bodies, same fires. It is the
+// only way to audit *continuity between the bands* (a body must stand on the
+// ground the overview map paints under it, a scar must be in the same place at
+// 25 % as at 1×); two separate `--fresh` runs are two different moments, so
+// their pictures can be compared only by eye and not by position.
+const zooms = opt('zooms', null);
 // Ground the hand moved, for a shot of what the map does with it:
 // `--shift x,y,radius,dropM,spreadTiles,material[,mode]` (a dig by default). The
 // preview page draws the planet and no state, so a record is the only way to see
@@ -315,8 +322,48 @@ if (x !== null && y !== null) {
 // gone and what is left is the ash, which is what the art gate has to look at
 // (a live front covers its own rim with fire).
 const fires = opt('fires', null);
-if (fires) {
-  await page.evaluate(
+/**
+ * Light the shot's fire in the running renderer.
+ *
+ * The state loop keeps handing the renderer the *server's* fire list, and a
+ * scratch world has no fire in it, so an injected record survives only until the
+ * next payload — long enough for the first shot, never for a zoom sweep. A fire
+ * that vanished from the overview while its ash stayed in the play band would be
+ * the harness lying about the renderer, so the record is re-injected before every
+ * shot: same fire, same age, every band.
+ */
+let shotClockStopped = false;
+async function applyShotFires() {
+  if (!fires) return;
+  if (!shotClockStopped) {
+    shotClockStopped = true;
+    // Stop the world before planting the spark. The renderer is fed the
+    // *server's* fire list on every payload, and a scratch world has no fire in
+    // it: a spark planted on a running clock is wiped within a second, so the
+    // ash would survive only in the tile sprites that happened to be built
+    // before the wipe — a scar that exists in one band and not the other, and a
+    // lie about the renderer. With the clock stopped the injection is stable and
+    // the fire is the same fire in every band.
+    if (!scratch) throw new Error('--fires needs a scratch world (--fresh) to stop the clock');
+    const stopped = await fetch(`http://127.0.0.1:${scratch.apiPort}/api/world/speed`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        cookie: scratch.cookies.map(({ name, value }) => `${name}=${value}`).join('; '),
+      },
+      body: JSON.stringify({ speed: 1, paused: true }),
+    });
+    if (!stopped.ok) throw new Error(`could not stop the clock for --fires: HTTP ${stopped.status}`);
+    // The pause itself is a payload; let it arrive and be applied before the
+    // spark, or the spark is the thing it wipes.
+    await page.waitForTimeout(500);
+  }
+  // A payload may land *after* the spark and wipe it (the band re-requests its
+  // state when it rebuilds), so the spark is planted on a loop instead of once: a
+  // shot taken while `fires` is empty would show a scar only the sprites
+  // remember, and that is precisely the bug being audited. The loop is the
+  // harness's, not the renderer's — nothing in the product knows about it.
+  const held = await page.evaluate(
     ([spec]) => {
       const e = window.__ais;
       const [ox, oy, r, hx, hy, out] = String(spec).split(',');
@@ -324,7 +371,7 @@ if (fires) {
       const y = Math.round(e.camY + Number(oy || 0));
       const tick = Number.isFinite(e.simMinutes) ? e.simMinutes : 0;
       const gone = out === undefined ? null : tick - Number(out);
-      e.setFires([{
+      const fire = {
         id: 'shot-1',
         x, y,
         tick,
@@ -335,12 +382,21 @@ if (fires) {
         until: gone,
         spent: gone == null ? 0 : 0xffffff,
         by: 'screenshot',
-      }]);
+      };
+      if (window.__shotFires) clearInterval(window.__shotFires);
+      e.setFires([fire]);
+      window.__shotFires = setInterval(() => e.setFires([fire]), 150);
+      return e.fires ? e.fires.length : 0;
     },
     [fires],
   );
+  if (!held) throw new Error(`--fires: the renderer did not take the spark (${fires})`);
+  // Enough frames for the band to re-paint its scar chunk and the map its image.
   await page.waitForTimeout(900);
+  const still = await page.evaluate(() => (window.__ais.fires ? window.__ais.fires.length : 0));
+  if (!still) throw new Error(`--fires: the renderer keeps dropping the spark (${fires})`);
 }
+await applyShotFires();
 // Ground a hand moved, as one record of the same shape the server writes:
 // `--shift dx,dy,radius,dropM,spreadTiles,material[,mode]`, placed that many
 // tiles from the camera centre. It is how laid earth gets a shot without a
@@ -515,7 +571,7 @@ if (scrollTo) {
   }, Number(scrollTo));
   await page.waitForTimeout(700);
 }
-const info = await page.evaluate(() => {
+const readInfo = () => page.evaluate(() => {
   const e = window.__ais;
   return {
     // The frames actually drawn over the last second. `Ticker.FPS` counts the
@@ -538,24 +594,69 @@ const info = await page.evaluate(() => {
     // the current zoom, so a screenshot run can be checked against the floors
     // (≥ 28 px always, ≥ 36 px at the default zoom, ~120–144 px at 2×).
     bodyPx: e.bodies ? [...e.bodies.values()].map((b) => Math.round(b.sprite.height * e.zoom)) : [],
+    // What the renderer believes the ground under the camera looks like: the
+    // fire count it holds and the burn it would apply to the tiles around the
+    // camera. The art gate reads it to tell "the ash is missing" from "the ash
+    // is there and invisible" — two very different bugs (s90).
+    burn: e.keptFor
+      ? {
+        fires: e.fires ? e.fires.length : null,
+        at: [-4, 0, 4].map((dy) =>
+          [-4, 0, 4].map((dx) =>
+            Number(e.keptFor(e.camX + dx, e.camY + dy, e.simMinutes, undefined, dx * 31 + dy * 17 + 7).toFixed(2))),
+        ),
+      }
+      : null,
   };
 });
-// A window over the map sits behind a blurred veil, and a software rasteriser
-// never gives Playwright the "stable frame" it waits for. The fallback captures
-// through CDP, which takes what is on the screen — what a player sees.
-let captured = false;
-try {
-  await page.screenshot({ path: out, timeout: panel ? 20_000 : 120_000 });
-  captured = true;
-} catch {
-  captured = false;
+/**
+ * Take one shot and describe it.
+ *
+ * A window over the map sits behind a blurred veil, and a software rasteriser
+ * never gives Playwright the "stable frame" it waits for. The fallback captures
+ * through CDP, which takes what is on the screen — what a player sees.
+ */
+async function shoot(path) {
+  const info = await readInfo();
+  let captured = false;
+  try {
+    await page.screenshot({ path, timeout: panel ? 20_000 : 120_000 });
+    captured = true;
+  } catch {
+    captured = false;
+  }
+  if (!captured) {
+    const cdp = await context.newCDPSession(page);
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(path, Buffer.from(shot.data, 'base64'));
+  }
+  return { out: path, via: captured ? 'playwright' : 'cdp', ...info };
 }
-if (!captured) {
-  const cdp = await context.newCDPSession(page);
-  const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-  writeFileSync(out, Buffer.from(shot.data, 'base64'));
+
+/** `shot.png` + zoom 0.25 → `shot-z0.25.png`, so a sweep never overwrites. */
+function zoomSuffixed(path, z) {
+  const m = /^(.*)\.png$/i.exec(path);
+  const tag = `-z${z}`;
+  return m ? `${m[1]}${tag}.png` : `${path}${tag}.png`;
 }
-console.log(JSON.stringify({ out, via: captured ? 'playwright' : 'cdp', ...info, errors: errors.slice(0, 8) }, null, 2));
+
+if (zooms) {
+  const shots = [];
+  for (const z of zooms.split(',').map(Number)) {
+    if (!Number.isFinite(z) || z <= 0) throw new Error(`bad --zooms entry: ${z}`);
+    await page.evaluate((level) => window.__ais.setZoomLevel(level), z);
+    // The map is repainted from the same chunk images when the band changes;
+    // one animation frame of grace, then the shot.
+    await page.waitForTimeout(600);
+    // The new band rebuilds its chunks, so the ash has to be in `fires` at the
+    // moment of the rebuild: re-inject, let the band settle, shoot.
+    await applyShotFires();
+    shots.push(await shoot(zoomSuffixed(out, z)));
+  }
+  console.log(JSON.stringify({ zoomSweep: shots.map((s) => s.out), shots, errors: errors.slice(0, 8) }, null, 2));
+} else {
+  console.log(JSON.stringify({ ...(await shoot(out)), errors: errors.slice(0, 8) }, null, 2));
+}
 await browser.close();
 if (scratch) stopScratchWorld(scratch);
 

@@ -12,7 +12,7 @@ import {
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterTint, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
 import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
-import { SCAR, groundChar, groundTint, scarDecals, type ScarTileInput } from './scar';
+import { SCAR, charGround, faceTint, groundTint, scarDecals, type ScarTileInput } from './scar';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type SkyPhase, type SkyState } from './sky';
@@ -27,7 +27,7 @@ import { FPS_DEFAULT, createFrameMeter, fpsValue, tickerMaxFPS } from './framera
 import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
 import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
-import { mapLight, mapSmoothFor, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
+import { mapLight, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
   candidateChunks, chunkScreenBox, overlaps, type Box,
@@ -106,9 +106,13 @@ function mapSprite(map: ChunkMap): Sprite | null {
   const sprite = new Sprite(tex);
   sprite.anchor.set(0, 0);
   sprite.position.set(map.x, map.y);
-  // A hair of overlap between neighbouring diamonds: a filtered edge texel
-  // otherwise shows as a hairline seam along the chunk border.
-  sprite.scale.set(map.texel * 1.006);
+  // The scale is exact: one texel is `map.texel` world px, no more. The old
+  // 0.6 % "hair of overlap" stretched every chunk about its own corner, which
+  // moved the content of a chunk up to 12 world px off the tiles it paints — a
+  // body zoomed out stood beside its own ground (s89, the owner's report). The
+  // diamond of one chunk meets the next along the same line the tiles do; the
+  // linear filter has the one-texel bleed of `bleed` to sample at the edge.
+  sprite.scale.set(map.texel);
   return sprite;
 }
 
@@ -237,6 +241,26 @@ interface ChunkView {
    * projection of a sprite two terraces up lands on a tile two terraces down.
    */
   vege: VegeItem[];
+  /**
+   * The vertical faces of the chunk — the risers of every terrace — with the
+   * tile each belongs to and the colour it was born with.
+   *
+   * A face is ground too. A fire chars the grass on the top of a scarp and ashes
+   * the bank under it, so a scar must not be crossed by green cliffs; but a face
+   * is neither a ground diamond nor a plant: it is a bank textured from the cover
+   * and a body textured from the material, both already tinted when they are
+   * built, and the lighting pass never touches them. Kept here so the scar sweep
+   * can darken them from the same `kept` the ground above them takes.
+   */
+  faces: FaceItem[];
+  /**
+   * The scar signature the painted map of this chunk was made with. Only a map
+   * view has one: the strategic image carries the burn of its ground (see
+   * `paintChunkMap`), and the sweep repaints a chunk when the fire over it has
+   * changed by a tile — the same question, and the same budget, as the ash of
+   * the play band.
+   */
+  mapSig?: string;
 }
 
 type VegeItem = {
@@ -246,6 +270,19 @@ type VegeItem = {
   kind: 'tree' | 'plant';
   /** The burnt/eaten value it was last coloured with, so a sweep touches only what changed. */
   b?: number;
+};
+
+/** One vertical face of a chunk, as the scar found it. */
+type FaceItem = {
+  s: Sprite;
+  x: number;
+  y: number;
+  /** The unburnt tint this face was drawn with. */
+  base: number;
+  /** The tile's own dice, so the face takes the same value as the ground above it. */
+  seed: number;
+  /** The `kept` it was last coloured with, so a sweep touches only what changed. */
+  kept?: number;
 };
 
 /** One tile a flame front is standing on, as the scar pass left it. */
@@ -1176,6 +1213,20 @@ export class WorldEngine {
     for (const view of this.views.values()) {
       if (!view.onScreen) continue;
       const sig = this.scarSignature(view);
+      if (view.map) {
+        // The strategic view has no sprites per tile: its scar is in the image
+        // of the chunk, and it is asked again by the same signature that asks
+        // the ash of the play band. Only when a front exists, so a zoom-out over
+        // an unburnt country costs one string compare per chunk and nothing else.
+        if (this.fires.length === 0 || view.mapSig === sig) continue;
+        if (budget <= 0) {
+          waiting = true;
+          continue;
+        }
+        budget--;
+        this.paintMapChunk(view, sig);
+        continue;
+      }
       const had = this.scar.get(view.key);
       if (had && had.sig === sig) continue;
       if (budget <= 0) {
@@ -1339,6 +1390,25 @@ export class WorldEngine {
       if (item.kept === kept) continue;
       item.kept = kept;
     }
+    if (!view.faces.length) return;
+    // The risers of the same ground. A face is drawn in the colour it was born
+    // with and no pass rewrites it, so a scarp inside a scar kept its green
+    // bank and cut the ash with a bright stripe; the face now takes the value
+    // of the ground above it, from the same `kept`. A tile has up to three
+    // faces (south-east, south-west, the brim over the cut), so the value is
+    // asked once per tile and remembered for the rest of that tile's faces.
+    const memo = new Map<string, number>();
+    for (const face of view.faces) {
+      const k = `${face.x},${face.y}`;
+      let kept = memo.get(k);
+      if (kept === undefined) {
+        kept = this.keptFor(face.x, face.y, tick, undefined, face.seed);
+        memo.set(k, kept);
+      }
+      if (face.kept === kept) continue;
+      face.kept = kept;
+      face.s.tint = faceTint(face.base, kept);
+    }
   }
 
   /**
@@ -1353,8 +1423,20 @@ export class WorldEngine {
    * of a line.
    */
   private keptFor(x: number, y: number, tick: number, tile?: Tile, seed?: number): number {
+    return this.charFor(x, y, tick, tile, seed).keep;
+  }
+
+  /**
+   * What the fire left of one tile of the *play band*: the multiplier on its
+   * colour and the ash laid over it.
+   *
+   * The two come from one rule (`charGround`), because the map is a picture of
+   * the same ground: a scar that is a carpet of ash at 1× and a hole of dark
+   * green at 25 % is the map lying about the state (s90).
+   */
+  private charFor(x: number, y: number, tick: number, tile?: Tile, seed?: number): { keep: number; ash: number } {
     const burnt = burntAt(this.fires, x, y, tick, tile);
-    if (burnt <= 0) return 1;
+    if (burnt <= 0) return { keep: 1, ash: 0 };
     let q = Infinity;
     for (const fire of this.fires) {
       const d = fireDistance(fire, x, y);
@@ -1365,11 +1447,28 @@ export class WorldEngine {
     // brightness together and the end of the scar is a ragged edge rather than
     // an arc of diamonds.
     const dice = seed ?? tile?.seed;
-    if (dice !== undefined) q += (seedAt(dice, 77) - 0.5) * 0.14;
-    // Quantised like the ash, so a chunk is not re-lit on every simulated
-    // minute for a difference the eye cannot see.
-    const shade = Math.round((1 - smoothstep(SCAR.rimFrom, 1, q)) * 24) / 24;
-    return groundChar(Math.round(burnt * 24) / 24 * shade);
+    // The nudge may only cut *inwards*. Pushed outwards it burnt a tile beyond
+    // the front's own edge, and one charred diamond standing out of the rim read
+    // as a spike on the edge of the scar — in the map, where the tiles are
+    // blended, a row of them (s90).
+    if (dice !== undefined) q = Math.min(1, q + (seedAt(dice, 77) - 0.5) * 0.14);
+    return charGround(burnt, q);
+  }
+
+  /**
+   * Whether any tile of this chunk carries a scar.
+   *
+   * The strategic map is painted on a worker that has no fire state, so a chunk
+   * that arrives over burning ground is painted on the frame thread instead
+   * (`buildChunk`) and kept current by the sweep (`paintFires`). Asking only
+   * while a front exists keeps an ordinary zoom-out free of the walk.
+   */
+  private chunkHasBurn(chunk: Chunk): boolean {
+    if (this.fires.length === 0) return false;
+    for (const tile of chunk.tiles) {
+      if (this.keptFor(tile.x, tile.y, this.simMinutes, tile) < 1) return true;
+    }
+    return false;
   }
 
   /**
@@ -2403,8 +2502,7 @@ export class WorldEngine {
     const worker = this.workers[this.nextWorker++ % this.workers.length];
     const map = isOverviewZoom(this.zoom) ? this.overviewLight() : undefined;
     const texel = map ? mapTexelFor(this.zoom) : undefined;
-    const smooth = map ? mapSmoothFor(this.zoom) : undefined;
-    worker.postMessage({ id, seed: this.seed, cx, cy, map, texel, smooth, shifts: this.shifts, epoch: this.groundEpoch });
+    worker.postMessage({ id, seed: this.seed, cx, cy, map, texel, shifts: this.shifts, epoch: this.groundEpoch });
   }
 
   /**
@@ -2449,18 +2547,33 @@ export class WorldEngine {
     if (isOverviewZoom(this.zoom)) {
       // Overview band: one painted map sprite per chunk instead of ~2 000 tile
       // sprites (see farmap.ts). Same tiles, same colours, same ephemeris.
-      const sprite = mapSprite(painted ?? paintChunkMap(chunk, this.overviewLight(), mapTexelFor(this.zoom), mapSmoothFor(this.zoom)));
+      //
+      // A chunk that arrives over burning ground is painted here rather than
+      // taken from the worker: the worker has no fire state, and a scar that
+      // showed in the play band only would be the strategic map contradicting
+      // the world it is a picture of.
+      const burnt = this.chunkHasBurn(chunk);
+      const sprite = mapSprite(
+        painted && !burnt
+          ? painted
+          : paintChunkMap(
+            chunk, this.overviewLight(), mapTexelFor(this.zoom),
+            undefined, (tile) => this.charFor(tile.x, tile.y, this.simMinutes, tile),
+          ),
+      );
       if (!sprite) return;
       sprite.zIndex = (cx + cy) * 8;
       this.groundLayer.addChild(sprite);
-      this.views.set(key, {
+      const view: ChunkView = {
         key, cx, cy, chunk, onScreen: true, map: true, sprites: [sprite],
-        water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [], vege: [],
-      });
+        water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [], vege: [], faces: [],
+      };
+      this.views.set(key, view);
+      view.mapSig = this.scarSignature(view);
       return;
     }
     const view: ChunkView = {
-      key, cx, cy, chunk, onScreen: true, map: false, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [], vege: [],
+      key, cx, cy, chunk, onScreen: true, map: false, sprites: [], water: [], falls: [], plunges: [], sway: [], shadows: [], detail: [], ground: [], vege: [], faces: [],
     };
     // Every sprite goes into one of the three bands: the ground, the shade that
     // lies on it, or the things that stand on it (see the layer fields).
@@ -2522,8 +2635,8 @@ export class WorldEngine {
       });
 
       // Cliff faces toward the camera (south-east and south-west edges).
-      this.addWall(tile, sx, sySurface, 'se', (o) => add(o, this.groundLayer), depth, g);
-      this.addWall(tile, sx, sySurface, 'sw', (o) => add(o, this.groundLayer), depth, g);
+      this.addWall(tile, sx, sySurface, 'se', (o) => add(o, this.groundLayer), depth, g, view.faces);
+      this.addWall(tile, sx, sySurface, 'sw', (o) => add(o, this.groundLayer), depth, g, view.faces);
 
       // Water
       if (tile.water) {
@@ -2799,17 +2912,17 @@ export class WorldEngine {
     add: (obj: DisplayObject) => void,
     depth: number,
     groundTone: number,
+    faces: FaceItem[],
   ): void {
     const surface = tile.water ? tile.waterLevel : tile.level;
     const neighbor = dir === 'se' ? tile.edgeRightLevel : tile.edgeLeftLevel;
     const nbBit = dir === 'se' ? 1 : 2;
     const nbIsWater = (tile.waterNb & nbBit) !== 0;
 
-    let diff = surface - neighbor;
-    let underwater = false;
-    if (diff <= 0) return;
     // Water is drawn as a flat sheet: a submerged wall against the bank would
-    // fence every stream with grey stripes. Depth is expressed by water colour.
+    // fence every stream with grey stripes. Depth is expressed by water colour,
+    // so a tile that is not above its neighbour has no face at all.
+    const diff = surface - neighbor;
     if (diff <= 0) return;
     const levels = Math.max(1, Math.round(diff));
     // A face is drawn in two parts, because it is two things. The *body* is the
@@ -2856,11 +2969,8 @@ export class WorldEngine {
     // ground of the tile in front of it unless it is drawn *after* that tile.
     // Sorting it with its own tile is what turned every terrace into a hairline.
     sprite.zIndex = (tile.x + tile.y + 1) * DEPTH_PER_TILE + 3;
-    if (underwater) {
-      sprite.tint = 0x4c9aab;
-      sprite.alpha = 0.9;
-    }
     add(sprite);
+    faces.push({ s: sprite, x: tile.x, y: tile.y, base: sprite.tint as number, seed: tile.seed });
     if (body) {
       // The cover over the cut: the same anchor and the same stretch as the
       // body, so the two diagonals meet exactly at every terrace height.
@@ -2875,6 +2985,7 @@ export class WorldEngine {
       brim.tint = coverTint(cover, groundTone);
       brim.zIndex = sprite.zIndex + 0.1;
       add(brim);
+      faces.push({ s: brim, x: tile.x, y: tile.y, base: brim.tint as number, seed: tile.seed });
     }
   }
 
@@ -2986,23 +3097,44 @@ export class WorldEngine {
     const angle = skyLight(sky)?.azimuth ?? 0;
     if (Number.isFinite(this.mapAngle) && Math.abs(angle - this.mapAngle) < MAP_REPAINT_DEGREES) return;
     this.mapAngle = angle;
-    const light = this.overviewLight();
     for (const view of this.views.values()) {
       if (!view.map || !view.sprites.length) continue;
-      const sprite = view.sprites[0] as Sprite;
-      const painted = paintChunkMap(view.chunk, light, mapTexelFor(this.zoom), mapSmoothFor(this.zoom));
-      const canvas = document.createElement('canvas');
-      canvas.width = painted.width;
-      canvas.height = painted.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.putImageData(new ImageData(painted.data, painted.width, painted.height), 0, 0);
-      const tex = Texture.from(canvas);
-      tex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
-      const old = sprite.texture;
-      sprite.texture = tex;
-      old.destroy(true);
+      this.repaintMapSprite(view);
     }
+  }
+
+  /**
+   * Paint one chunk's strategic image again from the tiles it holds, and put it
+   * on the sprite in place of the old texture.
+   *
+   * The burn comes with it: the image is a picture of the world, and a chunk
+   * repainted for the sun must not lose the scar it was carrying.
+   */
+  private repaintMapSprite(view: ChunkView): Sprite | null {
+    const sprite = view.sprites[0] as Sprite | undefined;
+    if (!sprite) return null;
+    const painted = paintChunkMap(
+      view.chunk, this.overviewLight(), mapTexelFor(this.zoom),
+      undefined, (tile) => this.charFor(tile.x, tile.y, this.simMinutes, tile),
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = painted.width;
+    canvas.height = painted.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.putImageData(new ImageData(painted.data, painted.width, painted.height), 0, 0);
+    const tex = Texture.from(canvas);
+    tex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
+    const old = sprite.texture;
+    sprite.texture = tex;
+    old.destroy(true);
+    return sprite;
+  }
+
+  /** The scar of a chunk the overview band draws: its burn, painted into its map. */
+  private paintMapChunk(view: ChunkView, sig: string): void {
+    if (!this.repaintMapSprite(view)) return;
+    view.mapSig = sig;
   }
 
   /** Lighting is per chunk: a chunk arriving must not re-tint the whole world. */

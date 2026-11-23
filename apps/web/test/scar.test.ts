@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCAR, ashDepth, groundChar, groundTint, scarDecals, type ScarTileInput } from '../src/render/scar';
+import { ASH_ALPHA, SCAR, ashDepth, ashRgb, charGround, faceTint, groundChar, groundTint, scarDecals, type ScarTileInput } from '../src/render/scar';
 
 /**
  * The scar is paint, and paint has been wrong here twice: s86 declared that the
@@ -10,8 +10,8 @@ import { SCAR, ashDepth, groundChar, groundTint, scarDecals, type ScarTileInput 
  * make that a *ground* rather than a lattice, and each of them can be pointed at
  * in a screenshot:
  *
- * - the tint is a field of the ground, so one lobe is one ash and the carpet
- *   cannot become a chequerboard;
+ * - the tint is a *ramp* over a field of the ground, so the carpet cannot become
+ *   a chequerboard of tile-sized palette steps (s90);
  * - a decal is wider than a tile, so neighbours overlap and no tile edge is in
  *   the picture;
  * - a front ends in grains, so the rim is not a stair-step;
@@ -48,15 +48,50 @@ describe('the ash is a field of the ground, not a dice of the tile', () => {
     expect(b.alpha).toBeCloseTo(a.alpha, 10);
   });
 
-  it('cannot quilt: a run of tiles is tinted with at most one ash per depth', () => {
+  it('cannot quilt: no tile is a whole palette step from the tile beside it', () => {
+    // The carpet is one quad per tile, so the *only* defence against a mosaic of
+    // tile-sized greys is that the colour is a ramp: two neighbours may differ,
+    // but never by a step the eye reads as a boundary (s90 — the owner's "burnt
+    // territory looks strange" was a patchwork of palette steps over a field
+    // that is smooth).
     const tiles = Array.from({ length: 60 }, (_, i) => tile({ x: i, y: 0 }));
-    const tints = new Set(
-      scarDecals(tiles, W, H)
-        .filter((d) => d.w >= W)
-        .map((d) => d.tint),
+    const tints = scarDecals(tiles, W, H)
+      .filter((d) => d.w >= W)
+      .map((d) => d.tint);
+    expect(tints.length).toBe(60);
+    // A whole palette step, per channel: the distance the eye reads as a
+    // boundary. Neighbours may move by less, never by that much.
+    const step = Math.min(
+      ...SCAR.tints.slice(1).map((t, i) => Math.abs(((t >> 8) & 255) - ((SCAR.tints[i] >> 8) & 255))),
     );
-    expect(tints.size).toBeGreaterThan(0);
-    expect(tints.size).toBeLessThanOrEqual(SCAR.tints.length);
+    let moved = 0;
+    for (let i = 1; i < tints.length; i++) {
+      const a = tints[i - 1];
+      const b = tints[i];
+      for (const shift of [16, 8, 0]) {
+        const d = Math.abs(((b >> shift) & 255) - ((a >> shift) & 255));
+        expect(d).toBeLessThan(step);
+        moved += d;
+      }
+    }
+    // …and the ramp still varies over a run, or "no step" would be a flat colour.
+    expect(moved).toBeGreaterThan(0);
+  });
+
+  it('keeps the palette’s range in the ramp, from the darkest ash to the lightest', () => {
+    const dark = ashRgb(1);
+    const light = ashRgb(0);
+    const first = SCAR.tints[0];
+    const last = SCAR.tints[SCAR.tints.length - 1];
+    expect(Math.round(light[0])).toBe((first >> 16) & 255);
+    expect(Math.round(dark[0])).toBe((last >> 16) & 255);
+    for (const t of [0.25, 0.5, 0.75]) {
+      const [r, g, b] = ashRgb(t);
+      expect(r).toBeLessThanOrEqual(light[0]);
+      expect(r).toBeGreaterThanOrEqual(dark[0]);
+      expect(g).toBeLessThanOrEqual(light[1]);
+      expect(b).toBeGreaterThanOrEqual(dark[2]);
+    }
   });
 
   it('keeps the depth a value of the position, continuous with its neighbours', () => {
@@ -195,6 +230,27 @@ describe('the ground that burnt is the ground that is painted', () => {
     expect(b(burnt)).toBeGreaterThanOrEqual(0);
   });
 
+  it('reads the scar as one rule: charred ground under a carpet that thins at the rim', () => {
+    // The band darkens the ground and lays the carpet; the strategic map mixes
+    // the same two numbers into its texels. One rule, or the two bands show two
+    // different scars for one fire (s90).
+    const core = charGround(1, 0);
+    expect(core.keep).toBeCloseTo(groundChar(1), 5);
+    expect(core.ash).toBeCloseTo(ASH_ALPHA, 5);
+    const grain = charGround(1, (SCAR.grainFrom + 1) / 2);
+    const edge = charGround(1, 1);
+    // The carpet turns to grains, and the grains thin out; neither exceeds the
+    // carpet itself.
+    expect(grain.ash).toBeLessThan(core.ash);
+    expect(grain.ash).toBeGreaterThan(0);
+    expect(edge.ash).toBeLessThan(grain.ash);
+    // The ground comes back as the front's own coordinate reaches its rim.
+    expect(edge.keep).toBeGreaterThan(grain.keep);
+    expect(edge.keep).toBeGreaterThan(core.keep);
+    // Nothing burnt is nothing changed.
+    expect(charGround(0, 0.3)).toEqual({ keep: 1, ash: 0 });
+  });
+
   it('keeps every channel inside a byte at the brightest ground', () => {
     for (const kept of [1, 0.7, groundChar(1)]) {
       for (const wet of [false, true]) {
@@ -202,6 +258,33 @@ describe('the ground that burnt is the ground that is painted', () => {
         expect(tint).toBeGreaterThanOrEqual(0);
         expect(tint).toBeLessThanOrEqual(0xffffff);
       }
+    }
+  });
+
+  it('chars the bank under a burnt meadow, so the scar has no green cliffs in it', () => {
+    // The risers of a terrace are drawn in the colour they were born with — a
+    // bank in its cover's green, a body of material in its own — and no pass
+    // rewrote them, so every scarp inside a scar stayed grass-green and cut the
+    // ash with a bright stripe (s90, the 1x frame). A face is ground: it takes
+    // what is left of the ground above it.
+    const grass = 0x6f9a45;
+    expect(faceTint(grass, 1)).toBe(grass);
+    const r = (t: number): number => (t >> 16) & 0xff;
+    const g = (t: number): number => (t >> 8) & 0xff;
+    const kept = groundChar(1);
+    const burnt = faceTint(grass, kept);
+    // As dark as the ground above it, to within the rounding of a byte.
+    expect(g(burnt)).toBe(Math.round(g(grass) * kept));
+    expect(r(burnt)).toBeLessThan(r(grass));
+    // Warm instead of green: the ash is not a shadowed lawn.
+    expect(g(burnt)).toBeLessThan(g(grass) * 0.5);
+    expect(r(burnt) / Math.max(1, g(burnt))).toBeGreaterThan(r(grass) / g(grass));
+    // Darker the fresher the burn, and never out of a byte.
+    expect(g(faceTint(grass, groundChar(1)))).toBeLessThan(g(faceTint(grass, groundChar(0.5))));
+    for (const k of [1, 0.7, 0.3, 0]) {
+      const tint = faceTint(0xffffff, k);
+      expect(tint).toBeGreaterThanOrEqual(0);
+      expect(tint).toBeLessThanOrEqual(0xffffff);
     }
   });
 });

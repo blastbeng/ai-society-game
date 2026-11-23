@@ -7340,6 +7340,69 @@ giorno 3` / `Proposta da una persona senza nome, giorno 4 dell'anno 1` +
 The chronicle event shows `Aru e Nemi sono morti` with both names as links and
 the place button under it.
 
+### Session 90 — the map and the bodies stand on the same ground; the scar reads as a scar (2026-11-22)
+
+- **Why this unit.** The user's report: *"zooming out from the map, npc position
+  is not correct compared to zooming in, same for the 'burnt territory'
+  something looks strange"*. Two defects behind one report, both visual, both
+  measurable.
+- **The body beside its own tile.** The overview band (zoom ≤ 0.25) is one cached
+  image per 32×32 chunk, while bodies, trees and everything else stay per-tile
+  sprites drawn with the play-band projection. The chunk image was placed with
+  `sprite.scale.set(map.texel * 1.006)` — a 0.6 % stretch about the image's
+  corner. On a 1 024 px-wide chunk that moves the painted ground up to ~3 px
+  away from the tile the sprite stands on, growing toward the far corner: the
+  body was over one patch of grass, its ground painted under the next. The
+  scale is now exactly `map.texel`, and the invariant is now a test: the image's
+  rectangle **is** the projected footprint of its own tiles (same `iso()` the
+  sprites use), with and without relief — `farmap.test.ts`, "draws every tile of
+  the chunk at its own terrace". A rectangle that is even a pixel wider, taller
+  or shifted now fails.
+- **The pick was half a tile south.** `screenToTile` undid the projection
+  without the `TILE_CENTRE_Y` offset that the drawing applies, so every point
+  turned into `{x + ½, y + ½}` — rounding to the tile one row south. A
+  right-click opened the menu of the neighbour, a long press followed the wrong
+  body, and "centre on the middle of the screen" centred the tile below the
+  crosshair. `screenToTileCentre` is now the one inverse the picks, the camera
+  centre and `liftTile` use (`iso.ts`), and the false comment in `iso.ts` that
+  claimed the *painter* was half a tile off — it never was; the painter and the
+  play band already agreed to the pixel — is gone.
+- **The scar, at both bands.** The scar was a single rule in `scar.ts`
+  (`charGround`), but the two bands did not obey the same rule: the per-tile
+  walls (terrace faces, river banks) were never charred, so every step through a
+  burnt meadow left a bright green stripe — "green confetti" in a black patch;
+  and the ash carpet was one flat tone ending on the front's own line, which at
+  1× read as a **puddle** rather than as burned ground. Now: `faceTint` chars a
+  riser with the same rule as the ground under it (`charGroundIn` walks
+  `ChunkView.faces`), the palette is warm charcoal-grey instead of near-black
+  (`0x6b6257 … 0x443e36`), the carpet is thinner (`ASH_ALPHA` 0.94 → 0.8),
+  thins across the rim (`ashCover` between `rimFrom` and `grainFrom`) and
+  shrinks its decal spread at the rim, which removed the dark "teeth" the grains
+  were printing outside every rim tile; grains now take a *lighter* ash step
+  instead of a soot one. `charFor` clamps the per-tile dice inward so a tile
+  outside the front cannot burn (that clamp was the source of the spikes along
+  the edge).
+- **The dotted lattice on the overview map.** Every tile of a contour step was
+  painted as a small feathered blob, and at 0.25× those blobs read as a **dotted
+  line** quilting the map, one per tile. A face is a surface, not a fog: its top
+  and bottom are hard edges. The riser is now filled hard inside its band. An
+  intermediate "skip one-level steps" attempt left a 20 px hole at terraces and
+  failed the four-chunk-corner test (`right > 1`), so every step is still painted
+  — the feather, not the step, was the artefact.
+- **Verification.** `npm run typecheck` clean; `npx vitest run --root apps/web`
+  **309 tests**; `npm test` **1 095 tests, 106 files**; `npm run build` green.
+  Frames: `docs/verification/s90-scar-1x.png` and `s90-scar-0.25x.png` (the
+  same scar at 1× and 25 %: colours agree within ~10 levels, no dark puddle),
+  `s90-map-risers.png` (terraces as continuous soft bands, no dotted contour),
+  `s90-mobile-0.75x.png` / `s90-mobile-0.25x.png` (390×844). Captured by the local
+  `playwright` MCP through `scripts/capture.mjs --fresh --zooms 1,0.25 --fires …`.
+  Host `192.0.2.12` **offline** on 2026-11-22 (ssh timeout): typecheck, tests
+  and build run locally, as recorded here.
+- **Known limits (unchanged, declared).** The void of unloaded chunks is visible
+  when the camera is zoomed below the streaming ring; a faint per-tile lip
+  remains on some ground variants at ≥4× (pre-existing, not visible at the
+  shipped zooms).
+
 ### Session 88 — the ground the fire took is the ground that is drawn (2026-11-22)
 
 - **Why this unit.** The debt declared by s86 and left open since: *the burn scar

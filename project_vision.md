@@ -6058,3 +6058,64 @@ growth rather than by a test) are not measured yet: 200 days at 18 bodies produc
 no births, so the pressure that will make the camp move in a *normal* run is a
 later unit. Naming a place is deliberately untouched until the lexicon can name
 anything.
+
+## Session 90 — one projection for the drawn world and for the bodies in it (2026-11-22)
+
+**Decision.** The overview band (zoom ≤ 0.25, one cached image per 32×32 chunk)
+and the play band (one sprite per tile) are two *renderings of one geometry*, not
+two geometries. What ties them is a single invariant, and it is now a test: the
+image's screen rectangle is exactly the projected footprint of the chunk's own
+tiles, computed with the same `iso()` the sprites use — `box.x === left`,
+`box.width === right − left`, and the same for `y`/`height` with relief added as
+an upward extension. Any rectangle even a pixel wider, taller or shifted fails
+`farmap.test.ts`. This closes the class of bug the user reported ("zooming out,
+npc position is not correct compared to zooming in"), whose cause was
+`sprite.scale.set(map.texel * 1.006)`: a 0.6 % stretch about the image corner,
+which is zero error at the origin of every chunk and therefore looks like a
+small painter mistake while being a few pixels of ground displacement at the far
+corner. **A scale factor that is not the exact texel size is now forbidden**, and
+the reason is written next to it.
+
+**Second decision, same family.** There is one inverse projection and it is
+`screenToTileCentre`. `screenToTile` without the `TILE_CENTRE_Y` offset answers
+`{x + ½, y + ½}`, i.e. rounds to the tile one row south; picks, the camera centre
+and `liftTile` all go through the centre-aware inverse. The painter was never
+half a tile off (verified pixel by pixel); a comment claiming it was has been
+removed rather than left as a plausible-sounding lie for the next session.
+
+**Third decision — what a scar is.** A scar is *one rule applied to every
+surface of the ground*, and the ground has faces: terrace risers, river banks,
+the walls of a cut. Session 88 established the rule (`charGround`) but only
+applied it to the horizontal tile; the vertical faces stayed green, and green
+stripes through charcoal are what made the burnt area look like debris scattered
+on grass instead of ground that burned. `faceTint(colour, kept)` is the same rule
+on a face (a face is ground: scaled by the char, warmed by the remaining warmth),
+and `charGroundIn` now walks `ChunkView.faces` with a per-tile memo. Consequences
+kept deliberately: the palette is warm charcoal-grey, not near-black; ash is
+thinner than it is dark (`ASH_ALPHA` 0.8) because a fire leaves charcoal *with*
+ash on it — two materials in one patch, which is what stops it reading as a
+puddle; the carpet thins and its decals shrink across the rim so the scar has no
+"teeth"; the per-tile burn dice is clamped inward so no tile outside the front
+can burn.
+
+**Fourth — a face is a surface, not a fog.** On the overview map every tile of a
+contour step was painted as a feathered blob, and at 0.25× the blobs formed a
+dotted line per tile: a quilted lattice made of the map's own relief. The riser
+is now filled hard inside its band (`blend(i, j, c, 1)`); the top and bottom of a
+face are edges, and edges have no feather. Skipping one-level steps was tried as
+a cheaper fix and reverted: it opens a 20 px hole at terraces, and the
+four-chunk-corner test catches it.
+
+**Trade-offs.** Hard risers make a 20 m cliff read as a stripe rather than a
+gradient at 0.1×; accepted, because a stripe is the truth of a cliff seen from
+above and the feather was indistinguishable from tiling noise. Charring faces
+costs one memo map per burnt chunk, rebuilt only when the scar changes.
+
+**Verification.** `farmap.test.ts` (footprint invariant, plus the existing
+four-chunk-corner, no-opaque-black, determinism tests), `scar.test.ts` (20 tests,
+including the new bank-charring test), `iso.test.ts` (centre inverse round-trip),
+309 web tests, 1 095 total, typecheck and build green. Frames in
+`docs/verification/s90-*.png`.
+
+**Open.** The unloaded-chunk void is still visible below the streaming ring; a
+faint per-tile lip remains on some ground variants at ≥4× (pre-existing).

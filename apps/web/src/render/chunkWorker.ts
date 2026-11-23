@@ -27,8 +27,6 @@ interface Request {
   map?: MapLight;
   /** World px per map texel (see `mapTexelFor`). */
   texel?: number;
-  /** How far the tile colours are interpolated (see `mapSmoothFor`). */
-  smooth?: number;
   /**
    * The ground this world has moved. It is part of the request for the same
    * reason the seed is: a chunk is a pure function of (seed, ground, cx, cy), and
@@ -45,13 +43,13 @@ const post = (message: unknown): void => {
 };
 
 self.onmessage = (event: MessageEvent<Request>): void => {
-  const { id, seed, cx, cy, map, texel, smooth, shifts, epoch } = event.data;
+  const { id, seed, cx, cy, map, texel, shifts, epoch } = event.data;
   const chunk = generateChunk(seed, cx, cy, shifts);
   if (!map) {
     post({ id, cx, cy, chunk, epoch });
     return;
   }
-  const painted: ChunkMap = paintChunkMap(chunk, map, texel, smooth);
+  const painted: ChunkMap = paintChunkMap(chunk, map, texel);
   const transfer = [(painted.data as Uint8ClampedArray<ArrayBuffer>).buffer];
   (self as unknown as { postMessage(m: unknown, t?: Transferable[]): void }).postMessage({ id, cx, cy, chunk, epoch, map: painted }, transfer);
 };

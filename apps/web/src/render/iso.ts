@@ -1,4 +1,6 @@
-import { WORLD } from '@ais/world';
+import { LEVEL_PX, WORLD } from '@ais/world';
+
+export { LEVEL_PX };
 
 /** Fixed 2:1 isometric projection. The camera pans, zooms and follows; it never rotates or tilts. */
 export const TILE_W = 64;
@@ -14,8 +16,21 @@ export const SPRITE_W = TILE_W + TILE_PAD * 2;
 export const SPRITE_H = TILE_H + TILE_PAD * 2;
 /** Anchor that puts the diamond's north vertex exactly on the tile position. */
 export const GROUND_ANCHOR_Y = TILE_PAD / SPRITE_H;
-import { LEVEL_PX } from '@ais/world';
-export { LEVEL_PX };
+/**
+ * Where a tile *is*, in the drawing.
+ *
+ * `isoX`/`isoY` are the projection of the tile's anchor, and the ground sprite
+ * is anchored at the **north vertex** of its diamond (`GROUND_ANCHOR_Y`). The
+ * tile the eye sees — the diamond of grass — therefore has its point half a tile
+ * below that: its centre. The camera, the bodies, the trees and the footprint of
+ * a construction all stand on that centre, so anything that turns a screen point
+ * back into a tile (a click, the middle of the screen, the tile a body stands on)
+ * must undo the projection with this offset. Without it the answer came out half
+ * a tile past the anchor in both axes — `{x + ½, y + ½}`, which rounds to the
+ * tile one row south of the one under the hand: a right-click opened the menu of
+ * the neighbour and a long press followed the wrong body.
+ */
+export const TILE_CENTRE_Y = TILE_H / 2;
 /**
  * Discrete, integer-friendly zoom levels. Two bands:
  *
@@ -93,10 +108,22 @@ export function groundRunToScreen(dx: number, dy: number, run: number): { x: num
   return { x: (dx - dy) * run, y: ((dx + dy) * run) / 2 };
 }
 
+/**
+ * The inverse of the projection itself: the tile whose *anchor* (the north
+ * vertex of its diamond) is at this point. It is the algebra of `isoX`/`isoY`,
+ * which is what a displacement in the drawing needs (`shadowGeometry`'s walk is
+ * measured with it); a question about the tile under a point is
+ * `screenToTileCentre`'s, and that is the one a hand or a painter asks.
+ */
 export function screenToTile(sx: number, sy: number): { x: number; y: number } {
   const a = sx / (TILE_W / 2);
   const b = sy / (TILE_H / 2);
   return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+
+/** The tile whose *diamond* holds this point — the tile the eye sees there. */
+export function screenToTileCentre(sx: number, sy: number): { x: number; y: number } {
+  return screenToTile(sx, sy - TILE_CENTRE_Y);
 }
 
 /**
@@ -109,6 +136,9 @@ export function screenToTile(sx: number, sy: number): { x: number; y: number } {
  * stroke was painted where the hand was not. The level of the candidate is read
  * back and the inverse taken again until the answer stops moving; the elevation
  * field is gentle, so that is two or three steps.
+ *
+ * The inverse is `screenToTileCentre`: the world lifts a tile's drawn diamond by
+ * its own level, and the point a hand points at is inside that diamond.
  */
 export function screenToTileLevelled(
   sx: number,
@@ -118,12 +148,12 @@ export function screenToTileLevelled(
   // `levelOf` answers the elevation level of a tile (the engine reads it off the
   // tile the world generates there, before anything is drawn).
   let level = 0;
-  let t = screenToTile(sx, sy);
+  let t = screenToTileCentre(sx, sy);
   for (let i = 0; i < 5; i++) {
     const next = levelOf(t.x, t.y);
     if (next === level) break;
     level = next;
-    t = screenToTile(sx, sy + level * LEVEL_PX);
+    t = screenToTileCentre(sx, sy + level * LEVEL_PX);
   }
   return t;
 }
