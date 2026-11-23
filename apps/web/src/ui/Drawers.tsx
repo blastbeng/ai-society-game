@@ -5,6 +5,7 @@ import {
 import type {
   BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
   PublicWorld, SessionUser,
+  WorldState,
 } from '../types';
 import { api } from '../api';
 import { BodySheet, actionLabel, causeLabel } from './BodySheet';
@@ -25,11 +26,13 @@ interface Common {
   frame: FrameInfo | null;
   world: PublicWorld | null;
   user: SessionUser | null;
+  /** The one policy the band shares: how far it has learned and what it read. */
+  policy: WorldState['policy'];
   onClose: () => void;
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, chronicle, bodies, codex, collectives, places, selectedId, followingId,
+  kind, onClose, lang, frame, world, user, policy, chronicle, bodies, codex, collectives, places, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   onLocate,
 }: Common & {
@@ -90,7 +93,7 @@ export function Drawer({
           hint={t.panelFailedHint}
           retry={t.panelRetry}
         >
-        {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} />}
+        {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} />}
         {kind === 'chronicle' && (
           <ChronicleDrawer
             lang={lang}
@@ -147,11 +150,12 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function WorldDrawer({
-  lang, frame, world,
+  lang, frame, world, policy,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
   world: PublicWorld | null;
+  policy: WorldState['policy'];
 }) {
   const t = dict(lang);
   const w = frame?.weather;
@@ -221,7 +225,42 @@ function WorldDrawer({
         <div className="note-mark">t = 0</div>
         <p>{t.nakedPlanet}</p>
       </div>
+
+      {/* The shared mind of the band: one policy, learned from the same experiences. */}
+      <MindPanel lang={lang} policy={policy} />
     </>
+  );
+}
+
+/**
+ * The shared mind of the band: the one policy the world shares, how many steps
+ * it has taken, what it has read, what it has learned from. This is a window on
+ * the world's own learning, not a task or a score.
+ */
+function MindPanel({ lang, policy }: { lang: Lang; policy: WorldState['policy'] }) {
+  const t = dict(lang);
+  const p = policy;
+  const batch = p?.batch;
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.sharedMind}</div>
+      <p className="sheet-hint">{t.sharedMindHint}</p>
+      <div className="stat-grid two mono">
+        <Stat label={t.steps} value={String(p?.steps ?? 0)} />
+        <Stat label={t.samples} value={String(p?.samples ?? 0)} />
+        <Stat label={t.advantage} value={p ? p.advantage.toFixed(3) : '—'} />
+        <Stat label={t.acts} value={String(p?.acts ?? 0)} />
+      </div>
+      {p?.hash ? <p className="sheet-hint mono">{t.hash}: {p.hash.slice(0, 16)}…</p> : null}
+      {p?.trainedAt != null ? <p className="sheet-hint mono">{t.trainedAt}: #{Math.round(p.trainedAt)}</p> : null}
+      {batch ? (
+        <p className="sheet-hint mono">
+          {t.by}: {batch.by === 'model' ? t.model : 'reflex'} · {t.picks}: {batch.picks} · {t.readAt}: {batch.readAt != null ? `#${Math.round(batch.readAt)}` : '—'}
+        </p>
+      ) : null}
+      {batch?.because ? <p className="sheet-hint">{t.because}: {batch.because}</p> : null}
+      <p className="sheet-hint mono">{t.coverage}: {p ? `${Math.round((p.coverage ?? 0) * 100)}%` : '—'}</p>
+    </div>
   );
 }
 

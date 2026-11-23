@@ -3,7 +3,7 @@ import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
   BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
-  PickMarkView, PublicWorld, Session, ShiftView, TalkView,
+  PickMarkView, PublicWorld, Session, ShiftView, TalkView, WorldState,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { appendStrokeSample } from './ui/stroke';
@@ -105,6 +105,8 @@ export default function App() {
   const [collectives, setCollectives] = useState<CollectiveView[]>([]);
   /** The places the band has held (S6): the Codex shows them, the map can find them. */
   const [places, setPlaces] = useState<CampView[]>([]);
+  /** The one policy the band shares: how far it has learned and what it read. */
+  const [policy, setPolicy] = useState<WorldState['policy']>(null);
   /** The perturbations of the air in force: the screen's sky is the simulated sky. */
   const [forcings, setForcings] = useState<ForcingView[]>([]);
   /** The ground this world has moved: the map draws the field the server reads. */
@@ -275,6 +277,7 @@ export default function App() {
     setChronicle([]);
     setCodex([]);
     setPlaces([]);
+    setPolicy(null);
     setSelectedId(null);
     setFollowingId(null);
     setFrame(null);
@@ -527,6 +530,9 @@ export default function App() {
           // The places are state, with the world's own dates on them: the Codex
           // reads them from here, never from a name written in the client.
           if (Array.isArray(st.places)) setPlaces(st.places);
+          // The shared mind is state too: the learning block reads the same
+          // policy the tick trains, from the same record.
+          setPolicy(st.policy ?? null);
           // The perturbations of the air are state, not a decoration: the map's
           // own weather field has to be the one the server simulates.
           if (Array.isArray(st.forcings)) setForcings(st.forcings);
@@ -918,6 +924,7 @@ export default function App() {
               frame={frame}
               world={world}
               user={user}
+              policy={policy}
               chronicle={chronicle}
               bodies={bodies}
               codex={codex}

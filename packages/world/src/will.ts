@@ -12,7 +12,8 @@
  */
 
 import { z } from 'zod';
-import { BODY, COLLECTIVE, ONTOLOGY, WORLD } from './params';
+import { POLICY_ACTIONS, POLICY_FEATURES, sampleId, type BatchCuration, type BatchPick, type PolicyRecord } from '@ais/policy';
+import { BODY, COLLECTIVE, ONTOLOGY, POLICY, WORLD } from './params';
 import type { CollectiveCluster } from './collective';
 import {
   COST_UNITS, FACT_KEYS, OUTCOMES, interpretClaim, techniqueViews,
@@ -400,6 +401,181 @@ export function parseConceptClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict
   if (!parsed.success) return { technique: null, lexeme: null, reason: 'schema' };
   const verdict = interpretClaim(parsed.data, ctx);
   return verdict;
+}
+
+/* -------------------------------------------------------------------------- */
+/* The question about what the mind learns from (S5)                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The experiences one question shows a chooser, and the world's own choice beside
+ * them.
+ *
+ * Every field is a measured quantity of the closed core: what an act gave, how far
+ * that is from what the mind's acts give on average, how many times the experience
+ * has already been read, and the situation it happened in as the named numbers the
+ * network itself reads (`POLICY_FEATURES`). Nothing here is a story about a life,
+ * and nothing is a goal: the gain a chooser is shown is the gain the body's own
+ * stores measured, and a chooser can only decide which of these lives the next step
+ * reads and how much weight it carries.
+ *
+ * The reflex choice is included as the yardstick, in the same shape the answer must
+ * have: a model that agrees with it costs a step nothing, and a model that disagrees
+ * says why. That is also what makes the measurement honest — an answer is compared
+ * against what the world would have chosen with no model at all.
+ */
+export interface CurationObservation {
+  /** The simulated minute the choice is being made for. */
+  minute: number;
+  mind: {
+    /** Training steps this mind has taken. */
+    steps: number;
+    /** What its acts give on average — the reference every gain is measured against. */
+    baseline: number;
+    /** Mean advantage of the last batch it read. */
+    advantage: number;
+    /** Experiences it holds. */
+    pool: number;
+    /** The minute of the last step. */
+    trainedAt: number;
+    /** Share of the pool it has read at least once. */
+    coverage: number;
+  };
+  /** How many experiences the next step reads. */
+  batch: number;
+  bounds: { creditMin: number; creditMax: number };
+  candidates: Array<{
+    id: string;
+    /** Whose life it was: provenance, never a feature. */
+    body: string;
+    minute: number;
+    act: string;
+    gain: number;
+    advantage: number;
+    /** Times a step has already read it. */
+    read: number;
+    situation: Record<string, number>;
+  }>;
+  /** How many experiences were left out of the question, and why: a context budget. */
+  omitted: number;
+  reflex: Array<{ id: string; credit: number }>;
+}
+
+/** The outer shape of an answer about a batch. Semantics — which ids exist — are the caller's. */
+export const CurationSchema = z.object({
+  picks: z.array(z.object({
+    id: z.string().max(96),
+    credit: z.number().finite(),
+    why: z.string().max(160).optional(),
+  })).min(1).max(2 * POLICY.BATCH),
+  because: z.string().max(240).optional(),
+});
+
+export interface CurationVerdict {
+  curation: BatchCuration | null;
+  /** Why an answer was refused. `null` when it was accepted. */
+  reason: string | null;
+}
+
+/**
+ * Validate what a chooser said about a batch. The shape is zod's; the semantics are
+ * the world's: an id that is not in the pool names a life nobody lived, an emphasis
+ * outside the bounds is a step the weights cannot survive, and more picks than a
+ * step reads are cut, not queued.
+ *
+ * An answer that survives is a `BatchCuration` with the chooser's name in it and
+ * `readAt: null`: one step will read it and mark it read, so the same choice is
+ * never the batch of two hours.
+ */
+export function parseCuration(
+  raw: unknown,
+  ctx: { tick: number; by: string; ids: Set<string>; batch: number; creditMin: number; creditMax: number },
+): CurationVerdict {
+  const parsed = CurationSchema.safeParse(raw);
+  if (!parsed.success) return { curation: null, reason: 'schema' };
+  const seen = new Set<string>();
+  const picks: BatchPick[] = [];
+  for (const pick of parsed.data.picks) {
+    if (!ctx.ids.has(pick.id) || seen.has(pick.id)) continue;
+    seen.add(pick.id);
+    picks.push({
+      id: pick.id,
+      credit: Math.min(ctx.creditMax, Math.max(ctx.creditMin, pick.credit)),
+      ...(pick.why ? { why: pick.why } : {}),
+    });
+    if (picks.length >= ctx.batch) break;
+  }
+  if (!picks.length) return { curation: null, reason: 'no-known-experience' };
+  return {
+    curation: {
+      tick: ctx.tick,
+      by: ctx.by,
+      picks,
+      because: parsed.data.because ?? '',
+      readAt: null,
+    },
+    reason: null,
+  };
+}
+
+/**
+ * The question asked of the chain: what should this mind learn from next.
+ *
+ * It is asked outside the tick, on a cadence, and it never computes anything: what
+ * comes back is a list of ids and numbers, validated above, and the gradient is
+ * still the world's own. With the chain off this question is not asked at all and
+ * the world's own label is the batch (see `labelWorldBatch`).
+ */
+export function curationSystem(): string {
+  return [
+    'You choose what one shared mind learns from next. You are not a narrator, you do not speak to anyone, and you do not compute anything: a machine takes the gradient, and your whole answer is which experiences it reads and how much each of them counts.',
+    'The candidates are lives already lived: each one is a body, a minute, an act it took, and the gain its own body measured (positive for what its stores gained, negative for what they spent). The gain is not yours to invent, change or weigh against anything else — you may only decide whether a step should read it.',
+    'The situation block is the body\'s physical state at that act, in the same numbers the mind reads: fractions of its stores, the air, the ground, who it holds in mind. Read it to judge whether an experience is like the ones already read or unlike them.',
+    'Read means twice: `read` says how many steps have already learned from an experience. Reading the same life again teaches nothing new.',
+    'Reply with one JSON object and nothing else, with exactly these keys:',
+    `{"picks":[{"id":"<candidate id>","credit":<${POLICY.CREDIT_MIN}-${POLICY.CREDIT_MAX}>,"why":"<one short physical reason>"}],"because":"<one short reason for the batch as a whole>"}`,
+    `Rules: at most ${POLICY.BATCH} picks; only ids from the candidates, each at most once; credit is how much that experience counts in the step, between ${POLICY.CREDIT_MIN} and ${POLICY.CREDIT_MAX}.`,
+    'The reflex block is what the world would have chosen with no one asking: you may agree with it, change part of it, or say nothing (an empty or absent answer is refused and the world uses its own choice). Prefer what differs from what has been read, what the mind has measured least, and what its acts gave furthest from what they usually give.',
+  ].join('\n');
+}
+
+export function curationPrompt(obs: CurationObservation): { system: string; user: string } {
+  return { system: curationSystem(), user: JSON.stringify(obs) };
+}
+
+/**
+ * The observation a chooser is given: the newest `POLICY.CURATE_CANDIDATES`
+ * experiences of the pool, the mind's own statistics, and the reflex labeling of the
+ * same pool beside them. Deterministic — the same pool at the same minute always
+ * asks the same question, which is what lets a journal be replayed.
+ */
+export function curationObservation(rec: PolicyRecord, tick: number, reflex: BatchCuration): CurationObservation {
+  const newest = rec.pool.slice(-POLICY.CURATE_CANDIDATES);
+  return {
+    minute: tick,
+    mind: {
+      steps: rec.steps,
+      baseline: round(rec.baseline, 4),
+      advantage: round(rec.advantage, 4),
+      pool: rec.pool.length,
+      trainedAt: rec.trainedAt,
+      coverage: round(rec.pool.length ? rec.pool.filter((s) => (s.used ?? 0) > 0).length / rec.pool.length : 0, 3),
+    },
+    batch: POLICY.BATCH,
+    bounds: { creditMin: POLICY.CREDIT_MIN, creditMax: POLICY.CREDIT_MAX },
+    candidates: newest.map((s) => ({
+      id: sampleId(s),
+      body: s.bodyId,
+      minute: s.tick,
+      act: POLICY_ACTIONS[s.action],
+      gain: round(s.gain, 4),
+      advantage: round(s.gain - rec.baseline, 4),
+      read: s.used ?? 0,
+      situation: Object.fromEntries(POLICY_FEATURES.map((f, i) => [f, round(s.features[i], 3)])),
+    })),
+    omitted: Math.max(0, rec.pool.length - newest.length),
+    reflex: reflex.picks.map((p) => ({ id: p.id, credit: round(p.credit, 3) })),
+  };
 }
 
 function round(v: number, digits: number): number {

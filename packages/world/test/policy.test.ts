@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { POLICY_ACTIONS, POLICY_FEATURES } from '@ais/policy';
+import { POLICY_ACTIONS, POLICY_FEATURES, sampleId } from '@ais/policy';
 import {
-  BODY, BodyWorld, POLICY, findSpawn, freshWorldPolicy, learningOf, newBodyPolicy, noteGain, normalizeBodyPolicy,
-  recordSituation, gainOf, settlePolicy, situationVector, spawnBand, stepBodies, type Body, type PolicyRecord,
+  BODY, BodyWorld, POLICY, curationInForce, findSpawn, freshWorldPolicy, labelWorldBatch,
+  learningOf, newBodyPolicy, noteGain, normalizeBodyPolicy, normalizeWorldPolicy, poolCoverage, recordSituation,
+  gainOf, settlePolicy, situationVector, spawnBand, stepBodies, trainPolicy, type Body, type PolicyRecord,
 } from '../src/index';
 
 /**
@@ -247,5 +248,174 @@ describe('the parameters of the mechanism are the documented ones', () => {
     expect(POLICY.PROOF_WINDOW).toBeGreaterThan(1);
     expect(POLICY.DEATH_PENALTY).toBeGreaterThan(0);
     expect(BODY.BAND_SIZE).toBeGreaterThan(0);
+  });
+
+  it('keeps the batch curating within the bounds it declares', () => {
+    expect(POLICY.CREDIT_MIN).toBeGreaterThan(0);
+    expect(POLICY.CREDIT_MAX).toBeGreaterThan(POLICY.CREDIT_MIN);
+    expect(POLICY.NOVELTY_WEIGHT).toBeGreaterThanOrEqual(0);
+    expect(POLICY.NOVELTY_WEIGHT).toBeLessThanOrEqual(1);
+    expect(POLICY.NOVELTY_SCALE).toBeGreaterThan(0);
+    expect(POLICY.RECENCY_MINUTES).toBeGreaterThan(0);
+    expect(POLICY.CURATE_CANDIDATES).toBeGreaterThanOrEqual(POLICY.BATCH);
+    expect(POLICY.CURATE_STALE_MINUTES).toBeGreaterThanOrEqual(POLICY.TRAIN_EVERY_MINUTES);
+  });
+});
+
+/**
+ * What a batch is made of (S5). The constitution says the pipeline that curates a
+ * batch is the LLM chain and, when it is off, the equivalent labeling computed from
+ * the measured outcomes — and training never blocks. So the labeling is tested the
+ * way a body's learning is: on what it reads, not on what it says.
+ */
+describe('what a batch is made of', () => {
+  /** A pool of `n` lived experiences of different bodies, situations and gains. */
+  function lived(n: number): PolicyRecord {
+    const rec = freshWorldPolicy(4242);
+    let s = 77;
+    const rnd = (): number => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = 0; i < n; i++) {
+      rec.pool.push({
+        bodyId: `b${i % 6}`,
+        tick: 1_000 + i * 60,
+        features: POLICY_FEATURES.map(() => rnd()),
+        action: i % POLICY_ACTIONS.length,
+        gain: (rnd() - 0.4) * 0.8,
+      });
+    }
+    return rec;
+  }
+
+  const ids = (curation: ReturnType<typeof labelWorldBatch>): Set<string> => new Set(curation.picks.map((p) => p.id));
+  /** The experiences a mind has actually read, by their own keys. */
+  const read = (rec: PolicyRecord): Set<string> =>
+    new Set(rec.pool.filter((s) => (s.used ?? 0) > 0).map((s) => sampleId(s)));
+
+  it('labels the same pool at the same minute the same way, twice', () => {
+    const rec = lived(80);
+    const first = JSON.stringify(labelWorldBatch(rec, 5_000));
+    const second = JSON.stringify(labelWorldBatch(rec, 5_000));
+    expect(second).toBe(first);
+    // And it is not the order the experiences were pushed in: reversing the pool
+    // leaves the same choice, because the order is by score and then by key.
+    const reversed = lived(80);
+    reversed.pool.reverse();
+    expect(JSON.stringify(labelWorldBatch(reversed, 5_000))).toBe(first);
+  });
+
+  it('does not read the same window hour after hour', () => {
+    const rec = lived(120);
+    const first = trainPolicy(rec, 5_000);
+    expect(first).not.toBeNull();
+    const before = read(rec);
+    expect(before.size).toBe(POLICY.BATCH);
+    const again = labelWorldBatch(rec, 5_060);
+    const overlap = [...ids(again)].filter((id) => before.has(id)).length;
+    // A batch chosen by what has just happened overlaps with the last one almost
+    // entirely; a mind that reads what it has already read learns nothing new.
+    expect(overlap).toBeLessThan(POLICY.BATCH * 0.5);
+  });
+
+  it('prefers a situation nobody has read yet, at equal gain', () => {
+    const rec = freshWorldPolicy(99);
+    const same = POLICY_FEATURES.map(() => 0.4);
+    const odd = POLICY_FEATURES.map((_, i) => (i % 2 ? 0.95 : 0.05));
+    rec.pool.push({ bodyId: 'a', tick: 5_000, features: same, action: 0, gain: 0.1, used: 1 });
+    rec.pool.push({ bodyId: 'b', tick: 5_060, features: same, action: 0, gain: 0.1, used: 1 });
+    rec.pool.push({ bodyId: 'c', tick: 5_120, features: odd, action: 0, gain: 0.1, used: 1 });
+    const curation = labelWorldBatch(rec, 5_200);
+    // Equal gain, equal number of readings: the only thing that differs is how far
+    // the situation stands from the ones already read, and that is what decides.
+    expect(curation.picks[0].id).toBe(sampleId({ bodyId: 'c', tick: 5_120, action: 0 }));
+    expect(curation.picks[0].credit).toBeGreaterThan(curation.picks[1].credit);
+  });
+
+  it('bounds what one loud experience can carry, and does not let it crowd the batch out', () => {
+    const rec = lived(40);
+    rec.pool.push({ bodyId: 'lost', tick: 5_000, features: POLICY_FEATURES.map(() => 0.5), action: 1, gain: -POLICY.DEATH_PENALTY });
+    const curation = labelWorldBatch(rec, 5_200);
+    const loud = curation.picks.find((p) => p.id === sampleId({ bodyId: 'lost', tick: 5_000, action: 1 }));
+    expect(loud).toBeDefined();
+    expect(loud!.credit).toBeLessThanOrEqual(POLICY.CREDIT_MAX);
+    // The loudest thing a band has lived is one experience of a batch, not the
+    // batch: session 49 measured a pool whose every hour was the same death.
+    expect(curation.picks.length).toBeGreaterThan(10);
+    const mean = curation.picks.reduce((sum, p) => sum + p.credit, 0) / curation.picks.length;
+    expect(mean).toBeLessThan(POLICY.CREDIT_MAX);
+  });
+
+  it('reads a choice that arrived from outside, once, and with the emphasis it was given', () => {
+    const rec = lived(40);
+    const chosen = rec.pool.slice(0, 3).map((s, i) => ({
+      id: sampleId(s),
+      credit: [2.5, 0.1, 1][i],
+      why: 'it is the one that taught something',
+    }));
+    rec.curation = { tick: 5_000, by: 'a-model-that-answered', picks: chosen, because: 'three lives that stood out', readAt: null };
+    const step = trainPolicy(rec, 5_060);
+    expect(step).not.toBeNull();
+    expect(step!.samples).toBe(3);
+    // The ids the chooser named are exactly the experiences the step read, and no
+    // other body's life was touched.
+    const read = rec.pool.filter((s) => (s.used ?? 0) > 0).map((s) => sampleId(s)).sort();
+    expect(read).toEqual(chosen.map((p) => p.id).sort());
+    // Credits the world cannot carry are clamped, and the step divides by the total:
+    // emphasis decides what is read, not how far the weights move.
+    expect(step!.emphasis).toBeGreaterThan(POLICY.CREDIT_MIN);
+    expect(step!.emphasis).toBeLessThanOrEqual(POLICY.CREDIT_MAX);
+    expect(rec.curation!.by).toBe('a-model-that-answered');
+    expect(rec.curation!.readAt).toBe(5_060);
+    // Read once: the next step has nothing waiting and labels the pool itself.
+    expect(curationInForce(rec, 5_120)).toBeNull();
+  });
+
+  it('ignores a choice about a world that has moved on', () => {
+    const rec = lived(80);
+    const chosen = rec.pool.slice(0, 2).map((s) => ({ id: sampleId(s), credit: 1 }));
+    rec.curation = {
+      tick: 5_060 - POLICY.CURATE_STALE_MINUTES - 1,
+      by: 'a-model-that-answered-late',
+      picks: chosen,
+      because: '',
+      readAt: null,
+    };
+    expect(curationInForce(rec, 5_060)).toBeNull();
+    const step = trainPolicy(rec, 5_060);
+    expect(step!.samples).toBeGreaterThan(2);
+    expect(rec.curation!.by).toBe('reflex');
+  });
+
+  it('reads a share of what the band lived that grows as it lives', () => {
+    const rec = lived(120);
+    expect(poolCoverage(rec)).toBe(0);
+    trainPolicy(rec, 5_000);
+    const afterOne = poolCoverage(rec);
+    trainPolicy(rec, 5_060);
+    const afterTwo = poolCoverage(rec);
+    trainPolicy(rec, 5_120);
+    const afterThree = poolCoverage(rec);
+    // Each step reads what it has not read: coverage is the measure of that, and a
+    // queue of the newest experiences cannot rise this way — it re-reads itself.
+    expect(afterOne).toBeCloseTo(POLICY.BATCH / 120, 9);
+    expect(afterTwo).toBeGreaterThan(afterOne);
+    expect(afterThree).toBeGreaterThan(afterTwo);
+    expect(afterThree).toBeGreaterThan(0.6);
+  });
+
+  it('drops a snapshot choice that points at a life no longer in the pool', () => {
+    const rec = lived(40);
+    const gone = { bodyId: 'vanished', tick: 1, action: 0 };
+    const raw = {
+      ...rec,
+      curation: { tick: 1, by: 'x', picks: [{ id: sampleId(gone), credit: 1 }], because: '', readAt: null },
+    };
+    const back = normalizeWorldPolicy(raw, 4242);
+    expect(back.curation).toBeNull();
+    // A record written before this existed loads as a record with nothing waiting.
+    expect(normalizeWorldPolicy({ ...rec, curation: undefined }, 4242).curation).toBeNull();
+    expect(normalizeWorldPolicy({ ...rec, pool: rec.pool.map((s) => ({ ...s, used: 3 })) }, 4242).pool[0].used).toBe(3);
   });
 });

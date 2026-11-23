@@ -2,7 +2,7 @@ import {
   BODY, BodyWorld, DECAY, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
-  learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, ruleSignature, spawnBand,
+  learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   keptCompany, releaseTalk, talkMinutes,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
@@ -1224,6 +1224,16 @@ export function policySummary(rt: WorldRuntime): {
   acts: number;
   demonstrated: number;
   notYet: number;
+  /** Share of the pool the policy has actually read, 0..1. */
+  coverage: number;
+  /** The batch in force or last read: who chose it, out of what, and why. */
+  batch: {
+    by: string;
+    tick: number;
+    picks: number;
+    because: string;
+    readAt: number | null;
+  } | null;
 } {
   let demonstrated = 0;
   let notYet = 0;
@@ -1244,6 +1254,16 @@ export function policySummary(rt: WorldRuntime): {
     acts,
     demonstrated,
     notYet,
+    coverage: round(poolCoverage(rt.sim.policy), 3),
+    batch: rt.sim.policy.curation
+      ? {
+          by: rt.sim.policy.curation.by,
+          tick: round(rt.sim.policy.curation.tick, 1),
+          picks: rt.sim.policy.curation.picks.length,
+          because: rt.sim.policy.curation.because,
+          readAt: rt.sim.policy.curation.readAt === null ? null : round(rt.sim.policy.curation.readAt, 1),
+        }
+      : null,
   };
 }
 

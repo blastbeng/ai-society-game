@@ -19,16 +19,17 @@
  */
 
 import {
-  BODY, COLLECTIVE, NAMING, ONTOLOGY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate, copyWord,
-  factsOfBody, knows, nameIdea, nameText, openTalk, proposeFromHistory, reflexChoices, ruleSignature, talkCandidate,
-  wordFor, worldTime,
+  BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate,
+  copyWord, curationInForce, factsOfBody, knows, labelWorldBatch, nameIdea, nameText, openTalk, poolCoverage,
+  proposeFromHistory, reflexChoices, ruleSignature, talkCandidate, wordFor, worldTime,
   type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
+import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
 // The will lives behind its own entry point so that the browser bundle never
 // carries the validator (zod) for a decision that is made on the server.
 import {
-  collectivePrompt, inventionPrompt, observe, observeCollective, observeForInvention,
-  parseConceptClaim, parseIntention, willPrompt,
+  collectivePrompt, curationObservation, curationPrompt, inventionPrompt, observe, observeCollective, observeForInvention,
+  parseConceptClaim, parseCuration, parseIntention, willPrompt,
   type Intention,
 } from '@ais/world/will';
 import {
@@ -49,11 +50,12 @@ export interface JournalEntry {
   bodyId: string;
   /**
    * What was asked: an order for the next step (`intention`), an idea about one
-   * of the body's own outcomes (`concept`) or what a group of bodies should do
-   * together (`collective`). Absent in a snapshot written before the open
-   * ontology existed, where every entry was an intention.
+   * of the body's own outcomes (`concept`), what a group of bodies should do
+   * together (`collective`), what a mind should learn from next (`curate`), a
+   * name or a word. Absent in a snapshot written before the open ontology
+   * existed, where every entry was an intention.
    */
-  kind?: 'intention' | 'concept' | 'collective' | 'name' | 'talk';
+  kind?: 'intention' | 'concept' | 'collective' | 'name' | 'talk' | 'curate';
   /**
    * The minds a collective answer bound, when the question was asked of a group:
    * the seed body's own id is `bodyId`, the rest are here. Kept because replay
@@ -146,6 +148,27 @@ export interface WillStatus {
   refusedWords: number;
   lastNameConceptTick: number | null;
   /**
+   * How often the world asks what its shared mind should learn from next (S5).
+   *
+   * The constitution's clause that the pipeline curating the training batch is
+   * driven by the chain, made into a question: a model is shown the lives the band
+   * has lived — each one a body, a minute, an act, the gain its own stores
+   * measured, and how many times it has already been read — and decides which of
+   * them the next step reads and how much each counts. It is asked outside the
+   * tick; with the chain off, late or refusing, the world labels the batch from the
+   * measured outcomes itself. `curatedBy` says which of the two the mind last read.
+   */
+  curateMinutes: number;
+  /** Choices a model made that a step read. */
+  curated: number;
+  /** Choices refused: a sentence about lives the band never lived, or with no shape. */
+  refusedCuration: number;
+  lastCurateTick: number | null;
+  /** Who the batch in force was chosen by: `reflex`, or the model that answered. */
+  curatedBy: string | null;
+  /** Share of the band's lived experience the shared mind has actually read. */
+  coverage: number;
+  /**
    * The council's own clock: how many questions are outstanding, how many the
    * real-time floor or the ceiling has held back since the process started, and
    * the floor itself. A world observed at 8192x shows its cost here.
@@ -169,6 +192,8 @@ export interface DeliberatorOptions {
   wordMinutes?: number;
   /** How often the world lets two people who could speak do it, simulated minutes. */
   talkMinutes?: number;
+  /** How often the world asks what its shared mind should learn from next, simulated minutes. */
+  curateMinutes?: number;
   /**
    * The language the people of this world are *heard* in. The words are the
    * interface's translation of what the bodies say, exactly as the chronicle
@@ -218,6 +243,7 @@ export class Deliberator {
   private readonly conveneCadence: number;
   private readonly namingCadence: number;
   private readonly wordCadence: number;
+  private readonly curateCadence: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
   private readonly talkCadence: number;
   private readonly talkLang: SpeechLang;
@@ -250,6 +276,11 @@ export class Deliberator {
   private lastTalkTick: number | null = null;
   private talkInFlight = false;
   private talked = 0;
+  /** Who is choosing what the shared mind learns from, and how often it was asked. */
+  private lastCurateTick: number | null = null;
+  private curateInFlight = false;
+  private curated = 0;
+  private refusedCuration = 0;
   /** The real clock the floor is measured on, and the floor itself. */
   private readonly minRealMs: number;
   private readonly maxInFlight: number;
@@ -298,6 +329,10 @@ export class Deliberator {
     // two people standing near each other, asked what they say. It has its own
     // cadence, its own hold and its own silence.
     this.talkCadence = opts.talkMinutes ?? TALK.CADENCE_MINUTES;
+    // What a mind learns from is chosen rarely: a batch is thirty-two hours of a
+    // band's life, and a choice about it made every hour would be a choice about
+    // almost nothing new. The world's own label fills every step in between.
+    this.curateCadence = opts.curateMinutes ?? POLICY.CURATE_EVERY_MINUTES;
     this.talkLang = opts.talkLang ?? 'it';
     this.broadcast = opts.broadcast ?? null;
     this.emit = opts.emit ?? null;
@@ -342,7 +377,14 @@ export class Deliberator {
     return !!this.client?.enabled;
   }
 
-  status(journal: number): WillStatus {
+  /**
+   * What the world answers through the chain, and what it answers without one.
+   *
+   * `policy` is the shared mind's own record: the two numbers about who curates a
+   * training batch are read from the state rather than from a counter, because the
+   * state is what the next step will actually read.
+   */
+  status(journal: number, policy: PolicyRecord | null = null): WillStatus {
     return {
       enabled: this.enabled,
       lastAskTick: this.lastAskTick,
@@ -372,6 +414,14 @@ export class Deliberator {
       namedIdeas: this.namedIdeas,
       refusedWords: this.refusedWords,
       lastNameConceptTick: this.lastNameConceptTick,
+      curateMinutes: this.curateCadence,
+      curated: this.curated,
+      refusedCuration: this.refusedCuration,
+      lastCurateTick: this.lastCurateTick,
+      // The state answers this, not a counter: whoever chose the batch the mind
+      // last read, and what share of the band's life that batch was drawn from.
+      curatedBy: policy?.curation?.by ?? null,
+      coverage: policy ? poolCoverage(policy) : 0,
       outstanding: this.outstanding,
       heldBack: this.heldBack,
       minRealMs: this.minRealMs,
@@ -541,6 +591,122 @@ export class Deliberator {
         },
       }, rt);
     }
+  }
+
+  /**
+   * Ask what the shared mind should learn from next, if it is time (S5).
+   *
+   * This is the fourth question the world asks, and the only one that is not about
+   * a body: a mind is one network shared by the whole band, and which of the band's
+   * lives the next training step reads decides what it becomes. The constitution
+   * puts that pipeline on the chain — credit assignment, case priority, curriculum —
+   * and forbids it from ever blocking a step: with the chain off, late or refusing,
+   * `labelWorldBatch` chooses the batch from the measured outcomes, and the world
+   * trains either way.
+   *
+   * Like the others it is asked outside the tick and never awaited. The answer, if
+   * it comes, waits in the policy record for the next step to read it once.
+   */
+  maybeCurate(rt: WorldRuntime): Promise<void> | null {
+    if (!this.client?.enabled || this.curateInFlight) return null;
+    const tick = rt.row.tick;
+    if (this.lastCurateTick != null && tick - this.lastCurateTick < this.curateCadence) return null;
+    // A mind with nothing in its pool has nothing to choose between; asking a model
+    // to curate an empty window would be a question about nothing.
+    if (rt.sim.policy.pool.length < POLICY.MIN_SAMPLES) return null;
+    if (!this.gate('curate')) return null;
+    this.lastCurateTick = tick;
+    this.curateInFlight = true;
+    return this.curate(rt, tick).finally(() => { this.curateInFlight = false; this.settled(); });
+  }
+
+  private async curate(rt: WorldRuntime, tick: number): Promise<void> {
+    const rec = rt.sim.policy;
+    // The world's own labeling, asked first: it is the yardstick the answer is
+    // shown beside and the choice the world makes if nobody answers.
+    const reflex = labelWorldBatch(rec, tick);
+    let curation: BatchCuration | null = null;
+    let model: string | null = null;
+    let answer = '';
+    let latencyMs = 0;
+    let via: 'network' | 'cache' | 'outcome' = 'outcome';
+    let reason: string | null = null;
+    const ids = new Set(rec.pool.map(sampleId));
+
+    if (this.client?.enabled) {
+      try {
+        const input = curationObservation(rec, tick, reflex);
+        const prompt = curationPrompt(input);
+        const completion = await this.client.complete(
+          [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+          { json: true },
+        );
+        model = completion.model;
+        answer = completion.content;
+        latencyMs = completion.latencyMs;
+        via = completion.via;
+        const verdict = parseCuration(jsonFromText(completion.content), {
+          tick,
+          by: completion.model,
+          ids,
+          batch: POLICY.BATCH,
+          creditMin: POLICY.CREDIT_MIN,
+          creditMax: POLICY.CREDIT_MAX,
+        });
+        if (verdict.curation) {
+          curation = verdict.curation;
+          this.curated++;
+        } else {
+          reason = verdict.reason;
+          this.refusedCuration++;
+        }
+        this.lastError = null;
+      } catch (err) {
+        this.lastError = said(err);
+      }
+    }
+
+    if (!curation) {
+      // A refusal is part of what happened, and it is cheap to record: it is the
+      // only way to tell a world whose chain never answered from one whose chain
+      // answered and was refused. The reflex batch needs no journal — it is a pure
+      // function of the state, so a replay labels the same one.
+      if (model != null || reason != null) {
+        rt.sim.journal.push({
+          tick, bodyId: '', kind: 'curate', model, latencyMs, via,
+          input: { pool: rec.pool.length, batch: POLICY.BATCH, reflex: reflex.picks.length },
+          answer, intention: null, accepted: false, reason,
+        });
+      }
+      return;
+    }
+
+    // The band lived while the model was thinking: a choice about an experience the
+    // pool has already let go is not a choice, so only the lives still there are
+    // delivered. What is left is written into the record, where the next step finds
+    // it and marks it read.
+    const still = new Set(rt.sim.policy.pool.map(sampleId));
+    const picks = curation.picks.filter((p) => still.has(p.id));
+    if (!picks.length) return;
+    rt.sim.policy.curation = { ...curation, picks };
+    rt.sim.journal.push({
+      tick, bodyId: '', kind: 'curate', model, latencyMs, via,
+      input: { pool: rec.pool.length, batch: POLICY.BATCH, reflex: reflex.picks.length, picked: picks.length },
+      answer, intention: null, accepted: true, reason: null,
+    });
+    // The chronicle says so when it is news: a mind that was told what to learn
+    // from is an event in the world's own history, and the sheet shows who chose.
+    this.emit?.({
+      kind: 'curate',
+      severity: 0.2,
+      data: {
+        state: 'curated',
+        by: curation.by,
+        picked: picks.length,
+        pool: rt.sim.policy.pool.length,
+        because: curation.because,
+      },
+    }, rt);
   }
 
   private async ask(rt: WorldRuntime, bodyId: string, tick: number): Promise<void> {

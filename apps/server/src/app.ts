@@ -513,7 +513,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
       digest: stateDigest(row, rt.sim, store.countEvents(row.id)),
       will: (() => {
-        const status = deliberator.status(rt.sim.journal.length);
+        const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
         return { enabled: status.enabled, asked: status.asked, accepted: status.accepted, refused: status.refused, journal: status.journal };
       })(),
     };
@@ -1307,7 +1307,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
     if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
-    const status = deliberator.status(rt.sim.journal.length);
+    const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
     // The last deliberations, newest first: the payload is paginated, the
     // journal itself is state and is never truncated.
     const limit = Math.max(1, Math.min(50, Number((req.query as { limit?: string }).limit || 10) || 10));
@@ -1612,6 +1612,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
             // own state before any word exists; what they say is asked here, and
             // arrives later, into history.
             void deliberator.maybeTalk(rt);
+            // The seventh question is the one the mind asks of itself: out of
+            // everything the band has lived, which experiences are worth
+            // learning from first. Asked here, outside the tick, and answered
+            // by the same measured outcomes when no model is there to answer.
+            void deliberator.maybeCurate(rt);
             continue;
           }
           void deliberator.maybe(rt);

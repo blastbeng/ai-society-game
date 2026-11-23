@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  POLICY_ACTIONS, POLICY_FEATURES, POLICY_SHAPE, argmax, featureVector, forward, newPolicy, normalizePolicy,
-  policyHash, sample, train, type PolicyRecord, type PolicySample,
+  POLICY_ACTIONS, POLICY_FEATURES, POLICY_SHAPE, argmax, batchOf, featureVector, forward, newPolicy,
+  normalizePolicy, policyHash, sample, sampleId, train, type PolicyRecord, type PolicySample,
 } from '../src';
+
+/** The same mind twice: a fresh policy of one seed is a pure function of that seed. */
+function twin(): [PolicyRecord, PolicyRecord] {
+  return [newPolicy(31), newPolicy(31)];
+}
 
 /** The share of a decision left to chance: the world's documented default. */
 const EXPLORE = 0.1;
@@ -221,5 +226,113 @@ describe('a policy read back from a snapshot', () => {
     const back = normalizePolicy({ ...rec, pool: [good, { bodyId: 3 }, { ...good, action: 99 }, { ...good, gain: Number.NaN }] }, 4);
     expect(back.pool).toHaveLength(1);
     expect(back.pool[0]).toEqual(good);
+  });
+
+  it('keeps a batch choice only while the lives it names are still in the pool', () => {
+    const rec = newPolicy(4);
+    const lived = sampleOf(situation(), 1, 0.2);
+    rec.pool.push(lived);
+    const mine = {
+      tick: 12,
+      by: 'a-model',
+      picks: [{ id: sampleId(lived), credit: 1.5, why: 'it taught something' }],
+      because: 'one life that stood out',
+      readAt: null,
+    };
+    expect(normalizePolicy({ ...rec, curation: mine }, 4).curation).toEqual(mine);
+    // A choice about a life that has left the window is a choice about nothing.
+    expect(normalizePolicy({ ...rec, curation: { ...mine, picks: [{ id: 'nobody|1|0', credit: 1 }] } }, 4).curation).toBeNull();
+    // A record written before a batch was ever curated loads with nothing waiting.
+    expect(normalizePolicy(rec, 4).curation).toBeNull();
+  });
+});
+
+/**
+ * The emphasis a batch is read with (S5). A curated batch must change *what* the
+ * mind learns from and not how far the weights move: the step is divided by the
+ * total emphasis, so the same learning rate still means the same step.
+ */
+describe('the emphasis a batch is read with', () => {
+  const options = { lr: 0.05, baselineTau: 24, explore: EXPLORE, creditMin: 0.25, creditMax: 2 };
+
+  it('takes exactly the step it took before when nobody curated', () => {
+    const [plain, curated] = twin();
+    const batch = [sampleOf(situation(0.2), 0, 0.4), sampleOf(situation(0.6), 2, -0.3)];
+    const a = train(plain, batch, { lr: 0.05, baselineTau: 24, explore: EXPLORE });
+    const b = train(curated, batch.map((s) => ({ ...s, credit: 1 })), options);
+    expect(curated.w1).toEqual(plain.w1);
+    expect(curated.w2).toEqual(plain.w2);
+    expect(curated.b1).toEqual(plain.b1);
+    expect(curated.b2).toEqual(plain.b2);
+    expect(curated.baseline).toBe(plain.baseline);
+    expect(a.emphasis).toBe(1);
+    expect(b.emphasis).toBe(1);
+    expect(curated.hash).toBe(plain.hash);
+  });
+
+  it('moves the weights as far as an uncurated batch of the same size, whatever the credits', () => {
+    const [plain, loud] = twin();
+    const one = sampleOf(situation(0.4), 1, 0.5);
+    train(plain, [one], { lr: 0.05, baselineTau: 24, explore: EXPLORE });
+    // One experience read with twice the emphasis is the same step divided by
+    // twice the emphasis: curating redistributes, it does not multiply.
+    const step = train(loud, [{ ...one, credit: 2 }], options);
+    expect(loud.w1).toEqual(plain.w1);
+    expect(loud.w2).toEqual(plain.w2);
+    expect(loud.hash).toBe(plain.hash);
+    expect(step.emphasis).toBe(2);
+    expect(step.samples).toBe(1);
+  });
+
+  it('prefers what it was told to prefer, inside a batch of the same size', () => {
+    const [even, biased] = twin();
+    const strong = sampleOf(situation(0.2), 0, 0.6);
+    const weak = sampleOf(situation(0.8), 3, 0.1);
+    const opts = { lr: 0.05, baselineTau: 24, explore: EXPLORE };
+    train(even, [strong, weak], opts);
+    const step = train(biased, [{ ...strong, credit: 2 }, { ...weak, credit: 0.5 }], options);
+    // Same batch, same total emphasis divided out of the step, different weight:
+    // the mind leaned toward the life it was told to lean toward.
+    expect(biased.w1).not.toEqual(even.w1);
+    expect(biased.hash).not.toBe(even.hash);
+    expect(step.samples).toBe(2);
+    expect(step.emphasis).toBeCloseTo(1.25, 9);
+  });
+
+  it('clamps an emphasis a step could not survive', () => {
+    const [bounded, absurd] = twin();
+    const s = sampleOf(situation(), 2, 0.3);
+    train(bounded, [{ ...s, credit: 2 }], options);
+    train(absurd, [{ ...s, credit: 1e12 }], options);
+    expect(absurd.w1).toEqual(bounded.w1);
+    expect(absurd.hash).toBe(bounded.hash);
+  });
+
+  it('learns nothing from an experience given no emphasis', () => {
+    const [both, alone] = twin();
+    const ignored = sampleOf(situation(0.1), 1, 0.9);
+    const read = sampleOf(situation(0.7), 2, -0.2);
+    train(both, [{ ...ignored, credit: 0 }, { ...read, credit: 1 }], { ...options, creditMin: 0 });
+    train(alone, [read], { lr: 0.05, baselineTau: 24, explore: EXPLORE });
+    expect(both.w1).toEqual(alone.w1);
+    expect(both.hash).toBe(alone.hash);
+  });
+
+  it('resolves a choice by the experience it names, and drops the ones that are gone', () => {
+    const rec = newPolicy(7);
+    const a = sampleOf(situation(0.2), 0, 0.3);
+    const b = sampleOf(situation(0.8), 1, -0.3);
+    rec.pool.push(a, b);
+    const picks = batchOf(rec, {
+      tick: 1, by: 'reflex', readAt: null, because: '',
+      picks: [
+        { id: sampleId(a), credit: 9 },
+        { id: sampleId(a), credit: 3 },
+        { id: 'nobody|9|0', credit: 1 },
+        { id: sampleId(b), credit: -4 },
+      ],
+    }, { batch: 4, creditMin: 0.25, creditMax: 2 });
+    expect(picks.map((p) => sampleId(p.sample))).toEqual([sampleId(a), sampleId(b)]);
+    expect(picks.map((p) => p.credit)).toEqual([2, 0.25]);
   });
 });

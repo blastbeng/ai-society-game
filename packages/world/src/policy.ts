@@ -1,12 +1,16 @@
 import {
   POLICY_ACTIONS,
   POLICY_FEATURES,
+  batchCoverage,
+  batchOf,
   featureVector,
   forward,
+  labelBatch,
   newPolicy,
   normalizePolicy,
   sample,
   train,
+  type BatchCuration,
   type PolicyFeature,
   type PolicyRecord,
   type PolicySample,
@@ -283,27 +287,104 @@ export function trainingDue(rec: PolicyRecord, tick: number): boolean {
 }
 
 /**
- * One training step, drawn from the pool.
+ * The world's own labeling of the next batch — the fallback the constitution asks
+ * for when the chain is off, degraded or refusing.
  *
- * The batch is the **newest** `BATCH` experiences: the ones the band has just
- * lived through. That is deliberate. An earlier version preferred the largest
- * |gain| on the grounds that those are where the world speaks loudest, and the
- * pool barely moved between two steps an hour apart, so the same thirty-two
- * extreme windows — a death here, a bad night there — were replayed every hour of
- * a thirty-day run while everything else was never seen twice. A batch that is a
- * queue is representative of what the policy is actually doing, and it is exactly
- * as reproducible on a replay, because the pool is state.
+ * It reads measured outcomes and nothing else: what each experience left (its
+ * advantage, compressed), how unlike the situations already read its situation was,
+ * how many times it has already been read, and how long ago it was. It is a pure
+ * function of the pool, so a world with no model anywhere still curates, and a
+ * replay labels the same batch.
+ *
+ * **Verdict on the batch this replaces (2026-11-23).** The newest `BATCH`
+ * experiences — session 49's fix for a pool of extremes replayed every hour — is a
+ * queue, and a queue carries the failure it was written to escape in another shape:
+ * it cannot tell an experience that mattered from one that was merely recent, and
+ * while a band's life is steady the newest thirty-two are thirty-two near copies of
+ * the same afternoon. Measured on three seeds over 30 simulated days
+ * (`scripts/measure-policy.ts`), the queue read a small share of what the band had
+ * lived while its pool kept growing, and a body whose loudest experience was the
+ * loss of a relative had that one experience re-read hour after hour. The label
+ * below is the same mechanism with the four things a mind actually learns from, and
+ * it is measured against the queue rather than asserted.
+ */
+export function labelWorldBatch(rec: PolicyRecord, tick: number): BatchCuration {
+  return labelBatch(rec, {
+    batch: POLICY.BATCH,
+    now: tick,
+    recencyMinutes: POLICY.RECENCY_MINUTES,
+    noveltyScale: POLICY.NOVELTY_SCALE,
+    noveltyWeight: POLICY.NOVELTY_WEIGHT,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+}
+
+/** The emphasis the world puts on a pick: the same clamp whoever chose it. */
+export function clampCredit(credit: number): number {
+  return Math.min(POLICY.CREDIT_MAX, Math.max(POLICY.CREDIT_MIN, Number.isFinite(credit) ? credit : 1));
+}
+
+/**
+ * The choice a step should read, or null when nothing is waiting for one.
+ *
+ * A choice is in force while it has not been read and the world it was made about
+ * has not moved past `POLICY.CURATE_STALE_MINUTES`. A model's answer that arrives
+ * late — after the band walked a day — is not read: the situations it described are
+ * no longer the ones the pool holds, and `batchOf` would find most of its ids gone.
+ */
+export function curationInForce(rec: PolicyRecord, tick: number): BatchCuration | null {
+  const c = rec.curation;
+  if (!c || c.readAt !== null || !c.picks.length) return null;
+  if (tick - c.tick > POLICY.CURATE_STALE_MINUTES) return null;
+  const picks = batchOf(rec, c, {
+    batch: POLICY.BATCH,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+  return picks.length ? c : null;
+}
+
+/**
+ * One training step, taken on the batch in force or on the world's own label.
+ *
+ * The step marks every experience it read (`used`), which is what lets the next
+ * label prefer a window nobody has read yet, and it stamps the choice it read so the
+ * sheet can say who the mind last learned from. Emphasis moves learning *inside* the
+ * batch: `train` divides the update by the total credit, so a curated step is no
+ * bigger than an uncurated one of the same size.
  */
 export function trainPolicy(rec: PolicyRecord, tick: number): PolicyStep | null {
   if (!trainingDue(rec, tick)) return null;
-  const batch = rec.pool.slice(-POLICY.BATCH);
-  const step = train(rec, batch, {
+  const chosen = curationInForce(rec, tick) ?? labelWorldBatch(rec, tick);
+  const picks = batchOf(rec, chosen, {
+    batch: POLICY.BATCH,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+  if (!picks.length) return null;
+  const examples = picks.map(({ sample, credit }) => {
+    // Reading is state, not a counter for a report: a mind that cannot tell which
+    // windows it has already learned from will learn from the same ones forever.
+    sample.used = (sample.used ?? 0) + 1;
+    return { ...sample, credit: clampCredit(credit) };
+  });
+  const step = train(rec, examples, {
     lr: POLICY.LR,
     baselineTau: POLICY.BASELINE_TAU,
     explore: POLICY.EXPLORE,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
   });
+  chosen.readAt = tick;
+  rec.curation = chosen;
   rec.trainedAt = tick;
   return step;
+}
+
+/** What share of the band's lived experience a mind has actually read. */
+export function poolCoverage(rec: PolicyRecord): number {
+  return batchCoverage(rec);
 }
 
 /**

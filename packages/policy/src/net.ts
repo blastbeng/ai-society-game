@@ -132,6 +132,76 @@ export interface PolicySample {
    * positive for what it gained, negative for what it spent or lost.
    */
   gain: number;
+  /**
+   * How many training steps have already read this experience.
+   *
+   * It is state and not a report: the only way a mind can know that a window has
+   * been learned from is to have counted the reading. Session 49 measured what
+   * happens without it — a batch chosen by size of gain replayed the same thirty-two
+   * extreme windows every hour of a thirty-day run while the rest of the pool was
+   * never seen twice — and a batch that is only a queue has the opposite failure:
+   * it cannot tell an experience that mattered from one that was merely recent.
+   * Absent means never read.
+   */
+  used?: number;
+}
+
+/**
+ * One experience chosen for a batch, with how much it counts in that step.
+ *
+ * The id is the sample's own key (`bodyId|tick|action`), never its place in the
+ * pool: the pool grows while a choice is in flight, and an index taken before a
+ * new experience arrived would point at a different life afterwards.
+ */
+export interface BatchPick {
+  id: string;
+  /** How much this experience counts, before the world clamps it. */
+  credit: number;
+  /** Why it was chosen, in the chooser's own words. The gradient never reads it. */
+  why?: string;
+}
+
+/**
+ * What the next batch is made of, and who decided it.
+ *
+ * This is S5's clause made executable: the pipeline that curates the batch is the
+ * LLM chain asked *outside* the tick, and what it says is data with provenance —
+ * it never computes a gradient. `by` records who chose: `reflex` for the world's
+ * own outcome-derived label, otherwise the model that answered. A step reads the
+ * curation in force, so the same state plus the same journal gives the same
+ * weights, with the chain on or off.
+ */
+export interface BatchCuration {
+  /** The simulated minute the choice was made. */
+  tick: number;
+  /** Who made it: `reflex`, or the name of the model that answered. */
+  by: string;
+  picks: BatchPick[];
+  /** The chooser's short reason, for the sheet. The engine does not read it. */
+  because: string;
+  /**
+   * The simulated minute a step read this choice, or null while it awaits one.
+   *
+   * A choice is read by exactly one step. Without this, a choice made this morning
+   * would be the batch of every hour until it went stale, and the pool would be
+   * trained on the same thirty-two lives — the exact failure the batch is meant to
+   * avoid. Kept after it is read, because the sheet says who the mind last learned
+   * from.
+   */
+  readAt: number | null;
+}
+
+/**
+ * The key of one experience: whose life it was, at what minute, doing what.
+ *
+ * A body takes at most one discretionary act per decision and a window shorter
+ * than the world's measurable minimum never becomes an experience, so no two
+ * experiences of one body share a minute. The action is in the key because a body
+ * that acted twice in the same minute — a step and a rest, one after the other —
+ * lived two different things.
+ */
+export function sampleId(sample: Pick<PolicySample, 'bodyId' | 'tick' | 'action'>): string {
+  return `${sample.bodyId}|${sample.tick}|${sample.action}`;
 }
 
 /**
@@ -174,6 +244,15 @@ export interface PolicyRecord {
   trainedAt: number;
   /** Experiences the trainer draws from, newest last (a training window, see `POLICY.POOL`). */
   pool: PolicySample[];
+  /**
+   * The batch choice in force, or null while the world's own label is what trains.
+   *
+   * It is written between two ticks, by whoever is curating, and read by the next
+   * step; it is state because it changes what the step does. An answer that came
+   * from a model reaches it through the journal, so a replay delivers the same
+   * choice to the same weights without a network.
+   */
+  curation: BatchCuration | null;
 }
 
 /** Deterministic 32-bit generator: init only, no clock, no `Math.random`. */
@@ -253,6 +332,7 @@ export function newPolicy(seed: number): PolicyRecord {
     advantage: 0,
     trainedAt: 0,
     pool: [],
+    curation: null,
   };
   rec.hash = policyHash(rec);
   rec.prevHash = rec.hash;
@@ -349,6 +429,14 @@ export interface PolicyStep {
   samples: number;
   /** Mean absolute advantage of the batch: how much the acts differed from each other. */
   advantage: number;
+  /**
+   * The mean emphasis the batch was read with: 1 when every experience counted the
+   * same, otherwise the average of the credits the batch was curated with. The
+   * step's *size* does not depend on it — the update is divided by the total
+   * emphasis — so curating moves learning inside a batch without making the step
+   * bigger than `lr` says it should be.
+   */
+  emphasis: number;
   /** The hash before and after, for the journal. */
   before: string;
   after: string;
@@ -374,13 +462,23 @@ export interface PolicyTrainOptions {
    * the body does not use.
    */
   explore: number;
+  /**
+   * The bounds an emphasis may not cross, for a batch that was curated. Absent
+   * means "read the emphasis as it was given", which is what an uncurated batch
+   * needs: every sample carries no credit and counts as one.
+   */
+  creditMin?: number;
+  creditMax?: number;
 }
 
 /**
  * One step of the policy gradient (REINFORCE with a running baseline).
  *
  * For each sample the gradient of `advantage · log π(a|s)` is taken through the
- * mixed policy, the softmax and the ReLU; the step is the mean over the batch.
+ * mixed policy, the softmax and the ReLU; the step is the batch's gradient divided
+ * by its *total* emphasis, so a batch someone curated and a batch nobody curated
+ * of the same size move the weights the same distance — curating decides what a
+ * mind learns from, not how hard it learns.
  * The update is local, deterministic and small, and the step is **reversible on
  * evidence**: if any weight comes out non-finite or past `WEIGHT_MAX` the weights
  * are put back exactly as they were and the step is reported as rejected, which
@@ -389,14 +487,34 @@ export interface PolicyTrainOptions {
  */
 export function train(
   rec: PolicyRecord,
-  samples: readonly PolicySample[],
+  samples: readonly TrainingExample[],
   options: PolicyTrainOptions,
 ): PolicyStep {
   const { lr, baselineTau } = options;
   const explore = Math.min(1, Math.max(0, options.explore));
   const before = rec.hash;
   if (!samples.length) {
-    return { samples: 0, advantage: 0, before, after: before, rejected: false };
+    return { samples: 0, advantage: 0, emphasis: 0, before, after: before, rejected: false };
+  }
+  // What each experience counts. A batch nobody curated carries no credit, and
+  // then every one of them counts as exactly one — which is the step such a batch
+  // has always taken. The bounds are the world's, so a choice that came from a
+  // model cannot ask for an emphasis a step cannot survive.
+  const creditMin = Number.isFinite(options.creditMin ?? 0) ? (options.creditMin ?? 0) : 0;
+  const creditMax = Number.isFinite(options.creditMax)
+    ? Math.max(creditMin, options.creditMax as number)
+    : Number.POSITIVE_INFINITY;
+  const credits = samples.map((s) => {
+    const raw = Number.isFinite(s.credit ?? 1) ? (s.credit ?? 1) : 1;
+    return Math.min(creditMax, Math.max(creditMin, raw));
+  });
+  // The step is divided by the *total* emphasis and not by the number of samples, so
+  // a curated batch moves the weights exactly as far as an uncurated one of the
+  // same size: curating decides what the mind learns from, not how hard it learns.
+  let creditSum = 0;
+  for (const c of credits) creditSum += c;
+  if (!(creditSum > 0)) {
+    return { samples: samples.length, advantage: 0, emphasis: 0, before, after: before, rejected: false };
   }
   const { features: nf, hidden: nh, actions: na } = POLICY_SHAPE;
   const keep = {
@@ -416,10 +534,25 @@ export function train(
   // hour — a few thousandths — so without the normalisation the same learning
   // rate would mean a different step in every situation. Normalised, a step is a
   // step of the weights and `lr` is a number a session can reason about.
+  // The spread is the mean advantage of the experiences the mind actually reads:
+  // an experience given no emphasis is not read, so it neither teaches nor sets the
+  // scale the teaching is measured against.
   let advantageSum = 0;
-  for (const sample of samples) advantageSum += Math.abs(sample.gain - rec.baseline);
-  const spread = Math.max(ADVANTAGE_FLOOR, advantageSum / samples.length);
-  for (const sample of samples) {
+  let read = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (credits[i] <= 0) continue;
+    advantageSum += Math.abs(samples[i].gain - rec.baseline);
+    read += 1;
+  }
+  const spread = Math.max(ADVANTAGE_FLOOR, advantageSum / Math.max(1, read));
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i];
+    // Emphasis moves the gradient and not the baseline: what the policy believes
+    // its acts give is the level of the whole batch, and a mind must not be told
+    // its life was louder than it was. An experience with no emphasis is not read
+    // at all — neither taught nor counted in the level.
+    const credit = credits[i];
+    if (credit <= 0) continue;
     const { hidden, soft } = softmaxOf(rec, sample.features);
     const raw = sample.gain - rec.baseline;
     const advantage = raw / spread;
@@ -435,7 +568,7 @@ export function train(
     const taken = (1 - explore) * soft[sample.action] + explore / na;
     const dz = new Array(na).fill(0);
     if (taken > 1e-12) {
-      const factor = advantage * (1 - explore) / taken;
+      const factor = advantage * credit * (1 - explore) / taken;
       for (let a = 0; a < na; a++) {
         dz[a] = factor * soft[a] * ((a === sample.action ? 1 : 0) - soft[sample.action]);
       }
@@ -458,7 +591,7 @@ export function train(
       for (let f = 0; f < nf; f++) dW1[row + f] += dh[h] * sample.features[f];
     }
   }
-  const scale = lr / samples.length;
+  const scale = lr / creditSum;
   for (let i = 0; i < dW1.length; i++) rec.w1[i] = rec.w1[i] + scale * dW1[i];
   for (let i = 0; i < dB1.length; i++) rec.b1[i] = rec.b1[i] + scale * dB1[i];
   for (let i = 0; i < dW2.length; i++) rec.w2[i] = rec.w2[i] + scale * dW2[i];
@@ -472,15 +605,161 @@ export function train(
     rec.baseline = keep.baseline;
     rec.hash = before;
     rec.prevHash = before;
-    return { samples: samples.length, advantage: advantageSum / samples.length, before, after: before, rejected: true };
+    return {
+      samples: read, advantage: advantageSum / Math.max(1, read), emphasis: creditSum / Math.max(1, read),
+      before, after: before, rejected: true,
+    };
   }
   rec.steps += 1;
   rec.prevHash = before;
   rec.hash = policyHash(rec);
-  rec.advantage = advantageSum / samples.length;
-  return { samples: samples.length, advantage: rec.advantage, before, after: rec.hash, rejected: false };
+  rec.advantage = advantageSum / Math.max(1, read);
+  return {
+    samples: read, advantage: rec.advantage, emphasis: creditSum / Math.max(1, read),
+    before, after: rec.hash, rejected: false,
+  };
 }
 
+
+/**
+ * What a batch is made of, and how much each experience counts in the step.
+ *
+ * `credit` absent means "this experience counts exactly as much as any other": a
+ * caller that curates nothing gets the plain batch, which is what a policy with no
+ * curation and no label trains on.
+ */
+export type TrainingExample = PolicySample & { credit?: number };
+
+/** What a batch is chosen by, every number supplied by the world's parameters. */
+export interface BatchLabelOptions {
+  /** How many experiences one step reads. */
+  batch: number;
+  /** The simulated minute the label is made at. */
+  now: number;
+  /** Time constant, in simulated minutes, of how much a past experience still teaches. */
+  recencyMinutes: number;
+  /** Mean feature difference at which a situation counts as entirely new. */
+  noveltyScale: number;
+  /** How much of the choice is novelty rather than what the experience gave, 0..1. */
+  noveltyWeight: number;
+  /** The least and most emphasis one experience may get. */
+  creditMin: number;
+  creditMax: number;
+}
+
+/**
+ * The world's own choice of a batch, computed from what the experiences gave.
+ *
+ * Four things decide it, and all four are read off the pool — no model, no text,
+ * no goal:
+ *
+ *   - **what it gave**: the size of the advantage, compressed by a square root. A
+ *     death is louder than a mild hour and should be read, but `gain` is measured
+ *     in fractions of a store per hour and one death is twenty times a mild hour;
+ *     uncompressed, the loudest thirty experiences of a month would be the batch
+ *     of every hour, which is the failure session 49 measured.
+ *   - **how new the situation was**: the mean feature difference from the
+ *     situations the policy has already read. A batch of thirty-two near copies of
+ *     one life teaches the same thing thirty-two times.
+ *   - **how often it has already been read**: a sample read three times is worth a
+ *     third of one never read. This is what `used` exists for.
+ *   - **how long ago it was**: an experience from last week still teaches, less.
+ *
+ * Ties break on the experience's own key, so the label is a function of the state
+ * alone: the same pool at the same minute always gives the same batch.
+ */
+export function labelBatch(rec: PolicyRecord, options: BatchLabelOptions): BatchCuration {
+  const pool = rec.pool;
+  const size = Math.max(1, Math.floor(options.batch));
+  const recency = Math.max(1, options.recencyMinutes);
+  const noveltyScale = Math.max(1e-6, options.noveltyScale);
+  const noveltyWeight = Math.min(1, Math.max(0, options.noveltyWeight));
+  const creditMin = options.creditMin;
+  const creditMax = Math.max(options.creditMin, options.creditMax);
+  if (!pool.length) return { tick: options.now, by: 'reflex', picks: [], because: 'nothing lived yet', readAt: null };
+
+  // What the policy has already read, averaged: the reference a new situation is
+  // measured against. A policy that has never stepped has nothing read, and then
+  // every situation is new — which is correct, and costs nothing to compute.
+  const read = pool.filter((s) => (s.used ?? 0) > 0);
+  const centroid = new Array(POLICY_SHAPE.features).fill(0);
+  if (read.length) {
+    for (const s of read) for (let f = 0; f < centroid.length; f++) centroid[f] += s.features[f];
+    for (let f = 0; f < centroid.length; f++) centroid[f] /= read.length;
+  }
+
+  let maxAdv = ADVANTAGE_FLOOR;
+  for (const s of pool) {
+    const adv = Math.abs(s.gain - rec.baseline);
+    if (adv > maxAdv) maxAdv = adv;
+  }
+
+  const scored = pool.map((s) => {
+    const strength = Math.sqrt(Math.abs(s.gain - rec.baseline) / maxAdv);
+    let diff = 0;
+    for (let f = 0; f < centroid.length; f++) diff += Math.abs(s.features[f] - centroid[f]);
+    const novelty = read.length ? 1 - Math.exp(-diff / centroid.length / noveltyScale) : 1;
+    const repetition = 1 / (1 + (s.used ?? 0));
+    const fresh = Math.exp(-Math.max(0, options.now - s.tick) / recency);
+    const score = strength * (1 - noveltyWeight + noveltyWeight * novelty) * repetition * fresh;
+    return { sample: s, score };
+  });
+  // The order is total: score first, then the experience's own key, so a pool with
+  // two equal scores never depends on the order things were pushed into it.
+  scored.sort((a, b) => (b.score - a.score) || sampleId(a.sample).localeCompare(sampleId(b.sample)));
+
+  const top = scored.slice(0, size);
+  const best = top.length ? Math.max(1e-9, top[0].score) : 1;
+  const picks: BatchPick[] = top.map(({ sample, score }) => ({
+    id: sampleId(sample),
+    credit: Math.min(creditMax, Math.max(creditMin, creditMin + (creditMax - creditMin) * (score / best))),
+  }));
+  const readCount = pool.filter((s) => (s.used ?? 0) > 0).length;
+  return {
+    tick: options.now,
+    by: 'reflex',
+    picks,
+    readAt: null,
+    because: `${picks.length} of ${pool.length} experiences, ${readCount} already read: chosen by what they gave, how new the situation was and how often they had been read`,
+  };
+}
+
+/**
+ * The experiences a curation points at, with the emphasis it gives them.
+ *
+ * An id that is no longer in the pool is dropped, not guessed at: the world moves,
+ * a training window slides, and a choice about an experience that has left the
+ * window is a choice about nothing. Credits are clamped here, so a model that
+ * answered with a number the step could not survive is answered with a step that
+ * can.
+ */
+export function batchOf(
+  rec: PolicyRecord,
+  curation: BatchCuration,
+  options: { batch: number; creditMin: number; creditMax: number },
+): Array<{ sample: PolicySample; credit: number }> {
+  const byId = new Map<string, PolicySample>();
+  for (const s of rec.pool) byId.set(sampleId(s), s);
+  const creditMax = Math.max(options.creditMin, options.creditMax);
+  const out: Array<{ sample: PolicySample; credit: number }> = [];
+  const taken = new Set<string>();
+  for (const pick of curation.picks) {
+    if (out.length >= Math.max(1, Math.floor(options.batch))) break;
+    if (taken.has(pick.id)) continue;
+    const sample = byId.get(pick.id);
+    if (!sample) continue;
+    taken.add(pick.id);
+    const raw = Number.isFinite(pick.credit) ? pick.credit : 1;
+    out.push({ sample, credit: Math.min(creditMax, Math.max(options.creditMin, raw)) });
+  }
+  return out;
+}
+
+/** What share of the training pool a step has actually read at least once. */
+export function batchCoverage(rec: PolicyRecord): number {
+  if (!rec.pool.length) return 0;
+  return rec.pool.filter((s) => (s.used ?? 0) > 0).length / rec.pool.length;
+}
 
 /**
  * The features as the numbers the network reads: clamped to the range each one
@@ -494,6 +773,42 @@ export function featureVector(values: Partial<Record<PolicyFeature, number>>): n
     out[i] = Number.isFinite(raw) ? (raw > 1 ? 1 : raw < 0 ? 0 : raw) : 0;
   }
   return out;
+}
+
+/**
+ * A batch choice read back from a snapshot, or null.
+ *
+ * The same gate as the rest of a record: what does not fit is dropped, and a
+ * dropped choice means the world's own label trains the next step — never a
+ * repaired choice the world never made. A pick whose experience has left the
+ * training window is dropped with it, because it is no longer a choice about
+ * anything.
+ */
+function normalizeCuration(raw: unknown, pool: readonly PolicySample[]): BatchCuration | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<BatchCuration>;
+  if (typeof r.tick !== 'number' || !Number.isFinite(r.tick)) return null;
+  if (typeof r.by !== 'string' || !r.by || r.by.length > 96) return null;
+  if (!Array.isArray(r.picks) || !r.picks.length) return null;
+  const live = new Set(pool.map(sampleId));
+  const seen = new Set<string>();
+  const picks: BatchPick[] = [];
+  for (const p of r.picks) {
+    if (!p || typeof p !== 'object') continue;
+    if (typeof p.id !== 'string' || !live.has(p.id) || seen.has(p.id)) continue;
+    if (typeof p.credit !== 'number' || !Number.isFinite(p.credit) || p.credit < 0) continue;
+    seen.add(p.id);
+    picks.push({
+      id: p.id,
+      credit: p.credit,
+      ...(typeof p.why === 'string' && p.why ? { why: p.why.slice(0, 160) } : {}),
+    });
+  }
+  if (!picks.length) return null;
+  const readAt = r.readAt == null || (typeof r.readAt === 'number' && Number.isFinite(r.readAt))
+    ? (r.readAt as number | null)
+    : null;
+  return { tick: r.tick, by: r.by, picks, readAt, because: typeof r.because === 'string' ? r.because.slice(0, 320) : '' };
 }
 
 /**
@@ -553,6 +868,7 @@ export function normalizePolicy(raw: unknown, seed: number): PolicyRecord {
     advantage: typeof r.advantage === 'number' && Number.isFinite(r.advantage) ? r.advantage : 0,
     trainedAt: typeof r.trainedAt === 'number' && Number.isFinite(r.trainedAt) ? r.trainedAt : 0,
     pool: pool.slice(),
+    curation: normalizeCuration(r.curation, pool),
   };
   // The weights are the truth and the hash is their digest: a snapshot whose
   // two halves disagree is not refused (it is a whole policy either way) — the

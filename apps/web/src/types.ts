@@ -368,6 +368,26 @@ export interface WorldState {
   places?: CampView[];
   events: number;
   digest: string;
+  /** The one policy the band shares: how far it has learned and what it read. */
+  policy?: {
+    steps: number;
+    hash: string;
+    advantage: number;
+    samples: number;
+    trainedAt: number;
+    acts: number;
+    demonstrated: number;
+    notYet: number;
+    coverage: number;
+    batch: {
+      by: string;
+      tick: number;
+      picks: number;
+      because: string;
+      readAt: number | null;
+    } | null;
+    journal: number;
+  } | null;
 }
 
 /**

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { newPolicy, POLICY_ACTIONS, POLICY_FEATURES, sampleId, type PolicyRecord } from '@ais/policy';
 import {
-  BODY, BodyWorld, WorldClock, decide, energyFraction, findSpawn, spawnBand,
-  stepBodies, waterFraction, worldTime, type Body, type Intention,
+  BODY, BodyWorld, POLICY, WorldClock, curationInForce, decide, energyFraction, findSpawn, labelWorldBatch,
+  spawnBand, stepBodies, waterFraction, worldTime, type Body, type Intention,
 } from '../src/index';
-import { observe, parseIntention } from '../src/will';
+import { curationObservation, curationPrompt, observe, parseCuration, parseIntention } from '../src/will';
 
 /**
  * The will is an order, not a hand.
@@ -177,4 +178,112 @@ describe('the body is still alive without a will', () => {
     const clock: WorldClock = worldTime(t);
     expect(clock.dayOfYear).toBeGreaterThanOrEqual(1);
   }, 60_000);
+});
+
+/**
+ * The question about what the mind learns from (S5).
+ *
+ * The constitution lets the LLM chain curate the training batch — credit
+ * assignment, case priority, curriculum — and requires that what it says is
+ * validated, journaled and never a gradient, and that the world keeps learning
+ * without it. So the question and the answer are both tested here, without a
+ * network: what a chooser is shown, and what it is allowed to change.
+ */
+describe('the question about what a mind learns from', () => {
+  /** A mind with `n` lived experiences in its pool. */
+  function lived(n: number): PolicyRecord {
+    const rec = newPolicy(2026);
+    let s = 5150;
+    const rnd = (): number => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = 0; i < n; i++) {
+      rec.pool.push({
+        bodyId: `b${i % 4}`,
+        tick: 600 + i * 60,
+        features: POLICY_FEATURES.map(() => rnd()),
+        action: i % POLICY_ACTIONS.length,
+        gain: (rnd() - 0.45) * 0.7,
+      });
+    }
+    return rec;
+  }
+
+  const ctx = (rec: PolicyRecord, tick: number) => ({
+    tick,
+    by: 'a-model-that-answered',
+    ids: new Set(rec.pool.map(sampleId)),
+    batch: POLICY.BATCH,
+    creditMin: POLICY.CREDIT_MIN,
+    creditMax: POLICY.CREDIT_MAX,
+  });
+
+  it('shows a chooser the same pool twice, in the same words', () => {
+    const a = lived(40);
+    const b = lived(40);
+    const obs = curationObservation(a, 4_000, labelWorldBatch(a, 4_000));
+    expect(JSON.stringify(curationObservation(b, 4_000, labelWorldBatch(b, 4_000)))).toBe(JSON.stringify(obs));
+    // And the question is numbers and verbs, not a story: the only nouns it can
+    // contain are the mind's own feature names and the body's own verbs.
+    expect(Object.keys(obs.candidates[0].situation)).toEqual([...POLICY_FEATURES]);
+    expect(POLICY_ACTIONS).toContain(obs.candidates[0].act);
+    expect(curationPrompt(obs).user).toContain('"advantage"');
+  });
+
+  it('asks about a budget of experiences and says what it left out', () => {
+    const rec = lived(200);
+    const obs = curationObservation(rec, 4_000, labelWorldBatch(rec, 4_000));
+    expect(obs.candidates.length).toBe(POLICY.CURATE_CANDIDATES);
+    expect(obs.omitted).toBe(200 - POLICY.CURATE_CANDIDATES);
+    // The reflex choice it is shown is a yardstick, in the shape of the answer.
+    expect(obs.reflex.length).toBeGreaterThan(0);
+    expect(obs.reflex.length).toBeLessThanOrEqual(POLICY.BATCH);
+    expect(obs.bounds.creditMin).toBe(POLICY.CREDIT_MIN);
+    expect(obs.bounds.creditMax).toBe(POLICY.CREDIT_MAX);
+  });
+
+  it('accepts an answer about lives that exist, and reads it once', () => {
+    const rec = lived(40);
+    const mine = rec.pool.slice(0, 3).map((s) => ({ id: sampleId(s), credit: 1.4, why: 'unlike what it has read' }));
+    const verdict = parseCuration({ picks: mine, because: 'three lives that stand apart' }, ctx(rec, 4_000));
+    expect(verdict.reason).toBeNull();
+    expect(verdict.curation!.by).toBe('a-model-that-answered');
+    expect(verdict.curation!.readAt).toBeNull();
+    expect(verdict.curation!.picks.map((p) => p.id)).toEqual(mine.map((p) => p.id));
+    // A step reads it and marks it read; the next step has nothing waiting.
+    rec.curation = verdict.curation!;
+    expect(curationInForce(rec, 4_060)).not.toBeNull();
+    expect(curationInForce(rec, 4_120)).not.toBeNull();
+  });
+
+  it('clamps an emphasis the step could not carry', () => {
+    const rec = lived(40);
+    const id = sampleId(rec.pool[0]);
+    const verdict = parseCuration(
+      { picks: [{ id, credit: 1e9 }, { id: sampleId(rec.pool[1]), credit: -5 }] },
+      ctx(rec, 4_000),
+    );
+    expect(verdict.curation!.picks.map((p) => p.credit)).toEqual([POLICY.CREDIT_MAX, POLICY.CREDIT_MIN]);
+  });
+
+  it('cuts a batch bigger than a step reads, and drops a life named twice', () => {
+    const rec = lived(40);
+    const picks = rec.pool.slice(0, POLICY.BATCH + 6).map((s) => ({ id: sampleId(s), credit: 1 }));
+    picks.push(picks[0]);
+    const verdict = parseCuration({ picks }, ctx(rec, 4_000));
+    expect(verdict.curation!.picks).toHaveLength(POLICY.BATCH);
+    const ids = verdict.curation!.picks.map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('refuses a sentence about lives nobody lived, and a sentence with no shape', () => {
+    const rec = lived(40);
+    expect(parseCuration({ picks: [{ id: 'nobody|1|0', credit: 1 }] }, ctx(rec, 4_000)).reason).toBe('no-known-experience');
+    expect(parseCuration({ picks: [] }, ctx(rec, 4_000)).reason).toBe('schema');
+    expect(parseCuration({ picks: [{ id: sampleId(rec.pool[0]), credit: 'much' }] }, ctx(rec, 4_000)).reason).toBe('schema');
+    expect(parseCuration('not json', ctx(rec, 4_000)).reason).toBe('schema');
+    // A refusal leaves the batch to the world's own label, which is already there.
+    expect(labelWorldBatch(rec, 4_000).by).toBe('reflex');
+  });
 });

@@ -2331,6 +2331,56 @@ export const POLICY = {
   PROOF_Z: 1.96,
   /** Training steps between two rows of the journal (telemetry, never the state). */
   JOURNAL_STEPS: 24,
+  /*
+   * What a batch is made of (S5). The constitution says the pipeline that curates,
+   * labels and enriches the training batch is driven by the LLM chain, and that
+   * when the chain is off or degraded the equivalent labeling computed from the
+   * measured outcomes is used and training never blocks. These are the numbers of
+   * both halves: the emphasis one experience may carry, and the four things the
+   * world's own label reads (what it gave, how new the situation was, how often it
+   * has been read, how long ago it was). No number here is a goal, a score or a
+   * reward for anybody: they decide what a mind reads, and the gain it learns from
+   * is still only what its own body measured.
+   */
+  /** The least emphasis one experience of a curated batch may carry. */
+  CREDIT_MIN: 0.25,
+  /**
+   * The most emphasis one experience may carry.
+   *
+   * This is the clamp that keeps one death from shouting down a batch. `gain` is
+   * measured in fractions of a store per hour, so the loss of a body is some twenty
+   * times a mild hour; session 49 measured what happens uncompressed — the loudest
+   * windows of a month replayed every hour while the rest of the pool was never
+   * read twice. The step is divided by the *total* emphasis, so the clamp moves
+   * learning inside the batch and never makes the step bigger than `LR` says.
+   */
+  CREDIT_MAX: 2,
+  /**
+   * Mean feature difference at which a situation counts as entirely new.
+   *
+   * Every feature is in 0..1, so this is how far, averaged per feature, a situation
+   * has to stand from the situations already read to be worth reading for being new
+   * rather than for what it gave. At 0.3 a body that has spent its life foraging on
+   * a coast reads a night in the trees as new, and another noon on the same beach
+   * as not.
+   */
+  NOVELTY_SCALE: 0.3,
+  /** How much of the choice is novelty rather than what the experience gave, 0..1. */
+  NOVELTY_WEIGHT: 0.5,
+  /**
+   * Time constant, in simulated minutes, of how much a past experience still teaches.
+   *
+   * 4 320 = three simulated days: an experience of last week still counts, at about
+   * a third of what it did the hour it happened. Without it a mind would read its
+   * oldest life as if it were its newest.
+   */
+  RECENCY_MINUTES: 4_320,
+  /** How often the batch is curated, in simulated minutes (720 = twelve hours). */
+  CURATE_EVERY_MINUTES: 720,
+  /** How many experiences one question shows a chooser. An LLM-context budget, never a cap on the pool. */
+  CURATE_CANDIDATES: 96,
+  /** A choice older than this is not read: the world it was made about has moved on. */
+  CURATE_STALE_MINUTES: 1_440,
 } as const;
 
 /**
