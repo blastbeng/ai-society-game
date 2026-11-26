@@ -1269,8 +1269,10 @@ behaviour:
 | `NOVELTY_WEIGHT` / `NOVELTY_SCALE` | `0.5` / `0.3` | how much an unread situation is worth against a well-earned one, and the distance in feature space at which two situations stop looking alike |
 | `RECENCY_MINUTES` | `4 320` | the age at which an experience's pull on the next batch has decayed by `1/e` |
 | `CURATE_EVERY_MINUTES` | `720` | how often the chain is asked what the mind should learn from next (simulated minutes), never awaited and never in the tick |
-| `CURATE_CANDIDATES` | `96` | how many of the newest lives the question describes in full — a request budget, never a limit on the pool |
+| `CURATE_CANDIDATES` | `8` | how many of the newest lives the question describes in full — a request budget, never a limit on the pool (96 lives were a 54 000-character question nobody answered; 16 were 4 850 and still unanswered; 8 are ~3 800 and are answered in one attempt) |
 | `CURATE_STALE_MINUTES` | `1 440` | a choice older than this is not read: the situations it described are no longer the ones the pool holds |
+| `CURATE_RETRY_MINUTES` | `60` | how long a silence buys before the world asks again — a busy minute must not cost a day of curation |
+| `CURATE_MAX_TOKENS` | `1 500` | the room the answer is given on the call itself: a batch-ranked answer is several hundred tokens of JSON, and the deployment default (`LLM_MAX_TOKENS`, 700) cut every model off mid-answer (measured 2026-11-26) |
 | `JOURNAL_STEPS` | `24` | steps between two rows of `policy_steps` — the journal is a witness, never an input |
 
 **The subject of a hypothesis is not a parameter, it is the body's state**
@@ -1724,10 +1726,46 @@ And **a silence is an outcome**: it is journalled (`accepted: false, reason:
 this, a gateway that refused every curation left **no trace at all** — which is
 precisely why the feature could ship dead and look alive in every test.
 
+**The room was asked for on the wrong call — the third defect the deploy exposed.**
+With the order fixed, the deployed world began asking the curator question on its
+cadence and journalling `accepted: false, reason: 'unavailable'` every hour, with
+`latencyMs: 0` and the gateway's own words in `answer`: *"truncated before
+answering"*, *"timeout after 1500 ms"*, *"ollama-cloud/kimi-k2.6: HTTP 402"*. The
+token room added for this question (`CURATE_MAX_TOKENS`) had landed on the
+**collective** call — a caller's option applied to the wrong caller — so the
+curation still went out with the deployment default (700) and every model spent it
+ranking lives and was cut off. Two changes, and one diagnostic:
+
+1. *The call asks for its own room* (`Deliberator.curate`), and the collective
+   call takes the default again. The regression test reads the **request**:
+   *"asks with the room its answer needs, not the deployment default"* asserts
+   `max_tokens === POLICY.CURATE_MAX_TOKENS` on the body the client sends — a test
+   that read only the answer could not have seen this.
+2. *The question shows only what the chooser may choose.* It carried the world's
+   own label for the whole pool (32 ids), while the rules of the same prompt forbade
+   naming an id that is not a candidate: a third of the question was unusable, on a
+   prompt that has one attempt. The reflex block is now cut to the lives on show,
+   and `CURATE_CANDIDATES` is **8** (96 → 16 → 8): the question is **3 784
+   characters** (system 1 881, user 1 903) against 6 739 at 16 lives.
+3. *The probe asks the world's question.* `scripts/probe-llm.ts --curate` builds
+   `curationObservation`/`curationPrompt` from the policy in `data/world.db`, asks
+   it through the deployment's own client and runs `parseCuration` on the answer,
+   printing the question size, the room, the answering model and the verdict. It
+   also stopped passing a directory where `loadAppSecret` expects the secret file
+   (it wrote its secret over `data/`).
+
+Measured on the live gateway, same state, one hour apart: before, **eight attempts,
+no answer** (429s on gemini/cloudflare, an embedding id 404, a transcription id 400,
+a prompt-guard classifier 413, the last model left 1 500 ms of the clock); after,
+`gemini/models/gemini-3-flash-preview` **answered in 14 155 ms** and the validator
+**accepted**: 8 lives, credit 0.5..2.0, *"Prioritizing high-magnitude negative gains
+and unusual idle losses to refine survival efficiency."*
+
 **Verdicts.** `Deliberator.turn` — **added** (order of a turn, rarest first;
 `app.ts` keeps the phase split); `policy-turn.test.ts` — **added**;
 `curationObservation`/`curationSystem` — **rewritten** (compact situation, legend
-once, 16 candidates); `curationObservation`'s `body` field — **deleted** (the id
+once, 8 candidates, reflex block cut to the candidates); `curationObservation`'s
+`body` field — **deleted** (the id
 already names the life; provenance is not needed to choose); the silence path of
 `Deliberator.curate` — **fixed** (journalled, hourly retry); `trainPolicy` —
 **fixed** (fills the step from the label); the observation tests — **rewritten**
@@ -1744,14 +1782,14 @@ schema — **kept** (written 2026-11-23, now exercised).
 
 | gate | result |
 | --- | --- |
-| build / typecheck / tests | `npm run typecheck` green on all six projects; full suite on the Pi **1122 tests, 106 files, 0 failed**; the two files this session owns (12 tests) re-run after the wiring fix |
+| build / typecheck / tests | `npm run typecheck` green on all six projects; full suite on **both** hosts after the third fix — x86 `192.0.2.12` **1127 tests, 107 files, 0 failed**, and the Pi's own deploy run the same **1127 / 107**; the new regression test is *"asks with the room its answer needs, not the deployment default"* |
 | cap audit | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files: the only ceilings are `POLICY.BATCH` (how many lives **one step** reads), `CURATE_CANDIDATES` (how many lives one question shows the model — a context budget), `PROOF_WINDOW`, `CREDIT_MIN/MAX` (the range one pick may carry) and text truncation of `why`/`because` (prose in a record). `.slice()` hits are array copies. Nothing bounds how many experiences a world collects, how many steps it takes or how long its history grows |
 | sandbox audit | the §"Closure" grep re-run over `apps/{web,server}/src`, `packages/{world,policy}/src`: 32 hits, all annotated — 15 the *place* score of the spawn search, the rest prose that says a thing is **not** a score or a game over, plus the local `score` of `labelBatch` (curriculum priority, allowlisted in `purity.test.ts`). Nothing ends a world, no UI element assigns anything to anybody, and the batch curation is about the mind, never about the player |
 | 2D isometric audit | no renderer code touched this session: the map is still the PixiJS sprite pipeline with tiles, elevation levels, y-sorting and per-object shadows; the screenshots below show it |
 | scale audit | unchanged and untouched (no sprite, camera or zoom code changed); the World drawer screenshot is at the default zoom with the band legible |
 | idle run | the deployed world grew with nobody playing: tick 59 011.8 → 59 027.5 and 3258 → 3259 chronicle events in two minutes with no session open, and the journal itself was written by the world (`intention` 1539, `collective` 304, `concept` 519) |
 | deploy | Pi `192.0.2.11`, `./scripts/deploy.sh`: typecheck + the whole suite, then arm64 images rebuilt (web 11:17, server 11:16) and `systemctl restart docker-compose@ai-society-game`; `/api/health` → `{"ok":true,"db":"ok","worlds":1}`; the served bundle contains the new panel (`/assets/index-Dk1Y-xdY.js`) |
-| known limit | the chain's own curation is now *reached* but not yet *witnessed* on the live world: the record is written by a model only after the redeploy of this fix, and the session closes before the first answer lands. The check is one query — `select json_extract(sim_state,'$.policy.curation.by') from worlds` must read a model id, and `select count(*) from events where kind='curate'` must stop being 0 |
+| live witness (the one thing the boundary cannot prove) | after the redeploy the deployed world answered its own curator question: `policy.curation.by` = `cloudflare/@cf/mistralai/mistral-small-3.1-24b-instruct`, 7 picks, `because: "to learn from a variety of energy, fatigue and injury levels"`; the chronicle wrote it (`events` kind `curate`, tick 60 562.85, `picked: 7`, `pool: 256`); and the next step **read it once** — `policy.steps` 1 009 → 1 010 with `curation.readAt` = 60 621.85. Before the fix the same world had journalled three `unavailable` answers in three cadences and **zero** `curate` events |
 
 ### 2026-11-22, session 89 — the band has a place, and it can leave it
 

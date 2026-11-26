@@ -6206,6 +6206,31 @@ fills the step to `POLICY.BATCH` from the world's own label after the model's pi
 so no experience is starved because a model was shown less of the world than the
 step reads, and no step is smaller because a question had to be small.
 
+**Decision (binding): the room an answer needs is asked on the call that needs it —
+and a test that reads only the answer cannot see the request.** The token room
+added for the curator was applied to the *collective* call instead: the option
+existed, `CURATE_MAX_TOKENS` was in the configuration, every test passed, and the
+deployed world kept truncating, because the call that needed the room never
+received it. The deployed record is what proved it — three `curate` entries, each
+`accepted: false, reason: 'unavailable'`, `latencyMs: 0`, and the gateway's own
+words in `answer` (`truncated before answering`, `timeout after 1500 ms`,
+`HTTP 402`). Two consequences, both now enforced: the request itself is asserted
+(`apps/server/test/policy.test.ts`, *"asks with the room its answer needs"*, which
+fails at 700 and passes at 1 500), and the diagnostic that decides whether a
+question is answerable asks **the world's own question from the state on disk**
+(`scripts/probe-llm.ts --curate`), never a generic "are you there?".
+
+**Decision (binding): what a chooser is shown must be what it may choose.** The
+question carried the world's own label for the *whole* pool — 32 ids, of which at
+most 8 were candidates — while the rules of the same prompt forbade picking an id
+that is not a candidate. A third of the question was ids the chooser could not
+answer with, on a prompt that has one attempt to be answered. The reflex block is
+now cut to the lives on show (the world's own preference *among them*), and the
+question shows 8 lives instead of 16: **4 850 → 3 784 characters**. Measured on
+the live gateway: `gemini-3-flash-preview` answered in 14 s and the validator
+accepted 8 picks, credit 0.5..2.0, with a physical `because` — where the same
+probe, one hour earlier, got eight attempts and no answer.
+
 **Open.** (1) The quality of the question: whether a model's reading of *why* an
 outcome happened beats the measured label is measurable with
 `scripts/measure-policy.ts` plus a live chain, and is not yet measured. (2)
