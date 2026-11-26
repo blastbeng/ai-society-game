@@ -596,8 +596,8 @@ export class Deliberator {
   /**
    * Ask what the shared mind should learn from next, if it is time (S5).
    *
-   * This is the fourth question the world asks, and the only one that is not about
-   * a body: a mind is one network shared by the whole band, and which of the band's
+   * This is the only question that is not about a body, and the rarest of them all:
+   * a mind is one network shared by the whole band, and which of the band's
    * lives the next training step reads decides what it becomes. The constitution
    * puts that pipeline on the chain — credit assignment, case priority, curriculum —
    * and forbids it from ever blocking a step: with the chain off, late or refusing,
@@ -607,6 +607,40 @@ export class Deliberator {
    * Like the others it is asked outside the tick and never awaited. The answer, if
    * it comes, waits in the policy record for the next step to read it once.
    */
+  /**
+   * The questions of one turn of the ticker, in the order they get a slot.
+   *
+   * The rarest question is asked first, and the reason is measured: the live
+   * world ran for forty-one simulated days with the will on and a chain that
+   * answered, and the batch was never once curated by a model — `maybeCurate`
+   * was the fourth question of the turn, behind two naming questions asked every
+   * half second, and with `WILL.MAX_IN_FLIGHT` slots already taken it was held
+   * back on every turn. A question asked once every twelve simulated hours must
+   * win any slot that has just come free, and the questions that are re-asked on
+   * every turn lose nothing by waiting one of them.
+   */
+  turn(rt: WorldRuntime, willTurn: boolean): void {
+    void this.maybeCurate(rt);
+    if (willTurn) {
+      void this.maybe(rt);
+      void this.maybeInvent(rt);
+      void this.maybeConvene(rt);
+      return;
+    }
+    // The questions about words are the oldest ones a band asks: "what do we
+    // call you" and "what do we call this thing we have worked out". Both are
+    // asked of a model outside the tick and both fall back to a reflex of the
+    // world's own sounds, so a world with the gateway off still has people who
+    // can be named and ideas that can be spoken of.
+    void this.maybeName(rt);
+    void this.maybeNameConcept(rt);
+    // And the one that needs no model to be true: two people standing close
+    // enough, with nothing failing on either of them, stop and turn to each
+    // other. That much happens in the tick's own state before any word exists;
+    // what they say is asked here, and arrives later, into history.
+    void this.maybeTalk(rt);
+  }
+
   maybeCurate(rt: WorldRuntime): Promise<void> | null {
     if (!this.client?.enabled || this.curateInFlight) return null;
     const tick = rt.row.tick;

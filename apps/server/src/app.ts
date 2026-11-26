@@ -1597,39 +1597,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         // 250 ms) and no two questions compete for the same deadline.
         const askTheWill = counter % 2 === 0;
         for (const rt of runtimes.values()) {
-          if (!askTheWill) {
-            // The fourth and fifth questions are about words, and they are the
-            // oldest ones a band asks: "what do we call you" and "what do we call
-            // this thing we have worked out". Both are asked of a model outside the
-            // tick and both fall back to a reflex of the world's own sounds, so a
-            // world with the gateway off still has people who can be named and
-            // ideas that can be spoken of.
-            void deliberator.maybeName(rt);
-            void deliberator.maybeNameConcept(rt);
-            // The sixth question is the one that needs no model to be true: two
-            // people standing close enough, with nothing failing on either of
-            // them, stop and turn to each other. That much happens in the tick's
-            // own state before any word exists; what they say is asked here, and
-            // arrives later, into history.
-            void deliberator.maybeTalk(rt);
-            // The seventh question is the one the mind asks of itself: out of
-            // everything the band has lived, which experiences are worth
-            // learning from first. Asked here, outside the tick, and answered
-            // by the same measured outcomes when no model is there to answer.
-            void deliberator.maybeCurate(rt);
-            continue;
-          }
-          void deliberator.maybe(rt);
-          // The second question — "is there something here I have not worked
-          // out" — is asked on its own, rarer cadence, and equally outside the
-          // tick. With the gateway off it is the body's own measured history
-          // that answers, through the same validator.
-          void deliberator.maybeInvent(rt);
-          // The third question — "what should we do, we who are in this
-          // together" — asked of the group the world is standing in, on its own
-          // rarer cadence and equally outside the tick. With no model the group
-          // agrees on what most of its own bodies were about to do.
-          void deliberator.maybeConvene(rt);
+          // Which questions a turn asks, and in which order, is the
+          // deliberator's own business (`Deliberator.turn`): the rarest one is
+          // asked first, because a question held back behind two that are
+          // re-asked every half second is a question that never gets a slot.
+          deliberator.turn(rt, askTheWill);
         }
       });
       if (counter % 4 === 0) {
