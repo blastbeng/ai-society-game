@@ -1675,13 +1675,46 @@ the batch line printed *By: Model* for every chooser that was not the reflex,
 losing the provenance the record exists for (`BatchCuration.by` is the model that
 answered, or the word `reflex`).
 
-**Verdicts.** `packages/policy` labelBatch/`train` emphasis — **kept**;
+**A question with no slot — the defect the deploy exposed.** The unit above was
+proven at the boundary with a fake gateway driven by hand, and it was dead in the
+world it was shipped for. The deployed world's own record says so: 41 simulated
+days, 984 policy steps, and `policy.curation.by` is `reflex` at every step while
+the journal holds 4009 entries (`talk` 1252, `intention` 1539, …) and **not one
+`curate`**. `maybeCurate` was the fourth question of the odd turn of the ticker,
+behind `maybeName` and `maybeNameConcept` — questions re-asked every half second
+— and with `WILL.MAX_IN_FLIGHT = 2` slots already taken it was held back on every
+turn; with the chain off it returns before the gate, so it never ran in either
+configuration. The order of a turn is now the deliberator's own business
+(`Deliberator.turn(rt, willTurn)`), it asks the rarest question first, and
+`apps/server/test/policy-turn.test.ts` holds it there: with a chain that never
+answers the first request of a turn must be the curation. On the old order both
+tests fail with the first request being a naming question — i.e. the batch was
+never asked at all. The general lesson, recorded because it will recur: a proof
+at the boundary with a gateway driven by hand says nothing about whether the
+ticker ever calls it, and the deployed chronicle is the only witness that does.
+
+**Verdicts.** `Deliberator.turn` — **added** (order of a turn, rarest first;
+`app.ts` keeps the phase split); `policy-turn.test.ts` — **added**;
+`packages/policy` labelBatch/`train` emphasis — **kept**;
 `BatchCuration`/`BatchPick`/`sampleId`/`normalizeCuration` — **kept**;
 `pruneCuration` — **added** (rotation); `trainPolicy` — **fixed** (stores what it
 read); `Deliberator.curate` — **fixed** (delivery accounting, `stale` journal);
 `MindPanel` — **fixed** (provenance) and the `t = 0` note — **fixed**
 (population); the four curate tests — **added**; the curation observation/prompt/
 schema — **kept** (written 2026-11-23, now exercised).
+
+**Closure of the session.**
+
+| gate | result |
+| --- | --- |
+| build / typecheck / tests | `npm run typecheck` green on all six projects; full suite on the Pi **1122 tests, 106 files, 0 failed**; the two files this session owns (12 tests) re-run after the wiring fix |
+| cap audit | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files: the only ceilings are `POLICY.BATCH` (how many lives **one step** reads), `CURATE_CANDIDATES` (how many lives one question shows the model — a context budget), `PROOF_WINDOW`, `CREDIT_MIN/MAX` (the range one pick may carry) and text truncation of `why`/`because` (prose in a record). `.slice()` hits are array copies. Nothing bounds how many experiences a world collects, how many steps it takes or how long its history grows |
+| sandbox audit | the §"Closure" grep re-run over `apps/{web,server}/src`, `packages/{world,policy}/src`: 32 hits, all annotated — 15 the *place* score of the spawn search, the rest prose that says a thing is **not** a score or a game over, plus the local `score` of `labelBatch` (curriculum priority, allowlisted in `purity.test.ts`). Nothing ends a world, no UI element assigns anything to anybody, and the batch curation is about the mind, never about the player |
+| 2D isometric audit | no renderer code touched this session: the map is still the PixiJS sprite pipeline with tiles, elevation levels, y-sorting and per-object shadows; the screenshots below show it |
+| scale audit | unchanged and untouched (no sprite, camera or zoom code changed); the World drawer screenshot is at the default zoom with the band legible |
+| idle run | the deployed world grew with nobody playing: tick 59 011.8 → 59 027.5 and 3258 → 3259 chronicle events in two minutes with no session open, and the journal itself was written by the world (`intention` 1539, `collective` 304, `concept` 519) |
+| deploy | Pi `192.0.2.11`, `./scripts/deploy.sh`: typecheck + the whole suite, then arm64 images rebuilt (web 11:17, server 11:16) and `systemctl restart docker-compose@ai-society-game`; `/api/health` → `{"ok":true,"db":"ok","worlds":1}`; the served bundle contains the new panel (`/assets/index-Dk1Y-xdY.js`) |
+| known limit | the chain's own curation is now *reached* but not yet *witnessed* on the live world: the record is written by a model only after the redeploy of this fix, and the session closes before the first answer lands. The check is one query — `select json_extract(sim_state,'$.policy.curation.by') from worlds` must read a model id, and `select count(*) from events where kind='curate'` must stop being 0 |
 
 ### 2026-11-22, session 89 — the band has a place, and it can leave it
 

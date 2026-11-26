@@ -6178,6 +6178,20 @@ gateway through the real deliberator, because the boundary was the claim and the
 boundary had never been exercised; `MindPanel` — **fixed** (provenance); the
 `t = 0` note — **fixed** (population). Nothing was deleted this session.
 
+**Decision (binding): the rarest question of a turn is asked first.** The
+delivered wiring was dead in the world it was shipped for, and the witness was
+the deployed chronicle: 41 simulated days, 984 policy steps, `curation.by =
+reflex` at every step and **zero** `curate` entries in a journal of 4009. The
+curation was the fourth question of the ticker's odd turn; the two in-flight
+slots (`WILL.MAX_IN_FLIGHT`) were taken by the naming questions that are re-asked
+every half second, so it was held back on every turn, and with the chain off it
+returns before the gate — it never ran at all. The order of a turn is now the
+deliberator's own (`Deliberator.turn`), rarest first. **Corollary, binding for
+every future question:** a proof at the boundary with a gateway driven by hand
+proves the validator, never that the ticker reaches the question; the deployed
+world's own record is the only witness of that, and it is checked after every
+deploy (`select json_extract(sim_state,'$.policy.curation.by') from worlds`).
+
 **Open.** (1) The quality of the question: whether a model's reading of *why* an
 outcome happened beats the measured label is measurable with
 `scripts/measure-policy.ts` plus a live chain, and is not yet measured. (2)
