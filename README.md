@@ -673,7 +673,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
 | S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
-| S5 — individuals that learn | **in progress (session 49: the mechanism, measured)** | `packages/policy`: one shared network (28 physical features → 12 ReLU → the body's 4 quiet verbs), one REINFORCE step with a running baseline and a documented exploration floor, a rollback that keeps the last good weights, a digest in the state hash, a training pool that is a window of a mind. Experiences are born only from a measured window of the body's own stores (`gainOf`), the step is taken once per hour of simulated time after the whole band has acted, and the proof is per body: its first `PROOF_WINDOW` outcomes against everything since, with a Welch confidence interval. Measured: 30 simulated days on seeds 1234 and 7 → **3 and 6 of 18 bodies "learning demonstrated"**, all four verbs still lived, the shared policy on the verb that pays (gathering, −0.06/h against −0.19 for idling), and the band's mean outcome turned from −0.22/h (collapsed weights) to +0.05/h at 60 days on seed 1234. Still open: the LLM chain as the curator of batches (deterministic fallback is what ships), per-body checkpoints beyond the shared record, and the S5 clause "two individuals diverge" beyond outcomes (their *situations* differ; the weights are one by design) |
+| S5 — individuals that learn | **in progress (sessions 49 and 91: the mechanism, and the chain as its curator)** | `packages/policy`: one shared network (28 physical features → 12 ReLU → the body's 4 quiet verbs), one REINFORCE step with a running baseline and a documented exploration floor, a rollback that keeps the last good weights, a digest in the state hash, a training pool that is a window of a mind. Experiences are born only from a measured window of the body's own stores (`gainOf`), the step is taken once per hour of simulated time after the whole band has acted, and the proof is per body: its first `PROOF_WINDOW` outcomes against everything since, with a Welch confidence interval. Measured: 30 simulated days on seeds 1234 and 7 → **3 and 6 of 18 bodies "learning demonstrated"**, all four verbs still lived, the shared policy on the verb that pays (gathering, −0.06/h against −0.19 for idling), and the band's mean outcome turned from −0.22/h (collapsed weights) to +0.05/h at 60 days on seed 1234. Since session 91 the batch itself is chosen by **the chain, asked outside the tick** (`curationObservation` → zod → `BatchCuration` in the policy record, read once by the next step and journalled), with the world's own outcome-derived label (`labelBatch`: advantage × novelty × low-read × recency → credit) as the batch when the chain is off, late or refused. Still open: per-body checkpoints beyond the shared record, and the S5 clause "two individuals diverge" beyond outcomes (their *situations* differ; the weights are one by design) |
 | S6 — widening world | not started | migration, settlements, conflict |
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
@@ -1246,7 +1246,7 @@ handed to the player:
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `TRAIN_EVERY_MINUTES` | `60` | how often the shared policy takes one step, in simulated minutes |
-| `BATCH` | `32` | experiences one step is taken on: the newest of the pool, a queue, never the same extremes replayed |
+| `BATCH` | `32` | experiences one step is taken on: the batch in force if a chooser named one (and its lives are still in the pool), otherwise the world's own label — never a queue of the newest |
 | `MIN_SAMPLES` | `4` | fewer than this in the pool and the step waits — a batch is not one story |
 | `POOL` | `256` | experiences kept for training: the window of a mind, not the history of the world (that is the chronicle) |
 | `LR` | `0.05` | how far a step of the normalised gradient moves the weights |
@@ -1258,6 +1258,19 @@ handed to the player:
 | `PROOF_WINDOW` | `12` | outcomes in the "before" — and the minimum in the "after", which is every outcome since |
 | `PROOF_MARGIN` | `0.02` | how much better the "after" must be, in gain per hour |
 | `PROOF_Z` | `1.96` | how many standard errors of the difference that improvement must also exceed |
+
+How a batch is chosen (session 91) — the world's own label, and the question the
+chain is asked beside it. Every number is a parameter; none of them is a
+behaviour:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `CREDIT_MIN` / `CREDIT_MAX` | `0.25` / `2` | the range an emphasis may take, whoever chose it (the reflex label and a model's answer are clamped to the same bounds) |
+| `NOVELTY_WEIGHT` / `NOVELTY_SCALE` | `0.5` / `0.3` | how much an unread situation is worth against a well-earned one, and the distance in feature space at which two situations stop looking alike |
+| `RECENCY_MINUTES` | `4 320` | the age at which an experience's pull on the next batch has decayed by `1/e` |
+| `CURATE_EVERY_MINUTES` | `720` | how often the chain is asked what the mind should learn from next (simulated minutes), never awaited and never in the tick |
+| `CURATE_CANDIDATES` | `96` | how many of the newest lives the question describes in full — a request budget, never a limit on the pool |
+| `CURATE_STALE_MINUTES` | `1 440` | a choice older than this is not read: the situations it described are no longer the ones the pool holds |
 | `JOURNAL_STEPS` | `24` | steps between two rows of `policy_steps` — the journal is a witness, never an input |
 
 **The subject of a hypothesis is not a parameter, it is the body's state**
@@ -1568,6 +1581,107 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-26, session 91 — the batch is asked of the chain, and a reload is the same mind
+
+The constitution puts the pipeline that curates a training batch — credit
+assignment, case priority, curriculum — **on our LLM chain**, and forbids it from
+ever blocking a step. The mechanism commit of 2026-11-23 (the first half of this
+unit) shipped the world's own label and left the sentence in §8: *the batch is
+curated by "newest", not by the LLM chain*. This session finished the wiring,
+proved it at the boundary, and paid for two defects the wiring exposed.
+
+**The question, asked outside the tick.** `curationObservation`
+(`packages/world/src/will.ts`) describes the newest `CURATE_CANDIDATES` (96)
+lives of the pool — each one a body, a minute, an act, the gain its own body
+measured, how many steps have already read it, and the body's situation in the
+same 28 numbers the network reads — beside the world's own labeling of the same
+pool, so the answer is judged against a yardstick it can see. `maybeCurate` asks
+it on `CURATE_EVERY_MINUTES` (720) cadence through the same gateway, never
+awaited, and only when the pool can answer something (`pool ≥ MIN_SAMPLES`).
+
+**The answer.** Zod (`CurationSchema`), then the world's semantics: an id that is
+not in the pool names a life nobody lived and is dropped, a duplicate is dropped,
+an emphasis outside `[CREDIT_MIN, CREDIT_MAX]` is clamped, more picks than a step
+reads are cut (not queued). What survives becomes a `BatchCuration`
+`{ tick, by, picks[{id, credit, why}], because, readAt: null }` **in the policy
+record**, where the next step finds it, reads exactly it, marks it read (`readAt`),
+and keeps only the picks it could read. The chronicle hears about it as a
+`curate` event with `by`, `picked`, `pool`, `because`; the World drawer's *Shared
+mind* panel shows who chose the batch the mind last learned from.
+
+**With the chain off, late, or refusing** the batch is the world's own label —
+`labelBatch` (`packages/policy/src/net.ts`): score
+`√(advantage⁄maxAdvantage) × (1 − NW + NW·novelty) × 1⁄(1 + used) × e^(−age⁄recency)`,
+credits from `CREDIT_MIN` to `CREDIT_MAX` by rank, and the step divides by the
+total credit so an emphasized batch is never a bigger step. That is a curriculum
+of measured outcomes, not a queue: what the band lived, what it gave, what nobody
+has read yet.
+
+**Two defects the wiring exposed.**
+
+1. *A digest that depended on a window that had moved.* A curation names lives by
+   id; when the 256-experience window rotated, the picks of the lives that fell
+   out stayed on the live record while `normalizeCuration` dropped them on load —
+   so a reloaded world and the live one disagreed on the state hash. Two fixes:
+   `pruneCuration` runs on every rotation, and `trainPolicy` stores only the picks
+   its step actually read. Regression test: *"keeps only the lives its step could
+   read, so a reload is the same mind"* (`packages/world/test/policy.test.ts`).
+2. *A metric that could lie.* `curated++` incremented when an answer parsed, even
+   when every life it named had left the window before delivery — the panel and
+   `/api/admin/will` would have said the chain chose the batch while the batch was
+   the world's label. The counter now moves only on delivery, and a wholly stale
+   answer is journalled `accepted: false, reason: 'stale'` and counted as neither a
+   curation nor a refusal.
+
+**Proof at the boundary** (`apps/server/test/policy.test.ts`, four new tests
+driving a fake gateway through the real `Deliberator`): the question is asked once
+per cadence and not twice in the same minute; every id it names is a life the pool
+holds; the next step reads exactly those and marks the choice read once; a
+refusal is journalled with its reason and leaves the mind on its own label; a
+chain that is off asks nobody and the band keeps learning; a life the window let
+go while the model was thinking is delivered as nothing and journalled `stale`.
+
+**Measured** (`npx tsx scripts/measure-policy.ts --days 30 --seeds 1234,42,7`, the
+server's own `createRuntime`/`stepRuntime`, no model involved — this is the
+deterministic fallback path, which is what the numbers can speak about):
+
+| seed | steps | pool | coverage | weights moved | spread of the last batch | demonstrated (of 18) | CPU / simulated day |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 719 | 256 | 54 % | yes | 0.2624 | 3 | 0.19 s |
+| 42 | 719 | 256 | — | yes | 0.4217 | 4 | 0.17 s |
+| 7 | 719 | 256 | — | yes | 0.3676 | 2 | 0.19 s |
+
+Honest reading: the *mechanism* is the one measured at session 49 (the shared
+network, the hourly step, the per-body proof), and the digest fix does not touch
+the gradient — the same three seeds take the same 719 steps with the weights
+moving. What the emphasis changed is *which* individuals cross the proof
+threshold: 9 of 54 body-runs demonstrated across the three seeds (session 49
+measured 3 and 6 on seeds 1234 and 7 with the old queue, i.e. 9 of 36 on two
+seeds). Seed 7 fell from 6 to 2 while seed 42 gives 4 — a **redistribution, not a
+demonstrated improvement**, and it is declared here as an open question rather
+than smoothed: does emphasis on rare high-gain experiences help an individual's
+own window prove learning, or starve the common case?
+
+**Screenshots** (`docs/verification/mind-1600.png`, `mind-390.png`; produced by
+`scripts/capture.mjs --fresh --warp 3 --drawer world` on the x86 host with
+`google-chrome`, desktop 1600×1000 and mobile 390×844): the *Shared mind* panel
+reads *Steps 71 · Samples 256 · Advantage 1.151 · Acts 2 625 · trained at #4325 ·
+By: reflex · Picks: 32 · Coverage: 54 %*, the band of eighteen walks under it, and
+the layout holds at 390×844. The same shots exposed two lies that are now fixed:
+the `t = 0` note promising a naked planet was drawn in a world with eighteen
+people in it (it now needs `population === 0`, from the authoritative state), and
+the batch line printed *By: Model* for every chooser that was not the reflex,
+losing the provenance the record exists for (`BatchCuration.by` is the model that
+answered, or the word `reflex`).
+
+**Verdicts.** `packages/policy` labelBatch/`train` emphasis — **kept**;
+`BatchCuration`/`BatchPick`/`sampleId`/`normalizeCuration` — **kept**;
+`pruneCuration` — **added** (rotation); `trainPolicy` — **fixed** (stores what it
+read); `Deliberator.curate` — **fixed** (delivery accounting, `stale` journal);
+`MindPanel` — **fixed** (provenance) and the `t = 0` note — **fixed**
+(population); the four curate tests — **added**; the curation observation/prompt/
+schema — **kept** (written 2026-11-23, now exercised).
 
 ### 2026-11-22, session 89 — the band has a place, and it can leave it
 
@@ -3859,10 +3973,12 @@ documented `explore` and throws rather than returning NaN when it is missing,
 seven `POLICY.PROOF_*` and cadence numbers — **kept**, and `ENTROPY` — **deleted
 before it was ever committed** (it was this session's own wrong first answer).
 
-**Known limits, declared.** The batch is curated by "newest", not by the LLM
-chain — the deterministic fallback the constitution allows, with the model-driven
-curriculum (credit assignment by a model's reading of the outcomes) still to
-come. There is one shared record of weights, as the constitution asks; the
+**Known limits, declared** (superseded in part by session 91, which wired the
+chain as the curator and left the world's own outcome-derived label as the batch
+when the chain is off, late or refusing — see §5). At the time of this unit the
+batch was curated by "newest", not by the LLM chain, with the model-driven
+curriculum still to come. There is one shared record of weights, as the
+constitution asks; the
 *checkpoints and rollback* are the rejected-step restore, not a stored series of
 historical snapshots. The demonstration is about outcomes, not about the network
 decomposing an individual's policy: two bodies diverge through their situations
@@ -7468,6 +7584,63 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 91 — audits (2026-11-26)
+
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. The wider `\b(cap|MAX_[A-Z_]+)\b` over
+  `packages/world/src`, `apps/server/src`, `apps/web/src/render` → 81 hits, all
+  budgets of the **asking, drawing or streaming**, none of the simulated state:
+  the LLM request budgets (and this unit's own `CURATE_CANDIDATES` = 96: how many
+  lives the question *describes*, never how many the pool holds) and the renderer
+  budgets carried over from earlier sessions. `slice(0, N)`/`.limit(` → 12 hits:
+  5 in `deliberate.ts` (what a prompt and a journal *line* may carry), 3 in
+  `app.ts` (a paged diagnostics list, a model list, a request payload), plus
+  `auth.ts` (display of a temporary password), `player.ts` (a chat draft),
+  `sim.ts` (the digest), `spawn.ts` (a 30-candidate shortlist of *places*). The
+  new bound of this unit, `CURATE_STALE_MINUTES`, is a **freshness** bound on an
+  answer, not on an experience: a stale choice is dropped, the experiences stay.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|level ?up|game ?over|campaign|chapter|ending|score)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **32 hits in 14 files**, all legitimate and annotated: 13 are
+  the *place score* of the deterministic spawn search (`spawn.ts`) plus its two
+  passengers (`types.ts`, `App.tsx`); 7 are a local variable `score` in the
+  curriculum ranking of `packages/policy/src/net.ts` (allowlisted with its reason
+  in `packages/world/test/purity.test.ts`); the rest are comments that explicitly
+  deny a score or an ending (`params.ts`, `Drawers.tsx`, `Memories.tsx`,
+  `extinct.ts`, `sim.ts`, `app.ts`) or the English word *ending* for a fault, a
+  trapezius and a chain (`fault.ts`, `bodysprite.ts`, `i18n.ts`, `scar.ts`). No
+  state machine ends the world, no UI element asks the player for a goal — the
+  panel this unit adds reports the world's *own* learning and grades nobody — and
+  `apps/server/test/sim.test.ts › grows on its own when nobody is playing (idle
+  run)` stays green inside the suite.
+- **2D isometric audit.** `grep -rniE "\bthree\b|babylon|@react-three|OrbitControls"`
+  over `apps/web/src` and `apps/web/package.json` → 83 hits, **0** of them an
+  import (`three@`/`from 'three'`: zero); the runtime renderer is still
+  `pixi.js` WebGL2 sprite batching. This unit touches no tile, sprite, camera or
+  projection: the only screen change is a panel inside an existing drawer.
+- **Scale audit.** `TILE_PX`, `SPRITE_SCALE`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`
+  and `DEFAULT_ZOOM` untouched; `apps/web/test` (309 tests, the human-height
+  floors among them) green; the mobile shot is 390×844 with the panel readable
+  and the map behind it a coherent 2D isometric scene.
+- **Art gate.** `docs/verification/mind-1600.png` (1600×1000) and
+  `mind-390.png` (390×844), produced by `scripts/capture.mjs --fresh --warp 3
+  --drawer world` on `192.0.2.12` with `google-chrome` (`errors: []` in both
+  runs). The design was checked against `docs/art/style-bible.md` and the panel
+  reads in the drawer's own type scale; the shots *found* the two defects fixed
+  this session (a `t = 0` note over a world of eighteen, a lost chooser name).
+- **Purity / determinism.** `packages/world/test/purity.test.ts` 8 green (the
+  cultural-noun scan extended with the annotated `score` allowance); the
+  determinism tests are the four new curate tests plus *"keeps only the lives its
+  step could read, so a reload is the same mind"* and the existing *"is the same
+  world at the same minute"*. `/api/status`'s `policy.batch` is read from the
+  same record the digest hashes, so the panel cannot disagree with the replay.
+- **Verdicts.** **Kept**: `labelBatch`, `BatchCuration`, `curationObservation`,
+  `CurationSchema`, `MindPanel`'s shape. **Fixed**: `trainPolicy` (stores what it
+  read), `pruneCuration` added on rotation, `Deliberator.curate` (delivery
+  accounting), `MindPanel` provenance, the `t = 0` note. **Added**: four curate
+  tests, `reflex` in both languages. **Deleted**: nothing this session.
+
 ### Session 88 — audits (2026-11-22)
 
 - **Cap audit.** `grep -rnE '\b(cap|MAX_[A-Z_]+)\b' packages/sim/src apps/server/src apps/web/src/render`
@@ -9145,7 +9318,7 @@ still open as well.
 | Purity | `npm run typecheck` clean on all four projects (Pi and x86). Whole suite: **54 files, 592 tests green** on the Pi, and **54 files, 592 tests green on the x86 host in 198 s wall** (373 s of test work across 16 cores). `packages/policy/src/net.ts` imports **nothing** — no `@ais/llm`, no `Date`, no `Math.random`, no world; the only RNG is `mulberry32` seeded from the world's seed |
 | Determinism | the policy is state: `SimState.policy` is in the snapshot and in `stateDigest` (`apps/server/test/policy.test.ts`: two runs of seed 42 at the same minute have the same weights hash and the same digest; a different seed has another). The step is taken **after** the whole band has acted, once per `TRAIN_EVERY_MINUTES`, and the sample a body is trained on is its own recorded situation — no clock, no network. Rollback verified: a non-finite gain rejects the step, restores `w1/b1/w2/b2` and the baseline, and leaves the nodes deciding with the last good weights |
 | Gateway off / replay | identical: the unit imports no `@ais/llm` and no `@ais/mcp`, and `scripts/measure-policy.ts` steps the world with no model at all. A world whose gateway is down learns exactly the same weights from the same outcomes |
-| No LLM in the tick | the tick calls `world.trainIfDue(tick)` — a local gradient step over numbers already in the state. The LLM-curated batch the constitution allows is **not implemented**, and its deterministic fallback is what ships (declared in §8) |
+| No LLM in the tick | the tick calls `world.trainIfDue(tick)` — a local gradient step over numbers already in the state. The chain's curation is asked **outside** the tick (`Deliberator.maybeCurate`, session 91) and lands in the policy record for a later step to read; with the chain off the same step reads the world's own label. Proven by `apps/server/test/policy.test.ts` (four curate tests) and by the digest of a live world against the same world reloaded |
 | Weather coherence | untouched; the situation features read the one `weatherAt` the sky, the header and the body layer read, so a body's policy sees the same rain the player does |
 | Host | x86 `ops@192.0.2.12` **online**: typecheck clean, full suite green in 198 s; the tree was synced through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:main` → `git fetch origin && git reset --hard FETCH_HEAD`), because that clone has no credentials for GitHub and its `origin` is the mirror. The **measurements** ran on the Pi (`scripts/measure-policy.ts`, 30 and 60 simulated days × 2 seeds), and so did the screenshots (`NODE_ENV=development vite --host 127.0.0.1` with `AIS_API` pointing at the deployed server, `/usr/bin/chromium` with ANGLE/SwiftShader) — a software rasteriser, not the GPU host |
 | Deploy | built and deployed on the Pi from this commit: `npm run build` (web bundle `index-Cj6ACg44.js`, 948 kB / 296 kB gzip; server bundle via esbuild), both arm64 images rebuilt, then `sudo systemctl restart docker-compose@ai-society-game` — `/api/health` **200**, `/api/status` `{"ok":true, …,"tick":1962,"digest":"f90e5d31e28e9e1b"}`, the two containers up (server `healthy`), and the server's log clean (0 errors, 0 exceptions) after two minutes of ticking |
@@ -10203,6 +10376,16 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 | Verdicts | **added**: `.github/workflows/ci.yml`. **fixed**: the web image's boot check — nginx resolves `game-server:8080` at startup, so the check creates `ci-net` with a stub under that name and then asks for the SPA and for a proxied `/api/health` (verified first on the Pi, native arm64, before being pushed). **rewritten after measurement**: the test job went from three area shards to `--shard=N/4` when the first green run showed 482 s in one shard and 31 s in another |
 
 ## 7. Hosts
+
+**2026-11-26, session 91 — the x86 host was online, and every verification ran
+there.** `ssh ops@192.0.2.12` answered; the working copy is
+`/home/ops/ai-society-game`, synchronised over git from the bare mirror and
+never by rsync. Measured: `npm run typecheck` **0** (all six projects);
+`npx vitest run` **106 files / 1 122 tests, 0 failures** (189 s wall, 343 s of
+test CPU across 16 cores); `./scripts/build.sh` **0** (both images); the 30-day
+policy measurement on three seeds (below); the two screenshots with
+`scripts/capture.mjs` and `google-chrome` (headless, SwiftShader, `errors: []`).
+The RPi5 was used only for reading and for the deploy.
 
 **2026-11-22, session 88 — the x86 host was offline for the whole session; every
 verification ran locally on the RPi5.** `ssh -o ConnectTimeout=6 ops@192.0.2.12`
@@ -11500,13 +11683,15 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   faster flood: it is a block (and the chunk a camera is about to cross) generated
   *before* the tick asks for it, with its ordering and its place in the snapshot
   decided — a design unit, and the next one after the group's home.
-- **The training batch is a queue, not a curriculum (declared 2026-11-16,
-  session 49).** The constitution lets the LLM chain curate the batches (credit
-  assignment, priority, curriculum) with a deterministic fallback when the chain
-  is off. What ships is the fallback alone: the newest `POLICY.BATCH`
-  experiences, one step per simulated hour. It is honest and it learns (3/18 and
-  6/18 bodies demonstrated in 30 days), but a model's reading of *why* an outcome
-  happened is not used, and the batch has no notion of a rare-but-important case.
+- ~~**The training batch is a queue, not a curriculum** (declared 2026-11-16,
+  session 49).~~ **Closed in session 91**: the chain is asked what to learn from
+  (`maybeCurate`, outside the tick, zod-validated, journalled, read once) and,
+  with the chain off or refusing, the batch is the world's own outcome-derived
+  label (`labelBatch`: advantage × novelty × how often read × recency). What is
+  still open is the *quality* of the question, not its existence: the observation
+  offers the newest 96 lives with their situations, and whether a model's reading
+  of *why* an outcome happened is better than the measured label is measurable
+  with `scripts/measure-policy.ts` plus a live chain, and not yet measured.
 - **Rollback is a rejected step, not a history of checkpoints (declared
   2026-11-16, session 49).** A step that leaves the world of finite numbers
   restores the previous weights exactly, and the journal keeps the hash before

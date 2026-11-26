@@ -6119,3 +6119,68 @@ including the new bank-charring test), `iso.test.ts` (centre inverse round-trip)
 
 **Open.** The unloaded-chunk void is still visible below the streaming ring; a
 faint per-tile lip remains on some ground variants at ≥4× (pre-existing).
+
+## Session 91 — the curator is the chain, and a digest may not depend on a window that moved (2026-11-26)
+
+**Decision (binding): a model may choose *which* of the band's lived experiences
+the next step reads and *how much* each of them counts — never the gradient, never
+the reward, never the weights.** The constitution puts credit assignment, case
+priority and curriculum on the LLM chain and forbids that chain from ever blocking
+a step; session 90 built the record (`BatchCuration`) and this session wired it.
+The question is asked **outside the tick** (`Deliberator.maybeCurate`, cadence
+`POLICY.CURATE_EVERY_MINUTES`, never awaited), answered in JSON, validated by zod
+and then by the world's own semantics (an id not in the pool names a life nobody
+lived; an emphasis outside `CREDIT_MIN..CREDIT_MAX` is clamped; more picks than a
+step reads are cut, not queued), and stored in the policy record where the next
+step reads it **once** (`readAt`) and keeps only the picks it could read. The
+chronicle receives a `curate` event with the chooser's name; the World drawer's
+*Shared mind* panel shows it. With the chain off, late or refusing, the batch is
+the world's own label (`labelBatch`: advantage × novelty × how often read ×
+recency, credits by rank) — a curriculum of measured outcomes, not a queue.
+
+**Decision (binding): state that is written by a chooser may not outlive the window
+it described.** A curation names lives by id; the pool is a 256-experience window.
+When it rotated, the picks of lives that had fallen out stayed on the live record
+while `normalizeCuration` dropped them on load, and a reloaded world disagreed with
+the live one on the state hash — the one thing the constitution does not allow
+("same seed + same journal ⇒ same state hash"). `pruneCuration` now runs on every
+rotation and `trainPolicy` stores exactly what it read. A choice that *arrived* too
+late is a different matter: it is journalled `accepted: false, reason: 'stale'` and
+counted as neither a curation nor a refusal, because a counter that says the chain
+chose the batch while the batch was the world's label is a false metric.
+
+**Decision (binding): a panel shows the state, not a paraphrase of it.** The shot
+that verified the panel exposed two lies. A note promising "at t=0 there are no
+people" was drawn in a world with eighteen of them walking in front of it — an
+empty-state note is a **claim about the state** and is now gated on the population
+the simulation reports. And `BatchCuration.by` is the model that answered or the
+word `reflex`, and a line that prints "Model" for both loses the provenance the
+record exists for.
+
+**Measured, and read honestly.** 30 simulated days, seeds 1234/42/7, the
+deterministic path only (no model): 719 steps each, pool 256, weights moving,
+last-batch spread 0.2624/0.4217/0.3676, 0.17–0.19 s of CPU per simulated day.
+Verdicts of "learning demonstrated": 3, 4 and 2 of 18 bodies. Session 49 measured
+3 and 6 of 18 on seeds 1234 and 7 with the old newest-32 queue, so the aggregate
+across the seeds measured stayed at **9 of 54 body-runs** while the distribution
+moved — seed 7 fell from 6 to 2. That is recorded as a **redistribution, not an
+improvement**, and the open question it leaves is precise: does emphasis on rare
+high-gain experiences help an individual's own window prove learning, or starve
+the common case? It is answerable with the same harness and a shorter emphasis
+range; it is not answerable by reading the code.
+
+**Verdicts.** `labelBatch` and the mechanism of session 49 — **kept**;
+`BatchCuration`/`BatchPick`/`sampleId`/`normalizeCuration` — **kept**;
+`pruneCuration` — **added**; `trainPolicy` — **fixed** (stores what it read);
+`Deliberator.curate` — **fixed** (delivery accounting, `stale` journal); the four
+curate tests in `apps/server/test/policy.test.ts` — **added**, driving a fake
+gateway through the real deliberator, because the boundary was the claim and the
+boundary had never been exercised; `MindPanel` — **fixed** (provenance); the
+`t = 0` note — **fixed** (population). Nothing was deleted this session.
+
+**Open.** (1) The quality of the question: whether a model's reading of *why* an
+outcome happened beats the measured label is measurable with
+`scripts/measure-policy.ts` plus a live chain, and is not yet measured. (2)
+Per-body checkpoints beyond the shared record, and the S5 clause "two individuals
+diverge" beyond outcomes (their situations differ; the weights are one by
+design) — unchanged from session 49. (3) The emphasis-range question above.
