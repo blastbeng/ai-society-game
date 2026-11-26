@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { LlmClient } from '@ais/llm';
+import { sampleId } from '@ais/policy';
 import { POLICY, WORLD, freshWorldPolicy, learningOf } from '@ais/world';
+import { Deliberator } from '../src/deliberate';
 import {
   createRuntime, policySummary, prepareSave, simMinutesPerTick, stateDigest, stepRuntime, type WorldRow,
 } from '../src/sim';
@@ -106,4 +109,130 @@ describe('the policy is state, like any other', () => {
     rt.sim.policy.hash = 'deadbeefdeadbeef';
     expect(stateDigest(rt.row, rt.sim, 0)).not.toBe(digestBefore);
   });
+});
+
+/**
+ * The batch a mind reads: the world's own label, and — when there is a chain to
+ * ask — a choice made outside the tick about lives already lived.
+ *
+ * What is proven here is the boundary, never a model's quality: the question is
+ * asked on its cadence, the answer is validated against the pool that exists, the
+ * lives it names are what the next step reads, and a chain that is off, silent or
+ * refused leaves the world training on its own measured outcomes as it always did.
+ */
+function chooser(reply: (user: { candidates: Array<{ id: string }> }) => string): LlmClient {
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { messages: Array<{ content: string }> };
+    const user = JSON.parse(body.messages[1].content) as { candidates: Array<{ id: string }> };
+    return new Response(JSON.stringify({ choices: [{ message: { content: reply(user) } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  return new LlmClient(
+    {
+      baseUrl: 'http://gateway.invalid/v1',
+      apiKey: 'test-key',
+      timeoutMs: 1_000,
+      budgetPerMinute: 100,
+      chain: [[{ id: 'fake-model' }]],
+      jsonMode: true,
+    },
+    { fetchImpl, random: () => 0.99, now: () => 1_000_000 },
+  );
+}
+
+describe('the batch is chosen outside the tick, and the world trains either way', () => {
+  it('asks what to learn from, journals the answer, and the next step reads those lives once', async () => {
+    const rt = live(1234, 1);
+    const events: Array<{ kind?: string }> = [];
+    const deliberator = new Deliberator({
+      minRealMs: 0,
+      emit: (event) => { events.push(event as { kind?: string }); },
+      client: chooser((obs) => JSON.stringify({
+        picks: [
+          { id: obs.candidates[0].id, credit: 2, why: 'the oldest of these lives' },
+          { id: obs.candidates[obs.candidates.length - 1].id, credit: 0.4, why: 'the newest' },
+        ],
+        because: 'one old and one new, so the step is not the same hour twice',
+      })),
+    });
+
+    await deliberator.maybeCurate(rt);
+
+    const entry = rt.sim.journal[rt.sim.journal.length - 1];
+    expect(entry.kind).toBe('curate');
+    expect(entry.accepted).toBe(true);
+    expect(entry.model).toBe('fake-model');
+    expect(entry.input).toMatchObject({ picked: 2 });
+    const waiting = rt.sim.policy.curation!;
+    expect(waiting.by).toBe('fake-model');
+    expect(waiting.picks).toHaveLength(2);
+    expect(waiting.readAt).toBeNull();
+    // A mind told what to learn from is an event in the world's own history.
+    expect(events.some((e) => e.kind === 'curate')).toBe(true);
+    // One question per cadence: the same minute is not a second question.
+    expect(deliberator.maybeCurate(rt)).toBeNull();
+
+    const named = waiting.picks.map((p) => p.id);
+    // Every id it named is a life the pool holds — not a name the world invented.
+    expect(named.every((id) => rt.sim.policy.pool.some((s) => sampleId(s) === id))).toBe(true);
+
+    const end = rt.row.tick + POLICY.TRAIN_EVERY_MINUTES * 2;
+    while (rt.row.tick < end && rt.sim.policy.curation?.readAt == null) stepRuntime(rt);
+    // The step read the chosen lives, exactly, and marked the choice read so it is
+    // never the batch of two hours.
+    const read = rt.sim.policy.curation!;
+    expect(read.readAt).not.toBeNull();
+    expect(read.picks.map((p) => p.id)).toEqual(named);
+    expect(rt.sim.policy.steps).toBeGreaterThan(0);
+  }, 300_000);
+
+  it('records a refusal, and the mind keeps the world\'s own batch', async () => {
+    const rt = live(1234, 1);
+    const before = rt.sim.policy.curation?.by ?? null;
+    const deliberator = new Deliberator({ minRealMs: 0, client: chooser(() => '{"picks":[]}') });
+
+    await deliberator.maybeCurate(rt);
+
+    const entry = rt.sim.journal[rt.sim.journal.length - 1];
+    expect(entry.kind).toBe('curate');
+    expect(entry.accepted).toBe(false);
+    expect(entry.reason).toBe('schema');
+    expect(rt.sim.policy.curation?.by ?? null).toBe(before);
+    const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
+    expect(status.refusedCuration).toBe(1);
+    expect(status.curated).toBe(0);
+  }, 300_000);
+
+  it('asks nobody when there is no chain, and the band learns from its own outcomes', async () => {
+    const rt = live(1234, 1);
+    const deliberator = new Deliberator({ minRealMs: 0, client: null });
+
+    expect(deliberator.maybeCurate(rt)).toBeNull();
+    expect(rt.sim.journal.filter((e) => e.kind === 'curate')).toHaveLength(0);
+    expect(rt.sim.policy.curation?.by).toBe('reflex');
+    expect(rt.sim.policy.steps).toBeGreaterThan(0);
+  }, 300_000);
+
+  it('delivers only lives the window still holds, and says so when it holds none', async () => {
+    const rt = live(1234, 1);
+    const deliberator = new Deliberator({
+      minRealMs: 0,
+      client: chooser((obs) => {
+        // The band lives while the model thinks: the window rotates under the answer.
+        const gone = obs.candidates[0].id;
+        rt.sim.policy.pool = rt.sim.policy.pool.filter((s) => sampleId(s) !== gone);
+        return JSON.stringify({ picks: [{ id: gone, credit: 1 }] });
+      }),
+    });
+
+    await deliberator.maybeCurate(rt);
+
+    const entry = rt.sim.journal[rt.sim.journal.length - 1];
+    expect(entry.accepted).toBe(false);
+    expect(entry.reason).toBe('stale');
+    expect(rt.sim.policy.curation?.by).not.toBe('fake-model');
+    // A choice about a life nobody can read is not a curation, and the metric says so.
+    const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
+    expect(status.curated).toBe(0);
+    expect(status.refusedCuration).toBe(0);
+  }, 300_000);
 });

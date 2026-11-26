@@ -655,7 +655,6 @@ export class Deliberator {
         });
         if (verdict.curation) {
           curation = verdict.curation;
-          this.curated++;
         } else {
           reason = verdict.reason;
           this.refusedCuration++;
@@ -687,7 +686,19 @@ export class Deliberator {
     // it and marks it read.
     const still = new Set(rt.sim.policy.pool.map(sampleId));
     const picks = curation.picks.filter((p) => still.has(p.id));
-    if (!picks.length) return;
+    if (!picks.length) {
+      // Every life it named has already been let go by the window. That is an
+      // answer the world cannot read, so it is recorded as such and never
+      // counted as a curation: a counter that says the chain chose the batch
+      // while the batch was the world's own label would be a false metric.
+      rt.sim.journal.push({
+        tick, bodyId: '', kind: 'curate', model, latencyMs, via,
+        input: { pool: rec.pool.length, batch: POLICY.BATCH, reflex: reflex.picks.length, picked: 0 },
+        answer, intention: null, accepted: false, reason: 'stale',
+      });
+      return;
+    }
+    this.curated++;
     rt.sim.policy.curation = { ...curation, picks };
     rt.sim.journal.push({
       tick, bodyId: '', kind: 'curate', model, latencyMs, via,
