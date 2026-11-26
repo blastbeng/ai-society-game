@@ -185,6 +185,38 @@ describe('the batch is chosen outside the tick, and the world trains either way'
     expect(rt.sim.policy.steps).toBeGreaterThan(0);
   }, 300_000);
 
+  it('asks with the room its answer needs, not the deployment default', async () => {
+    // The live defect this guards (measured 2026-11-26): the curation call went
+    // out without `maxTokens`, so every model was given the deployment's 700
+    // tokens, spent them ranking lives and was cut off — "truncated before
+    // answering" for the whole chain, on a question it could answer. The room is
+    // a property of the question, and only the call can ask for it.
+    const asked: Array<{ max_tokens?: number }> = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      asked.push(JSON.parse(String(init.body)) as { max_tokens?: number });
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"picks":[]}' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = new LlmClient(
+      {
+        baseUrl: 'http://gateway.invalid/v1',
+        apiKey: 'test-key',
+        timeoutMs: 1_000,
+        budgetPerMinute: 100,
+        chain: [[{ id: 'fake-model' }]],
+        jsonMode: true,
+      },
+      { fetchImpl, random: () => 0.99, now: () => 1_000_000 },
+    );
+    const rt = live(1234, 1);
+    const deliberator = new Deliberator({ minRealMs: 0, client });
+
+    await deliberator.maybeCurate(rt);
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0].max_tokens).toBe(POLICY.CURATE_MAX_TOKENS);
+    expect(POLICY.CURATE_MAX_TOKENS).toBeGreaterThan(700);
+  }, 300_000);
+
   it('records a refusal, and the mind keeps the world\'s own batch', async () => {
     const rt = live(1234, 1);
     const before = rt.sim.policy.curation?.by ?? null;

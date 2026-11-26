@@ -548,7 +548,7 @@ export function curationSystem(): string {
     'Reply with one JSON object and nothing else, with exactly these keys:',
     `{"picks":[{"id":"<candidate id>","credit":<${POLICY.CREDIT_MIN}-${POLICY.CREDIT_MAX}>,"why":"<one short physical reason>"}],"because":"<one short reason for the batch as a whole>"}`,
     `Rules: at most ${POLICY.BATCH} picks; only ids from the candidates, each at most once; credit is how much that experience counts in the step, between ${POLICY.CREDIT_MIN} and ${POLICY.CREDIT_MAX}.`,
-    'The reflex block is what the world would have chosen with no one asking: you may agree with it, change part of it, or say nothing (an empty or absent answer is refused and the world uses its own choice). Prefer what differs from what has been read, what the mind has measured least, and what its acts gave furthest from what they usually give.',
+    'The reflex block is the world\'s own preference among the candidates you see: the lives it would read first with no one asking. You may agree with it, change part of it, or choose others entirely. Prefer what differs from what has been read, what the mind has measured least, and what its acts gave furthest from what they usually give.',
   ].join('\n');
 }
 
@@ -564,6 +564,17 @@ export function curationPrompt(obs: CurationObservation): { system: string; user
  */
 export function curationObservation(rec: PolicyRecord, tick: number, reflex: BatchCuration): CurationObservation {
   const newest = rec.pool.slice(-POLICY.CURATE_CANDIDATES);
+  /**
+   * The world's own choice, cut to what the question is about.
+   *
+   * `reflex` labels the whole pool, so most of its picks name lives the chooser
+   * cannot pick — not candidates — and the prompt had to tell it not to answer
+   * with them. Measured against the live gateway (2026-11-26) the block was a
+   * thousand characters of ids outside the question, on a question that must fit
+   * in one attempt. Among the candidates shown, the reflex preference is a real
+   * yardstick and costs nothing.
+   */
+  const shown = new Set(newest.map(sampleId));
   return {
     minute: tick,
     mind: {
@@ -588,7 +599,7 @@ export function curationObservation(rec: PolicyRecord, tick: number, reflex: Bat
       situation: s.features.map((v) => String(Math.max(0, Math.min(99, Math.round(v * 99)))).padStart(2, '0')).join(''),
     })),
     omitted: Math.max(0, rec.pool.length - newest.length),
-    reflex: reflex.picks.map((p) => ({ id: p.id, credit: round(p.credit, 3) })),
+    reflex: reflex.picks.filter((p) => shown.has(p.id)).map((p) => ({ id: p.id, credit: round(p.credit, 3) })),
   };
 }
 

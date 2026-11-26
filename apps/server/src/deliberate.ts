@@ -514,7 +514,7 @@ export class Deliberator {
         const prompt = collectivePrompt(input);
         const completion = await this.client.complete(
           [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-          { json: true, maxTokens: POLICY.CURATE_MAX_TOKENS },
+          { json: true },
         );
         model = completion.model;
         answer = completion.content;
@@ -685,7 +685,11 @@ export class Deliberator {
         const prompt = curationPrompt(input);
         const completion = await this.client.complete(
           [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-          { json: true },
+          // The room this question needs is its own: an answer that ranks a whole
+          // batch is several hundred tokens of JSON, and the deployment's default
+          // (LLM_MAX_TOKENS) cut every model off mid-answer — "truncated before
+          // answering" on the live chain, measured 2026-11-26.
+          { json: true, maxTokens: POLICY.CURATE_MAX_TOKENS },
         );
         model = completion.model;
         answer = completion.content;

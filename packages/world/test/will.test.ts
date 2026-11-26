@@ -252,9 +252,14 @@ describe('the question about what a mind learns from', () => {
     const obs = curationObservation(rec, 4_000, labelWorldBatch(rec, 4_000));
     expect(obs.candidates.length).toBe(POLICY.CURATE_CANDIDATES);
     expect(obs.omitted).toBe(200 - POLICY.CURATE_CANDIDATES);
-    // The reflex choice it is shown is a yardstick, in the shape of the answer.
+    // The reflex choice it is shown is a yardstick, in the shape of the answer —
+    // and it names only lives the chooser can actually pick, because a block of
+    // ids outside the question is a thousand characters of noise on a question
+    // that has one attempt to be answered.
     expect(obs.reflex.length).toBeGreaterThan(0);
-    expect(obs.reflex.length).toBeLessThanOrEqual(POLICY.BATCH);
+    expect(obs.reflex.length).toBeLessThanOrEqual(POLICY.CURATE_CANDIDATES);
+    const shown = new Set(obs.candidates.map((c) => c.id));
+    for (const pick of obs.reflex) expect(shown.has(pick.id)).toBe(true);
     expect(obs.bounds.creditMin).toBe(POLICY.CREDIT_MIN);
     expect(obs.bounds.creditMax).toBe(POLICY.CREDIT_MAX);
   });

@@ -17,7 +17,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
-import { LlmClient, LlmUnavailable, loadLlmConfig, type ChainName } from '@ais/llm';
+import { LlmClient, LlmUnavailable, jsonFromText, loadLlmConfig, type ChainName } from '@ais/llm';
+import { POLICY, labelWorldBatch } from '@ais/world';
+import { curationObservation, curationPrompt, parseCuration } from '@ais/world/will';
+import { sampleId, type PolicyRecord } from '@ais/policy';
 import { Store, loadAppSecret } from '../apps/server/src/db';
 import { deriveKey } from '../apps/server/src/auth';
 import { loadLlmRuntime } from '../apps/server/src/llm-settings';
@@ -62,7 +65,9 @@ interface ConfigSource {
 function build(): ConfigSource {
   if (existsSync(dbFile)) {
     const store = new Store(dbFile);
-    const appSecret = process.env.APP_SECRET || loadAppSecret(dataDir);
+    // `loadAppSecret` takes the file, not the directory it lives in: given a
+    // directory it tried to write the secret over `data/`.
+    const appSecret = process.env.APP_SECRET || loadAppSecret(`${dataDir}/app.secret`);
     const runtime = loadLlmRuntime(store, deriveKey(`${appSecret}:totp`));
     store.close?.();
     return { label: `saved settings + ${dbFile}`, client: new LlmClient(runtime.config, { env: process.env }), close: () => undefined };
@@ -156,6 +161,75 @@ async function main(): Promise<number> {
       say(`  ${result.ok ? 'ok  ' : 'FAIL'} ${id.padEnd(42)} ${String(result.latencyMs).padStart(6)} ms`
         + `${result.ok ? `  “${String(result.answer ?? '').replace(/\s+/g, ' ').slice(0, 60)}”` : `  ${String(result.error ?? '').slice(0, 120)}`}`);
     }
+  }
+
+  /**
+   * The question the world actually asks its chain, asked once from the state it
+   * would be asked about. "The chain is up" and "the chain can answer *this*" are
+   * two different facts: a curation prompt was refused by every model while the
+   * same chain was answering intentions four seconds later, because the room the
+   * answer needed had been left at the deployment default. Only the real prompt,
+   * from the real pool, tells them apart.
+   */
+  if (flag('curate')) {
+    say();
+    say('the curation question, from the state on disk:');
+    const worldId = arg('world', 'society');
+    const store = existsSync(dbFile) ? new Store(dbFile) : null;
+    const row = store?.getWorld(worldId) ?? null;
+    if (!store || !row) {
+      say(`  no world "${worldId}" in ${dbFile}: nothing to ask about`);
+      failed++;
+    } else {
+      const state = JSON.parse(row.sim_state) as { policy?: PolicyRecord };
+      const rec = state.policy;
+      if (!rec || !Array.isArray(rec.pool) || rec.pool.length === 0) {
+        say('  this world has no policy pool yet: the question would be about nothing');
+      } else {
+        const tick = row.tick;
+        const reflex = labelWorldBatch(rec, tick);
+        const obs = curationObservation(rec, tick, reflex);
+        const prompt = curationPrompt(obs);
+        say(`  world ${worldId} at tick ${Math.round(tick)}: pool ${rec.pool.length}, `
+          + `asked about ${obs.candidates.length}, reflex picks ${reflex.picks.length}`);
+        say(`  question: ${prompt.system.length + prompt.user.length} chars `
+          + `(system ${prompt.system.length}, user ${prompt.user.length}), room ${POLICY.CURATE_MAX_TOKENS} tokens`);
+        const started = Date.now();
+        try {
+          const answer = await client.complete(
+            [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
+            { json: true, maxTokens: POLICY.CURATE_MAX_TOKENS },
+          );
+          say(`  ANSWERED by ${answer.model} in ${Date.now() - started} ms: `
+            + `${answer.content.replace(/\s+/g, ' ').slice(0, 240)}`);
+          const ids = new Set(rec.pool.map(sampleId));
+          const verdict = parseCuration(jsonFromText(answer.content), {
+            tick,
+            by: answer.model,
+            ids,
+            batch: POLICY.BATCH,
+            creditMin: POLICY.CREDIT_MIN,
+            creditMax: POLICY.CREDIT_MAX,
+          });
+          if (verdict.curation) {
+            const picked = verdict.curation.picks;
+            say(`  ACCEPTED: ${picked.length} lives chosen by the model, `
+              + `credit ${Math.min(...picked.map((p) => p.credit))}..${Math.max(...picked.map((p) => p.credit))}, `
+              + `because “${verdict.curation.because.slice(0, 100)}”`);
+          } else {
+            failed++;
+            say(`  REFUSED by the validator: ${verdict.reason}`);
+          }
+        } catch (err) {
+          failed++;
+          const tried = err instanceof LlmUnavailable ? err.tried : [];
+          const reasons = err instanceof LlmUnavailable ? err.reasons : [String(err)];
+          say(`  NO ANSWER after ${Date.now() - started} ms; asked ${tried.length}: ${tried.join(', ') || '—'}`);
+          for (const reason of reasons.slice(0, 8)) say(`    · ${reason}`);
+        }
+      }
+    }
+    store?.close?.();
   }
 
   const after = client.metrics();

@@ -2385,12 +2385,16 @@ export const POLICY = {
    * 54 000-character question and every model of the live chain failed on it
    * (timeouts, HTTP 400/413, 429 — measured 2026-11-26). 40 lives in the compact
    * form were ~10 700 characters and the fast models still timed out on the
-   * answer. 16 lives are ~4 500 characters and are answered. The model chooses
-   * *priority* among what it is shown; it never decides *exposure*, because the
-   * step fills the rest of its batch from the world's own label
-   * (`trainPolicy`), so a smaller question does not make a smaller step.
+   * answer. 16 lives were ~4 850 characters and were still not answered by the
+   * live chain: the walk spent its eight attempts on a 429, an embedding id, a
+   * transcription id and a prompt-guard classifier while the last model got
+   * 1 500 ms of the clock. 8 lives are ~2 900 characters — a question a small
+   * model can read inside one attempt. The model chooses *priority* among what it
+   * is shown; it never decides *exposure*, because the step fills the rest of its
+   * batch from the world's own label (`trainPolicy`), so a smaller question does
+   * not make a smaller step.
    */
-  CURATE_CANDIDATES: 16,
+  CURATE_CANDIDATES: 8,
   /** A choice older than this is not read: the world it was made about has moved on. */
   CURATE_STALE_MINUTES: 1_440,
   /**
