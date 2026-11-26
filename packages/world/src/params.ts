@@ -2377,10 +2377,42 @@ export const POLICY = {
   RECENCY_MINUTES: 4_320,
   /** How often the batch is curated, in simulated minutes (720 = twelve hours). */
   CURATE_EVERY_MINUTES: 720,
-  /** How many experiences one question shows a chooser. An LLM-context budget, never a cap on the pool. */
-  CURATE_CANDIDATES: 96,
+  /**
+   * How many experiences one question shows a chooser. An LLM-context budget,
+   * never a cap on the pool.
+   *
+   * 16 and not 96: with the situation of each life written out, 96 lives were a
+   * 54 000-character question and every model of the live chain failed on it
+   * (timeouts, HTTP 400/413, 429 — measured 2026-11-26). 40 lives in the compact
+   * form were ~10 700 characters and the fast models still timed out on the
+   * answer. 16 lives are ~4 500 characters and are answered. The model chooses
+   * *priority* among what it is shown; it never decides *exposure*, because the
+   * step fills the rest of its batch from the world's own label
+   * (`trainPolicy`), so a smaller question does not make a smaller step.
+   */
+  CURATE_CANDIDATES: 16,
   /** A choice older than this is not read: the world it was made about has moved on. */
   CURATE_STALE_MINUTES: 1_440,
+  /**
+   * How long a silence buys, in simulated minutes (60 = an hour).
+   *
+   * A question that got no answer is not a choice: the cadence above would keep
+   * the world from asking again for twelve hours, and a chain that was busy at
+   * that minute (or a gateway that came back a minute later) would leave the
+   * batch to the reflex for the rest of the day. The world asks again in an hour.
+   */
+  CURATE_RETRY_MINUTES: 60,
+  /**
+   * The room the answer is given, in tokens (LLM_MAX_TOKENS is the default of the
+   * deployment, 700).
+   *
+   * An answer that names 32 lives is ~700 tokens of JSON by itself, and a model
+   * that thinks before it writes needs room for the thought as well: measured on
+   * the live chain (2026-11-26), the question was answered by nobody —
+   * openrouter and synthetic both ended "truncated before answering". The room is
+   * a property of the question, not of the world, so it is asked per call.
+   */
+  CURATE_MAX_TOKENS: 1_500,
 } as const;
 
 /**

@@ -202,6 +202,41 @@ describe('the batch is chosen outside the tick, and the world trains either way'
     expect(status.curated).toBe(0);
   }, 300_000);
 
+  it('records a silence, and asks again in an hour — not in twelve', async () => {
+    const rt = live(1234, 1);
+    // A gateway that refuses the connection: every model fails, and the question
+    // ends in a silence rather than in an answer or a malformed answer.
+    const dead = (async () => { throw new Error('ECONNREFUSED'); }) as unknown as typeof fetch;
+    const client = new LlmClient(
+      { baseUrl: 'http://gateway.invalid/v1', apiKey: 'k', timeoutMs: 500, budgetPerMinute: 100, chain: [[{ id: 'dead-model' }]], jsonMode: true },
+      { fetchImpl: dead, random: () => 0.99, now: () => 1_000_000 },
+    );
+    const deliberator = new Deliberator({ minRealMs: 0, client });
+
+    const asked = rt.row.tick;
+    const pending = deliberator.maybeCurate(rt);
+    expect(pending).not.toBeNull();
+    await pending;
+
+    const entry = rt.sim.journal[rt.sim.journal.length - 1];
+    expect(entry.kind).toBe('curate');
+    expect(entry.accepted).toBe(false);
+    expect(entry.reason).toBe('unavailable');
+    // The silence is not a choice: the batch stays the world's own label.
+    expect(rt.sim.policy.curation?.by).toBe('reflex');
+    expect(deliberator.status(rt.sim.journal.length, rt.sim.policy).curated).toBe(0);
+
+    // And it does not cost the world a day: the cadence is twelve hours, a
+    // silence buys one hour (measured: the live chain could not answer the old
+    // 54 000-character question, and the batch stayed reflex for a whole day).
+    rt.row.tick = asked + POLICY.CURATE_RETRY_MINUTES - 1;
+    expect(deliberator.maybeCurate(rt)).toBeNull();
+    rt.row.tick = asked + POLICY.CURATE_RETRY_MINUTES;
+    const again = deliberator.maybeCurate(rt);
+    expect(again).not.toBeNull();
+    await again;
+  }, 300_000);
+
   it('asks nobody when there is no chain, and the band learns from its own outcomes', async () => {
     const rt = live(1234, 1);
     const deliberator = new Deliberator({ minRealMs: 0, client: null });

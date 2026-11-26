@@ -363,6 +363,26 @@ export function trainPolicy(rec: PolicyRecord, tick: number): PolicyStep | null 
     creditMin: POLICY.CREDIT_MIN,
     creditMax: POLICY.CREDIT_MAX,
   });
+  if (chosen.by !== 'reflex') {
+    // A chain chooses *priority*, never *exposure*. It is shown a context budget
+    // of lives (`CURATE_CANDIDATES`) and names the ones worth reading first; the
+    // rest of the step is filled from the world's own label, so an experience it
+    // did not mention is still read and the step is never smaller than
+    // `POLICY.BATCH` because a model had less room.
+    const reflex = labelWorldBatch(rec, tick);
+    const have = new Set(picks.map(({ sample }) => sampleId(sample)));
+    for (const pick of batchOf(rec, reflex, {
+      batch: POLICY.BATCH,
+      creditMin: POLICY.CREDIT_MIN,
+      creditMax: POLICY.CREDIT_MAX,
+    })) {
+      if (picks.length >= POLICY.BATCH) break;
+      const id = sampleId(pick.sample);
+      if (have.has(id)) continue;
+      have.add(id);
+      picks.push(pick);
+    }
+  }
   if (!picks.length) return null;
   const examples = picks.map(({ sample, credit }) => {
     // Reading is state, not a counter for a report: a mind that cannot tell which

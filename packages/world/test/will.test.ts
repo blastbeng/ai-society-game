@@ -224,11 +224,27 @@ describe('the question about what a mind learns from', () => {
     const b = lived(40);
     const obs = curationObservation(a, 4_000, labelWorldBatch(a, 4_000));
     expect(JSON.stringify(curationObservation(b, 4_000, labelWorldBatch(b, 4_000)))).toBe(JSON.stringify(obs));
-    // And the question is numbers and verbs, not a story: the only nouns it can
-    // contain are the mind's own feature names and the body's own verbs.
-    expect(Object.keys(obs.candidates[0].situation)).toEqual([...POLICY_FEATURES]);
+    // And the question is numbers and verbs, not a story: the situation is the
+    // mind's own features in the mind's own order, two digits each, and the only
+    // nouns anywhere in it are those feature names, stated once in the system
+    // prompt, and the body's own verbs.
+    const situation = obs.candidates[0].situation;
+    expect(situation).toMatch(new RegExp(`^(\\d{2}){${POLICY_FEATURES.length}}$`));
     expect(POLICY_ACTIONS).toContain(obs.candidates[0].act);
     expect(curationPrompt(obs).user).toContain('"advantage"');
+    // The legend is not repeated per candidate: it is stated once, in the system.
+    expect(curationPrompt(obs).system).toContain(POLICY_FEATURES.join(' '));
+    expect(curationPrompt(obs).user).not.toContain(POLICY_FEATURES[0] + '"');
+  });
+
+  it('asks a question a small model can pay for, and says what it left out', () => {
+    const rec = lived(200);
+    const obs = curationObservation(rec, 4_000, labelWorldBatch(rec, 4_000));
+    const prompt = curationPrompt(obs);
+    // Measured against the live gateway: 54 000 characters of names made every
+    // model time out or refuse. The compact question is an order of magnitude
+    // smaller, and this bound is what keeps it that way.
+    expect(prompt.system.length + prompt.user.length).toBeLessThan(16_000);
   });
 
   it('asks about a budget of experiences and says what it left out', () => {

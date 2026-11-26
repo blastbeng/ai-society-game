@@ -446,15 +446,26 @@ export interface CurationObservation {
   bounds: { creditMin: number; creditMax: number };
   candidates: Array<{
     id: string;
-    /** Whose life it was: provenance, never a feature. */
-    body: string;
+    /** The minute it happened, to the minute: a life's date, not its physics. */
     minute: number;
     act: string;
     gain: number;
     advantage: number;
     /** Times a step has already read it. */
     read: number;
-    situation: Record<string, number>;
+    /**
+     * The body's situation at that act, in the network's own features and in their
+     * own order (`POLICY_FEATURES`), each as an integer 0..99.
+     *
+     * It is a string of numbers and not an object of names because the question is
+     * paid for in tokens and read by small models: with the names written out, a
+     * question about 96 lives was 54 000 characters, and every model of the chain
+     * either timed out on it or refused it (measured against the live gateway,
+     * 2026-11-26: openrouter timeout at 18 s, groq HTTP 400, gemini 429, synthetic
+     * timeout at 26 s — no answer in 91 s). The legend is stated once, in the
+     * system prompt.
+     */
+    situation: string;
   }>;
   /** How many experiences were left out of the question, and why: a context budget. */
   omitted: number;
@@ -530,7 +541,9 @@ export function curationSystem(): string {
   return [
     'You choose what one shared mind learns from next. You are not a narrator, you do not speak to anyone, and you do not compute anything: a machine takes the gradient, and your whole answer is which experiences it reads and how much each of them counts.',
     'The candidates are lives already lived: each one is a body, a minute, an act it took, and the gain its own body measured (positive for what its stores gained, negative for what they spent). The gain is not yours to invent, change or weigh against anything else — you may only decide whether a step should read it.',
-    'The situation block is the body\'s physical state at that act, in the same numbers the mind reads: fractions of its stores, the air, the ground, who it holds in mind. Read it to judge whether an experience is like the ones already read or unlike them.',
+    'The situation of a candidate is the body\'s physical state at that act, in the same numbers the mind reads, written as two digits per feature in this order (00 = none of it, 99 = all of it):',
+    POLICY_FEATURES.join(' '),
+    'Read it to judge whether an experience is like the ones already read or unlike them.',
     'Read means twice: `read` says how many steps have already learned from an experience. Reading the same life again teaches nothing new.',
     'Reply with one JSON object and nothing else, with exactly these keys:',
     `{"picks":[{"id":"<candidate id>","credit":<${POLICY.CREDIT_MIN}-${POLICY.CREDIT_MAX}>,"why":"<one short physical reason>"}],"because":"<one short reason for the batch as a whole>"}`,
@@ -565,13 +578,14 @@ export function curationObservation(rec: PolicyRecord, tick: number, reflex: Bat
     bounds: { creditMin: POLICY.CREDIT_MIN, creditMax: POLICY.CREDIT_MAX },
     candidates: newest.map((s) => ({
       id: sampleId(s),
-      body: s.bodyId,
-      minute: s.tick,
+      minute: Math.round(s.tick),
       act: POLICY_ACTIONS[s.action],
-      gain: round(s.gain, 4),
-      advantage: round(s.gain - rec.baseline, 4),
+      gain: round(s.gain, 3),
+      advantage: round(s.gain - rec.baseline, 3),
       read: s.used ?? 0,
-      situation: Object.fromEntries(POLICY_FEATURES.map((f, i) => [f, round(s.features[i], 3)])),
+      // Each feature as two digits, in the network's own order: the string is the
+      // situation the mind reads, compressed to what a small model can pay for.
+      situation: s.features.map((v) => String(Math.max(0, Math.min(99, Math.round(v * 99)))).padStart(2, '0')).join(''),
     })),
     omitted: Math.max(0, rec.pool.length - newest.length),
     reflex: reflex.picks.map((p) => ({ id: p.id, credit: round(p.credit, 3) })),

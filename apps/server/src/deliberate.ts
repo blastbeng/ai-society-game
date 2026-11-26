@@ -194,6 +194,8 @@ export interface DeliberatorOptions {
   talkMinutes?: number;
   /** How often the world asks what its shared mind should learn from next, simulated minutes. */
   curateMinutes?: number;
+  /** How long a silence buys before the question is asked again (simulated minutes). */
+  curateRetryMinutes?: number;
   /**
    * The language the people of this world are *heard* in. The words are the
    * interface's translation of what the bodies say, exactly as the chronicle
@@ -244,6 +246,7 @@ export class Deliberator {
   private readonly namingCadence: number;
   private readonly wordCadence: number;
   private readonly curateCadence: number;
+  private readonly curateRetry: number;
   private readonly emit: ((event: SimEvent, rt: WorldRuntime) => void) | null;
   private readonly talkCadence: number;
   private readonly talkLang: SpeechLang;
@@ -278,6 +281,8 @@ export class Deliberator {
   private talked = 0;
   /** Who is choosing what the shared mind learns from, and how often it was asked. */
   private lastCurateTick: number | null = null;
+  /** What the next question must wait for: the cadence, or the shorter silence. */
+  private curateWait = 0;
   private curateInFlight = false;
   private curated = 0;
   private refusedCuration = 0;
@@ -333,6 +338,7 @@ export class Deliberator {
     // band's life, and a choice about it made every hour would be a choice about
     // almost nothing new. The world's own label fills every step in between.
     this.curateCadence = opts.curateMinutes ?? POLICY.CURATE_EVERY_MINUTES;
+    this.curateRetry = opts.curateRetryMinutes ?? POLICY.CURATE_RETRY_MINUTES;
     this.talkLang = opts.talkLang ?? 'it';
     this.broadcast = opts.broadcast ?? null;
     this.emit = opts.emit ?? null;
@@ -508,7 +514,7 @@ export class Deliberator {
         const prompt = collectivePrompt(input);
         const completion = await this.client.complete(
           [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-          { json: true },
+          { json: true, maxTokens: POLICY.CURATE_MAX_TOKENS },
         );
         model = completion.model;
         answer = completion.content;
@@ -644,12 +650,16 @@ export class Deliberator {
   maybeCurate(rt: WorldRuntime): Promise<void> | null {
     if (!this.client?.enabled || this.curateInFlight) return null;
     const tick = rt.row.tick;
-    if (this.lastCurateTick != null && tick - this.lastCurateTick < this.curateCadence) return null;
+    // A silence buys an hour, not the full twelve: a chain that was busy or a
+    // gateway that was down at that minute must not cost the world a day of the
+    // reflex labeling (it did, before this was measured on the live world).
+    if (this.lastCurateTick != null && tick - this.lastCurateTick < this.curateWait) return null;
     // A mind with nothing in its pool has nothing to choose between; asking a model
     // to curate an empty window would be a question about nothing.
     if (rt.sim.policy.pool.length < POLICY.MIN_SAMPLES) return null;
     if (!this.gate('curate')) return null;
     this.lastCurateTick = tick;
+    this.curateWait = this.curateCadence;
     this.curateInFlight = true;
     return this.curate(rt, tick).finally(() => { this.curateInFlight = false; this.settled(); });
   }
@@ -665,6 +675,8 @@ export class Deliberator {
     let latencyMs = 0;
     let via: 'network' | 'cache' | 'outcome' = 'outcome';
     let reason: string | null = null;
+    /** What the gateway said when it said nothing: a silence is an outcome too. */
+    let silence: string | null = null;
     const ids = new Set(rec.pool.map(sampleId));
 
     if (this.client?.enabled) {
@@ -695,22 +707,26 @@ export class Deliberator {
         }
         this.lastError = null;
       } catch (err) {
-        this.lastError = said(err);
+        silence = said(err);
+        this.lastError = silence;
       }
     }
 
     if (!curation) {
-      // A refusal is part of what happened, and it is cheap to record: it is the
-      // only way to tell a world whose chain never answered from one whose chain
-      // answered and was refused. The reflex batch needs no journal — it is a pure
-      // function of the state, so a replay labels the same one.
-      if (model != null || reason != null) {
-        rt.sim.journal.push({
-          tick, bodyId: '', kind: 'curate', model, latencyMs, via,
-          input: { pool: rec.pool.length, batch: POLICY.BATCH, reflex: reflex.picks.length },
-          answer, intention: null, accepted: false, reason,
-        });
-      }
+      // A refusal is part of what happened, and so is a silence, and both are
+      // cheap to record: they are the only way to tell a world whose chain never
+      // answered from one whose chain answered and was refused. The reflex batch
+      // needs no journal — it is a pure function of the state, so a replay labels
+      // the same one. Until this entry existed, a gateway that refused every
+      // curation left no trace at all: the live world could not be read for the
+      // difference, which is how a feature shipped dead stayed invisible.
+      this.curateWait = this.curateRetry;
+      rt.sim.journal.push({
+        tick, bodyId: '', kind: 'curate', model, latencyMs, via,
+        input: { pool: rec.pool.length, batch: POLICY.BATCH, reflex: reflex.picks.length },
+        answer: silence ?? answer, intention: null, accepted: false,
+        reason: reason ?? 'unavailable',
+      });
       return;
     }
 

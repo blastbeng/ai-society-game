@@ -257,7 +257,12 @@ describe('the parameters of the mechanism are the documented ones', () => {
     expect(POLICY.NOVELTY_WEIGHT).toBeLessThanOrEqual(1);
     expect(POLICY.NOVELTY_SCALE).toBeGreaterThan(0);
     expect(POLICY.RECENCY_MINUTES).toBeGreaterThan(0);
-    expect(POLICY.CURATE_CANDIDATES).toBeGreaterThanOrEqual(POLICY.BATCH);
+    // A question is a context budget, not a batch: what a model is shown can be
+    // smaller than what a step reads, because the step is filled from the world's
+    // own label. What must hold is that the question still offers a choice.
+    expect(POLICY.CURATE_CANDIDATES).toBeGreaterThanOrEqual(8);
+    expect(POLICY.CURATE_RETRY_MINUTES).toBeGreaterThan(0);
+    expect(POLICY.CURATE_RETRY_MINUTES).toBeLessThan(POLICY.CURATE_EVERY_MINUTES);
     expect(POLICY.CURATE_STALE_MINUTES).toBeGreaterThanOrEqual(POLICY.TRAIN_EVERY_MINUTES);
   });
 });
@@ -357,11 +362,13 @@ describe('what a batch is made of', () => {
     rec.curation = { tick: 5_000, by: 'a-model-that-answered', picks: chosen, because: 'three lives that stood out', readAt: null };
     const step = trainPolicy(rec, 5_060);
     expect(step).not.toBeNull();
-    expect(step!.samples).toBe(3);
-    // The ids the chooser named are exactly the experiences the step read, and no
-    // other body's life was touched.
+    // A chain chooses priority, never exposure: the three lives it named are the
+    // head of the step, and the world's own label fills the step to the size it
+    // reads — the lives the model never saw are still read.
+    expect(step!.samples).toBe(POLICY.BATCH);
     const read = rec.pool.filter((s) => (s.used ?? 0) > 0).map((s) => sampleId(s)).sort();
-    expect(read).toEqual(chosen.map((p) => p.id).sort());
+    for (const pick of chosen) expect(read).toContain(pick.id);
+    expect(read).toHaveLength(POLICY.BATCH);
     // Credits the world cannot carry are clamped, and the step divides by the total:
     // emphasis decides what is read, not how far the weights move.
     expect(step!.emphasis).toBeGreaterThan(POLICY.CREDIT_MIN);
