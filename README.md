@@ -1693,8 +1693,45 @@ never asked at all. The general lesson, recorded because it will recur: a proof
 at the boundary with a gateway driven by hand says nothing about whether the
 ticker ever calls it, and the deployed chronicle is the only witness that does.
 
+**A question a small model can answer, and a silence that is recorded.** Fixing
+the order exposed the second half of the same defect: the question itself was
+unanswerable. Measured against the deployment's own gateway (the probe is the
+world's own `curationObservation`/`curationPrompt` plus the deployment's chain
+configuration), the question about 96 lives was **54 000 characters** — each
+situation written out as a dictionary of 28 named fields — and every model of the
+chain failed it: `openrouter/free` timeout at 18 s, four `ollama-cloud` models
+HTTP 402, `groq` HTTP 400, `gemini` 429, `synthetic` timeout at 26 s, **no answer
+in 91 s**. Three changes, each with its reason:
+
+1. *The situation is two digits per feature, in the network's own order, with the
+   legend stated once in the system prompt* (`curationObservation`), and the
+   question shows `CURATE_CANDIDATES` = 16 lives instead of 96: **54 000 →
+   6 500 characters** (`will.test.ts` holds the bound at 16 000).
+2. *The answer is given its own room*, `POLICY.CURATE_MAX_TOKENS` = 1 500: an
+   answer that names 32 lives is ~700 tokens of JSON by itself, and with the
+   deployment's `LLM_MAX_TOKENS` = 700 every model ended **"truncated before
+   answering"**.
+3. *A chain chooses priority, never exposure*: `trainPolicy` fills the step to
+   `POLICY.BATCH` from the world's own label after the model's picks, so a
+   smaller question does not make a smaller step and a life the model was never
+   shown is still read (`policy.test.ts`: *"reads a choice that arrived from
+   outside, once, and with the emphasis it was given"* now asserts `samples ===
+   POLICY.BATCH`, not 3).
+
+And **a silence is an outcome**: it is journalled (`accepted: false, reason:
+'unavailable'`, with what the gateway said in `answer`) and buys
+`POLICY.CURATE_RETRY_MINUTES` = 60 instead of the full 720-minute cadence. Until
+this, a gateway that refused every curation left **no trace at all** — which is
+precisely why the feature could ship dead and look alive in every test.
+
 **Verdicts.** `Deliberator.turn` — **added** (order of a turn, rarest first;
 `app.ts` keeps the phase split); `policy-turn.test.ts` — **added**;
+`curationObservation`/`curationSystem` — **rewritten** (compact situation, legend
+once, 16 candidates); `curationObservation`'s `body` field — **deleted** (the id
+already names the life; provenance is not needed to choose); the silence path of
+`Deliberator.curate` — **fixed** (journalled, hourly retry); `trainPolicy` —
+**fixed** (fills the step from the label); the observation tests — **rewritten**
+(compact form, size bound);
 `packages/policy` labelBatch/`train` emphasis — **kept**;
 `BatchCuration`/`BatchPick`/`sampleId`/`normalizeCuration` — **kept**;
 `pruneCuration` — **added** (rotation); `trainPolicy` — **fixed** (stores what it

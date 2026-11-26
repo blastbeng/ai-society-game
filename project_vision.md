@@ -6192,6 +6192,20 @@ proves the validator, never that the ticker reaches the question; the deployed
 world's own record is the only witness of that, and it is checked after every
 deploy (`select json_extract(sim_state,'$.policy.curation.by') from worlds`).
 
+**Decision (binding): a question is paid for in tokens, and the world pays.**
+The curation question as first written was 54 000 characters (96 lives, each
+situation a dictionary of 28 named fields) and **no model of the live chain could
+answer it** — timeouts, HTTP 402/413/429, and with the deployment's 700-token budget
+every answer ended "truncated before answering". A question the chain cannot answer
+is not a question: the situation is now two digits per feature in the network's own
+order with the legend stated once, the question shows 16 lives, the answer gets its
+own room (`CURATE_MAX_TOKENS`), and a silence buys an hour (`CURATE_RETRY_MINUTES`)
+instead of the twelve-hour cadence and is journalled with the gateway's own words.
+**Corollary (binding): a model may choose priority, never exposure.** `trainPolicy`
+fills the step to `POLICY.BATCH` from the world's own label after the model's picks,
+so no experience is starved because a model was shown less of the world than the
+step reads, and no step is smaller because a question had to be small.
+
 **Open.** (1) The quality of the question: whether a model's reading of *why* an
 outcome happened beats the measured label is measurable with
 `scripts/measure-policy.ts` plus a live chain, and is not yet measured. (2)
