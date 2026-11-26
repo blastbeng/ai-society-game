@@ -28,11 +28,17 @@ interface Common {
   user: SessionUser | null;
   /** The one policy the band shares: how far it has learned and what it read. */
   policy: WorldState['policy'];
+  /**
+   * The bodies still breathing, from the authoritative state. The World drawer
+   * needs it for one thing: a note that says "there are no people" must not be
+   * on the screen of a world that has them.
+   */
+  population: number;
   onClose: () => void;
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, policy, chronicle, bodies, codex, collectives, places, selectedId, followingId,
+  kind, onClose, lang, frame, world, user, policy, population, chronicle, bodies, codex, collectives, places, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   onLocate,
 }: Common & {
@@ -93,7 +99,9 @@ export function Drawer({
           hint={t.panelFailedHint}
           retry={t.panelRetry}
         >
-        {kind === 'world' && <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} />}
+        {kind === 'world' && (
+          <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} population={population} />
+        )}
         {kind === 'chronicle' && (
           <ChronicleDrawer
             lang={lang}
@@ -150,12 +158,13 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function WorldDrawer({
-  lang, frame, world, policy,
+  lang, frame, world, policy, population,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
   world: PublicWorld | null;
   policy: WorldState['policy'];
+  population: number;
 }) {
   const t = dict(lang);
   const w = frame?.weather;
@@ -221,10 +230,15 @@ function WorldDrawer({
         </div>
       </div>
 
-      <div className="note-block">
-        <div className="note-mark">t = 0</div>
-        <p>{t.nakedPlanet}</p>
-      </div>
+      {/* The note belongs to a world with nobody in it. A band of eighteen
+          walking under a sentence that says there are no people is a screen
+          telling a lie about the simulation. */}
+      {population === 0 && (
+        <div className="note-block">
+          <div className="note-mark">t = 0</div>
+          <p>{t.nakedPlanet}</p>
+        </div>
+      )}
 
       {/* The shared mind of the band: one policy, learned from the same experiences. */}
       <MindPanel lang={lang} policy={policy} />
@@ -255,7 +269,7 @@ function MindPanel({ lang, policy }: { lang: Lang; policy: WorldState['policy'] 
       {p?.trainedAt != null ? <p className="sheet-hint mono">{t.trainedAt}: #{Math.round(p.trainedAt)}</p> : null}
       {batch ? (
         <p className="sheet-hint mono">
-          {t.by}: {batch.by === 'model' ? t.model : 'reflex'} · {t.picks}: {batch.picks} · {t.readAt}: {batch.readAt != null ? `#${Math.round(batch.readAt)}` : '—'}
+          {t.by}: {batch.by === 'reflex' ? t.reflex : batch.by} · {t.picks}: {batch.picks} · {t.readAt}: {batch.readAt != null ? `#${Math.round(batch.readAt)}` : '—'}
         </p>
       ) : null}
       {batch?.because ? <p className="sheet-hint">{t.because}: {batch.because}</p> : null}

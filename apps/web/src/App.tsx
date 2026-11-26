@@ -925,6 +925,7 @@ export default function App() {
               world={world}
               user={user}
               policy={policy}
+              population={aliveCount}
               chronicle={chronicle}
               bodies={bodies}
               codex={codex}
