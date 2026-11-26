@@ -784,6 +784,24 @@ export function featureVector(values: Partial<Record<PolicyFeature, number>>): n
  * training window is dropped with it, because it is no longer a choice about
  * anything.
  */
+/**
+ * Drop the picks of a label whose experiences have left the training window.
+ *
+ * A label is a promise about the samples the pool held when it was set; once one
+ * of them is gone there is nothing left to read, and keeping it would make the
+ * in-memory world differ from the same world reloaded - which is what the digest
+ * is for. `normalizePolicy` does the same thing on the way in.
+ */
+export function pruneCuration(rec: PolicyRecord): void {
+  const c = rec.curation;
+  if (!c) return;
+  const stale = new Set(c.picks.map((p) => p.id));
+  for (const s of rec.pool) stale.delete(sampleId(s));
+  if (!stale.size) return;
+  const kept = c.picks.filter((p) => !stale.has(p.id));
+  rec.curation = kept.length ? { ...c, picks: kept } : null;
+}
+
 function normalizeCuration(raw: unknown, pool: readonly PolicySample[]): BatchCuration | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Partial<BatchCuration>;

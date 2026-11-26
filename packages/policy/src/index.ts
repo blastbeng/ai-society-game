@@ -22,6 +22,7 @@ export {
   newPolicy,
   normalizePolicy,
   policyHash,
+  pruneCuration,
   sample,
   sampleId,
   train,

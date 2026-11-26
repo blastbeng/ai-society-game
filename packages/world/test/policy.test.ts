@@ -418,4 +418,20 @@ describe('what a batch is made of', () => {
     expect(normalizeWorldPolicy({ ...rec, curation: undefined }, 4242).curation).toBeNull();
     expect(normalizeWorldPolicy({ ...rec, pool: rec.pool.map((s) => ({ ...s, used: 3 })) }, 4242).pool[0].used).toBe(3);
   });
+
+  it('keeps only the lives its step could read, so a reload is the same mind', () => {
+    // The pool is a window: an experience leaves it when it is old enough. A
+    // choice that still names it is a choice about nothing, and keeping it in
+    // the live record would make the world differ from the same world reloaded —
+    // the digest would change on load, which is a replay defect.
+    const { policy } = run(4242, 3);
+    const c = policy.curation;
+    expect(c).not.toBeNull();
+    const live = new Set(policy.pool.map(sampleId));
+    expect(c!.picks.length).toBeGreaterThan(0);
+    expect(c!.picks.every((p) => live.has(p.id))).toBe(true);
+    // And the record that comes back is the record that went in.
+    const back = normalizeWorldPolicy(JSON.parse(JSON.stringify(policy)), 4242);
+    expect(back.curation).toEqual(c);
+  });
 });

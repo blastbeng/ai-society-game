@@ -23,7 +23,7 @@ import {
 } from './ontology';
 import { forgetWord, type Lexeme } from './lexicon';
 import { nameText, type PersonName } from './naming';
-import type { PolicyRecord, PolicySample } from '@ais/policy';
+import { pruneCuration, type PolicyRecord, type PolicySample } from '@ais/policy';
 import {
   chooseDiscretionary, learningOf, newBodyPolicy, normalizeBodyPolicy, noteGain, recordSituation, settlePolicy,
   situationVector, trainPolicy, type BodyPolicyState, type LearningVerdict, type NeedsAt, type PolicySituation,
@@ -576,7 +576,13 @@ export class BodyWorld {
     const policy = this.policy;
     if (!policy) return;
     policy.pool.push(sample);
-    if (policy.pool.length > POLICY.POOL) policy.pool.splice(0, policy.pool.length - POLICY.POOL);
+    if (policy.pool.length > POLICY.POOL) {
+      policy.pool.splice(0, policy.pool.length - POLICY.POOL);
+      // Drop the picks of any label whose experiences have left the window:
+      // otherwise the live world would keep promises its pool no longer holds,
+      // and the digest would change the moment the world was reloaded.
+      pruneCuration(policy);
+    }
   }
 
   /** Take one training step if the cadence is due. Outside every body's decision. */

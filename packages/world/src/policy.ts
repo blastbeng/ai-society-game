@@ -9,6 +9,7 @@ import {
   newPolicy,
   normalizePolicy,
   sample,
+  sampleId,
   train,
   type BatchCuration,
   type PolicyFeature,
@@ -377,7 +378,11 @@ export function trainPolicy(rec: PolicyRecord, tick: number): PolicyStep | null 
     creditMax: POLICY.CREDIT_MAX,
   });
   chosen.readAt = tick;
-  rec.curation = chosen;
+  // Keep exactly the picks this step could read: a choice about an experience
+  // that had already left the window is not what the mind learned from, and
+  // keeping it would make the live world differ from the same world reloaded.
+  const read = new Set(picks.map(({ sample }) => sampleId(sample)));
+  rec.curation = { ...chosen, picks: chosen.picks.filter((p) => read.has(p.id)) };
   rec.trainedAt = tick;
   return step;
 }

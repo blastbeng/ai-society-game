@@ -66,6 +66,7 @@ describe('sandbox audit', () => {
     { file: 'apps/web/src/App.tsx', why: 'passes the spawn search score through to the World drawer' },
     { file: 'apps/web/src/types.ts', why: 'types the spawn search score' },
     { file: 'apps/web/src/i18n.ts', why: 'tutorial copy states that the world is not a list of tasks' },
+    { file: 'packages/policy/src/net.ts', why: 'local variable `score` in curriculum batch-picking; not a player score' },
   ];
 
   it('has no level, objective, mission, victory, unlock or ending anywhere', () => {
