@@ -6701,3 +6701,72 @@ both images built there and relayed.
 72 000): bounded, but a shape that does not survive ten thousand bodies. The next
 unit is per-body rows with a dirty set, which is also what S7 cohorts need — with
 the cloud snapshot unchanged above it. Counted, not started.
+
+## Session 96 — a rain you can see, and the ground is wet under it (2026-11-27)
+
+Three sessions of deployment work (93–95) left the screen unaudited, and the art
+gate found a lie in it: at the spawn, on the scratch world, the header printed
+**"Rain"** for a **6.3 mm/h** shower (minute 760 of day 1, wind 6.8 m/s) while the
+map drew **420 sprites of a 1 px × 18 px** gradient streak at
+`min(1, precip / 2.6) × 0.7` — an effective **~0.17 on a one-pixel line**, i.e.
+sub-pixel specks the eye discards. The layer also leaned every drop by a fixed
+`0.12` rad whatever the wind was doing, drew nothing where a drop *landed*, left
+the ground exactly as dry as before the shower, and placed itself with
+`Math.random` — the one thing in the drawn world that a replay could not repeat.
+
+**Decision — the legibility of the weather is a mechanism of the renderer, with
+its thresholds in one pure module and its amounts taken from the simulation.**
+`apps/web/src/render/precip.ts` owns, and `apps/web/test/precip.test.ts` holds:
+
+- **a named precipitation is never invisible** (`RAIN_VISIBLE_FLOOR` 0.36,
+  `SNOW_VISIBLE_FLOOR` 0.42, `HAIL_VISIBLE_FLOOR` 0.45 of a downpour, and a
+  downpour at `RAIN_FULL_MM_H` 2.6 / `SNOW_FULL_MM_H` 4 / `HAIL_FULL_MM_H` 6
+  mm/h). Intensity scales **count and opacity together**: a drizzle is thin and
+  pale, a downpour is a sheet. The header and the map now read one
+  `precipLook(kind, mmH)`, so they cannot disagree about whether it is raining;
+- **the slant is the wind's** and the motion matches the drawn line
+  (`rainLean`, capped at `RAIN_SLANT_MAX` 0.5 rad, on the unit air vector the deck
+  and the fog already drift on through `groundRunToScreen`);
+- **the ground is wet because the world says so**: `groundSheen(Weather.wetness)`
+  multiplies the light of every ground tile, at the same `wetness` the bodies, the
+  fire and the soil read — the renderer may not hold a second opinion about the
+  ground's moisture. The visible ground is re-lit when the sheen moves
+  `WET_RELIGHT_STEP` (0.04), so a shower soaks the meadow in seconds instead of
+  stepping at the twelve-second shadow pass;
+- **a contact mark exists** — a 10 × 7 splash ring with a crown of three
+  droplets, `SPLASH_LIFE_MS` 380, density `splashesFor`, for rain only;
+- **the drawn weather is a function of the seed** (`scatter`, and a per-particle
+  LCG for respawns), closing the last `Math.random` in the drawn world.
+
+**Alternatives weighed, and why not.** (1) *A full-screen wet sheet or a second
+veil*. It would have failed `darkestSurvivor()`'s contract (a third veil must be
+folded into the legibility floor, and a veil above the lights dims the fires too —
+the exact mistake the CSS veils were removed for in session 74). The sheen is
+per tile, under the lights, and costs nothing per frame. (2) *Particles in world
+space.* Correct in principle, expensive in practice (a chunked particle field per
+chunk, rebuilt on every stream), and rain is the air between the camera and the
+ground: screen space is where it belongs. (3) *A wetness of the renderer's own,
+derived from the smoothed rain.* It would drift from the `wetness` the bodies
+feel, so the map could be soaked while a body was dry, or the reverse. The
+simulation keeps the number; the drawing reads it.
+
+**Measured.** `npm run typecheck` 0, `npx vitest run` **112 files / 1 175 tests
+green** (16 new), `npm run build` 0 on the x86 host; the harness
+(`scripts/capture.mjs --fresh --time 760 --wait 15000 --zooms 1,2`, chromium
+`--use-angle=swiftshader`) reported `errors: []` in both bands. `bodyPx`
+**39–70 at 1×** and **75–141 at 2×** — the people did not shrink to make room for
+the weather. The dry baseline (`--time 600`, clear, 10:00) and the shower are the
+pair that proves the change: same seed, same place, streaks and splash rings and a
+deeper green only in the second.
+
+**Declared, not hidden.** The splash is drawn in **screen space**: it does not
+follow a slope and it looks the same over water as over meadow. That is the price
+of a 7 px contact mark that must not become a chunked field; it is a drawing
+limit, not a simulation claim, and it is written here so no future session
+"discovers" it.
+
+**Verdict on the area audited.** The weather *simulation* (sessions 39, 57, 74):
+**kept** — one `weatherAt`, one ephemeris, state and digest, nothing to redo. The
+weather *layer* (`buildPrecipitation` / `updateWeather` in `world.ts`):
+**rewritten** — its inline `precip / 2.6`, its `0.7` alpha, its fixed rotation and
+its `Math.random` are gone, and its budgets are now named in `precip.ts`.

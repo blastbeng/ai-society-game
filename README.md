@@ -671,7 +671,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 
 | Milestone | State | Notes |
 | --- | --- | --- |
-| **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. Session 82 deepened the hydrology: the sea's floor is the deposit the sea lays (`SEA_BED_LIFT_M` / `SEA_BED_RUN_M`), so every coast has shallows a body can wade (first step wadeable 91.7 % → 100 %) and the water's tint is a gradient instead of a wall. |
+| **S0 — naked planet** | **closed 2026-11-10** | monorepo, auth, deterministic engine, infinite 2D isometric terrain, hydrology, weather, snapshot/reload, minimal UI. The gate is closed by the audits in §6 (session 4), with the art debts of §8 declared. No humans, no cultural records. Session 82 deepened the hydrology: the sea's floor is the deposit the sea lays (`SEA_BED_LIFT_M` / `SEA_BED_RUN_M`), so every coast has shallows a body can wade (first step wadeable 91.7 % → 100 %) and the water's tint is a gradient instead of a wall. Session 96: **the rain is visible and the ground is wet under it** — a precipitation the header names is drawn at a documented visible floor, the streaks lean on the wind's own air vector, a splash marks where a drop lands, `Weather.wetness` darkens the ground it falls on, and the whole layer is placed from the seed instead of `Math.random` (§5, `precip.ts`). |
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, §6) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
@@ -1333,7 +1333,26 @@ duration of the effect are still drawn from the documented grids above.
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
 generator worker and one arrived chunk built per frame** (8 in the arrival
-queue), particles 420 rain / 240 snow, 7 cloud sprites.
+queue), particles **720 rain / 520 snow / 140 splashes** (the sprite budget of
+`precip.ts`; what is *shown* is a prefix sized by the intensity, and the rest
+cost one `visible = false`), 7 cloud sprites.
+
+Precipitation, as the screen draws it (`apps/web/src/render/precip.ts`, session
+96; the amounts are the weather's, the thresholds are the drawing's):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `RAIN_FULL_MM_H` / `SNOW_FULL_MM_H` / `HAIL_FULL_MM_H` | `2.6` / `4` / `6` | the millimetres per hour at which a fall is drawn at full strength |
+| `RAIN_VISIBLE_FLOOR` / `SNOW_VISIBLE_FLOOR` / `HAIL_VISIBLE_FLOOR` | `0.36` / `0.42` / `0.45` | the share of a downpour that a precipitation the header **names** is drawn at — a drizzle is thin and sparse, never invisible |
+| `DROPS_PER_MPX` / `FLAKES_PER_MPX` / `SPLASHES_PER_MPX` | `300` / `200` / `55` | particles per megapixel of screen at full strength |
+| `DROPS_MAX` / `FLAKES_MAX` / `SPLASHES_MAX` | `720` / `520` / `140` | the sprites built once and shown by crop — a drawing budget, never a limit on the weather |
+| `RAIN_ALPHA_MAX` / `SNOW_ALPHA_MAX` | `0.85` / `0.95` | the opacity of one particle at full strength (count scales with it, so a drizzle is sparse *and* pale) |
+| `RAIN_FALL_PX_S` / `SNOW_FALL_PX_S` / `HAIL_FALL_PX_S` | `820` / `38` / `700` | screen speed of a particle, px/s at 1× |
+| `RAIN_DRIFT_PX_PER_MPS` / `SNOW_DRIFT_PX_PER_MPS` | `90` / `9` | horizontal px/s per m/s of wind, along the same air vector the deck and the fog drift on |
+| `RAIN_SLANT_MAX` | `0.5` | the steepest a streak may lean, radians (~29°): past it the eye has no vertical to read it against |
+| `SPLASH_LIFE_MS` | `380` | how long a drop's contact ring lives |
+| `WET_MAX` / `WET_DRY` | `0.2` / `0.16` | the darkest the ground's own light may go when soaked, and the `wetness` below which it is dry — `wetness` is `Weather`'s, the same number the bodies, the fire and the soil read |
+| `WET_RELIGHT_STEP` (`world.ts`) | `0.04` | how far the sheen may drift before the visible ground is re-lit, so a shower soaks the meadow over seconds instead of stepping at the twelve-second shadow pass |
 
 **Pace of the world.** One simulated day at 1× is 7 200 s of real time, i.e.
 0.2 simulated minutes per real second. The tick is 250 ms and advances
@@ -1628,6 +1647,89 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-27, session 96 — a rain you can see, and the ground is wet under it
+
+**The header said "Rain" and the map said nothing.** Sessions 93–95 were
+deployment work, so this one went back to the screen with the art gate and looked.
+At the spawn on the scratch world, a **6.3 mm/h** shower (minute 760 of day 1,
+wind 6.8 m/s) was drawn by 420 sprites of a **1 px × 18 px** gradient streak at
+`alpha = min(1, precip / 2.6) × 0.7` — an effective ~0.17 on a line one pixel wide
+on a 1600 × 1000 screen: sub-pixel blue specks the eye discards while the header
+insists it is raining. The same layer placed itself with `Math.random`, leaned
+every drop by a fixed `0.12` rad whatever the wind was doing, and drew no contact
+mark where a drop lands. §"Weather is a simulated system" asks for *rain with
+splashes and wet ground* and §"It is legible and coherent" forbids a header and a
+map that disagree; both were being broken by the drawing, not by the simulation.
+
+**What the screen does now** (`apps/web/src/render/precip.ts`, new, pure and
+tested):
+
+- **amounts** — `precipLook(kind, mm/h)` is the one answer for the three layers
+  and the ground: the form (`rain` / `snow` / `hail`, and `none` when the rate is
+  zero whatever the kind says) and an intensity that is **never below a visible
+  floor** for a precipitation the header names (`RAIN_VISIBLE_FLOOR` 0.36,
+  snow 0.42, hail 0.45) and reaches 1 at a documented rate (2.6 / 4 / 6 mm/h).
+  Intensity scales **both** the count and the opacity, so a drizzle is thin and
+  pale and a downpour is a sheet — two pictures of one alpha would differ only in
+  brightness;
+- **the lean** — `rainLean` takes the unit air vector *on screen* (the same
+  `groundRunToScreen` of the wind the deck and the fog drift on) and returns the
+  sprite's rotation and the horizontal px/s, so a streak travels along the line it
+  is drawn as, capped at `RAIN_SLANT_MAX` (0.5 rad). In still air it falls
+  straight down;
+- **the wet ground** — `groundSheen(wetness)` is a multiplier on the light each
+  ground tile receives, read from **`Weather.wetness`**, the number the bodies,
+  the fire and the soil already use: the map cannot be soaked under a dry sky.
+  It eases at 6 s, and the visible ground is re-lit when it has moved
+  `WET_RELIGHT_STEP` (0.04), so a shower soaks the meadow over seconds rather than
+  stepping at the twelve-second shadow pass;
+- **the contact mark** — a new 10 × 7 splash (a ring with a crown of three
+  droplets and the impact heart) opens and fades over `SPLASH_LIFE_MS` where drops
+  land, density `splashesFor`, and only for rain: snow lands, it does not bounce;
+- **the seed** — `scatter(seed, …)` and a per-particle LCG replace every
+  `Math.random`, so two runs of one seed draw the same first frame and the same
+  respawns. §"Determinism" says the drawn world is rebuilt identically; the
+  weather layer was the one place that was not true.
+
+The streak itself is now **4 × 22 px** with a bright head, a fade towards the
+ground and a one-texel halo either side (`textures.ts`), which is what survives
+the mobile band's half-pixel width.
+
+**Verified on the x86 host** (bare mirror fast-forwarded to this commit,
+`npm install`, `npm run typecheck` → 0, `npx vitest run` → **112 files / 1 175
+tests green** (16 of them new), `npm run build` → 0) and photographed with the
+shipped harness (`CHROMIUM_PATH=/usr/bin/google-chrome node scripts/capture.mjs
+--fresh --time 760 --wait 15000 --zooms 1,2`), `errors: []` in both bands:
+
+| Shot | What it shows |
+| --- | --- |
+| `--time 600` (10:00, clear) | the dry baseline: a pale meadow, short noon shadows, no particles |
+| `--time 760 --zooms 1` (12:40, rain 6.3 mm/h, wind 6.8) | streaks across the whole frame, leaning with the wind, the meadow a deeper green under them, splash rings on the ground |
+| `--time 760 --zooms 2` | the same at follow zoom: one streak crosses a body's own silhouette (rain is the air between the camera and the ground), the rings read as water, nobody floats or clips |
+
+**Scale audit unchanged** — `bodyPx` from the harness sidecar: **39–70 px at 1×**
+(floor 36) and **75–141 px at 2×** (floor ~120 for adults, children smaller): the
+people did not shrink to make room for the weather.
+
+**Audits.** *Sandbox*: `grep` of `objective|quest|mission|victory|defeat|score|
+achievement|unlock|game over|campaign|chapter|ending` over `apps/web/src`,
+`apps/server/src`, `packages/sim` → every hit is `requestAnimationFrame`,
+`setSending`, `transmission` (a technique's), or `SpawnPoint.score` (the
+generator's own choice of a spawn); no UI element asks for a goal, no state
+machine ends the world. *Cap*: `grep` of `cap|MAX_|slice(|limit` → 262 hits, all
+budgets of drawing, streaming, payload or computation (`MAX_INFLIGHT`,
+`MAX_ARRIVED`, `MIN_CHUNK_CACHE`, `MAX_SPEED`, `MAX_STEP_MINUTES`); the three
+`*_MAX` of the new module are sprite budgets, and nothing truncates the simulated
+state. *2D isometric*: the new particles are PixiJS sprites on `app.stage`
+(2D pipeline), the ground is still tinted per tile from the same ephemeris, the
+elevation levels are untouched, `north` unchanged, no runtime 3D.
+*Determinism*: the drawn weather is now a function of the seed.
+
+**Not declared done, and why.** The splash is drawn in **screen space** (it is a
+7 px contact mark, not an object of the world that must be occluded); a splash on
+a slope does not follow the slope, and one over water is drawn like one over
+meadow. Both are declared here rather than discovered later.
 
 ### 2026-11-27, session 95 — the world leaves the card, and a copy of it lives outside the house
 
