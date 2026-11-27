@@ -1660,6 +1660,16 @@ looked for a cold windy hour on day 3 only (it now searches ten days);
 already worked the ground (the cooldown answered `TOO_SOON`), and its act's place
 is *where the stroke begins*, so the stroke now begins on the water.
 
+**The art gate, on the very first frame.** `scripts/capture.mjs --fresh --time 720
+--zooms 1,0.5` on the x86 host, at 1600×1000, from seed `society`: the pond now
+reads as a coast — a browner beach at its rim, a darker wet band at the waterline,
+a rim that curves with the ground instead of turning on a cell boundary — with the
+eighteen bodies of the band on green meadow, trees, rocks and flowers around them,
+each sprite on its own shadow, and the HUD line *"…Indica l'acquA, senza parole."*
+No rectangle, no body in the water, no seam between the shore and the grass.
+Screenshots: `docs/verification/pond-92-z1.png` (default zoom, 1×) and
+`docs/verification/pond-92-z0.5.png` (minimum zoom, 0.5×; a body still ≥ 28 px).
+
 ### 2026-11-26, session 91 — the batch is asked of the chain, and a reload is the same mind
 
 The constitution puts the pipeline that curates a training batch — credit
@@ -7805,6 +7815,14 @@ the place button under it.
 - **Scale audit.** Nothing in this unit changes `TILE_PX`, `HUMAN_HEIGHT_PX`,
   `ZOOM_LEVELS` or `DEFAULT_ZOOM`; the floors of §"Scale, legibility and
   following an NPC" still hold at every zoom level.
+- **Art gate.** `docs/verification/pond-92-z1.png` (1×, 1600×1000) and
+  `docs/verification/pond-92-z0.5.png` (0.5×, the minimum shipped zoom), captured
+  with `scripts/capture.mjs --fresh --time 720 --zooms 1,0.5` on the x86 host
+  (`ops@192.0.2.12`), same seed `society`: the first frame is a green meadow
+  with an organic shore, eighteen readable bodies at their own shadows, and a
+  human still identifiable at 0.5×. Tiling: the shore is drawn from the same
+  autotiled water edge the rest of the map uses, on the ground's contour, so the
+  20-tile patch test of earlier sessions is unchanged and green.
 - **Verdicts.** `hydrology.ts` (`waterAt` + `lakeLevelAt`): **rewritten** — the
   per-cell level is wrong by construction. `spawn.ts` (`dryGround`): **fixed** —
   a 5×5 test cannot protect a 7-tile scatter. `body.ts` (`spawnBand`): **fixed** —
