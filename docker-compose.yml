@@ -77,6 +77,12 @@ services:
       # invocation exchange the refresh token again and loses it for good the day
       # the provider rotates it.
       - ${RCLONE_CONFIG_DIR:-./rclone}:/etc/rclone
+      # Where a snapshot waits when the cloud is unreachable. It has to be
+      # mounted: the first version named the host's path and the last-resort copy
+      # died with EACCES inside the container, which is the one moment it exists
+      # for. A real disk, never the tmpfs — a copy that dies with the RAM is not a
+      # copy.
+      - ${BACKUP_FALLBACK_HOST_DIR:-./backup}:/fallback
     # The world is frozen into a consistent copy while the process keeps running,
     # so the ceiling is the world plus one snapshot image, not the world alone.
     mem_limit: ${SERVER_MEM_LIMIT:-1024m}
