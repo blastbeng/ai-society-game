@@ -2202,13 +2202,31 @@ function drawCloudShadow(ctx: CanvasRenderingContext2D, variant: number): void {
   ctx.putImageData(img, 0, 0);
 }
 
+/**
+ * A streak of rain, 4 × 22 px.
+ *
+ * It used to be a single opaque column 1 px wide, drawn at 0.7 and shown at 0.7
+ * of that: on a real screen a shower came out as sub-pixel specks the eye
+ * discarded while the header said "Rain" (s96, the art gate). Two things make it
+ * read now — a second column of core so the streak survives a downscale to the
+ * mobile band, and a head that is brightest at the top of its travel and fades
+ * towards the ground, because a drop is a smear and not an even line.
+ */
 function drawRain(ctx: CanvasRenderingContext2D): void {
-  const g = ctx.createLinearGradient(0, 0, 0, 18);
-  g.addColorStop(0, 'rgba(190,230,255,0)');
-  g.addColorStop(0.4, 'rgba(190,230,255,0.7)');
-  g.addColorStop(1, 'rgba(220,245,255,0.15)');
+  const g = ctx.createLinearGradient(0, 0, 0, 22);
+  g.addColorStop(0, 'rgba(210,240,255,0.95)');
+  g.addColorStop(0.55, 'rgba(196,232,255,0.75)');
+  g.addColorStop(1, 'rgba(226,246,255,0.05)');
   ctx.fillStyle = g;
-  ctx.fillRect(1, 0, 1, 18);
+  ctx.fillRect(1, 0, 2, 22);
+  // A one-texel halo either side: it is what keeps a streak visible at half a
+  // pixel of width without turning it into a ribbon.
+  const halo = ctx.createLinearGradient(0, 0, 0, 22);
+  halo.addColorStop(0, 'rgba(210,240,255,0.35)');
+  halo.addColorStop(1, 'rgba(210,240,255,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, 1, 22);
+  ctx.fillRect(3, 0, 1, 22);
 }
 
 function drawSnow(ctx: CanvasRenderingContext2D): void {
@@ -2220,13 +2238,24 @@ function drawSnow(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(2, 1, 1, 1);
 }
 
+/**
+ * Where a drop lands: a flattened ring of water on the ground, 8 × 6 px.
+ *
+ * Not a sparkle: a splash is a *contact mark*, and what the eye reads is a small
+ * ellipse opening away from the point of impact, plus the two droplets thrown
+ * back up. It is drawn once and scaled up as it lives (`precip.ts`).
+ */
 function drawSplash(ctx: CanvasRenderingContext2D): void {
-  ctx.fillStyle = 'rgba(230,250,255,0.8)';
-  ctx.fillRect(0, 0, 1, 1);
-  ctx.fillRect(2, 1, 1, 1);
-  ctx.fillRect(4, 0, 1, 1);
-  ctx.fillRect(1, 3, 1, 1);
-  ctx.fillRect(3, 3, 1, 1);
+  ctx.strokeStyle = 'rgba(222,244,255,0.85)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(4, 3.5, 3.2, 1.6, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.fillRect(1, 1, 1, 1);
+  ctx.fillRect(6, 1, 1, 1);
+  ctx.fillStyle = 'rgba(210,238,255,0.5)';
+  ctx.fillRect(4, 4, 1, 1);
 }
 
 /**
@@ -2658,9 +2687,9 @@ export function buildTextures(): TextureAsset {
   }
   for (let v = 0; v < 4; v++) atlas.add(`reed:${v}`, 20, 30, (ctx) => drawReed(ctx, v));
 
-  atlas.add('rain', 3, 18, drawRain);
+  atlas.add('rain', 4, 22, drawRain);
   atlas.add('snow', 6, 6, drawSnow);
-  atlas.add('splash', 6, 6, drawSplash);
+  atlas.add('splash', 8, 6, drawSplash);
 
   const textures = atlas.build(4096, 4096);
 

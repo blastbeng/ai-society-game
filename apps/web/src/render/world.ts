@@ -20,6 +20,11 @@ import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
 import { coverOf, coverTint, faceTone } from './face';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
+import {
+  DROPS_MAX, FLAKES_MAX, HAIL_FALL_PX_S, RAIN_ALPHA_MAX, RAIN_FALL_PX_S, SNOW_ALPHA_MAX,
+  SNOW_FALL_PX_S, SPLASHES_MAX, SPLASH_LIFE_MS, dropsFor, flakesFor, groundSheen, precipLook,
+  rainLean, rainStrength, scatter, snowDrift, snowStrength, splashesFor,
+} from './precip';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
@@ -69,6 +74,15 @@ const WEATHER_SNAP_TILES = 8;
  * else does not wait for it (`snapWeather`).
  */
 const WEATHER_REFRESH_MS = 900;
+/**
+ * How far the ground's wetness may drift before the visible tiles are re-lit.
+ *
+ * The shadow pass repaints the ground every twelve seconds of wall clock; a
+ * shower moves the sheen faster than that, and a quarter of it arriving in one
+ * step reads as the meadow being switched rather than soaked. At 0.04 a
+ * transition re-lights the ground a few times and a settled sky never does.
+ */
+const WET_RELIGHT_STEP = 0.04;
 /** A colour in 0..255 per channel, as PixiJS wants it. */
 function rgbOf(c: readonly [number, number, number]): number {
   return (Math.round(c[0]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[2]);
@@ -644,6 +658,17 @@ export class WorldEngine {
   private cloudShadowLayer = new Container();
   private cloudLayer = new Container();
   private rainLayer = new Container();
+  /**
+   * Where the drops land, in the camera's own pixels.
+   *
+   * A splash is the only part of the weather that happens *on the ground*, and
+   * it is what makes a rain read as water arriving rather than as streaks on
+   * the glass: it lives for `SPLASH_LIFE_MS`, opens as a ring and fades. It is
+   * drawn in screen space because it is a 6 px contact mark, not an object of
+   * the world that must be occluded; its density is the rain's own
+   * (`splashesFor`).
+   */
+  private splashLayer = new Container();
   private snowLayer = new Container();
   /**
    * The light of the hour and the weather, inside the scene.
@@ -704,6 +729,8 @@ export class WorldEngine {
   private fallTimer = 0;
   private swayTimer = 0;
   private shadowTimer = 0;
+  /** The wetness the ground on screen was last lit at; -1 forces a re-light. */
+  private litWet = -1;
   /** Sun azimuth the overview maps were last painted at. */
   private mapAngle = Number.NaN;
   private statusTimer = 0;
@@ -715,7 +742,16 @@ export class WorldEngine {
   private frameMeter = createFrameMeter();
   private weatherTimer = 0;
   private targetWeather: Weather;
-  private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0, precip: 0 };
+  /**
+   * What the screen is easing toward: the air of the place, not its history.
+   *
+   * `wet` is the ground's own wetness and it eases more slowly than the rain
+   * above it — a meadow does not dry the instant a shower passes, and a heavy
+   * rain wets it over minutes. It is the same `Weather.wetness` the bodies, the
+   * fire and the soil read (`weather.ts`), so the map never has a second opinion
+   * about whether the ground is wet.
+   */
+  private smooth = { cloud: 0, rain: 0, snow: 0, fog: 0, precip: 0, wet: 0 };
   private lastWeather: Weather;
   private drag: { id: number; x: number; y: number } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
@@ -733,8 +769,18 @@ export class WorldEngine {
   /** When the held finger last asked, so the platform's own `contextmenu` (which
    * some phones fire for the same gesture) does not ask again. */
   private holdAt = 0;
-  private rainDrops: { s: Sprite; vx: number; vy: number }[] = [];
-  private snowFlakes: { s: Sprite; vx: number; vy: number; phase: number }[] = [];
+  /**
+   * The falling water, built once and *shown* by intensity.
+   *
+   * Every particle is born at a place `scatter(seed, …)` chose, so two runs of
+   * the same seed draw the same first frame of rain — the layer used to place
+   * itself with `Math.random`, which no replay could repeat. `r` is the
+   * particle's own variation (length, speed, opacity) and `seed` is the small
+   * generator it respawns with at the top of the frame.
+   */
+  private rainDrops: { s: Sprite; vx: number; vy: number; r: number; seed: number }[] = [];
+  private snowFlakes: { s: Sprite; vx: number; vy: number; phase: number; r: number; seed: number }[] = [];
+  private splashes: { s: Sprite; life: number; r: number; seed: number }[] = [];
   /**
    * The deck (S10 art, session 47): every cloud with the shade it lays.
    *
@@ -923,6 +969,9 @@ export class WorldEngine {
     this.worldLayer.addChild(this.cloudLayer);
     for (const band of [this.groundLayer, this.shadowLayer, this.objectLayer]) band.sortableChildren = true;
     app.stage.addChild(this.worldLayer);
+    // The splash is under the streak that caused it, and both are above the
+    // world: they are the air between the camera and the ground.
+    this.app.stage.addChild(this.splashLayer);
     this.app.stage.addChild(this.rainLayer);
     this.app.stage.addChild(this.snowLayer);
 
@@ -986,6 +1035,7 @@ export class WorldEngine {
     this.cloudShadowLayer.eventMode = 'none';
     this.cloudLayer.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
+    this.splashLayer.eventMode = 'none';
     this.snowLayer.eventMode = 'none';
     this.fogSprite.eventMode = 'none';
     this.flash.eventMode = 'none';
@@ -1003,6 +1053,9 @@ export class WorldEngine {
     this.smooth.cloud = w.cloud;
     this.smooth.fog = w.fog;
     this.smooth.precip = w.precipitation;
+    this.smooth.rain = rainStrength(w.precipKind, w.precipitation);
+    this.smooth.snow = snowStrength(w.precipKind, w.precipitation);
+    this.smooth.wet = Math.max(0, Math.min(1, w.wetness));
 
     this.buildClouds();
     this.buildPrecipitation();
@@ -1060,10 +1113,13 @@ export class WorldEngine {
     this.smooth.cloud = w.cloud;
     this.smooth.fog = w.fog;
     this.smooth.precip = w.precipitation;
-    this.smooth.rain = w.precipKind === 'rain' || w.precipKind === 'storm' ? Math.min(1, w.precipitation / 2.6) : 0;
-    this.smooth.snow = w.precipKind === 'snow' ? Math.min(1, w.precipitation / 4) : 0;
+    this.smooth.rain = rainStrength(w.precipKind, w.precipitation);
+    this.smooth.snow = snowStrength(w.precipKind, w.precipitation);
+    this.smooth.wet = Math.max(0, Math.min(1, w.wetness));
     this.weatherTimer = WEATHER_REFRESH_MS;
-    // The deck and the rain are placed from the new air on the next frame.
+    // The deck and the rain are placed from the new air on the next frame, and
+    // the ground is lit again at the wetness of the place just arrived at.
+    this.litWet = -1;
     this.veilSet = '';
   }
 
@@ -3192,6 +3248,7 @@ export class WorldEngine {
     const lx = Math.sin(az) * run;
     const ly = -Math.cos(az) * run;
     const strength = (sky.sun.altitude > 0 ? 0.055 : 0.02) * Math.min(1, sky.ambient + 0.25);
+    const sheen = groundSheen(this.smooth.wet);
     for (const item of view.ground) {
       const tilt = -(item.gradX * lx + item.gradY * ly);
       const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
@@ -3201,7 +3258,11 @@ export class WorldEngine {
       // read from the same `burntAt` that decides where the ash lies.
       // A bed under water is darker than the bank beside it (`k`, `wet`); burnt
       // ground is darker still, by `kept`, the fire's own multiplier.
-      const v = Math.round(item.base * k * (item.wet ? 0.82 : 1) * item.kept);
+      // The rain wets the ground it falls on and the sky dries it (`sheen`, from
+      // the same `Weather.wetness` the bodies feel): a shower darkens the
+      // meadow it is raining on, which is half of what makes rain read as water
+      // arriving instead of streaks drawn on the glass (s96).
+      const v = Math.round(item.base * k * sheen * (item.wet ? 0.82 : 1) * item.kept);
       item.sprite.tint = groundTint(v, item.wet, item.kept);
     }
   }
@@ -3266,28 +3327,90 @@ export class WorldEngine {
     }
   }
 
+  /**
+   * Where a particle that has left the frame appears again.
+   *
+   * From the particle's own small generator and not from `Math.random`: the
+   * place a drop is reborn at is part of the drawn world, and the drawn world is
+   * a function of the seed (`precip.ts`).
+   */
+  private respawnX(p: { seed: number }, w: number): number {
+    p.seed = (Math.imul(p.seed, 1664525) + 1013904223) >>> 0;
+    return (p.seed / 4294967296) * w;
+  }
+
+  private respawnY(p: { seed: number }, h: number): number {
+    p.seed = (Math.imul(p.seed, 1664525) + 1013904223) >>> 0;
+    return (p.seed / 4294967296) * h;
+  }
+
+  /**
+   * The whole of the falling water, built once per seed.
+   *
+   * The budget is the layer's (`precip.ts` owns the counts); what is drawn at any
+   * moment is a prefix of these arrays, so a drizzle shows a hundred streaks and
+   * a downpour the whole six hundred-odd, without building or dropping a sprite
+   * while it rains. Places come from `scatter(this.seed, …)`: the same seed
+   * draws the same sky, which is what makes a replay's picture repeat.
+   */
   private buildPrecipitation(): void {
+    const w = this.app.screen.width;
+    const h = this.app.screen.height;
     const rainTex = this.art.tex('rain');
-    for (let i = 0; i < 420; i++) {
+    const rainSeed = (this.seed ^ 0x51ed270b) >>> 0;
+    scatter(rainSeed, DROPS_MAX, w, h).forEach((p, i) => {
       const s = new Sprite(rainTex);
       s.anchor.set(0.5);
       s.alpha = 0;
-      s.position.set(Math.random() * this.app.screen.width, Math.random() * this.app.screen.height);
-      s.rotation = 0.12;
-      s.scale.set(1, 0.8 + Math.random() * 1.6);
+      s.visible = false;
+      s.position.set(p.x, p.y);
+      s.scale.set(1, 0.8 + p.r * 1.3);
       this.rainLayer.addChild(s);
-      this.rainDrops.push({ s, vx: 40 + Math.random() * 30, vy: 620 + Math.random() * 420 });
-    }
+      this.rainDrops.push({
+        s,
+        // The air is the wind's business; this is the drop's own wander, the
+        // reason a sheet of rain is not a printed pattern.
+        vx: (p.r - 0.5) * 46,
+        vy: RAIN_FALL_PX_S * (0.86 + p.r * 0.28),
+        r: p.r,
+        seed: (Math.imul(i + 1, 2654435761) ^ rainSeed) >>> 0,
+      });
+    });
     const snowTex = this.art.tex('snow');
-    for (let i = 0; i < 240; i++) {
+    const snowSeed = (this.seed ^ 0x2545f491) >>> 0;
+    scatter(snowSeed, FLAKES_MAX, w, h).forEach((p, i) => {
       const s = new Sprite(snowTex);
       s.anchor.set(0.5);
       s.alpha = 0;
-      s.position.set(Math.random() * this.app.screen.width, Math.random() * this.app.screen.height);
-      s.scale.set(0.8 + Math.random() * 1.4);
+      s.visible = false;
+      s.position.set(p.x, p.y);
+      s.scale.set(0.8 + p.r * 1.1);
       this.snowLayer.addChild(s);
-      this.snowFlakes.push({ s, vx: 12 + Math.random() * 18, vy: 24 + Math.random() * 40, phase: Math.random() * 6.28 });
-    }
+      this.snowFlakes.push({
+        s,
+        vx: 12 + p.r * 18,
+        vy: SNOW_FALL_PX_S * (0.7 + p.r * 0.9),
+        phase: p.r * 6.28,
+        r: p.r,
+        seed: (Math.imul(i + 1, 40503) ^ snowSeed) >>> 0,
+      });
+    });
+    const splashTex = this.art.tex('splash');
+    const splashSeed = (this.seed ^ 0x7feb352d) >>> 0;
+    scatter(splashSeed, SPLASHES_MAX, w, h).forEach((p, i) => {
+      const s = new Sprite(splashTex);
+      s.anchor.set(0.5);
+      s.alpha = 0;
+      s.visible = false;
+      s.position.set(p.x, p.y);
+      this.splashLayer.addChild(s);
+      this.splashes.push({
+        s,
+        life: SPLASH_LIFE_MS * p.r,
+        r: p.r,
+        seed: (Math.imul(i + 1, 2246822519) ^ splashSeed) >>> 0,
+      });
+    });
   }
 
   private updateWeather(dt: number): void {
@@ -3306,10 +3429,26 @@ export class WorldEngine {
     // else on screen: a shower that starts in one frame would otherwise slam a
     // slate rectangle over the map.
     this.smooth.precip += (tw.precipitation - this.smooth.precip) * rate;
-    const rainTarget = tw.precipKind === 'rain' || tw.precipKind === 'storm' ? Math.min(1, tw.precipitation / 2.6) : 0;
-    const snowTarget = tw.precipKind === 'snow' ? Math.min(1, tw.precipitation / 4) : 0;
+    // What the sky is doing, as the layer must draw it: one answer from the same
+    // `Weather` the header prints, and never an invisible one for a named rain
+    // (`precip.ts` owns the floors and the amounts).
+    const look = precipLook(tw.precipKind, tw.precipitation);
+    const rainTarget = rainStrength(tw.precipKind, tw.precipitation);
+    const snowTarget = snowStrength(tw.precipKind, tw.precipitation);
     this.smooth.rain += (rainTarget - this.smooth.rain) * rate;
     this.smooth.snow += (snowTarget - this.smooth.snow) * rate;
+    // The ground holds water longer than the air holds drops: it wets under a
+    // shower and dries slowly after it, so the ease is the slower one.
+    this.smooth.wet += (tw.wetness - this.smooth.wet) * (1 - Math.exp(-dt / 6000));
+    // The ground's tint is repainted by the shadow pass every twelve seconds,
+    // which is right for an hour and too coarse for a shower: a step of a
+    // quarter of the sheen reads as the meadow being switched. So a wetness that
+    // has moved far enough re-lights the visible ground at once — a handful of
+    // times over a whole transition, and never while the weather holds.
+    if (Math.abs(this.smooth.wet - this.litWet) > WET_RELIGHT_STEP) {
+      this.litWet = this.smooth.wet;
+      this.applyShadowLighting();
+    }
 
     const w = this.app.screen.width;
     const h = this.app.screen.height;
@@ -3320,6 +3459,13 @@ export class WorldEngine {
     // all drift along this one vector.
     const windDirX = -Math.sin(tw.windDir);
     const windDirY = Math.cos(tw.windDir);
+    // …and the same air as a *unit* direction on the screen, which is what the
+    // streaks lean on: the projection shortens y by half, so the vector the
+    // ground uses is not the one the eye sees.
+    const air = groundRunToScreen(windDirX, windDirY, 1);
+    const airLen = Math.hypot(air.x, air.y) || 1;
+    const airX = air.x / airLen;
+    const airY = air.y / airLen;
 
     // The deck and the shade under it. A cloud is an object at a documented
     // height over a piece of ground; the shade is that ground point displaced by
@@ -3355,27 +3501,73 @@ export class WorldEngine {
       d.shadow.alpha = shade.active ? this.smooth.cloud * CLOUD_LAYER.SHADOW_ALPHA * shade.strength : 0;
     }
 
-    for (const d of this.rainDrops) {
-      d.s.alpha = this.smooth.rain * 0.7;
-      if (this.smooth.rain <= 0.01) continue;
-      d.s.x += d.vx * dt * 0.001;
+    // Each layer shows a prefix of its own particles, sized by the intensity:
+    // a drizzle is sparse and pale, a downpour is a sheet. Everything hidden
+    // costs a `visible = false`, which Pixi skips.
+    const nRain = dropsFor(this.smooth.rain, w, h);
+    const lean = rainLean(airX, airY, wind);
+    for (let i = 0; i < this.rainDrops.length; i++) {
+      const d = this.rainDrops[i];
+      const shown = i < nRain && this.smooth.rain > 0.01;
+      d.s.visible = shown;
+      if (!shown) continue;
+      d.s.alpha = this.smooth.rain * RAIN_ALPHA_MAX * (0.72 + d.r * 0.4);
+      // The streak leans where the air goes, and travels the same line: a drop
+      // drawn at an angle that falls straight down is a decal, not rain.
+      d.s.rotation = lean.angle;
+      d.s.x += (lean.drift + d.vx) * dt * 0.001;
       d.s.y += d.vy * dt * 0.001;
-      if (d.s.y > h + 20) {
-        d.s.y = -20;
-        d.s.x = Math.random() * w;
+      if (d.s.y > h + 24) {
+        d.s.y = -24;
+        d.s.x = this.respawnX(d, w);
       }
-      if (d.s.x > w + 20) d.s.x = -20;
+      if (d.s.x > w + 24) d.s.x = -24;
+      else if (d.s.x < -24) d.s.x = w + 24;
     }
-    for (const f of this.snowFlakes) {
-      f.s.alpha = this.smooth.snow * 0.85;
-      if (this.smooth.snow <= 0.01) continue;
-      f.s.x += (f.vx + Math.sin((this.simMinutes / 60 + f.phase) * 0.5) * 10) * dt * 0.001;
-      f.s.y += f.vy * dt * 0.001;
-      if (f.s.y > h + 10) {
-        f.s.y = -10;
-        f.s.x = Math.random() * w;
+
+    const nSnow = flakesFor(this.smooth.snow, w, h);
+    // Hail is a flake drawn as a stone: the same particles, a hundred times the
+    // speed and no float. A form with no flakes in it draws nothing.
+    const hail = look.form === 'hail';
+    const snowScale = hail ? HAIL_FALL_PX_S / SNOW_FALL_PX_S : 1;
+    const snowDriftX = snowDrift(airX, wind);
+    for (let i = 0; i < this.snowFlakes.length; i++) {
+      const f = this.snowFlakes[i];
+      const shown = i < nSnow && this.smooth.snow > 0.01;
+      f.s.visible = shown;
+      if (!shown) continue;
+      f.s.alpha = this.smooth.snow * SNOW_ALPHA_MAX * (0.7 + f.r * 0.3);
+      const flutter = hail ? 0 : Math.sin((this.simMinutes / 60 + f.phase) * 0.5) * 10;
+      f.s.x += (snowDriftX + f.vx + flutter) * dt * 0.001;
+      f.s.y += f.vy * snowScale * dt * 0.001;
+      if (f.s.y > h + 12) {
+        f.s.y = -12;
+        f.s.x = this.respawnX(f, w);
       }
-      if (f.s.x > w + 10) f.s.x = -10;
+      if (f.s.x > w + 12) f.s.x = -12;
+      else if (f.s.x < -12) f.s.x = w + 12;
+    }
+
+    // Where the drops land: a short ring on the ground that opens and fades.
+    // Only a rain splashes; snow lands, it does not bounce.
+    const nSplash = look.form === 'rain' ? splashesFor(this.smooth.rain, w, h) : 0;
+    for (let i = 0; i < this.splashes.length; i++) {
+      const p = this.splashes[i];
+      const shown = i < nSplash && this.smooth.rain > 0.01;
+      p.s.visible = shown;
+      if (!shown) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.s.x = this.respawnX(p, w);
+        p.s.y = this.respawnY(p, h);
+        p.life = SPLASH_LIFE_MS * (0.7 + p.r * 0.6);
+      }
+      const t = Math.max(0, Math.min(1, 1 - p.life / SPLASH_LIFE_MS));
+      p.s.alpha = this.smooth.rain * Math.sin(t * Math.PI) * 0.9;
+      const grow = 0.55 + t * 0.85;
+      // Squashed: a splash is a ring lying on the ground, and the projection
+      // flattens everything that lies on it.
+      p.s.scale.set(grow, grow * 0.55);
     }
 
     this.fogSprite.width = w;
@@ -3394,6 +3586,7 @@ export class WorldEngine {
     }
 
     this.rainLayer.visible = this.showWeather;
+    this.splashLayer.visible = this.showWeather;
     this.snowLayer.visible = this.showWeather;
     this.fogSprite.visible = this.showWeather;
     this.flash.visible = this.showWeather;
