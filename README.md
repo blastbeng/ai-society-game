@@ -1704,9 +1704,9 @@ shipped harness (`CHROMIUM_PATH=/usr/bin/google-chrome node scripts/capture.mjs
 
 | Shot | What it shows |
 | --- | --- |
-| `--time 600` (10:00, clear) | the dry baseline: a pale meadow, short noon shadows, no particles |
-| `--time 760 --zooms 1` (12:40, rain 6.3 mm/h, wind 6.8) | streaks across the whole frame, leaning with the wind, the meadow a deeper green under them, splash rings on the ground |
-| `--time 760 --zooms 2` | the same at follow zoom: one streak crosses a body's own silhouette (rain is the air between the camera and the ground), the rings read as water, nobody floats or clips |
+| `docs/verification/s96-rain-dry-1600.png` (`--time 600`, 10:00, clear) | the dry baseline: a pale meadow, short noon shadows, no particles |
+| `docs/verification/s96-rain-1x-1600.png` (`--time 760 --zooms 1`; 12:40, rain 6.3 mm/h, wind 6.8) | streaks across the whole frame, leaning with the wind, the meadow a deeper green under them, splash rings on the ground |
+| `docs/verification/s96-rain-follow-2x-1600.png` (`--time 760 --zooms 2`) | the same at follow zoom: one streak crosses a body's own silhouette (rain is the air between the camera and the ground), the rings read as water, nobody floats or clips |
 
 **Scale audit unchanged** — `bodyPx` from the harness sidecar: **39–70 px at 1×**
 (floor 36) and **75–141 px at 2×** (floor ~120 for adults, children smaller): the
