@@ -876,6 +876,7 @@ Copy `.env.example` to `.env` (never commit it).
 | `DB_FILE` | `$DATA_DIR/world.db` | explicit database path. The other two files follow **it**, not `DATA_DIR`: `memory.db` and `app.secret` are written beside the database named, which is what keeps a test run that names a temporary `dbFile` out of the shipped world |
 | `MEMORY_FILE` | `memory.db` beside `DB_FILE` | the bodies' episodic memory (FTS5). Its own file on purpose — the snapshot is the world and is rewritten every `WORLD.SAVE_SECONDS`, while a store of memories grows with every hour every body lives and has no cap |
 | `DATA_PATH` | `./data` | the **host** path compose mounts at `/data`. On the hybrid host it is the tmpfs mount `/storage/docker/ram/ai-society-game` (1.5 GB, `storage-docker-ram-ai\x2dsociety\x2dgame.mount`), so the live database is in RAM and only the snapshots leave |
+| `TMPDIR` | `/data` | where SQLite would put a temporary b-tree that spills, and where everything else in the process would put a temp file. The image's `/tmp` is the overlay on the card, so the default would have been the one path by which database bytes could still reach the disk. **Measured 2026-11-27**: `node:sqlite` keeps its temp database **in memory** (`PRAGMA database_list` reports `temp` with an empty file, and no `etilqs*` file is open while a 500 000-row temp table is alive), so this is belt-and-braces, not a fix — it costs nothing and survives a future driver that spills |
 | `SECRETS_DIR` | `/opt/docker/compose/.secrets` | the host directory compose mounts at `/secrets:ro`, holding `ai-society-game.users.seed.json` (mode 600, never in the repo) |
 | `RCLONE_CONFIG_DIR` | `./rclone` | the host directory compose mounts at `/etc/rclone`, holding `rclone.conf` and our OAuth client json; read only when `BACKUP_REMOTE` is set |
 | `SERVER_MEM_LIMIT` | `1024m` | the world plus one snapshot image. `memswap_limit` equals it, which is the documented "this container never swaps": a tmpfs world must not be paged out to the disk it was moved off |
@@ -1736,6 +1737,26 @@ in `project_vision.md`); no relocation is planned, and a gateway that is off cos
 the *will* layer its answers, never the tick. (3) The remaining shape debt is the
 hot state as one row of JSON, counted in §8 and still the next unit of simulation
 work.
+
+**The last path to the card, closed the same evening (18:00 UTC).** The owner asked
+whether the DB still writes anything to disk. The answer was yes in one place: the
+image ships SQLite's default `TEMP_STORE=1` and no `TMPDIR`, so a query that spilled
+a b-tree would have written it to the container's `/tmp` — which is the overlay on
+the card (`df /tmp` → `overlay 439G`, not the tmpfs). `TMPDIR: /data` now points that
+at the world's own tmpfs (inside its 1.5 GB budget, rather than
+`temp_store=MEMORY`, which would let one runaway sort grow the heap with no
+ceiling). Then the measurement that matters: **`node:sqlite` already keeps its temp
+database in memory** — a 500 000-row `CREATE TEMP TABLE … ORDER BY` reports `temp`
+with an **empty file** in `PRAGMA database_list` and opens **no `etilqs*` file**,
+while a test database written under the container's `/tmp` in the same container did
+land on the block device (**7 245 824 bytes** of `io.stat` writes, measured on the
+container's cgroup). So the card sees nothing of SQLite today, and the variable keeps
+it that way if a future driver changes its mind. Deployed as a compose-only change
+(`docker compose config -q`, then `systemctl restart docker-compose@ai-society-game`):
+container healthy in 47 s, `TMPDIR=/data` verified inside it, the world continuous
+across the restart (tick 72 857.8, 3 837 events, 5 057 journal entries,
+`uploaded: 1`, `lastError: null`, `history: 13`), public health **200**. No image was
+rebuilt — nothing under `apps/` or `packages/` changed.
 
 ### 2026-11-27, session 94 — the journal is a table, and a save is a budget
 

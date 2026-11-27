@@ -170,6 +170,16 @@ the same machine:
 - the images are built on `192.0.2.12` (`linux/amd64`), carried over one stream,
   and the stack runs `pull_policy: never`: the unit's own pull would replace a
   local image with a `latest` that the registry does not have;
+- **nothing of SQLite reaches the card, not even as a temporary file**: the
+  container's `TMPDIR` is `/data`, so a temp b-tree that ever spilled would land in
+  the world's own tmpfs instead of the image's overlay on the disk. Measured
+  2026-11-27: `node:sqlite` already keeps its temp database **in memory**
+  (`PRAGMA database_list` reports `temp` with an empty file; no `etilqs*` file is
+  open while a 500 000-row temp table is alive), while a database written under the
+  container's `/tmp` in the same session did reach the block device (7 245 824 bytes
+  of cgroup `io.stat` writes). The variable is therefore belt-and-braces, chosen over
+  `PRAGMA temp_store=MEMORY` because a directory has a ceiling (the tmpfs) and the
+  heap does not;
 - the cloud credential is the owner's own Google OAuth client (the rclone shared
   client id retires during 2026). The token lives outside the repository, in
   `/storage/docker/configs/ai-society-game/rclone/rclone.conf`, mode 600, and is

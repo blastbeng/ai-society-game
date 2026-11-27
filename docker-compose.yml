@@ -24,6 +24,16 @@ services:
       PORT: '8080'
       HOST: '0.0.0.0'
       DATA_DIR: /data
+      # Where SQLite puts the temporary b-trees of a query that spills (a big
+      # sort, an index build, `integrity_check`). The compiled default is the
+      # file system (`TEMP_STORE=1`) and the search order starts at `/tmp`,
+      # which inside the container is the image's overlay on the disk — the one
+      # path by which bytes of the database could still reach the card. Pointing
+      # it at `/data` keeps them in the same tmpfs as the world they belong to
+      # (and inside the same 1.5 GB budget), rather than `PRAGMA
+      # temp_store=MEMORY`, which would let one runaway sort grow the heap with
+      # no ceiling at all.
+      TMPDIR: /data
       # The constitution's seed file: the account whose password it holds is not
       # created with a generated password. The whole .secrets directory is mounted,
       # so the name here is the file's name on the host, not a copy of it.
