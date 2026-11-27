@@ -6770,3 +6770,45 @@ limit, not a simulation claim, and it is written here so no future session
 weather *layer* (`buildPrecipitation` / `updateWeather` in `world.ts`):
 **rewritten** — its inline `precip / 2.6`, its `0.7` alpha, its fixed rotation and
 its `Math.random` are gone, and its budgets are now named in `precip.ts`.
+
+## Session 96b — the screenshot archive is curated, not accumulated (2026-11-27)
+
+The question asked was whether every screenshot in `docs/verification` is
+necessary, because the repository may run out of space. Measured, not guessed:
+**190 shots / 137 MB** in the tree, `docs/verification` ~**140 MB of the 149 MiB
+pack**, so **85 % of the repository was pictures** — and each session adds three
+of them (~4.5 MB) while nothing ever removes one. All of the repository's blobs
+are 315.7 MB; GitHub is not about to refuse a push, but the trend is a straight
+line and the cause is not the simulation.
+
+**What is necessary.** A shot is necessary when a document points at it: the art
+gate's reference set (`docs/art/style-bible.md`, 22 images), the verification
+table of the session that produced it, the measurements quoted beside it. What
+is *not* necessary is a capture whose section has since been rewritten around a
+newer shot — 22 of those were found (**10.9 MB**: the LLM-gateway drawer before
+its redesign, the meteor and extinct confirmations, the production login and
+`prod-18090-session8/12`, the brush editor at `s66`, the mobile companions of
+desktop shots). They were deleted. The rule that follows from it: **replace, do
+not accumulate** — a new shot deletes the one it replaces, in the same commit.
+
+**What prevents the recurrence.** `scripts/capture.mjs` squeezes every shot it
+writes through `pngquant --quality=70-90 --strip` and says so in its JSON
+(`sqz: "pngquant"`). Measured on this session's own evidence,
+`s96-rain-1x-1600.png`: **1 590 281 → 581 665 B, 2.9×**, with the rain streaks,
+the splash rings and the faces unchanged at the sizes the art gate is reviewed
+at. `--no-shrink` exists for a shot whose whole point is a subtle gradient, and
+a host without `pngquant` still gets its shot: evidence matters more than bytes.
+
+**Refused, with the reason.** `git filter-repo --path docs/verification
+--invert-paths` would take the pack from **149 MiB to ~10 MB** — and would
+change **every commit hash in the repository**. These documents quote hashes as
+their archaeology (`recover from commit 92ab9bb`, the digest a measurement was
+taken at, `s50`'s digest pair), and that archaeology is what lets a later session
+trust an earlier number. Trading it for 140 MB, two orders of magnitude below the
+host's limits, is a bad trade *today*; the paragraph above is the starting point
+for the day it becomes a good one.
+
+**Verdict on the area audited.** `docs/verification`: **pruned** (22 orphans,
+10.9 MB), with the curation rule now written in `README.md` so the next session
+inherits it instead of rediscovering the pile. `scripts/capture.mjs`:
+**fixed** — it wrote 1.5 MB PNGs because nobody had asked it not to.

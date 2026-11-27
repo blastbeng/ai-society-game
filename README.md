@@ -809,13 +809,46 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29) |
-| `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer |
+| `node scripts/capture.mjs --url 'http://127.0.0.1:5173/?preview=1' --out docs/verification/x.png` | screenshot of the real renderer. Every shot is squeezed with `pngquant` before it lands in the tree (~2.9×; `--no-shrink` opts out) — see *Screenshots: an archive that is curated* |
 | `CHROMIUM_PATH=/usr/bin/google-chrome node scripts/capture.mjs --fresh --follow first --zoom 2 --time 720 --w 1600 --h 1000 --out /tmp/x.png` | **a band, without anybody's password**: `--fresh` boots a scratch world in a temp directory (its own `world.db`, `USERS_SEED_FILE` pointed at nothing, never `./data`), signs in as the seeded admin with the bootstrap password, walks the forced onboarding with a password the run invents, hands that session's cookie to the browser and photographs the **real band** through the shipped renderer — the shot the art gate owed. `--warp <days> [--warp-budget s]` drives that world forward first, at the speeds it can actually live (measured, ~51 world-minutes per real second, so a day is ~28 s) and stops on the moment asked for; `--warp 25` is a ~20-minute shot on x86. `--poses` stands upright / walking-to-bed / lying / decaying bodies around the centre for a renderer shot. Flags are switches: `--fresh --poses` is two of them. Run it on the x86 host — the Pi's memory no longer holds a full-screen software-GL world beside its containers (session 84) |
 | `node scripts/measure-deck.mjs --time 480 --out /tmp/deck` | **where the weather layer actually is**: the same place and minute photographed twice (deck on, deck off) and subtracted, then printed as `{share, min, max, box}` plus each cloud's own position and its shade's offset. `min` is how much the layer darkens the grass (a positive `min` means it only brightens, i.e. no shade), `max` how bright the cloud is, `box` what part of the frame it touches. Options `--cloud --x --y --zoom --w --h --alpha --shadow-alpha`; session 47 used it to prove the shade follows the sun through one day |
 | `node scripts/chat-shot.mjs 'http://127.0.0.1:5173/tools/chat-harness.html' docs/verification/chat-390.png 390 844 mobile` | **the conversation window, measured**: photographs `apps/web/tools/chat-harness.html` (the window alone, shipped CSS, canned transcript) and writes the numbers beside the shot — where the header, thread, tray and composer are, whether the composer is inside the viewport, horizontal overflow, and every touch target's height. On a phone it also **simulates the keyboard** (`?keyboard=1`: the visual viewport shrinks to 55 %) and measures whether the composer is still in sight. URL options `?lang=en`, `?empty=1`, `?keyboard=1` |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --login email:password --talk --talk-say 'Hai acqua?' --out docs/verification/x.png` | the **real window over the real map**: signs in, selects the first living body, presses the sheet's own door and — with `--talk-say` — sends one line and waits for the answer (`--select <bodyId>` picks another body) |
 | `node scripts/gesture-check.mjs --url 'http://127.0.0.1:5173/?preview=1'` | **the map can be moved**: a browser presses, drags, holds, pinches, wheels and types at the canvas, reads the engine's own pointer state and **exits non-zero** if any of them is dead (11 assertions, session 45). Needs a WebGL2 browser; on the x86 host run it with `CHROMIUM_PATH=/usr/bin/google-chrome` against a `vite --host 127.0.0.1` dev server there (the Pi's `/usr/bin/chromium` **does** do WebGL2 through ANGLE/SwiftShader with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` — session 47 corrected the earlier "the Pi has no WebGL2" claim — it is slow, so a frame can take seconds) |
 | `node scripts/capture.mjs --url http://127.0.0.1:5173/ --panel llm-providers --login email:password --out docs/verification/x.png` | a **real-session** shot of a window instead of the map: it signs in through the API, opens Admin → the model gateway through the rail, shows that tab, and falls back to a CDP capture when the blurred veil over an animated canvas never gives Playwright a stable frame (`--panel llm-endpoint\|llm-providers\|llm-chains\|llm-health`) |
+
+### Screenshots: an archive that is curated, not accumulated
+
+A screenshot is evidence the repository **keeps** — the art gate and every
+session's verification table point at one. But kept is not the same as piled up:
+on 2026-11-27 the tree held **190 shots in 137 MB**, and `docs/verification`
+alone was ~140 MB of the 149 MiB pack, i.e. **85 % of the whole repository** was
+pictures, growing by ~5 MB per session and never shrinking.
+
+What the archive is now:
+
+- **A shot is kept because a document points at it.** Session 96 deleted the
+  **22 shots no document referenced** (10.9 MB) — leftover captures of windows,
+  phones and confirmation dialogs whose section had been rewritten around a
+  newer shot. When you replace a shot, delete the one it replaced.
+- **New shots are squeezed on capture.** `scripts/capture.mjs` runs `pngquant
+  --quality=70-90 --strip` on every shot it writes and reports `sqz:
+  "pngquant"` in its JSON (measured on `s96-rain-1x-1600.png`: 1 590 281 →
+  581 665 B, ~2.9×, streaks and faces intact). `--no-shrink` keeps a shot whose
+  whole point is a subtle gradient. Without `pngquant` installed the shot is
+  written as it was: evidence matters more than its size.
+- **Sizes are quoted, not assumed.** `du -sh docs/verification` and `git
+  count-objects -vH` are the two numbers, and a session that adds shots says
+  what they did to them.
+
+Deliberately **not** done: rewriting history to drop the old blobs
+(`git filter-repo --path docs/verification --invert-paths` would take the
+pack from 149 MiB to ~10 MB) — it changes **every commit hash**, and these
+documents quote hashes as their archaeology ("recover from commit `92ab9bb`",
+the digest a measurement was taken at). The repository is two orders of
+magnitude below GitHub's limits; the archaeology is worth more than the bytes.
+If the pack ever becomes a problem, that rewrite is the decision to take, with
+this paragraph as its starting point.
 
 ### Continuous integration
 

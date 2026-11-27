@@ -9,7 +9,7 @@
  */
 import { chromium } from 'playwright-core';
 import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -610,6 +610,27 @@ const readInfo = () => page.evaluate(() => {
   };
 });
 /**
+ * Shrink a shot before it is committed, because a screenshot is evidence the
+ * repository *keeps*, and 1.6 MB per shot is how a repository grows without
+ * bound: every session adds three of them and none ever leaves.
+ *
+ * `pngquant` (when installed) maps the PNG to its own palette and gives back
+ * roughly a third of the bytes — what we measured on `s96-rain-1x-1600.png`,
+ * 1 590 281 → 581 665 B at `--quality=70-90`, with the rain streaks, the splash
+ * rings and the faces unchanged at the sizes we review. If the tool is missing
+ * or refuses (exit 98: the result would be bigger), the shot stays as it is:
+ * evidence matters more than its size.
+ */
+function shrink(path) {
+  const r = spawnSync(
+    'pngquant',
+    ['--quality=70-90', '--force', '--skip-if-larger', '--strip', '--ext', '.png', path],
+    { stdio: 'ignore' },
+  );
+  return r.error ? 0 : r.status === 0 ? 1 : 0;
+}
+
+/**
  * Take one shot and describe it.
  *
  * A window over the map sits behind a blurred veil, and a software rasteriser
@@ -630,7 +651,9 @@ async function shoot(path) {
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     writeFileSync(path, Buffer.from(shot.data, 'base64'));
   }
-  return { out: path, via: captured ? 'playwright' : 'cdp', ...info };
+  // `--no-shrink` for the rare shot whose whole point is a subtle gradient.
+  const shrunk = flag('no-shrink') ? 0 : shrink(path);
+  return { out: path, via: captured ? 'playwright' : 'cdp', sqz: shrunk ? 'pngquant' : null, ...info };
 }
 
 /** `shot.png` + zoom 0.25 → `shot-z0.25.png`, so a sweep never overwrites. */
