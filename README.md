@@ -1704,6 +1704,17 @@ through swag, whose upstream for that host was changed from `192.0.2.11` to
 `192.0.2.10` in the same session (`nginx -t` clean, reloaded, the public
 `/api/health` returns 200).
 
+**The instruction the next session reads was wrong too.** The recurring task
+(`79cb9ab0`, the daily continuous-development run) still told tomorrow's agent to
+deploy on `192.0.2.11` and to *build locally arm64 on the deploy machine* — an
+instruction that is now both impossible and dangerous. Its stored prompt was
+updated in place: the hosting section describes the two hosts, the tmpfs world and
+the restore gate; the deploy step names `./scripts/deploy-remote.sh`; and the
+gateway host survives only as what it still is (the LiteLLM exit point). Stored
+task prompts are application data, not repository files (`.aider-desk/` is
+ignored), so nothing about this appears in the diff — it is recorded here because
+a future session must know that the prompt it is running was edited on this date.
+
 **The suite and the build**: `111 files / 1 159 tests` green on the x86 host
 (260 s), `npm run typecheck` clean, both images built there and relayed. The
 backup file carries 14 tests of its own, including the two that this session
