@@ -3564,7 +3564,7 @@ export class WorldEngine {
       }
       const t = Math.max(0, Math.min(1, 1 - p.life / SPLASH_LIFE_MS));
       p.s.alpha = this.smooth.rain * Math.sin(t * Math.PI) * 0.9;
-      const grow = 0.55 + t * 0.85;
+      const grow = 0.75 + t * 0.75;
       // Squashed: a splash is a ring lying on the ground, and the projection
       // flattens everything that lies on it.
       p.s.scale.set(grow, grow * 0.55);

@@ -2246,16 +2246,20 @@ function drawSnow(ctx: CanvasRenderingContext2D): void {
  * back up. It is drawn once and scaled up as it lives (`precip.ts`).
  */
 function drawSplash(ctx: CanvasRenderingContext2D): void {
-  ctx.strokeStyle = 'rgba(222,244,255,0.85)';
-  ctx.lineWidth = 1;
+  // The ring opening away from the impact point.
+  ctx.strokeStyle = 'rgba(240,252,255,0.95)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.ellipse(4, 3.5, 3.2, 1.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(5, 4, 4, 1.9, 0, 0, Math.PI * 2);
   ctx.stroke();
+  // The crown thrown back up: three droplets, the middle one highest.
   ctx.fillStyle = 'rgba(255,255,255,0.95)';
-  ctx.fillRect(1, 1, 1, 1);
-  ctx.fillRect(6, 1, 1, 1);
-  ctx.fillStyle = 'rgba(210,238,255,0.5)';
-  ctx.fillRect(4, 4, 1, 1);
+  ctx.fillRect(1, 1, 1, 2);
+  ctx.fillRect(8, 1, 1, 2);
+  ctx.fillRect(5, 0, 1, 1);
+  // The heart of the impact.
+  ctx.fillStyle = 'rgba(215,240,255,0.65)';
+  ctx.fillRect(4, 3, 2, 1);
 }
 
 /**
@@ -2689,7 +2693,7 @@ export function buildTextures(): TextureAsset {
 
   atlas.add('rain', 4, 22, drawRain);
   atlas.add('snow', 6, 6, drawSnow);
-  atlas.add('splash', 8, 6, drawSplash);
+  atlas.add('splash', 10, 7, drawSplash);
 
   const textures = atlas.build(4096, 4096);
 
