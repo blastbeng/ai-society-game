@@ -713,7 +713,65 @@ export class Store {
     }>;
   }
 
+  /**
+   * Freeze the whole database into a file of its own.
+   *
+   * `VACUUM INTO` is a single read transaction that writes a **consistent** copy:
+   * no WAL to replay, no torn page, no half-checkpoint. That is the whole reason
+   * the cloud copy is a snapshot and not the live file — an upload of a moving
+   * database is an upload of whatever happened to be on disk between two writes,
+   * and a power cut in the middle of a checkpoint makes it unrecoverable.
+   *
+   * The copy is taken from the open connection, so the world keeps running; the
+   * call itself is synchronous and blocks this process for as long as the copy
+   * takes (measured: ~150 ms for 60 MB on tmpfs).
+   */
+  snapshotTo(path: string): void {
+    this.db.prepare('VACUUM INTO ?').run(path);
+  }
+
   close(): void {
     try { this.db.close(); } catch { /* already closed */ }
+  }
+}
+
+/**
+ * Freeze any other database of this world into a file of its own.
+ *
+ * The bodies' memory is a second SQLite file, opened by its own module and
+ * written between ticks; `VACUUM INTO` from a connection of our own takes one
+ * read transaction across the WAL and writes a consistent image without stopping
+ * whoever is writing. Same reason as `Store.snapshotTo`: the cloud copy must be a
+ * frozen image, never a file that is being written.
+ */
+export function freezeDatabase(file: string, out: string): void {
+  if (!existsSync(file)) throw new Error(`${file} does not exist`);
+  let db: DatabaseSyncHandle | null = null;
+  try {
+    db = new DatabaseSync(file);
+    db.prepare('VACUUM INTO ?').run(out);
+  } finally {
+    try { db?.close(); } catch { /* nothing to close */ }
+  }
+}
+
+/**
+ * Is this file a database SQLite is willing to open?
+ *
+ * A download that is truncated, a gzip that stopped halfway or a snapshot from a
+ * future schema all look like a file. `PRAGMA integrity_check` is the only answer
+ * that costs a full read — and a restore is exactly the moment to pay it.
+ */
+export function integrityCheck(file: string): { ok: boolean; detail: string } {
+  let db: InstanceType<typeof DatabaseSyncCtor> | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    const row = db.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | undefined;
+    const detail = row?.integrity_check ?? 'no answer';
+    return { ok: detail === 'ok', detail };
+  } catch (err) {
+    return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+  } finally {
+    try { db?.close(); } catch { /* nothing to close */ }
   }
 }

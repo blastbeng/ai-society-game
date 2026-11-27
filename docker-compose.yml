@@ -13,6 +13,9 @@ name: ai-society-game
 services:
   game-server:
     image: blastbeng/ai-society-game-server:latest
+    # Built on the build host and loaded there: a pull from a registry would put
+    # an older image in place of the one this deploy just verified.
+    pull_policy: never
     build:
       context: .
       dockerfile: apps/server/Dockerfile
@@ -53,12 +56,34 @@ services:
       LLM_HEADERS: ${LLM_HEADERS:-}
       # The one account that owns the game's own configuration (master admin).
       MASTER_ADMIN_EMAIL: ${MASTER_ADMIN_EMAIL:-owner@example.com}
+      # The durable copy of the world (see apps/server/src/backup.ts).
+      # Empty = this host's disk *is* the durable copy and the mechanism is off.
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      BACKUP_FALLBACK_DIR: ${BACKUP_FALLBACK_DIR:-}
+      RCLONE_CONFIG: ${RCLONE_CONFIG:-/etc/rclone/rclone.conf}
+      BACKUP_SNAPSHOT_SECONDS: ${BACKUP_SNAPSHOT_SECONDS:-900}
+      BACKUP_KEEP_LOCAL: ${BACKUP_KEEP_LOCAL:-3}
+      BACKUP_KEEP_HISTORY: ${BACKUP_KEEP_HISTORY:-24}
+      BACKUP_BWLIMIT: ${BACKUP_BWLIMIT:-}
     volumes:
-      # The world lives here: SQLite WAL database and the app secret.
-      - ./data:/data
+      # The world lives here: SQLite WAL database and the app secret. On the
+      # hybrid deployment this is a `tmpfs` directory on the host, so the path is
+      # a parameter and the disk sees only what `rclone` uploads.
+      - ${DATA_PATH:-./data}:/data
       # Seed password hashes live outside the repository, never in it.
-      - /opt/docker/compose/.secrets:/secrets:ro
-    mem_limit: 768m
+      - ${SECRETS_DIR:-/opt/docker/compose/.secrets}:/secrets:ro
+      # The rclone configuration of the durable copy. Writable, because rclone
+      # writes back the refreshed OAuth token: a read-only mount makes every
+      # invocation exchange the refresh token again and loses it for good the day
+      # the provider rotates it.
+      - ${RCLONE_CONFIG_DIR:-./rclone}:/etc/rclone
+    # The world is frozen into a consistent copy while the process keeps running,
+    # so the ceiling is the world plus one snapshot image, not the world alone.
+    mem_limit: ${SERVER_MEM_LIMIT:-1024m}
+    # Equal to `mem_limit` is the documented decision "this container never
+    # swaps": under cgroup v2 it sets `memory.swap.max = 0`. A tmpfs-backed world
+    # swapped to disk is a world on the disk we were trying to keep it off.
+    memswap_limit: ${SERVER_MEM_LIMIT:-1024m}
     healthcheck:
       test:
         - CMD
@@ -71,11 +96,10 @@ services:
       start_period: 20s
     networks:
       - default
-      - litellm_default
-      - ai-mcp
 
   game-web:
     image: blastbeng/ai-society-game-web:latest
+    pull_policy: never
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -88,10 +112,10 @@ services:
     networks:
       - default
 
+# One network only. The models are reached by address (`LITELLM_BASE_URL`) and the
+# MCP gateway is not used by the deployed container, so joining the other stacks'
+# networks bought nothing and made this file depend on networks that exist on one
+# host out of two — a stack that refuses to start where the world now lives.
 networks:
   default:
     name: ai-society-game_default
-  litellm_default:
-    external: true
-  ai-mcp:
-    external: true

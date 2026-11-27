@@ -1,0 +1,561 @@
+import { spawn } from 'node:child_process';
+import {
+  copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { basename, join } from 'node:path';
+import { createGzip, gunzipSync, gzipSync } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { WORLD } from '@ais/world';
+import { integrityCheck } from './db';
+
+/**
+ * The world's durable copy.
+ *
+ * On the hybrid deployment the live database sits in RAM and the only thing the
+ * disk ever sees is what `rclone` uploads, so the question "is the world safe?"
+ * is answered here and nowhere else. Four rules hold this file together:
+ *
+ * 1. **The cloud copy is a snapshot, never the live file.** `VACUUM INTO` freezes
+ *    the open database into a consistent image with one read transaction; that
+ *    image is gzipped and uploaded. Uploading the live file — through a FUSE
+ *    mount, or by copying it while SQLite writes — would send whatever happened
+ *    to be on disk between two writes, and a power cut in the middle of a
+ *    checkpoint would make it unrecoverable.
+ * 2. **A name that is never overwritten.** Each snapshot goes to `history/`
+ *    under a new name, and only then is `world.db.gz` replaced by a server-side
+ *    copy. A torn upload can therefore damage at most one object, never the
+ *    "latest".
+ * 3. **The world is never silently reborn.** `restore()` either returns a
+ *    database that passed `PRAGMA integrity_check` — from the cloud, from the
+ *    history, or from the last-resort copy on the SSD — or it throws, and the
+ *    server refuses to start. An empty directory is not a new world: it is a
+ *    failed restore.
+ * 4. **What travels with the world travels with it.** The bodies' memory and the
+ *    `app.secret` that signs the sessions are frozen beside the world in the same
+ *    round, because a restored world whose sessions and memories are gone has
+ *    lost state the simulation cannot recompute.
+ *
+ * Nothing here touches the tick. A snapshot is scheduled by the save clock, runs
+ * asynchronously, and is single-flight: a slow uplink delays the next snapshot,
+ * never the world.
+ */
+
+export interface BackupOptions {
+  /** The directory holding the live database (`world.db`). */
+  dir: string;
+  /** `remote:path` of the cloud folder; empty disables the whole mechanism. */
+  remote: string;
+  /** Writes a consistent copy of the open database to a path. */
+  vacuumInto?: (path: string) => void;
+  /** Writes a consistent copy of the bodies' memory; absent means "nothing to freeze". */
+  vacuumMemory?: (path: string) => void;
+  /** Snapshot every this many real seconds. */
+  everySeconds?: number;
+  /** Snapshots kept beside the live database, in RAM. */
+  keepLocal?: number;
+  /** Snapshots kept in the cloud. */
+  keepHistory?: number;
+  /** Where a snapshot waits when the cloud is unreachable (an SSD, not the RAM). */
+  fallbackDir?: string;
+  /** The `rclone` binary. */
+  bin?: string;
+  /** The `rclone` configuration file, if it is not the default one. */
+  config?: string;
+  /** An upload ceiling, e.g. `2M` — the uplink is shared with a household. */
+  bwlimit?: string;
+  /** Runs `rclone`; injected so a test needs neither the binary nor a network. */
+  run?: (args: string[]) => Promise<string>;
+  /** The clock, injected for the same reason. */
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+export interface BackupStatus {
+  enabled: boolean;
+  /** When the last upload succeeded. */
+  lastPushAt: number | null;
+  /** The last failure, as the remote described it. */
+  lastError: string | null;
+  /** Snapshots uploaded since boot. */
+  uploaded: number;
+  /** Bytes of the last gzipped world. */
+  lastBytes: number;
+  /** Bytes of the last gzipped memory. */
+  lastMemoryBytes: number;
+  /** How long freezing the database took, in ms. */
+  lastSnapshotMs: number;
+  /** Snapshots waiting in RAM. */
+  snapshots: number;
+  /** Snapshots in the cloud's history, as of the last prune. */
+  history: number;
+  /** When the last-resort copy was last written on the SSD. */
+  fallbackAt: number | null;
+}
+
+export interface RestoredWorld {
+  file: string;
+  /** Where it came from: the RAM already, the `latest`, a `history` entry, or the SSD. */
+  from: 'kept' | 'latest' | 'history' | 'fallback';
+}
+
+const LATEST = 'world.db.gz';
+const LATEST_MEMORY = 'memory.db.gz';
+const SECRET = 'app.secret';
+
+/** The trailing part of an rclone failure, on one line, without a wall of text. */
+function short(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+/** Runs the real `rclone`, with the timeouts a hung uplink needs. */
+function spawnRclone(bin: string): (args: string[]) => Promise<string> {
+  return (args) => new Promise<string>((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`rclone timed out after 300 s: ${args.slice(0, 2).join(' ')}`));
+    }, 300_000);
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); });
+    child.stderr.on('data', (chunk: Buffer) => { err += chunk.toString('utf8'); });
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(out);
+      else reject(new Error(err.trim() || `rclone exited ${code}`));
+    });
+  });
+}
+
+/** Numbers out of the environment, with the parameters of the world as defaults. */
+function num(raw: string | undefined, fallback: number, min: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= min ? Math.round(n) : fallback;
+}
+
+export function backupOptions(dir: string, env: NodeJS.ProcessEnv = process.env): BackupOptions {
+  return {
+    dir,
+    remote: (env.BACKUP_REMOTE || '').trim(),
+    everySeconds: num(env.BACKUP_SNAPSHOT_SECONDS, WORLD.SNAPSHOT_SECONDS, 30),
+    keepLocal: num(env.BACKUP_KEEP_LOCAL, WORLD.SNAPSHOT_KEEP, 1),
+    keepHistory: num(env.BACKUP_KEEP_HISTORY, WORLD.SNAPSHOT_HISTORY, 1),
+    fallbackDir: (env.BACKUP_FALLBACK_DIR || '').trim(),
+    bin: env.RCLONE_BIN || 'rclone',
+    config: env.RCLONE_CONFIG || '',
+    bwlimit: env.BACKUP_BWLIMIT || '',
+  };
+}
+
+export class Backup {
+  private readonly dir: string;
+  private readonly remote: string;
+  private readonly vacuumInto: ((path: string) => void) | null;
+  private readonly vacuumMemory: ((path: string) => void) | null;
+  private readonly everyMs: number;
+  private readonly keepLocal: number;
+  private readonly keepHistory: number;
+  private readonly fallbackDir: string;
+  private readonly run: (args: string[]) => Promise<string>;
+  private readonly now: () => number;
+  private readonly log: (line: string) => void;
+  private readonly snapshotsDir: string;
+  private readonly dbFile: string;
+  private readonly memoryFile: string;
+  private readonly secretFile: string;
+
+  private lastSnapshotAt = 0;
+  private lastPushAt: number | null = null;
+  private lastError: string | null = null;
+  private uploaded = 0;
+  private lastBytes = 0;
+  private lastMemoryBytes = 0;
+  private lastSnapshotMs = 0;
+  private historyCount = 0;
+  private fallbackAt: number | null = null;
+  private seq = 0;
+  private busy = false;
+  private secretUploaded = false;
+  /** The newest snapshot the cloud has not confirmed yet (shutdown pushes it). */
+  private unconfirmed: string | null = null;
+
+  constructor(opts: BackupOptions) {
+    this.dir = opts.dir;
+    this.remote = (opts.remote || '').trim();
+    this.vacuumInto = opts.vacuumInto ?? null;
+    this.vacuumMemory = opts.vacuumMemory ?? null;
+    this.everyMs = Math.max(1, opts.everySeconds ?? WORLD.SNAPSHOT_SECONDS) * 1000;
+    this.keepLocal = Math.max(1, opts.keepLocal ?? WORLD.SNAPSHOT_KEEP);
+    this.keepHistory = Math.max(1, opts.keepHistory ?? WORLD.SNAPSHOT_HISTORY);
+    this.fallbackDir = (opts.fallbackDir || '').trim();
+    this.now = opts.now ?? Date.now;
+    this.log = opts.log ?? (() => { /* quiet by default: the caller has a logger */ });
+    this.snapshotsDir = join(this.dir, 'snapshots');
+    this.dbFile = join(this.dir, 'world.db');
+    this.memoryFile = join(this.dir, 'memory.db');
+    this.secretFile = join(this.dir, SECRET);
+    const base = opts.run ?? spawnRclone(opts.bin || 'rclone');
+    const config = opts.config ? ['--config', opts.config] : [];
+    const bwlimit = opts.bwlimit ? ['--bwlimit', opts.bwlimit] : [];
+    this.run = (args) => base([...config, ...bwlimit, '--retries', '2', '--low-level-retries', '3', ...args]);
+  }
+
+  status(): BackupStatus {
+    return {
+      enabled: Boolean(this.remote),
+      lastPushAt: this.lastPushAt,
+      lastError: this.lastError,
+      uploaded: this.uploaded,
+      lastBytes: this.lastBytes,
+      lastMemoryBytes: this.lastMemoryBytes,
+      lastSnapshotMs: this.lastSnapshotMs,
+      snapshots: this.localSnapshots().length,
+      history: this.historyCount,
+      fallbackAt: this.fallbackAt,
+    };
+  }
+
+  /**
+   * Freeze the database and upload it, if the clock says a snapshot is due.
+   * Never throws and never waits: the world is calling this from its save clock.
+   */
+  maybeSnapshot(tick: number): void {
+    if (!this.remote || !this.vacuumInto) return;
+    if (this.busy) return;
+    if (this.now() - this.lastSnapshotAt < this.everyMs) return;
+    this.lastSnapshotAt = this.now();
+    void this.snapshotAndPush(tick).catch((err) => this.log(`[backup] ${this.lastError ?? short(err)}`));
+  }
+
+  /** Freeze, gzip, upload — in that order, with the world still running. */
+  async snapshotAndPush(tick: number): Promise<void> {
+    if (!this.remote || !this.vacuumInto) return;
+    if (this.busy) return;
+    this.busy = true;
+    let file: string | null = null;
+    try {
+      file = await this.snapshot(tick);
+      this.unconfirmed = file;
+      await this.push(file);
+      this.unconfirmed = null;
+    } catch (err) {
+      this.lastError = short(err);
+      // The snapshot exists and is consistent even when the upload failed: the
+      // SSD keeps one of them, so a dead uplink costs the cloud copy and not
+      // the world (the RAM would lose everything on a power cut).
+      if (file) this.writeFallback(file);
+      throw err;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /**
+   * The consistent image itself: `VACUUM INTO`, then gzip, then prune the RAM.
+   *
+   * The name carries the wall-clock instant first and the tick second, so the
+   * cloud's history sorts by *when the world was written*: a reset world that
+   * starts again from tick 0 must never sort behind the world it replaced.
+   */
+  async snapshot(tick: number): Promise<string> {
+    if (!this.vacuumInto) throw new Error('this backup has no database to freeze');
+    mkdirSync(this.snapshotsDir, { recursive: true });
+    this.seq = (this.seq + 1) % 10_000;
+    const stamp = String(this.now()).padStart(15, '0');
+    const at = String(Math.max(0, Math.trunc(tick))).padStart(12, '0');
+    const stem = `world-${stamp}-${at}-${String(this.seq).padStart(4, '0')}`;
+    const file = join(this.snapshotsDir, `${stem}.db.gz`);
+    const raw = join(this.dir, '.snapshot.db');
+    rmSync(raw, { force: true });
+    const started = this.now();
+    try {
+      this.vacuumInto(raw);
+      this.lastSnapshotMs = this.now() - started;
+      await pipeline(createReadStream(raw), createGzip({ level: 6 }), createWriteStream(file));
+    } finally {
+      rmSync(raw, { force: true });
+    }
+    this.lastBytes = statSync(file).size;
+    this.snapshotMemory(stem);
+    this.pruneLocal();
+    return file;
+  }
+
+  /** The bodies' memory, beside the world and in the same round. */
+  private snapshotMemory(stem: string): void {
+    if (!this.vacuumMemory) return;
+    const raw = join(this.dir, '.snapshot-memory.db');
+    const file = join(this.snapshotsDir, `${stem}.mem.db.gz`);
+    try {
+      rmSync(raw, { force: true });
+      this.vacuumMemory(raw);
+      writeFileSync(file, gzipSync(readFileSync(raw), { level: 6 }));
+      this.lastMemoryBytes = statSync(file).size;
+    } catch (err) {
+      // A memory store that cannot be frozen must not cost the world its copy.
+      this.log(`[backup] memory not frozen: ${short(err)}`);
+      rmSync(file, { force: true });
+    } finally {
+      rmSync(raw, { force: true });
+    }
+  }
+
+  /** A new name first, then the server-side copy that makes it "latest". */
+  async push(file: string): Promise<void> {
+    const name = basename(file);
+    const stem = name.replace(/\.db\.gz$/, '');
+    const mem = join(this.snapshotsDir, `${stem}.mem.db.gz`);
+    const hasMemory = existsSync(mem);
+    await this.run(['copyto', file, `${this.remote}/history/${name}`]);
+    if (hasMemory) await this.run(['copyto', mem, `${this.remote}/history/${stem}.mem.db.gz`]);
+    await this.run(['copyto', `${this.remote}/history/${name}`, `${this.remote}/${LATEST}`]);
+    if (hasMemory) await this.run(['copyto', `${this.remote}/history/${stem}.mem.db.gz`, `${this.remote}/${LATEST_MEMORY}`]);
+    await this.pushSecret();
+    this.uploaded += 1;
+    this.lastPushAt = this.now();
+    this.lastError = null;
+    this.log(`[backup] ${name} (${(this.lastBytes / 1e6).toFixed(1)} MB gz) → ${this.remote}`);
+    await this.pruneRemote();
+  }
+
+  /**
+   * `app.secret` signs the sessions and derives the key that encrypts the TOTP
+   * secrets: a world restored without it logs everybody out and locks the
+   * second factor. It never changes, so it goes up once per boot.
+   */
+  private async pushSecret(): Promise<void> {
+    if (this.secretUploaded || !existsSync(this.secretFile)) return;
+    await this.run(['copyto', this.secretFile, `${this.remote}/${SECRET}`]);
+    this.secretUploaded = true;
+  }
+
+  /** After a failure the SSD keeps one copy, at most one a day, never the live file. */
+  private writeFallback(file: string): void {
+    if (!this.fallbackDir) return;
+    if (this.fallbackAt && this.now() - this.fallbackAt < 24 * 3600 * 1000) return;
+    try {
+      mkdirSync(this.fallbackDir, { recursive: true });
+      copyFileSync(file, join(this.fallbackDir, LATEST));
+      const mem = join(this.snapshotsDir, `${basename(file).replace(/\.db\.gz$/, '')}.mem.db.gz`);
+      if (existsSync(mem)) copyFileSync(mem, join(this.fallbackDir, LATEST_MEMORY));
+      if (existsSync(this.secretFile)) copyFileSync(this.secretFile, join(this.fallbackDir, SECRET));
+      this.fallbackAt = this.now();
+      this.log(`[backup] cloud unreachable: last-resort copy on disk (${(this.lastBytes / 1e6).toFixed(1)} MB)`);
+    } catch (err) {
+      this.log(`[backup] last-resort copy failed: ${short(err)}`);
+    }
+  }
+
+  /** Names of the snapshots waiting in RAM, oldest first. */
+  private localSnapshots(): string[] {
+    try {
+      return readdirSync(this.snapshotsDir)
+        .filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'))
+        .sort();
+    } catch {
+      return [];
+    }
+  }
+
+  private pruneLocal(): void {
+    const files = this.localSnapshots();
+    for (const name of files.slice(0, Math.max(0, files.length - this.keepLocal))) {
+      const stem = name.replace(/\.db\.gz$/, '');
+      rmSync(join(this.snapshotsDir, name), { force: true });
+      rmSync(join(this.snapshotsDir, `${stem}.mem.db.gz`), { force: true });
+    }
+  }
+
+  private async pruneRemote(): Promise<void> {
+    try {
+      const out = await this.run(['lsf', `${this.remote}/history`, '--files-only']);
+      const names = out.split('\n')
+        .map((s) => s.trim())
+        .filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'))
+        .sort();
+      const old = names.slice(0, Math.max(0, names.length - this.keepHistory));
+      for (const name of old) {
+        const stem = name.replace(/\.db\.gz$/, '');
+        await this.run(['deletefile', `${this.remote}/history/${name}`]).catch(() => { /* already gone */ });
+        await this.run(['deletefile', `${this.remote}/history/${stem}.mem.db.gz`]).catch(() => { /* no companion */ });
+      }
+      this.historyCount = names.length - old.length;
+    } catch {
+      /* pruning is housekeeping: it never fails a backup */
+    }
+  }
+
+  /**
+   * Put the world back, from the best copy that passes an integrity check.
+   *
+   * Order: the RAM (the container restarted, the host did not), the cloud's
+   * latest, its history newest-first, then the SSD's last-resort copy. A file
+   * that fails `PRAGMA integrity_check` is not a world and is skipped — that
+   * check is the reason a truncated download cannot become the present.
+   */
+  async restore(): Promise<RestoredWorld> {
+    if (existsSync(this.dbFile)) {
+      const check = integrityCheck(this.dbFile);
+      if (check.ok) return { file: this.dbFile, from: 'kept' };
+      const aside = `${this.dbFile}.corrupt-${this.now()}`;
+      this.log(`[backup] the live database fails integrity_check (${check.detail}); moved aside to ${aside}`);
+      try {
+        renameSync(this.dbFile, aside);
+      } catch {
+        rmSync(this.dbFile, { force: true });
+      }
+      for (const suffix of ['-wal', '-shm']) rmSync(`${this.dbFile}${suffix}`, { force: true });
+    }
+    const problems: string[] = [];
+    if (this.remote) {
+      const tried: Array<{ name: string; from: 'latest' | 'history' }> = [{ name: LATEST, from: 'latest' }];
+      for (const name of await this.remoteHistory()) tried.push({ name: `history/${name}`, from: 'history' });
+      for (const candidate of tried) {
+        try {
+          const file = await this.fetch(candidate.name);
+          this.lastError = null;
+          await this.restoreCompanions(candidate.name);
+          this.log(`[backup] restored ${candidate.name} (${candidate.from})`);
+          return { file, from: candidate.from };
+        } catch (err) {
+          problems.push(`${candidate.name}: ${short(err)}`);
+        }
+      }
+    }
+    if (this.fallbackDir) {
+      const local = join(this.fallbackDir, LATEST);
+      if (existsSync(local)) {
+        const file = this.unpack(local);
+        this.restoreFallbackCompanions();
+        this.log('[backup] restored the last-resort copy (the cloud is unreachable)');
+        return { file, from: 'fallback' };
+      }
+    }
+    throw new Error(`no world to restore${problems.length ? ` (${problems.join('; ')})` : ''}`);
+  }
+
+  /** Newest first, so a poisoned "latest" costs one bad candidate and not the world. */
+  private async remoteHistory(): Promise<string[]> {
+    try {
+      const out = await this.run(['lsf', `${this.remote}/history`, '--files-only']);
+      return out.split('\n')
+        .map((s) => s.trim())
+        .filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'))
+        .sort()
+        .reverse();
+    } catch {
+      return [];
+    }
+  }
+
+  /** Download one object, unpack it, and only then let it be the world. */
+  private async fetch(name: string): Promise<string> {
+    const gz = join(this.dir, '.download.gz');
+    rmSync(gz, { force: true });
+    try {
+      await this.run(['copyto', `${this.remote}/${name}`, gz]);
+      return this.unpack(gz);
+    } finally {
+      rmSync(gz, { force: true });
+    }
+  }
+
+  /**
+   * Unpack to a part file, prove it, and only then take the world's name.
+   *
+   * Blocking on purpose: a restore runs at boot, before the server listens, and
+   * a synchronous unpack keeps the check and the rename in one readable step.
+   */
+  private unpack(gz: string): string {
+    const part = join(this.dir, `.restore-${process.pid}.db`);
+    rmSync(part, { force: true });
+    writeFileSync(part, gunzipSync(readFileSync(gz)));
+    const check = integrityCheck(part);
+    if (!check.ok) {
+      rmSync(part, { force: true });
+      throw new Error(`integrity check failed: ${check.detail}`);
+    }
+    for (const suffix of ['-wal', '-shm']) rmSync(`${this.dbFile}${suffix}`, { force: true });
+    renameSync(part, this.dbFile);
+    return this.dbFile;
+  }
+
+  /** The companions of the object we just restored, best effort. */
+  private async restoreCompanions(worldName: string): Promise<void> {
+    const stem = worldName.replace(/^history\//, '').replace(/\.db\.gz$/, '');
+    if (!existsSync(this.memoryFile)) {
+      for (const remote of [`${this.remote}/history/${stem}.mem.db.gz`, `${this.remote}/${LATEST_MEMORY}`]) {
+        if (await this.fetchCompanion(remote, this.memoryFile, true)) break;
+      }
+    }
+    if (!existsSync(this.secretFile)) {
+      await this.fetchCompanion(`${this.remote}/${SECRET}`, this.secretFile, false);
+    }
+  }
+
+  private restoreFallbackCompanions(): void {
+    try {
+      if (!existsSync(this.memoryFile)) {
+        const gz = join(this.fallbackDir, LATEST_MEMORY);
+        if (!gz || !existsSync(gz)) return;
+        writeCompanion(gz, this.memoryFile);
+      }
+      if (!existsSync(this.secretFile)) {
+        const copy = join(this.fallbackDir, SECRET);
+        if (existsSync(copy)) writeFileSync(this.secretFile, readFileSync(copy));
+      }
+    } catch {
+      /* a companion that cannot be restored must not block the world */
+    }
+  }
+
+  private async fetchCompanion(remote: string, out: string, gzipped: boolean): Promise<boolean> {
+    const part = `${out}.part`;
+    rmSync(part, { force: true });
+    try {
+      await this.run(['copyto', remote, part]);
+      if (gzipped) writeCompanion(part, out);
+      else writeFileSync(out, readFileSync(part));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      rmSync(part, { force: true });
+    }
+  }
+
+  /**
+   * The last thing before the process dies: freeze and upload what the clock has
+   * not sent yet. Bounded, because a shutdown must not hang on an uplink.
+   */
+  async flush(tick: number): Promise<void> {
+    if (!this.remote || !this.vacuumInto) return;
+    const work = (async () => {
+      if (this.unconfirmed && !this.busy) {
+        const pending = this.unconfirmed;
+        await this.push(pending);
+        this.unconfirmed = null;
+      } else if (!this.busy) {
+        await this.snapshotAndPush(tick);
+      }
+    })();
+    const shutUp = work.catch((err) => this.log(`[backup] shutdown upload failed: ${short(err)}`));
+    await Promise.race([shutUp, new Promise((resolve) => setTimeout(resolve, 30_000))]);
+  }
+}
+
+/** Unpack a gzipped database only if SQLite will agree it is one. */
+function writeCompanion(gz: string, out: string): void {
+  const data = gunzipSync(readFileSync(gz));
+  const part = `${out}.part`;
+  writeFileSync(part, data);
+  const check = integrityCheck(part);
+  if (!check.ok) {
+    rmSync(part, { force: true });
+    throw new Error(`integrity check failed: ${check.detail}`);
+  }
+  renameSync(part, out);
+}

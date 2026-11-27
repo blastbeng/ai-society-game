@@ -13,7 +13,8 @@ import {
   type Camp,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
-import { Store, loadAppSecret, type UserRow, type WorldRow } from './db';
+import { Store, freezeDatabase, loadAppSecret, type UserRow, type WorldRow } from './db';
+import { Backup, backupOptions } from './backup';
 import { Deliberator } from './deliberate';
 import { deathMemories } from './remember';
 import { PlayerActions, PlayerError } from './player';
@@ -114,6 +115,8 @@ export interface ServerContext {
   /** The bodies' episodic memory: a file of its own, not part of the snapshot. */
   memory: MemoryStore;
   runtimes: Map<string, WorldRuntime>;
+  /** The durable copy outside this machine, or `null` when the disk is it. */
+  backup: Backup | null;
   startTicker: () => () => void;
   close: () => Promise<void>;
 }
@@ -342,6 +345,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * mind's past does not need to travel with the digest of the world.
    */
   const memory = openMemory(paths.memFile);
+  /**
+   * The durable copy of the world.
+   *
+   * On the hybrid deployment the live database is in RAM, so this is the only
+   * thing standing between a power cut and the loss of everything since boot
+   * (see `backup.ts`). Beside the world it freezes the bodies' memory and the
+   * session secret: a restored world whose minds and sessions are gone has lost
+   * state the simulation cannot recompute. With `BACKUP_REMOTE` unset — the
+   * deployed single-host layout, and every test — the disk *is* the durable copy
+   * and this whole mechanism is off, not degraded.
+   */
+  const backup = (process.env.BACKUP_REMOTE || '').trim()
+    ? new Backup({
+      ...backupOptions(dirname(paths.dbFile)),
+      vacuumInto: (out) => store.snapshotTo(out),
+      vacuumMemory: (out) => freezeDatabase(paths.memFile, out),
+      log: (line) => app.log.info(line),
+    })
+    : null;
   const runtimes = new Map<string, WorldRuntime>();
   /**
    * Open a world, and know the digest of the row it was opened from.
@@ -443,6 +465,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const cost = Math.max(0, after - before);
     intervals.set(rt.row.id, nextSaveIntervalMs(intervalOf(rt.row.id), ledgerRate(), writeBudgetBytes, saveFloorMs, saveCeilMs));
     savedAt.set(rt.row.id, { at, tick: rt.row.tick, cost });
+    // The save clock is also the backup clock: the state is now on disk *and*
+    // freezable, so a snapshot taken here is a world that is already written.
+    // It runs on its own cadence, asynchronously, and never blocks this call.
+    backup?.maybeSnapshot(rt.row.tick);
   };
   /**
    * Save if the clock says so. Events are already durable in their own table when
@@ -627,6 +653,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
         return { enabled: status.enabled, asked: status.asked, accepted: status.accepted, refused: status.refused, journal: status.journal };
       })(),
+      /**
+       * Whether the world has a copy outside this machine, and how old it is.
+       * On the RAM deployment this is the number that matters most: `lastPushAt`
+       * far behind is the size of the hole a power cut would leave.
+       */
+      backup: backup ? backup.status() : { enabled: false },
     };
   });
 
@@ -1767,9 +1799,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
 
   const close = async (): Promise<void> => {
     if (ticker) clearInterval(ticker);
+    let tick = 0;
     for (const rt of runtimes.values()) {
       try { applySavedWorld(store, rt); } catch { /* best effort */ }
+      tick = Math.max(tick, rt.row.tick);
     }
+    // The last chance for the durable copy, after the state is written: a restart
+    // is exactly the moment a snapshot taken minutes ago becomes the difference
+    // between a world and an empty directory. Bounded inside `flush`.
+    await backup?.flush(tick);
     for (const socket of sockets) {
       try { socket.close(1001, 'server closing'); } catch { /* ignore */ }
     }
@@ -1779,7 +1817,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     store.close();
   };
 
-  return { app, store, memory, runtimes, startTicker, close };
+  return { app, store, memory, runtimes, backup, startTicker, close };
 }
 
 function safeJson(value: string): unknown {

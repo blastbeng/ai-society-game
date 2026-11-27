@@ -211,6 +211,39 @@ export const WORLD = {
   WRITE_BUDGET_MB_PER_DAY: 1024,
 
   /**
+   * How often the whole database is frozen into a consistent copy and sent to
+   * the cloud, in real seconds.
+   *
+   * On the hybrid deployment the live database sits in RAM (`tmpfs`) and the
+   * durable copy is a `VACUUM INTO` snapshot pushed by `rclone`. The snapshot is
+   * taken from the open connection — one transaction, no downtime — and this
+   * interval is therefore *the loss window of the machine*: a power cut loses at
+   * most this much real time, which at the world's own pace is a couple of
+   * simulated hours. At 900 s a 60 MB database is 96 snapshots a day (~1.2 GB a
+   * day gzipped 5:1), well inside Google Drive's 750 GB/day. Shorter is a
+   * smaller window and a heavier uplink; the parameter is the trade, not a law.
+   */
+  SNAPSHOT_SECONDS: 900,
+
+  /**
+   * Snapshots kept beside the live database, in RAM.
+   *
+   * They are what a corrupt download falls back to while the machine is still
+   * on, and they cost the size of the world three times over: at 60 MB that is
+   * 180 MB of a 1 GB tmpfs.
+   */
+  SNAPSHOT_KEEP: 3,
+
+  /**
+   * Snapshots kept in the cloud, in `history/`.
+   *
+   * A history is what makes a torn or poisoned "latest" recoverable, and it is
+   * the only place where a mistake that is only noticed days later can still be
+   * undone. 24 gzipped snapshots of a 60 MB world are ~290 MB of a 15 GB Drive.
+   */
+  SNAPSHOT_HISTORY: 24,
+
+  /**
    * The observation multipliers offered to the player. They change how fast the
    * world is lived, never what it is: at 1× a person crosses the screen at the
    * pace of a person.

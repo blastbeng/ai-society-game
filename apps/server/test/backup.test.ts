@@ -1,0 +1,286 @@
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openMemory } from '@ais/memory';
+import { Store, freezeDatabase } from '../src/db';
+import { Backup, backupOptions, type BackupOptions } from '../src/backup';
+
+/**
+ * The cloud copy of the world, proven without a cloud.
+ *
+ * `run` is the only thing that speaks to `rclone`, so a test gives it a
+ * directory and gets the whole mechanism — names, ordering, rotation, restore
+ * order — with no network and no binary. What is asserted is the promise that
+ * matters on the hybrid deployment: **whatever the world lost from RAM comes
+ * back byte for byte, and a failure never turns into a new empty world.**
+ */
+
+const SEED = join(tmpdir(), 'no-such-seed-file.json');
+const REMOTE = 'drive:ais-society';
+
+interface Remote {
+  run: (args: string[]) => Promise<string>;
+  calls: string[][];
+  /** Turn the uplink off, as a household router does. */
+  down: boolean;
+  /** Damage or delete an object, as a torn upload does. */
+  path: (relative: string) => string;
+}
+
+function fakeRemote(root: string): Remote {
+  const calls: string[][] = [];
+  const remotePath = (raw: string): string => {
+    if (!raw.startsWith('drive:')) return raw;
+    return join(root, raw.slice('drive:'.length));
+  };
+  const state: Remote = {
+    calls,
+    down: false,
+    path: (relative) => join(root, 'ais-society', relative),
+    run: async (args) => {
+      calls.push(args);
+      if (state.down) throw new Error('dial tcp 203.0.113.1:443: connect: network is unreachable');
+      // `Backup` prefixes every call with its own flags (`--config`, `--retries`…):
+      // the test reads the call the way rclone does, from the first word that is
+      // a command and not a flag or a flag's value.
+      const known = new Set(['copyto', 'lsf', 'deletefile']);
+      const at = args.findIndex((word) => known.has(word));
+      const [command, a, b] = args.slice(at === -1 ? 0 : at);
+      switch (command) {
+        case 'copyto': {
+          const to = remotePath(b);
+          mkdirSync(dirname(to), { recursive: true });
+          copyFileSync(remotePath(a), to);
+          return '';
+        }
+        case 'lsf': {
+          try {
+            return readdirSync(remotePath(a)).join('\n');
+          } catch {
+            return '';
+          }
+        }
+        case 'deletefile':
+          rmSync(remotePath(a), { force: true });
+          return '';
+        default:
+          throw new Error(`unexpected rclone command: ${command}`);
+      }
+    },
+  };
+  return state;
+}
+
+interface Scene {
+  dir: string;
+  remote: Remote;
+  backup: Backup;
+  store: Store;
+  memory: ReturnType<typeof openMemory>;
+  clock: { now: number };
+}
+
+let scene: Scene | null = null;
+
+function make(overrides: Partial<BackupOptions> = {}): Scene {
+  const dir = mkdtempSync(join(tmpdir(), 'ais-backup-'));
+  const remote = fakeRemote(join(dir, 'cloud'));
+  const store = new Store(join(dir, 'world.db'), SEED);
+  const memory = openMemory(join(dir, 'memory.db'));
+  const clock = { now: 1_700_000_000_000 };
+  const backup = new Backup({
+    dir,
+    remote: REMOTE,
+    vacuumInto: (out) => store.snapshotTo(out),
+    vacuumMemory: (out) => freezeDatabase(join(dir, 'memory.db'), out),
+    run: remote.run,
+    now: () => clock.now,
+    ...overrides,
+  });
+  scene = { dir, remote, backup, store, memory, clock };
+  return scene;
+}
+
+afterEach(() => {
+  if (!scene) return;
+  try { scene.store.close(); } catch { /* already closed */ }
+  try { scene.memory.close(); } catch { /* already closed */ }
+  rmSync(scene.dir, { recursive: true, force: true });
+  scene = null;
+});
+
+/** Wait for a snapshot that runs off the save clock, without guessing a delay. */
+async function until(done: () => boolean, timeoutMs = 10_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (done()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return done();
+}
+
+/** Remove the live database, as a cold boot of the RAM deployment does. */
+function wipeRam(dir: string): void {
+  for (const name of ['world.db', 'world.db-wal', 'world.db-shm', 'memory.db', 'memory.db-wal', 'memory.db-shm']) {
+    rmSync(join(dir, name), { force: true });
+  }
+}
+
+describe('the world has a copy outside this machine', () => {
+  it('gives back the same world it froze', async () => {
+    const s = make();
+    s.memory.remember({
+      id: 'm1', worldId: 'w1', bodyId: 'b1', at: 1, kind: 'saw', about: null,
+      place: null, text: 'the river rose', salience: 1, provenance: 'tick 1',
+    });
+    s.store.insertEvent('society', 10, 'rain', 1, { mm: 4 });
+    await s.backup.snapshotAndPush(4242);
+
+    expect(s.remote.path('world.db.gz')).toSatisfy(existsSync);
+    expect(s.remote.path('memory.db.gz')).toSatisfy(existsSync);
+
+    s.store.close();
+    s.memory.close();
+    wipeRam(s.dir);
+
+    const restored = await s.backup.restore();
+    expect(restored.from).toBe('latest');
+
+    const again = new Store(join(s.dir, 'world.db'), SEED);
+    expect(again.countEvents('society')).toBe(1);
+    again.close();
+
+    // The bodies' memory travelled with the world: a mind without its past is
+    // not the same mind, and the simulation cannot recompute it.
+    expect(existsSync(join(s.dir, 'memory.db'))).toBe(true);
+    const minds = openMemory(join(s.dir, 'memory.db'));
+    expect(minds.count('b1')).toBe(1);
+    minds.close();
+  });
+
+  it('leaves the RAM alone when the RAM already holds a world', async () => {
+    const s = make();
+    await s.backup.snapshotAndPush(10);
+    const restored = await s.backup.restore();
+    expect(restored.from).toBe('kept');
+    expect(restored.file).toBe(join(s.dir, 'world.db'));
+  });
+
+  it('skips a poisoned latest and takes the history', async () => {
+    const s = make();
+    await s.backup.snapshotAndPush(100);
+    s.clock.now += 1000;
+    await s.backup.snapshotAndPush(200);
+
+    // A torn upload of the alias: a file, but not a database.
+    writeFileSync(s.remote.path('world.db.gz'), Buffer.from('not a database, just bytes'));
+    s.store.close();
+    s.memory.close();
+    wipeRam(s.dir);
+
+    const restored = await s.backup.restore();
+    expect(restored.from).toBe('history');
+    expect(existsSync(join(s.dir, 'world.db'))).toBe(true);
+  });
+
+  it('does not start from nothing: with no copy anywhere, restore refuses', async () => {
+    const s = make();
+    s.store.close();
+    s.memory.close();
+    wipeRam(s.dir);
+    await expect(s.backup.restore()).rejects.toThrow(/no world to restore/);
+    expect(existsSync(join(s.dir, 'world.db'))).toBe(false);
+  });
+
+  it('keeps one copy on the SSD when the uplink is dead', async () => {
+    const fallbackDir = join(mkdtempSync(join(tmpdir(), 'ais-fallback-')), 'keep');
+    const s = make({ fallbackDir });
+    s.remote.down = true;
+    await expect(s.backup.snapshotAndPush(777)).rejects.toThrow(/network is unreachable/);
+    expect(s.backup.status().lastError).toMatch(/network is unreachable/);
+    expect(existsSync(join(fallbackDir, 'world.db.gz'))).toBe(true);
+
+    s.store.close();
+    s.memory.close();
+    wipeRam(s.dir);
+
+    const restored = await s.backup.restore();
+    expect(restored.from).toBe('fallback');
+    rmSync(dirname(fallbackDir), { recursive: true, force: true });
+  });
+
+  it('rotates the cloud history and never grows without a bound', async () => {
+    const s = make({ keepHistory: 2, keepLocal: 2 });
+    for (const tick of [1, 2, 3, 4]) {
+      s.clock.now += 60_000;
+      await s.backup.snapshotAndPush(tick);
+    }
+    const history = readdirSync(s.remote.path('history')).filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'));
+    expect(history).toHaveLength(2);
+    expect(s.backup.status().history).toBe(2);
+    expect(readdirSync(join(s.dir, 'snapshots')).filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'))).toHaveLength(2);
+  });
+
+  it('uploads a snapshot that is already running only once at a time', async () => {
+    const s = make();
+    const first = s.backup.snapshotAndPush(5);
+    const second = s.backup.snapshotAndPush(5);
+    await Promise.all([first, second]);
+    expect(s.backup.status().uploaded).toBe(1);
+  });
+
+  it('freezes on its own clock, and a save that comes too early does nothing', async () => {
+    const s = make({ everySeconds: 60 });
+    s.backup.maybeSnapshot(1);
+    expect(await until(() => s.backup.status().uploaded === 1)).toBe(true);
+    s.clock.now += 30_000;
+    s.backup.maybeSnapshot(2);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(s.backup.status().uploaded).toBe(1);
+    s.clock.now += 40_000;
+    s.backup.maybeSnapshot(3);
+    expect(await until(() => s.backup.status().uploaded === 2)).toBe(true);
+  });
+
+  it('is off, not degraded, when no remote is named', async () => {
+    const s = make({ remote: '' });
+    await s.backup.snapshotAndPush(1);
+    expect(s.backup.status().enabled).toBe(false);
+    expect(s.remote.calls).toHaveLength(0);
+    expect(s.backup.status().uploaded).toBe(0);
+  });
+});
+
+describe('the parameters of the backup', () => {
+  it('reads the environment, with the world\'s own defaults', () => {
+    const plain = backupOptions('/data', {} as NodeJS.ProcessEnv);
+    expect(plain.remote).toBe('');
+    expect(plain.everySeconds).toBe(900);
+    expect(plain.keepLocal).toBe(3);
+    expect(plain.keepHistory).toBe(24);
+
+    const told = backupOptions('/data', {
+      BACKUP_REMOTE: ' drive:ais-society ',
+      BACKUP_SNAPSHOT_SECONDS: '300',
+      BACKUP_KEEP_LOCAL: '2',
+      BACKUP_KEEP_HISTORY: '8',
+      BACKUP_FALLBACK_DIR: '/ssd/keep',
+      RCLONE_CONFIG: '/etc/rclone/rclone.conf',
+      BACKUP_BWLIMIT: '2M',
+    } as NodeJS.ProcessEnv);
+    expect(told.remote).toBe('drive:ais-society');
+    expect(told.everySeconds).toBe(300);
+    expect(told.keepLocal).toBe(2);
+    expect(told.keepHistory).toBe(8);
+    expect(told.fallbackDir).toBe('/ssd/keep');
+    expect(told.config).toBe('/etc/rclone/rclone.conf');
+    expect(told.bwlimit).toBe('2M');
+  });
+
+  it('never accepts a cadence or a count below its floor', () => {
+    const told = backupOptions('/data', { BACKUP_SNAPSHOT_SECONDS: '0', BACKUP_KEEP_LOCAL: '-4' } as NodeJS.ProcessEnv);
+    expect(told.everySeconds).toBe(900);
+    expect(told.keepLocal).toBe(3);
+  });
+});
