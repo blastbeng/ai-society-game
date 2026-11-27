@@ -24,6 +24,8 @@ interface Remote {
   calls: string[][];
   /** Turn the uplink off, as a household router does. */
   down: boolean;
+  /** Fail this many calls, as a token fetch or a name that has not resolved yet. */
+  failNext: number;
   /** Damage or delete an object, as a torn upload does. */
   path: (relative: string) => string;
 }
@@ -37,10 +39,15 @@ function fakeRemote(root: string): Remote {
   const state: Remote = {
     calls,
     down: false,
+    failNext: 0,
     path: (relative) => join(root, 'ais-society', relative),
     run: async (args) => {
       calls.push(args);
       if (state.down) throw new Error('dial tcp 203.0.113.1:443: connect: network is unreachable');
+      if (state.failNext > 0) {
+        state.failNext -= 1;
+        throw new Error('CRITICAL: Failed to create file system for "gdrive:ais-society": couldn\'t fetch token');
+      }
       // `Backup` prefixes every call with its own flags (`--config`, `--retries`…):
       // the test reads the call the way rclone does, from the first word that is
       // a command and not a flag or a flag's value.
@@ -220,6 +227,17 @@ describe('the world has a copy outside this machine', () => {
     expect(history).toHaveLength(2);
     expect(s.backup.status().history).toBe(2);
     expect(readdirSync(join(s.dir, 'snapshots')).filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'))).toHaveLength(2);
+  });
+
+  it('tries the remote again once when it could not be opened at all', async () => {
+    const s = make();
+    // The first real deploy failed exactly here: a remote that cannot be built
+    // never reaches rclone's own retries, and a quarter of an hour of the world
+    // went unbacked for a token that failed to fetch once.
+    s.remote.failNext = 1;
+    await s.backup.snapshotAndPush(11);
+    expect(s.backup.status().uploaded).toBe(1);
+    expect(s.backup.status().lastError).toBe(null);
   });
 
   it('uploads a snapshot that is already running only once at a time', async () => {

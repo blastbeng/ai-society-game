@@ -103,10 +103,18 @@ const LATEST = 'world.db.gz';
 const LATEST_MEMORY = 'memory.db.gz';
 const SECRET = 'app.secret';
 
-/** The trailing part of an rclone failure, on one line, without a wall of text. */
+/**
+ * An rclone failure on one line, and **its end**, which is where the reason is.
+ *
+ * rclone prints its `NOTICE` lines first and the diagnosis last, so the first
+ * 300 characters of a failure are a banner about a client_id and nothing about
+ * what went wrong — which is exactly how the first real deploy reported
+ * `x509: certificate signed by unknown authority` as `CRITICAL: Failed to create
+ * f`. A long message keeps its tail.
+ */
 function short(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err);
-  return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const text = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
+  return text.length <= 600 ? text : `…${text.slice(-600)}`;
 }
 
 /** Runs the real `rclone`, with the timeouts a hung uplink needs. */
@@ -303,8 +311,26 @@ export class Backup {
     }
   }
 
-  /** A new name first, then the server-side copy that makes it "latest". */
+  /**
+   * Push, and push again once if the remote could not even be opened.
+   *
+   * `rclone --retries` covers a transfer that has started. A remote that cannot
+   * be *built* — a token fetch that fails, a certificate, a name that did not
+   * resolve in the first seconds after a boot — fails before any retry exists,
+   * and one attempt three seconds later is the difference between losing a
+   * quarter of an hour of the world and losing nothing.
+   */
   async push(file: string): Promise<void> {
+    try {
+      await this.upload(file);
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await this.upload(file);
+    }
+  }
+
+  /** A new name first, then the server-side copy that makes it "latest". */
+  private async upload(file: string): Promise<void> {
     const name = basename(file);
     const stem = name.replace(/\.db\.gz$/, '');
     const mem = join(this.snapshotsDir, `${stem}.mem.db.gz`);
