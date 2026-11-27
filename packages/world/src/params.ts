@@ -244,6 +244,28 @@ export const WORLD = {
   SNAPSHOT_HISTORY: 24,
 
   /**
+   * How long after a refused upload the same snapshot is offered to the cloud
+   * again, in real seconds.
+   *
+   * The uplink is not a promise. Google Drive answers `403 rateLimitExceeded`
+   * when the *shared* client id every rclone in the world uses is busy, and a
+   * household router drops a connection now and then: neither is a reason to
+   * leave the world a quarter of an hour unbacked, which is what waiting for the
+   * next scheduled snapshot would do. The snapshot itself is not taken again —
+   * it is already frozen in RAM and the cloud simply has not confirmed it — so a
+   * retry costs one upload and no SSD write.
+   */
+  SNAPSHOT_RETRY_SECONDS: 60,
+
+  /**
+   * The ceiling of that wait, in real seconds: the interval doubles on every
+   * refusal, so a cloud that is down for an hour is asked once a quarter of an
+   * hour instead of once a minute, and the first success puts the wait back to
+   * `SNAPSHOT_RETRY_SECONDS`.
+   */
+  SNAPSHOT_RETRY_MAX_SECONDS: 900,
+
+  /**
    * The observation multipliers offered to the player. They change how fast the
    * world is lived, never what it is: at 1× a person crosses the screen at the
    * pace of a person.

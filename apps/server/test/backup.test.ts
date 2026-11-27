@@ -103,6 +103,9 @@ function make(overrides: Partial<BackupOptions> = {}): Scene {
     vacuumMemory: (out) => freezeDatabase(join(dir, 'memory.db'), out),
     run: remote.run,
     now: () => clock.now,
+    // The 3 s pause a real uplink gets before one more try is a kindness to a
+    // token fetch; here it would only make the suite slower.
+    pushDelayMs: 1,
     ...overrides,
   });
   scene = { dir, remote, backup, store, memory, clock };
@@ -237,6 +240,51 @@ describe('the world has a copy outside this machine', () => {
     s.remote.failNext = 1;
     await s.backup.snapshotAndPush(11);
     expect(s.backup.status().uploaded).toBe(1);
+    expect(s.backup.status().lastError).toBe(null);
+  });
+
+  it('offers the frozen world again while the cloud is throttled, and freezes another meanwhile', async () => {
+    const s = make({ everySeconds: 60, retrySeconds: 1, retryMaxSeconds: 8, pushDelayMs: 1 });
+    const freezes = (): number =>
+      readdirSync(join(s.dir, 'snapshots')).filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz')).length;
+
+    // The first real save after the move met Google Drive's `403
+    // rateLimitExceeded`: every rclone in the world shares one client id, so the
+    // uplink is throttled by somebody else's traffic for a minute at a time.
+    s.remote.down = true;
+    s.backup.maybeSnapshot(1);
+    expect(await until(() => s.backup.status().lastError !== null)).toBe(true);
+    expect(s.backup.status().uploaded).toBe(0);
+    expect(freezes()).toBe(1);
+
+    // Before the wait it has earned, the clock is not spent on another try.
+    s.clock.now += 200;
+    s.backup.maybeSnapshot(2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(s.backup.status().lastError).not.toBe(null);
+
+    // The uplink comes back a minute later: the *same* frozen world is offered
+    // again — no second `VACUUM INTO`, no second gzip — and it is accepted.
+    // The one refusal already doubled the wait: the base is 1 s, so the second
+    // offer is due at 2 s, not at 1 s.
+    s.remote.down = false;
+    s.clock.now += 2_500;
+    s.backup.maybeSnapshot(3);
+    expect(await until(() => s.backup.status().uploaded === 1)).toBe(true);
+    expect(s.backup.status().lastError).toBe(null);
+    expect(freezes()).toBe(1);
+
+    // An hour of refusal does not starve the RAM of a newer world: the freeze
+    // keeps its own pace while the upload lags, and the wait stops growing.
+    s.remote.down = true;
+    s.clock.now += 61_000;
+    s.backup.maybeSnapshot(4);
+    expect(await until(() => s.backup.status().lastError !== null)).toBe(true);
+    expect(freezes()).toBe(2);
+    for (let i = 0; i < 20; i += 1) s.clock.now += 61_000;
+    s.remote.down = false;
+    s.backup.maybeSnapshot(5);
+    expect(await until(() => s.backup.status().uploaded === 2, 20_000)).toBe(true);
     expect(s.backup.status().lastError).toBe(null);
   });
 

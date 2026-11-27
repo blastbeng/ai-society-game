@@ -64,6 +64,15 @@ export interface BackupOptions {
   config?: string;
   /** An upload ceiling, e.g. `2M` — the uplink is shared with a household. */
   bwlimit?: string;
+  /**
+   * The pause before a single push tries once more: a token fetch that failed
+   * once is not a cloud that is away. Injected so a test need not wait 3 s.
+   */
+  pushDelayMs?: number;
+  /** How long after a refused upload the same snapshot is offered again. */
+  retrySeconds?: number;
+  /** The ceiling of that wait, which doubles on every refusal. */
+  retryMaxSeconds?: number;
   /** Runs `rclone`; injected so a test needs neither the binary nor a network. */
   run?: (args: string[]) => Promise<string>;
   /** The clock, injected for the same reason. */
@@ -151,6 +160,8 @@ export function backupOptions(dir: string, env: NodeJS.ProcessEnv = process.env)
     everySeconds: num(env.BACKUP_SNAPSHOT_SECONDS, WORLD.SNAPSHOT_SECONDS, 30),
     keepLocal: num(env.BACKUP_KEEP_LOCAL, WORLD.SNAPSHOT_KEEP, 1),
     keepHistory: num(env.BACKUP_KEEP_HISTORY, WORLD.SNAPSHOT_HISTORY, 1),
+    retrySeconds: num(env.BACKUP_RETRY_SECONDS, WORLD.SNAPSHOT_RETRY_SECONDS, 5),
+    retryMaxSeconds: num(env.BACKUP_RETRY_MAX_SECONDS, WORLD.SNAPSHOT_RETRY_MAX_SECONDS, 30),
     fallbackDir: (env.BACKUP_FALLBACK_DIR || '').trim(),
     bin: env.RCLONE_BIN || 'rclone',
     config: env.RCLONE_CONFIG || '',
@@ -166,6 +177,9 @@ export class Backup {
   private readonly everyMs: number;
   private readonly keepLocal: number;
   private readonly keepHistory: number;
+  private readonly retryBaseMs: number;
+  private readonly retryMaxMs: number;
+  private readonly pushDelayMs: number;
   private readonly fallbackDir: string;
   private readonly run: (args: string[]) => Promise<string>;
   private readonly now: () => number;
@@ -176,6 +190,9 @@ export class Backup {
   private readonly secretFile: string;
 
   private lastSnapshotAt = 0;
+  /** The wait the next offer of an unconfirmed snapshot has earned. */
+  private retryWaitMs: number;
+  private lastAttemptAt = 0;
   private lastPushAt: number | null = null;
   private lastError: string | null = null;
   private uploaded = 0;
@@ -198,6 +215,10 @@ export class Backup {
     this.everyMs = Math.max(1, opts.everySeconds ?? WORLD.SNAPSHOT_SECONDS) * 1000;
     this.keepLocal = Math.max(1, opts.keepLocal ?? WORLD.SNAPSHOT_KEEP);
     this.keepHistory = Math.max(1, opts.keepHistory ?? WORLD.SNAPSHOT_HISTORY);
+    this.retryBaseMs = Math.max(1, opts.retrySeconds ?? WORLD.SNAPSHOT_RETRY_SECONDS) * 1000;
+    this.retryMaxMs = Math.max(this.retryBaseMs, (opts.retryMaxSeconds ?? WORLD.SNAPSHOT_RETRY_MAX_SECONDS) * 1000);
+    this.retryWaitMs = this.retryBaseMs;
+    this.pushDelayMs = Math.max(0, opts.pushDelayMs ?? 3000);
     this.fallbackDir = (opts.fallbackDir || '').trim();
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => { /* quiet by default: the caller has a logger */ });
@@ -233,9 +254,43 @@ export class Backup {
   maybeSnapshot(tick: number): void {
     if (!this.remote || !this.vacuumInto) return;
     if (this.busy) return;
+    // The world already holds a consistent image the cloud has not confirmed:
+    // offer *that* again instead of freezing a newer world on every retry, which
+    // would spend the SSD and the uplink to say the same thing. A throttled
+    // cloud — `403 rateLimitExceeded`, which is what the first save after the
+    // move met, because every rclone in the world shares one client id — clears
+    // in a minute, and a quarter of an hour of the world is too much to wait for
+    // it. The interval doubles on every refusal up to its ceiling.
+    if (this.unconfirmed && this.now() - this.lastAttemptAt >= this.retryWaitMs) {
+      this.lastAttemptAt = this.now();
+      const file = this.unconfirmed;
+      void this.retryUnconfirmed(file).catch((err) => this.log(`[backup] ${this.lastError ?? short(err)}`));
+      return;
+    }
     if (this.now() - this.lastSnapshotAt < this.everyMs) return;
+    // A cloud that stays away must not cost the RAM its freshness: the freeze
+    // goes on at its own pace, and the newest frozen world is what the next
+    // upload (or the next restore) offers.
     this.lastSnapshotAt = this.now();
+    this.lastAttemptAt = this.now();
     void this.snapshotAndPush(tick).catch((err) => this.log(`[backup] ${this.lastError ?? short(err)}`));
+  }
+
+  /** Offer the frozen snapshot the cloud refused once more, at the pace it has earned. */
+  private async retryUnconfirmed(file: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.push(file);
+      this.unconfirmed = null;
+      this.retryWaitMs = this.retryBaseMs;
+    } catch (err) {
+      this.lastError = short(err);
+      this.retryWaitMs = Math.min(this.retryWaitMs * 2, this.retryMaxMs);
+      throw err;
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** Freeze, gzip, upload — in that order, with the world still running. */
@@ -249,8 +304,10 @@ export class Backup {
       this.unconfirmed = file;
       await this.push(file);
       this.unconfirmed = null;
+      this.retryWaitMs = this.retryBaseMs;
     } catch (err) {
       this.lastError = short(err);
+      this.retryWaitMs = Math.min(this.retryWaitMs * 2, this.retryMaxMs);
       // The snapshot exists and is consistent even when the upload failed: the
       // SSD keeps one of them, so a dead uplink costs the cloud copy and not
       // the world (the RAM would lose everything on a power cut).
@@ -324,7 +381,7 @@ export class Backup {
     try {
       await this.upload(file);
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await new Promise((resolve) => setTimeout(resolve, this.pushDelayMs));
       await this.upload(file);
     }
   }
