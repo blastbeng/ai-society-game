@@ -1586,6 +1586,67 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 
 ## 5. What changed
 
+### 2026-11-27, session 94 — the journal is a table, and a save is a budget
+
+**The journal is a table, and a save no longer grows with the age of the world.**
+The 46.6 MB were **42.3 MB of decision journal** — 4 774 prompt+answer entries of
+replay material, and the one part of the state that never changes once written.
+Rewritten whole every save, that is write amplification by design: the world got
+older, so it got slower and the card got hotter. The journal now lives in
+`decision_journal` (`world_id, seq, tick, kind, entry, created_at`, `PRIMARY KEY
+(world_id, seq)`), append-only: `applySavedWorld` rewrites the **hot state** (bodies,
+weather, camps, the policy, the ground) and appends only the entries the world has
+produced since the last write (`INSERT OR IGNORE` on `seq`, so a repeated save is a
+no-op and a rollback does not duplicate the past). A world opened on a table of
+100 entries appends only the 101st; a snapshot written before the split still
+carries its journal inline, and its first save is the migration.
+
+**The digest is computed in pieces, because the state is no longer one string.**
+`digestOf(row, hotJson, journalHash, events)` is the same 16 hex characters as
+before, built from the hot JSON and the journal's hash. The journal's hash is a
+**fold** — `h := sha256(h | entry | '\n')` — not a hash of the concatenation: a
+fold can be continued from the value already on disk, a concatenation cannot, and
+the hash of a journal must not depend on how many saves it took to write it
+(`digest.test.ts` holds that on the awkward corners too). One small hash per entry,
+~1 µs, is the price of that property. At boot the server folds the entries once and
+from then on only the new ones.
+
+**The cadence is a budget, not a constant.** `WORLD.SAVE_SECONDS` (10 s) is the
+floor, `WORLD.SAVE_SECONDS_MAX` (600 s) the ceiling and
+`WRITE_BUDGET_MB_PER_DAY` (1 024 MB) the money. The server keeps a trailing ledger
+(30 minutes) of the bytes the process has actually handed to the block device
+(`/proc/self/io` → `write_bytes`: snapshot, journal, chronicle, memory, WAL — the card
+does not care which table a byte belongs to) and lets the interval follow the measured
+rate, at most one doubling or halving per save (`nextSaveIntervalMs`, pure and tested).
+A world that grows is written **less often**, never written more; nothing is dropped;
+an act of a hand still saves at once. The first save after a boot measures whatever it
+happened to do — the migration of a pre-split snapshot cost **12.1 MB** and the ledger
+briefly read 706 GB/day — and the one-step rule is what stops such a sample from
+pinning the cadence, which is why the estimate is a rate over a window and not an
+average of the per-save cost (the first version averaged, and one 134 MB migration
+pinned the ceiling for the rest of the process's life while reporting 19 GB/day).
+`/api/status` reports the arithmetic it is living by:
+`writes: { budgetMbPerDay, cadenceSeconds, measuredMbPerDay, lastSaveMb,
+journalEntries }`.
+
+**The WAL has a size, and a save no longer rebuilds the state per event.** The deployed
+store held a **98.5 MB** `world.db-wal` beside its 100 MB database: the autocheckpoint
+resets the frames but never shrinks the file, so it kept the high-water mark of the old
+46 MB saves. `PRAGMA journal_size_limit=16777216` gives it one. And `record()` — the one
+door an event takes, from the tick or from a mind answering between two ticks — inserts
+its row and asks the save clock; it does not stringify the world.
+
+**Tests.** `apps/server/test/persistence.test.ts` (8 cases): 2 MB of journal →
+kilobyte-scale snapshot on disk with `journal: []` in the row; the entries land in
+the table in the world's own order; a second save appends nothing; only what was
+produced since the last save is appended; a boot reads the journal back in order; a
+pre-split snapshot is migrated to the table and a repeated first save is not a
+second copy of the past; the cadence never beats the floor nor passes the ceiling;
+a heavier world is written less often and, below the ceiling, the interval spends
+the budget exactly; `/api/status` reports those numbers.
+
+whose unit is the digest.
+
 ### 2026-11-27, session 93 — the digest of a deep world is not rebuilt to answer a poll
 
 The deploy of session 92 did not fail on the shore: it failed on a **smoke test**.
@@ -1653,53 +1714,14 @@ not when it is merely changed in memory. The two poll cases fail on the old code
 (verified by reverting both the route and the digest for a run: `expected [ {…} ]
 to have a length of +0 but got 1`, and the write-contract case).
 
-**The journal is a table, and a save no longer grows with the age of the world.**
-The 46.6 MB were **42.3 MB of decision journal** — 4 774 prompt+answer entries of
-replay material, and the one part of the state that never changes once written.
-Rewritten whole every save, that is write amplification by design: the world got
-older, so it got slower and the card got hotter. The journal now lives in
-`decision_journal` (`world_id, seq, tick, kind, entry, created_at`, `PRIMARY KEY
-(world_id, seq)`), append-only: `applySavedWorld` rewrites the **hot state** (bodies,
-weather, camps, the policy, the ground) and appends only the entries the world has
-produced since the last write (`INSERT OR IGNORE` on `seq`, so a repeated save is a
-no-op and a rollback does not duplicate the past). A world opened on a table of
-100 entries appends only the 101st; a snapshot written before the split still
-carries its journal inline, and its first save is the migration.
-
-**The digest is computed in pieces, because the state is no longer one string.**
-`digestOf(row, hotJson, journalHash, events)` is the same 16 hex characters as
-before, built from the hot JSON and the journal's hash. The journal's hash is a
-**fold** — `h := sha256(h | entry | '\n')` — not a hash of the concatenation: a
-fold can be continued from the value already on disk, a concatenation cannot, and
-the hash of a journal must not depend on how many saves it took to write it
-(`digest.test.ts` holds that on the awkward corners too). One small hash per entry,
-~1 µs, is the price of that property. At boot the server folds the entries once and
-from then on only the new ones.
-
-**The cadence is a budget, not a constant.** `WORLD.SAVE_SECONDS` (10 s) is the
-floor, `WORLD.SAVE_SECONDS_MAX` (600 s) the ceiling, and
-`WORLD.WRITE_BUDGET_MB_PER_DAY` (1 024 MB) the money: the server reads the bytes the
-process actually wrote to the block device (`/proc/self/io` → `write_bytes`, not the
-length of the JSON, because the WAL and the checkpoint are written too), keeps a
-smoothed cost per save, and spaces the snapshots so the day stays inside the budget
-(`saveCadenceMs`, pure and tested: twice the bytes, half the frequency, never faster
-than the floor nor later than the ceiling). A small world is written every ten
-seconds; a deep one less often, and a restart loses at most the ceiling — never the
-chronicle, which is a row of its own the moment it happens, and never an act of a
-hand, which still saves at once. `/api/status` reports the arithmetic it is living
-by: `writes: { budgetMbPerDay, bytesPerSave, cadenceSeconds, bytesPerDay,
-journalEntries }`.
-
-**Tests.** `apps/server/test/persistence.test.ts` (8 cases): 2 MB of journal →
-kilobyte-scale snapshot on disk with `journal: []` in the row; the entries land in
-the table in the world's own order; a second save appends nothing; only what was
-produced since the last save is appended; a boot reads the journal back in order; a
-pre-split snapshot is migrated to the table and a repeated first save is not a
-second copy of the past; the cadence never beats the floor nor passes the ceiling;
-a heavier world is written less often and, below the ceiling, the interval spends
-the budget exactly; `/api/status` reports those numbers.
-
-whose unit is the digest.
+**Declared debt, with numbers.** The snapshot is still 46.6 MB and
+`WORLD.SAVE_SECONDS` is 10: every ten seconds the server stringifies 46 MB (~1 s on
+the Pi) and writes it to SQLite (~4.6 MB/s of WAL — the WAL file was 49 MB when
+this session looked). The bulk is `journal` (4 774 prompt+answer entries of replay
+material). That is the next unit: **the journal belongs in an append-only table,
+not inside `sim_state`**, so the snapshot stays small — and the digest of a world
+is then the digest of its parts, not of one 46 MB blob. It is declared here and in
+§8 rather than fixed in a session whose unit is the digest.
 
 ### 2026-11-27, session 92 — a lake's edge is its basin's contour, and the front walks its own line
 

@@ -6371,16 +6371,42 @@ cost becomes bounded by the simulation's live state, not by its history.
   synthetic journal and that the row on disk hashes as its pieces.
 - **The cadence is a budget, not a constant.** `SAVE_SECONDS` (10 s) is the floor,
   `SAVE_SECONDS_MAX` (600 s) the ceiling, `WRITE_BUDGET_MB_PER_DAY` (1 024 MB) the
-  money. The server measures the bytes the process actually handed to the block
-  device (`/proc/self/io` → `write_bytes`), keeps a smoothed per-save cost, and
-  spaces the snapshots accordingly (`saveCadenceMs`, pure). A world that grows is
-  written **less often**, never written more; nothing is dropped; an act of a hand
-  still saves at once. `SAVE_SECONDS` was *not* raised to 30 as a bridge — the
-  bridge is unnecessary once the blob is gone, and a longer cadence would have been
-  a wider loss window bought with the same bytes.
+  money. The server keeps a trailing 30-minute ledger of the bytes the process has
+  actually handed to the block device (`/proc/self/io` → `write_bytes`) — snapshot,
+  journal rows, chronicle rows, memory, the WAL's own copies, because the card does not
+  care which table a byte came from — and lets the interval follow the measured rate, at
+  most one doubling or halving per save (`nextSaveIntervalMs`, pure and tested). A world
+  that grows is written **less often**, never written more; nothing is dropped; an act of
+  a hand still saves at once. `SAVE_SECONDS` was *not* raised to 30 as a bridge — the
+  bridge is unnecessary once the blob is gone, and a longer cadence would have been a
+  wider loss window bought with the same bytes.
+- **The estimate is a rate over a window, not an average of the per-save cost.** The
+  first version averaged each save's bytes, and the deployment answered with
+  `bytesPerSave: 134 MB`, `cadenceSeconds: 600`, `bytesPerDay: 19 GB`: the very first save
+  after the split is the migration (4 803 inserts plus the checkpoint of the 46 MB it
+  removed), so one sample would have decided the cadence for the life of the process. A
+  rate over a window is the honest answer to "is the card being written too fast", and the
+  one-step rule means a single expensive event costs one step and no more.
+- **The WAL gets a size.** The deployed store held a **98.5 MB** `world.db-wal` beside its
+  100 MB database: SQLite's autocheckpoint resets the frames but leaves the file at its
+  high-water mark, so it kept the mark of the old 46 MB saves.
+  `PRAGMA journal_size_limit=16777216` in `Store.open()`.
 - **A save no longer rebuilds the state per event.** `record()` inserts the event
   (durable, own row, own table) and asks the save clock; it does not stringify the
   world. That is what turned a quiet hour into 556 MB/min.
+
+**Tests.** `apps/server/test/persistence.test.ts` (10 cases): 2 MB of journal →
+kilobytes of snapshot on disk with `journal: []` in the row; the entries keep the world's
+order; a second save appends nothing; only what the world produced since the last save is
+appended; the next boot reads the journal back from the table, in order; a pre-split
+snapshot is migrated and a repeated first save is not a second copy of the past; the
+cadence never beats the floor nor passes the ceiling; the direction and the one-step limit
+(double when the card is written faster than the budget, halve when slower, never a jump);
+the loop settles a 4 MB state inside the budget, at the interval the closed form predicts;
+a 40 MB state sits at the ceiling and the day is over budget, said rather than hidden; and
+`/api/status` reports the arithmetic it is living by. `apps/server/test/digest.test.ts`
+(6 cases) is the digest half of the same contract: piecewise equals all-at-once, the row on
+disk hashes as its pieces, and a boot that reads a row recomputes the digest its save wrote.
 
 **Verdicts on what was there (audit, this session).**
 
