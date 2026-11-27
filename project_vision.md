@@ -6672,7 +6672,13 @@ both images built there and relayed.
   the world (one host to keep alive, one more container on it), while
   `192.0.2.12` is faster but is only powered on when someone works on it — which
   would make "the models are reachable" a property of the working day. Not decided
-  by this session: the owner's call.
+  by this session: the owner's call. What moving it concretely means: the gateway
+  is `litellm-headroom:local` (built from `Dockerfile.litellm`) plus
+  `postgres:17-alpine`, published on `4000` by the unit
+  `docker-compose@litellm.service`, **arm64 as built on the Pi**, with the keys in
+  `/opt/docker/compose/litellm/config/config.yaml` — so the move is a rebuild for
+  `x86_64`, a copy of that config (mode 600, never in the repository), a stack
+  directory and an `.env` on the new host, and a one-line `LITELLM_BASE_URL`.
 
 **Next unit in this area.** The hot state is still one row of JSON (4.3 MB at tick
 72 000): bounded, but a shape that does not survive ten thousand bodies. The next
