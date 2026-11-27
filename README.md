@@ -840,6 +840,12 @@ What the archive is now:
 - **Sizes are quoted, not assumed.** `du -sh docs/verification` and `git
   count-objects -vH` are the two numbers, and a session that adds shots says
   what they did to them.
+- **The object database is not rewritten under a live session.** `gc.auto` and
+  `maintenance.auto` are **off** in this checkout: Aider's Python side keeps a
+  cached object database for the whole life of a task, and a repack turns its
+  cached loose objects into a pack it does not know about — the symptom is
+  `Unable to list files in git repo: BadObject: b'…'` on a repository that
+  `git fsck` calls clean (2026-11-27). Pack by hand, with no task running.
 
 Deliberately **not** done: rewriting history to drop the old blobs
 (`git filter-repo --path docs/verification --invert-paths` would take the

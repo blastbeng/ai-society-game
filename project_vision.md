@@ -6812,3 +6812,46 @@ for the day it becomes a good one.
 10.9 MB), with the curation rule now written in `README.md` so the next session
 inherits it instead of rediscovering the pile. `scripts/capture.mjs`:
 **fixed** — it wrote 1.5 MB PNGs because nobody had asked it not to.
+
+## Session 96c — the object database is not rewritten under a live session (2026-11-27)
+
+**Symptom.** Aider reported, turn after turn, `Unable to list files in git repo:
+BadObject: b'7f3b09343c24dd1e66e3ae2453276a78740f475e'` and then the same for the
+tree `e660cf54…` (`.github`), with the hint "Is your git repo corrupted?".
+
+**The repository was not corrupted.** `git fsck --full` reported no missing
+object, `git rev-list --objects --all` walked all 3 840 objects, and a **fresh**
+process in Aider's own interpreter (`…/aider-desk-nodejs/python-venv/bin/python`)
+read both hashes that had failed and traversed `HEAD`'s tree: **475 blobs, 475
+index entries, clean**. The failure lived in the long-lived connector process,
+not in the objects.
+
+**Cause, measured.** At 19:09 the task's own reasoning had recorded the state of
+`.git`: *"no packs, 4 407 loose objects"*. At 19:11 the same `.git` held a
+**single 150 MB pack and no loose objects** — the object database was rewritten
+underneath a process that had cached the loose-object layout at session start.
+GitPython (gitdb) resolves an object through the loose store it enumerated when
+the repo was opened; once those files are packed and gone, every lookup for a
+hash it had not opened yet raises `BadObject`, and the hash it reports is simply
+the first one it wanted. Aider's `get_tracked_files()` walks
+`commit.tree.traverse()` for every turn, so a stale cache is not a single error:
+it is every turn.
+
+**What was done.** (1) `git worktree prune` — three worktrees under `/tmp`
+(`ais-prev`, `base-src`, `wt-s65`) whose directories no longer existed, each an
+administrative entry pointing at nothing. (2) `git repack -ad` + `git prune
+--expire=now` + `git pack-refs --all --prune` + `git commit-graph write
+--reachable`: one pack, **0 loose objects, 0 garbage, 143.14 MiB**, verified by
+`git fsck --full`. (3) **`gc.auto 0` and `maintenance.auto false`** in this
+checkout, so no `git commit` can repack the database under a running task again;
+repacking is a deliberate act performed with no session live.
+
+**Not done, and why.** The already-stale connector is a process cache: no
+repository operation can make a running process re-read an object database it
+has cached. It clears when the task is reloaded (or `aiderdesk.service` is
+restarted with no agent running — `aiderdesk-idle-restart.sh` exists for that).
+The repository is ready for it; nothing else was wrong.
+
+**Verdict.** `.git`: **repaired and re-packed** (pruning of dead worktree admin
+entries, single pack, commit-graph rewritten). Local config: **changed** (no
+background maintenance). Nothing in the working tree was touched.
