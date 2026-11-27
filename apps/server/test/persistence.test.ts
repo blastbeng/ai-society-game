@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WORLD } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import {
-  applySavedWorld, createRuntime, hotState, prepareSave, saveCadenceMs, type JournalEntry, type WorldRuntime,
+  applySavedWorld, createRuntime, hotState, nextSaveIntervalMs, prepareSave, type JournalEntry, type WorldRuntime,
 } from '../src/sim';
 
 /**
@@ -147,39 +147,77 @@ describe('the cadence spends a budget instead of following the state', () => {
   const floor = WORLD.SAVE_SECONDS * 1000;
   const ceil = WORLD.SAVE_SECONDS_MAX * 1000;
   const budget = WORLD.WRITE_BUDGET_MB_PER_DAY * 1024 * 1024;
+  /** The rate the budget allows: bytes per millisecond of one day. */
+  const target = budget / 86_400_000;
 
-  it('never writes more often than the floor, nor later than the ceiling', () => {
-    for (const bytes of [1, 10_000, 512 * 1024, 4 * 1024 * 1024, 46 * 1024 * 1024, 10 * 1024 ** 3]) {
-      const ms = saveCadenceMs(bytes, floor, ceil, budget);
-      expect(ms).toBeGreaterThanOrEqual(floor);
-      expect(ms).toBeLessThanOrEqual(ceil);
+  it('never returns an interval outside the floor and the ceiling', () => {
+    for (const rate of [0, target / 100, target, target * 100]) {
+      for (const prev of [1, floor, floor * 7, ceil, ceil * 10]) {
+        const ms = nextSaveIntervalMs(prev, rate, budget, floor, ceil);
+        expect(ms).toBeGreaterThanOrEqual(floor);
+        expect(ms).toBeLessThanOrEqual(ceil);
+      }
     }
   });
 
-  it('spaces a heavier world further apart, and keeps the day inside the budget', () => {
-    const small = saveCadenceMs(128 * 1024, floor, ceil, budget);
-    const heavy = saveCadenceMs(4 * 1024 * 1024, floor, ceil, budget);
-    expect(heavy).toBeGreaterThan(small);
-    // While below the ceiling, the chosen interval spends the budget exactly.
-    for (const bytes of [256 * 1024, 1024 * 1024, 2 * 1024 * 1024]) {
-      const ms = saveCadenceMs(bytes, floor, ceil, budget);
-      if (ms < ceil) expect((bytes * 86_400_000) / ms).toBeLessThanOrEqual(budget * 1.001);
+  it('writes less often when the card is written faster than the budget, and more often when slower', () => {
+    expect(nextSaveIntervalMs(10_000, target * 2, budget, floor, ceil)).toBe(20_000);
+    // Half the budget from the floor is still the floor: the floor is a floor.
+    expect(nextSaveIntervalMs(10_000, target / 2, budget, floor, ceil)).toBe(10_000);
+    expect(nextSaveIntervalMs(60_000, target / 2, budget, floor, ceil)).toBe(30_000);
+    expect(nextSaveIntervalMs(10_000, target, budget, floor, ceil)).toBe(10_000);
+    // One step is a doubling or a halving, never a jump: an expensive save cannot
+    // pin the cadence at the ceiling in one go.
+    expect(nextSaveIntervalMs(10_000, target * 50, budget, floor, ceil)).toBe(20_000);
+    expect(nextSaveIntervalMs(600_000, target / 50, budget, floor, ceil)).toBe(300_000);
+    // No measurement is no change.
+    expect(nextSaveIntervalMs(42_000, 0, budget, floor, ceil)).toBe(42_000);
+  });
+
+  it('settles a world inside the budget: simulate the loop on a measured cost', () => {
+    // A 4 MB snapshot plus a slow background of chronicle and memory rows: the
+    // rate the ledger sees is what the saves add to what the world writes anyway.
+    const costBytes = 4 * 1024 * 1024;
+    const backgroundBytesPerSecond = 2_000;
+    let interval = floor;
+    for (let i = 0; i < 400; i += 1) {
+      const rate = (costBytes + (backgroundBytesPerSecond * interval) / 1000) / interval;
+      interval = nextSaveIntervalMs(interval, rate, budget, floor, ceil);
     }
-    // The ceiling is what a state too heavy for the budget is given: it is not
-    // written less often than this, and the README says what that costs.
-    expect(saveCadenceMs(46 * 1024 * 1024, floor, ceil, budget)).toBe(ceil);
-    expect(saveCadenceMs(46 * 1024 * 1024, floor, ceil, budget)).toBe(WORLD.SAVE_SECONDS_MAX * 1000);
+    const rate = (costBytes + (backgroundBytesPerSecond * interval) / 1000) / interval;
+    const perDay = rate * 86_400_000;
+    expect(interval).toBeGreaterThan(floor);
+    expect(interval).toBeLessThan(ceil);
+    expect(perDay).toBeLessThanOrEqual(budget * 1.02);
+    // And it is the arithmetic of the world, not a coincidence: the equilibrium is
+    // the cost divided by what the budget leaves for it.
+    const expected = costBytes / (target - backgroundBytesPerSecond / 1000);
+    expect(Math.abs(interval - expected) / expected).toBeLessThan(0.05);
+  });
+
+  it('holds the ceiling when the state alone is heavier than the day allows, and says so', () => {
+    // 40 MB a save: no cadence inside the ceiling can fit the budget, so the world
+    // is written every ten minutes and `/api/status` reports a day above the budget
+    // instead of hiding it.
+    const costBytes = 40 * 1024 * 1024;
+    let interval = floor;
+    for (let i = 0; i < 400; i += 1) interval = nextSaveIntervalMs(interval, costBytes / interval, budget, floor, ceil);
+    expect(interval).toBe(ceil);
+    expect((costBytes / interval) * 86_400_000).toBeGreaterThan(budget);
   });
 
   it('is the number the running world reports', async () => {
     const status = await server.app.inject({ method: 'GET', url: '/api/status' });
     expect(status.statusCode).toBe(200);
-    const writes = (status.json() as { writes?: { budgetMbPerDay: number; bytesPerSave: number; cadenceSeconds: number; bytesPerDay: number; journalEntries: number } }).writes;
+    const writes = (status.json() as {
+      writes?: { budgetMbPerDay: number; cadenceSeconds: number; measuredMbPerDay: number; lastSaveMb: number; journalEntries: number };
+    }).writes;
     expect(writes).toBeTruthy();
     expect(writes!.budgetMbPerDay).toBe(WORLD.WRITE_BUDGET_MB_PER_DAY);
-    expect(writes!.bytesPerSave).toBeGreaterThan(0);
     expect(writes!.cadenceSeconds).toBeGreaterThanOrEqual(Math.round(floor / 1000));
     expect(writes!.cadenceSeconds).toBeLessThanOrEqual(Math.round(ceil / 1000));
+    expect(writes!.measuredMbPerDay).toBeGreaterThanOrEqual(0);
+    expect(writes!.lastSaveMb).toBeGreaterThanOrEqual(0);
     expect(writes!.journalEntries).toBe(server.store.countJournal(rt.row.id));
   });
 });

@@ -1470,22 +1470,40 @@ export function simulateDays(seed: number, startTick: number, days: number): Sim
 }
 
 /**
- * How often a world may be written: the floor for a small one, the ceiling for a
- * huge one, and in between the interval that spends the day's budget at the cost
- * a save has actually been measured to have.
+ * The interval a save is given, from how fast the process is actually writing.
  *
- * `bytesPerSave` is the real cost on the block device (`/proc/self/io`), not the
- * length of the JSON: the WAL and the checkpoint are written too. The function is
- * pure so the arithmetic is testable without a card: a world twice as heavy is
- * written half as often, and never less often than the floor nor later than the
- * ceiling.
+ * The controller is one line of arithmetic and one rule: **the card is the
+ * constraint, not the size of the world.** `rateBytesPerMs` is measured over a
+ * trailing window of the bytes the process has handed to the block device
+ * (`/proc/self/io`), so it counts the snapshot, the journal entries, the
+ * chronicle's rows and the WAL's own copies — everything that wears the card.
+ * Against `budgetBytesPerDay` it gives a ratio, and the interval follows it by at
+ * most a doubling or a halving per save: a world writes faster than the budget,
+ * so it is written less often; it writes slower, so it is written more often;
+ * never faster than the floor, never later than the ceiling.
+ *
+ * A ratio rather than a solved interval on purpose. A save's own cost is one of
+ * the terms the rate is made of (twice the interval, half the state writes), so
+ * the loop is a negative feedback that settles; and a single expensive event — the
+ * migration of a pre-split snapshot, a checkpoint after a long stall — can only
+ * move the interval one step, instead of pinning it at the ceiling for hours the
+ * way an average of the per-save cost did (measured: one 134 MB migration save
+ * made a per-save average read 19 GB/day for the rest of the process's life).
  */
-export function saveCadenceMs(bytesPerSave: number, floorMs: number, ceilMs: number, budgetBytes: number): number {
-  const cost = Math.max(1, bytesPerSave);
-  const budget = Math.max(1, budgetBytes);
+export function nextSaveIntervalMs(
+  previous: number,
+  rateBytesPerMs: number,
+  budgetBytesPerDay: number,
+  floorMs: number,
+  ceilMs: number,
+): number {
   const floor = Math.max(0, floorMs);
   const ceil = Math.max(floor, ceilMs);
-  return Math.min(ceil, Math.max(floor, Math.round((cost * 86_400_000) / budget)));
+  const prev = Math.min(ceil, Math.max(floor, previous || floor));
+  const target = budgetBytesPerDay / 86_400_000;
+  if (!(rateBytesPerMs > 0) || !(target > 0)) return prev;
+  const ratio = Math.min(2, Math.max(0.5, rateBytesPerMs / target));
+  return Math.min(ceil, Math.max(floor, Math.round(prev * ratio)));
 }
 
 /** Persist runtime state with the world row so a restart continues the same history. */

@@ -161,6 +161,19 @@ export class Store {
     this.db.exec('PRAGMA journal_mode=WAL;');
     this.db.exec('PRAGMA synchronous=NORMAL;');
     this.db.exec('PRAGMA foreign_keys=ON;');
+    /**
+     * The WAL file is truncated to this size after a checkpoint.
+     *
+     * Without it the file only ever grows to its high-water mark and stays there:
+     * the deployed store held a **98.5 MB** `world.db-wal` beside its 100 MB
+     * database (measured 2026-11-27, session 94), because every save appended a
+     * 46 MB snapshot and the autocheckpoint reset the frames without shrinking the
+     * file. The size of the file is not the cost of a write, but a WAL that is
+     * always maximally long makes every recovery and every backup pay for a past
+     * the world no longer writes. 16 MB is four frames of the largest save the
+     * budget allows, and the checkpoint after a write brings the file back to it.
+     */
+    this.db.exec('PRAGMA journal_size_limit=16777216;');
     this.migrate();
     this.bootstrap();
   }
