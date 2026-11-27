@@ -185,6 +185,17 @@ export interface WorldRuntime {
    * Empty only for a runtime nobody has opened (a world built in a test).
    */
   digest: string;
+  /**
+   * How many of `sim.journal`'s entries are already rows of `decision_journal`.
+   *
+   * It is the cursor of an append-only stream: a save writes `journal.slice(0, n)`
+   * once and moves it to the array's length. Zero for a runtime opened without a
+   * store (a test) and for a snapshot written before the split, which is what
+   * makes the first save the migration.
+   */
+  journalSaved: number;
+  /** The digest of the entries already written, carried forward by each save. */
+  journalHash: string;
 }
 
 const SPAWN_CACHE = new Map<number, SpawnPoint>();
@@ -244,9 +255,16 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
   };
 }
 
-export function createRuntime(row: WorldRow): WorldRuntime {
+export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
   const spawn = spawnFor(row.seed);
   const bodyWorld = new BodyWorld(row.seed);
+  /**
+   * The journal is a table, not a member of the snapshot (see `worlds.sim_state`).
+   * A snapshot written before the split still carries it inline: it is read from
+   * there, and the next save appends it to the table (`journalSaved` starts at
+   * zero, so the first write is the migration).
+   */
+  const storedJournal = store ? store.readJournal(row.id) : [];
   let sim: SimState;
   try {
     const parsed = JSON.parse(row.sim_state || '{}') as Partial<SimState>;
@@ -305,7 +323,9 @@ export function createRuntime(row: WorldRow): WorldRuntime {
         talks: Array.isArray(parsed.talks)
           ? parsed.talks.filter((t) => !!t && typeof t.until === 'number' && t.until > row.tick)
           : [],
-        journal: Array.isArray(parsed.journal) ? parsed.journal : [],
+        journal: storedJournal.length
+          ? (storedJournal as JournalEntry[])
+          : Array.isArray(parsed.journal) ? parsed.journal : [],
         // A snapshot written before the archive existed has one that starts
         // empty: the world does not invent a past of concepts it never saw.
         codexHistory: Array.isArray(parsed.codexHistory) ? parsed.codexHistory : [],
@@ -344,7 +364,11 @@ export function createRuntime(row: WorldRow): WorldRuntime {
   // The digest of the row this runtime was opened from: the server fills it in
   // (`openRuntime`), because the chronicle's length is part of the digest and a
   // runtime does not know the store.
-  return { row, spawn, sim, bodyWorld, digest: '' };
+  // What the runtime read from the table is what is already written: a world
+  // opened on a table of 100 entries appends only the 101st. A snapshot that
+  // carried its journal inline (a build before the split) has none on disk, so
+  // its first save is the migration.
+  return { row, spawn, sim, bodyWorld, digest: '', journalSaved: storedJournal.length, journalHash: '' };
 }
 
 const RATE: Record<string, number> = {
@@ -1352,119 +1376,74 @@ export function publicWorld(row: WorldRow, spawn: SpawnPoint, sim?: SimState): R
 }
 
 /**
- * Feed one value to a hash in the bytes `JSON.stringify` would have written.
+ * The world's digest: seed, clock, speed, paused, the hot state, the journal,
+ * the chronicle's length — 16 hex characters.
  *
- * The digest has to cover the whole state, and the whole state of a deep world
- * is tens of megabytes: building the string first (`JSON.stringify`, then a
- * template that concatenates three parts into a second, doubled string) cost
- * 962 ms + 1 626 ms of the Pi's single thread per call, and the flatten of that
- * 93 MB cons-string is what killed the container with `FatalProcessOutOfMemory`
- * in `String::SlowFlatten` (session 93). Walking the value writes the same bytes
- * straight into the hash: no string of the state exists at any point.
+ * It is computed **in pieces**, because the state is not one string any more.
+ * The journal is the largest part of a deep world (42 MB of 46.6 MB at tick
+ * 69 504, measured) and it is append-only: it lives in its own table and is
+ * written once per entry, so its digest is carried forward as a hash of the
+ * entries already written (`journalDigest`). The hot state — bodies, weather,
+ * camps, the policy — is what a save writes every time, and what the digest
+ * walks.
  *
- * The bytes are JSON's, exactly: a string is escaped by `JSON.stringify`, a
- * non-finite number is `null`, an `undefined`/function/symbol is omitted from an
- * object and `null` in an array, key order is insertion order. What the state
- * holds is plain data read back from JSON, so `toJSON` (a `Date`) is not part of
- * the contract; `digest.test.ts` holds the equality against the old formula on
- * real worlds and on the awkward values.
+ * Two consequences, both deliberate:
  *
- * The writer collects tokens and hands them over in 64 KB pieces: one `update`
- * per token over a 46 MB state was measured at **7 s**, because every call is a
- * crossing into OpenSSL. One per piece is the same bytes for a fraction of it.
+ * - the digest of a 46 MB world is no longer a 1.4 s hash of 46 MB, it is a
+ *   hash of the 4 MB hot state plus the entries appended since the last save;
+ * - the digest is the same value whether it is computed by the save that wrote
+ *   the state or by the boot that read it back, because both hash the same
+ *   bytes in the same order (see `digest.test.ts`).
+ *
+ * `stateDigest` is the pure form, for a caller holding the whole state in hand
+ * (a test, an export): it splits the state the same way the save does.
  */
-class JsonBytes {
-  private parts: string[] = [];
-  private size = 0;
-
-  constructor(private readonly hash: ReturnType<typeof createHash>) {}
-
-  write(text: string): void {
-    this.parts.push(text);
-    this.size += text.length;
-    if (this.size >= 65536) this.flush();
+export function journalDigest(prev: string, entries: ReadonlyArray<unknown>): string {
+  /**
+   * A fold, not a hash of a concatenation: `h := sha256(h | entry | '\n')`.
+   *
+   * The journal is written a few entries at a time, so the digest of the entries
+   * already on disk has to be a value a later save can *continue from*. A single
+   * hash of all the bytes cannot be continued — the bytes are not kept in memory
+   * — while a fold can: folding the tail onto the value the head folded to is
+   * the same fold, and the journal hash of a world does not depend on how many
+   * saves it took to write it. One small hash per entry (~1 µs measured) is the
+   * price of that property.
+   */
+  let hash = prev;
+  for (const entry of entries) {
+    const step = createHash('sha256');
+    step.update(hash);
+    step.update(JSON.stringify(entry));
+    step.update('\n');
+    hash = step.digest('hex');
   }
-
-  flush(): void {
-    if (!this.parts.length) return;
-    this.hash.update(this.parts.join(''));
-    this.parts = [];
-    this.size = 0;
-  }
+  return hash;
 }
 
-function writeJson(bytes: JsonBytes, value: unknown): void {
-  if (value === null) {
-    bytes.write('null');
-    return;
-  }
-  const kind = typeof value;
-  if (kind === 'string') {
-    bytes.write(JSON.stringify(value));
-    return;
-  }
-  if (kind === 'number') {
-    const n = value as number;
-    bytes.write(Number.isFinite(n) ? JSON.stringify(n) : 'null');
-    return;
-  }
-  if (kind === 'boolean') {
-    bytes.write(value ? 'true' : 'false');
-    return;
-  }
-  if (kind !== 'object') return;
-  if (Array.isArray(value)) {
-    bytes.write('[');
-    for (let i = 0; i < value.length; i++) {
-      if (i > 0) bytes.write(',');
-      const item = value[i];
-      const itemKind = typeof item;
-      if (item === undefined || itemKind === 'function' || itemKind === 'symbol') bytes.write('null');
-      // A member is written by `JSON.stringify` itself: escaping a 6 KB journal
-      // entry token by token costs more than handing the whole entry over, and
-      // the bytes are the same ones. What is avoided is the *state's* string,
-      // never a values's: nothing bigger than one field is ever built.
-      else if (itemKind === 'object') bytes.write(JSON.stringify(item));
-      else writeJson(bytes, item);
-    }
-    bytes.write(']');
-    return;
-  }
-  bytes.write('{');
-  let first = true;
-  for (const key of Object.keys(value as Record<string, unknown>)) {
-    const item = (value as Record<string, unknown>)[key];
-    const itemKind = typeof item;
-    if (item === undefined || itemKind === 'function' || itemKind === 'symbol') continue;
-    if (!first) bytes.write(',');
-    first = false;
-    bytes.write(JSON.stringify(key));
-    bytes.write(':');
-    if (itemKind === 'object') bytes.write(item === null ? 'null' : JSON.stringify(item));
-    else writeJson(bytes, item);
-  }
-  bytes.write('}');
+/** The state a save writes every time: the state without its append-only journal. */
+export function hotState(sim: SimState): SimState {
+  return { ...sim, journal: [] };
+}
+
+export function digestOf(row: WorldRow, hotJson: string, journalHash: string, eventCount: number): string {
+  const hash = createHash('sha256');
+  hash.update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|`);
+  hash.update(hotJson);
+  hash.update(`|${journalHash}|${eventCount}`);
+  return hash.digest('hex').slice(0, 16);
 }
 
 /**
- * The world's digest: seed, clock, speed, paused, the state, the chronicle's
- * length — 16 hex characters, the same value the template formula always gave.
+ * The digest of a whole state, journal included: the pure form of `digestOf`.
  *
- * `sim` is either the state itself (walked, no string built — what a test or an
- * export asks) or the JSON that was just written (hashed as it is, which is what
- * a save has in hand). Both give the same digest, byte for byte.
+ * A string is read as a *hot* state — the form the row holds — and carries no
+ * journal: a caller that has the entries in hand passes the object.
  */
 export function stateDigest(row: WorldRow, sim: SimState | string, eventCount: number): string {
-  const hash = createHash('sha256');
-  hash.update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|`);
-  if (typeof sim === 'string') hash.update(sim);
-  else {
-    const bytes = new JsonBytes(hash);
-    writeJson(bytes, sim);
-    bytes.flush();
-  }
-  hash.update(`|${eventCount}`);
-  return hash.digest('hex').slice(0, 16);
+  if (typeof sim === 'string') return digestOf(row, sim, journalDigest('', []), eventCount);
+  const journal = Array.isArray(sim.journal) ? sim.journal : [];
+  return digestOf(row, JSON.stringify(hotState(sim)), journalDigest('', journal), eventCount);
 }
 
 function round(v: number, digits: number): number {
@@ -1490,6 +1469,25 @@ export function simulateDays(seed: number, startTick: number, days: number): Sim
   return events;
 }
 
+/**
+ * How often a world may be written: the floor for a small one, the ceiling for a
+ * huge one, and in between the interval that spends the day's budget at the cost
+ * a save has actually been measured to have.
+ *
+ * `bytesPerSave` is the real cost on the block device (`/proc/self/io`), not the
+ * length of the JSON: the WAL and the checkpoint are written too. The function is
+ * pure so the arithmetic is testable without a card: a world twice as heavy is
+ * written half as often, and never less often than the floor nor later than the
+ * ceiling.
+ */
+export function saveCadenceMs(bytesPerSave: number, floorMs: number, ceilMs: number, budgetBytes: number): number {
+  const cost = Math.max(1, bytesPerSave);
+  const budget = Math.max(1, budgetBytes);
+  const floor = Math.max(0, floorMs);
+  const ceil = Math.max(floor, ceilMs);
+  return Math.min(ceil, Math.max(floor, Math.round((cost * 86_400_000) / budget)));
+}
+
 /** Persist runtime state with the world row so a restart continues the same history. */
 export function prepareSave(rt: WorldRuntime): WorldRow {
   return { ...rt.row, sim_state: JSON.stringify(rt.sim) };
@@ -1504,7 +1502,22 @@ export function prepareSave(rt: WorldRuntime): WorldRow {
  * over that string instead of a walk of the object.
  */
 export function applySavedWorld(store: Store, rt: WorldRuntime): void {
-  const saved = prepareSave(rt);
+  const total = rt.sim.journal.length;
+  const from = Math.min(rt.journalSaved ?? 0, total);
+  const fresh = from < total ? rt.sim.journal.slice(from) : [];
+  /**
+   * The snapshot is the hot state: the journal is *not* in it. As a member of
+   * this JSON it was 42 MB of 46.6 MB rewritten on every save — measured at 556
+   * MB/min of SD-card writes on the deployed world, session 93 — while being the
+   * one part of the state that never changes once an entry is written. It has its
+   * own table now, and a save appends only the entries it does not have.
+   */
+  const saved = { ...rt.row, sim_state: JSON.stringify(hotState(rt.sim)) };
   store.saveWorld(saved);
-  rt.digest = stateDigest(saved, saved.sim_state, store.countEvents(saved.id));
+  if (fresh.length) {
+    store.appendJournal(saved.id, from, fresh, Date.now());
+    rt.journalHash = journalDigest(rt.journalHash || '', fresh);
+    rt.journalSaved = total;
+  }
+  rt.digest = digestOf(saved, saved.sim_state, rt.journalHash || '', store.countEvents(saved.id));
 }

@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import QRCode from 'qrcode';
 import { randomInt } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { openMemory, type MemoryStore } from '@ais/memory';
@@ -22,8 +23,9 @@ import {
   hashPassword, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, maxLiveSpeed, placeView, policySummary,
-  publicWorld, spawnFor, stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, digestOf, freshSimState, hotState, journalDigest,
+  maxLiveSpeed, placeView, policySummary, publicWorld, saveCadenceMs, spawnFor, stateDigest, stepRuntime, type SimEvent,
+  type SimState, type WorldRuntime,
 } from './sim';
 
 const COOKIE = 'ais_session';
@@ -350,8 +352,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * 46 MB world, against the 2.6 s a rebuild per poll used to cost.
    */
   const openRuntime = (row: WorldRow): WorldRuntime => {
-    const rt = createRuntime(row);
-    rt.digest = stateDigest(row, row.sim_state || '{}', store.countEvents(row.id));
+    const rt = createRuntime(row, store);
+    // The journal is a table: what is already written is what the digest covers,
+    // and what a snapshot written before the split still carries inline is
+    // appended by the first save (`journalSaved` starts at the written count).
+    rt.journalSaved = store.countJournal(row.id);
+    const written = rt.sim.journal.slice(0, rt.journalSaved);
+    rt.journalHash = journalDigest('', written);
+    rt.digest = digestOf(row, JSON.stringify(hotState(rt.sim)), rt.journalHash, store.countEvents(row.id));
     return rt;
   };
   const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
@@ -370,11 +378,72 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   const llmRuntime = loadLlmRuntime(store, encKey);
   let currentLlm = llmRuntime;
   const llm = new LlmClient(llmRuntime.config);
+  /**
+   * The save clock, and the bytes it is allowed to spend.
+   *
+   * A snapshot is the hot state — the journal is a table now (see
+   * `Store.appendJournal`) — but it is still rewritten whole, so the cadence is
+   * what keeps the deployment's card alive. Two numbers set it:
+   *
+   * - `WORLD.SAVE_SECONDS` is the *floor*: the world is never written less often
+   *   than this, however small it is. It is also the loss a hard kill can cost.
+   * - `WORLD.WRITE_BUDGET_MB_PER_DAY` is the ceiling: the process measures what a
+   *   save actually costs on the block device (`/proc/self/io`, the real bytes,
+   *   not an estimate of the JSON) and spaces the saves so that the day's writes
+   *   stay inside the budget. A world that grows is written less often, never
+   *   written more; nothing is dropped, and an act of the player still saves at
+   *   once through `applySavedWorld`.
+   *
+   * Measured before the split (session 93): a 46.6 MB state written every ten
+   * seconds was 556 MB/min, ~780 GB/day, and a Pi's card lasts a few weeks at
+   * that. The budget is the number that makes the value of the world independent
+   * of the age of the world.
+   */
+  const savedAt = new Map<string, { at: number; tick: number }>();
+  const saveFloorMs = Math.max(1000, Math.round(WORLD.SAVE_SECONDS * 1000));
+  const saveCeilMs = Math.max(saveFloorMs, Math.round(WORLD.SAVE_SECONDS_MAX * 1000));
+  const writeBudgetBytes = Math.max(1, WORLD.WRITE_BUDGET_MB_PER_DAY) * 1024 * 1024;
+  /** Bytes the process has handed to the block device since it started. */
+  const diskWritten = (): number => {
+    try {
+      const io = readFileSync('/proc/self/io', 'utf8');
+      const hit = /(?:^|\n)write_bytes:\s*(\d+)/.exec(io);
+      return hit ? Number(hit[1]) : 0;
+    } catch {
+      return 0;
+    }
+  };
+  /** What one save costs, smoothed: a save's writeback may land in the next one. */
+  let bytesPerSave = 0;
+  const saveCost = (): number => (bytesPerSave > 0 ? bytesPerSave : 512 * 1024);
+  /** How often this world may be written and still stay inside the day's budget. */
+  const saveIntervalMs = (): number => saveCadenceMs(saveCost(), saveFloorMs, saveCeilMs, writeBudgetBytes);
+  const saveNow = (rt: WorldRuntime): void => {
+    const before = diskWritten();
+    applySavedWorld(store, rt);
+    const spent = Math.max(0, diskWritten() - before);
+    // The first save has no measurement behind it: the JSON it wrote is the
+    // honest floor for the estimate, doubled for the WAL and the checkpoint.
+    const measured = spent > 0 ? spent : (rt.row.sim_state.length + 1) * 2;
+    bytesPerSave = bytesPerSave > 0 ? bytesPerSave * 0.7 + measured * 0.3 : measured;
+    savedAt.set(rt.row.id, { at: Date.now(), tick: rt.row.tick });
+  };
+  /**
+   * Save if the clock says so. Events are already durable in their own table when
+   * this is called: what waits for the clock is the state, never the chronicle.
+   */
+  const saveIfDue = (rt: WorldRuntime): void => {
+    const last = savedAt.get(rt.row.id);
+    if (last && Date.now() - last.at < saveIntervalMs()) return;
+    try { saveNow(rt); } catch { /* a failed write must never stop the world; the next one retries */ }
+  };
   // One place decides how an event enters the chronicle, whether it came out of
   // the tick or out of a mind answering between two ticks.
   const record = (event: SimEvent, rt: WorldRuntime): void => {
     const stored = store.insertEvent(rt.row.id, rt.row.tick, event.kind, event.severity, event.data);
-    applySavedWorld(store, rt);
+    // The event is on disk; the state follows on the save clock. Writing the
+    // snapshot per event is what turned a quiet hour into 556 MB/min of writes.
+    saveIfDue(rt);
     rememberDeath(event, rt);
     broadcast({
       type: 'event',
@@ -525,6 +594,19 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       events: store.countEvents(row.id),
       weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
       digest: rt.digest,
+      /**
+       * What the world costs its disk, measured: the bytes a save leaves on the
+       * block device (smoothed), the cadence that follows from the day's budget,
+       * and the budget itself. It is the number that says whether a run can last
+       * — a save writes the hot state whole, and the journal never again.
+       */
+      writes: {
+        budgetMbPerDay: WORLD.WRITE_BUDGET_MB_PER_DAY,
+        bytesPerSave: Math.round(saveCost()),
+        cadenceSeconds: Math.round(saveIntervalMs() / 1000),
+        bytesPerDay: Math.round(saveCost() * (86_400_000 / saveIntervalMs())),
+        journalEntries: rt.journalSaved,
+      },
       will: (() => {
         const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
         return { enabled: status.enabled, asked: status.asked, accepted: status.accepted, refused: status.refused, journal: status.journal };
@@ -1568,16 +1650,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * rows again from its own steps, and a restart simply starts the note at zero.
    */
   const policyJournals = new Map<string, number>();
-  /**
-   * When each world was last written to its row, by real clock, and the minute
-   * that row holds. A snapshot is the whole state (see `WORLD.SAVE_SECONDS`:
-   * 74 KB at t=0, 730 KB at day 319), so writing it on every tick is a gigabyte
-   * of SD-card writes a quarter of an hour and a cost that grows with the age of
-   * the world. The cadence is persistence only: nothing is dropped, and an act
-   * of the player still saves at once through `applySavedWorld`.
-   */
-  const savedAt = new Map<string, { at: number; tick: number }>();
-  const saveCadenceMs = Math.max(1000, Math.round(WORLD.SAVE_SECONDS * 1000));
   const startTicker = (): (() => void) => {
     if (ticker) return () => undefined;
     let counter = 0;
@@ -1657,16 +1729,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // and never for a world that is paused and has not moved since the last
       // write. An act that changes the world saves at once on its own path, so
       // this timer only ever covers the world living by itself.
-      const at = Date.now();
       for (const rt of runtimes.values()) {
         const last = savedAt.get(rt.row.id);
-        const moved = !last || last.tick !== rt.row.tick;
-        if (!moved && rt.row.paused) continue;
-        if (last && at - last.at < saveCadenceMs) continue;
-        try {
-          applySavedWorld(store, rt);
-          savedAt.set(rt.row.id, { at, tick: rt.row.tick });
-        } catch { /* a failed write must never stop the world; the next one retries */ }
+        // A paused world that has not moved since its last write has nothing new
+        // to persist: the clock does not invent a write.
+        if (last && last.tick === rt.row.tick && rt.row.paused) continue;
+        saveIfDue(rt);
       }
     }, 250);
     return () => {

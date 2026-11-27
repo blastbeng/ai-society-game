@@ -1653,14 +1653,53 @@ not when it is merely changed in memory. The two poll cases fail on the old code
 (verified by reverting both the route and the digest for a run: `expected [ {…} ]
 to have a length of +0 but got 1`, and the write-contract case).
 
-**Declared debt, with numbers.** The snapshot is still 46.6 MB and
-`WORLD.SAVE_SECONDS` is 10: every ten seconds the server stringifies 46 MB (~1 s on
-the Pi) and writes it to SQLite (~4.6 MB/s of WAL — the WAL file was 49 MB when
-this session looked). The bulk is `journal` (4 774 prompt+answer entries of replay
-material). That is the next unit: **the journal belongs in an append-only table,
-not inside `sim_state`**, so the snapshot stays small — and the digest of a world
-is then the digest of its parts, not of one 46 MB blob. It is declared here and in
-§8 rather than fixed in a session whose unit is the digest.
+**The journal is a table, and a save no longer grows with the age of the world.**
+The 46.6 MB were **42.3 MB of decision journal** — 4 774 prompt+answer entries of
+replay material, and the one part of the state that never changes once written.
+Rewritten whole every save, that is write amplification by design: the world got
+older, so it got slower and the card got hotter. The journal now lives in
+`decision_journal` (`world_id, seq, tick, kind, entry, created_at`, `PRIMARY KEY
+(world_id, seq)`), append-only: `applySavedWorld` rewrites the **hot state** (bodies,
+weather, camps, the policy, the ground) and appends only the entries the world has
+produced since the last write (`INSERT OR IGNORE` on `seq`, so a repeated save is a
+no-op and a rollback does not duplicate the past). A world opened on a table of
+100 entries appends only the 101st; a snapshot written before the split still
+carries its journal inline, and its first save is the migration.
+
+**The digest is computed in pieces, because the state is no longer one string.**
+`digestOf(row, hotJson, journalHash, events)` is the same 16 hex characters as
+before, built from the hot JSON and the journal's hash. The journal's hash is a
+**fold** — `h := sha256(h | entry | '\n')` — not a hash of the concatenation: a
+fold can be continued from the value already on disk, a concatenation cannot, and
+the hash of a journal must not depend on how many saves it took to write it
+(`digest.test.ts` holds that on the awkward corners too). One small hash per entry,
+~1 µs, is the price of that property. At boot the server folds the entries once and
+from then on only the new ones.
+
+**The cadence is a budget, not a constant.** `WORLD.SAVE_SECONDS` (10 s) is the
+floor, `WORLD.SAVE_SECONDS_MAX` (600 s) the ceiling, and
+`WORLD.WRITE_BUDGET_MB_PER_DAY` (1 024 MB) the money: the server reads the bytes the
+process actually wrote to the block device (`/proc/self/io` → `write_bytes`, not the
+length of the JSON, because the WAL and the checkpoint are written too), keeps a
+smoothed cost per save, and spaces the snapshots so the day stays inside the budget
+(`saveCadenceMs`, pure and tested: twice the bytes, half the frequency, never faster
+than the floor nor later than the ceiling). A small world is written every ten
+seconds; a deep one less often, and a restart loses at most the ceiling — never the
+chronicle, which is a row of its own the moment it happens, and never an act of a
+hand, which still saves at once. `/api/status` reports the arithmetic it is living
+by: `writes: { budgetMbPerDay, bytesPerSave, cadenceSeconds, bytesPerDay,
+journalEntries }`.
+
+**Tests.** `apps/server/test/persistence.test.ts` (8 cases): 2 MB of journal →
+kilobyte-scale snapshot on disk with `journal: []` in the row; the entries land in
+the table in the world's own order; a second save appends nothing; only what was
+produced since the last save is appended; a boot reads the journal back in order; a
+pre-split snapshot is migrated to the table and a repeated first save is not a
+second copy of the past; the cadence never beats the floor nor passes the ceiling;
+a heavier world is written less often and, below the ceiling, the interval spends
+the budget exactly; `/api/status` reports those numbers.
+
+whose unit is the digest.
 
 ### 2026-11-27, session 92 — a lake's edge is its basin's contour, and the front walks its own line
 
@@ -11747,17 +11786,18 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
-- **The snapshot is rewritten whole, and it is 46.6 MB** (declared 2026-11-27,
-  session 93). `WORLD.SAVE_SECONDS` is 10, so the server stringifies the whole
-  state (**962 ms** on the Pi at tick 69 183) and writes 46.6 MB to SQLite every
-  ten seconds — ~4.6 MB/s of WAL, and the WAL file was 49 MB when this session
-  looked. The bulk is `journal`: 4 774 prompt+answer entries of replay material
-  kept inside `sim_state`. The digest no longer rebuilds the state per poll (this
-  session's unit), but the save still pays for the whole blob. **The journal
-  belongs in an append-only table**, with the snapshot covering it by a digest of
-  its own: that is the next unit in this area, and it is what lets a world live for
-  thousands of days without a save growing with every conversation it has ever
-  had. Numbers are in §5 (session 93) and in `project_vision.md`.
+- **What is left of the write cost: the bodies, in one row** (declared 2026-11-27,
+  session 93, after the journal split). A save now rewrites the hot state, which at
+  tick 69 504 is **4.3 MB of the 46.6 MB** it used to be — and the hot state is
+  still one row of JSON, stringified whole (**~90 ms** on the Pi for 4.3 MB) and
+  written every `WORLD.SAVE_SECONDS` (10 s) or as rarely as
+  `WRITE_BUDGET_MB_PER_DAY` allows. That is a bounded cost, not a growing one: the
+  journal no longer enters it, the chronicle was never in it, and the budget now
+  stops the writes from following the world upwards without limit. The remaining
+  debt is the **shape** of the hot state: 18 bodies of memory and relations in one
+  blob is fine, ten thousand will not be, and the fix is per-body rows with a dirty
+  set (S7 cohorts, `bodies` table), not a smaller world. Counted but not yet due;
+  numbers in §5 (session 93) and in `project_vision.md`.
 - **A camp moves only when the band outgrows its ground (declared 2026-11-22,
   session 89).** The place is left for two reasons and none other: a quarter of
   the holders hungry (12 h of patience) or the ground eaten past `SPENT_PICKED`

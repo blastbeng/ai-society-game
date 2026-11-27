@@ -80,6 +80,15 @@ const LEGACY_EMAILS: ReadonlyArray<readonly [legacy: string, current: string]> =
 
 const INITIAL_WORLD_ID = 'society';
 
+/** A row of JSON read back, with a broken row read as absent instead of fatal. */
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 function readSeedHashes(path: string | undefined): Record<string, string> {
   if (!path || !existsSync(path)) return {};
   try {
@@ -266,6 +275,25 @@ export class Store {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS policy_steps_world ON policy_steps(world_id, id);
+      -- The decision journal: every answer a model gave that the world used, one
+      -- row per entry, appended and never rewritten.
+      --
+      -- It is state — a replay reads it instead of a network, and the world's
+      -- digest covers it — but it is *append-only*, and that is the point. As a
+      -- member of worlds.sim_state it was 42 MB of the 46.6 MB blob rewritten on
+      -- every save (measured at 556 MB/min of card writes, session 93) while being
+      -- the one part of the state that never changes once written. seq is the
+      -- entry's index in the world's journal: the order a replay reads is the
+      -- order the world wrote, and a second append of the same rows is a no-op.
+      CREATE TABLE IF NOT EXISTS decision_journal (
+        world_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        tick REAL NOT NULL,
+        kind TEXT NOT NULL,
+        entry TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (world_id, seq)
+      ) WITHOUT ROWID;
     `);
     // A database written before the master admin existed keeps its users: the
     // column is added in place, never with a table rebuild.
@@ -413,6 +441,9 @@ export class Store {
    */
   resetWorld(worldId: string, seed: number, by: string | null = null): void {
     this.db.prepare('DELETE FROM events WHERE world_id = ?').run(worldId);
+    // The journal is the record of the world that is gone: a reset is a new world
+    // under the same name, and its answers are not the new one's.
+    this.db.prepare('DELETE FROM decision_journal WHERE world_id = ?').run(worldId);
     this.db.prepare('UPDATE worlds SET seed = ?, tick = 0, speed = 1, paused = 0, sim_state = \'{}\', updated_at = ? WHERE id = ?')
       .run(seed, Date.now(), worldId);
     // The journal keeps what the world that is gone did — the audit reads it, and
@@ -451,6 +482,51 @@ export class Store {
     return this.db.prepare(`
       SELECT * FROM events WHERE world_id = ? AND kind = ? ORDER BY id DESC LIMIT ?
     `).all(worldId, kind, Math.max(1, Math.min(200, limit))) as unknown as EventRow[];
+  }
+
+  /**
+   * Append the journal entries a world has produced since its last write.
+   *
+   * `from` is the index of the first one, so the rows keep the world's order and
+   * a repeated call is a no-op (`OR IGNORE`): a save that already wrote them
+   * does not duplicate a decision, and a world that is rolled back to an older
+   * snapshot finds its rows still there instead of a second copy of its past.
+   */
+  appendJournal(worldId: string, from: number, entries: ReadonlyArray<unknown>, at: number): void {
+    if (!entries.length) return;
+    const stmt = this.db.prepare(`
+      INSERT OR IGNORE INTO decision_journal (world_id, seq, tick, kind, entry, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    this.db.exec('BEGIN');
+    try {
+      entries.forEach((entry, i) => {
+        const e = (entry ?? {}) as { tick?: unknown; kind?: unknown };
+        stmt.run(
+          worldId,
+          from + i,
+          typeof e.tick === 'number' ? e.tick : 0,
+          typeof e.kind === 'string' ? e.kind : 'intention',
+          JSON.stringify(entry ?? null),
+          at,
+        );
+      });
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /** The journal of a world, in the order it was written: what a replay reads. */
+  readJournal(worldId: string): unknown[] {
+    const rows = this.db.prepare('SELECT entry FROM decision_journal WHERE world_id = ? ORDER BY seq')
+      .all(worldId) as unknown as { entry: string }[];
+    return rows.map((row) => safeParse(row.entry));
+  }
+
+  countJournal(worldId: string): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM decision_journal WHERE world_id = ?').get(worldId) as unknown as { n: number };
+    return row?.n ?? 0;
   }
 
   countEvents(worldId: string): number {

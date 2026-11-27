@@ -6334,3 +6334,83 @@ element of the interface ever displayed it, the value is documented as the
 snapshot's identity, and the alternative — 2.6 s of a blocked thread per poll at
 deep time — is what killed the world. **The live digest is still available where
 it is wanted**: the snapshot export.
+
+## Session 94 — the journal is a table, and a save is a budget (2026-11-27)
+
+Session 93 made the digest a property of the write. This session looked at *what
+the write is* and found the thing the last one had declared: 42.3 MB of the
+46.6 MB snapshot were the **decision journal** — 4 774 prompt+answer entries that
+never change once written and were rewritten whole on every save, ten seconds
+apart, on a card. Measured with the kernel's own counters on the deployed store:
+**556 MB/min ≈ 780 GB/day**, 0.4–6.4 s of stall per save, the world advancing
+11.35 simulated minutes per 120 real seconds, 11.3 TB through the NVMe in
+1 178 hours.
+
+**Decision: the journal is an append-only table, and the hot state is what a save
+rewrites.** `decision_journal(world_id, seq, tick, kind, entry, created_at)`,
+`PRIMARY KEY (world_id, seq)`. `applySavedWorld` writes the hot state (bodies,
+weather, camps, policy, ground, fires, forcings) and appends only the entries the
+world has produced since the last write, `INSERT OR IGNORE` on `seq` so a repeated
+save is a no-op and a rollback never duplicates a past. A runtime opened on a table
+of 100 entries appends only the 101st; a pre-split snapshot still carries its
+journal inline and its first save is the migration. `sim_state` gains nothing and
+loses the journal, so **a save stops growing with the age of the world** — the
+cost becomes bounded by the simulation's live state, not by its history.
+
+- **Why a table and not a blob column.** The journal is read by replay as a
+  sequence and written by the world a few entries at a time; a table is exactly
+  that access pattern, and SQLite writes the new pages instead of the whole
+  history. The chronicle already works this way (an event is a row).
+- **The digest had to become a fold.** `digestOf(row, hotJson, journalHash,
+  events)` — same 16 hex characters as before. The journal's hash is
+  `h := sha256(h | entry | '\n')`, folded: a **hash of the concatenation cannot be
+  continued** from the value on disk (the bytes are not kept), a fold can, and a
+  world's journal hash must not depend on how many saves it took to write it.
+  Measured price: ~1 µs per entry (~4 ms for the deployed journal at boot, then
+  only the new entries). `digest.test.ts` proves piecewise = all-at-once on a
+  synthetic journal and that the row on disk hashes as its pieces.
+- **The cadence is a budget, not a constant.** `SAVE_SECONDS` (10 s) is the floor,
+  `SAVE_SECONDS_MAX` (600 s) the ceiling, `WRITE_BUDGET_MB_PER_DAY` (1 024 MB) the
+  money. The server measures the bytes the process actually handed to the block
+  device (`/proc/self/io` → `write_bytes`), keeps a smoothed per-save cost, and
+  spaces the snapshots accordingly (`saveCadenceMs`, pure). A world that grows is
+  written **less often**, never written more; nothing is dropped; an act of a hand
+  still saves at once. `SAVE_SECONDS` was *not* raised to 30 as a bridge — the
+  bridge is unnecessary once the blob is gone, and a longer cadence would have been
+  a wider loss window bought with the same bytes.
+- **A save no longer rebuilds the state per event.** `record()` inserts the event
+  (durable, own row, own table) and asks the save clock; it does not stringify the
+  world. That is what turned a quiet hour into 556 MB/min.
+
+**Verdicts on what was there (audit, this session).**
+
+- `JsonBytes` / `writeJson` (`stateDigest`'s object path, the 64 KB-piece writer of
+  session 93) — **deleted**. With the journal in the table the object path is no
+  longer on any request or save path, and the only object-form digest left is the
+  pure one for tests and the export, which builds the hot JSON with
+  `JSON.stringify`: the piece-writer was 1.4–1.7 s of machinery to avoid a string
+  the save already builds. One definition, one code path.
+- `prepareSave` — **kept**, and it still returns the whole state including the
+  journal. It is what the snapshot *export* hands out and what the round-trip tests
+  open; the table is an implementation of persistence, not a change of what a
+  snapshot means.
+- `WORLD.SAVE_SECONDS: 30` (a bridge considered and written in this session's first
+  draft) — **reverted to 10**, per the paragraph above: with the journal in its own
+  table the 10 s cadence writes the 4.3 MB hot state, which is under a second on
+  the card, and the budget decides the rest.
+- `stateDigest(row, sim | string, events)` — **kept**, widened: a string is read as
+  a *hot* state (the form the row holds) and carries no journal; an object is split
+  the way the save splits it. It is the pure form of the same definition.
+
+**Deferred, explicitly, by decision of the owner.** Moving the database to the M.2,
+to a RAM disk (`/tmp`) or to a cloud volume (rclone/Google Drive/MEGA, a free-tier
+managed SQLite, Turso/D1/Neon) was researched this session and **is not decided**:
+nothing in this unit depends on where the file lives, and the write budget is what
+makes any of those destinations viable or not. Where the file lives is a separate
+decision, to be taken later with the measured cost per save in hand.
+
+**Next unit in this area.** The hot state is one row of JSON (4.3 MB at tick
+69 504, ~90 ms to stringify and under a second to write). That is bounded, not
+growing, but it is a *shape* that does not survive ten thousand bodies: the next
+unit is per-body rows with a dirty set (`bodies` table, `UPDATE … WHERE id IN
+(dirty)`), which is also what S7 cohorts need. Counted, not started.

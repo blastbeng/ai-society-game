@@ -167,8 +167,48 @@ export const WORLD = {
    * dropped from the state, the window a hard kill can lose is simply the last
    * few simulated minutes. Player actions still save at once (they call
    * `applySavedWorld`), so nothing a hand does is ever waiting for the timer.
+   *
+   * The cadence follows what a save *writes*, and that is no longer 46.6 MB.
+   * Measured on the deployed store (2026-11-27, session 93): at tick 69 504 the
+   * state was **46.6 MB**, of which **42.3 MB was the decision journal** — the one
+   * part of the state that never changes once written, rewritten whole on every
+   * save. Measured with the kernel's own counters, the deployment wrote **556 MB
+   * per minute (~780 GB/day)** to its card, and a save stalled the world for
+   * 0.4–6.4 s: the world advanced 11.35 simulated minutes in 120 real seconds, a
+   * tenth of what the tick asks for, and 11.3 TB had gone through the NVMe in
+   * 1 178 hours. The journal has its own append-only table now, so a save writes
+   * the hot state, and this number is a *floor*: `WRITE_BUDGET_MB_PER_DAY` below
+   * is what decides the real cadence, from the bytes the process actually wrote.
+   *
+   * The window a hard kill can lose is the cadence (at most `SAVE_SECONDS_MAX`),
+   * never an act of a hand: a player's act saves at once.
    */
   SAVE_SECONDS: 10,
+
+  /**
+   * The longest the world may go between two snapshots, in real seconds.
+   *
+   * The cadence is computed from the bytes a save costs and the day's budget
+   * (`WORLD.WRITE_BUDGET_MB_PER_DAY`): a small world is written often, a deep one
+   * less often. This is the ceiling that keeps the loss window a known number —
+   * however large the world grows, a restart loses at most this much of it, and
+   * the chronicle loses nothing at all because an event is a row of its own.
+   */
+  SAVE_SECONDS_MAX: 600,
+
+  /**
+   * How much the process may write to the block device in a day, in MB.
+   *
+   * It is the constraint that makes a persistent world possible on consumer
+   * flash. A 128 GB NVMe has ~103 TB of endurance (measured: 11.3 TB written was
+   * 11 % of it, session 93); at 1 GB/day that is two and a half centuries, at
+   * 780 GB/day it is four months. The save clock measures the real bytes with
+   * `/proc/self/io` — not the size of the JSON — and spaces the snapshots so that
+   * the day stays inside this number: the world may grow forever, the writes may
+   * not. Chronicle rows, journal entries and player acts are not throttled by it:
+   * they are append-only, and they are written once.
+   */
+  WRITE_BUDGET_MB_PER_DAY: 1024,
 
   /**
    * The observation multipliers offered to the player. They change how fast the

@@ -5,19 +5,22 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type ServerContext } from '../src/app';
 import type { WorldRow } from '../src/db';
-import { applySavedWorld, createRuntime, prepareSave, stateDigest, type SimState, type WorldRuntime } from '../src/sim';
+import {
+  applySavedWorld, createRuntime, digestOf, hotState, journalDigest, stateDigest,
+  type SimState, type WorldRuntime,
+} from '../src/sim';
 
 /**
- * The digest of a world, and the string it is not.
+ * The digest of a world, and the pieces it is computed from.
  *
  * The digest covers the whole state, and the whole state of a deep world is tens
- * of megabytes. The formula used to build it as one template — `${seed}|…|${json}|${events}`
- * — which is a 93 MB cons-string that has to be flattened before OpenSSL can see
- * it, and the flatten is what took the deployed container past its 768 MB limit
- * (`FatalProcessOutOfMemory` in `String::SlowFlatten`, session 93). Two things are
- * held here: the digest is **exactly** the value the formula always gave, and a
- * poll of the world never computes it from the live state — it reads the digest
- * of the state the world last wrote.
+ * of megabytes — but it is no longer one string, and no longer one hash. The
+ * journal (42.3 MB of the 46.6 MB at tick 69 504, measured) is append-only and
+ * lives in its own table, so its digest is carried forward entry by entry
+ * (`journalDigest`) and only the hot state is walked on every save. Three things
+ * are held here: the digest is a function of the whole state and of nothing else;
+ * it is the same value whether the save that wrote it or the boot that read it
+ * computed it; and a poll of the world never computes it from the live state.
  */
 
 const OWNER = 'owner@example.com';
@@ -28,12 +31,17 @@ let dir: string;
 let cookie: string;
 let rt: WorldRuntime;
 
-/** The formula as it was: one string, one hash. The definition of "the same digest". */
-function formulaDigest(row: WorldRow, sim: SimState, eventCount: number): string {
-  return createHash('sha256')
-    .update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|${JSON.stringify(sim)}|${eventCount}`)
-    .digest('hex')
-    .slice(0, 16);
+/**
+ * The same digest, computed from the pieces a save has in hand: the hot JSON it
+ * wrote and the hash of the entries it appended. It is the definition of "the
+ * digest of what was written", and `stateDigest` must agree with it.
+ */
+function writtenDigest(row: WorldRow, sim: SimState, eventCount: number): string {
+  return digestOf(row, JSON.stringify(hotState(sim)), journalDigest('', sim.journal ?? []), eventCount);
+}
+
+function safeParse(text: string): unknown {
+  try { return JSON.parse(text); } catch { return null; }
 }
 
 function rowOf(seed: number, tick: number): WorldRow {
@@ -66,14 +74,36 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('the digest of the state is the digest the formula gave', () => {
-  it('hashes a real world to the same sixteen characters', () => {
+describe('the digest is a function of the whole state, computed in pieces', () => {
+  it('hashes a real world to the value its pieces give', () => {
     for (const tick of [rt.row.tick, rt.row.tick + 1234.5678]) {
       const row = { ...rt.row, tick };
-      expect(stateDigest(row, rt.sim, 7)).toBe(formulaDigest(row, rt.sim, 7));
-      // The saved JSON is the state, so it is the same digest from the string.
-      expect(stateDigest(row, JSON.stringify(rt.sim), 7)).toBe(formulaDigest(row, rt.sim, 7));
+      expect(stateDigest(row, rt.sim, 7)).toBe(writtenDigest(row, rt.sim, 7));
+      // The hot row is a state without its journal, and it hashes as one.
+      expect(stateDigest(row, JSON.stringify(hotState(rt.sim)), 7)).toBe(
+        digestOf(row, JSON.stringify(hotState(rt.sim)), journalDigest('', []), 7),
+      );
     }
+  });
+
+  it('carries the journal forward entry by entry: append in pieces or all at once, same hash', () => {
+    // A journal shaped like the world's own (a decision, its intention, an
+    // outcome), not read from the runtime: the property belongs to the function.
+    const all = [
+      { kind: 'decision', at: 960.5, body: 'b1', action: { kind: 'walk', x: 12, y: 7 } },
+      { kind: 'intention', at: 961, body: 'b1', text: 'go to the water', source: 'llm' },
+      { kind: 'outcome', at: 961, body: 'b1', reward: -0.25, note: 'the bank was steeper than it looked' },
+      { kind: 'decision', at: 962, body: 'b2', action: { kind: 'rest', x: 12, y: 7 } },
+      { kind: 'outcome', at: 963, body: 'b2', reward: 0.5, note: 'slept under the tree' },
+    ];
+    expect(all.length).toBeGreaterThan(2);
+    const cut = Math.floor(all.length / 2);
+    let carried = '';
+    for (const entry of all.slice(0, cut)) carried = journalDigest(carried, [entry]);
+    expect(journalDigest(carried, all.slice(cut))).toBe(journalDigest('', all));
+    // An entry that changes changes the hash, and the order is the world's.
+    const [a, b] = all;
+    expect(journalDigest('', [a, b])).not.toBe(journalDigest('', [b, a]));
   });
 
   it('follows JSON in the awkward corners: holes, escapes, non-finite numbers, signs', () => {
@@ -92,7 +122,7 @@ describe('the digest of the state is the digest the formula gave', () => {
       emptyObject: {},
       nested: { a: { b: { c: [0, -1, 2.5] } } },
     } as unknown as SimState;
-    expect(stateDigest(row, awkward, 0)).toBe(formulaDigest(row, awkward, 0));
+    expect(stateDigest(row, awkward, 0)).toBe(writtenDigest(row, awkward, 0));
   });
 
   it('is a function of the chronicle too, and of nothing that is not the state', () => {
@@ -141,16 +171,23 @@ describe('a poll reads the digest of what the world wrote', () => {
     // The write is what the digest follows, and it follows it to the character.
     const count = server.store.countEvents(rt.row.id);
     applySavedWorld(server.store, rt);
-    const saved = prepareSave(rt);
-    const written = stateDigest(saved, saved.sim_state, count);
+    const written = digestOf(rt.row, JSON.stringify(hotState(rt.sim)), journalDigest('', rt.sim.journal), count);
     expect(rt.digest).toBe(written);
+    // And the row on disk is the hot state: the journal is a table, not a member.
+    const row = server.store.getWorld(rt.row.id)!;
+    expect((safeParse(row.sim_state) as { journal?: unknown[] }).journal).toEqual([]);
+    expect(server.store.countJournal(rt.row.id)).toBe(rt.sim.journal.length);
     const after = await server.app.inject({ method: 'GET', url: '/api/world/state', cookies: { ais_session: cookie } });
     const second = (after.json() as { digest: string }).digest;
     expect(second).toMatch(/^[0-9a-f]{16}$/);
     expect(second).toBe(written);
     expect(second).not.toBe(first);
 
-    // A runtime opened from that row carries that digest: a reload is the same world.
-    expect(createRuntime(server.store.getWorld(rt.row.id)!).digest).toBe('');
+    // A runtime opened from that row reads the same state and the same journal
+    // back: the boot recomputes the digest the save wrote, to the character.
+    const reopened = createRuntime(server.store.getWorld(rt.row.id)!, server.store);
+    expect(reopened.sim.journal.length).toBe(rt.sim.journal.length);
+    expect(reopened.journalSaved).toBe(server.store.countJournal(rt.row.id));
+    expect(stateDigest(reopened.row, reopened.sim, count)).toBe(second);
   });
 });
