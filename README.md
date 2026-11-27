@@ -660,7 +660,10 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
   every proposal is validated and then **adopted or rejected by measurement**,
   the Codex folded out of the holders, and the world inviting itself with the
   gateway off, without words; S1 is closed behind it)
-- Live: <http://192.0.2.11:18090> (systemd unit `docker-compose@ai-society-game`)
+- Live: <https://game.example.com> (swag → `http://192.0.2.10:18090`),
+  and inside the LAN <http://192.0.2.10:18090> (systemd unit
+  `docker-compose@ai-society-game` on the LibreELEC host; the world itself lives
+  in RAM there and its durable copy is a snapshot on Google Drive)
 
 ---
 
@@ -755,13 +758,40 @@ NODE_ENV=development npx vite --host 127.0.0.1 --port 5173 \
 ### Build, test, deploy
 
 ```bash
-./scripts/build.sh     # install, typecheck, tests, bundles, docker images
-./scripts/deploy.sh    # the above, then: sudo systemctl restart docker-compose@ai-society-game
+./scripts/build.sh          # install, typecheck, tests, bundles, docker images — on this machine
+./scripts/deploy-remote.sh  # build on the x86 host, carry the images, restart the unit on the game host
 ```
 
 Deployment is **only** through the systemd unit; `docker compose up -d` is not
 the supported path. The unit runs `docker compose up --abort-on-container-exit`,
 so there is never a second copy of the world.
+
+**Since 2026-11-27 the game does not run where it is built** (session 95). The
+build host is the x86 machine `ops@192.0.2.12` (16 cores, bare git mirror at
+`/home/ops/ai-society-game.git`) and the game host is `root@192.0.2.10`
+(LibreELEC, Docker standalone, stacks under `/storage/docker/stacks/`, systemd
+template `docker-compose@.service` mounted by `docker-stacks.target`). Neither can
+do the other's job: the build host has no world, the game host has no toolchain.
+`./scripts/deploy-remote.sh` is the only place they meet, and it must be run from
+a third machine that reaches both (the Pi5, a laptop):
+
+1. `git fetch` + `git merge --ff-only` on the build host — the deploy carries the
+   commit that was pushed to the mirror, never a working tree;
+2. `npm install --include=dev`, `npm run typecheck`, `npm test`, `npm run build`;
+3. both Dockerfiles built `--platform linux/amd64` (`PLATFORM` overrides);
+4. the images streamed to the game host as one pipe — `docker save | gzip -1 |
+   ssh … 'gunzip | docker load'` — so no registry is involved and neither end
+   keeps a tarball;
+5. `docker-compose.yml` copied into the stack directory, then
+   `systemctl restart docker-compose@ai-society-game`, `/api/health` polled and
+   `/api/status` printed.
+
+The stack runs with `pull_policy: never`: the unit's `ExecStartPre` pull would
+otherwise try to replace a locally loaded image with a `latest` that does not
+exist on Docker Hub, and the world would be started on somebody else's build.
+The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
+`rclone` fails `x509: certificate signed by unknown authority` while Node's own
+`fetch` keeps working) and the `rclone` binary.
 
 | Command | What it proves |
 | --- | --- |
@@ -845,6 +875,18 @@ Copy `.env.example` to `.env` (never commit it).
 | `DATA_DIR` | `./data` | the directory a deployed world lives in: its database, its bodies' memories, its app secret |
 | `DB_FILE` | `$DATA_DIR/world.db` | explicit database path. The other two files follow **it**, not `DATA_DIR`: `memory.db` and `app.secret` are written beside the database named, which is what keeps a test run that names a temporary `dbFile` out of the shipped world |
 | `MEMORY_FILE` | `memory.db` beside `DB_FILE` | the bodies' episodic memory (FTS5). Its own file on purpose — the snapshot is the world and is rewritten every `WORLD.SAVE_SECONDS`, while a store of memories grows with every hour every body lives and has no cap |
+| `DATA_PATH` | `./data` | the **host** path compose mounts at `/data`. On the hybrid host it is the tmpfs mount `/storage/docker/ram/ai-society-game` (1.5 GB, `storage-docker-ram-ai\x2dsociety\x2dgame.mount`), so the live database is in RAM and only the snapshots leave |
+| `SECRETS_DIR` | `/opt/docker/compose/.secrets` | the host directory compose mounts at `/secrets:ro`, holding `ai-society-game.users.seed.json` (mode 600, never in the repo) |
+| `RCLONE_CONFIG_DIR` | `./rclone` | the host directory compose mounts at `/etc/rclone`, holding `rclone.conf` and our OAuth client json; read only when `BACKUP_REMOTE` is set |
+| `SERVER_MEM_LIMIT` | `1024m` | the world plus one snapshot image. `memswap_limit` equals it, which is the documented "this container never swaps": a tmpfs world must not be paged out to the disk it was moved off |
+| `BACKUP_REMOTE` | *(empty)* | the durable copy of the world: `gdrive:ai-society-game` on the hybrid host. Empty = the host's own disk **is** the durable copy and the mechanism is off — not degraded, off |
+| `BACKUP_FALLBACK_HOST_DIR` / `BACKUP_FALLBACK_DIR` | `./backup` / `/fallback` | where a snapshot waits when the cloud is unreachable: a real disk (the SSD), never the tmpfs. Compose cannot see the host's paths from inside the container, so the two names differ by design |
+| `RCLONE_CONFIG` | `/etc/rclone/rclone.conf` | the config path **inside** the container |
+| `BACKUP_SNAPSHOT_SECONDS` | `900` | `VACUUM INTO` + gzip + upload, in real seconds. This is the loss window of the machine: 96 snapshots a day of a 64 MB world are ~790 MB gzipped 8.2:1 |
+| `BACKUP_KEEP_LOCAL` | `3` | snapshots kept beside the live database, in RAM (they are what a corrupt download falls back to) |
+| `BACKUP_KEEP_HISTORY` | `24` | snapshots kept in the cloud's `history/`. What makes a poisoned `latest` recoverable |
+| `BACKUP_RETRY_SECONDS` / `BACKUP_RETRY_MAX_SECONDS` | `60` / `900` | a snapshot the cloud refused is offered **again** after this wait, the wait doubling on every refusal up to the ceiling and reset on the first success — the same frozen image, no second `VACUUM INTO`. `403 rateLimitExceeded` clears in a minute, and a quarter of an hour of the world should not sit unbacked meanwhile |
+| `BACKUP_BWLIMIT` | *(empty)* | an upload ceiling (e.g. `2M`) so the snapshots do not eat a household uplink |
 | `USERS_SEED_FILE` | *(none)* | `scrypt$…` hashes for the two seed accounts, **outside the repo** |
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | server bind |
 | `LITELLM_BASE_URL` | `http://192.0.2.11:4000/v1` | the single exit point to the models: the deploy host's **published** port, which resolves both from the game network and from the host. Never a container alias (`litellm:4000`) and never a name that does not resolve (`gateway.internal:4000`) |
@@ -1585,6 +1627,87 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-27, session 95 — the world leaves the card, and a copy of it lives outside the house
+
+**The deployment moved off the microSD.** Sessions 93 and 94 made the save cheap
+enough to survive a card (a budget of `WRITE_BUDGET_MB_PER_DAY`, the journal split
+into an append-only table); this session took the last step the owner asked for
+and put the live database where writes cost nothing: **the world now runs in RAM
+on `192.0.2.10` and its durable copy is a snapshot in Google Drive.**
+
+**The shape of it.** `/data` is a 1.5 GB `tmpfs` (`storage-docker-ram-ai\x2dsociety\x2dgame.mount`,
+`Before=docker-stacks.service`, so the stack cannot start on an unmounted RAM
+directory). Every `BACKUP_SNAPSHOT_SECONDS` (900 s) the server freezes the open
+database with `VACUUM INTO` — one read transaction, no downtime, **325–424 ms**
+for a 64 MB world — gzips it (**65 433 600 → 7 921 908 bytes, 8.26:1**), and
+uploads it with `rclone` to `gdrive:ai-society-game`: a new name in `history/`
+first, then a server-side copy onto the alias `world.db.gz`. The bodies' memory
+(`memory.db`, 433 KB gzipped) and `app.secret` travel in the same round, because
+a world without its minds' past or its cookie key is not the same world. 96
+snapshots a day are ~790 MB, inside Drive's 750 GB/day and a rounding error of
+the 15 GB quota.
+
+**A cold boot refuses to invent a world.** `apps/server/src/index.ts` calls
+`Backup.restore()` before the store is opened: RAM if it holds a database that
+passes `PRAGMA integrity_check`, else the cloud's `latest`, else the newest
+`history` entry, else the last-resort SSD copy (`/fallback`), else **it throws and
+the container does not start**. Losing the RAM must cost the minutes since the
+last snapshot, never the civilisation. Verified on the live host: tmpfs wiped,
+container restarted, `[backup] restored world.db.gz (latest)` → the world came
+back at tick 71 666.75 with 3 778 events and 4 974 journal entries.
+
+**Two hosts, one stream.** The build host (`192.0.2.12`, x86) has no world and
+the game host (`192.0.2.10`, LibreELEC) has no toolchain, so
+`scripts/deploy-remote.sh` builds `linux/amd64` there and carries the images over
+one pipe (`docker save | gzip -1 | ssh | gunzip | docker load`) plus the compose
+file, then restarts the unit. `pull_policy: never` keeps the unit's own
+`ExecStartPre` pull from replacing a locally loaded image with a `latest` that
+Docker Hub does not have (the repository is private and unpublished). The two
+external networks left the compose file: this host shares no network with the
+Pi's LiteLLM container, so the gateway is reached at its published port.
+
+**What commissioning taught, in the order it taught it.** (1) A `node:*-slim`
+ships no system CA bundle, so `rclone` failed `x509: certificate signed by unknown
+authority` while Node's `fetch` kept working — the image installs
+`ca-certificates`. (2) The SSD fallback was a *host* path the container could not
+see; compose mounts it at `/fallback` (`BACKUP_FALLBACK_HOST_DIR` vs
+`BACKUP_FALLBACK_DIR`) and the directory is uid 1000. (3) rclone prints its
+`NOTICE` banner first and the diagnosis last, so the reported error was
+`CRITICAL: Failed to create f` — `short()` now keeps the **tail**. (4) The first
+save after the move met Google Drive's `403 rateLimitExceeded` (every rclone in
+the world shares one client id) and the world then sat unconfirmed until the next
+snapshot fifteen minutes later; a refused snapshot is now offered again by the
+save clock — the same frozen image, at `SNAPSHOT_RETRY_SECONDS` doubling to
+`SNAPSHOT_RETRY_MAX_SECONDS`, reset on success — while the freeze keeps its own
+cadence. (5) The folder held **two objects called `world.db.gz`**, eight
+megabytes apart: Drive has no unique names and a copy onto an existing alias is
+not guaranteed to update *that* object, while `restore` reads that name first.
+The alias is now deleted until a delete reports nothing is left and then written
+once, the prune collapses duplicates, and a test holds the cloud to one object per
+name. (6) The shared rclone client id is **being retired during 2026**, which is
+the same finding from the other side; the deployment now carries the owner's own
+OAuth client, and its token was minted by hand once, exchanged server-side
+(`apps` proof: `exchange=ok`), and shown to refresh itself — the expiry was set to
+2020, `rclone` refreshed it and rewrote the config with a 2026 expiry.
+
+**Verification on the shipped host, with the clock running.** `/api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `/api/status` →
+`backup.uploaded: 1`, `lastBytes: 7 921 908`, `lastMemoryBytes: 433 152`,
+`lastSnapshotMs: 346`, `lastError: null`; the cloud holds exactly one
+`world.db.gz`, one `memory.db.gz`, `app.secret` and a `history/` of paired
+entries; the alias was fetched back, gunzipped and opened read-only — `integrity:
+ok`, tick **72 061.15**, 5 006 journal entries, i.e. the tick the server was
+serving; and with nobody playing the chronicle grew 3 776 → 3 806 events in the
+time it took to commission it. `https://game.example.com` answers
+through swag, whose upstream for that host was changed from `192.0.2.11` to
+`192.0.2.10` in the same session (`nginx -t` clean, reloaded, the public
+`/api/health` returns 200).
+
+**The suite and the build**: `111 files / 1 159 tests` green on the x86 host
+(260 s), `npm run typecheck` clean, both images built there and relayed. The
+backup file carries 14 tests of its own, including the two that this session
+learned the hard way.
 
 ### 2026-11-27, session 94 — the journal is a table, and a save is a budget
 
@@ -7915,6 +8038,82 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 95 — audits (2026-11-27)
+
+- **Unit of work.** The deployment moved to the hybrid host (world in RAM, cloud
+  snapshot, restore gate at boot, images built on the x86 host and carried by
+  stream), plus the two defects commissioning found in that path (a refused
+  upload waiting a quarter of an hour, two databases under one cloud name). No
+  file under `packages/world/src` was touched except `params.ts` (two documented
+  parameters), and no file under `apps/web` at all.
+- **Cap audit.** `grep -nE 'MAX_|keepLocal|keepHistory|slice\(|limit'` over
+  `apps/server/src/backup.ts` (the only source file this session changed) → the
+  hits are **storage and time, never simulation**: `keepLocal` / `keepHistory`
+  bound how many *snapshots* are kept (`files.slice(0, files.length - keepLocal)`),
+  the retry ceiling bounds a *wait*, the 300 s rclone kill bounds a *child
+  process*, and `short()` trims an **error message** to its last 600 characters.
+  `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. The simulated state is not truncated anywhere: the
+  snapshot is a `VACUUM INTO` of the whole database, and the world it restores is
+  byte-identical (verified by sha256 on the migration).
+- **Sandbox audit.** `grep -rniE 'objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **455 hits, all of them ordinary English inside comments and
+  identifiers**: `quest` inside *question*/*request*, `mission` inside
+  *submission*/*permission*, `ending` inside `endsWith`/`endingWith`, `score` in
+  the spawn search's ranking and the policy's advantage (the word is the metric's
+  name, not a player score). No hit names a goal, a mission, a level, an unlock or
+  an ending of the game, and this unit added none: the diff touches a backup
+  module, two parameters, a compose file and an example env file. No state machine
+  ends the world — the only new terminal state is *the container refusing to boot
+  without a world*, which is the opposite of an ending. **No UI element asks the
+  player for a goal**: no file under `apps/web` changed. **Idle run, on the
+  shipped host with nobody looking**: the chronicle grew from **3 776 to 3 806
+  events** while this session commissioned the stack (tick 71 632 → 72 061, ~2
+  simulated days of the world's own life), and the tick kept advancing across
+  three container restarts and one deploy.
+- **2D isometric audit.** No renderer, camera, sprite, atlas, shadow or asset was
+  touched and the client was not rebuilt for this unit — but the deployment must
+  not break the contract, so: the served bundle is the same one session 94 built
+  (`apps/web/dist` unchanged, `index-*.js` byte-identical), the world the map
+  draws is the same JSON state (the snapshot is the whole row, not a projection),
+  and nothing about the elevation field, y-sorting or the ephemeris is derived
+  from the host. **The one 2D-relevant claim of this session is negative and
+  asserted**: no runtime 3D renderer, no mesh terrain and no orbit/tilt camera was
+  introduced, and no 3D container, image or dependency was added — the images are
+  the same two Dockerfiles.
+- **Scale audit.** `TILE_PX`, `SPRITE_SCALE`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS` and
+  `DEFAULT_ZOOM` are untouched; the on-screen floors of §"Scale" therefore still
+  hold as verified in session 94. No screenshot is claimed here (§7): the deployed
+  world needs a real password to open, and this session changed no pixel.
+- **Determinism audit.** Same seed + same journal ⇒ same state hash is unaffected
+  by the move: the world migrated with sha256 `d4f5f00c…8ec3bb` on both sides and
+  the digest the server served before and after the move came from the same row
+  (`…` → `3fa9a53d645910ec` as it ticked). Restore is not replay: it returns the
+  bytes that were frozen, which is what `restore()` asserts with
+  `PRAGMA integrity_check` before a world is accepted.
+- **Gateway audit.** `BACKUP_REMOTE` empty ⇒ `Backup` is `null`, no `rclone` call
+  is made and `/api/status` says `backup: {enabled: false}`: the game is identical,
+  as the constitution requires. No MCP call was added to the tick; the backup runs
+  off the save clock and awaits nothing from the world.
+- **Verdicts.** `apps/server/src/backup.ts`: **new** (561 lines) and then
+  **fixed twice** in the same session — the retry ladder (`maybeSnapshot`,
+  `retryUnconfirmed`) and the single-object alias (`alias`, `pruneRemote`), each
+  with a test that fails without it. `apps/server/src/index.ts`: **rewritten** —
+  `main()` now enters by the restore gate. `apps/server/src/db.ts`: **extended** —
+  `snapshotTo`, `freezeDatabase`, `integrityCheck`. `apps/server/src/app.ts`:
+  **extended** — the backup off the save clock, the status block, the flush at
+  close. `apps/server/Dockerfile`: **rewritten** — CA bundle and rclone.
+  `docker-compose.yml`: **rewritten** for the new host (`pull_policy: never`, the
+  four mounts, the backup variables, the two external networks **deleted**).
+  `scripts/deploy-remote.sh`: **new**. `scripts/build.sh`: **fixed** —
+  `PLATFORM` honoured without the `set -u` array trap. `packages/world/src/params.ts`:
+  **extended** with four documented parameters (`SNAPSHOT_*`). The Pi's own
+  `scripts/deploy.sh` is **kept** but is no longer the path this deployment uses:
+  it builds arm64 for a host that no longer runs the world, and it is named here
+  so that no session mistakes it for the current one.
+
 ### Session 93 — audits (2026-11-27)
 
 - **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
@@ -10809,6 +11008,43 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 
 ## 7. Hosts
 
+**2026-11-27, session 95 — three machines, each doing one thing.**
+The game moved to **`root@192.0.2.10`** (LibreELEC 12.2.1, hostname
+`gamehost`): Docker standalone with the compose plugin at
+`/storage/docker/bin/docker-compose`, stacks in `/storage/docker/stacks/<name>/`
+(the unit's `WorkingDirectory`, which is also where compose reads `.env`), the
+systemd template `/storage/.config/system.d/docker-compose@.service`
+(`ExecStartPre=-…pull --quiet`, `ExecStart=…up -d --remove-orphans`,
+`TimeoutStartSec=900`, `WantedBy=docker-stacks.target`) started by
+`docker-stacks.service`. Host-side work done there, all of it idempotent and
+declared: the tmpfs mount unit for `/storage/docker/ram/ai-society-game`
+(1.5 GB, uid/gid 1000, `Before=docker-stacks.service`), a 1 GB swapfile through
+LibreELEC's own `swap.service` (`/storage/.config/swap.conf`, mounted and
+verified with `swapon --show`; `vm.swappiness=10`) as the **last resort** — zram
+is not installable on LibreELEC, so it was ruled out rather than attempted — and
+the stack directory with its `.env`, `rclone.conf`, fallback directory and the
+users' seed file. The world itself crossed as three files: the Pi froze
+`world.db` with `VACUUM INTO` (64 356 352 bytes, sha256 `d4f5f00c…8ec3bb`),
+`memory.db` and `app.secret`, and the hashes on the far side matched byte for
+byte.
+
+**Verifications run from the Pi5 (this session ran here) against both other
+hosts.** Build host: `git fetch` + `--ff-only` from the bare mirror, `npm install`,
+`npm run typecheck` **0**, `npm test` **111 files / 1 159 tests, 0 failures**
+(260 s), `npm run build` **0**, both images `linux/amd64`. Game host: the unit
+restarted three times during commissioning (each restart enters by the restore
+gate), `/api/health` `{"ok":true,"worlds":1}` every time, `/api/status` with the
+tick advancing and the backup block reporting `uploaded: 1`, `lastBytes
+7 921 908`, `lastSnapshotMs 346`, `lastError: null`; the cloud alias fetched
+back and opened read-only (`integrity: ok`, tick 72 061.15, 5 006 journal
+entries); `rclone` proved to refresh its own token (expiry forced to 2020,
+refreshed, config rewritten with a 2026 expiry); `/fallback` writable by uid
+1000; `docker exec swag nginx -t` clean after the upstream change and
+`https://game.example.com/api/health` → **200**. **No screenshot is
+claimed for this session**: the deployed world needs a real login, and the art
+gate was last exercised in session 94 on the x86 host; the renderer is unchanged
+by this session (no file under `apps/web` was touched).
+
 **2026-11-26, session 91 — the x86 host was online, and every verification ran
 there.** `ssh ops@192.0.2.12` answered; the working copy is
 `/home/ops/ai-society-game`, synchronised over git from the bare mirror and
@@ -11807,6 +12043,50 @@ SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host 
 the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
+
+- **The loss window of the hybrid host is the snapshot interval** (declared
+  2026-11-27, session 95, by decision of the owner). The world lives in RAM and
+  the durable copy is taken every `BACKUP_SNAPSHOT_SECONDS` (900 s), so a power
+  cut, a kernel panic or a `docker kill` costs at most fifteen real minutes —
+  a couple of simulated hours — and never the civilisation. Shorter is a smaller
+  window and a heavier uplink (96 snapshots a day are already ~790 MB); the
+  parameter is the trade, not a law. What is **not** covered: a corrupt snapshot
+  written *and* a fallback that is a day old at the same time (the SSD copy is
+  refreshed at most once every 24 h, because the whole point of the move was to
+  stop writing to the card) — a deliberate write-wear guard, declared, and the
+  next unit in this area if the owner wants a tighter one.
+- **A failing backup is visible, not announced** (declared 2026-11-27, session
+  95). `/api/status` carries the whole `backup` block (`lastPushAt`, `lastError`,
+  `uploaded`, `lastBytes`, `history`, `fallbackAt`) and every refusal is a log
+  line, but nobody is told: an admin alert through the MCP gateway (the one
+  already bound to this project) is the natural next step, and it is not built.
+- **The durable copy depends on a personal Google Drive and an OAuth client**
+  (declared 2026-11-27, session 95). The shared rclone client id is being retired
+  during 2026, which is why the deployment carries its own; if that client, its
+  token or the account is revoked, the cloud stops and the SSD fallback (above)
+  is all that is left. Measured while commissioning: Google answers
+  `403 rateLimitExceeded` under bursty use even with a private client, which is
+  what the retry ladder exists for — a throttled cloud delays the copy, it does
+  not lose the world.
+- **The write-budget loop cannot see a tmpfs** (declared 2026-11-27, session 95).
+  `nextSaveIntervalMs` follows `/proc/self/io`'s `write_bytes`; a database in RAM
+  produces none, so on this host the interval stays at the floor
+  (`WORLD.SAVE_SECONDS`, 10 s) instead of stretching with the budget. That is
+  CPU spent re-serialising a state that costs no card wear — measurable, bounded,
+  and the reason the 10 s cadence was kept rather than fought in this session.
+- **The host reboot path is not yet exercised** (declared 2026-11-27, session 95).
+  The mount unit, `docker-stacks.target`, the stack's own `restart` policy and the
+  restore gate have each been verified on their own (the container was restarted
+  three times), but a **cold boot of the machine** — the one path where the tmpfs
+  is genuinely empty and the world comes only from the cloud — needs a maintenance
+  window: Jellyfin, Nextcloud, swag and the wedding site share that host, so it is
+  the owner's call when, not the agent's.
+- **The compose file no longer shares a Docker network with LiteLLM** (declared
+  2026-11-27, session 95). The `litellm_default` and `ai-mcp` external networks
+  were removed because the new host has neither; the gateway is reached through
+  its **published** port (`LITELLM_BASE_URL`, `http://192.0.2.11:4000/v1`). If
+  the gateway host moves, that variable must follow — there is no container alias
+  to fall back on.
 
 - **What is left of the write cost: the bodies, in one row** (declared 2026-11-27,
   session 93, after the journal split). A save now rewrites the hot state, which at

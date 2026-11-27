@@ -132,7 +132,51 @@ together, or the boundary between two lives is not a boundary.
 
 `docker-compose@ai-society-game.service` runs `docker compose up
 --abort-on-container-exit` after a `down --remove-orphans`. `scripts/deploy.sh`
-builds, tests, then restarts the unit.
+builds, tests, then restarts the unit. **Since 2026-11-27 the unit runs on
+`192.0.2.10`, not on the Pi5** (see the standing decision below); the template
+`docker-compose@.service` there is the same contract, the stack is
+`/storage/docker/stacks/ai-society-game`, and the entry point is still
+`systemctl restart docker-compose@ai-society-game`.
+
+### 2026-11-27 — The live world runs in RAM, and a copy of it lives outside the house
+
+The game runs on `192.0.2.10` (LibreELEC, Docker standalone, stacks under
+`/storage/docker/stacks/`). `/data` is a **1.5 GB tmpfs**: the open database is
+memory, and the microSD is no longer on the write path of the simulation. The
+**durable copy of the world is a snapshot in Google Drive**, not a second file on
+the same machine:
+
+- every `BACKUP_SNAPSHOT_SECONDS` (900 s) the server freezes the open database
+  with `VACUUM INTO` — one read transaction, the world keeps ticking — gzips it,
+  and uploads it to `BACKUP_REMOTE` (`gdrive:ai-society-game`) as a new name in
+  `history/` and then onto the alias `world.db.gz`; `memory.db` and `app.secret`
+  travel with it, because a world without its bodies' past or its cookie key is
+  not the same world;
+- the **loss window of the machine is `BACKUP_SNAPSHOT_SECONDS`**, and that is the
+  trade the owner accepted in exchange for a card that is only read;
+- **a cold boot refuses to invent a world**: `Backup.restore()` runs before the
+  store is opened and takes RAM if it holds an intact database, else the cloud's
+  `latest`, else the newest `history/` entry, else the last-resort SSD copy
+  (`/fallback`), else **it throws and the container does not start**. An empty
+  world is never a fallback;
+- the cloud is not trusted: every candidate has to pass `PRAGMA integrity_check`
+  before it is put in place, and one name holds one object (the alias is deleted
+  until a delete reports nothing left, then written once — Drive has no unique
+  names);
+- swap is a **last resort, minimised** (1 GB file, `vm.swappiness=10`); zram is not
+  available on that host, `memswap_limit` equals `mem_limit` so the container never
+  swaps, and no part of the world may ever be paged out to the disk it was moved
+  off;
+- the images are built on `192.0.2.12` (`linux/amd64`), carried over one stream,
+  and the stack runs `pull_policy: never`: the unit's own pull would replace a
+  local image with a `latest` that the registry does not have;
+- the cloud credential is the owner's own Google OAuth client (the rclone shared
+  client id retires during 2026). The token lives outside the repository, in
+  `/storage/docker/configs/ai-society-game/rclone/rclone.conf`, mode 600, and is
+  never committed, logged or printed.
+
+This decision does not weaken determinism: the snapshot is the same snapshot, and
+what a replay needs (seed, generation parameters, state, journal) is in it.
 
 ---
 
@@ -6440,3 +6484,175 @@ decision, to be taken later with the measured cost per save in hand.
 growing, but it is a *shape* that does not survive ten thousand bodies: the next
 unit is per-body rows with a dirty set (`bodies` table, `UPDATE … WHERE id IN
 (dirty)`), which is also what S7 cohorts need. Counted, not started.
+
+## Session 95 — the world lives in RAM, and its durable copy is a snapshot in the cloud (2026-11-27)
+
+Sessions 93 and 94 made the save cheap enough to survive a card: the digest became
+a property of the write, the journal became an append-only table, and the interval
+became a budget (`WRITE_BUDGET_MB_PER_DAY`). Session 94 ended with a number and an
+explicit deferral — **556 MB/min ≈ 780 GB/day**, 0.4–6.4 s of stall per save, and
+"where the file lives is a separate decision". The owner took that decision: *the
+live world must stop writing to the card at all, and its durable copy must live
+outside the house.* This session did it, and **the deferral of session 94 is now
+closed** (standing decision `2026-11-27 — The live world runs in RAM, and a copy of
+it lives outside the house`).
+
+**Decision: the open database is RAM and the durable copy is a snapshot.**
+`/data` is a 1.5 GB `tmpfs` (`storage-docker-ram-ai\x2dsociety\x2dgame.mount`,
+ordered `Before=docker-stacks.service`, so the stack cannot come up on an unmounted
+RAM directory). Every `WORLD.SNAPSHOT_SECONDS` (900 s) the server freezes the open
+database with `VACUUM INTO` — **one read transaction, the world keeps ticking** —
+gzips it and uploads it through `rclone` to `BACKUP_REMOTE`
+(`gdrive:ai-society-game`), a new name in `history/` first and then a server-side
+copy onto the alias `world.db.gz`. The bodies' memory (`memory.db`) and
+`app.secret` travel in the same round.
+
+- **Why a snapshot and not a replicated database.** A second live writer would be a
+  second world: two processes deciding what the state is. A snapshot is a
+  single-writer contract with a delay, and the delay is the only thing the owner
+  accepted to trade — one number, `SNAPSHOT_SECONDS`, instead of a distributed
+  consensus nobody asked for.
+- **Measured price of the freeze**: **325–424 ms** for a 64 MB world, on a
+  read transaction, i.e. invisible in the tick. Gzip level 6:
+  **65 433 600 → 7 921 908 bytes, 8.26:1**; `memory.db` 433 152 bytes gzipped.
+  96 snapshots a day are **~790 MB**, against Drive's 750 GB/day and a 15 GiB
+  quota holding 14.6 GiB free — the whole history of the deployment is smaller
+  than a phone photo album.
+- **Why the RAM must be disposable and the cloud must not be trusted.** The cloud
+  is a network service with duplicate names, throttling and partial uploads.
+  Therefore: every candidate is checked with `PRAGMA integrity_check` **before** it
+  replaces anything, the freeze writes to a temporary file and only the completed
+  image is offered, and the alias holds exactly one object (below).
+- **The restore gate is the point of the whole mechanism.** `Backup.restore()` runs
+  in `apps/server/src/index.ts` **before** the store is opened and takes, in order:
+  the RAM copy if it is intact, else the cloud's `latest`, else the newest
+  `history/` entry (newest first, integrity-checked), else the last-resort copy on
+  the SSD (`/fallback`), else **it throws and the container does not start**. An
+  empty database is never a fallback: a world cannot be rebuilt from the seed —
+  the seed rebuilds the terrain, not the civilisation — so starting empty would
+  destroy the chronicle while looking like a fresh run.
+- **History is named so that a reset cannot hide behind it.**
+  `world-<epochMs 15>-<tick 12>-<seq 4>.db.gz` sorts by **upload time**, so a world
+  that was reset to tick 0 never sorts behind the world it replaced, and the
+  newest entry of `history/` is always the newest upload rather than the most
+  advanced world.
+- **A refused snapshot is offered again, at its own pace.**
+  `SNAPSHOT_RETRY_SECONDS` (60 s) doubling to `SNAPSHOT_RETRY_MAX_SECONDS` (900 s),
+  reset on the first success, and the *same frozen image* is re-offered — a second
+  `VACUUM INTO` would buy nothing. The freeze keeps its own cadence meanwhile, so a
+  throttled cloud costs freshness of the durable copy, never the RAM's. Found
+  because Google answered `403 rateLimitExceeded` on the first upload after the
+  move and the world then sat unconfirmed for a quarter of an hour.
+- **One name, one object.** Google Drive has no unique names: the folder ended up
+  holding **two objects called `world.db.gz`**, 7 835 704 and 7 806 432 bytes
+  apart, and a server-side copy onto an existing alias is not guaranteed to update
+  *that* object. Since `restore` reads that name first, choosing the older of the
+  two is the same as losing the newer one. The alias is now deleted until a delete
+  reports there is nothing left, then written once; the prune collapses leftovers;
+  and the fake remote in the tests can hold a name twice, as Drive does.
+- **The credential is ours.** rclone's shared client id is **being retired during
+  2026** and every rclone in the world shares it (that is where the 403 came from).
+  The deployment now carries the owner's own Google OAuth client, and the token
+  was minted once by hand in a code-paste flow, exchanged server-side, then shown
+  to refresh itself: expiry forced to 2020 → `rclone` refreshed it and rewrote the
+  config with a 2026 expiry. The token lives in
+  `/storage/docker/configs/ai-society-game/rclone/rclone.conf` (mode 600,
+  **outside the repository**), mounted read-only at `/etc/rclone`. A refresh token
+  belongs to the client id that issued it — switching clients invalidates it
+  (`unauthorized_client`), which is why the mint had to happen once, after the
+  switch.
+- **Swap exists and is a last resort.** The 1 GB swapfile is there so an
+  unexpected allocation spike degrades instead of killing the world; `vm.swappiness`
+  is 10, `memswap_limit` equals `mem_limit` (the container never swaps), and zram is
+  not available on that host. No part of the world may be paged out to the disk it
+  was moved off.
+- **Two hosts, one stream.** `192.0.2.12` builds (`Linux/amd64`), `192.0.2.10`
+  runs; neither can do the other's job and they meet only in
+  `scripts/deploy-remote.sh`, which fast-forwards the build checkout, typechecks,
+  tests, builds both images, streams them as one pipe
+  (`docker save | gzip -1 | ssh | gunzip | docker load`), copies the compose file
+  and restarts the unit. `pull_policy: never` keeps the unit's `ExecStartPre` pull
+  from replacing a verified local image with a `latest` the registry does not have.
+  The two external Docker networks left the compose file: this host shares no
+  network with the old Pi's LiteLLM container, so the gateway is reached at its
+  published port.
+
+**What is now true of the machine, measured on the shipped host.** `/api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `/api/status` →
+`backup: {uploaded: 1, lastBytes: 7 921 908, lastMemoryBytes: 433 152,
+lastSnapshotMs: 346, lastError: null}`; the cloud holds exactly one `world.db.gz`,
+one `memory.db.gz`, `app.secret` and paired `history/` entries; the alias was
+fetched back, gunzipped and opened **read-only**: `integrity: ok`, tick
+**72 061.15**, 5 006 journal entries. The restore path was exercised the hard way —
+tmpfs wiped, container restarted, `[backup] restored world.db.gz (latest)`, world
+back at tick 71 666.75 with 3 778 events. The migration itself was **hash-equal**:
+the world moved from the card to RAM without changing its digest. And with nobody
+playing, the chronicle grew 3 776 → 3 806 → 3 809 events while this session ran.
+`https://game.example.com` answers **200** through swag, whose upstream
+for that host was changed from `192.0.2.11` to `192.0.2.10` in the same
+session (`nginx -t` clean, reloaded).
+
+**Verdicts on what was there (audit, this session).**
+
+- `apps/server/src/backup.ts` — **created, then rewritten twice inside the same
+  session** (`6e72dc1`, `56c6f09`): the retry ladder and the single-name alias are
+  not features, they are the two defects commissioning found. It carries 14 tests
+  of its own.
+- `scripts/deploy.sh` — **kept**, and it is still the single-host path (build here,
+  run here). `scripts/deploy-remote.sh` is **new** and is the path this deployment
+  uses. Two scripts, one contract: the unit is the only entry point.
+- `docker-compose.yml` — **edited**: backup parameters, `DATA_PATH`,
+  `SECRETS_DIR`, `RCLONE_CONFIG_DIR`, `SERVER_MEM_LIMIT`, the `/fallback` mount,
+  `pull_policy: never`; the `default`/`litellm_default`/`ai-mcp`/`redis_default`
+  attachments **deleted** (they named networks that do not exist on this host).
+- `apps/server/Dockerfile` — **fixed**: `ca-certificates` and the `rclone` binary.
+  A `node:*-slim` ships no system CA bundle, so `rclone` failed
+  `x509: certificate signed by unknown authority` while Node's own `fetch` kept
+  working — a failure that looks like the cloud's fault and is the image's.
+- `apps/server/src/app.ts`, `apps/server/src/index.ts` — **extended, not
+  restructured**: the backup is started with the world, flushed on `close()`, read
+  by `/api/status`, and its restore gate runs before the store exists.
+- `packages/world/src/params.ts` — **two documented parameters added**
+  (`SNAPSHOT_RETRY_SECONDS`, `SNAPSHOT_RETRY_MAX_SECONDS`); nothing else under
+  `packages/` was touched.
+- `README.md` — **rewritten in four places**: the build/deploy chapter (three
+  machines, five steps), the environment table (eleven new rows), the session
+  entry, and the known limits.
+
+**Tests.** `apps/server/test/backup.test.ts` — 14 cases: a frozen image reused
+while the cloud is throttled and the freeze keeping its own cadence (waits double,
+then reset), a cloud that can never be left with two databases under one name, a
+restore that prefers RAM and checks integrity, history order, companions, prune,
+and the absence of a remote turning the mechanism off rather than degrading it.
+Suite: **111 files / 1 159 tests green** on the x86 host (260 s), typecheck clean,
+both images built there and relayed.
+
+**Declared debt and known limits (architectural, not accidental).**
+
+- **The loss window is `SNAPSHOT_SECONDS`** — up to 15 minutes of world if the
+  machine dies. That is the price of RAM, chosen by the owner; it is a parameter,
+  and lowering it costs uploads, not correctness.
+- **A failing backup is visible, not announced.** `/api/status` carries
+  `lastError`, `uploaded` and `fallbackAt`, and the log carries the tail of the
+  failure; there is no push notification. Until there is, an operator has to look.
+- **The durable copy depends on a personal Google account and on an OAuth client.**
+  Revoking the client, or Drive's quota, stops the uploads (the world keeps running
+  and the SSD fallback keeps taking copies). A second mirror was considered and
+  dropped by the owner.
+- **The write-budget loop cannot see a tmpfs.** It measures bytes handed to the
+  block device, so with the database in RAM it measures almost nothing and the save
+  cadence stays at its floor (`SAVE_SECONDS`, 10 s) — which is correct here (a RAM
+  write is free) but means the budget is a *host* property, not a code one: moving
+  the file back to a disk needs no code change and the loop starts to bite again.
+- **The cold-boot path has not been exercised by a real power cut** — only by a
+  stopped container with the tmpfs wiped. The mount unit's ordering makes it
+  correct on paper; the next maintenance window closes this.
+- **The model gateway still lives on `192.0.2.11`.** The game host reaches it at
+  its published port, so the game is not coupled to a Docker network, but it is
+  coupled to a host that may leave. Moving LiteLLM is the next deployment step,
+  and it is configuration only (`LITELLM_BASE_URL`).
+
+**Next unit in this area.** The hot state is still one row of JSON (4.3 MB at tick
+72 000): bounded, but a shape that does not survive ten thousand bodies. The next
+unit is per-body rows with a dirty set, which is also what S7 cohorts need — with
+the cloud snapshot unchanged above it. Counted, not started.
