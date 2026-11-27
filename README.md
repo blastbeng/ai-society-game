@@ -1699,7 +1699,12 @@ OAuth client, and its token was minted by hand once, exchanged server-side
 entries; the alias was fetched back, gunzipped and opened read-only — `integrity:
 ok`, tick **72 061.15**, 5 006 journal entries, i.e. the tick the server was
 serving; and with nobody playing the chronicle grew 3 776 → 3 806 events in the
-time it took to commission it. `https://game.example.com` answers
+time it took to commission it. **Then the periodic path ran on its own, with the
+new OAuth client**: fifteen minutes later `uploaded` went 1 → 2,
+`lastBytes` 7 938 694 at tick 72 241, `lastMemoryBytes` 436 013, `lastError: null`,
+and the cloud's alias grew to exactly that size with a new paired `history/` entry
+— the first upload that the owner's own client, not rclone's shared one, ever
+signed. `https://game.example.com` answers
 through swag, whose upstream for that host was changed from `192.0.2.11` to
 `192.0.2.10` in the same session (`nginx -t` clean, reloaded, the public
 `/api/health` returns 200).
