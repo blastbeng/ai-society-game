@@ -394,8 +394,8 @@ export class Backup {
     const hasMemory = existsSync(mem);
     await this.run(['copyto', file, `${this.remote}/history/${name}`]);
     if (hasMemory) await this.run(['copyto', mem, `${this.remote}/history/${stem}.mem.db.gz`]);
-    await this.run(['copyto', `${this.remote}/history/${name}`, `${this.remote}/${LATEST}`]);
-    if (hasMemory) await this.run(['copyto', `${this.remote}/history/${stem}.mem.db.gz`, `${this.remote}/${LATEST_MEMORY}`]);
+    await this.alias(`${this.remote}/history/${name}`, LATEST);
+    if (hasMemory) await this.alias(`${this.remote}/history/${stem}.mem.db.gz`, LATEST_MEMORY);
     await this.pushSecret();
     this.uploaded += 1;
     this.lastPushAt = this.now();
@@ -452,6 +452,27 @@ export class Backup {
     }
   }
 
+  /**
+   * The alias a restore reads first: `world.db.gz`.
+   *
+   * Google Drive has no unique names — two objects may be called `world.db.gz`
+   * and a `copyto` onto an existing one is not guaranteed to update *that* one.
+   * The cloud was found exactly like that after the move: two databases under
+   * one name, eight megabytes apart, and a restore would have had to guess which
+   * of them was the world. So the alias is removed first and written once, and
+   * `pruneRemote` collapses anything a race left behind.
+   */
+  private async alias(from: string, name: string): Promise<void> {
+    const to = `${this.remote}/${name}`;
+    // Delete until a delete reports that there is nothing left: one call is one
+    // object, and the cloud had two.
+    for (let tries = 0; tries < 3; tries += 1) {
+      const empty = await this.run(['deletefile', to]).then(() => false).catch(() => true);
+      if (empty) break;
+    }
+    await this.run(['copyto', from, to]);
+  }
+
   private async pruneRemote(): Promise<void> {
     try {
       const out = await this.run(['lsf', `${this.remote}/history`, '--files-only']);
@@ -466,6 +487,18 @@ export class Backup {
         await this.run(['deletefile', `${this.remote}/history/${stem}.mem.db.gz`]).catch(() => { /* no companion */ });
       }
       this.historyCount = names.length - old.length;
+      // One name, one object. A duplicate alias is not housekeeping to be left
+      // for later: `restore` reads that name, and picking the older database of
+      // two is the same as losing the newer one.
+      const root = await this.run(['lsf', this.remote, '--max-depth', '1', '--files-only']).catch(() => '');
+      const listed = root.split('\n').map((s) => s.trim()).filter(Boolean);
+      for (const name of [LATEST, LATEST_MEMORY, SECRET]) {
+        let count = listed.filter((n) => n === name).length;
+        for (let tries = 0; count > 1 && tries < 3; tries += 1) {
+          await this.run(['deletefile', `${this.remote}/${name}`]).catch(() => { /* nothing to delete */ });
+          count -= 1;
+        }
+      }
     } catch {
       /* pruning is housekeeping: it never fails a backup */
     }

@@ -28,6 +28,11 @@ interface Remote {
   failNext: number;
   /** Damage or delete an object, as a torn upload does. */
   path: (relative: string) => string;
+  /**
+   * A name the cloud holds *twice*. Google Drive has no unique names, so this is
+   * what the real folder looked like after the move: two `world.db.gz`.
+   */
+  dupes: Set<string>;
 }
 
 function fakeRemote(root: string): Remote {
@@ -41,6 +46,7 @@ function fakeRemote(root: string): Remote {
     down: false,
     failNext: 0,
     path: (relative) => join(root, 'ais-society', relative),
+    dupes: new Set<string>(),
     run: async (args) => {
       calls.push(args);
       if (state.down) throw new Error('dial tcp 203.0.113.1:443: connect: network is unreachable');
@@ -62,15 +68,33 @@ function fakeRemote(root: string): Remote {
           return '';
         }
         case 'lsf': {
-          try {
-            return readdirSync(remotePath(a)).join('\n');
-          } catch {
+          const dir = remotePath(a);
+          const names = (() => {
+            try {
+              return readdirSync(dir);
+            } catch {
+              return [] as string[];
+            }
+          })();
+          // A name held twice is listed twice at the root, which is what Drive
+          // does — and what a restore has to be protected from.
+          if (dir.endsWith('ais-society')) {
+            for (const name of state.dupes) if (names.includes(name)) names.push(name);
+          }
+          return names.join('\n');
+        }
+        case 'deletefile': {
+          const target = remotePath(a);
+          const name = target.split('/').pop() ?? '';
+          // One delete removes one object: a duplicate name survives the first.
+          if (state.dupes.has(name)) {
+            state.dupes.delete(name);
             return '';
           }
-        }
-        case 'deletefile':
-          rmSync(remotePath(a), { force: true });
+          if (!existsSync(target)) throw new Error(`directory not found: ${target}`);
+          rmSync(target, { force: true });
           return '';
+        }
         default:
           throw new Error(`unexpected rclone command: ${command}`);
       }
@@ -218,6 +242,28 @@ describe('the world has a copy outside this machine', () => {
     const restored = await s.backup.restore();
     expect(restored.from).toBe('fallback');
     rmSync(dirname(fallbackDir), { recursive: true, force: true });
+  });
+
+  it('can never leave two databases under one name', async () => {
+    const s = make();
+    await s.backup.snapshotAndPush(1);
+    // The real folder looked exactly like this after the move: two objects
+    // called `world.db.gz`, eight megabytes apart, and a restore would have had
+    // to guess which one of them was the world.
+    s.remote.dupes.add('world.db.gz');
+    expect(readdirSync(s.remote.path('')).includes('world.db.gz')).toBe(true);
+
+    s.clock.now += 60_000;
+    await s.backup.snapshotAndPush(2);
+
+    expect([...s.remote.dupes]).toHaveLength(0);
+    // And the alias a restore reads is the one just written, not the older one.
+    s.store.close();
+    s.memory.close();
+    wipeRam(s.dir);
+    const restored = await s.backup.restore();
+    expect(restored.from).toBe('latest');
+    expect(existsSync(join(s.dir, 'world.db'))).toBe(true);
   });
 
   it('rotates the cloud history and never grows without a bound', async () => {
