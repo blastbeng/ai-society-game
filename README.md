@@ -1586,6 +1586,82 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 
 ## 5. What changed
 
+### 2026-11-27, session 93 — the digest of a deep world is not rebuilt to answer a poll
+
+The deploy of session 92 did not fail on the shore: it failed on a **smoke test**.
+`GET /api/status` on the running world was enough to take the container past its
+768 MB limit — `FatalProcessOutOfMemory` inside `String::SlowFlatten`, the stack
+going `node::crypto::Decode<Hash>` → `String::WriteUtf8` → `NewRawTwoByteString`,
+container exit **133**, and `docker compose up --abort-on-container-exit` took the
+web container down with it (systemd restarted the unit at 11:16:46). Nothing was
+wrong with the endpoint's answer; everything was wrong with how it was computed.
+
+**What it cost, measured on the deployed store** (`data/world.db`, tick 69 183,
+`sim_state` **46.6 MB** of JSON — 4 774 journal entries, 18 bodies, 1 380 foraged
+marks, 3 688 events; the container sat at **460.6 MiB of 768 MiB**):
+
+| what | how long (RPi5, one thread) |
+|---|---|
+| `sha256` over 48 MB of bytes | **54 ms** (889 MB/s — the hash was never the problem) |
+| `JSON.stringify(sim)` | **962 ms** |
+| the digest as it was, `${seed}|${tick}|${speed}|${paused}|${json}|${events}` | **1 626 ms** |
+| the digest now, from the saved JSON | **427–567 ms** |
+
+The 1 626 ms was not the hash: a template with three parts and a 46 MB string
+builds a **93 MB cons-string**, and `hash.update` has to flatten it before OpenSSL
+sees a byte. `/api/world/state` — the endpoint the interface polls on its own
+clock — computed exactly that on **every request**, on top of `JSON.stringify`:
+2.6 s of a single thread and ~200 MB of transient allocation per poll, at deep
+time, and `/api/status` (unauthenticated, the smoke test's own target) did the
+same. What nobody had noticed is that **the field is not read by anything**: the
+window (`apps/web/src/types.ts`) declares `digest`, the i18n has a label for it,
+no component renders it.
+
+**The digest is now written where the state is written.** Every save builds the
+JSON anyway; `applySavedWorld` — the one door a save goes through in the server —
+hashes that string in pieces (no concatenation, no flatten) and keeps the result
+on the runtime (`WorldRuntime.digest`). `/api/world/state` and `/api/status` read
+it; at boot the runtime is opened from the row it was loaded from and gets the
+digest of that row (one pass over the string, 80 ms). Nothing on a request path
+touches the state to answer any more, and the digest a screen reads is, by
+definition, **the digest of the state the world last wrote** — exactly what a
+comparison against a replay wants. The snapshot export keeps the **live** digest:
+it is the one place the whole state leaves the world on purpose.
+
+**Two implementations of the same bytes.** `stateDigest` accepts the state or the
+JSON that was just written. From the JSON it hashes the string; from the object it
+walks the value writing JSON's own bytes (`writeJson`), member by member, into
+64 KB pieces — a first version wrote one hash call per token and cost **7 s** on
+the real state, because every call is a crossing into OpenSSL. The equality with
+the formula the world has been identified by since S0 is not a claim: `digest.test.ts`
+holds it on a real world and on the awkward corners (a hole in an object, an
+`undefined` in an array, `NaN`, `±Infinity`, `-0`, `1e21`, `1e-7`, quotes, newlines,
+``), and it was measured on the deployed 46.6 MB state —
+`c6a74d4974641ec8` from both paths, and from the old formula.
+
+**Two dead things went.** `worldDigestFor` (`apps/server/src/app.ts`) was a second
+digest formula — `sha256(seed|tick|JSON.stringify(sim))` — exported and **never
+called**; a second definition of the world's identity is a trap, and it is gone.
+The `sha256` and `prepareSave` imports it kept alive went with it.
+
+**Tests.** `apps/server/test/digest.test.ts` (5 cases): the digest equals the
+formula on a real runtime and on the awkward values; it moves with the chronicle,
+the clock and the seed, and is 16 hex; a poll **never stringifies the state** (a
+probe property on `rt.sim` is watched through a patched `JSON.stringify`); a poll
+answers with the digest of the last write and moves **when the world is written**,
+not when it is merely changed in memory. The two poll cases fail on the old code
+(verified by reverting both the route and the digest for a run: `expected [ {…} ]
+to have a length of +0 but got 1`, and the write-contract case).
+
+**Declared debt, with numbers.** The snapshot is still 46.6 MB and
+`WORLD.SAVE_SECONDS` is 10: every ten seconds the server stringifies 46 MB (~1 s on
+the Pi) and writes it to SQLite (~4.6 MB/s of WAL — the WAL file was 49 MB when
+this session looked). The bulk is `journal` (4 774 prompt+answer entries of replay
+material). That is the next unit: **the journal belongs in an append-only table,
+not inside `sim_state`**, so the snapshot stays small — and the digest of a world
+is then the digest of its parts, not of one 46 MB blob. It is declared here and in
+§8 rather than fixed in a session whose unit is the digest.
+
 ### 2026-11-27, session 92 — a lake's edge is its basin's contour, and the front walks its own line
 
 The first water a player sees is the pond beside the spawn, and it was drawn as a
@@ -7778,6 +7854,53 @@ the place button under it.
 
 ## 6. Audits of this session
 
+### Session 93 — audits (2026-11-27)
+
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. This unit added no bound of any kind: it added a cache
+  of a *derived* value (`WorldRuntime.digest`), not a limit on what is stored or
+  simulated. The 64 KB piece the walker hands the hash in (`JsonBytes`) is a
+  buffer size, not a truncation: every byte of every value is written to the hash,
+  in order — the digest is byte-identical to the old one on a 46.6 MB state.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|level ?up|game ?over|campaign|chapter|ending|score)\b'`
+  over the same four trees → **32 hits**, unchanged in kind from session 92 (27
+  `score`: the spawn search's ranking and a policy sample's advantage; 4 `ending`
+  and 1 `game over` in prose). No hit names a goal, a quest, a level or a
+  progression of the player. No state machine ends the world: the world's clock is
+  untouched by this unit. **No UI element changed** — the digest was never
+  rendered, and this unit makes that explicit rather than adding one. Idle run:
+  the digest is written by the world's own saves, whether or not anyone is
+  watching; the suite's idle runs (`reproduction.test.ts` 400 days,
+  `fire-life.test.ts` 4 days of `stepRuntime`, the chronicle's own idle case) ran
+  green in the full suite of this session.
+- **2D isometric audit.** No renderer, camera, sprite, atlas or asset was touched,
+  and the client was not rebuilt for this unit (`apps/web/src/types.ts` is a type
+  comment). The state the map draws is unchanged: `sim_state` is the same bytes.
+- **Scale audit.** Nothing here changes `TILE_PX`, `HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS` or `DEFAULT_ZOOM`; the floors of §"Scale, legibility and
+  following an NPC" still hold at every zoom level. No screenshot was taken
+  because no pixel changed — declared as such in §7.
+- **Performance audit (the reason for the unit).** Measured on the deployed store
+  (46.6 MB of state): `JSON.stringify` 962 ms, old digest 1 626 ms, new digest
+  from the written string 427–567 ms, `sha256` alone 54 ms for 48 MB. Per poll of
+  `/api/world/state` the old code cost ~2.6 s of the single thread and ~200 MB of
+  transient allocation; it now costs a map lookup. The one remaining heavy path is
+  the save itself (1 s every `WORLD.SAVE_SECONDS` = 10) — declared as debt in §5
+  and §8, with the next unit named.
+- **Verdicts.** `stateDigest` (`apps/server/src/sim.ts`): **rewritten** — the
+  template is the defect; it now hashes in pieces and accepts the state or its
+  JSON. `applySavedWorld`: **rewritten** — it is now the single writer that keeps
+  the digest of what it wrote. `WorldRuntime`: **extended** with `digest`, with
+  the measurement in its comment. `createRuntime`: **changed** — returns an empty
+  digest and says who fills it. `openRuntime` (`apps/server/src/app.ts`): **new** —
+  a world is opened with the digest of the row it came from. `/api/world/reset`:
+  **fixed** — it writes the new world at once, so the digest a screen reads next
+  is the digest of *that* world. `worldDigestFor`: **deleted** (a second formula,
+  never called). `apps/web/src/types.ts`: `digest` **documented** as the digest of
+  the last write. Tests: `digest.test.ts` **new** (5 cases, two of them verified
+  red on the old code).
+
 ### Session 92 — audits (2026-11-27)
 
 - **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
@@ -11624,6 +11747,17 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **The snapshot is rewritten whole, and it is 46.6 MB** (declared 2026-11-27,
+  session 93). `WORLD.SAVE_SECONDS` is 10, so the server stringifies the whole
+  state (**962 ms** on the Pi at tick 69 183) and writes 46.6 MB to SQLite every
+  ten seconds — ~4.6 MB/s of WAL, and the WAL file was 49 MB when this session
+  looked. The bulk is `journal`: 4 774 prompt+answer entries of replay material
+  kept inside `sim_state`. The digest no longer rebuilds the state per poll (this
+  session's unit), but the save still pays for the whole blob. **The journal
+  belongs in an append-only table**, with the snapshot covering it by a digest of
+  its own: that is the next unit in this area, and it is what lets a world live for
+  thousands of days without a save growing with every conversation it has ever
+  had. Numbers are in §5 (session 93) and in `project_vision.md`.
 - **A camp moves only when the band outgrows its ground (declared 2026-11-22,
   session 89).** The place is left for two reasons and none other: a quarter of
   the holders hungry (12 h of patience) or the ground eaten past `SPENT_PICKED`

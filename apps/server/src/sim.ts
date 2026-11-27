@@ -168,6 +168,23 @@ export interface WorldRuntime {
   sim: SimState;
   /** Tile/weather/water caches for the band; rebuilt from the seed on reload. */
   bodyWorld: BodyWorld;
+  /**
+   * The digest of the state **as it was last written** — the row the runtime was
+   * opened from, then whatever each save put on disk.
+   *
+   * It is not rebuilt from the live state to answer a question, and it must not
+   * be: the digest of a deep world is a hash over tens of megabytes of JSON, and
+   * a screen asking the world how it is must never pay for it. Measured on the
+   * deployed store at tick 69 183 (46.6 MB of state): `JSON.stringify` alone
+   * **962 ms**, and the old digest another **1 626 ms**, because `${a}${state}${b}`
+   * builds one 93 MB string that has to be flattened before it can be hashed.
+   * Asked on every poll of `/api/world/state`, that is what took the container
+   * past its 768 MB limit (session 93). Every save already builds the JSON, so
+   * there the digest costs one pass over the string — 80 ms, no flatten.
+   *
+   * Empty only for a runtime nobody has opened (a world built in a test).
+   */
+  digest: string;
 }
 
 const SPAWN_CACHE = new Map<number, SpawnPoint>();
@@ -324,7 +341,10 @@ export function createRuntime(row: WorldRow): WorldRuntime {
   // it can: the header must never advertise a fast-forward that the calendar
   // would have to run ahead of its people to keep (see `maxLiveSpeed`).
   row.speed = Math.min(row.speed, maxLiveSpeed());
-  return { row, spawn, sim, bodyWorld };
+  // The digest of the row this runtime was opened from: the server fills it in
+  // (`openRuntime`), because the chronicle's length is part of the digest and a
+  // runtime does not know the store.
+  return { row, spawn, sim, bodyWorld, digest: '' };
 }
 
 const RATE: Record<string, number> = {
@@ -1331,11 +1351,120 @@ export function publicWorld(row: WorldRow, spawn: SpawnPoint, sim?: SimState): R
   };
 }
 
-export function stateDigest(row: WorldRow, sim: SimState, eventCount: number): string {
-  return createHash('sha256')
-    .update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|${JSON.stringify(sim)}|${eventCount}`)
-    .digest('hex')
-    .slice(0, 16);
+/**
+ * Feed one value to a hash in the bytes `JSON.stringify` would have written.
+ *
+ * The digest has to cover the whole state, and the whole state of a deep world
+ * is tens of megabytes: building the string first (`JSON.stringify`, then a
+ * template that concatenates three parts into a second, doubled string) cost
+ * 962 ms + 1 626 ms of the Pi's single thread per call, and the flatten of that
+ * 93 MB cons-string is what killed the container with `FatalProcessOutOfMemory`
+ * in `String::SlowFlatten` (session 93). Walking the value writes the same bytes
+ * straight into the hash: no string of the state exists at any point.
+ *
+ * The bytes are JSON's, exactly: a string is escaped by `JSON.stringify`, a
+ * non-finite number is `null`, an `undefined`/function/symbol is omitted from an
+ * object and `null` in an array, key order is insertion order. What the state
+ * holds is plain data read back from JSON, so `toJSON` (a `Date`) is not part of
+ * the contract; `digest.test.ts` holds the equality against the old formula on
+ * real worlds and on the awkward values.
+ *
+ * The writer collects tokens and hands them over in 64 KB pieces: one `update`
+ * per token over a 46 MB state was measured at **7 s**, because every call is a
+ * crossing into OpenSSL. One per piece is the same bytes for a fraction of it.
+ */
+class JsonBytes {
+  private parts: string[] = [];
+  private size = 0;
+
+  constructor(private readonly hash: ReturnType<typeof createHash>) {}
+
+  write(text: string): void {
+    this.parts.push(text);
+    this.size += text.length;
+    if (this.size >= 65536) this.flush();
+  }
+
+  flush(): void {
+    if (!this.parts.length) return;
+    this.hash.update(this.parts.join(''));
+    this.parts = [];
+    this.size = 0;
+  }
+}
+
+function writeJson(bytes: JsonBytes, value: unknown): void {
+  if (value === null) {
+    bytes.write('null');
+    return;
+  }
+  const kind = typeof value;
+  if (kind === 'string') {
+    bytes.write(JSON.stringify(value));
+    return;
+  }
+  if (kind === 'number') {
+    const n = value as number;
+    bytes.write(Number.isFinite(n) ? JSON.stringify(n) : 'null');
+    return;
+  }
+  if (kind === 'boolean') {
+    bytes.write(value ? 'true' : 'false');
+    return;
+  }
+  if (kind !== 'object') return;
+  if (Array.isArray(value)) {
+    bytes.write('[');
+    for (let i = 0; i < value.length; i++) {
+      if (i > 0) bytes.write(',');
+      const item = value[i];
+      const itemKind = typeof item;
+      if (item === undefined || itemKind === 'function' || itemKind === 'symbol') bytes.write('null');
+      // A member is written by `JSON.stringify` itself: escaping a 6 KB journal
+      // entry token by token costs more than handing the whole entry over, and
+      // the bytes are the same ones. What is avoided is the *state's* string,
+      // never a values's: nothing bigger than one field is ever built.
+      else if (itemKind === 'object') bytes.write(JSON.stringify(item));
+      else writeJson(bytes, item);
+    }
+    bytes.write(']');
+    return;
+  }
+  bytes.write('{');
+  let first = true;
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    const item = (value as Record<string, unknown>)[key];
+    const itemKind = typeof item;
+    if (item === undefined || itemKind === 'function' || itemKind === 'symbol') continue;
+    if (!first) bytes.write(',');
+    first = false;
+    bytes.write(JSON.stringify(key));
+    bytes.write(':');
+    if (itemKind === 'object') bytes.write(item === null ? 'null' : JSON.stringify(item));
+    else writeJson(bytes, item);
+  }
+  bytes.write('}');
+}
+
+/**
+ * The world's digest: seed, clock, speed, paused, the state, the chronicle's
+ * length — 16 hex characters, the same value the template formula always gave.
+ *
+ * `sim` is either the state itself (walked, no string built — what a test or an
+ * export asks) or the JSON that was just written (hashed as it is, which is what
+ * a save has in hand). Both give the same digest, byte for byte.
+ */
+export function stateDigest(row: WorldRow, sim: SimState | string, eventCount: number): string {
+  const hash = createHash('sha256');
+  hash.update(`${row.seed}|${row.tick.toFixed(3)}|${row.speed}|${row.paused}|`);
+  if (typeof sim === 'string') hash.update(sim);
+  else {
+    const bytes = new JsonBytes(hash);
+    writeJson(bytes, sim);
+    bytes.flush();
+  }
+  hash.update(`|${eventCount}`);
+  return hash.digest('hex').slice(0, 16);
 }
 
 function round(v: number, digits: number): number {
@@ -1366,6 +1495,16 @@ export function prepareSave(rt: WorldRuntime): WorldRow {
   return { ...rt.row, sim_state: JSON.stringify(rt.sim) };
 }
 
+/**
+ * Write the world, and keep the digest of what was written.
+ *
+ * This is the one door a save goes through in the server, so the digest a screen
+ * reads is always the digest of the last state on disk (see `WorldRuntime.digest`).
+ * The JSON is built once here — the save needs it — and the digest is one pass
+ * over that string instead of a walk of the object.
+ */
 export function applySavedWorld(store: Store, rt: WorldRuntime): void {
-  store.saveWorld(prepareSave(rt));
+  const saved = prepareSave(rt);
+  store.saveWorld(saved);
+  rt.digest = stateDigest(saved, saved.sim_state, store.countEvents(saved.id));
 }

@@ -367,6 +367,13 @@ export interface WorldState {
   place?: CampView | null;
   places?: CampView[];
   events: number;
+  /**
+   * The digest of the state **as the world last wrote it** — the row at boot,
+   * then the last save. It is not rebuilt from the live state to answer a state
+   * request: the state of a deep world is tens of megabytes, and hashing it on
+   * every poll is what killed the deployed container (session 93). The live
+   * digest is what the snapshot export carries.
+   */
   digest: string;
   /** The one policy the band shares: how far it has learned and what it read. */
   policy?: {

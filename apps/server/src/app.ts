@@ -19,10 +19,10 @@ import { PlayerActions, PlayerError } from './player';
 import { loadLlmRuntime, saveLlmRuntime, validateOverrides, type LlmSecrets } from './llm-settings';
 import {
   checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
-  hashPassword, sha256, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
+  hashPassword, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, maxLiveSpeed, placeView, policySummary, prepareSave,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, freshSimState, maxLiveSpeed, placeView, policySummary,
   publicWorld, spawnFor, stateDigest, stepRuntime, type SimEvent, type SimState, type WorldRuntime,
 } from './sim';
 
@@ -341,9 +341,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    */
   const memory = openMemory(paths.memFile);
   const runtimes = new Map<string, WorldRuntime>();
+  /**
+   * Open a world, and know the digest of the row it was opened from.
+   *
+   * The digest is *not* rebuilt from the live state by whoever asks: it is the
+   * digest of the last state written (see `WorldRuntime.digest`), kept up to date
+   * by `applySavedWorld`. At boot the row's own JSON is hashed once — 80 ms for a
+   * 46 MB world, against the 2.6 s a rebuild per poll used to cost.
+   */
+  const openRuntime = (row: WorldRow): WorldRuntime => {
+    const rt = createRuntime(row);
+    rt.digest = stateDigest(row, row.sim_state || '{}', store.countEvents(row.id));
+    return rt;
+  };
   const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
   for (const row of allWorlds) {
-    runtimes.set(row.id, createRuntime(row));
+    runtimes.set(row.id, openRuntime(row));
   }
 
   // The will of the world. One client for the process: the budget, the blacklist
@@ -361,7 +374,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   // the tick or out of a mind answering between two ticks.
   const record = (event: SimEvent, rt: WorldRuntime): void => {
     const stored = store.insertEvent(rt.row.id, rt.row.tick, event.kind, event.severity, event.data);
-    store.saveWorld(prepareSave(rt));
+    applySavedWorld(store, rt);
     rememberDeath(event, rt);
     broadcast({
       type: 'event',
@@ -511,7 +524,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       world: { id: row.id, name: row.name, tick: row.tick, speed: row.speed, paused: !!row.paused },
       events: store.countEvents(row.id),
       weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
-      digest: stateDigest(row, rt.sim, store.countEvents(row.id)),
+      digest: rt.digest,
       will: (() => {
         const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
         return { enabled: status.enabled, asked: status.asked, accepted: status.accepted, refused: status.refused, journal: status.journal };
@@ -729,7 +742,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       moon,
       moonIllumination: moonIllumination(rt.row.tick),
       events: count,
-      digest: stateDigest(rt.row, rt.sim, count),
+      // The digest the world last wrote, never a rebuild of the live state: see
+      // `WorldRuntime.digest` and `applySavedWorld`.
+      digest: rt.digest,
       // The band, as a person standing beside them would see it: never the
       // internal state of a body, always what is on the ground.
       bodies: bodiesView(rt),
@@ -867,6 +882,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     rt.sim = freshSimState(seed, rt.spawn, 0);
     const first = detectEvent(seed, rt.spawn, rt.sim, 0);
     if (first) store.insertEvent(rt.row.id, 0, first.kind, first.severity, first.data);
+    // The new world goes to disk now, not at the next cadence: the reset answers
+    // with it, so the digest the screen reads next is the digest of this world.
+    applySavedWorld(store, rt);
     store.audit(rt.row.id, req.user!.id, 'world.reset', { seed });
     const world = publicWorld(rt.row, rt.spawn, rt.sim);
     broadcast({ type: 'reset', world });
@@ -1646,7 +1664,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         if (!moved && rt.row.paused) continue;
         if (last && at - last.at < saveCadenceMs) continue;
         try {
-          store.saveWorld(prepareSave(rt));
+          applySavedWorld(store, rt);
           savedAt.set(rt.row.id, { at, tick: rt.row.tick });
         } catch { /* a failed write must never stop the world; the next one retries */ }
       }
@@ -1665,7 +1683,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   const close = async (): Promise<void> => {
     if (ticker) clearInterval(ticker);
     for (const rt of runtimes.values()) {
-      try { store.saveWorld(prepareSave(rt)); } catch { /* best effort */ }
+      try { applySavedWorld(store, rt); } catch { /* best effort */ }
     }
     for (const socket of sockets) {
       try { socket.close(1001, 'server closing'); } catch { /* ignore */ }
@@ -1683,6 +1701,3 @@ function safeJson(value: string): unknown {
   try { return JSON.parse(value); } catch { return {}; }
 }
 
-export function worldDigestFor(seed: number, tick: number, sim: SimState): string {
-  return sha256(`${seed}|${tick}|${JSON.stringify(sim)}`).slice(0, 16);
-}

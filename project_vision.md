@@ -6283,3 +6283,54 @@ tiles instead of 25). It runs once per world and is deterministic, so the price 
 paid at generation and never in the tick. **Kept** as measured: the pond's rim is
 now the terrain's contour (87 → ~199 tiles, no straight side), and the two
 defects above were real, observable and are now tests.
+
+## Session 93 — the world's identity is written, not rebuilt per request (2026-11-27)
+
+The session before this one deployed a hydrology fix and the smoke test brought
+the container down: `GET /api/status` → `FatalProcessOutOfMemory` in
+`String::SlowFlatten` → exit 133 → `--abort-on-container-exit` → systemd restart.
+The endpoint was answering a question nobody had asked of it.
+
+**Decision: the digest is a property of the state as written.** A world's digest
+is defined over seed, clock, speed, paused, the state and the chronicle's length
+— the definition does not change. *When* it is computed does: in `applySavedWorld`
+(the one door a save goes through), from the JSON the save already had to build.
+`WorldRuntime.digest` carries it; `/api/world/state` and `/api/status` read it;
+`openRuntime` seeds it from the row a world was opened from. The snapshot export
+keeps the live digest because that is the one path where the whole state leaves
+the world on purpose.
+
+- **Why not compute it on demand.** Measured on the deployed store (46.6 MB of
+  state, tick 69 183): `JSON.stringify` 962 ms, the old digest 1 626 ms, `sha256`
+  alone 54 ms per 48 MB. The cost was never the hash — it was the 93 MB cons-string
+  a template builds from three parts and a 46 MB member, which must be flattened
+  before OpenSSL sees a byte. On every poll of the state endpoint that is 2.6 s of
+  the single thread and ~200 MB of garbage, in a container limited to 768 MB.
+- **Why not a cheaper digest.** Truncating the projection would weaken the one
+  thing the digest exists for (same seed + journal ⇒ same state hash). The value
+  is unchanged to the character; only the path to it changed, and `digest.test.ts`
+  holds the equality against the old formula on real worlds and on the awkward
+  JSON corners.
+- **The string is still not built for the object path.** `stateDigest` walks the
+  value writing JSON's bytes (`writeJson`) into 64 KB pieces, and delegates whole
+  members to `JSON.stringify` — one hash call per token was measured at 7 s, one
+  call per piece at 1.4–1.7 s, against 1.5 s for the old formula with a 46 MB
+  string and a 93 MB flatten. Same bytes, no doubling.
+- **A second formula is a second world.** `worldDigestFor` was exported, never
+  called, and defined the identity of a world differently. Deleted.
+
+**Open, with numbers, for the next session.** The snapshot is 46.6 MB and
+`WORLD.SAVE_SECONDS` is 10: the server stringifies 46 MB (~1 s on the Pi) and
+writes it to SQLite every ten seconds (~4.6 MB/s of WAL; the WAL was 49 MB when
+this session looked). The bulk is `journal` — 4 774 prompt+answer entries of
+replay material. **The journal should live in an append-only table, not inside
+`sim_state`**, and the digest should then cover the journal's own digest. That is
+a unit of work of its own; it is declared here and in the README rather than
+smuggled into this one.
+
+**Trade-off accepted.** A screen now reads the digest of the *last write* (at most
+`WORLD.SAVE_SECONDS` behind the live state) instead of a freshly computed one. No
+element of the interface ever displayed it, the value is documented as the
+snapshot's identity, and the alternative — 2.6 s of a blocked thread per poll at
+deep time — is what killed the world. **The live digest is still available where
+it is wanted**: the snapshot export.
