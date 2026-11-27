@@ -6592,6 +6592,14 @@ playing, the chronicle grew 3 776 → 3 806 → 3 809 events while this session 
 for that host was changed from `192.0.2.11` to `192.0.2.10` in the same
 session (`nginx -t` clean, reloaded).
 
+**Later the same day the cold boot was exercised for real**, on the owner's word
+and right after a confirmed upload (tick 72 421, 16:23:06): `reboot` → ssh again
+after **32 s** → empty tmpfs → `[backup] restored world.db.gz (latest)` →
+`/data/world.db` 65 646 592 B → world at tick **72 430.95**, 3 823 events, 5 031
+journal entries, the first post-boot snapshot uploaded on its own, 25 containers
+back, public health **200**. The cost was the 16 ticks between the snapshot and the
+shutdown: the declared bound, paid once and measured.
+
 **Verdicts on what was there (audit, this session).**
 
 - `apps/server/src/backup.ts` — **created, then rewritten twice inside the same
@@ -6644,13 +6652,27 @@ both images built there and relayed.
   cadence stays at its floor (`SAVE_SECONDS`, 10 s) — which is correct here (a RAM
   write is free) but means the budget is a *host* property, not a code one: moving
   the file back to a disk needs no code change and the loop starts to bite again.
-- **The cold-boot path has not been exercised by a real power cut** — only by a
-  stopped container with the tmpfs wiped. The mount unit's ordering makes it
-  correct on paper; the next maintenance window closes this.
+- **The cold-boot path was exercised on 2026-11-27, and it is the snapshot window
+  that costs.** The owner authorised a `reboot` of `192.0.2.10`; it was issued
+  right after a confirmed upload (tick 72 421, 7 943 693 B, 16:23:06) so that the
+  question asked was *does a machine with an empty RAM come back as a world?* and
+  not *how much can one reboot throw away?*. Answer: ssh again after **32 s**, the
+  tmpfs empty, `[backup] restored world.db.gz (latest)`, `/data/world.db`
+  **65 646 592 B**, the world resumed at tick **72 430.95** and kept ticking, the
+  chronicle at 3 823 events, the journal at 5 031 entries, the first post-boot
+  snapshot uploaded by itself (`uploaded: 1`, `history` 10), all 25 containers of
+  the host back and `https://game.example.com/api/health` at **200**. The
+  lost slice — ~16 ticks — is the parameter working as declared, not a surprise.
+  What a reboot still costs is the host's other stacks for the length of the boot.
 - **The model gateway still lives on `192.0.2.11`.** The game host reaches it at
   its published port, so the game is not coupled to a Docker network, but it is
-  coupled to a host that may leave. Moving LiteLLM is the next deployment step,
-  and it is configuration only (`LITELLM_BASE_URL`).
+  coupled to a host that may leave. Moving LiteLLM is a deployment step and
+  configuration only (`LITELLM_BASE_URL`), and both candidate homes carry a trade:
+  a `litellm` stack on `192.0.2.10` puts the gateway on the same 24/7 machine as
+  the world (one host to keep alive, one more container on it), while
+  `192.0.2.12` is faster but is only powered on when someone works on it — which
+  would make "the models are reachable" a property of the working day. Not decided
+  by this session: the owner's call.
 
 **Next unit in this area.** The hot state is still one row of JSON (4.3 MB at tick
 72 000): bounded, but a shape that does not survive ten thousand bodies. The next

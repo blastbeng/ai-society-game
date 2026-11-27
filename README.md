@@ -11061,6 +11061,17 @@ claimed for this session**: the deployed world needs a real login, and the art
 gate was last exercised in session 94 on the x86 host; the renderer is unchanged
 by this session (no file under `apps/web` was touched).
 
+**The same day, 16:24 UTC — the cold boot, on the owner's word.** `reboot` was
+issued after a snapshot had just been confirmed (tick 72 421, 7 943 693 B,
+16:23:06), so the test asked the honest question — *does a machine with an empty
+RAM come back as a world?* — without throwing away a quarter of an hour of
+simulation to prove it. Result: ssh in **32 s**, tmpfs empty, `[backup] restored
+world.db.gz (latest)`, `/data/world.db` 65 646 592 bytes, world resumed at tick
+72 430.95 and ticking, 3 823 events, 5 031 journal entries, the first post-boot
+snapshot uploaded by itself, all 25 containers of the host back, public health
+**200**. The lost slice is the 16 ticks between the freeze and the reboot — which
+is what the parameter means.
+
 **2026-11-26, session 91 — the x86 host was online, and every verification ran
 there.** `ssh ops@192.0.2.12` answered; the working copy is
 `/home/ops/ai-society-game`, synchronised over git from the bare mirror and
@@ -12090,13 +12101,20 @@ the Pi; `CHROMIUM_PATH` selects the binary.
   (`WORLD.SAVE_SECONDS`, 10 s) instead of stretching with the budget. That is
   CPU spent re-serialising a state that costs no card wear — measurable, bounded,
   and the reason the 10 s cadence was kept rather than fought in this session.
-- **The host reboot path is not yet exercised** (declared 2026-11-27, session 95).
-  The mount unit, `docker-stacks.target`, the stack's own `restart` policy and the
-  restore gate have each been verified on their own (the container was restarted
-  three times), but a **cold boot of the machine** — the one path where the tmpfs
-  is genuinely empty and the world comes only from the cloud — needs a maintenance
-  window: Jellyfin, Nextcloud, swag and the wedding site share that host, so it is
-  the owner's call when, not the agent's.
+- **The host reboot path was exercised on 2026-11-27 at 16:24 UTC** (session 95,
+  by decision of the owner), and what it cost is the snapshot window and nothing
+  else: `reboot` at 16:24:5x, ssh answering again **32 s** later, the tmpfs empty,
+  the container `[backup] restored world.db.gz (latest)` and `/data/world.db` at
+  65 646 592 bytes; the world resumed at tick **72 430.95** from a snapshot frozen
+  at **72 421** and kept ticking, the chronicle at 3 823 events and the journal at
+  5 031 entries, i.e. the state of the last snapshot plus the couple of minutes
+  since the boot; the first post-boot snapshot had already uploaded on its own
+  (`uploaded: 1`, 7 943 708 B, `history` 10); all 25 containers of the host were
+  back and `https://game.example.com/api/health` answered **200**. What
+  remains true is the bound, not an unknown: a reboot costs at most
+  `BACKUP_SNAPSHOT_SECONDS` of world (this one cost ~16 ticks because it was taken
+  right after a snapshot), and the host's other stacks (Jellyfin, Nextcloud, swag,
+  the wedding site) stop for the duration of the boot.
 - **The compose file no longer shares a Docker network with LiteLLM** (declared
   2026-11-27, session 95). The `litellm_default` and `ai-mcp` external networks
   were removed because the new host has neither; the gateway is reached through
