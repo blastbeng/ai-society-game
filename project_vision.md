@@ -6237,3 +6237,49 @@ outcome happened beats the measured label is measurable with
 Per-body checkpoints beyond the shared record, and the S5 clause "two individuals
 diverge" beyond outcomes (their situations differ; the weights are one by
 design) — unchanged from session 49. (3) The emphasis-range question above.
+
+## Session 92 — the water's level belongs to the basin, not to the cell (2026-11-27)
+
+**Decision.** The hydrology decides a lake's *level* on a coarse cell
+(`HYDRO_CELL_TILES`); the *shore* is the per-tile ground crossing that level, and
+nothing else. `waterAt` therefore no longer reads `lakeSurface[cell]` and compares
+the tile against it — that made the first water a player sees an eight-tile
+rectangle, one straight side per cell edge. The level at a tile is the level of
+the **basin the tile's cell belongs to**: the priority flood already gives every
+cell one water table (`cellSurface`), so "same basin" is *equality of tables*, not
+an interpolated ramp and not a threshold. Two consequences are now law:
+
+1. **A water surface is flat.** No bilinear interpolation between cell centres,
+   ever: a ramped surface is water climbing a slope, which §"Hydrology" forbids.
+   The first implementation of this unit interpolated, tilted the surface and
+   invented a 16.4 m lake across a gorge (seed 7, −1416, 1056), caught by
+   `waterreach.test.ts` before it could ship. The cap at `LAKE_SHORE_REFINE_M`
+   (2.5 m) is what keeps the rim out of the foot of a cliff the lake stands
+   beside; the basin test is what keeps it out of a hollow that drains elsewhere
+   (one-tile puddle at seed `society`, −3783, −829).
+2. **A reading of the field is not a stored array.** The refined shore is derived
+   from `heightAt` + the block's cell tables on every call; no water tile is ever
+   written into the state, so the infinite, seed-derived world of §"World map"
+   still holds and the snapshot is still parameters + mutable state.
+
+**Two invariants this cost, both recorded as mechanisms and not as prose.**
+
+- **Nobody wakes in the water.** `SPAWN_DRY_RADIUS_TILES` (9) covers the band's
+  own scatter (`BODY.BAND_SCATTER_TILES` = 7): every tile within it must be land,
+  and `spawnBand` answers a scatter point the shore has taken with the spawn
+  itself. The 5×5 test this replaced let six of eighteen people wake in a lake
+  whose edge ran through the middle of the camp (seed 20260101). Cost, measured:
+  ~254 `waterAt` reads per candidate, 2.5–6 s per uncached seed.
+- **A front walks its own line.** A fire's step is read **one tile at a time**, as
+  a raster walk of the segment plus the two tiles a diagonal step passes between.
+  A count of evenly spaced probes in *radius* is not a walk: rounding skips tiles
+  at every corner and a stride coarser than a tile skips most of them (a 16-minute
+  call at 8 tiles a minute is 131 tiles against 24 probes). The old code ran a
+  front 179 tiles across a lake. `FIRE.MAX_STEP_TILES` (256) bounds a *call*, not
+  the world: a longer step is walked next call.
+
+**Trade-off accepted.** The spawn search is ~2× dearer per seed (a disc of 254
+tiles instead of 25). It runs once per world and is deterministic, so the price is
+paid at generation and never in the tick. **Kept** as measured: the pond's rim is
+now the terrain's contour (87 → ~199 tiles, no straight side), and the two
+defects above were real, observable and are now tests.

@@ -604,6 +604,49 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
   return { d: Math.hypot(px - cx, py - cy), t };
 }
 
+/**
+ * The level a lake stands at, read at the tile instead of at the cell.
+ *
+ * The hydrology decides the *level* on a coarse cell (`HYDRO_CELL_TILES`) and the
+ * flood already says, for every cell, the height its water stands at before it
+ * spills (`cellSurface`): the same number for every cell of a basin, and the
+ * lake's own level for the cells the flood calls a lake. A water surface is flat,
+ * so the level at a tile is the level of the basin its cell belongs to — never a
+ * value interpolated between two basins, which would tilt a lake.
+ *
+ * The shore is then the ground's own contour below that flat level, which is why
+ * a pond is a shape instead of the eight-tile square of a cell. Only a cell of
+ * the lake's own basin may be refined into water: a cell whose table stands
+ * higher (the cliff wall behind the lake) or lower (a hollow that drains
+ * somewhere else) is not a bank the water can stand against, and it stays land
+ * whatever the tile under it does.
+ *
+ * `NaN` where no lake of this cell's basin stands within a cell of it.
+ */
+function lakeLevelAt(block: HydrologyBlockView, x: number, y: number): number {
+  const n = block.coreCells;
+  const ci = clamp(Math.floor((x - block.coreOriginX) / block.cellTiles), 0, n - 1);
+  const cj = clamp(Math.floor((y - block.coreOriginY) / block.cellTiles), 0, n - 1);
+  const own = cj * n + ci;
+  const ownLake = block.lakeSurface[own];
+  if (!Number.isNaN(ownLake)) return ownLake;
+  const table = block.cellSurface[own];
+  if (!Number.isFinite(table)) return NaN;
+  for (let dj = -1; dj <= 1; dj++) {
+    const j = cj + dj;
+    if (j < 0 || j >= n) continue;
+    for (let di = -1; di <= 1; di++) {
+      const i = ci + di;
+      if (i < 0 || i >= n) continue;
+      const lake = block.lakeSurface[j * n + i];
+      // One basin holds one water table: a lake a cell away standing at this
+      // cell's own table is the water this cell's ground would hold.
+      if (!Number.isNaN(lake) && Math.abs(lake - table) <= WORLD.LAKE_BASIN_EPS_M) return lake;
+    }
+  }
+  return NaN;
+}
+
 /** Water at a tile, in the authoritative elevation field. */
 export function waterAt(
   seed: number,
@@ -644,10 +687,17 @@ export function waterAt(
     return { kind: null, surface: h, depth: 0 };
   }
 
-  const cell = cj * coreCells + ci;
-  const lakeLevel = block.lakeSurface[cell];
+  // The level is read at the tile and the shore is the ground's own contour. In
+  // the cell the flood calls a lake the water may be as deep as the basin; in a
+  // cell of the same basin that the flood calls dry it is the rim of the water
+  // and no deeper than a shore (`LAKE_SHORE_REFINE_M`), which is what keeps a
+  // lake out of the foot of a cliff it happens to stand beside.
+  const lakeLevel = lakeLevelAt(block, x, y);
   if (!Number.isNaN(lakeLevel) && h < lakeLevel - WORLD.LAKE_MIN_DEPTH_M) {
-    return { kind: 'lake', surface: lakeLevel, depth: lakeLevel - h };
+    const deep = !Number.isNaN(block.lakeSurface[cj * coreCells + ci]);
+    if (deep || h > lakeLevel - WORLD.LAKE_SHORE_REFINE_M) {
+      return { kind: 'lake', surface: lakeLevel, depth: lakeLevel - h };
+    }
   }
 
   let best: RiverSegment | null = null;

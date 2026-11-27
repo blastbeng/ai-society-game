@@ -149,20 +149,30 @@ describe('weather acts on bodies with measurable effects', () => {
     // The hour is chosen for both halves of the weather: cold air *and* wind.
     // A windbreak is worth nothing in a calm — it removes wind, not heat — so a
     // test that only looks for the coldest hour proves nothing about shelter.
+    // Ten days of nights and days, not one: the spawn the seed chooses has its
+    // own weather, and a valley can be calm through a whole night. What the test
+    // needs is one cold *windy* hour, and the question is the mechanism's (does a
+    // windbreak keep heat in?) — not whether this particular hillside is breezy
+    // at three days.
     let t = 3 * 1440;
     let best = 0;
     let bestAir = Infinity;
-    for (let h = 0; h < 24; h++) {
-      const probe = environmentFor(world, cold, 3 * 1440 + h * 60);
-      if (probe.airC >= 16) continue;
-      const score = probe.windSpeed * (16 - probe.airC);
-      if (score > best) {
-        best = score;
-        bestAir = probe.airC;
-        t = 3 * 1440 + h * 60;
+    let bestWind = 0;
+    for (let d = 2; d <= 12; d++) {
+      for (let h = 0; h < 24; h++) {
+        const probe = environmentFor(world, cold, d * 1440 + h * 60);
+        if (probe.airC >= 16) continue;
+        const score = probe.windSpeed * (16 - probe.airC);
+        if (score > best) {
+          best = score;
+          bestAir = probe.airC;
+          bestWind = probe.windSpeed;
+          t = d * 1440 + h * 60;
+        }
       }
     }
     expect(bestAir).toBeLessThan(16);
+    expect(bestWind).toBeGreaterThan(1.5);
     const open = environmentFor(world, cold, t);
     expect(open.windSpeed).toBeGreaterThan(1.5);
     // The same air, with and without the windbreak the world offers.
@@ -392,9 +402,11 @@ describe('a place is reached on foot', () => {
     const spawn = findSpawn(42);
     const world = new BodyWorld(42);
     const body = spawnBand(42, spawn, 0, world)[0];
-    // The body stands on the poorest ground in sight and aims at richer ground
-    // it is not standing on: what it gathers is the ground under its feet, not
-    // the patch it named.
+    // The body stands on the *richest* ground in sight and aims at the poorest
+    // it can name: what it gathers is the ground under its feet, not the patch it
+    // named. The rate is the tile's own productivity to the calorie, so the two
+    // places must differ by more than the tolerance for the test to say
+    // anything — the meadow's spread is small but it is not zero.
     let poorest: { x: number; y: number; food: number } | null = null;
     for (let dy = -40; dy <= 40; dy++) {
       for (let dx = -40; dx <= 40; dx++) {
@@ -407,25 +419,30 @@ describe('a place is reached on foot', () => {
     }
     expect(poorest).not.toBeNull();
     let rich: { x: number; y: number; food: number } | null = null;
-    for (let dy = -40; dy <= 40 && !rich; dy++) {
+    for (let dy = -40; dy <= 40; dy++) {
       for (let dx = -40; dx <= 40; dx++) {
         const x = Math.round(spawn.x) + dx;
         const y = Math.round(spawn.y) + dy;
         if (Math.hypot(x - poorest!.x, y - poorest!.y) < 3) continue;
         const sense = world.local(x, y);
-        if (sense.walkable && !sense.water && sense.food > poorest!.food + 0.1) { rich = { x, y, food: sense.food }; break; }
+        if (!sense.walkable || sense.water) continue;
+        if (!rich || sense.food > rich.food) rich = { x, y, food: sense.food };
       }
     }
     expect(rich).not.toBeNull();
-    body.x = poorest!.x;
-    body.y = poorest!.y;
+    expect(rich!.food).toBeGreaterThan(poorest!.food);
+    // Far enough apart that a body gathering at the named place would be told
+    // apart from one gathering where it stands.
+    expect((rich!.food - poorest!.food) * BODY.FORAGE_KCAL_PER_PRODUCTIVITY).toBeGreaterThan(4);
+    body.x = rich!.x;
+    body.y = rich!.y;
     const feet = world.local(Math.round(body.x), Math.round(body.y)).food;
-    expect(rich!.food).toBeGreaterThan(feet + 0.05);
+    expect(feet).toBeGreaterThan(poorest!.food + 0.01);
     body.energyKcal = glycogenCapacity(body) * 0.1;
     body.action = 'forage';
     body.engaged = true;
-    body.goalX = rich!.x;
-    body.goalY = rich!.y;
+    body.goalX = poorest!.x;
+    body.goalY = poorest!.y;
     body.actionUntil = 0;
     const before = body.energyKcal;
     stepBodies(world, [body], 0, 0.05);

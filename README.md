@@ -891,13 +891,15 @@ World (`packages/world/src/params.ts`):
 | `HYDRO_BLOCK_TILES` | `512` | hydrology computation window |
 | `HYDRO_WINDOW_TILES` | `1536` | window incl. margin, so upstream area is not cut |
 | `LAKE_MIN_DEPTH_M` | `0.35` | below this a depression is not a lake |
+| `LAKE_SHORE_REFINE_M` | `2.5` | the deepest a lake's rim may reach into a cell the coarse flood calls dry — a shore, never the foot of the cliff behind the lake (session 92) |
+| `LAKE_BASIN_EPS_M` | `0.01` | two cells whose flood table agrees to within this are one basin: a water surface is flat, so a lake may only stand water in a cell of its own basin |
 | `RIVER_ACCUM_CELLS` | `22` | catchment at which a stream is drawn as a river |
 | `RIVER_MIN/MAX_WIDTH_TILES` | `1.7` / `4.2` | river ribbon width |
 | `RIVER_BED_CARVE_M` | `1.6` | bed cut below the water surface |
 | `SEA_BED_LIFT_M` | `22` | how much the sea's own deposit lifts its floor in deep water (session 82) |
 | `SEA_BED_RUN_M` | `30` | the depth over which that deposit runs out; the spine near the shore is `1 − lift/run` of the relief's own |
 | `SEA_BED_SHEET_MIN_M` | `0.25` | the thinnest sheet of sea water the world holds above its floor |
-| `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100, mountains ≤ 420 tiles, 9–23 °C, 2–110 m, slope ≤ 1.6 m/tile, ≥ 20/25 dry tiles, < 30 % steep ground |
+| `SPAWN_*` | see file | deterministic spawn search: radius 4800, step 96 tiles, water ≤ 100 tiles and reachable, mountains ≤ 420 tiles, 18–30 °C, 2–110 m, slope ≤ 1.6 m/tile, **every tile within `SPAWN_DRY_RADIUS_TILES` (9) dry** so no member of the band wakes in the water (session 92), < 30 % steep ground |
 | `REAL_SECONDS_PER_DAY` | `7200` | one simulated day at 1× lasts two real hours |
 | `SPEED_PRESETS` / `MAX_SPEED` | `1, 2, 4, 8 … 524288` / `524288` | the observation ladder (20 rungs, doubling), read by the UI dropdown and by the API schema (which accepts `0.25 … MAX_SPEED`). A rung is a *request*: the world answers it with the fastest one it can live (`maxLiveSpeed`, session 83) |
 | `BAND_SLICES_MAX` | `8` | physiology slices the band may live in one tick — the pace a tick can pay for a body's life |
@@ -1583,6 +1585,80 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-27, session 92 — a lake's edge is its basin's contour, and the front walks its own line
+
+The first water a player sees is the pond beside the spawn, and it was drawn as a
+**rectangle**: eight tiles of straight edge per cell. The hydrology decides the
+water's *level* on a `HYDRO_CELL_TILES` (8) cell, and `waterAt` read that same
+level back per cell, so the water ended where the cell ended. The level is now
+read at the tile and the shore is the ground's own contour — the tile is water
+when its ground stands below the level its own basin holds.
+
+**A surface is flat, so the level is a property of the basin.** `lakeLevelAt`
+(`packages/world/src/hydrology.ts`) reads the cell the tile is in: a lake cell
+answers with its own level; a cell the flood calls dry answers only if a lake
+within one cell stands at *exactly* that cell's own flood table
+(`LAKE_BASIN_EPS_M`), which is the same basin — the priority flood gives every
+cell of a basin one table, so this is equality, not a threshold. A cell whose
+table stands higher (the cliff wall behind the lake) or lower (a hollow that
+drains elsewhere) is land whatever the tile under it does, and the rim a dry cell
+may take is capped at `LAKE_SHORE_REFINE_M` (2.5 m) — a shore, not the foot of a
+cliff. Measured on the preview seed: the spawn pond went from **87 tiles in rows
+of 3→9 with one straight side per cell** to **197–201 tiles in rows of
+5,5,7,6,6,7,7,8,8,9,9,9,10,8,7** — an organic rim; 62 % of its water now sits in
+cells the coarse flood calls dry, which is exactly the band this unit opened.
+
+The first two attempts at this failed and their failures are the reason the rule
+is written as a basin test. Interpolating the level bilinearly between cell
+centres tilted the surface (water climbing a ramp, which the hydrology section
+forbids) and invented a **16.4 m lake** at `BEYOND_NINETY_SIX` (seed 7, −1416,
+1056): a ramp across a gorge, caught by `waterreach.test.ts`. Excluding only
+"cells whose table is far below the cap" still left single-tile puddles in the
+hollow behind a cliff (seed `society`, −3783, −829: one tile, 1.39 m deep, its own
+cell's table 54 m above the lake's 46.9). A basin's table is either the lake's or
+it is not.
+
+**Two defects the wider water exposed, both fixed in the mechanism.**
+
+1. *A band that woke in the lake.* `spawnBand` scatters eighteen people over
+   `BODY.BAND_SCATTER_TILES` (7) around the spawn, while the spawn search only
+   required the 5×5 block underfoot to be mostly dry. With the shore running to
+   the terrain's contour, six of eighteen people woke standing in a lake
+   (seed 20260101, spawn 4128,−1248: the camp was under 1.02 m of water, and
+   `ignitionRefusal` answered `WET_GROUND` for all 5 760 sampled minutes — the
+   whole band's ground was water). The search now requires **every tile within
+   `SPAWN_DRY_RADIUS_TILES` (9) to be land**, and `spawnBand` will not place a
+   body on a water tile: a scatter point the shore has taken is answered with the
+   ground the band was born on. Cost: the search samples a disc of 254 tiles per
+   candidate (~2.5–6 s per uncached seed, once per world).
+2. *A front that stepped over a one-tile water finger.* `advanceFire` walked its
+   step by reading the ground at `GROUND_PROBES` (24) evenly spaced points of the
+   *radius*, then rounding them to tiles: a step longer than 24 tiles (a 16-minute
+   call at 8 tiles a minute is 131) took a 5.5-tile stride and read one tile in
+   six, and even a one-tile stride skipped a tile wherever the ray passed a
+   corner. A fire ran 179 tiles across a lake at (−1752, −1353) with sector 23
+   spent *on the far bank*. The step is now **one read per tile of the path**
+   (a raster walk of the segment, plus the two tiles a diagonal step passes
+   between), with `FIRE.MAX_STEP_TILES` (256) as the most ground one call may
+   walk — a call asking for more is a call for more than a tick, and the head
+   finishes the rest next time. `GROUND_PROBES` is gone: a probe count is not a
+   walk.
+
+**Tests.** New `packages/world/test/shoreline.test.ts` (2 cases) holds the two
+halves: the rim *is* refined into the cell next door and is never deeper than
+`LAKE_SHORE_REFINE_M`, and water stands only in its own basin (each wet tile's
+cell table equals its surface or is a lake), with the largest body of each level
+holding > 60 % of it — beaches and islands split a rim, a leak does not. Both fail
+on the old code (`refined = 0`) and pass now. Four existing tests had to be fixed
+because they had written down a world that moved: `body.test.ts` looked for a
+tile 0.1 more productive than the poorest in sight (the new spawn is a uniform
+meadow: 0.5038–0.5160, a 0.012 spread — it now stands on the *richest* tile and
+names the poorest, which the 1 400 kcal/unit rate still separates by 17 kcal) and
+looked for a cold windy hour on day 3 only (it now searches ten days);
+`groundedit.test.ts` dug a lake tile three tiles from the spawn where the file had
+already worked the ground (the cooldown answered `TOO_SOON`), and its act's place
+is *where the stroke begins*, so the stroke now begins on the water.
 
 ### 2026-11-26, session 91 — the batch is asked of the chain, and a reload is the same mind
 
@@ -7691,6 +7767,52 @@ the place button under it.
   (`scripts/capture.mjs` + system Chromium), not from `playwright-mcp-remote`.
 
 ## 6. Audits of this session
+
+### Session 92 — audits (2026-11-27)
+
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. `MAX_*` names in those trees: `MAX_STEP_MINUTES`,
+  `MAX_SPEED`, `MAX_IN_FLIGHT`/`MAX_INFLIGHT`, `MAX_ARRIVED`, `MAX_WEIGHT`,
+  `MAX_RADIUS`, `MAX_ZOOM_OUT` and this unit's `MAX_STEP_TILES` (256) — all
+  per-call or per-widget budgets, none of them a bound on the simulated state.
+  `MAX_STEP_TILES` is the most ground **one `advanceFire` call** may walk; a fire
+  that would run further is walked next call, and the fire, its radii, its scar
+  and the band are untouched. Water is not stored per tile: the lake mask is a
+  `Float32Array` of `512²/8²` cells per block, rebuilt from the seed, and the
+  refined shore is a *reading* of that field, not an array of water tiles.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|level ?up|game ?over|campaign|chapter|ending|score)\b'`
+  over the same four trees → 32 hits, all legitimate and unchanged in kind: 27
+  `score` (the spawn search's own ranking of candidate places, `spawn.ts`; the
+  advantage score of a policy sample), 4 `ending` and 1 `game over` in prose
+  (`extinct.ts`: "a band that dies out is not a game over: the world goes on";
+  `scar.ts`, `bodysprite.ts`, `i18n.ts`, `fault.ts`: "ending in a wall", "the
+  fast chain ends at the small text model"). No hit names a goal, a quest, a
+  level or a progression of the player. No state machine ends the world: the two
+  new bounds (`LAKE_SHORE_REFINE_M`, `MAX_STEP_TILES`) bound a *reading* and a
+  *call*, and the world's clock is untouched. Nothing in this unit touches the
+  UI, so no interface element can have started asking the player for a goal.
+  Idle run: the world runs untouched by construction — this unit changed the
+  water the band drinks, the shore it walks and the ground a fire stops on; the
+  suite's own idle runs (`reproduction.test.ts` 400 days, `fire-life.test.ts`
+  4 days of `stepRuntime`) are green, and the chronicle keeps filling with the
+  births, deaths, fires and weather the simulation produces.
+- **2D isometric audit.** No renderer, camera, sprite or asset was touched. The
+  elevation field is the same `heightAt` field this unit reads for the shore, and
+  the changed reading feeds the *drawn* water through the same `waterAt` the map
+  already used: no new 3D, no mesh, no tilt. A body still stands on the ground
+  the map paints under it, because the band is now guaranteed to stand on land.
+- **Scale audit.** Nothing in this unit changes `TILE_PX`, `HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS` or `DEFAULT_ZOOM`; the floors of §"Scale, legibility and
+  following an NPC" still hold at every zoom level.
+- **Verdicts.** `hydrology.ts` (`waterAt` + `lakeLevelAt`): **rewritten** — the
+  per-cell level is wrong by construction. `spawn.ts` (`dryGround`): **fixed** —
+  a 5×5 test cannot protect a 7-tile scatter. `body.ts` (`spawnBand`): **fixed** —
+  no body wakes in water. `fire.ts` (`advanceFire`): **rewritten** — a probe count
+  is not a walk. `params.ts`: `GROUND_PROBES` **deleted**, `MAX_STEP_TILES` added.
+  Tests: `shoreline.test.ts` **new**; `body.test.ts`, `groundedit.test.ts`
+  **fixed** (their numbers belonged to a spawn that moved); `fire.test.ts`
+  (both) and `fire-life.test.ts` **kept** and green.
 
 ### Session 91 — audits (2026-11-26)
 

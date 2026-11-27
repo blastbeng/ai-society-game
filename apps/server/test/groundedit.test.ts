@@ -138,6 +138,12 @@ describe('a hand may work on wet ground', () => {
       for (let a = 0; a < 32; a++) {
         const x = Math.round(spawn.x + Math.cos((a / 32) * Math.PI * 2) * r);
         const y = Math.round(spawn.y + Math.sin((a / 32) * Math.PI * 2) * r);
+        // The tests above work the ground beside the spawn (`spawn ± 3`, brush 3
+        // and stroke 6), and the world will not move the same ground twice inside
+        // the cooldown: the water this test digs must be a piece the file has not
+        // touched. The shore now runs to the terrain's contour, so a lake tile can
+        // stand three tiles from the spawn where it used to stand fifteen.
+        if (Math.hypot(x - spawn.x, y - spawn.y) < 20) continue;
         if (avoid && Math.hypot(x - avoid.x, y - avoid.y) < away) continue;
         const w = waterAt(rt.row.seed, x, y, undefined, rt.sim.ground);
         if (w.kind === 'lake' && w.depth > 0.8) return { x, y, depth: w.depth };
@@ -150,9 +156,12 @@ describe('a hand may work on wet ground', () => {
     const lake = findLake();
     expect(lake, 'a lake within reach of the spawn').not.toBeNull();
     dugAt = lake!;
+    // The act's place is where the stroke *begins*, so the stroke begins on the
+    // water and runs into the bank: the centre the act reports is then the bed
+    // that was dredged.
     const res = await ground({
       x: lake!.x, y: lake!.y, depthM: 4, spreadTiles: 8,
-      stroke: drag(lake!.x, lake!.y, 2), brushRadius: 2, mode: 'dig',
+      stroke: [lake!.x, lake!.y, lake!.x + 4, lake!.y], brushRadius: 2, mode: 'dig',
     });
     // The old tool answered 409 SHIFT_UNDERWATER here. The world now measures.
     expect(res.statusCode).toBe(200);
@@ -186,7 +195,7 @@ describe('a hand may work on wet ground', () => {
     expect(lake, 'a second lake within reach').not.toBeNull();
     const res = await ground({
       x: lake.x, y: lake.y, spreadTiles: 14,
-      stroke: drag(lake.x, lake.y, 5), brushRadius: 5, mode: 'fill',
+      stroke: [lake.x, lake.y, lake.x + 10, lake.y], brushRadius: 5, mode: 'fill',
     });
     expect(res.statusCode).toBe(200);
     const out = res.json() as GroundOut;

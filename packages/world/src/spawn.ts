@@ -334,8 +334,8 @@ function pickTile(
     if (t.temperature < WORLD.SPAWN_TEMP_MIN_C || t.temperature > WORLD.SPAWN_TEMP_MAX_C) continue;
     if (waterAt(seed, x, y, t.height).kind) continue;
     // A dry tile on a one-tile spit is not a good place to wake up: the first
-    // screen needs a patch of solid ground around the feet.
-    if (dryGround(seed, x, y) < 20) continue;
+    // screen needs solid ground under every member of the band.
+    if (!dryGround(seed, x, y)) continue;
     // Flat-to-gentle ground around the feet, not a ledge above a cliff.
     if (steepAround(seed, x, y) >= 0.3) continue;
     return { x, y, t, b };
@@ -355,7 +355,7 @@ function nearestDryGreen(seed: number): { x: number; y: number; t: ReturnType<ty
       if (!green(b)) continue;
       if (t.height < WORLD.SPAWN_ELEVATION_MIN_M || t.height > WORLD.SPAWN_ELEVATION_MAX_M) continue;
       if (waterAt(seed, x, y, t.height).kind) continue;
-      if (dryGround(seed, x, y) < 20) continue;
+      if (!dryGround(seed, x, y)) continue;
       return { x, y, t, b };
     }
   }
@@ -378,15 +378,23 @@ function steepAround(seed: number, x: number, y: number): number {
   return steep / n;
 }
 
-/** Count of dry tiles in the 5x5 block underfoot (20 of 25 is solid ground). */
-function dryGround(seed: number, x: number, y: number): number {
-  let dry = 0;
-  for (let j = -2; j <= 2; j++) {
-    for (let i = -2; i <= 2; i++) {
-      if (!waterAt(seed, x + i, y + j).kind) dry++;
+/**
+ * Whether the ground around the feet is dry over the whole of the band's
+ * scatter. A body of the band wakes within `BODY.BAND_SCATTER_TILES` of the
+ * spawn, and a bank two tiles from the centre is not enough: with the shore
+ * refined to the terrain's contour, six of eighteen people woke standing in a
+ * lake whose edge ran through the middle of the camp. Every tile of the radius
+ * must be land, and the water the spawn needs is still within reach.
+ */
+function dryGround(seed: number, x: number, y: number): boolean {
+  const r = WORLD.SPAWN_DRY_RADIUS_TILES;
+  for (let j = -r; j <= r; j++) {
+    for (let i = -r; i <= r; i++) {
+      if (i * i + j * j > r * r) continue;
+      if (waterAt(seed, x + i, y + j).kind) return false;
     }
   }
-  return dry;
+  return true;
 }
 
 function freshWaterDistance(seed: number, x: number, y: number): { distance: number; kind: 'sea' | 'lake' | 'river' | null } {

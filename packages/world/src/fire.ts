@@ -545,20 +545,47 @@ export function advanceFire(
     // tick crosses everything in between without ever having stood on it. So the
     // step is walked, one tile at a time, and it stops where the ground stops
     // carrying it, keeping what it took up to there.
-    const want = step.rate * dtMinutes;
     const first = FIRE.LOOKAHEAD_TILES;
-    const last = Math.max(want, first);
+    const want = step.rate * dtMinutes;
+    // One call walks at most `MAX_STEP_TILES` of ground; a tick that asks for
+    // more is a tick longer than the pace of the world, and the head finishes
+    // the rest on the next call rather than jumping the ground in between.
+    const last = Math.min(Math.max(want, first), first + FIRE.MAX_STEP_TILES);
     const span = last - first;
-    const probes = Math.max(1, Math.min(FIRE.GROUND_PROBES, Math.ceil(span) || 1));
+
+    // The line the head takes is walked tile by tile — a raster walk of the
+    // segment, not evenly spaced samples of it. Evenly spaced probes in *radius*
+    // are not evenly spaced on the lattice: rounding them to tiles skips a tile
+    // wherever the ray passes a corner, and a one-tile strip of water between two
+    // probes is a strip the front steps over. The walk below moves at most one
+    // tile in each axis per step, so no tile of the path is skipped.
+    const ax = fire.x + d.x * (r + first);
+    const ay = fire.y + d.y * (r + first);
+    const bx = fire.x + d.x * (r + last);
+    const by = fire.y + d.y * (r + last);
+    // One read per tile of the path: the walk moves at most one tile in each
+    // axis per step, so no tile it crosses is skipped by rounding.
+    const walked = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))));
+    const steps = Math.max(1, Math.min(walked, FIRE.MAX_STEP_TILES));
     let reached = 0;
     let ground: string | null = null;
-    for (let k = 1; k <= probes; k++) {
-      const at = first + (span * k) / probes;
-      const gx = Math.round(fire.x + d.x * (r + at));
-      const gy = Math.round(fire.y + d.y * (r + at));
+    let px = Math.round(ax);
+    let py = Math.round(ay);
+    for (let k = 1; k <= steps; k++) {
+      const s = k / steps;
+      const gx = Math.round(ax + (bx - ax) * s);
+      const gy = Math.round(ay + (by - ay) * s);
+      // A step that moves in both axes passes between two tiles: a flame that
+      // took it would have crossed ground it never stood on. Both of those tiles
+      // are read too, so a one-tile finger of water is a bank the front stops at
+      // and not a seam it slips through by the corner.
+      if (gx !== px && gy !== py) ground = groundRefusal(seed, gx, py) ?? groundRefusal(seed, px, gy);
+      if (ground) break;
       ground = groundRefusal(seed, gx, gy);
       if (ground) break;
-      reached = Math.min(at, want);
+      reached = Math.min(first + span * s, want);
+      px = gx;
+      py = gy;
     }
     radii[i] = r + reached;
     if (ground) {

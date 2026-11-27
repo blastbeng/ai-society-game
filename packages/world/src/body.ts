@@ -3681,6 +3681,13 @@ export function spawnBand(
       body.x = spawn.x;
       body.y = spawn.y;
     }
+    // Nor does anybody wake standing in the water. The spawn itself is dry land
+    // (`SPAWN_DRY_RADIUS_TILES`), so a scatter point the shore has taken is
+    // answered with the ground the band was born on.
+    if (world.tile(Math.round(body.x), Math.round(body.y)).water) {
+      body.x = spawn.x;
+      body.y = spawn.y;
+    }
     const tile = world.tile(Math.round(body.x), Math.round(body.y));
     body.level = levelOfHeight(tile.height);
   }

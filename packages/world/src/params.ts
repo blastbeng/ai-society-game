@@ -63,6 +63,21 @@ export const WORLD = {
   HYDRO_WINDOW_TILES: 1536,
   /** Water below this depth does not count as a lake surface. */
   LAKE_MIN_DEPTH_M: 0.35,
+  /**
+   * How deep a lake's edge may be refined into a cell the coarse flood calls
+   * dry. The hydrology decides the *level* on an 8-tile cell and the shore is
+   * where the per-tile ground crosses it, so the rim is drawn in the cell next
+   * to the lake too — a shore, a couple of metres deep, and never the foot of
+   * the cliff or of the valley on the far side of one.
+   */
+  LAKE_SHORE_REFINE_M: 2.5,
+  /**
+   * Two cells whose flood table agrees to within this are the same basin: the
+   * water stands at one level across it. Used to decide whether a cell the
+   * coarse flood calls dry is the lake's own rim or a hollow that drains
+   * somewhere else — the latter must never be lifted to the lake's level.
+   */
+  LAKE_BASIN_EPS_M: 0.01,
   /** Upstream area (in cells) at which a stream is drawn as a river. */
   RIVER_ACCUM_CELLS: 22,
   RIVER_MIN_WIDTH_TILES: 1.7,
@@ -99,6 +114,15 @@ export const WORLD = {
    * bank within this many tiles (see `reachableWater` in spawn.ts).
    */
   SPAWN_WATER_REACH_TILES: 10,
+  /**
+   * Every tile within this radius of the spawn must be dry land. The band wakes
+   * scattered over `BODY.BAND_SCATTER_TILES` (7), and with the shore drawn on the
+   * terrain's own contour a lake may reach the middle of the camp while the
+   * centre tile is still dry: a spawn whose people wake in the water is not a
+   * spawn. The water the first screen needs is still within
+   * `SPAWN_WATER_REACH_TILES`.
+   */
+  SPAWN_DRY_RADIUS_TILES: 9,
   SPAWN_REACH_EXAMINE: 48,
   /** Share of the ground around the spawn that must be wooded. */
   SPAWN_FOREST_SAMPLES: 0.3,
@@ -1800,17 +1824,20 @@ export const FIRE = {
   /** How far past the head of a sector its ground is read, in tiles. */
   LOOKAHEAD_TILES: 0.75,
   /**
-   * How many points along a step the ground is read at, at most. A sector takes
-   * its whole step inside one tick, so the ground it crosses in that step has to
-   * be read along the way: reading only the far end lets a front step over a
-   * lake and reach the dry bank beyond it. One read per tile for an ordinary
-   * step (a front moves a few metres a minute, a tick is minutes), and a stride
-   * coarser than a tile only for a step longer than this, which no fire on this
-   * planet makes. At 24 sectors this is at most ~576 tile reads per fire per
-   * tick, ~5 µs each on the Pi: a burning fire costs a few milliseconds of a
-   * tick, and a world without fire costs nothing.
+   * The most ground one call may walk a head over, in tiles. A sector takes its
+   * whole step inside one tick, so the ground it crosses has to be read along
+   * the way — reading only the far end lets a front step over a lake and reach
+   * the dry bank beyond it — and the walk must move at most one tile at a time,
+   * or rounding skips a tile wherever the ray passes a corner. The walk is
+   * therefore one read per tile, never a stride, and this is the ceiling on how
+   * far a single call can take the head: at 256× a tick is ~13 minutes and a
+   * front running at 8 tiles a minute wants ~100 of them, well inside it. A call
+   * asking for more than this is a call for more than one tick; the head takes
+   * what it can read and the rest waits. At 24 sectors this is at most ~6 100
+   * tile reads per fire per call, ~5 µs each on the Pi: a few milliseconds for a
+   * fast front on a coarse tick, and a world without fire costs nothing.
    */
-  GROUND_PROBES: 24,
+  MAX_STEP_TILES: 256,
   /** Wind at which the front runs at its full wind factor, m/s. */
   WIND_REF_MPS: 8,
   /** What a dead calm still does: a fire crawls without wind, it does not stop. */
