@@ -178,6 +178,36 @@ the same machine:
 This decision does not weaken determinism: the snapshot is the same snapshot, and
 what a replay needs (seed, generation parameters, state, journal) is in it.
 
+### 2026-11-27 — The model gateway leaves the Pi, and the game's host is where it goes
+
+Decided by the owner the same day. The gateway does **no local inference** — it is
+a proxy in front of cloud chains (openrouter → ollama-cloud → groq → gemini →
+synthetic) — so the only thing it needs from a host is to be **on**. It is not:
+today it runs on the Pi5 (`192.0.2.11`, unit `docker-compose@litellm.service`,
+stack `/opt/docker/compose/litellm`, image `litellm-headroom:local` built **arm64**
+there from `Dockerfile.litellm`, plus `postgres:17-alpine` and the `*-gw` sidecars,
+published on `4000`). So:
+
+- the gateway moves to **`192.0.2.10`**, as a stack in
+  `/storage/docker/stacks/litellm/` under the same `docker-compose@` template that
+  runs the world: one host to keep alive, one contract to restart;
+- the game keeps reaching it by its **published port**, never a container alias, so
+  the move is a one-line `LITELLM_BASE_URL` — and the world keeps running through a
+  gateway outage regardless, on the deterministic fallbacks;
+- the cost is real and is the reason this is a unit of work and not a command: the
+  image must be **rebuilt for x86_64**, the config that holds the keys must be
+  copied to the new host (mode 600, **outside the repository**), the `.env`
+  (`POSTGRES_PASSWORD`, `UI_USERNAME`) must follow, and the cutover is a
+  bring-up-verify-switch: bring the stack up on the new host, check
+  `/health/liveliness` and a real completion through a model of the chain, then flip
+  `LITELLM_BASE_URL` and restart the game; the old stack is **stopped, not
+  deleted**, until the new one has proven itself, so the rollback is putting one
+  variable back.
+
+**Not executed in session 95**: that session's unit was the world in RAM and its
+copy in the cloud, and it closed green. This decision is recorded so the next
+deployment session starts from a decided destination instead of a question.
+
 ---
 
 ## 2. Decision log
@@ -6671,8 +6701,9 @@ both images built there and relayed.
   a `litellm` stack on `192.0.2.10` puts the gateway on the same 24/7 machine as
   the world (one host to keep alive, one more container on it), while
   `192.0.2.12` is faster but is only powered on when someone works on it — which
-  would make "the models are reachable" a property of the working day. Not decided
-  by this session: the owner's call. What moving it concretely means: the gateway
+  would make "the models are reachable" a property of the working day. **The owner
+  chose `192.0.2.10` the same day** (standing decision above); the move itself is
+  the next deployment unit, not a leftover of this one. What moving it concretely means: the gateway
   is `litellm-headroom:local` (built from `Dockerfile.litellm`) plus
   `postgres:17-alpine`, published on `4000` by the unit
   `docker-compose@litellm.service`, **arm64 as built on the Pi**, with the keys in

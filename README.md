@@ -1725,6 +1725,21 @@ a future session must know that the prompt it is running was edited on this date
 backup file carries 14 tests of its own, including the two that this session
 learned the hard way.
 
+**What this unit leaves behind it, concluded or decided.** (1) The **cold boot was
+exercised for real** later the same day, on the owner's word — `reboot` right after
+a confirmed upload, ssh back in 32 s, tmpfs empty, restore from the cloud, the world
+at tick 72 430.95 from a snapshot frozen at 72 421, public health 200; the numbers
+are in §7 and the bound it proves is `BACKUP_SNAPSHOT_SECONDS`, not a surprise.
+(2) The **model gateway is decided to move to `192.0.2.10`** (standing decision
+*The model gateway leaves the Pi*): the owner's call, taken the same day, because a
+proxy that does no inference only needs its host to be on — and the Pi is not. It
+was **not** executed here: that is the next deployment unit, with the checklist in
+`project_vision.md` (x86_64 rebuild, config with the keys outside the repo, verify,
+then one variable), and until then the game keeps running against the Pi and
+weathers any gateway outage on the deterministic fallbacks. (3) The remaining shape
+debt is the hot state as one row of JSON, counted in §8 and still the next unit of
+simulation work.
+
 ### 2026-11-27, session 94 — the journal is a table, and a save is a budget
 
 **The journal is a table, and a save no longer grows with the age of the world.**
@@ -12118,9 +12133,20 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 - **The compose file no longer shares a Docker network with LiteLLM** (declared
   2026-11-27, session 95). The `litellm_default` and `ai-mcp` external networks
   were removed because the new host has neither; the gateway is reached through
-  its **published** port (`LITELLM_BASE_URL`, `http://192.0.2.11:4000/v1`). If
-  the gateway host moves, that variable must follow — there is no container alias
-  to fall back on.
+  its **published** port (`LITELLM_BASE_URL`, still `http://192.0.2.11:4000/v1`
+  at the time of writing). There is no container alias to fall back on, so the
+  variable must follow the gateway wherever it goes.
+- **The gateway is decided to move to `192.0.2.10`, and has not moved yet**
+  (decided 2026-11-27 by the owner; standing decision *The model gateway leaves the
+  Pi* in `project_vision.md`). It is a proxy over cloud chains, so what it needs
+  from a host is only to be on — and the Pi is not always on. The move is a unit of
+  work, not a command: rebuild `litellm-headroom:local` as **x86_64** (it is arm64
+  today), copy `config/config.yaml` to the new host (mode 600, outside the repo),
+  bring the `.env` along, start the stack there and verify a real completion, then
+  flip `LITELLM_BASE_URL` and restart the game; the old stack is stopped, not
+  deleted, so the rollback is one variable. Meanwhile the world runs unchanged
+  against `192.0.2.11` and survives any gateway outage on its deterministic
+  fallbacks.
 
 - **What is left of the write cost: the bodies, in one row** (declared 2026-11-27,
   session 93, after the journal split). A save now rewrites the hot state, which at
