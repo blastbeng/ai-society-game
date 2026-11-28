@@ -84,6 +84,8 @@ const poses = flag('poses');
 // line and sends it, which is how a transcript (and the body's answer, or the
 // deterministic fallback when the chain is off) appears in the shot.
 const talk = opt('talk', 'false') === 'true';
+// The sheet scrolls; `--sheet-bottom` takes the shot at its last section.
+const sheetBottom = flag('sheet-bottom');
 const talkSay = opt('talk-say', null);
 // A window of the game rather than the map: `--panel llm-providers` opens the
 // model gateway over the world and shows that tab. It needs `--login`: the
@@ -253,6 +255,16 @@ if (select || follow || talk) {
     [select, follow],
   );
   await page.waitForTimeout(600);
+}
+// A sheet is taller than the frame it is given: `--sheet-bottom` scrolls the panel
+// to its last section, so the shot can be of what a reader reaches by scrolling
+// (a practice, a memory, the dead) and not only of the head.
+if (sheetBottom) {
+  await page.evaluate(() => {
+    const el = document.querySelector('.map-body-sheet');
+    if (el) el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(400);
 }
 if (talk) {
   // The sheet's own door: words and matter live in a window of their own.
