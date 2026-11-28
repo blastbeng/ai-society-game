@@ -183,7 +183,7 @@ export function agreedDecision(choices: ReflexChoice[], cluster: CollectiveClust
  * Returns the ids that were actually given the intention: a member that died
  * while the question was being asked is not a participant any more.
  */
-export function applyCollective(members: Body[], decision: CollectiveDecision, tick: number): string[] {
+export function applyCollective(members: Body[], decision: CollectiveDecision, tick: number, need?: string): string[] {
   const given: string[] = [];
   for (const member of members) {
     if (member.cause) continue;
@@ -196,6 +196,11 @@ export function applyCollective(members: Body[], decision: CollectiveDecision, t
       issuedAt: tick,
       until: tick + COLLECTIVE.INTENT_MINUTES,
       sharedBy: members.length,
+      // What the decision is about, and the first of its hands. A body that
+      // joins it later copies both, so the chronicle can name the need and say
+      // how far from the group the order travelled.
+      need,
+      hops: 0,
     };
     member.intent = intention;
     given.push(member.id);

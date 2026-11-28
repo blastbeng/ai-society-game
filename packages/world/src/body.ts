@@ -1,5 +1,6 @@
 import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
+import { carriedDecisions } from './carry';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
@@ -409,7 +410,17 @@ export interface BodyView {
     verdict: 'learning demonstrated' | 'learning not yet demonstrated';
   } | null;
   /** The will in force on this body, as the sheet shows it: an order, not a goal. */
-  intent: { action: BodyAction; until: number; because: string; sharedBy: number } | null;
+  intent: {
+    action: BodyAction;
+    until: number;
+    because: string;
+    sharedBy: number;
+    /** The need a shared decision was about, if it was one. */
+    need: string | null;
+    /** How many hands the order has passed through (S4), and from whom. */
+    hops: number;
+    carriedBy: string | null;
+  } | null;
   /**
    * What this body has learned about the people it has met, strongest first.
    * The list is cut for the payload (`BOND_VIEW_MAX`) and `knows` says how many
@@ -450,7 +461,7 @@ export interface BodyEvent {
    * `camp` is a place being taken: a body that was sent to make a home has
    * arrived, and the world moves the band's place onto the ground it reached.
    */
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -2801,6 +2812,29 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       });
     }
   }
+  // A decision is a thing done, and doing it is visible: a body that sees the
+  // people who decided walk somewhere for the same reason falls in with them,
+  // and can be followed in turn (`carry.ts`). This is how an order taken by a
+  // group reaches bodies that were not there — no word, no messenger, no rank.
+  for (const told of carriedDecisions(bodies, tick)) {
+    events.push({
+      kind: 'collective',
+      bodyId: told.to[0],
+      severity: 0.18,
+      data: {
+        state: 'carried',
+        by: told.by,
+        to: told.to,
+        need: told.need ?? '',
+        action: told.action,
+        x: round(told.x, 1),
+        y: round(told.y, 1),
+        hops: told.hops,
+        size: told.sharedBy,
+        until: round(told.until, 1),
+      },
+    });
+  }
   // The dead give the air back what they borrowed. It is one pass over the
   // bodies that have stopped, at the same pace as the physiology of the ones
   // that have not: a corpse is not an event of the chronicle, it is a state of
@@ -3886,7 +3920,15 @@ export function bodyView(body: Body, tick: number): BodyView {
     // corpse is not learning from anything, and its last probe is not evidence.
     learning: !body.cause && body.policy ? learningView(body.policy) : null,
     intent: !body.cause && body.intent
-      ? { action: body.intent.action, until: round(body.intent.until, 1), because: body.intent.because, sharedBy: body.intent.sharedBy ?? 0 }
+      ? {
+        action: body.intent.action,
+        until: round(body.intent.until, 1),
+        because: body.intent.because,
+        sharedBy: body.intent.sharedBy ?? 0,
+        need: body.intent.need ?? null,
+        hops: body.intent.hops ?? 0,
+        carriedBy: body.intent.carriedBy ?? null,
+      }
       : null,
     bonds: bondViews(body),
     knows: Object.keys(body.bonds).length,

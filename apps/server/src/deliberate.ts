@@ -549,7 +549,7 @@ export class Deliberator {
       .filter((b): b is (typeof rt.sim.bodies)[number] => !!b && !b.cause);
     if (alive.length < COLLECTIVE.MIN_MEMBERS) return;
 
-    const given = applyCollective(alive, decision, tick);
+    const given = applyCollective(alive, decision, tick, cluster.need.fact);
     this.convened++;
     const diverged = choices.filter((c) => given.includes(c.id) && c.action !== decision.action).length;
     // An answer that came from a model is journaled: it is state, replay reads

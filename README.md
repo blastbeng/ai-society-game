@@ -675,7 +675,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, §6) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
-| S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
+| S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. From session 97 a decision **travels**: a body acting on a shared decision tells whoever stands within `CARRY_REACH_TILES` of it and has no plan of its own, one hand per step, up to `CARRY_HOPS`; the joiner inherits the action, the place, the need and the expiry, and the chronicle records the carrier. Measured: 36 / 80 carried orders in 20 days, 130 / 259 bodies told, 10 carriers, 2 hops. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
 | S5 — individuals that learn | **in progress (sessions 49 and 91: the mechanism, and the chain as its curator)** | `packages/policy`: one shared network (28 physical features → 12 ReLU → the body's 4 quiet verbs), one REINFORCE step with a running baseline and a documented exploration floor, a rollback that keeps the last good weights, a digest in the state hash, a training pool that is a window of a mind. Experiences are born only from a measured window of the body's own stores (`gainOf`), the step is taken once per hour of simulated time after the whole band has acted, and the proof is per body: its first `PROOF_WINDOW` outcomes against everything since, with a Welch confidence interval. Measured: 30 simulated days on seeds 1234 and 7 → **3 and 6 of 18 bodies "learning demonstrated"**, all four verbs still lived, the shared policy on the verb that pays (gathering, −0.06/h against −0.19 for idling), and the band's mean outcome turned from −0.22/h (collapsed weights) to +0.05/h at 60 days on seed 1234. Since session 91 the batch itself is chosen by **the chain, asked outside the tick** (`curationObservation` → zod → `BatchCuration` in the policy record, read once by the next step and journalled), with the world's own outcome-derived label (`labelBatch`: advantage × novelty × low-read × recency → credit) as the batch when the chain is off, late or refused. Still open: per-body checkpoints beyond the shared record, and the S5 clause "two individuals diverge" beyond outcomes (their *situations* differ; the weights are one by design) |
 | S6 — widening world | not started | migration, settlements, conflict |
 | S7 — deep time | not started | 1 000-year runs |
@@ -1319,6 +1319,8 @@ role or a procedure:
 | `MIN_MEMBERS` | `3` | fewer than this is a person, not a group |
 | `CADENCE_MINUTES` | `120` | how often the world looks for a group that must decide (simulated minutes) |
 | `INTENT_MINUTES` | `30` | how long the agreement binds the minds that took it |
+| `CARRY_REACH_TILES` | `4` | how close a body must stand to somebody acting on the decision to fall in with it (16 m) — a decision that travels on foot from hand to hand, never a broadcast |
+| `CARRY_HOPS` | `2` | how many hands an order may pass through before it is somebody's story and no longer the group's order (`0` is the group itself) |
 | `QUESTION_MEMBERS` | `8` | members described in full in the question a model is asked — a request budget, never a limit on who takes part |
 | `TRIGGER_DEPTH` | `1` | how far past the body layer's own threshold a need must be, in resolution steps of its own fact, before its group is worth asking |
 
@@ -1686,6 +1688,72 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-28, session 97 — a decision that reaches the people who were not there
+
+**A group could not grow.** `collectiveCandidate` finds the bodies that share a
+failing need within `COLLECTIVE.REACH_TILES`, `applyCollective` binds them for
+`INTENT_MINUTES`, and then the agreement was exactly as wide as the cluster it
+was taken in: nine bodies decided, nine bodies acted, and a tenth standing two
+tiles away with the same thirst never learned that anybody had decided anything.
+Every later unit of S4 — a norm, a sanction, an obligation, a leader — presumes
+that a decision can reach somebody who was not in the room, and nothing in the
+world could do that.
+
+**What was built** (`packages/world/src/carry.ts`, `carriedDecisions`): a body
+acting on a shared decision tells the bodies that stand within
+`COLLECTIVE.CARRY_REACH_TILES` of it **and hold no plan of their own**. The
+joiner inherits the decision's action, its place, its need and its expiry — the
+same minute the group agreed on, not a fresh thirty — and records the hand it
+came from (`carriedBy`), how many hands it has passed through (`hops`) and how
+many minds took it (`sharedBy`). Two rules make it a mechanism and not a
+broadcast:
+
+- **one hand per step.** The carriers are read before anything is handed out, so
+  a body told in this step cannot tell anybody in the same step: two hops take
+  two steps (`carry.test.ts`, "does not pass an order down a chain in one call").
+- **it changes the place, never the act.** A shared intention may only move the
+  *place* of an action the reflex was already taking (unchanged from session 27);
+  carrying adds no new action and no new permission, and a body that already has
+  a plan keeps it — an order is not an interruption.
+
+`COLLECTIVE.CARRY_HOPS` is where the world stops: an order that has passed
+through two hands is somebody's story, not the group's order, and the chain ends
+there instead of crossing the whole band along a line of neighbours.
+
+**What the world says about it.** `BodyView.intent` now carries `need`, `hops`
+and `carriedBy`; the inhabitant sheet adds *"decided together with N"* and
+*"seen and joined"*; the chronicle has a `collective` record with
+`state: 'carried'` that names the carrier, the joiners, the need in the reader's
+own words ("because they lacked Water"), the place and whether the order had
+already changed hands. Told as a decision, that record used to read *"0 people
+decided together"*; it is now told as what it is.
+
+**Measured** (`scripts/measure-collective.ts --days 20 --seeds 1234,7`, gateway
+off, the band stepped as the server steps it):
+
+| Seed | Groups | Carried orders | Bodies told | Carriers | Deepest hand |
+| --- | --- | --- | --- | --- | --- |
+| 1234 | 20 | 36 | 130 | 10 | 2 |
+| 7 | 20 | 80 | 259 | 10 | 2 |
+
+Every carried order was about the same need the group had agreed on
+(`body.water` in both runs). In these twenty days every group was unanimous, so
+no convened decision was news enough for the chronicle — the carried record is
+the first `collective` event these two runs produced, which is also the first
+time the chronicle says who carried a decision and who joined it.
+
+**Survival is not made worse** (`scripts/measure-demography.ts --days 400 --seeds
+1234`): at day 200, 15 of 18 alive, mean fat reserve 1.00 (all fifteen gaining),
+mean energy 0.90, five pregnancies, three deaths — all `hypothermia`, the oldest
+known cause. The mechanism can only move where a body walks for an act it had
+already chosen, so it cannot change what it eats or drinks except through that
+place.
+
+**Not claimed.** There is still no norm, no punishment, no obligation and no
+leadership: the joiner is free to drop the order on the next step, and nothing
+here makes a body refuse one. What exists is the channel a norm will have to
+travel on.
 
 ### 2026-11-27, session 96 — a rain you can see, and the ground is wet under it
 
@@ -8227,6 +8295,60 @@ the place button under it.
   (`scripts/capture.mjs` + system Chromium), not from `playwright-mcp-remote`.
 
 ## 6. Audits of this session
+
+### Session 97 — audits (2026-11-28)
+
+- **Unit of work.** A decision taken by a group now reaches bodies that were not
+  in it (`packages/world/src/carry.ts`, `carriedDecisions`), with provenance in
+  `Intention` (`need`, `hops`, `carriedBy`), one body-layer event per tell, the
+  chronicle told as what it is, and two documented parameters.
+- **Cap audit.** `grep -nE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `apps/server/src`, `apps/web/src` → **0**. The new
+  parameter that could be mistaken for a cap, `COLLECTIVE.CARRY_HOPS` (2), is
+  **not** one: it bounds how far *one decision* travels, not how many decisions,
+  bodies, settlements or concepts may exist, and it is documented in
+  `params.ts`, in §4 and in the session's decision. `slice(` occurrences in the
+  three trees are unchanged by this session (the diff adds none) and each of them
+  remains a payload, atlas, draw-order or message bound, never a bound on the
+  simulated state.
+- **Sandbox audit.** `grep -rniw 'objective|quest|mission|victory|defeat|score|achievement|unlock|campaign|chapter|ending'`
+  over `packages/world/src`, `apps/server/src`, `apps/web/src` → **24 hits, all
+  ordinary English**: `score` is the spawn search's ranking (`spawn.ts`) and the
+  policy's advantage metric (the word is the metric's name, never a player
+  score), `ending` is *"instead of ending in a wall of ground"* and
+  `endsWith`-style prose, the rest are comments saying what a number is **not**
+  (`"No number here is a goal, a score or a …"`). No hit names a goal, a level,
+  an unlock or an ending of the game. No state machine ends the world: the
+  session adds no state machine at all — it adds one intention field, one pure
+  function and one chronicle record. No UI element asks the player for a goal:
+  the only UI changes are one clause in the inhabitant sheet ("decided together
+  with N" / "seen and joined") and the carried record in the chronicle, both of
+  which describe what an *inhabitant* did. **Idle run**: `measure-collective.ts`
+  steps the band with the gateway off and nobody acting — in 20 simulated days it
+  produced **20 groups and 36 / 80 carried orders** on two seeds, and the
+  chronicle of each run holds the carried records with their carriers and joiners.
+- **2D isometric audit.** No renderer, no camera, no asset, no projection
+  changed: the diff touches `render/world.ts` only to describe three new optional
+  fields of a body's intention in the type the renderer already reads. Elevation
+  levels, y-sorting, per-object shadows and north-up are untouched by this
+  session; the audit of session 96 stands, and `apps/web/test/iso.test.ts`,
+  `follow.test.ts` and `bodysprite.test.ts` are green in this run.
+- **Scale audit.** No sprite, zoom level or camera behaviour changed. The floors
+  hold by construction (`HUMAN_HEIGHT_PX`, `ZOOM_LEVELS` untouched) and
+  `apps/web/test/follow.test.ts` + the `bodyPx` floors in the harness are green.
+- **Art gate.** The UI change is two clauses of text in the sheet and one
+  chronicle record; no colour, font, spacing or asset was added, and the record
+  is built from the same dictionary as every other. The tiling/palette tests are
+  green; the screenshot pair from session 96 is unchanged by this session, and
+  the deployed instance was re-checked after the rollout (see §7).
+- **Purity tests.** `apps/web/test/purity.test.ts` and
+  `packages/world/test/purity.test.ts` green: the new module imports nothing
+  outside `params`, `will` (type) and `body` (type) and reads no clock, no
+  `Math.random`, no network. `carry.test.ts` proves determinism directly (the
+  same band tells the same bodies twice).
+- **Determinism/replay.** `apps/server/test/collective.test.ts` — *"carries the
+  same order to the same body twice: a decision is not a race"* — steps two
+  runtimes from one seed and asserts one `stateDigest`.
 
 ### Session 95 — audits (2026-11-27)
 

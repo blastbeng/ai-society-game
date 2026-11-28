@@ -22,6 +22,7 @@
 
 import type { ChronicleEvent } from '../types';
 import type { Lang } from '../i18n';
+import { factName } from './technique';
 
 /** One labelled number of a record, as the details panel shows it. */
 export interface Fact {
@@ -99,6 +100,8 @@ const T = {
     namedWord: 'named a thing the band does',
     namedPeople: 'named the people who had no name',
     decided: 'people decided together',
+    joinedCarried: 'fell in with a decision',
+    atSecondHand: 'the order had already changed hands',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     stormFormed: 'A storm formed.',
@@ -133,6 +136,7 @@ const T = {
       sex: 'Sex', x: 'Position', y: '', level: 'Height level', tiles: 'Area (tiles)',
       radiusTiles: 'Radius (tiles)', minutes: 'Minutes', at: 'Place', by: 'By', need: 'Need',
       action: 'Action', size: 'Minds', members: 'Who', diverged: 'Who disagreed',
+      to: 'Joined', hops: 'Hands the order passed through', until: 'The order ends at (minute)',
       because: 'Why', holders: 'Minds holding it', heardBy: 'Minds that heard it',
       count: 'Named', names: 'Names', depth: 'How badly it was needed', giver: 'Given by',
       amount: 'Amount', reason: 'Reason', crop: 'Ground', biome: 'Land', height: 'Height (m)',
@@ -158,6 +162,8 @@ const T = {
       // What two people had between them, in the body layer's own name for it.
       water: 'water', food: 'food', warmth: 'warmth', rest: 'rest', pain: 'pain',
       kin: 'its own blood', knowledge: 'what it knows', company: 'nothing but company',
+      // A decision that reached somebody who did not take it.
+      carried: 'met by others',
     } as Record<string, string>,
     yes: 'yes', no: 'no', unnamed: 'someone unnamed',
   },
@@ -193,6 +199,8 @@ const T = {
     namedWord: 'ha dato un nome a una cosa che la banda fa',
     namedPeople: 'ha dato un nome alle persone che non ne avevano',
     decided: 'persone hanno deciso insieme',
+    joinedCarried: 'si sono uniti a una decisione',
+    atSecondHand: 'l’ordine era già passato di mano',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     stormFormed: 'Si è formata una tempesta.',
@@ -224,6 +232,7 @@ const T = {
       sex: 'Sesso', x: 'Posizione', y: '', level: 'Livello', tiles: 'Area (celle)',
       radiusTiles: 'Raggio (celle)', minutes: 'Minuti', at: 'Luogo', by: 'Da', need: 'Bisogno',
       action: 'Azione', size: 'Menti', members: 'Chi', diverged: 'Chi non era d’accordo',
+      to: 'Si sono uniti', hops: 'Passaggi di mano dell’ordine', until: 'L’ordine scade al minuto',
       because: 'Perché', holders: 'Menti che la tengono', heardBy: 'Menti che l’hanno sentita',
       count: 'Nominati', names: 'Nomi', depth: 'Quanto mancava', giver: 'Dato da',
       amount: 'Quantità', reason: 'Motivo', crop: 'Terreno', biome: 'Ambiente', height: 'Quota (m)',
@@ -247,6 +256,7 @@ const T = {
       unknown: 'sconosciuto', none: '—',
       water: 'l’acqua', food: 'il cibo', warmth: 'il calore', rest: 'il riposo', pain: 'il dolore',
       kin: 'il proprio sangue', knowledge: 'quello che sa fare', company: 'solo la compagnia',
+      carried: 'incontrata da altri',
     } as Record<string, string>,
     yes: 'sì', no: 'no', unnamed: 'qualcuno senza nome',
   },
@@ -317,6 +327,10 @@ function valueText(lang: Lang, key: string, v: unknown): string {
   }
   const text = String(v);
   if (!text) return (table.val as Record<string, string>).none;
+  // A need is a physical quantity of the world, and its key (`body.water`) is
+  // the engine's. It is read here through the same table the Codex reads, so a
+  // reader never sees `body.water` where the world means "Water".
+  if (key === 'need') return factName(lang, text);
   return (table.val as Record<string, string>)[text] ?? text;
 }
 
@@ -333,7 +347,7 @@ function labelOf(lang: Lang, key: string): string {
  * record's own key, and calling it a person would be a lie about the record.
  */
 function isPersonKey(key: string): boolean {
-  return /Id$/.test(key) || /^(from|by|giver|source|target)$/.test(key);
+  return /Id$/.test(key) || /^(from|by|giver|source|target|to)$/.test(key);
 }
 
 /** Every field of the record, labelled: the details panel, never a JSON dump. */
@@ -365,6 +379,12 @@ function factsOf(lang: Lang, data: Record<string, unknown>, who: (id: string) =>
     if (key === 'signature' && typeof raw === 'string') {
       // A signature is a rule's fingerprint: it is shown short, never whole.
       out.push({ key, label: labelOf(lang, key), value: raw.slice(0, 28) });
+      continue;
+    }
+    // A list of people is a list of names: `to` on a decision carried to others
+    // holds body ids, and an id is the engine's word for a person, not a reader's.
+    if (Array.isArray(raw) && raw.length && raw.every((entry) => typeof entry === 'string') && isPersonKey(key)) {
+      out.push({ key, label: labelOf(lang, key), value: (raw as string[]).map(who).join(', ') });
       continue;
     }
     if (Array.isArray(raw) && raw.length && typeof raw[0] === 'object' && raw[0] !== null) {
@@ -721,6 +741,28 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       );
     }
     case 'collective': {
+      // A decision that was taken by a few and then met by others. It is not a
+      // decision *of* those others — they did not deliberate, they were standing
+      // near somebody who had, and fell in with the plan — so it is told as what
+      // it is: who carried it, how many joined, what it was about, and how far
+      // the order had already travelled before reaching them.
+      if (state === 'carried') {
+        const told = Array.isArray(d.to) ? d.to.filter((id): id is string => typeof id === 'string') : [];
+        const carrier = typeof d.by === 'string' ? who('by') : t.unnamed;
+        const action = typeof d.action === 'string' ? valueText(lang, 'action', d.action) : null;
+        const need = typeof d.need === 'string' && d.need ? factName(lang, d.need) : null;
+        const hops = typeof d.hops === 'number' ? d.hops : 1;
+        return story(
+          `${told.length} ${t.joinedCarried}`,
+          [
+            `${lang === 'it' ? 'seguendo' : 'following'} ${carrier}`,
+            action ? `${lang === 'it' ? 'sono andati a' : 'they went to'} ${action}` : null,
+            need ? `${lang === 'it' ? 'perché mancava' : 'because they lacked'} ${need}` : null,
+            hops > 1 ? t.atSecondHand : null,
+            where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+          ],
+        );
+      }
       const size = typeof d.size === 'number' ? d.size : 0;
       const action = typeof d.action === 'string' ? valueText(lang, 'action', d.action) : null;
       const need = typeof d.need === 'string' ? d.need : null;

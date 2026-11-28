@@ -48,6 +48,9 @@ describe('a record is never shown as a record', () => {
       temperature: 12.34, soil: 0.42, precipitation: 3.1, windSpeed: 8.2, windFrom: 'N',
       tiles: 4, massKg: 3.2, ageYears: 34.7, size: 5, action: 'move', need: 'water',
       diverged: 2, holders: 7, word: 'tara', label: 'tara', cause: 'exposure',
+      // Two people reached by a decision carried to them: a list of persons, and
+      // a list of persons is a list of names, never a list of engine keys.
+      to: ['b-2', 'b-3'], hops: 2,
       names: [{ name: 'Aru' }, { name: 'Nemi' }], signature: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
       state: 'named', clock: 61, weather: { cloud: 0.4, wind: 2 },
     };
@@ -194,6 +197,39 @@ describe('a record is never shown as a record', () => {
     const quiet = rendered('en', silent, names);
     expect(quiet).toContain('Indica il cibo, senza parole.');
     expect(quiet).not.toMatch(/[“”«»]/);
+  });
+
+  it('tells a decision carried to somebody who was not there when it was taken', () => {
+    // A group agreed; one of them walked off and the plan met other bodies. They
+    // did not deliberate, so they are not "minds who decided together": the
+    // record says who carried it, how many joined, what it was about and where.
+    const carried = event('collective', {
+      state: 'carried', by: 'b-1', to: ['b-2', 'b-3'], action: 'forage', need: 'body.water',
+      hops: 2, size: 4, until: 900, x: 120.4, y: -34.2,
+    });
+    const en = rendered('en', carried);
+    expect(en).toContain('2 fell in with a decision');
+    expect(en).toContain('following Aru');
+    expect(en).toContain('forage');
+    // The need is the world's word for a physical quantity, not the engine's key.
+    expect(en).toContain('Water');
+    expect(en).not.toContain('body.water');
+    expect(en).toContain('the order had already changed hands');
+    expect(en).toContain('120.4, -34.2');
+    // The joiners are people: their names, never their ids.
+    expect(en).toContain('Nemi, Savo');
+    expect(en).not.toMatch(/b-[1-3]/);
+
+    const it_ = rendered('it', carried);
+    expect(it_).toContain('si sono uniti a una decisione');
+    expect(it_).toContain('seguendo Aru');
+    expect(it_).toContain('Acqua');
+    expect(it_).not.toMatch(/b-[1-3]/);
+
+    // A decision still in its first hand is not told as second-hand.
+    const first = event('collective', { state: 'carried', by: 'b-1', to: ['b-2'], action: 'forage', hops: 1 });
+    expect(rendered('en', first)).not.toContain('changed hands');
+    expect(rendered('en', first)).toContain('1 fell in with a decision');
   });
 
   it('does not shorten what it has no reason to shorten', () => {

@@ -68,6 +68,17 @@ function factLabel(t: Record<string, string>, fact: string): string {
   return (key ? t[key] : '') || fact;
 }
 
+/**
+ * A fact key as a reader knows it: `body.water` is "Water".
+ *
+ * The chronicle also records decisions *about a need*, so this is exported: one
+ * table of names for the world's physical quantities, not two that can drift
+ * apart and call the same thing by two names.
+ */
+export function factName(lang: Lang, fact: string): string {
+  return factLabel(dict(lang), fact);
+}
+
 function outcomeLabel(t: Record<string, string>, outcome: string): string {
   const key = OUTCOME_LABEL[outcome];
   return (key ? t[key] : '') || outcome;

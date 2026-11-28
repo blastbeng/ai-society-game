@@ -151,6 +151,79 @@ describe('a group decides together, and the world does not wait', () => {
     expect(rt.sim.bodies.some((b) => (b.intent?.sharedBy ?? 0) > 1)).toBe(true);
   });
 
+  it('reaches a body that was not in the group, and the chronicle names the carrier', async () => {
+    const rt = runtime();
+    const tick = stepToGroup(rt);
+    const events: SimEvent[] = [];
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, emit: (event) => events.push(event) });
+    await deliberator.maybeConvene(rt);
+    const bound = rt.sim.bodies.filter((b) => (b.intent?.sharedBy ?? 0) > 1);
+    expect(bound.length).toBeGreaterThanOrEqual(COLLECTIVE.MIN_MEMBERS);
+    // A body that was not there and holds no plan of its own: the order is the
+    // only plan it can act on, so what it does next is the order and nothing
+    // else. (That a body with a plan keeps it is the carry layer's own test.)
+    const outsider = rt.sim.bodies.find((b) => !bound.includes(b) && !b.intent);
+    expect(outsider).toBeDefined();
+    outsider!.intent = null;
+    let carried: Record<string, unknown> | null = null;
+    let carrier: (typeof bound)[number] | undefined;
+    for (let t = tick; t <= tick + COLLECTIVE.INTENT_MINUTES && !carried; t += 2) {
+      // The group walks, so the carrier is read again every step: the body that
+      // still holds the decision is the one whose plan the outsider can meet.
+      carrier = rt.sim.bodies.find((b) => bound.includes(b) && (b.intent?.sharedBy ?? 0) > 1);
+      if (!carrier || !carrier.intent) break;
+      outsider!.x = carrier.x + 2;
+      outsider!.y = carrier.y;
+      outsider!.intent = null;
+      rt.row.tick = t + 2;
+      const step = stepRuntime(rt);
+      const found = step.find((e) => e.kind === 'collective' && (e.data as Record<string, unknown>).state === 'carried');
+      if (found) carried = found.data as Record<string, unknown>;
+    }
+    expect(carried).not.toBeNull();
+    expect(carried!.by).toBe(carrier!.id);
+    expect(carried!.to).toContain(outsider!.id);
+    expect(carried!.hops).toBe(1);
+    expect(carried!.size).toBe(bound.length);
+    expect(carried!.need).toBe('body.water');
+    // The order the outsider holds is the group's: same place (the record rounds
+    // it to a tenth of a tile), same expiry, and the hand it came from.
+    const held = outsider!.intent!;
+    expect(Number(held.x!.toFixed(1))).toBe(carried!.x);
+    expect(Number(held.y!.toFixed(1))).toBe(carried!.y);
+    // The record writes a tenth of a minute; the intention keeps the exact one.
+    expect(Math.abs(held.until - (carried!.until as number))).toBeLessThanOrEqual(0.1);
+    expect(held.carriedBy).toBe(carrier!.id);
+    expect(held.need).toBe('body.water');
+    expect(held.hops).toBe(1);
+    // And the world says it in its own chronicle, not in a sentence of ours.
+    expect(events.every((e) => (e.data as Record<string, unknown>).via === undefined
+      || (e.data as Record<string, unknown>).via === 'outcome')).toBe(true);
+  });
+
+  it('carries the same order to the same body twice: a decision is not a race', async () => {
+    const run = () => {
+      const rt = runtime();
+      const tick = stepToGroup(rt);
+      return { rt, tick };
+    };
+    const a = run();
+    const b = run();
+    expect(a.tick).toBe(b.tick);
+    const first = new Deliberator({ ...GATE_OFF, client: null });
+    const second = new Deliberator({ ...GATE_OFF, client: null });
+    await Promise.all([first.maybeConvene(a.rt), second.maybeConvene(b.rt)]);
+    for (let t = a.tick; t < a.tick + 20; t += 2) {
+      a.rt.row.tick = t + 2;
+      b.rt.row.tick = t + 2;
+      stepRuntime(a.rt);
+      stepRuntime(b.rt);
+    }
+    expect(stateDigest(a.rt.row, a.rt.sim, 0)).toBe(stateDigest(b.rt.row, b.rt.sim, 0));
+    expect(a.rt.sim.bodies.map((body) => [body.intent?.x ?? null, body.intent?.hops ?? 0]))
+      .toEqual(b.rt.sim.bodies.map((body) => [body.intent?.x ?? null, body.intent?.hops ?? 0]));
+  });
+
   it('asks nobody when the band has no need in common, and costs the world nothing', async () => {
     const rt = runtime();
     // A world whose bodies are comfortable: no group, no question, no answer.

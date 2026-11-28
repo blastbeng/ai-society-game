@@ -251,6 +251,10 @@ export function BodySheet({
         <p className="sheet-will">
           <span className="will-action">{actionLabel(lang, body.intent.action)}</span>
           {body.intent.because ? <span className="will-because"> — {t.willBecause} {body.intent.because}</span> : null}
+          {body.intent.sharedBy > 1
+            ? <span className="will-because"> — {t.willTakenWith} {body.intent.sharedBy}</span>
+            : null}
+          { (body.intent.hops ?? 0) > 0 ? <span className="will-because"> — {t.willCarried}</span> : null}
         </p>
       ) : (
         <p className="sheet-empty">{t.willNone}</p>

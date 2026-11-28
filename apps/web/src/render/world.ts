@@ -476,7 +476,15 @@ export interface BodyView {
   /** How many bonds it holds in all: the list above is cut for the payload. */
   knows: number;
   /** The intention in force on this body, or null: an order, never a goal. */
-  intent: { action: string; until: number; because: string; sharedBy: number } | null;
+  intent: {
+    action: string;
+    until: number;
+    because: string;
+    sharedBy: number;
+    need?: string | null;
+    hops?: number;
+    carriedBy?: string | null;
+  } | null;
   /** What this body has worked out, with the trials that decided it (S2). */
   techniques: TechniqueView[];
   /** How many records it holds in all. */

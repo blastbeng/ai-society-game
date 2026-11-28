@@ -39,24 +39,42 @@ async function run(seed: number): Promise<void> {
   let movedTiles = 0;
   let moved = 0;
   const byNeed = new Map<string, number>();
-  const deliberator = new Deliberator({
-    client: null,
-    // The same door the server gives the decision: the chronicle sees it.
-    emit: (event) => {
-      if (event.kind !== 'collective') return;
-      const data = event.data as { size?: number; diverged?: number; need?: string };
-      decisions++;
-      minds += data.size ?? 0;
-      diverged += data.diverged ?? 0;
-      byNeed.set(String(data.need), (byNeed.get(String(data.need)) ?? 0) + 1);
-    },
-  });
+  // A decision that travelled: how often, to how many, and how far from the
+  // group it was taken in (hops is one hand per step, see `carry.ts`).
+  let tells = 0;
+  let reached = 0;
+  let maxHops = 0;
+  const carriers = new Set<string>();
+  const carriedNeed = new Map<string, number>();
+  // What the world says happened, counted once per event. A convened decision is
+  // emitted by the deliberator (outside the tick); an order that travelled is
+  // emitted by the body layer (inside it) and comes back from `stepRuntime`.
+  const count = (event: { kind: string; data: Record<string, unknown> }): void => {
+    if (event.kind !== 'collective') return;
+    const data = event.data as {
+      state?: string; size?: number; diverged?: number; need?: string;
+      to?: string[]; by?: string; hops?: number;
+    };
+    if (data.state === 'carried') {
+      tells++;
+      reached += data.to?.length ?? 0;
+      maxHops = Math.max(maxHops, data.hops ?? 0);
+      if (data.by) carriers.add(data.by);
+      carriedNeed.set(String(data.need), (carriedNeed.get(String(data.need)) ?? 0) + 1);
+      return;
+    }
+    decisions++;
+    minds += data.size ?? 0;
+    diverged += data.diverged ?? 0;
+    byNeed.set(String(data.need), (byNeed.get(String(data.need)) ?? 0) + 1);
+  };
+  const deliberator = new Deliberator({ client: null, emit: count });
 
   const started = Date.now();
   const end = DAYS * WORLD.MINUTES_PER_DAY;
   for (let tick = 0; tick < end; tick += STEP_MINUTES) {
     rt.row.tick = tick;
-    stepRuntime(rt);
+    for (const event of stepRuntime(rt)) count(event);
     // The same order the ticker uses: the world steps, then the will is asked
     // outside it. `maybeConvene` carries its own cadence.
     const pending = deliberator.maybeConvene(rt);
@@ -83,6 +101,15 @@ async function run(seed: number): Promise<void> {
     divergenceRate: minds ? Number((diverged / minds).toFixed(3)) : 0,
     meanWalkTiles: moved ? Number((movedTiles / moved).toFixed(2)) : 0,
     byNeed: [...byNeed.entries()].sort((a, b) => b[1] - a[1]),
+    carried: {
+      tells,
+      bodiesReached: reached,
+      carriers: carriers.size,
+      maxHops,
+      byNeed: [...carriedNeed.entries()].sort((a, b) => b[1] - a[1]),
+      reachTiles: COLLECTIVE.CARRY_REACH_TILES,
+      hopsAllowed: COLLECTIVE.CARRY_HOPS,
+    },
     journal: rt.sim.journal.length,
     cadenceMinutes: COLLECTIVE.CADENCE_MINUTES,
     reachTiles: COLLECTIVE.REACH_TILES,

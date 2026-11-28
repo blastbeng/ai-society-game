@@ -3793,6 +3793,13 @@ the moved ground that the flora, the water and the walk can read), never content
   between groups does not exist yet, and S4's later units (norms, sanctions,
   property, exchange, leadership) all presume one. To be decided with a mechanism,
   not with a name.
+  **What is now built** (2026-11-28, session 97): the *channel*. A body acting
+  on a shared decision tells the bodies within `CARRY_REACH_TILES` that hold no
+  plan of their own, one hand per step, up to `CARRY_HOPS` hands, inheriting the
+  action, the place, the need and the group's own expiry (see session 97). What
+  remains open is what the world will *put on* that channel: a representative, a
+  place where decisions are made, or nothing at all — and whether a body may
+  refuse an order it is told. Still the world's to invent.
 
 - **The lexicon (S3, answered 2026-11-12 in session 22).** A word is a record of
   its own on the body (`Lexeme` in `packages/world/src/lexicon.ts`), keyed by the
@@ -6855,3 +6862,82 @@ The repository is ready for it; nothing else was wrong.
 **Verdict.** `.git`: **repaired and re-packed** (pruning of dead worktree admin
 entries, single pack, commit-graph rewritten). Local config: **changed** (no
 background maintenance). Nothing in the working tree was touched.
+
+## Session 97 — a decision that travels, because a group that cannot grow is not a group (2026-11-28)
+
+The open question of 2026-11-13 (*"a group has no way to grow"*) was the next
+admissible unit: `collectiveCandidate` binds the bodies that share a failing need
+within `REACH_TILES`, and the agreement was exactly as wide as that cluster.
+Nothing in the world could carry a decision to a body that was not in it, and
+every later unit of S4 (a norm, a sanction, an obligation, a leader) presumes a
+channel that can.
+
+**Decision — a decision travels on foot, one hand per step, and only as far as
+it is still somebody's order.** `packages/world/src/carry.ts`
+(`carriedDecisions`, pure, deterministic, tested by `carry.test.ts`):
+
+- **A tell is local.** A body acting on a shared decision tells the bodies
+  within `COLLECTIVE.CARRY_REACH_TILES` (4 tiles, 16 m) that hold **no plan of
+  their own**. An order is not an interruption: a body already acting keeps
+  acting.
+- **One hand per step.** The carriers are read before anything is handed out, so
+  an order crossed two hops in two steps and never down a chain in one call. A
+  broadcast would have made a band into a single nervous system in one tick;
+  this is a plan that walks.
+- **`CARRY_HOPS` 2 is where the world stops.** Past the second hand an order is
+  somebody's story, not the group's order. That is a chosen limit and it is a
+  parameter, not a hidden cap: what it limits is the *reach of one decision*, not
+  the number of decisions, of bodies or of concepts.
+- **What is inherited is the whole plan**: action, place, need, and the *group's
+  own expiry* (`until`), never a fresh `INTENT_MINUTES`. A joiner inherits a
+  clock already running, and nothing here extends a decision's life.
+- **It changes the place, never the act** — the same rule as session 27: a shared
+  intention may only move the *place* of an action the reflex was already taking.
+  Carrying adds no action, no permission and no priority.
+- **Provenance is state.** `Intention` gained `need`, `hops`, `carriedBy`;
+  `BodyView` exposes them; the sheet says *"decided together with N"* / *"seen
+  and joined"*; the chronicle records a `collective` event with
+  `state: 'carried'` naming the carrier, the joiners and how many hands the order
+  had passed through.
+
+**Alternatives weighed, and why not.** (1) *A dialogue with the carrier* (the
+body hears about the decision in `talk`, so the LLM can say no). Correct in
+principle and it is where this must eventually go, but it would have made the
+carry conditional on a model answering: the mechanism has to exist with the
+gateway **off**, as every other mechanism does. The channel is built; a refusal
+is a later unit. (2) *A broadcast to everybody within `REACH_TILES` of the
+group*. Cheaper and wrong: it collapses distance, and it makes the growth of a
+group instantaneous, which is the thing S4 is supposed to earn. (3) *A new
+"institution" record holding the decision*. That is authored content ahead of its
+mechanism — an institution is something the world will invent, and it does not
+exist yet.
+
+**Measured.** `npm run typecheck` 0; full suite green (see below);
+`scripts/measure-collective.ts --days 20 --seeds 1234,7`, gateway off: **36 / 80**
+carried orders, **130 / 259** bodies told, **10** carriers each, deepest hand
+**2**, all of them about `body.water`; `scripts/measure-demography.ts --days 400
+--seeds 1234`: at day 200, 15 of 18 alive, mean fat reserve 1.00 (15 gaining, 0
+losing), mean energy 0.90, 5 pregnancies, 3 deaths all `hypothermia` — the
+mechanism can only move where a body walks, so it cannot change intake except
+through that place.
+
+**Verdict on the area audited.** `collective.ts` (`applyCollective` now stamps
+`need` and `hops: 0` on the intention it binds): **extended, kept** — the shape
+was right and the missing field was provenance. `will.ts` (`Intention`):
+**extended**, three optional documented fields, no behaviour. `body.ts`
+(`stepBodies`, `bodyView`): **extended** with one emission per tell and three
+fields in the view — the emission is a body-layer event, not a deliberator event,
+because an order that travels happens *inside* the tick. The chronicle's
+`collective` case: **rewritten** — it told every collective record as *"N people
+decided together"*, which would have printed *"0 people decided together"* for a
+carried order; it now branches on `state`, and `need` is no longer printed as the
+engine's key `body.water` anywhere in the panel (`factName`, one table shared with
+the Codex). `measure-collective.ts`: **rewritten** in its counting — it listened
+only to the deliberator's `emit`, and an order that travels is returned by
+`stepRuntime`, so the script reported `tells: 0` while the world was carrying
+orders every step.
+
+**Left open.** No norm, no sanction, no obligation, no leader, and no refusal: a
+joiner may drop the order on its next step and nothing makes a body decline one.
+The next admissible units of S4 remain what they were, and now have a channel to
+travel on.

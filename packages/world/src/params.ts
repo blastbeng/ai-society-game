@@ -1580,6 +1580,19 @@ export const COLLECTIVE = {
   /** How long an agreement binds those who took it (simulated minutes). */
   INTENT_MINUTES: 30,
   /**
+   * How close a body must stand to the people acting on a decision to fall in
+   * with them (tiles). A decision is a thing done, not a thing said: it travels
+   * to whoever can see where the others are going, which is a few steps away
+   * and not the whole band.
+   */
+  CARRY_REACH_TILES: 4,
+  /**
+   * How many hands a decision may pass through before it is somebody's story
+   * and not the group's order. A decision taken by three people and repeated by
+   * a witness of a witness is still the same place; a fourth hand is a rumour.
+   */
+  CARRY_HOPS: 2,
+  /**
    * Members described in full in the question a model is asked. A context
    * budget of one request, never a limit on who takes part: the decision binds
    * every member, and the observation says how many were left out.

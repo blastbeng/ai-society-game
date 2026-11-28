@@ -49,6 +49,26 @@ export interface Intention {
    * in a body that is already failing — and the sheet shows it as such.
    */
   sharedBy?: number;
+  /**
+   * The need the group had in common, as the body layer names it (`body.water`,
+   * `body.energy`, …). It is what the decision is *about*, so that a body which
+   * joins it later can say what it joined, and the chronicle can name the need
+   * without recomputing anybody's physiology.
+   */
+  need?: string;
+  /**
+   * How many hands this order has passed through (S4): 0 for the group that
+   * took it, 1 for a body that saw them go, 2 for a body that saw *that* body
+   * go. A decision is a place people are walking to, and walking to it is
+   * visible; a story told by a fourth hand is not the same decision.
+   */
+  hops?: number;
+  /**
+   * The body this order was taken from, when it was not taken by this body. It
+   * is provenance, never a rank: the sheet says *carried from*, and nothing in
+   * the body layer reads it to decide anything.
+   */
+  carriedBy?: string;
 }
 
 export const IntentionSchema = z.object({
