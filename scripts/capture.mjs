@@ -56,6 +56,8 @@ const mobile = flag('mobile');
 // in through the real API before the shot is taken, so a screenshot can show the
 // inhabitants and not just the planet.
 const login = opt('login', null);
+// Which body to open: an id, `first` (the map's first key) or `alive` (the first
+// body still breathing — the first key of a lived world is often a corpse).
 const select = opt('select', null);
 const follow = opt('follow', null);
 // A world of the harness's own: `--fresh` boots a scratch server (its own
@@ -238,9 +240,12 @@ if (select || follow || talk) {
     ([sel, fol]) => {
       const e = window.__ais;
       // `first` is the band's first body: a scratch world the harness just made
-      // has no ids to type on a command line.
+      // has no ids to type on a command line. `alive` is the first body still
+      // breathing — the map's first key is often a corpse, and a sheet shot taken
+      // on one is a shot of a body that no longer does anything.
       const first = [...e.bodies.keys()][0] || null;
-      const pick = (v) => (v === 'first' ? first : v);
+      const alive = [...e.bodies.entries()].find(([, s]) => s?.view?.alive)?.[0] || null;
+      const pick = (v) => (v === 'first' ? first : v === 'alive' ? alive : v);
       const id = pick(fol) || pick(sel) || first;
       if (id) e.selectBody(id);
       if (pick(fol)) e.followBody(pick(fol));
