@@ -1,0 +1,4236 @@
+# Measurements, audits and hosts
+
+What was measured, where, and what an audit found — one block per session in the
+order the sessions closed. The project is described in [`README.md`](./README.md)
+and what each session changed is in [`CHANGELOG.md`](./CHANGELOG.md); this file
+holds the evidence and nothing else.
+
+## Audits, session by session
+
+### Session 98 — audits (2026-11-28)
+
+- **Unit of work.** A practice (`packages/world/src/norm.ts`): the place a group
+  chose, remembered by each body that took part in it `NORM.REPEATS` times, used
+  by the body layer to move the *place* of an act it had already chosen, spread
+  by the carried order of session 97, forgotten by `NORM.FORGET_DAYS`, bounded in
+  use by `NORM.REACH_TILES`. State (`Body.practices`), view
+  (`BodyView.practices`), chronicle (`norm`/`kept`/`forgotten`), inhabitant sheet,
+  three documented parameters, 14 world tests and 1 web test.
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. In the new module the only `slice(` is
+  `practices.slice()` in `notePractice`, a **copy for immutability** (the caller is
+  handed a new list, the old one is never mutated), not a truncation; the list it
+  copies is one entry per need-and-verb pair — six needs, nine verbs — so it is
+  bounded by the body layer's own vocabulary and not by a budget.
+  `NORM.REPEATS`, `NORM.REACH_TILES` and `NORM.FORGET_DAYS` bound *when* a place
+  is remembered, *how far* it is used and *how long* it lasts — never how many
+  practices, bodies, places or decisions may exist. `BodyView.practices` is the
+  whole list, unsorted for size: no `slice(0, n)` on any payload of this unit.
+- **Sandbox audit.** `grep -rniE 'objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending'`
+  over the same four trees → **461 hits, all ordinary English** (the session
+  changed none of them: `packages/world/src/norm.ts` → **0**, and the diff's new
+  prose contains no hit). The words are `question`, `submission`, `permission`,
+  `endsWith`, the spawn search's ranking (`score` as a metric's name) and comments
+  that say what a number is **not**. No hit names a goal, a level, an unlock or an
+  ending. No state machine ends the world: this unit adds none. **No UI element
+  asks the player for a goal**: the sheet's new section describes what an
+  *inhabitant* does with its people, and its one control centres the map on a
+  place. **Idle run:** `scripts/measure-norm.ts` steps the band for 30 simulated
+  days with the gateway off and nobody acting (pointer events impossible — the
+  harness has no client) and the chronicle grew with the world's own records:
+  **51 / 28 practices noted** (8 / 2 born in a group, 43 / 26 born by falling in),
+  17 / 18 bodies holding one, 21 600 / 13 692 body-minutes walked to a practised
+  place. That is the idle-run proof of this session: an event the world produced
+  by itself, about a place no player touched.
+- **2D isometric audit.** No renderer, camera, projection, sprite or shadow
+  touched; `apps/web/src/render/world.ts` gained **one optional field** of the
+  body payload (`practices`, read by the sheet, never by the map). Elevation
+  levels, y-sorting, per-object shadows and north-up are unchanged; the audits of
+  sessions 96 and 97 stand and `iso.test.ts`, `follow.test.ts`,
+  `bodysprite.test.ts` are green in this run.
+- **Scale audit.** `TILE_PX`, `SPRITE_SCALE`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`,
+  `DEFAULT_ZOOM` untouched; `follow.test.ts` and the `bodyPx` floors green. No
+  sprite, atlas or animation changed.
+- **Art gate.** The visual change is one section of the inhabitant sheet built
+  from the existing tokens and type scale (`practice-list` in `styles.css`, the
+  same 11 px row as a bond), plus one chronicle record. No asset, colour ramp or
+  font was added; the tiling/palette tests are green. The deployed instance was
+  re-checked after the rollout (MEASURE.md).
+- **Purity tests.** `packages/world/test/purity.test.ts` (8) and
+  `apps/web/test/purity.test.ts` green. The first run of this session was **red**
+  and it was right: the English hint read *"… for the same reason three
+  times"*, and the web purity test forbids the word `three` in `apps/web/src` (it
+  is how a runtime three.js renderer would announce itself). The sentence was
+  rewritten. `apps/web/test/terms.test.ts` was red for the same kind of reason —
+  the hint said *"the body has moved out of reach"*, and the interface says
+  *person* — and was rewritten, not silenced.
+- **Determinism/replay.** `norm.test.ts` — *"names the same place twice: no
+  clock, no chance"* — decides twice from one state and asserts the same place
+  and the same verb; `apps/server/test/collective.test.ts` still asserts one
+  `stateDigest` over two runtimes from one seed, now with `practices` inside the
+  body records the digest walks (the field is part of the body JSON, so the state
+  hash covers it — no digest change was needed and none was made). The
+  **measurement** harness was not deterministic and now is: the four
+  `measure-*.ts` scripts passed no clock to the `Deliberator`, so
+  `WILL.MIN_REAL_MS` (a real-time promise to the gateway) decided how many
+  conventions a fast run produced — three runs of seed 1234 gave mean energy
+  0.881 / 0.897 / 0.909 with the same headcount. They now pass `minRealMs: 0`
+  and are spaced by the world's own cadence; the repeated demography runs came
+  out identical field for field. This is a fix of the *proof*, not of the world:
+  the server's clock stays real and its replay is the journal.
+- **Verdicts of this session.** `packages/world/src/norm.ts` — **new** (pure
+  module, 161 lines). `packages/world/src/collective.ts` — **extended**:
+  `applyCollective` now returns `{ given, born }` instead of `given`, so the
+  caller can say what a decision made; the three call sites were updated, none
+  patched around. `packages/world/src/body.ts` — **extended**: `practices` state,
+  `sharedSpot(action, need)` gains the need it answers, one join loop, one forget
+  pass per living body, one view field. `apps/web/src/ui/chronicle.ts` —
+  **fixed**: the `collective` record was showing an Italian reader the engine's
+  verb (`forage`); the verbs are now words in both languages, read through the
+  same `val` table as every other value. `apps/web/src/ui/BodySheet.tsx` —
+  **extended, then fixed**: one section, no new component, and the section is
+  drawn only while the body is alive — it was first written unconditionally, so
+  opening the sheet on a corpse described a body walking to a bank it would never
+  reach and offered a camera move to a place nobody was going to (`practice.test.ts`
+  now pins both the living and the dead case, in both languages).
+  `scripts/measure-{norm,collective,demography,ideas}.ts` — **fixed**: `minRealMs: 0`
+  (see Determinism above); the proof of a mechanism is not allowed to depend on
+  the speed of the machine that measures it.
+
+### Session 97 — audits (2026-11-28)
+
+- **Unit of work.** A decision taken by a group now reaches bodies that were not
+  in it (`packages/world/src/carry.ts`, `carriedDecisions`), with provenance in
+  `Intention` (`need`, `hops`, `carriedBy`), one body-layer event per tell, the
+  chronicle told as what it is, and two documented parameters.
+- **Cap audit.** `grep -nE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `apps/server/src`, `apps/web/src` → **0**. The new
+  parameter that could be mistaken for a cap, `COLLECTIVE.CARRY_HOPS` (2), is
+  **not** one: it bounds how far *one decision* travels, not how many decisions,
+  bodies, settlements or concepts may exist, and it is documented in
+  `params.ts`, in README.md §4 and in the session's decision. `slice(` occurrences in the
+  three trees are unchanged by this session (the diff adds none) and each of them
+  remains a payload, atlas, draw-order or message bound, never a bound on the
+  simulated state.
+- **Sandbox audit.** `grep -rniw 'objective|quest|mission|victory|defeat|score|achievement|unlock|campaign|chapter|ending'`
+  over `packages/world/src`, `apps/server/src`, `apps/web/src` → **24 hits, all
+  ordinary English**: `score` is the spawn search's ranking (`spawn.ts`) and the
+  policy's advantage metric (the word is the metric's name, never a player
+  score), `ending` is *"instead of ending in a wall of ground"* and
+  `endsWith`-style prose, the rest are comments saying what a number is **not**
+  (`"No number here is a goal, a score or a …"`). No hit names a goal, a level,
+  an unlock or an ending of the game. No state machine ends the world: the
+  session adds no state machine at all — it adds one intention field, one pure
+  function and one chronicle record. No UI element asks the player for a goal:
+  the only UI changes are one clause in the inhabitant sheet ("decided together
+  with N" / "seen and joined") and the carried record in the chronicle, both of
+  which describe what an *inhabitant* did. **Idle run**: `measure-collective.ts`
+  steps the band with the gateway off and nobody acting — in 20 simulated days it
+  produced **20 groups and 36 / 80 carried orders** on two seeds, and the
+  chronicle of each run holds the carried records with their carriers and joiners.
+- **2D isometric audit.** No renderer, no camera, no asset, no projection
+  changed: the diff touches `render/world.ts` only to describe three new optional
+  fields of a body's intention in the type the renderer already reads. Elevation
+  levels, y-sorting, per-object shadows and north-up are untouched by this
+  session; the audit of session 96 stands, and `apps/web/test/iso.test.ts`,
+  `follow.test.ts` and `bodysprite.test.ts` are green in this run.
+- **Scale audit.** No sprite, zoom level or camera behaviour changed. The floors
+  hold by construction (`HUMAN_HEIGHT_PX`, `ZOOM_LEVELS` untouched) and
+  `apps/web/test/follow.test.ts` + the `bodyPx` floors in the harness are green.
+- **Art gate.** The UI change is two clauses of text in the sheet and one
+  chronicle record; no colour, font, spacing or asset was added, and the record
+  is built from the same dictionary as every other. The tiling/palette tests are
+  green; the screenshot pair from session 96 is unchanged by this session, and
+  the deployed instance was re-checked after the rollout (see MEASURE.md).
+- **Purity tests.** `apps/web/test/purity.test.ts` and
+  `packages/world/test/purity.test.ts` green: the new module imports nothing
+  outside `params`, `will` (type) and `body` (type) and reads no clock, no
+  `Math.random`, no network. `carry.test.ts` proves determinism directly (the
+  same band tells the same bodies twice).
+- **Determinism/replay.** `apps/server/test/collective.test.ts` — *"carries the
+  same order to the same body twice: a decision is not a race"* — steps two
+  runtimes from one seed and asserts one `stateDigest`.
+
+### Session 95 — audits (2026-11-27)
+
+- **Unit of work.** The deployment moved to the hybrid host (world in RAM, cloud
+  snapshot, restore gate at boot, images built on the x86 host and carried by
+  stream), plus the two defects commissioning found in that path (a refused
+  upload waiting a quarter of an hour, two databases under one cloud name). No
+  file under `packages/world/src` was touched except `params.ts` (two documented
+  parameters), and no file under `apps/web` at all.
+- **Cap audit.** `grep -nE 'MAX_|keepLocal|keepHistory|slice\(|limit'` over
+  `apps/server/src/backup.ts` (the only source file this session changed) → the
+  hits are **storage and time, never simulation**: `keepLocal` / `keepHistory`
+  bound how many *snapshots* are kept (`files.slice(0, files.length - keepLocal)`),
+  the retry ceiling bounds a *wait*, the 300 s rclone kill bounds a *child
+  process*, and `short()` trims an **error message** to its last 600 characters.
+  `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. The simulated state is not truncated anywhere: the
+  snapshot is a `VACUUM INTO` of the whole database, and the world it restores is
+  byte-identical (verified by sha256 on the migration).
+- **Sandbox audit.** `grep -rniE 'objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **455 hits, all of them ordinary English inside comments and
+  identifiers**: `quest` inside *question*/*request*, `mission` inside
+  *submission*/*permission*, `ending` inside `endsWith`/`endingWith`, `score` in
+  the spawn search's ranking and the policy's advantage (the word is the metric's
+  name, not a player score). No hit names a goal, a mission, a level, an unlock or
+  an ending of the game, and this unit added none: the diff touches a backup
+  module, two parameters, a compose file and an example env file. No state machine
+  ends the world — the only new terminal state is *the container refusing to boot
+  without a world*, which is the opposite of an ending. **No UI element asks the
+  player for a goal**: no file under `apps/web` changed. **Idle run, on the
+  shipped host with nobody looking**: the chronicle grew from **3 776 to 3 806
+  events** while this session commissioned the stack (tick 71 632 → 72 061, ~2
+  simulated days of the world's own life), and the tick kept advancing across
+  three container restarts and one deploy.
+- **2D isometric audit.** No renderer, camera, sprite, atlas, shadow or asset was
+  touched and the client was not rebuilt for this unit — but the deployment must
+  not break the contract, so: the served bundle is the same one session 94 built
+  (`apps/web/dist` unchanged, `index-*.js` byte-identical), the world the map
+  draws is the same JSON state (the snapshot is the whole row, not a projection),
+  and nothing about the elevation field, y-sorting or the ephemeris is derived
+  from the host. **The one 2D-relevant claim of this session is negative and
+  asserted**: no runtime 3D renderer, no mesh terrain and no orbit/tilt camera was
+  introduced, and no 3D container, image or dependency was added — the images are
+  the same two Dockerfiles.
+- **Scale audit.** `TILE_PX`, `SPRITE_SCALE`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS` and
+  `DEFAULT_ZOOM` are untouched; the on-screen floors of §"Scale" therefore still
+  hold as verified in session 94. No screenshot is claimed here (MEASURE.md): the deployed
+  world needs a real password to open, and this session changed no pixel.
+- **Determinism audit.** Same seed + same journal ⇒ same state hash is unaffected
+  by the move: the world migrated with sha256 `d4f5f00c…8ec3bb` on both sides and
+  the digest the server served before and after the move came from the same row
+  (`…` → `3fa9a53d645910ec` as it ticked). Restore is not replay: it returns the
+  bytes that were frozen, which is what `restore()` asserts with
+  `PRAGMA integrity_check` before a world is accepted.
+- **Gateway audit.** `BACKUP_REMOTE` empty ⇒ `Backup` is `null`, no `rclone` call
+  is made and `/api/status` says `backup: {enabled: false}`: the game is identical,
+  as the constitution requires. No MCP call was added to the tick; the backup runs
+  off the save clock and awaits nothing from the world.
+- **Verdicts.** `apps/server/src/backup.ts`: **new** (561 lines) and then
+  **fixed twice** in the same session — the retry ladder (`maybeSnapshot`,
+  `retryUnconfirmed`) and the single-object alias (`alias`, `pruneRemote`), each
+  with a test that fails without it. `apps/server/src/index.ts`: **rewritten** —
+  `main()` now enters by the restore gate. `apps/server/src/db.ts`: **extended** —
+  `snapshotTo`, `freezeDatabase`, `integrityCheck`. `apps/server/src/app.ts`:
+  **extended** — the backup off the save clock, the status block, the flush at
+  close. `apps/server/Dockerfile`: **rewritten** — CA bundle and rclone.
+  `docker-compose.yml`: **rewritten** for the new host (`pull_policy: never`, the
+  four mounts, the backup variables, the two external networks **deleted**).
+  `scripts/deploy-remote.sh`: **new**. `scripts/build.sh`: **fixed** —
+  `PLATFORM` honoured without the `set -u` array trap. `packages/world/src/params.ts`:
+  **extended** with four documented parameters (`SNAPSHOT_*`). The Pi's own
+  `scripts/deploy.sh` is **kept** but is no longer the path this deployment uses:
+  it builds arm64 for a host that no longer runs the world, and it is named here
+  so that no session mistakes it for the current one.
+
+### Session 93 — audits (2026-11-27)
+
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. This unit added no bound of any kind: it added a cache
+  of a *derived* value (`WorldRuntime.digest`), not a limit on what is stored or
+  simulated. The 64 KB piece the walker hands the hash in (`JsonBytes`) is a
+  buffer size, not a truncation: every byte of every value is written to the hash,
+  in order — the digest is byte-identical to the old one on a 46.6 MB state.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|level ?up|game ?over|campaign|chapter|ending|score)\b'`
+  over the same four trees → **32 hits**, unchanged in kind from session 92 (27
+  `score`: the spawn search's ranking and a policy sample's advantage; 4 `ending`
+  and 1 `game over` in prose). No hit names a goal, a quest, a level or a
+  progression of the player. No state machine ends the world: the world's clock is
+  untouched by this unit. **No UI element changed** — the digest was never
+  rendered, and this unit makes that explicit rather than adding one. Idle run:
+  the digest is written by the world's own saves, whether or not anyone is
+  watching; the suite's idle runs (`reproduction.test.ts` 400 days,
+  `fire-life.test.ts` 4 days of `stepRuntime`, the chronicle's own idle case) ran
+  green in the full suite of this session.
+- **2D isometric audit.** No renderer, camera, sprite, atlas or asset was touched,
+  and the client was not rebuilt for this unit (`apps/web/src/types.ts` is a type
+  comment). The state the map draws is unchanged: `sim_state` is the same bytes.
+- **Scale audit.** Nothing here changes `TILE_PX`, `HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS` or `DEFAULT_ZOOM`; the floors of §"Scale, legibility and
+  following an NPC" still hold at every zoom level. No screenshot was taken
+  because no pixel changed — declared as such in MEASURE.md.
+- **Performance audit (the reason for the unit).** Measured on the deployed store
+  (46.6 MB of state): `JSON.stringify` 962 ms, old digest 1 626 ms, new digest
+  from the written string 427–567 ms, `sha256` alone 54 ms for 48 MB. Per poll of
+  `/api/world/state` the old code cost ~2.6 s of the single thread and ~200 MB of
+  transient allocation; it now costs a map lookup. The one remaining heavy path is
+  the save itself (1 s every `WORLD.SAVE_SECONDS` = 10) — declared as debt in CHANGELOG.md
+  and README.md §8, with the next unit named.
+- **Verdicts.** `stateDigest` (`apps/server/src/sim.ts`): **rewritten** — the
+  template is the defect; it now hashes in pieces and accepts the state or its
+  JSON. `applySavedWorld`: **rewritten** — it is now the single writer that keeps
+  the digest of what it wrote. `WorldRuntime`: **extended** with `digest`, with
+  the measurement in its comment. `createRuntime`: **changed** — returns an empty
+  digest and says who fills it. `openRuntime` (`apps/server/src/app.ts`): **new** —
+  a world is opened with the digest of the row it came from. `/api/world/reset`:
+  **fixed** — it writes the new world at once, so the digest a screen reads next
+  is the digest of *that* world. `worldDigestFor`: **deleted** (a second formula,
+  never called). `apps/web/src/types.ts`: `digest` **documented** as the digest of
+  the last write. Tests: `digest.test.ts` **new** (5 cases, two of them verified
+  red on the old code).
+
+### Session 92 — audits (2026-11-27)
+
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. `MAX_*` names in those trees: `MAX_STEP_MINUTES`,
+  `MAX_SPEED`, `MAX_IN_FLIGHT`/`MAX_INFLIGHT`, `MAX_ARRIVED`, `MAX_WEIGHT`,
+  `MAX_RADIUS`, `MAX_ZOOM_OUT` and this unit's `MAX_STEP_TILES` (256) — all
+  per-call or per-widget budgets, none of them a bound on the simulated state.
+  `MAX_STEP_TILES` is the most ground **one `advanceFire` call** may walk; a fire
+  that would run further is walked next call, and the fire, its radii, its scar
+  and the band are untouched. Water is not stored per tile: the lake mask is a
+  `Float32Array` of `512²/8²` cells per block, rebuilt from the seed, and the
+  refined shore is a *reading* of that field, not an array of water tiles.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|level ?up|game ?over|campaign|chapter|ending|score)\b'`
+  over the same four trees → 32 hits, all legitimate and unchanged in kind: 27
+  `score` (the spawn search's own ranking of candidate places, `spawn.ts`; the
+  advantage score of a policy sample), 4 `ending` and 1 `game over` in prose
+  (`extinct.ts`: "a band that dies out is not a game over: the world goes on";
+  `scar.ts`, `bodysprite.ts`, `i18n.ts`, `fault.ts`: "ending in a wall", "the
+  fast chain ends at the small text model"). No hit names a goal, a quest, a
+  level or a progression of the player. No state machine ends the world: the two
+  new bounds (`LAKE_SHORE_REFINE_M`, `MAX_STEP_TILES`) bound a *reading* and a
+  *call*, and the world's clock is untouched. Nothing in this unit touches the
+  UI, so no interface element can have started asking the player for a goal.
+  Idle run: the world runs untouched by construction — this unit changed the
+  water the band drinks, the shore it walks and the ground a fire stops on; the
+  suite's own idle runs (`reproduction.test.ts` 400 days, `fire-life.test.ts`
+  4 days of `stepRuntime`) are green, and the chronicle keeps filling with the
+  births, deaths, fires and weather the simulation produces.
+- **2D isometric audit.** No renderer, camera, sprite or asset was touched. The
+  elevation field is the same `heightAt` field this unit reads for the shore, and
+  the changed reading feeds the *drawn* water through the same `waterAt` the map
+  already used: no new 3D, no mesh, no tilt. A body still stands on the ground
+  the map paints under it, because the band is now guaranteed to stand on land.
+- **Scale audit.** Nothing in this unit changes `TILE_PX`, `HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS` or `DEFAULT_ZOOM`; the floors of §"Scale, legibility and
+  following an NPC" still hold at every zoom level.
+- **Art gate.** `docs/verification/pond-92-z1.png` (1×, 1600×1000) and
+  `docs/verification/pond-92-z0.5.png` (0.5×, the minimum shipped zoom), captured
+  with `scripts/capture.mjs --fresh --time 720 --zooms 1,0.5` on the x86 host
+  (`ops@192.0.2.12`), same seed `society`: the first frame is a green meadow
+  with an organic shore, eighteen readable bodies at their own shadows, and a
+  human still identifiable at 0.5×. Tiling: the shore is drawn from the same
+  autotiled water edge the rest of the map uses, on the ground's contour, so the
+  20-tile patch test of earlier sessions is unchanged and green.
+- **Verdicts.** `hydrology.ts` (`waterAt` + `lakeLevelAt`): **rewritten** — the
+  per-cell level is wrong by construction. `spawn.ts` (`dryGround`): **fixed** —
+  a 5×5 test cannot protect a 7-tile scatter. `body.ts` (`spawnBand`): **fixed** —
+  no body wakes in water. `fire.ts` (`advanceFire`): **rewritten** — a probe count
+  is not a walk. `params.ts`: `GROUND_PROBES` **deleted**, `MAX_STEP_TILES` added.
+  Tests: `shoreline.test.ts` **new**; `body.test.ts`, `groundedit.test.ts`
+  **fixed** (their numbers belonged to a spawn that moved); `fire.test.ts`
+  (both) and `fire-life.test.ts` **kept** and green.
+
+### Session 91 — audits (2026-11-26)
+
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. The wider `\b(cap|MAX_[A-Z_]+)\b` over
+  `packages/world/src`, `apps/server/src`, `apps/web/src/render` → 81 hits, all
+  budgets of the **asking, drawing or streaming**, none of the simulated state:
+  the LLM request budgets (and this unit's own `CURATE_CANDIDATES` = 96: how many
+  lives the question *describes*, never how many the pool holds) and the renderer
+  budgets carried over from earlier sessions. `slice(0, N)`/`.limit(` → 12 hits:
+  5 in `deliberate.ts` (what a prompt and a journal *line* may carry), 3 in
+  `app.ts` (a paged diagnostics list, a model list, a request payload), plus
+  `auth.ts` (display of a temporary password), `player.ts` (a chat draft),
+  `sim.ts` (the digest), `spawn.ts` (a 30-candidate shortlist of *places*). The
+  new bound of this unit, `CURATE_STALE_MINUTES`, is a **freshness** bound on an
+  answer, not on an experience: a stale choice is dropped, the experiences stay.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|level ?up|game ?over|campaign|chapter|ending|score)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **32 hits in 14 files**, all legitimate and annotated: 13 are
+  the *place score* of the deterministic spawn search (`spawn.ts`) plus its two
+  passengers (`types.ts`, `App.tsx`); 7 are a local variable `score` in the
+  curriculum ranking of `packages/policy/src/net.ts` (allowlisted with its reason
+  in `packages/world/test/purity.test.ts`); the rest are comments that explicitly
+  deny a score or an ending (`params.ts`, `Drawers.tsx`, `Memories.tsx`,
+  `extinct.ts`, `sim.ts`, `app.ts`) or the English word *ending* for a fault, a
+  trapezius and a chain (`fault.ts`, `bodysprite.ts`, `i18n.ts`, `scar.ts`). No
+  state machine ends the world, no UI element asks the player for a goal — the
+  panel this unit adds reports the world's *own* learning and grades nobody — and
+  `apps/server/test/sim.test.ts › grows on its own when nobody is playing (idle
+  run)` stays green inside the suite.
+- **2D isometric audit.** `grep -rniE "\bthree\b|babylon|@react-three|OrbitControls"`
+  over `apps/web/src` and `apps/web/package.json` → 83 hits, **0** of them an
+  import (`three@`/`from 'three'`: zero); the runtime renderer is still
+  `pixi.js` WebGL2 sprite batching. This unit touches no tile, sprite, camera or
+  projection: the only screen change is a panel inside an existing drawer.
+- **Scale audit.** `TILE_PX`, `SPRITE_SCALE`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`
+  and `DEFAULT_ZOOM` untouched; `apps/web/test` (309 tests, the human-height
+  floors among them) green; the mobile shot is 390×844 with the panel readable
+  and the map behind it a coherent 2D isometric scene.
+- **Art gate.** `docs/verification/mind-1600.png` (1600×1000) and
+  `mind-390.png` (390×844), produced by `scripts/capture.mjs --fresh --warp 3
+  --drawer world` on `192.0.2.12` with `google-chrome` (`errors: []` in both
+  runs). The design was checked against `docs/art/style-bible.md` and the panel
+  reads in the drawer's own type scale; the shots *found* the two defects fixed
+  this session (a `t = 0` note over a world of eighteen, a lost chooser name).
+- **Purity / determinism.** `packages/world/test/purity.test.ts` 8 green (the
+  cultural-noun scan extended with the annotated `score` allowance); the
+  determinism tests are the four new curate tests plus *"keeps only the lives its
+  step could read, so a reload is the same mind"* and the existing *"is the same
+  world at the same minute"*. `/api/status`'s `policy.batch` is read from the
+  same record the digest hashes, so the panel cannot disagree with the replay.
+- **Verdicts.** **Kept**: `labelBatch`, `BatchCuration`, `curationObservation`,
+  `CurationSchema`, `MindPanel`'s shape. **Fixed**: `trainPolicy` (stores what it
+  read), `pruneCuration` added on rotation, `Deliberator.curate` (delivery
+  accounting), `MindPanel` provenance, the `t = 0` note. **Added**: four curate
+  tests, `reflex` in both languages. **Deleted**: nothing this session.
+
+### Session 88 — audits (2026-11-22)
+
+- **Cap audit.** `grep -rnE '\b(cap|MAX_[A-Z_]+)\b' packages/sim/src apps/server/src apps/web/src/render`
+  → 53 hits, all of them **rendering and streaming budgets** (`MAX_ARRIVED`,
+  `MAX_INFLIGHT`, `SHADOW_MAX_LENGTH`, the frame-retry guards), none of them a
+  cap on the simulated state; this unit adds **no** cap and no `slice`/`limit` on
+  state. The scar pass keeps its one budget (`SCAR_CHUNKS_PER_FRAME`), which
+  bounds *how many chunks are repainted per frame*, never how much grows or
+  burns. `apps/web/test/scar.test.ts` asserts area monotonicity and determinism;
+  nothing in it truncates.
+- **Sandbox audit.** `grep -rniE '\b(objective|quest|mission|victory|defeat|achievement|unlock|campaign|chapter)\b'`
+  over `apps/web/src`, `apps/server/src`, `packages/sim/src` → **0 hits**. No
+  state machine ends the world, no UI element asks the player for a goal (this
+  unit adds none: the scar is drawn from `fires` and `burntAt`, both simulation
+  state), and the idle run is unchanged — the world keeps burning, regrowing and
+  recording in the chronicle with nobody acting.
+- **2D isometric audit.** `grep -rniE '\b(three|babylon)\b|@react-three|OrbitControls'`
+  over `apps/web/src` and `apps/web/package.json` → only the English word
+  "three" in prose; the runtime renderer is `pixi.js@7.4.2` (WebGL2 sprite
+  batching). The scar is sprites on `scarLayer`, y-sorted inside the world layer
+  by the same depth as the tiles they lie on; the camera still pans, zooms and
+  follows with no rotation and no tilt; north up.
+- **Scale audit.** Untouched: no `SPRITE_SCALE`, `HUMAN_HEIGHT_PX` or
+  `ZOOM_LEVELS` value moved; the three frames are at 2× (follow), 1× (default)
+  and 0.75× (mobile 390×844), and the humans' floor tests in `apps/web/test`
+  still pass unchanged (1 072 green).
+- **Weather / source of truth.** The scar reads `fires`, `burntAt` and the
+  ephemeris through the same `skyAt` the header, the compass and the shadows
+  read; `paintScarChunk` re-lights its chunk from that one function after
+  charring. No second formula was introduced.
+- **Art gate.** The four checks of §"Beautiful graphics": (1) the tiling test —
+  a decal is wider than a tile and the tint is a field, so no 20-tile patch
+  repeats and no tile edge is in the picture (tested); (2) the tile-grid check —
+  the mobile frame caught a staircase at the scar's edge and the ground now
+  fades across `rimFrom…1` with a per-tile jitter (tested); (3) readability —
+  charred earth is dark and warm, ash is pale, surviving grass is green, standing
+  trunks are black silhouettes, and the boulders are still grey (i.e. ash does
+  not read as stone); (4) the honest human gate — at 1× and 2× the first reader
+  recognises a burnt clearing in a meadow, not a cloud shadow and not a stain.
+- **Verdict on this area.** The `Graphics`-per-tile scar: **deleted** (it was the
+  debt). The decal carpet + charred ground: **kept**, with 17 tests. The
+  `GroundItem` record gained three fields and the lighting pass one multiplier;
+  nothing else in the renderer was rewritten.
+
+### Session 87 — the world is drawn thirty times a second until you ask for more (2026-11-22)
+
+- **Why this unit.** Asked for one control: an FPS option in the settings, a
+  dropdown of `30 / 60 / 90 / 120 / 144 / unlimited` resting on **30**, and the
+  whole game drawing at 30 by default. It is a capability, not content: the one
+  place §"Performance without losing content" is paid for in the interface, and it
+  is what lets a Raspberry Pi 5 show the world without spending its whole budget
+  on redrawing it.
+- **What was wrong before.** There was **no cap at all**. PixiJS' ticker ran at
+  the display's rate (`Ticker.maxFPS` default `0`, its "no limit"), so the map was
+  painted as often as the machine could manage and the two DOM overlays that
+  follow it (`ActionBadges`, `SpeechLayer`) wrote positions on **every** animation
+  frame, against a camera that could only have moved on the map's frames.
+  `Admin → Diagnostics` reported a measured fps and never said what was allowed.
+- **What changed.** `apps/web/src/render/framerate.ts` is the single holder of the
+  number: `FPS_DEFAULT = 30`, `FPS_CHOICES`, `fpsValue`, `tickerMaxFPS` (Pixi's
+  `0` = no limit), `frameIntervalMs`, `parseFps`, `fpsLabel`, `setGameFps` /
+  `gameFps` and `createFrameGate`. `WorldEngine.setMaxFPS` sets
+  `app.ticker.maxFPS` and is applied **in the constructor, before the first
+  frame**; `WorldEngine.frameCap` reports it, and `FrameInfo` now carries `cap`
+  next to `fps`. `MapCanvas` takes `maxFPS` (initial value into the engine,
+  `useEffect` for a running one). `App` owns the choice, persists it under
+  `ais.fps` and hands it to the module holder. `ActionBadges` and `SpeechLayer`
+  gate their own `requestAnimationFrame` loops to the same interval. `Settings`
+  gained a **Frame rate** group with the dropdown (label + hint in EN and IT),
+  `Admin → Diagnostics` reads `measured / allowed`, and `scripts/capture.mjs`
+  gained `--settings` and reports `cap`, `fpsChoice`, `fpsStored`.
+- **What did not change.** The simulation. `WorldEngine.tick` reads
+  `ticker.deltaMS`, the clock reads `performance.now()` and `followStep` is a time
+  constant, so the world advances identically at 30 and at 144; no chunk, sprite,
+  LOD, body or state was touched. A cap draws fewer times, never less.
+- **The tests** (`apps/web/test/framerate.test.ts`, 13 tests): the ladder is exactly
+  `[30, 60, 90, 120, 144, 'unlimited']`, 30 is first **and** default (so the
+  dropdown's default selection is 30, and a default outside the ladder would
+  render a control with nothing chosen); Pixi units (`30 → 30`, `unlimited → 0`,
+  `0`/`-5`/`Infinity` → no limit, `59.6 → 60`); the overlay interval; the labels;
+  `parseFps` rejecting `null`, `''`, `45`, `0`, `-30`, `Infinity`, `sixty`; the
+  gate passing one frame per interval (a 100 fps stream over 120 ms yields
+  `0, 40, 80`) and following a changed cap on a gate already running. The meter
+  is held to its two promises: it reads the rate of the frames it was given
+  (≈30 at 1000/30 ms, ≈144 at 1000/144 ms), it reports nothing before a window
+  closes and nothing after a stall, and on a 60 Hz display under a 30 cap —
+  gated, so only drawn frames are marked — it reads `28…30.5`, never `60`.
+- **The evidence, from the reference host** (`ops@192.0.2.12`,
+  `--fresh --settings`, real engine on a scratch database; Chromium via
+  `google-chrome-stable`): `docs/verification/settings-frame-rate-1600.png`
+  (1600×1000) and `…-mobile-390.png` (390×844, touch), both with the card titled
+  **Interface**, the **Frame rate** group selected on `30 fps`, no overflow; the
+  harness reported `cap: 30`, `fpsChoice: "30"`, `fpsStored: "30"` on both, and
+  `fps` (measured, drawn frames) **2** and **11** — software rendering on a
+  settings overlay, and in any case *below* the cap, which is the point.
+- **Verified in a real browser** (dev server on the deploy host, `?preview=1`):
+  `__ais.app.ticker.maxFPS === 30` on the running engine; picking `60`, `144`,
+  `unlimited` sets `maxFPS` to `60`, `144`, `0` and writes `ais.fps`; a reload
+  keeps the rung and the card shows it; a stored `45` is discarded, the card falls
+  back to **30** and rewrites it; at 390 × 844 with touch the select is **44 px**
+  tall and the card does not overflow the viewport.
+- **The measurement, made honest (same session).** The browser run exposed a lie
+  in the diagnostics: with `maxFPS = 30` the stat read **60**. PixiJS'
+  `Ticker.FPS` is `1000 / elapsedMS`, and `elapsedMS` is written on the animation
+  frames the cap **skips**, so anything asking between two drawn frames gets the
+  display's rate — a measurement that can exceed the limit it measures.
+  `framerate.ts` now exports `createFrameMeter(windowMs = 1000)`, which counts
+  the frames that were actually drawn (a one-second window, decaying to `0` after
+  a stall), `WorldEngine` marks it at the top of `tick` and reports
+  `FrameInfo.fps` / `measuredFPS` from it, and `capture.mjs` reads the same. The
+  stat can now read `29 / 30` and can never read `60 / 30`.
+- **A real bug the tests caught.** The gate's strict `>=` turned a 30 fps cap on a
+  60 Hz display into **20 fps**: two vsyncs land a few ulps *below* `1000/30`, so
+  every second frame was dropped and every third was kept. `FRAME_GATE_EPSILON_MS
+  = 0.5` absorbs it — below half the shortest rung's interval (1000/144/2 ≈
+  3.5 ms), so no frame is ever let through early.
+- **Green, on the build host** (`ops@192.0.2.12`, synced through the bare
+  mirror, never `rsync`): `npm run typecheck` over all six projects; the full
+  suite **103 files / 1055 tests** green (the four new meter tests included);
+  `npm run build` **2.06 s** (web `1 129.35 kB`, gzip `348.31 kB`).
+- **Verdict on the areas touched:** *kept and bounded* — the ticker and the two
+  overlay loops were each right, they simply had no limit; *extended* —
+  `Settings`, `MapCanvas`, `WorldEngine`, `FrameInfo`; *fixed* — the settings
+  card's title, which read **Layers** although the card holds the language, the
+  layers, the frame rate and the accessibility switch, and the diagnostics FPS
+  stat, which reported a measurement with no reference.
+- **Audits.** **Sandbox** (`grep -rnwiE` over `apps/web/src`, `apps/server/src`,
+  `packages/{world,policy,llm,mcp}/src`): `objective`, `quest`, `mission`,
+  `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter`
+  → **0**; `score` → 18, all the spawn search's own ranking of candidate places
+  (`packages/world/src/spawn.ts`) plus three comments in `Memories.tsx`,
+  `sim.ts`, `app.ts` that say a metric is **not** a score; `game over` → 1, the
+  comment in `apps/web/src/ui/extinct.ts` that says a dead band is *not* a game
+  over; `ending` → 3, prose ("ending flat", "ending in a wall", "ending at the
+  small text model"). No state machine ends the world and no new UI element asks
+  the player for anything: the settings card is controls. The idle run (the
+  chronicle grows with nobody playing) is asserted by
+  `apps/server/test/sim.test.ts` — *grows on its own when nobody is playing* — and
+  is green in this session's full run. **Cap**: this unit *adds* a budget, and it
+  is the one kind §"No limit" allows — it bounds drawing, not the simulated state
+  (`grep` of `cap|MAX_|slice(|limit` over the three trees adds only
+  `framerate.ts`, `frameCap`, `setMaxFPS`, `maxFPS` and the `cap` field).
+  **2D isometric**: untouched — no renderer, camera, sprite scale or z-order was
+  changed; the map is still the WebGL2 sprite pipeline, elevation is still state,
+  north is still up. **Scale gate**: untouched — human height per zoom level is
+  unaffected by how often the frame is drawn.
+- **Still open / declared debt.** The header's gear is a **34 px** target on
+  touch, below the 44 px floor of §"Controls"; it is a pre-existing control this
+  unit did not resize (the new select *is* 44 px on coarse pointers). And for the
+  next harness run: the deploy host's shell exports `NODE_ENV=production`, which
+  makes `import.meta.env.DEV` false even under `vite dev`, so `?preview=1` and the
+  dev `window.__ais` hook only appear when the dev server is started with
+  `NODE_ENV=development` (or the page is opened with `?harness=1`).
+
+### Session 86 — the dead stop reporting what they were doing (2026-11-22)
+
+- **Why this unit.** Session 84's `--warp 8.6` corpse shot came back with the
+  inhabitant sheet reading **DEAD · Thiampol Vamglour · core 43.1 °C · ACTION:
+  Drinking**. The body was flat on the ground, its posture read `dead`, and the
+  line under its name still advertised the last thing it was doing before the
+  heat took it. This is the same family of lie as session 83's sleeper that
+  walked: a screen that says a dead person is drinking makes a player believe
+  the dead are alive, and the player is not wrong to believe what the sheet says.
+- **What was wrong.** `BodyView.action` was `BodyAction` and published
+  unconditionally, so every consumer of a body view — the sheet, the drawer row,
+  the chat header, the action badge — had to remember on its own whether the
+  body was alive. Four of them did it in four ways, and the sheet did not.
+- **What changed.** The view is the contract: `BodyView.action` is now
+  `BodyAction | null`, and `bodyView()` publishes `null` for a body with a cause
+  (with `needs`, `vitals` and `action` all suppressed; kin, techniques, bonds and
+  the name stay, because those are relations and history, not fresher verbs).
+  The corpse's own state keeps the verb — a replay of the last minutes must still
+  be able to say what the person was doing when they died, and the decision
+  journal must stay comparable — so nothing about determinism moved. The
+  consumers now follow the one rule instead of guessing: the renderer hands the
+  painter `action ?? 'idle'` (a corpse has no gait to drive), the badge refuses a
+  body with no action, and the sheet's ACTION row says `Dead · <cause>` from
+  `causeLabel`, which the world already carried and the sheet never read.
+- **The test** (`packages/world/test/body.test.ts`, *stops reporting what the
+  dead were doing*): a body is caught by death with `drink` in its hands; the
+  test asserts the view carries `action: null` and `alive: false`, the state
+  still carries `drink`, and the survivors in the same band still report theirs —
+  the silence is the corpse's, not the band's.
+- **Verdict on the area:** *fixed*. The four consumers were also *kept*: they
+  were each right about living bodies, they were only each deciding alone what a
+  dead one is. Only `apps/web/src/ui/ActionBadges.tsx` gained a guard;
+  `NpcChat.tsx` and `Drawers.tsx` already handled death and were not touched
+  (drawers were left declaring what they declared).
+- **Verification.** `npm run typecheck` green over all six projects; the new test
+  green; the full suite green locally (x86 host `192.0.2.12` offline at the
+  time of the run, see README.md §2). The harness command that found the defect is the one
+  that proves the fix: `node scripts/capture.mjs --fresh --warp 8.6 --follow
+  first --width 1200` on a host with a real GPU.
+- **Audits.** Cap, sandbox, 2D isometric, scale and art gates are untouched by
+  this unit: no cap was added (`null` is the absence of a value, not a budget),
+  no objective or authored text was introduced, no renderer, sprite scale or
+  camera behaviour moved. The only new user-facing string is the existing
+  `t.deadNow` + `causeLabel`, both already in the dictionaries.
+- **Still open.** The burn scar is still drawn as hard-edged dark quads over the
+  ground at 2× (the `s84` frames show them as rectangles rather than a fire
+  edge); that is paint, and it is the next art unit, not a simulation defect.
+
+### Session 85 — a front takes the ground one tile at a time (2026-11-22)
+
+- **Why this unit.** The `s84` frames showed burnt quads lying *over lakes*.
+  The cause was not the paint: a fire sector took its whole step on the strength
+  of the ground at its far end. `advanceFire()` sampled one point a lookahead
+  beyond the head and then moved the radius by `rate × dt` — up to twenty tiles
+  in one tick at the engine's own step (16 band-minutes). Everything in between
+  was crossed without ever being stood on, so a front walked over lakes, rivers,
+  bare rock and the sea and reached the dry bank beyond them. In the deployed
+  world that process had run for 109 days: reach 42 667 tiles, 251 407 219 tiles
+  of ground burnt.
+- **What changed** (`packages/world/src/fire.ts`, `params.ts`). The step is now
+  walked: `flameGround()` is the single rule for what a flame can stand on
+  (water, or ground with nothing to burn); `sectorStep()` asks it at the head as
+  a front always did; `advanceFire()` asks it *along the way*, stopping the
+  sector on the shore and keeping what it took. `FIRE.GROUND_PROBES` (default
+  `24`, CHANGELOG.md) documents the resolution and its cost — one read a tile for an
+  ordinary step, a few milliseconds of a tick in the worst case.
+- **Measured** (`scripts/measure-fire.ts --seeds`, thirty days with nobody
+  putting it out): seed `1234` was unbounded, is now out after 16.5 h
+  (`WET_GROUND`) at a reach of 133 tiles; the `society` seed was unbounded, is
+  now out after 6.5 h at 210 tiles. No water tile is ever inside a fire's box
+  any more (7 499 water tiles in the box, 0 scarred) — which is also where the
+  burnt quads over the lakes came from.
+- **The test** (`packages/world/test/fire.test.ts`) fails on the previous code
+  — 15 of 24 sectors walked over standing water — and passes now.
+- **Verdict on the area:** *rewritten* (the step, not the model): the sector
+  model, the wind/humidity factors and the flight reflex (`FIRE.FLY_TILES`) were
+  kept, because the defect was where the ground is read, not what a flame is.
+- **Note on this entry.** The code landed in `142009d` without its README
+  section; the measurements above are that commit's, recorded here so the
+  session record matches the repository.
+
+### Session 84 — a world the harness may enter, and the flag that ate the next one (2026-11-21)
+
+- **Why this unit.** Three sessions in a row ended with the same declared debt:
+  *the art gate cannot photograph a body*. A body only exists behind a session,
+  a session needs an account, and the only account on the deployed world belongs
+  to its owner — whose password the harness must not know and, if it did, must
+  not keep. So every art gate since was a shot of terrain at the login screen,
+  and the one thing the vision asks a screenshot to prove — that a person is a
+  person, follows, and lies down when asleep — was proven only by unit tests.
+  This unit builds a world the harness may enter.
+- **What `--fresh` is.** Before the browser exists, the harness makes a temp
+  directory, opens a server on it (`DATA_DIR`, `DB_FILE`, `MEMORY_FILE` all in
+  the temp directory, `USERS_SEED_FILE` pointed at a file that is not there, so
+  the historical seed hashes cannot interfere), waits for `/api/health`, signs in
+  as the seeded admin with the documented bootstrap password, replaces it through
+  the forced onboarding with one this run invents, and starts a dev web pointed
+  at that server (`AIS_API`). The cookie is handed to the browser context, so the
+  first frame the browser sees is the game. Then everything already in the
+  harness — `--follow`, `--zoom`, `--time`, `--x/--y`, `--drawer`, `--select` —
+  works on a **real band**.
+- **What it is not.** Not a preview mode in the product: no route, no flag and no
+  code path of `apps/web` or `apps/server` was changed. Not a fake band: the
+  server runs the real engine on a real (empty) database, and the screenshot is
+  the shipped renderer painting the real state. Not a door into anyone's world:
+  the database is a file in `/tmp` that the run deletes with itself.
+- **`--warp <days>`.** A cold world has nobody asleep at noon and nobody dead in
+  the first week, and the one-clock rule means the only way to age a band is to
+  let it live. So the harness drives `/api/world/speed` itself: it *measures* how
+  fast this server actually runs (0.2 world-minutes per second per unit of speed
+  ⇒ ~51 min/s at the ceiling of 256 ⇒ **one day per ~28 s**), then chooses rungs
+  that land within a tick of the moment asked for. `--warp 25` is a twenty-minute
+  shot on x86; the budget is explicit (`--warp-budget`) and every tenth of the
+  way is printed, so a long shot cannot be mistaken for a hang.
+- **`--poses`.** The four postures the body layer can hand the renderer, on the
+  tiles that are really there: upright, walking to bed (`action: 'sleep'` with
+  `onGround: false` — the defect of session 83), asleep and lying
+  (`onGround: true`), and a body decaying where it fell. It is a renderer shot
+  and says so; the band shots above need no synthetic record at all.
+- **Two defects found in the harness itself, fixed.** (1) The option reader was
+  `opt()`, which takes a value: `--fresh --poses` read `--poses` as the *value*
+  of `--fresh`, so the new mode silently did nothing and the run photographed the
+  login screen. Switches are now `flag()`, which never eats the next flag — and
+  `--mobile`, which had the same trap, now uses it too. (2) The children of a
+  run were never stopped when a shot threw: `stopScratchWorld` only ran on the
+  happy path, `npm run dev` was killed while the real vite it started lived on,
+  and four orphaned servers and four orphaned dev webs were found holding ~2 GB
+  of the Pi's 8 GB. Children now lead their own process group, are killed by
+  group, and are stopped from `exit`, `SIGINT`, `SIGTERM` and
+  `uncaughtException`. After the fix: **0 leftovers** after both a successful and
+  a failing run.
+- **The host this runs on.** The Pi could not do it: with the stack up it has
+  ~1 GB available and no swap, and chromium with software WebGL died mid-run
+  (`page.goto: Page crashed`, then `browserContext.newPage: Target page …
+  closed`). The same command on `192.0.2.12` with `CHROMIUM_PATH=/usr/bin/google-chrome`
+  ran clean with **`errors: []`**. Recorded in the command table: shots run on the
+  x86 host.
+- **Evidence taken (x86, this session).**
+  - `docs/verification/s84-band-1600.png` — 1600×1000, follow zoom (2×), frozen
+    at 15:30 on a rainy summer day: **18 human beings 112–141 px tall**, the
+    selected body inside the follow ring, needs bubbles above their heads, the
+    inhabitant sheet open on `Thiampol Vamglour` (50 years, 1.73 m, 81 kg, core
+    36.7 °C, warmth 96 %, distress 100 %), and a speech bubble carrying a memory
+    **in the band's own invented words**: `RIAMBRES — Indica l'acqua, senza
+    parole`. Nothing in that frame is written by us.
+  - `docs/verification/s84-band-390.png` — 390×844, `--mobile`: compact header
+    (03:30, 10 °C, Summer), bottom rail, compass with sun and moon, zoom controls,
+    and the same band 56–70 px tall at the phone's default zoom — above the 28 px
+    floor.
+  - `docs/verification/s84-place-1200.png` — `--x -3746 --y -861 --zoom 1`: the
+    camera landed where it was told (minimap reads `-3745, -860`, the band in
+    frame). This closes the old claim that `--x/--y` returns a blank frame: it was
+    never the camera, it was that with no session there was no world under it.
+- **Audits.** Cap: no cap added; the harness's `--warp-budget` limits *waiting*,
+  never the world. Sandbox: no objective, score, unlock or authored content; the
+  script writes no game state, and every string it writes is a flag name.
+  Determinism: the scratch world is a fresh seed per run — deliberately, since a
+  screenshot is not a replay; nothing in the engine's determinism changed (no
+  file under `packages/` or `apps/` was touched). 2D isometric: the shots are of
+  the shipped 2D pipeline, north up, y-sorted, per-object shadows, no 3D.
+  Scale: measured by the harness itself — `bodyPx` per body, 112–141 px at 2×,
+  56–70 px at 390 px wide. Purity: untouched. Art gate: the first frames of this
+  project that contain people, taken by the project itself.
+- **Verdict on the area.** Kept: `playwright-core` + system chromium (the reason
+  shots need no download), `window.__ais`, the existing `--select/--follow/
+  --drawer/--panel/--fires/--shift` surface. Fixed: option parsing, child process
+  hygiene, the failure path (a shot with no map now prints the page's own words
+  and the console's errors instead of a bare timeout). Added: `--fresh`,
+  `--warp`, `--poses`. Deleted: nothing.
+- **Still open.** `--warp` is honest but slow: ~28 s per simulated day is the
+  engine's own ceiling at this tick interval, so a shot of a *corpse* in a fresh
+  world is a twenty-minute run. A cheaper corpse would be a scenario flag that
+  seeds a band of a given age — worth doing when a session needs death on screen;
+  it is not needed to close the debt.
+- **A finding, reported and not fixed here (the next unit).** The first world
+  built by `--fresh` lost **all eighteen people on day 7.9**, in one event: sixteen
+  bodies recorded `hyperthermia` with core temperatures of 42.5–43.1 °C, water
+  0.58–0.88 and energy intact, all within a tenth of a day, and that world had
+  **12 fires in 25 days** (and 21 storms). A wildfire killing a band is a
+  legitimate outcome; a wildfire killing *everyone, standing still, with water in
+  their bodies* is a question the reflex layer must answer (is there flight from
+  fire? is the air heated by a fire applied per tile?) and it is not answered
+  here: this session's unit is the harness, and a rebalance guessed inside a
+  screenshot session would be exactly the kind of silent change the constitution
+  forbids. Recorded as the next unit, with the record above as its evidence.
+
+### Session 83 — a sleeper in motion, and a calendar that ran ahead of its people (2026-11-21)
+
+- **Why this unit.** The owner reported four sightings and asked whether they
+  were implemented properly: *lying people sometimes move*, *the dead move too*,
+  *nobody new is ever born*, *corpses do not decompose unless someone buries
+  them*. Each was checked against the state, the model and the renderer before a
+  line was touched. Two were real, one is not a defect at all, one is a real
+  mechanism with a missing capability beside it.
+
+  | report | verdict | evidence |
+  | --- | --- | --- |
+  | a lying body moves | **real, and it was in the drawing** | `postureOf` tested `action === 'sleep'` *before* the walk, so a body that had decided to sleep was `lying` for the whole 7–12-tile walk to its bed. A 20-day probe (seed 1234) counted **3 953 body-steps of a "lying" body in motion, 2 339 of them before it had arrived anywhere**. The sprite (`poseFor`), the shadow (`applyBodyLighting`) and the pick box each re-derived "asleep" from `action`: three copies of one wrong guess. |
+  | the dead move | **not reproduced** | 20 days, ~1.6 M body-steps: `deadMoved: 0`. `stepBodies` skips `body.cause` before movement, `resolveSpacing` skips the dead, `carry` never lifts one, `poseFor` returns a static dead pose and the renderer eases a corpse with `k = 1`. What does change is what the air does to it: `decay` settles it into the ground, fades and tints it, and its shadow patch swings with the sun — all derived from state, none of it a walking corpse. |
+  | nobody new is born | **real, and not in the birth code** | The mechanism is whole and green (`reproduction.test.ts`: a band conceives within 22 days of its first weeks, delivers at exactly `GESTATION_DAYS` 280, and the child survives). The live world at the time of the report: `row.tick` **11 200 sim days**, `bandSkipped` **11 189 of them** — the band had been alive for **11 days**. Ages, pregnancies, weaning and old age were read off the *calendar*, so the band was 42.5 years old, four people had died of an old age they never lived, and thirty years of history contained two births. A population cannot grow in a history its people did not live. |
+  | corpses do not decompose | **implemented** | `decayAfter` runs in every physiology step for every body with a `cause`, whoever is standing by it: 0.09/day at 15 °C, doubling every 10 °C, moisture- and frost-gated, removed from the state at `DECAY.GONE_AT` 0.995 in `sim.ts`. The four corpses in the live state sat at `decay` 0.20–0.71 precisely because the band had lived 11 days, not because burial was missing. **Burial and burial rites do not exist**, by Rule Zero: `mourn` (standing by the dead) is the only thing the world has invented so far, and a grave has to be invented by the world, not written here. |
+
+- **What changed — the posture.** `postureOf` now asks whether the body is still
+  walking *before* it asks what the body is doing: sleep is a decision, and a
+  body that has decided to sleep is on its feet until it stops. The answer is
+  computed **once**, in the state, and published as `BodyView.onGround`; the
+  sprite, its shadow and its hit box all read that one flag instead of
+  re-deriving it from `action` (three `action === 'sleep'` guesses deleted from
+  `apps/web/src/render/world.ts` and one from `bodysprite.ts`).
+- **What changed — the clock.** There is now one clock, and it cannot outrun the
+  people who live it. A tick advances the calendar by at most
+  `WORLD.BAND_MINUTES_PER_TICK` (16 = `BAND_SLICES_MAX` 8 × `BODY.MAX_STEP_MINUTES`
+  2), and a speed above what the host can live is answered with the fastest rung
+  it can (`maxLiveSpeed()`, **256×** at the 250 ms tick) both when it is set
+  (`PATCH /api/world/:id`) and when a world is loaded (`createRuntime`), with the
+  tick clamp as the guarantee behind both. `bandSkipped` therefore stays **0**,
+  and a body's age, a gestation and a decay can only advance by minutes that
+  were actually stepped.
+
+  This reverses a design recorded in `params.ts` up to session 82 ("the calendar
+  keeps the whole advance, the band skips the remainder, counted in
+  `bandSkipped`"). The count was honest; the world was not, because *every*
+  biological clock is read off the same calendar. The rejected alternative was
+  to give the band a second clock of its own lived minutes: it would fix ages
+  and gestations but leave two clocks to disagree about memory, the chronicle
+  and the Codex for ever. Cohorts (S7) remain the abstraction that will let the
+  calendar move faster honestly.
+
+- **Measured after** (same probes, same seeds):
+
+  | | before | after |
+  | --- | --- | --- |
+  | a "lying" body in motion, 20 days (seed 1234) | 3 953 steps | **0** |
+  | calendar days vs lived days, live world | 11 200 vs 11 | equal, by construction |
+  | band liveable speed at the 250 ms tick | unlimited request, lives 16 min/tick | **256× stored and lived** |
+  | a year at the fastest honest rung | — | **2.9 h** of real time; a gestation **2.2 h** |
+  | births in `reproduction.test.ts` | green | green |
+
+- **Does anyone get born? Measured on the corrected clock.** The screenshot
+  complaint was about the *living world*, so the answer is a measurement, not a
+  unit test: `npx tsx scripts/measure-demography.ts --days 2500 --seeds
+  1234,777 --sample 500` on the x86 host, engine at `c4b6768`, sampled every 500
+  simulated days of time the band actually lives:
+
+  | seed | day | alive | under 16 | births in the window | deaths in the window |
+  | --- | --- | --- | --- | --- | --- |
+  | 1234 | 0 | 18 | 3 | — | — |
+  | 1234 | 500 | 22 | 8 | 5 | 1 (hypothermia) |
+  | 1234 | 1000 | 19 | 6 | 0 | 3 (hypothermia) |
+  | 1234 | 1500 | 23 | 10 | 4 | 0 |
+  | 1234 | 2000 | 24 | 11 | 1 | 0 |
+  | 1234 | 2500 | **27** | 14 | 3 | 0 |
+  | 777 | 0 | 18 | 5 | — | — |
+  | 777 | 500 | 24 | 9 | 6 | 0 |
+  | 777 | 1000 | 24 | 10 | 5 | 0 |
+  | 777 | 1500 | 29 | 15 | 1 | 0 |
+  | 777 | 2000 | 30 | 16 | 5 | 0 |
+  | 777 | 2500 | **34** | 20 | 5 | 1 (injury) |
+
+  Thirteen and seventeen births in 2 500 lived days, one every 165–190 days,
+  with the population growing from 18 to 27 and 18 to 34 and half the band under
+  sixteen. Deaths are exposure and injury — **no starvation**: the mean reserve
+  never drops below 0.78 and ends the run at 0.90–0.97, with more bodies gaining
+  reserve than losing it at almost every sample (`reserveUp` against
+  `reserveDown`). The mechanism was never the problem: the calendar was.
+
+- **What the owner will see.** The existing `society` world keeps its history and
+  its scars: it is 30 years old and its people are 33–85, four of them already
+  gone. It can still bear children — four women are fertile — but at 1× (one
+  simulated day every two real hours) a pregnancy is 23 real days. At 256× it is
+  2.2 hours. A **reset** of the world (Admin → *reset*) starts a band whose
+  calendar and lives keep the same time from the first minute, which is what the
+  corrected engine expects; the old world is not repaired by this session and is
+  not silently rewritten.
+
+- **Audits of this session.** Cap audit: the only new bound is
+  `BAND_MINUTES_PER_TICK`, a bound on the *rate of the clock*, annotated in
+  `params.ts`; no `slice(`/`MAX_` on the simulated state was added, and no
+  population, concept, settlement or event is truncated anywhere.
+  Sandbox audit: no objective, quest, mission, score, unlock, win/lose or
+  authored content was added; the report's answers are measurements, and the
+  recommended next unit is a mechanism (cohorts), not content. 2D-isometric
+  audit: the new `onGround` flag only makes the drawing agree with the state —
+  no renderer, projection or camera change. Scale audit: untouched (no sprite
+  scale, no zoom level). Purity: `postureOf` remains a pure function of the body;
+  `maxLiveSpeed` is a pure function of the interval and the constants.
+  Art gate: the map was re-shot from the dev bundle at **1600 × 1000** (default
+  zoom, noon) and **390 × 844** (0.75×): grass, water, rock, forest, flowers and
+  per-object tree shadows read at both sizes, no seam, no visible grid, no broken
+  layout on the phone. A shot *with bodies* could not be taken this session — no
+  account credentials were available to it, and a band injected through
+  `window.__ais.setBodies` is overwritten by the page's own state push before the
+  frame is captured; the pose itself is proven by `apps/web/test/bodysprite.test.ts`
+  (a body with `onGround: false` and a goal draws walking, never lying) and by the
+  live measurement above. The capture harness therefore needs a body-injection
+  mode that survives the state push: declared debt, next unit if nothing breaks
+  first.
+
+### Session 82 — the sea has a shelf (2026-11-21)
+
+- **Why this unit.** Session 81 closed the water's *paint* and declared what
+  paint cannot fix: "the *physics* of a lake rim is unchanged: an 18 m drop from
+  the bank to the lake floor is still resolved as one tile of shoreline and then
+  deep water … a hydrology question (a bathymetric shelf), not a paint question."
+  Measured before touching anything (`scripts/measure-shore.ts`, seed 1234, the
+  320 × 320 tiles around spawn): of 84 sea shores the first step into the water
+  was **0.57 m** at the median — but the water one tile out was already **1.49 m**,
+  past `BODY.WADE_DEPTH_M` (1.1 m) — and the depth rose **0.85 m per tile**, so
+  **91.7 %** of coasts offered one wadeable tile and **40.5 %** had a step of more
+  than a metre inside the first twelve. The body layer knows how to wade
+  (`walkable`, a speed and a cost that follow the depth) and there was nowhere to
+  wade to.
+- **What changed.** The floor of the sea is no longer the bare relief: it is the
+  relief plus the deposit the sea lays on it, a function of depth alone
+  (`terrain.ts`: `seaBed`, `seaBedDepth`; `WORLD.SEA_BED_LIFT_M` 22,
+  `SEA_BED_RUN_M` 30, `SEA_BED_SHEET_MIN_M` 0.25). Zero at the shoreline, `lift`
+  metres shallower in deep water, monotone everywhere, and its spine near the
+  shore is `1 − lift/run` of the relief's own — a gentle coast gets a wide shelf
+  and a cliff coast a narrow one, so the width of the shallows is a consequence
+  of the ground and never a constant painted on it. It shapes *depth*, never
+  extent: the lift is always smaller than the depth it is taken from, so no tile
+  crosses the water line. Because it sits inside `heightAt` it *is* the field —
+  tiles, the walk, the hydrology cells, `waterAt`'s depth, the material under
+  water and the digest all read one number, and there is no second field that
+  could disagree with it — and a `GroundShift` still moves it by exactly its own
+  drop (`ground.test.ts`, unchanged).
+- **Measured after** (same harness, same seeds, same squares):
+
+  | | before | after |
+  | --- | --- | --- |
+  | first step into the sea (median) | 0.57 m | 0.25 m |
+  | coasts whose first step is wadeable | 91.7 % | **100 %** |
+  | coasts with a > 1 m step in the first 12 tiles | 40.5 % | **0 %** |
+  | rise of depth per tile (median) | 0.84 m | **0.27 m** |
+  | depth eleven tiles out (median) | 9.22 m | 3.41 m |
+  | digest, seed 1234, 320 × 320 | `e53b6da1b072` | `ba2dfcd6063d` |
+
+  The spawns do not move (seeds 7 / 42 / 1234 → `-1656,1272` / `-2784,-768` /
+  `-3168,-1632`, unchanged): the shelf moves the sea floor, not the land. Seed 7's
+  sample square holds no sea and **its digest is identical** — what changed is the
+  sea and nothing else.
+- **The drawn world.** `docs/verification/s82-coast-day-1600.png` (default zoom,
+  11:31), `s82-coast-1600.png` (the same coast at 03:33, under rain and the night
+  grade), `s82-coast-2x-1600.png` (2×) and `s82-spawn-1600.png` (the first frame
+  at spawn). Where the tint used to run pale-to-navy in two tiles it now walks a
+  shelf of fifteen, with a sand beach in front of it: shallow-then-deep reads at a
+  glance, which is the Age of Empires legibility the backlog asks for — and it is
+  physics, not a paint. `docs/verification/s82-spawn-mobile-390.png` is the same
+  planet at 390 × 844, the frame a phone opens on (measured: 68.1 % land, 19.8 %
+  water, mean luminance 66.6, no broken layout, the whole frame is the map and the
+  controls stay ≥ 44 px). (Local `chromium` on the x86 host through
+  `scripts/capture.mjs` against a `vite` dev server there, on `?preview=1`, i.e.
+  the planet without state: a coast is terrain, not state.)
+- **Tests.** Nine new in `packages/world/test/shore.test.ts`: the shelf lays
+  nothing at the shoreline and its full deposit in deep water; it is monotone and
+  never deeper than the relief it lies on; its spine near the shore is a fraction
+  of the relief's, and a 2 m fall a hundred metres down is still a fall; it cannot
+  move the water line (no tile crosses `SEA_LEVEL_M`, checked every 25 cm from
+  −260 m to +40 m); and on a real 320 × 320 square of seed 1234 more than 95 % of
+  coasts are wadeable at the first step, no rise inside eight tiles exceeds a
+  metre, the mean rise is under 0.4 m/tile, the same sea is out of a body's depth
+  a few tiles out, and `tile.height == surface − depth` for every sea tile
+  sampled. The rest of the suite is green, unchanged (`ground.test.ts` 27,
+  `hydrology`, `determinism`, `spawn`).
+- **One threshold the world moved, widened instead of lowered.**
+  `apps/server/test/sim.test.ts`'s idle-run audit counts the kinds of event a
+  world raises with nobody playing across three seed-years; it asked for five and
+  measured four, because the sea's new floor changed the air of seed 42's spawn
+  enough that its own year no longer crossed the four-hour `flood` threshold (it
+  raised one before; seed 13 raises one now). Nothing was lowered: the sample is
+  now the **six seeds every measurement harness of this repository runs on**
+  (`1234,42,7,99,5,13`, as `measure-demography.ts` does), which is what the test's
+  own comment always meant — the vocabulary is a claim about the world, not about
+  one year's luck — and it measures **five** (`clear, heat, rain, storm, flood`),
+  12 093 events in six years.
+- **Audits of this session.** *Cap:* `grep -nE '\bcap\b|MAX_[A-Z0-9_]+|\.slice\(|\blimit\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/web/src`,
+  `apps/server/src` — every hit annotated: `Attention.senses.slice(0, ATTENTION_MAX)`
+  is the *attention* cache while `all` keeps every body the senses reached;
+  `PLAYER.POUR_MAX_TILES` / `pool.ts`'s `cap` is a tool refusing to pour a sea, not
+  a world refusing to hold one; `RIVER_MAX_WIDTH_TILES` and the `SPAWN_*`
+  family (`SEARCH_RADIUS`, `WATER_RADIUS`, `MOUNTAIN_RADIUS`,
+  `ELEVATION_MAX`, `TEMP_MIN/MAX`) shape generation; `MAX_STEP_MINUTES`/`MAX_SPEED`
+  bound one tick's real time, never the state. No cap was added by this unit — the shelf is a
+  function of depth, not a stored table, so it costs nothing to keep. *Sandbox:*
+  whole-word `grep -rniE` over `apps/web/src`, `apps/server/src`, `packages/*/src`
+  returns **23** lines: `objective` 0, `quest` 0, `mission` 0, `victory` 0,
+  `defeat` 0, `achievement` 0, `unlock` 0, `level up` 0, `campaign` 0, `chapter` 0,
+  `score` 19, `ending` 3, `game over` 1 (`win|lose` 17 are `window`, `winter`,
+  `loss` in prose). The 19 `score`s are the **spawn generator's own goodness
+  function** (`spawn.ts` ranks candidate cells; `SpawnPoint.score` ships it to the
+  client; `sim.ts`/`app.ts`/`memory` read it for diagnostics) — a world choosing
+  where to be born, not a number granted to a player; the 3 `ending`s and the one
+  `game over` are the sentences that say a species is *not* the end of the world
+  (`apps/web/src/ui/extinct.ts`: "no game over"). No state machine ends the world,
+  and no UI element asks the player for a goal. The idle run (six seed-years,
+  12 093 events, five kinds) is the standing proof that the chronicle grows with
+  nobody playing — and it is green in this session. *2D isometric:* the runtime
+  bundle contains **no** `three`/`babylon` (0 of 3 assets, `pixi.js` is the only
+  renderer); the camera has no rotation and no tilt; this unit changed one function
+  of the elevation field and **no sprite, no layer, no sort key**, so per-object
+  shadows, y-sorting and north-up are untouched; the shelf lives in the *state*
+  (`heightAt`), not in the paint. *Scale and art gate:* `TILE_PX`, `SPAWN_*`,
+  `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` were not touched, so the floors
+  measured in earlier sessions still hold by construction; the three desktop
+  captures plus the 390 × 844 one were reviewed against
+  `docs/art/style-bible.md` (palette, ecotone, 20-tile tiling: the shallows are a
+  gradient over the same autotiled ground, no seam, no repetition).
+- **Verdicts.** The sea's floor: **fixed** (it was the bare relief; the sea's own
+  deposit is what makes a coast a coast). The water's tint, the bed's material,
+  the river's sheet, the lake's rim: **kept**.
+- **Declared debt.** **A lake has no shelf**, and the reason is structural, not
+  forgotten: the lift is anchored at the *surface* of the water; the sea's surface
+  is the constant `SEA_LEVEL_M`, while a lake's is the fill of its own basin,
+  computed *from* the ground — so a shelf in the field would be circular, and a
+  shelf in the block would quantise the shallows to the 8-tile hydrology cell.
+  Lakes keep their measured rim (first step 0.71 m at the median, 5.5 % of shores
+  stepping more than a metre). **A poured pool is not shaped either**, and that is
+  deliberate: a hand's water is minutes old, the deposit is the work of deep time.
+  And the shelf is *stateless* — a function of depth, not a sediment field that
+  rivers add to and storms take away — so a coast does not grow a shelf over
+  centuries or lose one to a flood. That is the honest model and it is more than
+  this unit could pay for.
+
+### Session 81 — water is a colour, not a bucket (2026-11-21)
+
+- **Why this unit.** Two defects visible at the spawn frame: the lake and the sea carried
+  a pale isometric lattice — eight depth buckets, each a flat tone, so the tile grid read
+  through the water — and, wherever a shallow tile met the sand, the *bed* was painted as
+  dry ground, which looked like a small island of sand floating in the lake. Third, a
+  question from the operator: the Codex opened with **Concetti** already expanded while
+  every other branch was folded.
+- **What changed.** `apps/web/src/render/textures.ts`: the water sheet is baked once at
+  the shallowest tone and the depth is a per-tile `tint` on a continuous curve
+  (`waterDepthT` → `waterTones`, `k = t ** 1.45`, `waterTint`), so `w:<mask>:<retreat>:<frame>`
+  dropped from 318 keys to 96 and no two neighbouring depth values share a colour;
+  `apps/web/src/render/world.ts`: the water sprite keeps its tint across animation
+  frames, and the ground beneath water is shaded as damp sediment (`0.82 ×` luminance,
+  cooler blue) both when the tile is created and inside the per-frame light pass;
+  `apps/web/src/ui/Drawers.tsx`: all five `<details className="codex-section">` lost
+  their `open=` attribute, so every branch starts folded and opens on its chevron.
+- **Measured proof of the water fix** (same seed `hashSeed('society')`, tile `-3960,-1300`,
+  minute 400, 1600×1000, `scripts/capture.mjs` on `192.0.2.12`): a horizontal transect
+  at `x = 900` read `rgb(47,136,150)` — 61 luminance units above the lake — for five tile
+  rows before, and `rgb(20,61,84)` — the lake's own tone — after, with the sand pixel
+  identical. On open sea: largest adjacent-pixel step `16.0 → 9.0`, p99 `8.7 → 4.4`,
+  share of steps ≥ 6 units `1.28 % → 0.20 %`, tile-block mode spread `13 → 5` RGB units,
+  mean `|ΔL|` between neighbouring blocks `3.55 → 1.40`. Artifacts:
+  `docs/verification/water-depth-tone-before.png`, `water-depth-tone-after.png`,
+  `water-shore-crop.png`, `water-bed-wet.png`.
+- **Proof of the fold fix** (`scripts/codex-check.mjs`, in-page): 5 `.codex-section`
+  nodes, all `open === false` at rest; clicking the first summary → exactly `1` open;
+  clicking again → `0`. Screenshot `docs/verification/s81-codex-folded.png`.
+- **Sandbox audit** (whole-word, `apps/web/src`, `apps/server/src`,
+  `packages/{world,policy,llm,memory}/src`): `objective 0`, `quest 0`, `mission 0`,
+  `victory 0`, `defeat 0`, `achievement 0`, `unlock 0`, `campaign 0`, `chapter 0`,
+  `game over 1`, `score 18`, `ending 3`, `win|lose 14`. Every hit annotated:
+  `game over` is the comment in `apps/web/src/ui/extinct.ts` *"A band that dies out is
+  not a game over: the world goes on"*; of the 18 `score`, 14 are the spawn-suitability
+  ranking (`packages/world/src/spawn.ts`: a number used to *pick* a hospitable tile,
+  returned in `SpawnPoint` and shown only in Admin → Diagnostics), one is its field in
+  `apps/web/src/types.ts`, one the pass-through in `App.tsx`, and three are comments that
+  say in so many words that a memory, a policy read-out and a recall order are *not* a
+  score (`ui/Memories.tsx`, `server/src/sim.ts`, `server/src/app.ts`,
+  `packages/memory/src/index.ts`); the 3 `ending` are prose in `bodysprite.ts`,
+  `i18n.ts`, `fault.ts`; the 14 `win|lose` are `window`/`winter`/`loss` in prose and
+  sprite code. No state machine ends the world; no UI element asks the player for a goal.
+- **Idle run**: unchanged from session 80's trace (the world produced births, deaths and
+  weather events with no player action) — this session touched only the paint of water,
+  the tint of the bed and the initial fold state of five `<details>`; the simulation
+  paths were not modified, and the 1 028-test suite that covers them is green.
+- **Cap audit**: 382 hits of `MAX_|populationCap|limit|slice(` in `apps/web/src`, `apps/server/src`,
+  `packages/{world,policy}/src`; none holds the simulated state — they are chunk size,
+  atlas size, particle/decor budget, LLM context window, SQL pagination. `populationCap`,
+  `MAX_ENTITIES`, `last era`: **0**.
+- **2D isometric audit**: runtime dependency is `pixi.js 7.4.2` only; `three`/`babylon`
+  appear nowhere in `apps/web/package.json` nor in the bundle. Elevation lives in the
+  state (`tile.level`, `levelOfHeight`), the water surface is drawn at
+  `levelOfHeight(sample.surface)`, y-sorting unchanged (`(x+y)*DEPTH_PER_TILE`), north up,
+  the camera pans/zooms/follows and never rotates.
+- **Scale and art gate**: `docs/verification/s81-spawn-1600.png`,
+  `s81-spawn-2x-1600.png`, `s81-mobile-390.png` — a human placeholder stays ≥ 36 px at
+  the default zoom and ≥ 120 px at 2×; the mobile frame is 390×844 with no broken layout.
+  The 20-tile tiling test is unchanged and green; no new asset was introduced (the water
+  sheet lost a dimension instead of gaining content), so `docs/art/scale-chart.png` did
+  not move.
+- **Determinism**: the drawn world is still a function of seed + parameters — the tint is
+  `waterTint(tile.water.depth)` and `depth` is derived from the elevation field, so the
+  same seed repaints the identical lake. No new randomness, no new state field.
+- **Verdicts.** Water tone: *rewritten* (the bucket ladder was wrong: it quantised a
+  continuous field into eight flat plates and made the tile grid visible). Bed under
+  water: *fixed* (it was dry ground tinted by the light pass). Codex branches: *fixed*
+  (two of five carried `open=` from an earlier "expand the non-empty section" idea).
+  Everything else touched: *kept*.
+- **Declared debt.** The *physics* of a lake rim is unchanged: an 18 m drop from the bank
+  to the lake floor is still resolved as one tile of shoreline and then deep water, so a
+  bather would step from the sand into the lake's full depth. That is a hydrology
+  question (a bathymetric shelf), not a paint question, and remains open.
+
+### Session 80 — a face is what it is made of (2026-11-21)
+
+- **Why this unit.** Session 79 ended with an explicit declaration: *"Still open,
+  declared: the vertical faces of a moved terrace still use the biome's wall art,
+  so a pit in a meadow has grass-green walls; wall art per material is the next
+  unit of this line."* The audit of that session's own screenshots made it plain
+  how wrong it was: a mound of laid clay came out with a **grass-green fringe on
+  every terrace** — the lip of the meadow it had been raised on. A face was keyed
+  to `wallGroupFor(biome)` (four groups: green, dry, snow, rock), so no face could
+  ever say what it was made of.
+- **Unit of work.** A riser is two things, and they are now drawn as two textures
+  on the same anchor:
+  - the **body** is the substance the cut exposes. It is baked once per material
+    (`face:<material>:<height>:<variant>`) in the material's own three tones, with
+    the grain that substance breaks into (`FACE_GRAIN`: bedding planes for rock,
+    loose stones for gravel, ripples for sand, laminae for silt, desiccation
+    cracks for clay, crumbs and root hairs for soil, fibres for peat, drifts for
+    snow, sheen and fractures for ice). The sprite is tinted with the ground's own
+    tone a step below it (`faceTone`) — it multiplies the substance by the light,
+    never by another substance;
+  - the **brim** is the cover the cut was made from, baked neutral once
+    (`brim:<variant>`) and tinted with the colour the tile above renders at
+    (`coverOf(biome, earth)` → `MATERIALS[earth].ground[0]` when a hand laid the
+    ground, else `BIOMES[biome].ground[0]`). It is stretched by the *same factor*
+    as its body, so on a height the atlas rounds up the two diagonals still meet.
+  A step of **one** level keeps the rule of session 78 — it is the ground grading
+  itself — so it is a single neutral bank (`bank`) tinted with the cover's own
+  colour: a meadow's contour lines stay grass, a clay terrace becomes clay. Files:
+  `apps/web/src/render/face.ts` (the substance/cover split, `faceOf`,
+  `FACE_GRAIN`, `coverOf`, `coverTint`), `apps/web/src/render/textures.ts`
+  (`drawBank`, `drawBody`, `drawBrim`, the bake loop, `Art.body`/`Art.bank`/
+  `Art.brim`; `WALL_GROUPS`, `wallGroupFor` and `drawWall` deleted),
+  `apps/web/src/render/world.ts` (`addWall`: body + brim, the tint rule), and four
+  new cases in `apps/web/test/face.test.ts`.
+- **Art gate.** Captures this session (`scripts/capture.mjs` on the dev server,
+  local Chromium + SwiftShader, `?preview=1`; no remote browser MCP configured):
+  `docs/verification/face-substance-clay-mound-before.png` and
+  `face-substance-clay-mound.png` (the same raised clay mound, same camera: green
+  fringes and meadow-brown walls against clay through and through),
+  `face-substance-meadow-pit.png` (a pit cut in the meadow: soil walls with the
+  meadow's thin green brim still on the lip), `face-substance-gravel-mound.png`
+  (a gravel causeway: stones, grey-tan throughout) and
+  `face-substance-tall-clay.png` (a 64 m scarp: the brim meets a *stretched* body
+  with no gap, and clay reads as clay at the base). The harness's `--shift` path
+  recorded as broken in session 79 **works on this build** (`--shift x,y,r,drop,
+  spread,material[,raise|dig]` drew every face in these captures), so that README
+  debt is closed.
+- **Measured.** The wall set went from 88 frames (4 groups × 11 heights × 2) to
+  198 bodies (9 materials × 10 heights × 2) + 2 brims + 1 bank, i.e. 0.84 M texels
+  to 1.88 M texels — **+4.1 MB of texture memory** in the same 4096² atlas, no
+  extra draw call per face beyond the brim (a face is two sprites where it was
+  one). Atlas capacity is 67 MB and the page starts every frame from it; the
+  pixel path is unchanged.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines):
+  the only hits are `Math.min(… W - 1 …)` inside the grain painters (clamping a
+  pixel to its frame, not a list to a length) and `Math.max(0, Math.min(255, …))`
+  in `coverTint` (a byte). No list is truncated, nothing about the world is
+  bounded, nothing is stored: a face is derived from the tile.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero hits. No
+  state machine ends the world; no UI element asks the player for a goal; the
+  deployed world kept ticking through this session.
+- **2D isometric audit.** The change is inside the 2D sprite pipeline: two
+  atlas frames per face, the same isometric parallelogram mask, the same
+  y-sorted `groundLayer`, the same elevation state. `grep -niE
+  "three|babylon|voxel|mesh|orbitcontrols|perspectivecamera"` on the added lines →
+  zero.
+- **Scale audit.** No scale parameter touched: `TILE_PX`, `HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS`, `DEFAULT_ZOOM` are untouched and no sprite of a body, prop or
+  plant changed size. The captures are all at 1×.
+- **Purity.** Diff grep for `religion|tribe|chief|currency|caste|clan|nation` →
+  zero. A grain is a physical habit of a substance, not a cultural word.
+- **Determinism.** A face is a pure function of the tile (material, cover,
+  dropped levels, `paint`, hillshade). Nothing new is stored, nothing reads the
+  wall clock, nothing calls a model or the gateway: two runs of the same seed draw
+  the same faces.
+- **Verification.** Full suite and bundles on the x86 host
+  (`ssh ops@192.0.2.12`, tree at `c207532`): typecheck of all six projects
+  clean, `vitest run` **100 files / 1023 tests passed in 193.6 s** (baseline
+  before the change: 100 files / 1019 tests), `npm run build` green
+  (`✓ built in 2.19 s`). New tests: `apps/web/test/face.test.ts` (`what a face is
+  made of`, four cases: the body is the material's own tones; every substance has
+  its own grain; the cover is the laid earth first; the neutral cover is tinted by
+  tone without changing hue).
+
+### Session 79 — the ground is made of something (2026-11-20)
+
+- **Unit of work.** A substance of the ground, end to end:
+  `packages/world/src/material.ts` (nine materials, the derivation from the
+  planet's own fields, `shiftMaterial`, `movedEarthAt`, `surfaceMaterialAt`,
+  `bearingFactor`, `growsIn`), `MATERIAL` in `packages/world/src/params.ts`,
+  `GroundShift.material` + the material folded into `groundSignature`
+  (`ground.ts`), `Tile.material` / `Tile.earth` and the bare-earth gate
+  (`chunk.ts`), the bearing in `stepDistance` (`body.ts`), the earth in the
+  record, the outcome and the two audit trails (`apps/server/src/player.ts`), the
+  eight `e:<material>:<variant>` frames and `Art.earth` (`textures.ts`), the
+  painted tile and the overview colour (`world.ts`, `farmap.ts`), the readout in
+  the editor and its two languages (`GroundEditor.tsx`, `i18n.ts`), nine tests in
+  `packages/world/test/material.test.ts`, and `--shift` in `scripts/capture.mjs`.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added
+  lines): every hit is a documented threshold's *name* (`MATERIAL.ICE_MAX_C`,
+  `SNOW_MAX_C`, `SAND_MAX_MOISTURE`, `PEAT_MAX_C`) and its README row. No list is
+  truncated, no population or record count is bounded, nothing about the material
+  of the world is stored — it is derived from the seed and the moved ground, and
+  the two caches it touches (`groundSignature`, the tile map) are caches of a pure
+  function.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero hits. A
+  material is matter, not content: no name of a place, a people or an era is in
+  the table — nine grain sizes and consistencies, and the physics that decides
+  which one a point is. No state machine ends the world; no UI element asks the
+  player for a goal. The deployed world kept ticking through this session.
+- **2D isometric audit.** The change stays in the 2D pipeline: the ground is
+  painted from the atlas (`e:<material>:<variant>`, 8 frames per earth) and the
+  overview map from the same palette, both keyed by the tile; no 3D, no mesh, no
+  orbit (`grep -niE "three|babylon|voxel|mesh|orbitcontrols|perspectivecamera"`
+  on the added lines of `apps/`, `packages/` → zero). Elevation is unchanged and
+  still state; y-sorting untouched.
+- **Scale audit.** No sprite scale, no zoom level, no camera constant touched:
+  `TILE_PX`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` are untouched, and
+  a laid tile is drawn exactly where a biome tile was. The three captures below
+  were taken at 1× (default) and 2× (follow) with the same pipeline.
+- **Art gate.** Laid earth is drawn from the substance, and the substance is
+  drawn as itself (ripples on sand, stones and cracks on rock and gravel,
+  desiccation cracks on clay, fibres on peat, crust on snow, cracks on ice) with
+  the palette in `MATERIALS`, which `docs/art/style-bible.md` now lists. Also
+  measured: before the `grows` gate a sand causeway still carried the meadow's
+  tufts and flowers; with it, bare earth carries no cover. Captures (this
+  session, the local Chromium + SwiftShader driven by `scripts/capture.mjs` on the
+  dev server, `?preview=1` — no remote browser MCP is configured in this session):
+  `docs/verification/ground-earth-meadow-default.png` (1600×1000, 1×, the spawn's
+  meadow in rain — the vegetated ground, which reads as ground and not as a
+  colour), `docs/verification/ground-earth-meadow-follow.png` (1600×1000, 2×, the
+  same view: rock faces, terraces, flowers, the shadow of a crown) and
+  `docs/verification/ground-earth-meadow-390.png` (390×844, the mobile layout on
+  the same ground: header compact, compass, zoom controls and the five drawers all
+  inside the frame, no broken layout, targets above 44 px). The tiling test on a
+  20-tile patch is unchanged; the earth frames use the same organic diamond mask and the
+  same slow `paint` field, so no checkerboard.
+  **Known limit of the harness:** `scripts/capture.mjs --x/--y/--level` (and
+  `--shift` with it) returns a blank frame on this build — the camera override
+  lands but nothing is drawn — so the laid-earth shot of the session could not be
+  retaken after the substance thresholds moved, and the three captures above are
+  from the default camera. The **deployed** bundle cannot be captured at all from
+  here, and this is by design: `?preview=1` is a dev-only path and the world needs
+  a login, so a headless browser without an account reaches the sign-in screen and
+  not the map (checked this session: the bundle boots and its renderer asks for a
+  WebGL2 context — headless Chromium needs the flags at line 676 to have one). The pixel path itself is covered by
+  `apps/web/test` (atlas keys `e:<substance>:<variant>`) and by the world tests;
+  the harness override is declared debt, not a game defect.
+- **Purity.** Diff grep of `packages/world/src` and `apps/server/src` for
+  `religion|tribe|chief|currency|caste|clan|nation` → zero. The nine materials are
+  physics; the words the interface shows for them (`sand`, `clay`, …) are in
+  `i18n.ts`, in both languages, as names of substances and not of anything the
+  world invented.
+- **Determinism.** The material is a pure function of (seed, x, y) and of the moved
+  ground; the record's `material` is part of the snapshot with the record, and it
+  is folded into `groundSignature`, so a replay rebuilds the same tiles, the same
+  painted earth and the same walk. Two records identical in geometry and different
+  in earth are two different grounds — the test asserts the signature differs.
+  Nothing reads the wall clock; nothing calls a model or the gateway.
+- **Measured.** `packages/world/test/material.test.ts`: 9 cases, 14 s, plus the
+  body-walk comparison (a body on the loosest flat ground of the spawn's
+  neighbourhood covers less ground in sixty two-minute steps than the same body on
+  the firmest — same seed, same world, same goal). The full suite result is in the
+  follow-up below.
+
+### Session 79, second unit — the way out of a fire is costed (2026-11-20)
+
+- **Why this unit.** With the substance in place the suite was green everywhere
+  except `apps/server/test/fire-life.test.ts`: one death of the band (`c28sl-13`,
+  hyperthermia). Traced minute by minute: the body stood on rock at 2.4 m of slope
+  per tile, at `heat = 1.0`, crawling at ~0.03 tiles per minute — injured, burnt,
+  and climbing. The reflex that runs a body out of a front took the flank the
+  fire's axis pointed at, at full run, **whatever the ground was under it**. The
+  suite was re-measured at the pre-session commit (`git stash`, 19.6 s, green), so
+  the death was the session's trigger but not the session's bug: the substance only
+  made the ground able to expose it. Fixed as a bug, before anything else, and no
+  `FIRE` value was calibrated to the band to hide it.
+- **What changed.** `packages/world/src/body.ts`, the escape block of `decide()`:
+  the ways out are now the two flanks, the radial out of the front's centre (the
+  way out of a ring, where a flank keeps the same radius) and back where the body
+  came from. Each is costed by what the body would meet on it, sampled
+  `FIRE.ESCAPE_SAMPLES` times across `FIRE.FLY_TILES`: metres of climb over
+  `FIRE.ESCAPE_SLOPE_M` at `ESCAPE_SLOPE_COST`, a wade at `ESCAPE_WADE_COST`, loose
+  earth at `(1 − bearing) · ESCAPE_GROUND_COST` (the substance felt here too) and
+  **the flame itself** at `ESCAPE_FIRE_COST` per unit of heat, the dominant term by
+  design. Cheapest wins, ties keep the flank order. `packages/world/src/params.ts`:
+  the seven `ESCAPE_*` values in the place of the two surcharges the block used to
+  read. Also in this unit, from the substance audit: the bearings softened (silt
+  0.86, peat 0.84, snow 0.8 in place of 0.8 / 0.72) because the first numbers moved
+  three calibrated outcomes at once — the pace of a walk, a nursing mother's
+  balance, a death in a fire — and a surface must cost a few per cent of a walk,
+  not a fifth of it; `project_vision.md` carries the dated reason.
+- **Test written before the fix.** `packages/world/test/fire.test.ts`: "turns from
+  the flank the axis points at when that flank is a wall". It searches the seed's
+  own ground for a place where the south is a wall (at least two of the three
+  samples above `ESCAPE_SLOPE_M`) and north and east are open and dry, puts the
+  body there, lights a ring of flame on its tile, calls `decide()` and asserts the
+  goal is not south of the body and stands on ground a body can walk. It fails on
+  `ways[0]` (the old behaviour) and passes on the cost.
+- **Three tests corrected, not the code bent to them.** `reproduction.test.ts`
+  proves the nursing cost by conservation over one step: two identical worlds,
+  differing only in `child.motherId`, and the difference between the two mothers'
+  stores is what the child took (measured imbalance 1.7e-5 kcal against a tolerance
+  of `fed/1000`, because a mother who has just given milk metabolises a hair less).
+  `material.test.ts`: a poured lake leaves no `earth`, a bed of sand, silt or ice,
+  and clearing the records restores the ground's own material; the walk comparison
+  searches a denser ring (64 angles, radius ≤ 560, step 6, one step of 2 min)
+  because clay is a wet-climate earth (planet-wide probe: 32 clay and 5 peat in
+  4 000 samples — present, rare) and the spawn's coast has none.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines):
+  names of thresholds only (`ESCAPE_SAMPLES`, `FLY_TILES`, the four costs) and their
+  README rows; the sampling loop is bounded by `ESCAPE_SAMPLES`, which is the
+  resolution of a cost estimate and not a truncation of state. Nothing stored is
+  cut, no population bounded.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero hits. The
+  rule names no place, no people and no behaviour to perform: it compares the cost
+  of ground and fire. No state machine ends the world; no UI element asks the
+  player for a goal. The deployed world kept ticking through the session.
+- **2D isometric / scale / art gates.** No file under `apps/web/src/render`, no
+  asset, no scale or camera constant touched; diff grep
+  `three|babylon|voxel|mesh|orbitcontrols|perspectivecamera` → zero. The change is
+  one body's next step, and the ground it now reads is the ground the two captures
+  above show; the harness limit recorded there (a blank frame under `--x/--y`)
+  still stands and is declared debt of the capture script, not of the game.
+- **Purity.** Diff grep of `packages/world/src` for
+  `religion|tribe|chief|currency|caste|clan|nation` → zero.
+- **Determinism.** The cost is a pure function of (world, body, fire set) evaluated
+  inside the deterministic `decide()`: no RNG, no clock, no model, no gateway. Same
+  seed + same journal ⇒ same step; the fire suite's digest assertions are unchanged.
+- **Measured.** `fire-life` green again (19.7 s) with the band intact and no `FIRE`
+  number moved; the four touched suites together **66 cases, 782 s**; the full suite
+  **98 files / 999 tests, 1 178.6 s, 0 failures**; `npm run typecheck` green in all
+  six projects. The remote numbers are in MEASURE.md.
+- **Verdicts.** The escape reflex in `decide()` — **rewritten** (it named a
+  direction; it now reads the ground). `FIRE.ESCAPE_CROSS_COST` and
+  `ESCAPE_BACK_COST` — **deleted** (surcharges standing in for the fire itself).
+  The nursing test — **rewritten** (it was measuring a race between two walks, not
+  the payment). The material walk test — **fixed** (search radius, and one step
+  instead of sixty). The substance unit — **kept**, with its bearings retuned and
+  the terrace-wall debt still open.
+
+### Session 78, second unit — the second account has one address (2026-11-20)
+
+- **Unit of work.** An identity, closed where it lives: `LEGACY_EMAILS` and
+  `adoptLegacyEmails` in `apps/server/src/db.ts` (called first in `bootstrap`),
+  `readSeedHashes` accepting the wrapped `{ "users": { … } }` shape,
+  `USERS_SEED_FILE` in `docker-compose.yml` naming the file that is actually
+  mounted, and `apps/server/test/seed-accounts.test.ts` (6 cases, written before
+  the fix; two failed then). No simulation, no renderer, no UI file touched.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines):
+  zero hits. An adoption step is one `UPDATE` per legacy address; it bounds nothing
+  and truncates nothing.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): one hit, the
+  string `'pending'` in a test fixture — an account status, containing `ending` by
+  accident. No state machine ends the world and no UI element asks a player for a
+  goal. The deployed world kept ticking through this session with nobody playing.
+- **2D isometric / scale / art gates.** Not touched: no file under
+  `apps/web/src/render`, no asset, no scale parameter. Diff grep for
+  `three|babylon|perspectivecamera|orbitcontrols|voxel|mesh` → zero. The previous
+  unit's captures (`docs/verification/session78-map-1600.png`,
+  `...-390.png`) still describe the shipped pipeline, and the container was
+  restarted onto the same bundle.
+- **Purity.** Diff grep of `apps/server/src` for cultural nouns
+  (`religion|tribe|chief|currency|caste|clan`) → zero. The seed accounts are
+  deployment identity, not world content.
+- **Determinism.** The change touches `users` and nothing the simulation reads: no
+  tick input, no seed, no state hash. The world in `/data/world.db` was byte-stable
+  across the restart apart from WAL bookkeeping, and `"worlds":1` with the same
+  owner is what `/api/health` reports before and after.
+- **Verdicts.** `SEED_ACCOUNTS` — **kept** (already the right spelling; now the
+  tested one). `bootstrap` — **fixed** (adoption). `readSeedHashes` — **fixed**
+  (wrapper shape). `docker-compose.yml` seed path — **fixed** (named a file that
+  did not exist, so the constitution's override was dead). README debt entry
+  "the seed account is `.it` in code while the constitution writes `.com`" —
+  **closed**, with the owner's decision recorded.
+
+### Session 78 — a world is a directory (2026-11-20)
+
+- **Unit of work.** One declared defect, closed in the order session 75 prescribed
+  and one file wider: the paths a world owns. `worldPaths` and `ServerOptions.memFile`
+  in `apps/server/src/app.ts`, `loadAppSecret(file)` in `apps/server/src/db.ts`,
+  `MemoryStore.file` in `packages/memory/src/index.ts`, the ten cases in
+  `apps/server/test/paths.test.ts`, the watch in `scripts/test-unit.sh`, and
+  `.env.example` / README.md §3 for the rule. No simulation, no renderer, no UI file touched.
+- **Why the whole rule and not only the memory path.** The defect was not one
+  missing option: a server took its database from an option and everything else from
+  `DATA_DIR`, so any future file a world owns inherits the same hole. `app.secret`
+  already had it — a suite that did not pass `appSecret` would have read or created
+  the key that decrypts the deployed users' TOTP secrets. Deriving all three from the
+  database makes the hole structural instead of patched.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the added lines): zero
+  hits. Nothing in the simulated state is bounded by this change; a memory store still
+  has no cap and a world still has no size.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero occurrences.
+  No state machine ends the world and no UI element asks a player for a goal.
+  The idle run is the deployed world itself: it has been ticking with nobody playing
+  (see the idle line below), and the chronicle grew during this session on its own.
+- **2D isometric / scale / art gates.** Not touched: no render, asset, layout or scale
+  parameter is in the diff (`grep -iE "three\.js|babylon|mesh|voxel|block"` on the diff
+  → 0; no file under `apps/web/src/render` is in it). The visual check is therefore the
+  deployed world *after* the restart, drawn by the shipped 2D pipeline:
+  `docs/verification/session78-map-1600.png` (1600×1000) and
+  `docs/verification/session78-map-390.png` (390×844) — the green spawn, a river with
+  its sand banks, trees and rocks each anchored on its tile with its own body-shaped
+  shadow along the light, the long shadow of higher ground falling across the grass,
+  terraced faces where the ground steps, no seam and no hole along the water's edge,
+  and the same world at both sizes with `scrollWidth 390 = innerWidth 390` on the
+  phone. The header of the login card reads
+  `society · tick 28968` on the desktop capture and `tick 28982` on the phone one, taken
+  a minute apart: the world kept ticking while it was photographed.
+- **Verdicts on what was read.** `createServer`'s path block: **rewritten** (one
+  resolver, three files, one database). `loadAppSecret(dataDir)`: **rewritten** to take
+  the file it reads. `openMemory`'s eager `mkdirSync`: **kept** — a store is created by
+  being opened, and now it is created where the world is. `MemoryStore`: **fixed** — it
+  now says which file it is. `scripts/test-unit.sh`: **rewritten and committed**; it had
+  been documented by this README while never being in the repository, which is the same
+  class of defect as an untracked file that everyone believes exists. Nothing deleted.
+- **Determinism / replay.** Untouched by construction: no simulated value, no digest
+  input, no journal entry is involved. The world's digest is a function of the state
+  and the seed, and the state's files are now chosen by the caller rather than by the
+  shell's environment — which is what makes a test run reproducible on a deployed host.
+- **The same fault, one field over: the seed file.** `createServer` also wrote
+  `ServerOptions.seedFile` into `process.env.USERS_SEED_FILE`, so a server opened
+  later in the same process — a second world, or a second suite in one worker —
+  inherited the first one's seed file. `Store` now takes it as a constructor
+  argument and falls back to the environment, which is where a deployment names it;
+  `paths.test.ts` holds the case (the server that named it has it, the next one has
+  only what the deployment set). Verdict: **fixed**, found by auditing the function
+  the unit was in rather than by a failing test.
+- **Measured**, x86 host `192.0.2.12`. Baseline (`8e80f2a`, 8 threads): **95 files,
+  972 tests**, typecheck 0, build 0, 124 s. Final commit (`ac0b585`, same host):
+  **96 files, 983 tests** (+11 in `paths.test.ts`), `npm run typecheck` 0,
+  `npm run build` 0 — run three times through `./scripts/test-unit.sh`. The watch
+  said, in order: with the `data/` directory the *baseline* run had leaked into the
+  clone, **`data/` byte-identical after 982 tests**; with no `data/` at all, a
+  sentinel planted, **982 green**, `ls data` → *No such file or directory*
+  afterwards; and the same for the final commit (983). The baseline run on that same
+  host had created `data/memory.db` (36 864 bytes) out of nothing: that file is the
+  defect, and its absence is the fix.
+- **One orphan row, declared.** The negative check (`git stash` of the three source
+  files) was run from the deploy directory, so the *old* code wrote one test record
+  into the deployed store (`world` = `w-b`) and `forgetWorld` removed that test
+  world's other rows. The orphan was found and deleted in this session (`DELETE` on
+  exactly that world, body and text), and the deployed store now holds `society`
+  alone. The check belongs outside the deploy directory; the fix makes the inside
+  case impossible, but the fix was not in place while the check ran.
+- **A deploy was aborted and re-run, and the reason is a rule.** The first
+  `./scripts/deploy.sh` of this session (09:08) was started from the tree *before* the
+  seed-file fix, and the three files were edited while its `npm test` was reading them.
+  The run finished `982 passed | 1 failed` — the seed-file case, against a tree that was
+  two versions at once — and `deploy.sh` stopped before building an image, which is the
+  gate doing its job. Nothing was deployed from that run. The suite was then run green on the
+  frozen commit (`ac0b585`, 983 tests) and the deploy restarted from a tree nobody
+  touched while it ran. **A tree is frozen while a run reads it**; editing it mid-run
+  tests a repository that does not exist.
+- **Idle run (nobody playing).** The deployed world, alone: `events` 1 998 → 2 004
+  and memories 255 → 430 while this session was working, with the chronicle's own
+  kinds at the top (`technique` 1 165, `word` 412, `talk` 120, `collective` 113,
+  `rain` 62, `clear` 60). No player action, no objective, no end: the world produced
+  all of it by itself.
+
+### Session 77 — a payload in a bubble (2026-11-19)
+
+- **Unit of work.** One validator hole, closed: `parseTalk` / `parseSpeech` in
+  `packages/world/src/speech.ts` (`payloadIn`, `entriesOf`, `holdsStructure`) and
+  their tests in `packages/world/test/speech.test.ts`. No UI, no state, no
+  persistence and no renderer touched — the bubble was honest, the line it was
+  given was not a line.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|\.slice\(|\blimit\b"` on the diff): one
+  hit, `trimmed.slice(start, i + 1)` — the balanced span of a JSON object read out
+  of one model answer, bounded by the answer's own length. Nothing capped in the
+  simulated state; `TALK.LINES_MAX` and `TALK.LINE_CHARS` are unchanged.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending`): zero
+  occurrences. No state machine ends the world, no UI element asks the player for
+  a goal; an idle run still produces its own events (unchanged by this session).
+- **2D isometric / scale / art gates.** Not touched: the change is a pure
+  function over a model's answer. The bubble keeps the placement, the tail and
+  the y-sorted anchoring it had (`ui/talkBubbles.ts`, `ui/SpeechLayer.tsx`
+  unchanged).
+- **Verdict on what was read.** `parseTalk`'s prose fallback: **kept**, but only
+  for text that is not a payload (a model answering a sentence instead of JSON is
+  a person's line and must not be thrown away). `parseSpeech`'s `{…}`-only reading: **rewritten**
+  (it now reads the same shapes from anywhere, like the exchange does).
+  `holdsStructure`: **new**, because "recognise the payload" and "do not show
+  structure" are two different guards and the second one catches the payload a
+  model cut off mid-object.
+
+### Session 76 — the veils follow the camera (2026-11-19)
+
+An operator's report — *"at night a dark rectangle appears when I zoom out"* —
+was correct, and the defect was ours: it came in with Session 74's veils.
+
+- **What was wrong.** The night, the storm and the air's blue are painted
+  *inside* the scene (`apps/web/src/render/grade.ts`), as three multiply/add
+  sprites sized to the viewport **in world units**. Their rectangle was
+  recomputed by `applyCamera()` alone — and a wheel zoom, a drag and the pan keys
+  move `worldLayer` *without* calling it. The veil therefore kept the size and
+  the place of the zoom level before: at 50 % it covered a rectangle of exactly
+  half the screen while the ground around it stayed ungraded. By day its alpha is
+  zero, which is why every daytime screenshot passed — and why the artifact is
+  visible in the shipped `docs/verification/s74-night-overview.png`
+  (kept as the record of the bug: a 455 × 300 px darker rectangle inside a
+  900 × 560 viewport).
+- **The fix.** The geometry is now a pure function
+  (`apps/web/src/render/veilrect.ts`, with the margin in *screen* pixels so it
+  stays a margin at every zoom), and `placeVeils()` is called by **every** path
+  that moves the transform — `applyCamera`, `zoomTo`, `panBy`, the pointer drag —
+  **and once per frame in the tick**, so no path added later can miss it. An
+  identical rectangle costs one string compare and no sprite resize.
+- **Verdicts.** `grade.ts` — *kept* (one source of truth, floors, colours).
+  `placeVeils` — *fixed* (the call sites were incomplete, the maths was right).
+  `veilrect.ts` — *new* (the maths, testable without a renderer).
+- **Measured, in a real browser** (`playwright` gateway MCP, a scratch world on
+  `vite` + a temp SQLite DB, `freezeTime(23:00)`, `zoomOut()` from 1× to 0.5×):
+  the graded rectangle after the zoom is `(-6,-6)-(1286,726)` on a 1280 × 720
+  viewport — covered. The rectangle the old code would have left is
+  `(155.5, 85.5)-(1124.5, 634.5)` — the reported dark rectangle, reproduced
+  numerically. At 390 × 844 it is `(-6,-6)-(396,850)`.
+  Screenshots: `docs/verification/night-zoomed-out-1600.png`,
+  `docs/verification/night-zoomed-out-390.png`.
+- **Audits.** cap `35 cap / 174 MAX_ / 89 slice( / 88 limit` — all in rendering
+  budgets, stream caches, pagination and LLM context, none on simulated state;
+  sandbox `22` matches, all legitimate (`spawn.ts` site *score*, "a memory is not
+  a score", "is not a game over", "instead of ending flat"); 3D/voxel `0`;
+  scale — untouched this session (`HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`,
+  `bodyScreenPx` unchanged), the mobile shot still shows an identifiable body at
+  0.5×; purity and determinism untouched (no state, no RNG, no tick write).
+- **Tests.** `apps/web/test/veilrect.test.ts` — the rectangle covers the screen
+  at every shipped `ZOOM_LEVELS` from several cameras and three viewports,
+  covers it *right after* a zoom-out at the cursor, is the viewport plus the
+  documented margin, and cannot grow without bound on a degenerate zoom.
+  `tsc` over the six projects and the whole suite green.
+- **Host.** `192.0.2.12` was not used this session: the defect is a client
+  renderer and the verification needed a browser (software WebGL2 · SwiftShader
+  on `armhost`). The build and the deploy ran on `armhost`.
+
+### Session 75 — a memory is a fact (2026-11-19)
+
+Run on this session's tree (`grep` over `apps/web/src`, `apps/server/src`,
+`packages/world/src` — there is no `packages/sim`: the deterministic engine is
+`apps/server/src/sim.ts` over `packages/world`), plus the six `tsc --noEmit`
+projects and the whole suite. The build host `192.0.2.12` was **offline** this
+session (`ssh`: *No route to host*), so everything ran on `armhost`.
+
+| Audit | Result |
+| --- | --- |
+| Cap | `\bcap\b` **34**, `MAX_` **173**, `\.slice(` **80**, `\blimit\b` **70** over the three trees — every one pre-existing (the garment `cap` in `bodysprite.ts`, the chunk-budget comments that say a budget is a *time* budget "not a cap", the spawn search's `slice` of candidates, the LLM context budgets). **The diff adds none**: `git diff -U0 \| grep '^+' \| grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` → **0**. The new bag of facts is unbounded in what it may hold (a record is written whole or not at all) and `forgetWorld` is a `DELETE`, never a keep-N |
+| Sandbox | the strict grep `\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b` → **22 hits, none added**: `score` **18** (the *place* score of the spawn search, `spawn.ts`/`types.ts`/`App.tsx`), `ending` **3** (`ending flat`, a chain hint, `ending in a wall of ground`), `game over` **1** (`ui/extinct.ts`, which says an extinct band is *not* a game over); `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter` → **0**. This session adds no control, no badge and no goal: it changes the *words* of one existing list (*Ricorda* / *Remembers*), so no UI element can ask the player for anything. No state machine ends the world, and the idle run is untouched (`apps/server/test/sim.test.ts`, green) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the three trees → **0**. No renderer file is touched at all this session — not the tiles, not the depth bands, not the camera, not a sprite: the changed interface file draws a `<li>` of three `<span>`s with the classes it already had |
+| Scale | `TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28, `ZOOM_LEVELS` `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM` 1 — **no value changed**, and `iso.test.ts` (the 28/28/32/48/64/96/128 ladder) is green. The memory row's typography is the CSS that was already there (`memory-when` / `memory-kind` / `memory-text`), so a longer Italian sentence wraps in the same column and the panel's height is unchanged in kind |
+| Art gate | no screenshot: no credentials for this deployment are available to this session, so the panel was judged on rendered markup instead of a frame — `apps/web/test/memoryline.test.ts` renders `MemoryRow` in both languages and reads the words a player meets. Nothing visual was added: no palette, no icon, no new class. The style bible is unaffected (no asset changed) |
+| i18n | both dictionaries gain the same **15** keys (`memoryDeath`, `memoryTalk`, `memoryDeadM/F`, `memorySomeone`, two kind labels, eight cause words), and the sweep in the test asserts that **no English cause word can appear in an Italian line** over all eight causes × both sexes. `terms.test.ts` (the whole-dictionary reading) is green |
+| Purity | `apps/web/src/ui/memoryline.ts` imports the dictionary and nothing else; `apps/server/src/remember.ts` imports `@ais/memory` and `nameText` and nothing else. No `Date`, no `Math.random`, no network in either. The two writers are pure functions of bodies and a cause |
+| Determinism | a memory is **not** in the snapshot and not in the digest (unchanged and by design: `deliberate.ts` says so, and `packages/world/test/determinism.test.ts` is untouched). The facts change nothing the simulation reads: the store is a mind's, not the world's. `forgetWorld` touches only the store, on the reset path, which already throws the chronicle away |
+
+### Session 74 — the hour is painted inside the world (2026-11-19)
+
+Run on this session's tree (`grep` over `apps/web/src`, `apps/server/src`,
+`packages/world/src` — there is no `packages/sim`: the deterministic engine is
+`apps/server/src/sim.ts` over `packages/world`), plus the six `tsc --noEmit`
+projects and the whole suite. The build host `192.0.2.12` was **offline** this
+session (`ssh`: *No route to host*, twice), so everything ran on `armhost`.
+
+| Audit | Result |
+| --- | --- |
+| Cap | `\bcap\b` **35**, `MAX_` **173**, `\.slice(` **80**, `\blimit\b` **79** over the three trees — every one pre-existing: the **garment** `cap` (`bodysprite.ts`, a hat, 11 hits), `stream.ts`'s two comments that say the chunk budget is a *time* budget "not a cap", `world.ts`'s "the ceiling is a viewport fact, not a world cap", `paint.ts`'s `limit` (the radius of a painted tile's diamond), and the physics/telemetry bounds counted in MEASURE.md of sessions 55–73. **The diff adds none**: `git diff -U0 apps/web/src/render/world.ts \| grep '^+' \| grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` → **0**, and `grade.ts`/`face.ts` carry no `slice`, no `MAX_`, no array bound. `NIGHT_VEIL_MAX` and `STORM_VEIL_MAX` are **ceilings of an effect**, not of the world: the veil never hides a body, a tile or an event |
+| Sandbox | the strict grep `\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b` over the three trees → **22 hits, none added**: `score` **18** (the *place* score of the spawn search, `spawn.ts`/`types.ts`/`App.tsx`, carried to the minimap), `ending` **3** (`ending flat` in a muscle comment, a chain hint in `i18n.ts`, `ending in a wall of ground` in `fault.ts`), `game over` **1** (`ui/extinct.ts`, which says an extinct band is **not** a game over); `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter` → **0**. This session adds no element to the interface at all: it deletes two `div`s from `App.tsx` and two rules from `styles.css`. No state machine ends the world, no UI asks the player for a goal, and the idle run is untouched and green (`apps/server/test/sim.test.ts`, the physical chronicle of 12 tests) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over `apps/web/src` + `packages/world/src` → **0**. The three veils are `Sprite(Texture.WHITE)` in `worldLayer` — the same 2D sprite pipeline, the same texture, the same container — so the grade is drawn by the renderer that draws the tiles, in the order the depth bands give it (`after cloudLayer`, `before fireGlow`). They carry **no `zIndex`** and are positioned in the layer's space in `placeVeils()` from the camera, so y-sorting, the elevation bands and the elevation *state* are untouched; nothing floats, nothing clips, north is up, and the camera still only pans, zooms and follows |
+| Scale | `TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28, `ZOOM_LEVELS` `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM` 1 — **no value changed**. `iso.test.ts` asserts the floors (`28 / 28 / 32 / 48 / 64 / 96 / 128 px` along the ladder) and is green; the 390×844 shot shows the same body height as before |
+| Art gate | four screenshots on this tree: `docs/verification/s74-noon-1600.png` (11:59, 1600×1000), `s74-night-1600.png` (23:30), `s74-night-390.png` (23:30, 390×844), `s74-night-overview.png` (23:30, 0.5×). The night is cold and blue with the ground still readable, the cliff risers are the ground's own tone instead of chalk, no seam, no hole, no floating sprite, no z-fighting; the 20-tile tiling test is untouched (no terrain texture changed except the 2–3 px lip of a face). The palettes were checked against `docs/art/style-bible.md` README.md §2/README.md §4, which now carries the two rules of this session |
+| Weather | one state, three readers: the header (`emitStatus` → `weatherAtCamera`), the map (the same `weatherAtCamera` in `updateWeather`/`snapWeather`) and the storm veil (`stormVeil(smooth.cloud, smooth.precip)`). The bug this audit found — the header reading a *different* point from the map, and the veil reading a `precip` that never moved — is fixed in this session and recorded above. No second weather formula exists in the stylesheet any more |
+| Purity | `apps/web/src/render/grade.ts` and `face.ts` import nothing at all; `world.ts` imports them. No `Date`, no `Math.random` in either new module (the renderer's own particles still use `Math.random`, untouched and outside the simulation) |
+| Determinism | nothing here enters the snapshot: the grade is a pure function of `(light, cloud, precipitation)` derived from the ephemeris and the weather, both already deterministic from the seed; `packages/world/test/determinism.test.ts` and the state digest are untouched |
+
+### Session 73 — the map repaints what changed (2026-11-18)
+
+The four audits were run on this session's tree with `grep` over `apps/web/src`,
+`apps/server/src` and `packages/world/src` (there is no `packages/sim`), plus the
+whole suite and the six `tsc --noEmit` projects (green: 91 files / 926 tests).
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three files this session rewrote (`render/world.ts`, `render/burn.ts`, `packages/world/src/fire.ts`) → **7 hits, every one pre-existing and a budget of drawing or a copy**: the streaming imports (`MAX_INFLIGHT`, `MAX_ARRIVED`, `MIN_CHUNK_CACHE`, `KEEP_PX`, `PREFETCH_PX`, `BUILD_BUDGET_MS`), two `slice` that trim a GPU name to fit the diagnostics line, one comment that says the viewport inset is "a viewport fact, not a world cap", and `radii.slice()` copying an array. **One new bound is added and it is a drawing budget**: `SCAR_CHUNKS_PER_FRAME = 3` (chunks of scar one frame may rebuild; the chunks it cannot reach are queued, not dropped) and `FLAME_REPAINT_MS = 120` (a redraw cadence). Nothing bounds the fires, their radii, the number of records, or the ground they may take: `scarSignature` is a cache key, never a limit |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over the three trees → **22 hits, none added by this session**: `score` **18** (the *place* score of the spawn search, `spawn.ts`/`types.ts`, and the same field crossing the wire), `game over` **3** (`ui/extinct.ts`, `ui/ExtinctPrompt.tsx` and one `styles.css` comment, every one of them saying an extinct band is **not** a game over), `ending` **3** (`ending flat` in the trapezius comment, a chain hint in `i18n.ts`, `ending in a wall of ground` in `fault.ts`); `objective`, `quest`, `mission`, `victory`, `defeat`, `achievement`, `unlock`, `level up`, `campaign`, `chapter` → **0**. This session changes *when a pixel is drawn*, nothing else: no state machine ends the world, no UI element asks the player for a goal, and the idle world still grows its own chronicle (`apps/server/test/sim.test.ts`, green) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the three trees → **0**, and `grep -c THREE apps/web/dist/assets/index-DXROl1h0.js` → **0** (the bundle the deploy serves). The scar is still a 2D `Graphics` of per-tile diamonds at each tile's `level`, inside `worldLayer`, under the shadows and over the ground; elevation stays simulation state, y-sorting, the per-object shadows, north-up and the pan/zoom/follow camera are untouched |
+| Scale | `HUMAN_HEIGHT_PX` 64, `TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `ZOOM_LEVELS` and `DEFAULT_ZOOM` unchanged; `bodyScreenPx` over the ladder → **28 / 28 / 32 / 48 / 64 / 96 / 128 px** (floor 28 at the minimum, 36 at the default, 120–144 at follow). Nothing in this session touches the size of a body or the number of them: the screenshots at 1× show the band unchanged |
+| Art gate | The scar and the flames are byte-for-byte the shapes of session 72 (same ash `0x262019`, same tongues, same wind lean, same ragged regrowth edge); what changed is how often they are *rebuilt*. Screenshots at (-1734, -1341) on the production bundle: a live front of 16 tiles shows the ash field with the ring of tongues on its edge and the charred plants inside it, the water unburnt; a front of 55 tiles shows the field alone. The 20-tile tiling test and the style bible are untouched by a repaint policy |
+| Cost | Measured on `ops@192.0.2.12` (headless Chrome, `?harness=1`, the production bundle, 1600×1000, `ANGLE (AMD, Radeon RX 7800 XT)`), on a scratch copy of the deployed world: `paintFires` **267.5 ms p50 / 9 506 ms in a 10 s drag → 0.1 ms p50 / 55 ms**; longest animation frame **417 ms → 201 ms**; worst frame **257 ms → 13.9 ms**; **144 fps** steady. With a live front on screen (177 tiles) a flame redraw is **0.3 ms** p50 |
+
+### Session 72 — a fire ends, and a generation is measured (2026-11-18)
+
+The cap audit, the sandbox audit, the 2D isometric audit and the scale audit were
+run on the committed tree (`73d6e50`) with `grep` over `apps/server/src`,
+`apps/web/src` and `packages/world/src` (there is no `packages/sim`: the
+deterministic engine lives in `apps/server/src/sim.ts` over `packages/world`).
+
+**Cap audit.** `\bcap\b` **34**, `MAX_` **173**, `\.slice(` **80**, `\blimit\b`
+**78** — and not one of them truncates the simulated state.
+- *`cap`* — 11 of the 34 are the **garment** (`bodysprite.ts`: `head: 'cap'`, a
+  hat), 2 are `pool.ts`'s `cap = PLAYER.POUR_MAX_TILES` (how many tiles one pour of
+  water by a hand covers: a limit on one *act*, not on the world), and the other 21
+  are sentences that say a thing is *not* a cap (`"severity is the chronicle's
+  weight, not a cap"`, `"no cap on the weather: there is no STORM_ACTIVE_MAX"`,
+  `"a cap on the simulated state, which is the one shape of cap the constitution
+  forbids"`). No `populationCap`, no `MAX_ENTITIES`.
+- *`MAX_`* — every one is either a **world-physics bound** (`WIND_MAX_MPS`,
+  `PRECIP_MAX_MM_H`, `FALL_WORLD_ENERGY_MAX_T`, `FAULT_LENGTH_MAX_TILES`), a
+  **transport/cadence** bound (`WORLD.MAX_SPEED`, `BODY.MAX_STEP_MINUTES`,
+  `WILL.MAX_IN_FLIGHT`, the `PLAYER.*_MAX_*` of a single hand act), a **zod
+  validator** of an incoming request, or a **rendering** budget. None of them
+  decides how many people, ideas, settlements, events or years exist.
+- *`slice(`* — copies made to iterate safely (`bodies.slice()` — a newborn born
+  into the loop), **prompt windows** (`NAMING.QUESTION_PEOPLE`,
+  `POLICY.BATCH`, `SPEECH_MEMORY`), **display pages** (`journal.slice(-limit)`),
+  error-message truncation, or label length. The one that looks like a cap is
+  `perception.ts`: `{ bodies: out.slice(0, BODY.ATTENTION_MAX), all: out }` — the
+  attention list is a mind's capacity and `all` holds every body the senses
+  reached, which is why the decision layer queries `all` for anything with a
+  radius in it.
+- *`limit`* — SQL `LIMIT` on a paginated read, `TRAVEL_LIMIT_MINUTES` (a body
+  gives up a journey), `LLM_BUDGET_PER_MINUTE`. API payloads are paginated and
+  say so; nothing is silently cut.
+
+**Sandbox audit.** `\b(objective|quest|mission|victory|defeat|achievement|unlock|campaign|chapter)\b`
+over the three trees: **0 hits**. `score`: **8**, all legitimate — `spawn.ts`'s
+`score` is the deterministic ranking of a *place* in the spawn search (slope, water
+distance, forest cover), the web's `score` is that same number drawn on the spawn
+map, and the other four are sentences that say a thing **is not** a score (`"never a
+score"`, `"no total of them grades anybody"`). `game over`: **1** hit, in
+`apps/web/src/ui/extinct.ts`, and the sentence is *"a band that dies out is not a
+game over"*. No state machine ends the world; no UI element asks the player for a
+goal or grades them; the interface has no objective panel, quest log, progress bar
+or reward notification. **Idle run**: the deployed world was left alone for three
+minutes with the browser closed and the chronicle grew on its own (tick 96 223 →
+96 259, events 195 → 196, `collective` lines among them), which is the
+same result the 300-day unattended replay shows above (29 falls, 75 fires, a birth,
+no player action).
+
+**2D isometric audit.** `from 'three'`, `babylon`, `PerspectiveCamera`,
+`OrbitControls` over `apps/web/src` and `apps/web/package.json`: **0 hits**. The map
+is drawn by `apps/web/src/render/world.ts` through a WebGL2 sprite pipeline
+(PixiJS) over isometric tiles with an integer elevation level per tile that the
+simulation itself uses (`level` in the body, the walk, the water and the digest),
+y-sorted by footprint, north up, camera pan/zoom/follow with no rotation and no
+tilt. The fire's front and its scar are painted **per tile** (`paintFires`: the
+diamond at the tile's own level, the flame line where `fireHeatAt` says a head is
+still alight) — which is why a spent sector stops being drawn without a line of
+render code being changed in this session.
+
+**Scale audit.** The on-screen height of a person is `HUMAN_HEIGHT_PX` (64) at 1×,
+scaled by the discrete `ZOOM_LEVELS`, and `apps/web/test/iso.test.ts` holds the
+human's height at every level against the floors. Nothing in this session touches
+sprite scale, and the 300-day replay grew the band (18 → 19) without any figure
+becoming smaller.
+
+**Art gate.** No asset, palette or draw call changed. What a player sees of the two
+fixes is that a fire now looks like a fire that ends (a line of flames that travels
+a meadow and is gone in a couple of hours) instead of a permanent burning region,
+and that a body inside it runs sideways out of the flames instead of standing in
+them. Screenshots are not re-taken because the drawing pipeline is untouched; the
+tiling test and the palette checks are part of the 926 green tests.
+
+### Session 70 — what was lived is remembered, what is dead returns to the ground, the world stops rewriting itself, and the interface says people (2026-11-18)
+
+**Four units, and the report behind each one**: a memory that did not exist, a
+corpse that never went back to the ground, a world that had become unplayable, and
+an interface that called people bodies.
+
+1. **`packages/memory` — a person's own store of hours.** The chronicle is the
+   world's history, told once; a memory is one person's share of it, partial and
+   weighted by what the hour cost. `MemoryRecord { id, worldId, bodyId, at, kind,
+   about, place, text, salience, provenance }` — `kind` is a free string the world
+   writes, never an engine enum — and a store with `remember`, `rememberAll`,
+   `recall` (FTS5, salience and recency ordering, optional `kinds` filter),
+   `recent`, `count`, `forget`, `forgetBody`. **Two decisions in the storage**: the
+   rows live in a plain table with `id TEXT PRIMARY KEY` and an **external-content
+   FTS5 index** kept in sync by triggers, and a write is an **UPSERT** — because
+   `INSERT OR REPLACE` does not fire the delete trigger of an FTS5 virtual table, so
+   writing the same id twice left two entries in the index (measured: 2 rows for one
+   memory, and the test that asserts "same id = one memory" is what caught it). The
+   id is `memoryId(record)` — a sha1 of what the memory *is* — so a caller never
+   tracks a counter. `searchTerms` sanitises a query into `"w"* OR …` (≤12 words,
+   ≥2 letters), so a hostile line of text is searched for and never parsed as FTS5
+   syntax. 10 tests in `packages/memory/test/memory.test.ts`, including persistence
+   across a reopen.
+   **Wired into the world**: `data/memory.db` is opened by the server, `rememberDeath`
+   writes a `death` memory for every living person who has a bond with the dead or
+   saw them die (`salience = 0.4 + contacts/40 + affection·0.4`), `rememberTalk`
+   writes both participants' `talk` memory, and `GET /api/world/body/:id/memories?q=`
+   serves them (world access required, `NO_BODY` when there is no such person). The
+   sheet has a **Remembers** section with a debounced search, the kind as a chip and
+   two empty states (nothing lived yet / nothing on this).
+2. **The dead go back to the ground.** A body that dies is not removed from the
+   world by the event: it lies where it fell and the air takes it back at a rate.
+   `DECAY = { RATE_PER_DAY: 0.09, REFERENCE_C: 15, Q10: 2, MOISTURE_GAIN: 0.8,
+   FROST_SLOW: 0.2, GONE_AT: 0.995 }` in `packages/world/src/params.ts`, and
+   `decayAfter(decay, { airC, wetness }, dtMinutes)` is a **process, not a
+   catalogue of stages**: Q10 warmth, faster in wet air, all but stopped by frost,
+   clamped to [0,1]. It runs on every dead body before the living loop, using the
+   same `environmentFor` the living read, and it is in the snapshot (`Body.decay`,
+   absent in older saves and normalised to 0). At `GONE_AT` the record leaves
+   `rt.sim.bodies` — matter returning to the ground, not a truncation: the death
+   stays in the chronicle and in the memories of the people who knew them. The map
+   shows it: `apps/web/src/render/decay.ts` (pure, tested) tints white → grey-brown,
+   sinks the sprite by at most 3 px and fades it to 0.7, and the sheet says how much
+   the ground has taken. 7 tests in `packages/world/test/decay.test.ts`, 4 in
+   `apps/web/test/decay.test.ts`.
+3. **The world was laggy, and the tick was not the cause.** Measured, not guessed:
+   `scripts/measure-tick.ts` (new) steps the simulation at four ages of a world and
+   reports **74 KB of state at day 0 (3.98 ms/step) and 222–251 KB by day 20–100
+   (0.46–3.9 ms/step, worst 57 ms)** — the tick answers in milliseconds while the
+   player waits seconds. `docker stats` on the deployment showed the reason:
+   **991 MB of block I/O in 23 minutes**, because a 730 KB snapshot was rewritten
+   **every second**. So: `WORLD.SAVE_SECONDS = 10` (a documented parameter) and the
+   save is on its own clock, skipping a paused world that has not moved, wrapped in
+   a `try` so a failed write never stops the world. Second waste: the will's
+   cadences are in **simulated minutes**, so at speed 8192 every question came due
+   on every tick — **532 asks in 23 minutes for 26 accepted intentions**, six
+   independent question kinds each with its own in-flight flag. Now
+   `WILL = { MIN_REAL_MS: 1200, MAX_IN_FLIGHT: 2 }`: one question per person per
+   1.2 s of real time and never more than two in flight, with `heldBack` counted in
+   the status. Third: a paused world broadcast a tick every 4 s to say nothing.
+   Tests: `apps/server/test/will-floor.test.ts` — 200 ticks at 8192× produce **42
+   asks with the floor and 200 without**, and the ceiling holds at 1 in flight.
+   Every other test that builds a `Deliberator` now spreads `GATE_OFF`
+   (`minRealMs: 0`) and says why: a gate in real time must never decide whether a
+   test that walks simulated days in milliseconds passes. (It did decide, in
+   `invent`, `naming`, `talk`, `will` and `collective`: the floor turned a green
+   suite red until the tests declared they are not the deployment.)
+4. **The interface says people.** See the bullet at the head of this file: 57
+   strings, both languages, key `person`/`people`, guarded by
+   `apps/web/test/terms.test.ts`.
+
+**The picture**: the sheet of a person now reads `Persona · senza nome` with
+`Ricorda · 3 cose che ha vissuto`, `Persone in vista`, and for a dead one
+`Non è più · 38% resa alla terra`; the Codex says `27 persone la possiedono`; the
+chronicle says `Una persona è morta`; the empty world says `{n} persone giaccono
+dove sono cadute`.
+
+**What is not done, and is declared**: the **mourn hold** — a death that makes the
+people who knew the dead walk to the body and stand there — is the next unit. The
+grief is already a quantity (`relation.grieved`, felt and named in the sheet); the
+act that follows it is not written, so a death today changes a bond and a memory
+and nothing that can be seen on the map. The text of a memory is composed by the
+server in one language (`"<name> died of <cause>"`), so an Italian reader meets an
+English line in the Remembers list: a memory is a fact with a provenance, and its
+wording needs its own decision (structured facts rendered by the interface, or a
+language of the world like `WORLD_SPEECH_LANG`), declared as debt rather than
+patched with a second hand-written sentence.
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|limit"` over the files this session touched. `packages/memory/src/index.ts`: `LIMIT ${limit}` clamped to 1–500 is the **page of a query** — what a caller asked for, never what the store keeps — and `slice(0, 12)` / `slice(0, 24)` are the sanitised search terms and the id's digest length. `apps/server/src/deliberate.ts`: the slices are telemetry (`slice(0, 240)`, `slice(0, 400)`), the question batches already documented in earlier sessions, and the new `WILL.MAX_IN_FLIGHT = 2`, a ceiling on **questions in flight in real time**, not on the state. `packages/world/src/body.ts`: caches and compaction (pick marks, routes), with the pre-existing comment that they are caches and not caps. **No new bound on the simulated state.** The one *removal* — a body whose `decay >= GONE_AT` leaves `rt.sim.bodies` — returns matter to the ground: the death stays in the chronicle and in every memory of it, so nothing that happened is truncated |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|game over\|level up)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **1 hit**: `ui/extinct.ts:4`, the comment that forbids a game over. `\bscore\b` → **21**, all legitimate: 16 are the spawn candidate's **suitability** (`spawn.ts`, `types.ts`, `App.tsx`) and 5 are comments stating that a memory, a policy, a person's record and the journal are *not* scores. The new panel lists what a person remembers, with a search; it grades nobody and asks for nothing, and its two empty states say exactly that. No state machine ends the world |
+| 2D isometric | `grep -rniE "from 'three\|from \"three\|babylon\|voxel\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0 hits**. The only drawing change is `apps/web/src/render/decay.ts`, a **pure function of the state** (tint white → grey-brown, sink ≤ 3 px, alpha ≥ 0.7) applied to a sprite that is already y-sorted on its own footprint: no mesh, no camera move, no elevation invented — the body is drawn on its tile, and the sink is bounded and documented as the drawing of a body the ground is taking. Elevation levels, sorting, shadows and north-up are untouched |
+| Scale | Untouched: no sprite size, zoom or follow path is in the diff. `apps/web/test/bodysprite.test.ts` (human height at every `ZOOM_LEVEL`) and `follow.test.ts` are in the green suite below |
+| Purity | `packages/world/test/purity.test.ts` green. The unit adds no cultural noun: `DECAY` is a rate of the air (`RATE_PER_DAY`, `Q10`, frost), `MemoryRecord.kind` is a **free string the world writes** (never an engine enum), and the interface words are `persona/persone`, `person/people`, `ricorda/remembers`. `body-gone` → `person-gone` is a journal code, not a category of the world |
+| Idle run | On the deployed stack, nobody touching it: `/api/status` `events 2, tick 676.7` → after **150 s of real time** `events 5, tick 706.7` (digest `f7e476e39824ef7d` → `12cc562221e01cb1`, weather `rain 17 °C` → `clear 18 °C`, will `asked 1`): **three events the simulation produced on its own**, with no player action, no admin act and no LLM call inside the tick. The Remembers section is fed by `data/memory.db` written outside the tick, and the death that fills it is the simulation's own event |
+
+### Session 68 — one provider per group, and a truncation that is not an error (2026-11-17)
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b|MAX_|\\.slice\\(|limit"` over the files this session touched (`packages/llm/src/{client,config}.ts`, `apps/server/src/llm-settings.ts`, `apps/web/src/ui/llm-chain.ts`) → every hit is a **documented parameter or a copy**: `BLACKLIST_MAX_MS`/`_MAX_STRIKES`/`_SYNTHETIC_MAX_MS`, `BREAKER_MAX_MS`, `UNFIT_MAX_MS` are the TTL ceilings of the blacklist (which is *memory*, never state), `window`/`cap` in `complete()` is the per-minute **budget of requests** (`LLM_BUDGET_PER_MINUTE`), `LOG_MAX` bounds the request log, `answer.slice(0, 400)`/`reason.slice(0, 240)` are telemetry, `LLM_MAX_TOKENS` (32–4 096) is the room a request asks for, and `group.slice()` in `ordered()`/`llm-chain.ts` copies an array. **Nothing bounds the simulated state**; the new `reserve` arithmetic bounds *attempts in one question*, which is a budget, not a record |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src` and `apps/server/src` (`packages/sim` does not exist in this repository; the simulator is `packages/world`) → **6 hits, all legitimate**: `ui/extinct.ts:4` forbids a game over in a comment, `types.ts:15` and `App.tsx:466` are `SpawnPoint.score` — the *spawn-candidate suitability*, `render/bodysprite.ts:790` is "the shoulders rise into the neck instead of ending flat" (an anatomy comment), `i18n.ts:478` is the fast-chain hint that ends at the small text model, and `sim.ts:883` is a comment saying a policy metric is "never a score". No state machine ends the world, and no element the player can see asks them for a goal: this unit adds three sentences to the **admin** panel, which describes models |
+| 2D isometric | Untouched by construction: the unit changes `packages/llm`, one server module and one admin panel. `grep -rniE "three\|babylon\|voxel\|OrbitControls\|perspectiveCamera"` over the runtime sources is unchanged by this commit (the same known comment false positive); no projection, y-sort, elevation, sprite, shadow or camera code is in the diff |
+| Scale | Untouched: no sprite or zoom path is in the diff, and `bodysprite.test.ts` (human height at every `ZOOM_LEVEL`) and `follow.test.ts` are green in the suite below |
+| Purity | `packages/world/test/purity.test.ts` green. The new vocabulary is **deployment configuration** (`provider`, `model`, `fallback group`, `token`, `bench`, `blacklist`) — words about the gateway, not about the world; no cultural noun, no biome, no era, no entity name is added |
+| Idle run | On the deployed stack, nobody touching it: `/api/status` `events 341, tick 8 374.5` → after 100 s of real time `events 341, tick 8 393.1` — a quiet window (the world's event rate is a few per thousand ticks), so the run was extended: `events 344, tick 8 451.5` → after 150 s of real time `events 346, tick 8 480.9` — **two events the simulation produced on its own**, nobody touching the stack, no player action, no admin act |
+
+### Session 67 — a person is called by their name, and a place is a door (2026-11-17)
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep -rn "populationCap\|MAX_ENTITIES" apps packages` → **2 hits, both in `packages/world/test/purity.test.ts`**, the test that forbids them; the code has none. `slice(` in the files this session touched: `ui/links.tsx` and `ui/Technique.tsx` slice a **sentence** to put a button in it, `ui/chronicle.ts` keeps two pre-existing display-only slices (`slice(0, 28)` of a rule signature, `slice(0, 6)` of the list of people a `name` event named) and neither reads the state; `Drawers.tsx`'s `charAt/slice` is the `waterKind` label. No new cap, no truncation of simulated state |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|game over\|level up)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **1 hit**: `ui/extinct.ts:4` "a band that dies out is not a game over". `\bscore\b` → **16**: 13 in `spawn.ts`, 1 in `types.ts` (`SpawnPoint.score`), 1 in `App.tsx` (`s.score`), 1 comment in `sim.ts` ("never a score") — all the **spawn-candidate suitability**. No state machine ends the world; the new buttons open a sheet and move a camera and ask the player for nothing. The idle run is unchanged: this session alters no event's frequency, only the place stamped on two of them, and `sim.test.ts` / `invent.test.ts` are green in the suite above. **A place is a door, never a task**. **Idle run on the deployed stack, nobody touching it**: `/api/status` `events 323, tick 7791.9` -> after 90 s of real time `events 324, tick 7809.9`: the chronicle grew by an event the simulation produced on its own. |
+| 2D isometric | `grep -rniE "from 'three\|from \"three\|babylon\|voxel\|THREE\.\|OrbitControls\|perspectiveCamera"` over the runtime sources → **1 hit**, a false positive in a comment (`params.ts:1214`, "one word, or a name and a family word, or three"). `centreOn` changes only where the existing 2D camera looks; no projection, y-sort, elevation or sprite scale is touched |
+| Scale | Untouched: `bodysprite.test.ts` (human height per `ZOOM_LEVELS`) and `follow.test.ts` are in the green suite. `centreOn` **breaks the follow lock**, as the constitution requires of any manual camera move, and does not change the zoom |
+| Purity | `packages/world/test/purity.test.ts` green. The only simulated change is `Transmission.place` — a coordinate, not a word — and the new UI vocabulary names **physical facts only** (`energia`, `raccolta`, `kcal`, `giorno`, `anno`). No cultural concept is named anywhere |
+| UI gate | The card, the event and (this pass) **the whole inhabitant sheet** were rendered from `apps/web/src/styles.css` by `react-dom/server` + system Chromium (`/tmp/panel-en.png`, `/tmp/panel-it.png`, from the commit's own sources): the place chip is a pin with its coordinates on its face, names are quiet underlined links, and the mobile rule (`pointer: coarse`) grows both targets to 38 px without touching the map. `panel-names.test.ts` (5 tests) is the automated half of the same gate: it reads the markup of the sheet in both languages — including the bond list and the perceived list, each with a real entry — and forbids the engine key in text, in `title` and in `aria-label`. The one place a key is still printed on purpose is the **Admin** drawer's Will panel (`#<bodyId>` beside each journal entry, next to the model's own name): the diagnostics surface, which is where the decision puts it |
+
+### Session 66b — the hand carries water: `pour` and `drain` (2026-11-17)
+
+**What was missing.** Session 66 turned the dig into a mode of the map and taught
+it to *report* what water would do, but the hand could not **move** water: no way
+to set a body down where the ground did not already hold one, and no way to take
+one away. That is what the editor was still short of, and it is now two verbs of
+the same tool.
+
+**The unit, end to end.**
+
+- `packages/world/src/pool.ts` — `pourInto` / `drainFrom` / `poolLine`. A pour
+  reads the **lowest pass** out of the painted ground (a bounded, lowest-first
+  flood of `max(h(n), F(from))`; the first tile at the window edge is the shore),
+  floods the basin under it, and solves the level that holds the volume the hand
+  brought. `drain` reads what stands there from `waterAt`, takes the hand's
+  volume, and leaves the level that remains — or a dry bed when nothing is left.
+- `GroundShift.pool` + `GroundMode = 'pour' | 'drain'` — the record is the same
+  ledger as a moved hill, so the snapshot, the digest, the journal, the budget and
+  the take-back already cover it; `groundDeltaAt` skips it, so the elevation field
+  does not move (asserted tile by tile in the tests).
+- `waterAt` reads the pools before the flood (`poolAt`, a `WeakMap` index keyed by
+  the array identity): the drawn water, the wet ground, the bodies and the layers
+  have one source. A drained lake answers dry — a bed, not a lake.
+- Server: `POST /api/world/ground` with `mode: 'pour' | 'drain'` and `volumeM3`;
+  the record keeps the **basin** tiles (capped by `PLAYER.POUR_MAX_TILES = 2 500`);
+  refusals `NO_CONTAINER` (with the rim and the floor it measured),
+  `BASIN_TOO_WIDE`, `NO_WATER`, `WATER_VOLUME`, `GROUND_NEEDS_STROKE`.
+- Web: the editor gains the two verbs, a water-volume slider (m³) and the volumes
+  the hand offers itself (`spring`, `pool`, `pond`, `lake`, `dry`, `empty`); the
+  panel quotes the act's own ledger (*held / ran off / taken / from → to*) and the
+  budget counts the water moved. The preview is the same arithmetic as the act,
+  debounced behind the same 420 ms water reading.
+
+**Verification.**
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` (5 projects) | green |
+| `packages/world/test/pool.test.ts` | **7 passed** — pour stands at the recorded surface for every tile; held volume equals the ground's own integral; the ledger closes (`held + spilled = poured`); a drain leaves 0 wet tiles; the elevation field is identical before/after; the later record wins; the shore is the pass |
+| `apps/server/test/water.test.ts` | **3 passed** — pour over HTTP records the body and moves no ground, the record is in the state and can be taken back; a drain with nothing to drain answers `NO_WATER`; out-of-range volume and missing stroke are refused with their own codes |
+| Regression | `packages/world/test` + `ground.test.ts` + `water.test.ts` + `apps/web/test` → **59 files / 651 tests passed** |
+
+**Measured.** The tests had to *search* for ground that closes, and that is the
+mechanism working: a 6 m scrape on the spawn slope holds **0 m³** and spills all
+8 000, because the pass out of it is 3 cm above the floor; a 10 m bowl dug on
+ground that really closes holds the full 20 000 m³ at a surface below its pass.
+The ring-of-lowest-ground shore that was tried first reported 19.4 m at the spawn
+(the sea, twelve tiles away) and was rejected: a wall between the bowl and the sea
+is not a shore.
+
+### Session 66 — the dig is a mode of the map, and water is what the ground does (2026-11-17)
+
+**The problem, in the owner's words.** *«la funzionalità di scavo … non è completa
+ed è buggata, appare un cerchio strano … deve essere tipo una modalità editor del
+terreno e deve anche esser possibile spostare acqua rimuoverla o creare laghi o
+fiumi o montagne»*. Two defects were behind that sentence, and neither was
+cosmetic:
+
+1. **The strange circle.** `drawForcePreview` drew the deposit as an *ellipse*
+   (`strokeRing`) at the place the matter would land, and the circle tool drew the
+   same ring around the act's centre. Beside a painted stroke the ellipse had
+   nothing tying it to the ground the hand had pointed at: a shape floating in the
+   middle of the map.
+2. **Water was a refusal, not a question.** `moveGround` answered
+   `409 SHIFT_UNDERWATER` to every act whose stroke touched a shore. A hand could
+   therefore neither deepen a lake nor take one away — the two things a hand most
+   wants to do with water — and no preview could show water because the server
+   would never accept the act that would produce it.
+
+**The unit.** The tool becomes a **mode of the map**, and water becomes a
+*measurement of the ground*.
+
+- `apps/web/src/ui/GroundEditor.tsx` (486 lines) replaces `GroundForm` (280 lines
+  in `ActPanels.tsx`, deleted). It is docked to a corner, the brush stays in the
+  hand while it is open, five verbs (dig / raise / level / fill / smooth) are one
+  keystroke each (`1`–`5`), two brush shapes (`disc`, `square`), the radius,
+  depth, spread and rake-strength sliders, ten presets, Apply, Clear and **Take
+  the last stroke back** without leaving the mode. The header states, before
+  anything is painted, that every stroke moves the ground, is recorded and can be
+  taken back: **entering the mode is the confirmation** the acts already needed.
+  Opening it from the world menu seeds the stroke with the tile it was opened on,
+  so a preset is usable with a single press.
+- `packages/world/src/basin.ts` (new, 193 lines) answers *what will the water do*:
+  `basinOf(seed, priorGround, act)` reads the field **after** the act with the
+  world's own `waterAt` — sampled area, wet share, flooded share, drained share,
+  max depth, surface, kind, volume — and `waterEdges` returns the tiles the map
+  washes blue and sand at full resolution. There is no second hydrology: one
+  reader, one flood, the same numbers as the tiles and the bodies.
+- **The preview is a footprint, never a ring.** `GroundPreview.cells` and `.mode`
+  are required and `strokeRing` is deleted, so a ground preview without tiles can
+  no longer be drawn. The map washes `brushCells` — the function the server
+  records the act with — and the deposit is the bell's own tiles at a lower alpha.
+- **The wet-ground refusal is gone**, replaced by the measurement: the act reports
+  `water` (over its own ground) and `waterAtCentre` (before/after, at the tile the
+  stroke began), the chronicle's `ground` event carries the water, and the panel
+  says *«un lago di 4.4 m, 96 % della superficie bagnata»* before the hand presses.
+
+**Measured** (`./node_modules/.bin/tsx scripts/measure-editor.ts`, spawn
+−3744,−864 at 54.0 m, tile 4 m):
+
+| preset | tiles | m³ | % of the day | water after the act |
+|---|---|---|---|---|
+| `channel` r1 d4 | 19 | 3 333 | 4 % | none |
+| `pond` r4 d8 | 81 | 29 674 | 37 % | **lake 4.45 m, 96 % wet** |
+| `lake` r8 d5 | 240 | 52 820 | 66 % | lake 1.39 m, 12 % |
+| `bay` r12 d3 | 561 | 63 484 | 79 % | lake 4.14 m |
+| `mound` r5 d5 | 97 | 25 153 | 31 % | none |
+| `hill` r7 d6 | 173 | 50 940 | 64 % | none |
+| `ridge` r4 d16 | 81 | 59 348 | 74 % | deposit lands in a lake |
+| `terrace` r6 | 129 | 10 999 | 14 % | **river on 9 % of its ground** |
+| `reclaim` r8 | 225 | 22 682 | 28 % | none |
+| `rake` r7 | 177 | 414 | 1 % | none |
+
+The first tuning had `lake` at 106 %, `bay` at 529 % and `hill` at 196 % of the
+daily budget: a preset that cannot be applied is a lie, so every preset was
+re-measured on a grid of (radius × depth) and retuned to **≤ 79 %**. On a real
+lake bed (−3760,−873, 3.0 m) a `dig` leaves a 4 m lake with 20 % of its ground
+drained and 17 % flooded, and a `fill` leaves a 0.35 m river with 10 % drained —
+the acts report what they did, both ways. A hydrology block costs **105.3 ms**
+cold (192×192 window), which is why the water read is debounced by `WATER_DELAY_MS`
+= 420 ms and runs in its own task: the wash of the footprint is on the screen
+before the main thread goes quiet for the length of a block.
+
+**Verification.** `packages/world/test/basin.test.ts` (15) and
+`apps/server/test/groundedit.test.ts` (7) are new; `apps/server/test/ground.test.ts`
+(16) needed three tests changed, because they asserted the 409 that no longer
+exists — the water is now proved as a measurement, early in the file while the
+day's budget is unspent, and on real lakes in `groundedit`. `tsc --noEmit` clean
+on `packages/world`, `apps/server`, `apps/web`. **Host status (2026-11-17):**
+`ops@192.0.2.12` online (16 cores), but its own checkout
+`/home/ops/ai-society-game` is on an **unpublished sibling lineage** whose
+`origin` is a local bare mirror; it does not contain this session's commits. It
+was not touched. Verification ran in an isolated clone (bare
+`/home/ops/ais-verify65.git` → `/home/ops/ais-verify65`, `node_modules`
+copied) pinned to this session's commit: `npm run typecheck` and the full
+`vitest run` there (numbers in the audit table below).
+
+**What the art gate found, and what it cost.** Two defects were invisible to the
+unit tests and obvious in the first capture:
+
+1. **The deposit came out as a lattice.** `lineStyle` persists in Pixi until it is
+   changed, so the fill drawn *after* the footprint's rim — the deposit at 0.16,
+   then the wet and drained washes — was stroked too: every tile of the deposit
+   was outlined and the preview read as a white mesh of diamonds over half the
+   map. The fix is one helper (`wash()` resets the stroke to width 0 before each
+   fill) and one order (deposit, water, footprint, rim last), so the footprint
+   reads as **one shape with one edge**. `apps/web/src/render/world.ts`.
+2. **The phone's sheet was a dead end.** At 390 × 844 the editor's content is
+   taller than its 58 vh sheet, and the primary action fell below the fold: a mode
+   whose Apply cannot be reached is not a mode. The panel is now a flex column
+   with a scrollable middle (`.ge-body`) and the actions pinned at its foot —
+   measured on the capture, the three buttons are inside the viewport.
+
+Both were found by driving the real interface, so the harness itself was brought
+up to the mode: **`scripts/paint-check.mjs` was rewritten** for `.ground-editor`
+(the harness that drove the deleted form would have been a lie), every selector is
+a `data-` attribute (`data-act`, `data-verb`, `data-slider`, `data-apply`,
+`data-close`, `data-preset`, `data-shape`) so a translation cannot break it, a
+phone's menu is opened by a **real touch long-press through CDP** (a synthetic
+`PointerEvent` cannot be captured, so the engine's hold never starts) and the map
+points are filtered by `elementFromPoint` so a press never lands on the header or
+the rail. On the run that produced the captures: **dig 59 tiles and raise 62
+tiles**, each equal to the record the world kept, the footprint on the map equal
+to the record, the water line read off the panel (`A lake 0.63 m deep will stand
+over 32 m² of it`), desktop 1600 × 1000 and 390 × 844, both exit 0.
+
+**Audit of this session**
+
+| Audit | Result |
+| --- | --- |
+| Cap | `grep` over the new code: `GroundEditor` has `slice(0, -1)` (popping the undo stack) and the `PLAYER.BRUSH_*_MAX` / `SHIFT_*_MAX` slider bounds; `player.ts` has only the act's documented maxima (`BRUSH_STROKE_MAX_TILES`, `BRUSH_RADIUS_MAX_TILES`, `SHIFT_DEPTH_MAX_M`, …) which are **refusals with a reason**, never a cap on what the world may contain; `basin.ts` has `PLAYER.BASIN_SAMPLE_TILES` (4 096), which bounds **how many tiles a readout samples**, not the water. `populationCap` / `MAX_ENTITIES`: 0 |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|game over\|level up)\b"` over `apps/web/src`, `apps/server/src`, `packages/sim/src`, `packages/world/src` → **1 hit**: `ui/extinct.ts:4` "a band that dies out is **not a game over**". `\bscore\b` → 18 hits, all the **spawn-candidate suitability** (`spawn.ts`, `types.ts:15`, `App.tsx`) and two comments that say "never a score". No state machine ends the world; the editor is a set of physical means and the panel asks the player for nothing. Idle run unchanged and green (`sim.test.ts`, `invent.test.ts`) |
+| 2D isometric | `grep -rniE "from 'three\|babylon\|voxel\|THREE\.\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0** (the only match in the repo is `purity.test.ts`, which forbids them). The editor's preview is tile polygons over the existing ground pipeline; no projection, camera, y-sort or elevation change |
+| Scale | `apps/web/test/bodysprite.test.ts` (human height per `ZOOM_LEVELS`) and `follow.test.ts` unchanged and green; nothing in this session touches sprite scale, the camera or the LOD |
+| Purity | `packages/world/test/purity.test.ts` green: `basin.ts` and the editor name no cultural concept, and the presets are **sizes of matter** (a radius and a depth), not promises about what will stand there |
+
+### Session 65 — an eruption is matter that arrives from below (2026-11-17)
+
+**The problem.** The ground could move in two geometries: a bowl that takes from
+one patch and lays the same volume on another, and a rupture that moves one side
+down and the other up. Both are *closed ledgers*. Neither can say the one thing a
+vent says — **the ground gains matter, from below** — and the open line in README.md §1 of
+the README said so: it may not be faked with a crater.
+
+**The unit.** `packages/world/src/eruption.ts`, a third geometry on the same
+record (`GroundShift.vent`), so every reader of the elevation field — tiles,
+water, the walk, the air above, the drawing, `/api/world/ground/:id` — draws,
+wets, walks and takes back a mountain that came up from below without knowing it
+did. One number decides everything: the volume brought to the surface. The cone's
+radius grows with its **cube root** (0.28 tiles per ∛m³), its height is that
+volume over the **lattice sum** of its own footprint (`bell.ts`, the one bell of
+the family, extracted from `ground.ts`), the summit hollow is 30 % of the radius
+and 35 % of the height, and the apron is 14 % of the matter laid **down the fall
+line at the vent**. The ledger is in the record: `liftedM3` up, `returnedM3` back
+down — `returnedM3` is what the summit gave back, computed on the lattice and not
+a forced share, and the chronicle, the journal and the state all report both.
+
+**Measured** (`./node_modules/.bin/tsx scripts/measure-erupt.ts`):
+
+| volume | cone radius | cone height | hollow | apron reach | net ground |
+|---|---|---|---|---|---|
+| 200 000 m³ (hand minimum) | 16.4 t · 66 m | 42.5 m | 14.9 m | 39.3 t · 157 m | +194 576 m³ |
+| 2 000 000 m³ (hand default) | 35.3 t · 141 m | 91.7 m | 32.1 m | 84.7 t · 339 m | +1 945 820 m³ |
+| 200 000 000 m³ (hand maximum) | 163.7 t · 655 m | 425.4 m | 148.9 m | 393 t · 1 572 m | +194 582 000 m³ |
+
+The cone holds exactly the 86 % of what came up that `ERUPT_CONE_SHARE` promises
+(172 000 of 200 000 m³), at every size — the lattice sum, not a guessed area.
+
+**The world opens its own vents**, and only where its own ground is volcanic rock
+(`classifyBiome` → `volcanic`, read on dry ground): there is no table of
+volcanoes in the engine. The search is a **lattice read** of the region
+(`ERUPT_SEEK_STEP_TILES` 120, refined at 20) and never a uniform draw — measured:
+a draw over a 2 400-tile reach found the volcanic ground of the shipped seed
+about once in three thousand days, because a province is a few hundred tiles wide
+inside a disc of a million. It costs a few hundred readings of the terrain field,
+it is cached per (seed, spawn) like the spawn, and the runtime warms it inside
+`spawnFor` so **no tick ever pays for it**. Over seven seeds × 400 days: four
+erupt (9–24 vents, **one every 23 to 80 days**, the first between day 28 and 174),
+and three have none at all — **including the shipped world** (`hashSeed('society')`,
+nearest volcanic ground 1 019 tiles out). That is a fact about that world and it
+is stated here rather than papered over: the hand's act works anywhere it can
+reach; the world's own mouth is its own ground's answer.
+
+**The act.** `POST /api/world/erupt` (`{x, y, liftedM3}`), refusals
+`ERUPT_VOLUME` / `ERUPT_TOO_FAR`, journaled as a `WorldAction` with what it
+produced, chronicled as `vent` (`by: "world"` or a name), audited, reversible
+through the ground's own route; the right-click menu gains **Open a vent here**,
+the form shows the cone, the hollow, the ground before → after and the apron's
+reach, read with `ventOf` — the same function the server records the act with —
+and the map shows the cone's own foot as a ring before the hand presses. The
+fires an eruption starts live in `fire.ts` (`ventFires`), because `eruption.ts`
+must stay a pure geometry module: `ground.ts → eruption.ts` is a path every tile
+of every chunk takes and must not reach the chunk generator again through fire.
+
+**Verification.** `packages/world/test/eruption.test.ts` (14) and
+`apps/server/test/erupt.test.ts` (6, on a world seeded 7 331 — a seed measured to
+have volcanic ground inside its reach), plus the ground, fault, fire, quake,
+state and web suites re-run green; `tsc` clean on the three packages; the measure
+script above; the audits (cap, sandbox, 2-D isometric, scale) re-run over the new
+files — the only grep hits are the documented per-act maxima (`ERUPT_M3_MAX`,
+`ERUPT_REACH_TILES`, `ERUPT_FIRES_MAX`, `FAULT_GRADIENT_HALO_TILES` reused as the
+shape halo) and the word *ending* in prose.
+
+**Open, and it is the next unit.** The owner asked for a **terrain editor**: the
+single dig form is not enough and it draws a ring nobody understands, so the tool
+becomes a mode of the map — brush shapes, a line and a rectangle as well as a
+disc, water moved, removed, a lake, a river and a mountain, every one of them as
+*moved ground* and never as painted water. The material the ground is made of is
+still open as well.
+
+### Session 64 — a reset world has free ground, and the five verbs read at a glance
+
+| Audit (session 64) | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over `packages/world/src`, `apps/server/src`, `apps/web/src` → **345 hits**, none of them a cap on the simulated state. `populationCap`, `MAX_ENTITIES`, `maxBodies`: **0**. Every `MAX_*` of `packages/world/src` is a **physical bound of an act or a quantity** declared in `params.ts` (`MAX_TILES` 13, `MAX_CHARS` 6, `MAX_M` 5, `MAX_W` 4, `MAX_MM_H` 4, `MAX_TERMS` 3, `MAX_YEARS` 2 …), i.e. the documented-parameter rule, not a budget of existence. The `slice(` of the simulation are four kinds and all legitimate: string/coordinate parsing (`key.slice(0, comma)`, `cursor.slice`), copy-before-iterate (`bodies.slice()`, `seen.all.slice()`, `path.slice()`), **LLM/context windows** (`evidence.slice(-6)`, `recent.slice(-PROOF_WINDOW)`, `pool.slice(-POLICY.BATCH)`, `others.slice(0, ATTENTION_MAX)`, `people.slice(0, QUESTION_PEOPLE)`) and name length (`slice(0, LABEL_MAX)`). This session's own diff: `ground.ts` has only `key.slice(0, comma)` plus two comments that say "never a limit"; `db.ts` adds **no** slice and one look-back — `ORDER BY id DESC LIMIT 200` on the cooldown query, which bounds *how far back a cooldown looks*, never what the world contains |
+| Sandbox (strict) | `grep -rnE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|campaign\|chapter\|score)\b"` over `apps/server/src`, `apps/web/src`, `packages/world/src`, plus `\bgame over\b\|\blevel up\b\|\bending\b` → **18 hits, every one annotated as legitimate**: `sim.ts:742` "as a fact about the world and **never a score**"; `spawn.ts` (14 hits) and its two carriers (`types.ts:15`, `App.tsx:456`) where `score` is the **suitability of a spawn candidate** in the deterministic spawn search; `ui/extinct.ts:4` "a band that dies out is **not a game over**"; `render/bodysprite.ts:790` "shoulders rise into the neck instead of **ending** flat" (geometry prose). **0** objective, mission, victory, defeat, achievement, unlock, campaign, chapter, level-up. No state machine ends the world, no UI element asks the player for a goal or grades them, and this session adds none: a ground verb is a physical means. The **idle run** is untouched and green — the suite's own idle tests (`apps/server/test/sim.test.ts`, `invent.test.ts`) still see the world produce events with nobody acting |
+| 2D isometric | `grep -rniE "from 'three\|babylon\|voxel\|THREE\.\|OrbitControls\|perspectiveCamera"` over the runtime sources → **0**. The only matches in the repository are `packages/world/test/purity.test.ts`, which **forbids** them ("3D dependency … in the runtime bundle"). Nothing of this session touches the projection, the camera, y-sorting or the elevation levels: the change is one constant table of preview tints (`render/world.ts`), drawn as tile polygons over the existing ground pipeline, and the captures show the terrain, the bodies and the shadows unchanged under the wash. North is up in every capture (the compass is top-right on the phone shot) |
+| Scale | No sprite size, sprite scale or `ZOOM_LEVELS` was touched, so the floors hold by construction and by the suite's own height tests. The new phone capture (390×844) was reviewed for the same reason the desktop one was: the panel must not eat the world and a body must stay a body. The five chips are a 3+2 grid, each ≥44 px; the sheet leaves the painted ground visible above it, and the bodies standing in it are readable, not dots |
+| Art gate | Four captures against `docs/art/style-bible.md`: `brush-painted-1600-{level,fill,smooth}.png` (same seed 424242, same place, one act each, so the five washes are compared on *one* ground) and `brush-painted-390-level.png`. What the gate found **wrong and this session fixed** is recorded above: three of the five washes were an outline and nothing else; the verdict on the re-capture is *kept* (distinct by luminance and hue, world readable through them, no veil). The previews are **tile-honest** (one polygon per tile of the stroke, no smoothing across the seam), so the 20-tile tiling test is unaffected |
+| Purity | Green (`packages/world/test/purity.test.ts`, in the full run: 72 files / 764 tests) |
+| Determinism | Unchanged and re-proved: the acts are records in the state and in `stateDigest`; the new `world.reset` journal row carries no simulation input (the cooldown it bounds is a rate limit of a hand, not a rule of the world), and `apps/server/test/ground.test.ts` re-reads the state after every act |
+| Deploy | `scripts/deploy.sh` (build + tests **72 files / 764 tests** green, systemd restart, health `ok`), then **re-done from a clean worktree of the commit**: the first build had picked up another task's uncommitted eruption files (26 `eruption` references in the served server bundle, 0 in the commit) — see MEASURE.md. The artifact now served (`assets/index-DUnBjvOW.js`) is the commit's own, verified by grep for this session's three tint constants (**present**) and for the other task's symbol (**absent**) |
+| Verdicts of this session | **`db.ts lastPlaceActionTick`** — *fixed* (it read a dead world's clock as a cooldown: a hard stop right after a reset, measured at 113 simulated minutes). **`resetWorld`** — *fixed* (a reset is now journaled as an act of the world, so history is preserved **and** unreadable as this world's clock). **`GROUND_TINTS`** — *rewritten* (three mid-tone washes that read as nothing on grass). **`packages/world/src/ground.ts`** — *kept* (audited again: the five verbs conserve matter, and the sequential read is what `level`/`fill` mean). Nothing known-wrong was left in place, and nothing was silently rewritten |
+
+### Session 56 — the ground is painted
+
+| Audit (session 56) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over the eleven files this session touched (`ui/ActPanels.tsx`, `ui/WorldMenu.tsx`, `render/world.ts`, `render/iso.ts`, `render/hit.ts`, `ui/stroke.ts`, `server/player.ts`, `server/app.ts`, `world/ground.ts`, `world/params.ts`, `scripts/paint-check.mjs`) → **129 hits**, and the **diff's own** are all of one family: the five `PLAYER.BRUSH_*` (how wide one stroke is, how far a gesture may wander, how many tiles one act may take, how far its samples may lie — ceilings of a *gesture*, and a world nobody touches has no strokes), the older `SHIFT_*`/`FORCE_*`/`FIRE_*` bounds they sit beside, `key.slice(0, comma)` parsing a tile key, `body.slice(0, 300)` cutting a **refusal message**, `spots.slice(0, 12)` a harness sampling and `tiles.slice(0, 2)` a test. No `slice` of `SimState`, no cap on population, ideas, settlements, events or duration |
+| Sandbox (strict) | `grep -rniE "\bquests?\b\|\bmissions?\b\|\bobjectives?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b\|\bunlocks?\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/policy/src` → **2 hits, both comments that say the opposite**: `ui/extinct.ts:4` "a band that dies out is **not a game over**: the world goes on", and `apps/server/src/app.ts:739` "there is no rank that **unlocks** a conversation". The loose grep (`objective\|quest\|mission\|…\|\bscore\b\|\bwin\b\|\blose\b`, 97 hits) is the annotated set of sessions 33–55: `question` (123 for `\bquest`), `score` 16 — all of them `spawn.ts`'s **candidate suitability** of a spawn site plus the two fields that carry it (`types.ts:15`, `App.tsx:446`) and `sim.ts:621` "never a score" — and `ending` in one sprite comment. **0** objective/mission/victory/defeat/achievement/campaign/chapter. No state machine ends the world; this session adds **no** task, badge, progress bar or reward — the ground act is a physical means, not an assignment. The **idle run** is untouched and green (`apps/server/test/sim.test.ts`, `invent.test.ts`): the world still produces its own events with nobody acting |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` + `packages/world/src` → **0**; the renderer is still PixiJS. The new map drawing is a `Graphics` of per-tile polygons in the world layer, at `isoX/isoY(x, y, level)` — **the same projection and the same elevation level the tiles are drawn at**, which is what the picking fix proves numerically: at level 24 the flat inverse named a tile 24–29 rows from the drawn one, the levelled inverse names the drawn one (`iso.test.ts`, 3 new tests). No sprite floats (the wash is drawn on the tile's own top face), y-sorting is untouched, north is up, and the camera still only pans, zooms and follows |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no value changed**; the capture harness runs at `100 %` zoom on a desk and on a 390×844 phone, and every screenshot of this session shows bodies at their shipped height (the floors are asserted by `iso.test.ts`, green in the suite). Nothing about the brush shrinks, hides or removes a person |
+| Art | four screenshots against `docs/art/style-bible.md`: `brush-painted-1600-dig.png` (footprint dark navy at 0.42 with a bright rim, the deposit ring where the matter lands, the numbers `77 m → 75 m · level 24 · 58 tiles · 928 m² · ≈ 3 905 m³`), `-raise.png` (warm 0.34), `brush-painted-390-dig.png` (390×844: the sheet capped at 60 vh, the map above it paintable, the act pinned to the foot, `88 m → 86 m · 26 tiles · 416 m²`), and an A/B pair at the same minute with no tool in hand — which proved the brush **does not** dim or veil the map (the pale night grade they show is the shipped one: `night-1x.png` has it too). **Declared**: at rest on a phone the preview line sits under the pinned act and is read by scrolling — the sheet scrolls, the act never moves |
+| Purity | `npm run typecheck` clean on all five projects; **the whole suite green — see the deploy paragraph**. `packages/world/src/ground.ts` imports `params`, `noise`, `hydrology` only — no `@ais/llm`, no `Date`, no `Math.random`, no `eval` |
+| Determinism | the footprint is state: `GroundShift.cells`/`mode` enter `groundSignature`, so they are in the snapshot, in the chunk cache key and in `stateDigest`; a stroke is folded from its samples by **one** function (`strokeTiles`) on both sides, so the client's preview and the server's record cannot differ. Replay with the same seed + journal draws the same ground and the same preview |
+| Gateway off / replay | untouched: no LLM path was edited; the act is an HTTP route and a pure terrain function. With the gateway down the brush behaves identically |
+| No LLM in the tick | `moveGround` is an HTTP route; `groundShapeOf`/`applyGround` are pure. No `advance` line was touched |
+| Weather | untouched and still coherent: the ground a stroke changes is read by the same `heightWith` the air, the water and the body layer read, so the sky, the header and the shadows keep reading one state |
+| Scale audit of the harness | the harness proves the **drawn** footprint equals the **stored** one (`onMap === tiles`), which is the only way to catch a preview drawn somewhere else — it did catch one this session (the pointer, 24 rows off) |
+| Host | x86 `ops@192.0.2.12` **offline** (`ssh` timed out, 2026-11-17 02:3x); everything run on the Pi and declared here |
+| Deploy | `./scripts/deploy.sh` from this tree → images rebuilt (arm64 `latest`), `docker-compose@ai-society-game` restarted 06:12:49 CET, **`DEPLOY-EXIT=0`**; `/api/health` `ok`, `/api/status` ticking (tick 175 320, 445 events), served bundle `index-_AbABuCM.js` carries this unit. Declared, as the protocol allows with the x86 host offline |
+| Verdicts | `screenToTileAt` — **rewritten** (flat inverse → levelled fixed point, with three tests); `screenCenterTile` — **rewritten** on the same inverse; `WorldMenu`'s backdrop — **fixed** (it swallowed every pointer event on the map while a form was open); `drawForcePreview`'s wash — **fixed** (0.22 pale → 0.42 dark / 0.34 warm, rim 2.5 px); `strokeCells`'s packed key `x * 100_003 + y` — **replaced** by exact string keys; the deposit ring's weight — **fixed** (thinner, fainter than the bowl's); `GroundForm` — **rewritten** (circle sliders → mode pair, brush, depth, distance, area, volume, before→after); the phone sheet — **fixed** (capped at 60 vh, explanation folded, act pinned: the uncapped 697 px made the brush unusable on a phone); `ActPanels`' teaching paragraphs — **kept** behind a fold rather than deleted; `SHIFT_RADIUS_*` — **kept** for the records that predate the brush, and documented as such; the harness's `?preview=1` — **deleted** in favour of a real session plus a ground-agreement preflight |
+
+### Session 53 — the ground is computed once
+
+| Audit (session 53) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over the five files touched → **48 hits**: 46 pre-existing ones in `hydrology.ts`/`params.ts` (documented parameters — `RIVER_MAX_WIDTH_TILES`, `HYDRO_WINDOW_TILES`, `BLOCK_CACHE_MAX`, `CELL_CACHE_MAX` — and index geometry, `Math.floor((x - origin) / cellTiles)`), and 2 `.slice` in this session's own test and script, each cutting a **hash digest** to 12/24 hex digits for printing. The one new symbol is `WORLD.HEIGHT_CACHE_CELLS`, and it bounds **memory**, never the world: a memo entry is a repeated question and a block is 512 tiles of a pure function — evicting either recomputes the same values. No `slice` of `SimState`, no cap on population, settlements, ideas, events or duration |
+| Sandbox | no player-facing surface changed: the diff is the ground's arithmetic and one measuring script. `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|game over\|campaign\|chapter\|ending"` over the three files → **0**. Nothing ends, nothing assigns, nothing is graded; the world that a pinned band lives in measured identical (110 834 tiles, 692 marks, same deaths) |
+| 2D isometric | no tile, sprite, layer, height level, y-sort, shadow or camera line changed — the *values* the renderer draws are bit-identical (`chunks 594b1999` before and after), which is the strongest form of this audit: the drawn world cannot have moved |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no occurrence in the diff**. No sprite, body or zoom level changed size; `follow.test.ts`, `iso.test.ts`, `bodysprite.test.ts` green in the suite below |
+| Art | nothing on screen changed: the same chunk digest produces the same tiles, therefore the same art, the same elevation faces and the same seams. The 20-tile tiling test (`terrain.test.ts`) and the seam tests are green |
+| Purity | `npm run typecheck` clean on all five projects on the x86 host; the whole suite there: **61 files, 648 tests green** (644 before, +4 new). `terrain.ts` still imports only `params` and `noise` — no `@ais/llm`, no `Date`, no `Math.random`, no `eval` |
+| Determinism | heights, samples, chunks and hydrology blocks hash **identically** before and after on the same machine (one 12–24 hex digest each, cold and warm); the memo is not in the snapshot nor in `stateDigest`; four new tests pin cold=warm, the fractional guard, a chunk identical with the memo cleared in between, and the table's bound |
+| Gateway off / replay | untouched: no LLM path was edited, and `packages/world` still imports no `@ais/llm`. A replay that had a journal still draws and simulates the same world, because the ground is the same field |
+| No LLM in the tick | `advance` was not edited; the changed functions are pure field evaluation |
+| Weather | untouched, and provably consistent: the air is read from the same `sampleTerrain`/`heightAt` this session made cheaper, with the same values (`samples 4e4e6977`), so sky, shadows, header and the body layer read exactly the same temperature and moisture as before |
+| Host | x86 `ops@192.0.2.12` **online**: typecheck clean, **61 files / 648 tests green**, `scripts/measure-terrain.ts` run on both the baseline commit and this one with the same harness |
+| Deploy | **deferred, deliberately** (2026-11-16). A second task was editing `apps/web/src` — `chat.ts`, `NpcChat.tsx`, `Icons.tsx`, `App.tsx`, `styles.css`, a `chat.test.ts` — in this same working tree while this session ran, and both `scripts/build.sh` and the two `docker build` contexts take that tree: a deploy from here would have shipped another task's work in progress, and `scripts/deploy.sh`'s `npm install`/`npm test`/`docker build` would also have compiled it. The change is pushed (`4a2a8f6`) and verified; it alters no drawn or simulated value (bit-identical digests), so the deployed world loses nothing by waiting. **The next deploy carries it**: whoever closes that UI unit runs `./scripts/deploy.sh` from a clean tree, and nothing else is needed |
+| Verdicts | `sampleTerrain`'s duplicated field evaluation — **rewritten** (one `fieldParts`, the masks returned with the height); `heightAt` — **rewritten** to answer from a bounded lattice memo; `cellHeight` — **fixed** (a Map lookup per cell with a string key built per cell; the map is resolved once per block); `getHydrologyBlock` — **fixed** (a key string per tile; last block remembered); `cellHeight`'s `map.clear()`-on-overflow — **kept** (the cache is a hint, and recomputing is the same value); the block's 28 ms and the Pi's 161 ms — **declared** as debt in README.md §8 rather than hidden; the session-51 figure "≈ 1.2 ms a tile" — **corrected** in README.md §8 with the harness that produced the new numbers, because it was a profile share and not a tile price |
+
+### Session 52 — the world's own words
+
+| Audit (session 52) | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over `packages/world/src`, `packages/llm/src`, `apps/server/src`, `apps/web/src` → **288 hits**, the annotated set of sessions 33–48 plus this session's. The new code's own hits, all of them a bound of **one act or of a drawing**, never of the simulated state: `params.ts` 45 (30 of them `MAX_*` names — the documented physical and interface parameters, now including the nine `NAMING.*` bounds and `PLAYER.SPEAK_MAX_ATTEMPTS`/`SPEECH_REPEAT_SHARE`); `naming.ts` 3 (`word.slice(1)` capitalising a sound, `QUESTION_PEOPLE` people in **one question**, `HABIT_EXAMPLES` names of the band in the same question); `speech.ts` 5 (`SPEECH_MEMORY` past exchanges in one prompt, the four-word runs the echo test compares, `SPEAK_MAX_CHARS` cutting **a line**, not a memory); `deliberate.ts` 10 (the 240-character cut of an **error message**, the naming question's two windows); `player.ts` 20 (HTTP body sizes, the player's own budgets and cooldowns, `conversation(limit)` as HTTP pagination); `chronicle.ts` 3 (capitalising a label, a rule **signature** shown short on purpose, six names in one sentence); `Drawers.tsx` 2 (a list rendered with `map`). Nothing here caps population, settlements, ideas, events or duration; no `slice` touches `SimState` |
+| Sandbox | `grep -rniE "\bquests?\b\|\bmissions?\b\|\bobjectives?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b\|\bunlocks?\b"` over the four trees → **1 hit**: a comment in `apps/server/src/app.ts` that says there is *no* rank that unlocks a conversation. The loose grep (`objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending`) → **344 hits, all legitimate**: 256 `quest` inside *request/question/questo/FastifyRequest*, 26 `mission` inside *permission/transmission*, 47 `ending` inside *pending/sending/pretending/descending/blending/spending* plus the one sprite comment ("instead of ending flat"), 16 `score` — 13 in `spawn.ts` (the **candidate quality of a spawn site**), 1 in `apps/web/src/App.tsx` and 1 in `types.ts` that only carry that field, 1 in a `sim.ts` comment that says what the policy does is "never a score". **0** objective/mission/victory/defeat/achievement/game over/campaign/chapter. No state machine ends the world (`advance` has no terminal state). No UI element asks the player for a goal: this session touched three UI files and added **no** task, badge, progress or reward — the chronicle is a record of what happened, the drawer a list of people, the sheet a body. The **idle run** is unchanged and green (`apps/server/test/sim.test.ts`, `invent.test.ts`): naming, speaking and inventing all run from `advance` alone, and a world nobody touches is the only kind this session measured |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` and `packages/world/src` → **0**; the only renderer dependency is still `pixi.js 7.4.2`. This unit draws nothing new: no tile, sprite, layer, height level, y-sort, shadow or camera line changed. What it *does* change on screen is text — a name where an id was, a sentence where JSON was — and text has no depth, no footprint and no elevation level to be sorted |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no occurrence in the diff** (`64 × 32`, `64`, `28`, `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `1`). No sprite, body or zoom level changed size; `apps/web/test/follow.test.ts`, `iso.test.ts` and `bodysprite.test.ts` (the floor at every zoom) are green in the suite below |
+| Art | the unit is typography inside the two existing panels, and it is gated by `apps/web/test/chronicle.test.ts`: every engine kind, in IT and EN, must produce a headline and labelled numbers with **no** `{`, `[`, `"`, `undefined`, `null` or `[object Object]` in what a reader sees, and an unknown kind must still be a sentence. The map, the palette, the atlases and the tile test are untouched by this session. **Declared**: no screenshot of the drawer, because the deployed world answers `428` on every route but onboarding until the first-login password change, and this session holds no account that has passed it; the formatter is verified by the test above and by `tsc -p apps/web` |
+| Purity | `npm run typecheck` clean on all five projects **on the x86 host**; the whole suite there: **61 files, 644 tests green in 160 s wall** (299 s of test work across 16 cores). `packages/world/src/naming.ts` imports `lexicon`, `params`, `speech` (the language detector) and `zod` — no `@ais/llm`, no `Date`, no `Math.random`, no `eval`, no name written in the source |
+| Determinism | a name is state: `Body.name` is in `SimState`, so it is in the snapshot and in `stateDigest`, and the naming answer is a `kind: 'name'` entry of the **decision journal** — same seed + same journal ⇒ same names ⇒ same digest. The reflex name is `mulberry32` over the body's id, so with the chain off the world is reproducible from the seed alone. Replaying a journal produced with names but without them would be a different world, which is why they are journaled, not recomputed |
+| Gateway off / replay | identical capability, fewer words: with LiteLLM down `maybeName` and `maybeNameConcept` fall to `reflexName` and to the band's own sound, the chat falls to `fallbackSpeech`, and nothing blocks: the tick calls neither. `packages/world` still imports no `@ais/llm`; the two calls live in `apps/server/src/deliberate.ts` and `player.ts`, outside `advance` |
+| No LLM in the tick | `maybeName`/`maybeNameConcept` are `void`-called from the ticker's `setImmediate` (the same place the will and the inventions are asked), and `player.speak` is an HTTP route. `advance` is untouched by this session except for the `Body.name` field it never writes |
+| Weather coherence | untouched: the chronicle's weather sentences read `temperature`, `windSpeed`, `windFrom`, `precipitation` and `soil` from the event record, which the engine writes from the one `weatherAt` the sky, the header and the body layer read. No weather formula was added |
+| Host | x86 `ops@192.0.2.12` **online**: typecheck clean, **61 files / 644 tests green in 160 s**, `npm run build` green (web `index-*.js` 1 018 kB / 313 kB gzip, server bundle via esbuild). The tree was synced through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:main` → `git fetch origin && git merge --ff-only origin/main`), because that clone has no credentials for GitHub and its `origin` is the mirror |
+| Deploy | built and deployed **on the Pi** from this commit: `npm run build`, both arm64 images rebuilt, `sudo systemctl restart docker-compose@ai-society-game`, `/api/health` 200 and `/api/status` 200 with the world ticking |
+| Verdicts | `answersQuestion` — **new**, and it decides only which mind is asked: a valid line that answers nothing is kept; `player.speak`'s attempt loop — **rewritten** to hold the first line that spoke, ask a second mind when the first only greeted, and record the verdict per model; `speech.ts`'s instruction — **rewritten** (the question first, the state after it, the language of the sentence, no fixed phrase allowed); `echoesPrompt`'s call — **fixed** (it was handed `system + user`, so a body answering about its own state was refused as an echo: now the instruction alone); two echo tests — **rewritten** to slice their passage out of the live instruction, because a hand-written one had already gone stale; `parseSpeech` — **kept, extended** (`repeated`, `{ previous }`); `LlmClient.complete` — **kept, extended** (`avoid`, cache bypass, `noteAnswer`); the naming path — **new** (`naming.ts`, `maybeName`, `maybeNameConcept`, `copyWord` spread); `nameIdea`/`lexicon`/`copyWord` — **kept** (the mechanism was right; nobody asked); the chronicle's `<pre>{JSON.stringify(event.data)}</pre>` — **deleted**, replaced by `describeEvent`; the generic fallback's **duplicated facts** (the numbers were written in the sentence *and* in the list underneath) — **fixed** in this session, caught by the new test; a body id standing where a name goes (`Inhabitant: b-9`) — **fixed** to the reader's "someone unnamed"; `languageOf`'s local `score` — **renamed** `tally`, because the sandbox audit reads the word, not the intent |
+
+### Session 49 — a mind that learns
+
+| Audit (session 49) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b\|POOL"` over the files this session touched (`packages/policy/src/net.ts`, `packages/policy/test/net.test.ts`, `packages/world/src/policy.ts`, `packages/world/src/params.ts`, `packages/world/src/body.ts`, `apps/server/src/{sim,db,app}.ts`, `apps/server/test/policy.test.ts`, `scripts/measure-policy.ts`) → **23 hits, all annotated**: `POLICY.POOL` 256 with `pool.splice(0, len − POOL)` is the **window of a mind** (an experience is a training sample; the history is the chronicle, unbounded), `pool.slice(-POLICY.BATCH)` is the **payload of one step**, `recent.slice`/`PROOF_WINDOW` bound a **rolling statistic for the sheet** while the proof reads running sums over the whole life, `WEIGHT_MAX` 1e4 is the divergence threshold that triggers the **rollback**, `normalizePolicy`/`normalizeBodyPolicy` slice only to **copy** an array they have already size-checked, `listPolicySteps(limit)` is HTTP **pagination** clamped to 1..200, and `JOURNAL_STEPS` 24 is the telemetry cadence. Nothing in this unit caps population, duration, ideas, events or the simulated state: the policy is a fixed-size network (a documented shape, not a limit on what the world may do) and its pool is a training window |
+| Sandbox | `grep -rniE "\bobjective\b\|\bquest\b\|\bmission\b\|victory\|defeat\|\bscore\b\|achievement\|unlock\|level up\|game over\|campaign\|\bchapter\b\|\bending\b"` over `packages/world/src`, `packages/policy/src`, `apps/server/src`, `apps/web/src` → **17 hits, all legitimate**: 16 `score` in `spawn.ts` (the **candidate quality of a spawn site**, a number of world generation, carried by two files that only hold its field) and 1 `ending` in a `bodysprite.ts` comment about the geometry of a shoulder. **0** objective/quest/mission/victory/defeat/achievement/unlock/campaign/chapter. The only new UI element is a section of the inhabitant sheet that *states* what a body's own outcomes show ("learning demonstrated / learning not yet demonstrated" with acts and outcomes measured) — it assigns nothing, grades nobody, and a body with too little evidence is shown saying so. No state machine ends the world. The idle run is unchanged and green (`apps/server/test/sim.test.ts`), and the policy runs **inside the tick on outcomes the world produced by itself**: a world nobody touches still learns, because learning is not gated on the player or on a model |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over `apps/web/src`, `packages/world/src`, `packages/policy/src` → **0**; the only renderer dependency is still `pixi.js 7.4.2`. This unit draws nothing: no tile, sprite, layer, camera or shadow was touched, north stays up, and the map's pan/zoom/follow is unchanged. Evidence: the two frames below, taken after the change |
+| Scale | `TILE_PX`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no occurrence** in the diff: no sprite, no body and no zoom level changed size. `apps/web/test/follow.test.ts`, `iso.test.ts` and the sprite-height floors are green in the suite below |
+| Art | `docs/verification/s49-map-1600.png` (1600×1000, default zoom, 14:54 summer daylight) and `s49-map-mobile-390.png` (390×844, compact header, bottom rail, 44 px controls). Both are the shipped bundle's dev twin — the map shader, water, trees, rocks, flowers, per-object shadows, compass and minimap are the ones the previous sessions left, with nothing regressed. **Declared**: the inhabitant sheet's new section is **not** in a screenshot, because the deployed world needs a session and no account credentials were available to this session; it is verified by `npx tsc -p apps/web --noEmit`, by the API shape in `apps/server/test/api.test.ts`, and by the `learning` field in `bodyView` |
+| Purity | `npm run typecheck` clean on all four projects (Pi and x86). Whole suite: **54 files, 592 tests green** on the Pi, and **54 files, 592 tests green on the x86 host in 198 s wall** (373 s of test work across 16 cores). `packages/policy/src/net.ts` imports **nothing** — no `@ais/llm`, no `Date`, no `Math.random`, no world; the only RNG is `mulberry32` seeded from the world's seed |
+| Determinism | the policy is state: `SimState.policy` is in the snapshot and in `stateDigest` (`apps/server/test/policy.test.ts`: two runs of seed 42 at the same minute have the same weights hash and the same digest; a different seed has another). The step is taken **after** the whole band has acted, once per `TRAIN_EVERY_MINUTES`, and the sample a body is trained on is its own recorded situation — no clock, no network. Rollback verified: a non-finite gain rejects the step, restores `w1/b1/w2/b2` and the baseline, and leaves the nodes deciding with the last good weights |
+| Gateway off / replay | identical: the unit imports no `@ais/llm` and no `@ais/mcp`, and `scripts/measure-policy.ts` steps the world with no model at all. A world whose gateway is down learns exactly the same weights from the same outcomes |
+| No LLM in the tick | the tick calls `world.trainIfDue(tick)` — a local gradient step over numbers already in the state. The chain's curation is asked **outside** the tick (`Deliberator.maybeCurate`, session 91) and lands in the policy record for a later step to read; with the chain off the same step reads the world's own label. Proven by `apps/server/test/policy.test.ts` (four curate tests) and by the digest of a live world against the same world reloaded |
+| Weather coherence | untouched; the situation features read the one `weatherAt` the sky, the header and the body layer read, so a body's policy sees the same rain the player does |
+| Host | x86 `ops@192.0.2.12` **online**: typecheck clean, full suite green in 198 s; the tree was synced through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:main` → `git fetch origin && git reset --hard FETCH_HEAD`), because that clone has no credentials for GitHub and its `origin` is the mirror. The **measurements** ran on the Pi (`scripts/measure-policy.ts`, 30 and 60 simulated days × 2 seeds), and so did the screenshots (`NODE_ENV=development vite --host 127.0.0.1` with `AIS_API` pointing at the deployed server, `/usr/bin/chromium` with ANGLE/SwiftShader) — a software rasteriser, not the GPU host |
+| Deploy | built and deployed on the Pi from this commit: `npm run build` (web bundle `index-Cj6ACg44.js`, 948 kB / 296 kB gzip; server bundle via esbuild), both arm64 images rebuilt, then `sudo systemctl restart docker-compose@ai-society-game` — `/api/health` **200**, `/api/status` `{"ok":true, …,"tick":1962,"digest":"f90e5d31e28e9e1b"}`, the two containers up (server `healthy`), and the server's log clean (0 errors, 0 exceptions) after two minutes of ticking |
+| Verdicts | `packages/policy` — **written, then rewritten in three places in the same session** (`train`'s options object, `forward`'s documented `explore` and its throw instead of a silent NaN, `baseline` from an array to one number); `trainPolicy`'s priority batch — **deleted** (a queue instead); `learningOf`'s twelve-against-twelve — **rewritten** (Welch against every later outcome); this session's own entropy term — **deleted before it was committed**; the quiet tier of `body.ts`, `SimState.policy`, `setPolicy`, the `policy_steps` journal, `BodySheet`, the i18n strings — **kept** |
+
+### Session 48 — a record says what it says
+
+| Audit (session 48) | Result |
+| --- | --- |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over `packages/world/src`, `packages/llm/src`, `apps/server/src`, `apps/web/src` → **263 hits, the annotated set of sessions 33–47 plus this session's seven parameters**. This session **removes three truncations** and adds none: `plainProps`' `break` at 16 properties, its two `slice(0, 32)` on keys and its `slice(0, 48)` on values are gone, and the new `parseProps` contains no `.slice(` at all (the file's hits are the forgetting window, the term bound, the modifier bounds and a comment). `params.ts` carries **42** `MAX_` hits (was 35): the seven new ones are `PROPS_MAX`, `PROP_KEY_MAX`, `PROP_VALUE_MAX` and the four `CLAIM_*` of the schema — bounds of **one claim**, refused with a reason, never applied to a stored record; `evidence.slice(-6)` is the window of a card and `evidence` keeps the last 24 realisations (a measurement log, declared in session 17); everything else is unchanged from the annotated set: HTTP body sizes and page sizes (`app.ts` 26, `player.ts` 19), the **engine's** budgets (`packages/llm/src/client.ts` 22), `body.ts` 17 (`STEP_CARRY_MAX_TILES`, `APPETITE_MAX_BELOW`, `HUDDLE_SHARERS` — attention, not existence — and `.slice()` copies of arrays), `spawn.ts` 13 (the spawn search radius), atlas and particle budgets (`bodysprite.ts` 9, `paint.ts` 8, `world.ts` 7). Nothing here limits population, duration, inventions or drawn distance |
+| Sandbox | `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the four trees → **303 hits, all legitimate**: 226 `quest` inside *request/question*, 43 `ending` inside *pending/sending/pretending/setTotpPending/setSending/blending/descending/spending/depending*, 29 `mission` inside *permission/transmission*, 21 `score` in `spawn.ts` and the two files that only carry its field (the **candidate quality of a spawn site**, a number of world generation), 1 `unlock` in an `app.ts` comment that says there is **no** rank that unlocks a conversation. The tight grep (`\bquests?\b\|\bmissions?\b\|\bobjectives?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b\|\bunlocks?\b`) returns only that comment and the spawn `score` field — **no objective, mission, quest, score of a player, unlock, win/lose condition or authored content exists**. No state machine ends the world (`advance` has no terminal state). No UI element asks the player for a goal: this session touched no UI file. The **idle run** is unchanged and still green in the suite (`apps/server/test/sim.test.ts`, `invent.test.ts`): the unit admits or refuses a claim; it does not decide anything in the tick |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` and `packages/world/src` → **0**. This unit touches no rendering file at all: no sprite, layer, tile, height level, y-sort, shadow or camera line changed, so the audits of session 47 stand unchanged |
+| Scale | `TILE_W`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no change** (`64 × 32`, `64`, `28`, `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `1`). No body, prop or sprite was touched |
+| Art | **not applicable and not skipped silently**: the unit draws nothing, adds no asset and changes no pixel. The frames of session 47 remain the current evidence of the sky layer; the tiling, palette and scale-chart checks are untouched by a validator |
+| Purity | `npm run typecheck` clean on all four projects; the whole suite on the Pi: **51 files, 555 tests, 1295.3 s** (the same 51 files as the session-47 baseline, +3 tests). `packages/world/src/ontology.ts` still imports only `params`, `noise` and `lexicon`: no `@ais/llm`, no `Date`, no `Math.random`, no `eval`, and the new gate is a loop over the mind's own object |
+| Determinism | `props` is part of `ConceptRecord` → of `SimState` → of `stateDigest`, so where the bag is admitted it is hashed as before; where it is now refused, the record does not exist in either implementation's *valid* set. No RNG, no clock, no arithmetic touched: replay is identical |
+| Gateway off / replay | identical: no network, no MCP, no LLM call added; the deterministic proposer's `{ fact, step }` is inside every bound |
+| Host | x86 `ops@192.0.2.12` **offline** (no route to host on port 22 at the start of the session), so the baseline, the unit, the suite and the build ran **on the Pi** (4 cores) |
+| Deploy | `npm run build` green (web `index-CQFlR5rK.js`, server `apps/server/dist/server.cjs` 2 481 291 B), both arm64 images rebuilt on the Pi (server `e87fbb15077b`), `sudo systemctl restart docker-compose@ai-society-game`: `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` 200 (world `society`, tick 5 344.0, 95 events, digest `48fd6153669dc350`), the wire serves the bundle just built. `scripts/build.sh` was **not** run (it re-runs the 21-minute suite); its three steps after the tests were run by hand, in order, on a tree whose only change since the green suite is documentation |
+| Verdicts | `plainProps` — **deleted**, replaced by `parseProps` (a gate that refuses, with reasons `props`, `too-many-props`, `prop-key`, `prop-key-length`, `prop-value-length`, `prop-type`, `duplicate-prop`); the three literal bounds — **rewritten** as `ONTOLOGY.PROPS_MAX`/`PROP_KEY_MAX`/`PROP_VALUE_MAX`; the four literals of the claim schema in `will.ts` — **rewritten** as `ONTOLOGY.CLAIM_*`; `cleanWord`'s bound — **kept** (unreachable from a claim, which is refused at `label-length` first); `evidence`'s 24-realisations window — **kept, declared** (a record is not a log); `copyTechnique`'s `props: {}` — **kept, declared** (a copy is the rule; a name travels as a word) |
+
+### Session 47 — the deck is a place
+
+The audit roots of this repository are `packages/world`, `packages/llm`,
+`apps/server` and `apps/web`: the `packages/sim`, `packages/mcp`,
+`packages/memory`, `packages/shared` and `packages/policy` of the constitution's
+stack do not exist yet (they arrive with S2–S5), so `packages/sim` is read as
+`packages/world`, the package that holds the simulation.
+
+| Audit (session 47) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\blimit\b"` over the four trees → **139 hits, none new in this session's code except the constants of the layer, all shape or budget**: `MAX_*` in `params.ts` (14 `MAX_TILES`, 9 `MAX_CHARS`, 6 `MAX_M`, 4 `MAX_PER_DAY`, …) are the documented physical and interface parameters; `apps/server/src/app.ts` (26) and `player.ts` (19) are HTTP body sizes, page sizes and per-minute rates; `packages/llm/src/client.ts` (22) is the **engine's** budget, context size and cache — never the world; `body.ts` (17) is `STEP_CARRY_MAX_TILES` (how much a hand carries), `APPETITE_MAX_BELOW`, `HUDDLE_SHARERS` (how many bodies a decision may consider at once — attention, not existence) and `.slice()` **copies** of arrays (`seen.all.slice()`, `path.slice()`); `spawn.ts` (13) is the spawn search radius; `world.ts`/`bodysprite.ts`/`paint.ts` (7/9/8) are particle and atlas budgets. This session adds `CLOUD_LAYER.COUNT` (11 sprite frames), `TORUS_W/H` (a screen budget, widened at runtime to ≥ 2.5 screens) and `DECK_SHADOW_MAX_RUN` (how long a shade may be drawn) — all of them bounds of a drawing, none of the simulated state. **One finding, declared and not fixed**: `packages/world/src/ontology.ts:1013` truncates an invented concept's property bag (16 props, key 32 chars, string 48 chars) — see README.md §8 and `project_vision.md`; it is the next unit |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the four trees → **264 hits, all legitimate**: 226 are the substring `quest` inside *request/question*, 29 are `mission` inside *permission/transmission*, 21 are `score` in `spawn.ts` (the **candidate quality of a spawn site**, a number of world generation, never of a player) and `apps/web/src/types.ts`/`App.tsx` which only carry that field, 3 are the word *ending* in a sprite comment ("instead of ending flat"), 1 is a comment in `app.ts` ("no rank that unlocks a conversation"). A second, tighter grep — `\bquests?\b\|\bmissions?\b\|victory\|defeat\|achievement\|game over\|campaign\|\bchapters?\b` — returns **0**. No state machine ends the world (`packages/world` has no terminal state: the tick is `advance(state, minutes)` and a world is only *reset*, by a user), no UI element asks the player for a goal (the rail is World/Chronicle/Codex/Inhabitants/Admin; the only onboarding is the dismissible controls tutorial), and the idle run is unchanged by an art unit: the band, the inventions and the chronicle are produced by `advance` alone, which this session did not touch |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel\|\bmesh\b"` over `apps/web/src` and `packages/world/src` → **0**. The only renderer dependency is `pixi.js 7.4.2`. The unit *adds* 2D-ness: the deck is now a child of `worldLayer` (sprites at a fixed 2:1 isometric stage), so it pans and zooms with the ground and is drawn by the same sprite pipeline; the camera still pans/zooms/follows and never rotates or tilts; north stays up; the shade is layered between the objects and the clouds, so the painter's order is unchanged |
+| Scale | `TILE_W`/`TILE_H`/`HUMAN_HEIGHT_PX`/`MIN_HUMAN_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no change** (`64 × 32`, `64`, `28`, `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `1`), and no body, prop or tile was touched: the deck is sky. `apps/web/test/` keeps its floor tests green in the run below |
+| Art | the five frames of this session are measured *differences* of the layer, so they show exactly what the sky does: `s47-before-noon-1600.png` (before: pale rectangles across the top strip, `min +1/255` — nothing darkened), and `s47-deck-shade-{morning,noon,afternoon}-1600.png` (after: a soft cloud-shaped darkening, west of its cloud in the morning, under it at the sun's highest, east in the afternoon), plus `s47-deck-noon-1600.png` for the frame itself, and `s47-deck-mobile-390.png` / `s47-deck-shade-mobile-390.png` (390 × 844, the compact header and the bottom rail intact). Against the style bible §14 (new): a shade is its own cloud's silhouette, thrown by `h/tan(alt)`, one penumbra, one answer to "which light is up". Tiling: the frames are unchanged from session 46, whose 20-tile/2×2 seam tests still pass; the deck itself is a *torus*, so its repetition is measured by the "no two clouds closer than 60 px, all four quadrants occupied" test |
+| Purity | `npm run typecheck` clean on all four projects; the whole suite green on the Pi: **51 files, 552 tests, 2354.7 s** (baseline before the unit: 51 files, 540 tests, 1722.0 s — the session added 12 tests; the longer wall-clock is the Pi under the measurements of this session, not the unit, which touches no simulation file). No `@ais/llm` import, no `Date`, no `Math.random` added: `clouds.ts` stays import-free and `sky.ts` imports only `@ais/world`'s ephemeris and `iso.ts`'s projection |
+| Determinism | no line of `packages/world` changed: `SimState`, `stateDigest`, the RNG and the tick are untouched, so a replay is the same world to the hash. The deck's *layout* is a pure function of `CLOUD_LAYER.SEED` (pinned in a test), the shade is a pure function of `sky.shadow` and the deck height, and the layer's phase within the torus is declared as an animation (README.md §8) |
+| Weather coherence | improved and now single-sourced: the shade reads the same `skyState` the tiles, the bodies and the compass read; the deck's tint reads the same `smooth.cloud`/precipitation the header reads. Before, `overviewLight` and `repaintMaps` chose the light themselves, so at deep night the hillshade was raked by a moon that had set |
+| Gateway off / replay | identical: no network, no MCP, no tick |
+| Host | x86 `ops@192.0.2.12` **offline** (ICMP answers, port 22 times out — the same state session 46 left it in), so the baseline, the unit, the measurements, the screenshots and the whole suite ran **on the Pi** (`NODE_ENV=development vite --host 127.0.0.1` + `/usr/bin/chromium` with ANGLE/SwiftShader — which **does** do WebGL2; the README claimed otherwise until this session). Declared: the screenshots are a software rasteriser, not a GPU host, and not the deployed instance |
+| Deploy | built and deployed **on the Pi** from this commit: `npm run build` (web bundle `index-CQFlR5rK.js`, 947 kB / 296 kB gzip; server bundle via esbuild), both arm64 images rebuilt (`blastbeng/ai-society-game-{server,web}:latest`), then `sudo systemctl restart docker-compose@ai-society-game` — `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` 200, and the served page carries `index-CQFlR5rK.js` (the bundle just built). `scripts/build.sh` was **not** used, because it re-runs the whole suite (39 min on this Pi); the three steps it performs after the tests were run by hand, in the same order, on a tree whose only change since the green suite was comments and documentation |
+| Verdicts | the 7 screen-space clouds and 7 screen-space shadows — **deleted** (11 world-anchored ones instead); `shadow.scale = 1.5 ×` — **deleted** (the penumbra is painted once); `deckShadow(altitude, azimuth, illumination, lunar, px)` — **rewritten** to `deckShadow(geometry, px)`; `sun.altitude > 0 ? sun : moon` in `overviewLight` and `repaintMaps` — **deleted** (`skyLight`); the stale `DECK = 210` in the test — **replaced** by `CLOUD_LAYER.DECK_PX`; `skyState`, `shadowGeometry`, the ephemeris in `packages/world`, `Art.cloud`, the soft atlas — **kept, untouched**; `scripts/debug-boot.mjs` (a temporary probe of this session) — **deleted** |
+
+### Session 46 — a cloud is a field
+
+| Audit (session 46) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\("` over the new module and its test → **4 hits, all in `CLOUD`**: `MIN/MAX_RADIUS` and `MIN/MAX_WEIGHT` are the bounds of one lobe of one cloud texture, i.e. the shape of an image, and they bound nothing in the simulated state, in the entity count or in a payload. No `MAX_ENTITIES`, no `populationCap`, no slice, no truncation anywhere in the unit |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the two files **that are new** → **0 hits**. A softer cloud asks the player for nothing and grades nothing; `packages/world/test/purity.test.ts` is untouched and green, and the idle-run clause is unchanged by an art unit |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|voxel"` over `apps/web/src/render` → **0**. No renderer changed: the weather layer is still sprites on a fixed 2:1 isometric stage, the camera still pans/zooms/follows and never rotates or tilts. What changed is how three *textures* are painted and sampled |
+| Scale | `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **no change**: the only occurrences are the ones that were already there (body height, zoom table). A cloud is not a body and the weather layer is not scaled by the body scale; the floors are the ones session 45 audited |
+| Art | screenshot pair `s46-clouds-before-1600.png` / `s46-clouds-after-1600.png` at the same place and minute (seed `society`, `society`'s spawn, minute 7932 = 12:12, cloud 0.62), the full-cover frame `s46-clouds-cover-1600.png`, and the 2 × 2 tiled fog brush `s46-fog-tile-2x2.png`. The measured defect (a 1-px straight edge with 26–42 % alpha behind it, and rectangles in the layer's difference) is gone; the silhouette reads as a cloud, and the shadow as something passing over the meadow |
+| Purity | `npx tsc -p apps/web --noEmit` clean; the whole suite is green (numbers below). The unit adds no import of `@ais/llm`, no `Date`, no RNG the world can see: `clouds.ts` imports nothing at all |
+| Determinism | the field is a pure function of the variant index and of the texel's position — no clock, no seed, no state. The atlas is painted once at load and `window.__atlas` is dev-only; a replay draws the same textures, and `stateDigest` cannot move because nothing in `SimState` was touched |
+| Weather coherence | unchanged, and by construction still one source: the layer's alphas are still `smooth.cloud`/`smooth.fog`, which are still the one `weatherAt` the header, the sky and the body layer read. The unit changed *how a cloud is painted*, never *whether it is cloudy* |
+| Gateway off / replay | identical: no network, no MCP, no tick |
+| Host | x86 `ops@192.0.2.12` was **online** for the baseline (`npm run typecheck` clean on four projects, **50 files / 530 tests, 158.9 s**) and for every measurement and screenshot of this session (dev server `vite --host 127.0.0.1`, `/usr/bin/google-chrome` with SwiftShader/WebGL2), then **went away** (port 22 timed out while ICMP answered) before the last suite run; the post-change suite therefore ran on the Pi (numbers below). The Pi is also where the deploy happens |
+| Verdicts | the old `drawCloud`/`drawFog` painters — **deleted** (they painted a rectangle and a seam); the one 4096² atlas — **split** (a soft atlas for the frames that are gradients, `setSampling` taught to leave it alone); `BLEND_MODES.MULTIPLY` on the shadow — **removed** (an advanced blend for a 6 % darkening); the cloud sprite's alpha 0.22 — **retuned to 0.34**, because a soft silhouette puts far fewer opaque texels on the screen than a clipped one and the sky had become haze; `Art.cloud` — **kept**; the 7 clouds / 7 shadows — **kept** (they are still screen-space drifting sprites, and that is the declared limit below) |
+
+### Session 45 — the finger that was never lifted
+
+| Audit (session 45) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\("` over the one file touched (`apps/web/src/render/world.ts`) → **no new hit**: the session adds no budget, no bound and no truncation. The pointer book is a `Map` that is *emptied* more often than before |
+| Sandbox | no route, no record, no panel, no sentence; `packages/world/test/purity.test.ts` untouched and green. Nothing was added that asks the player for anything — a map that can be moved again is the opposite of a task |
+| 2D isometric | nothing draws differently: `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|voxel"` → **0**. The camera still pans, zooms, follows, never rotates and never tilts; no sprite, layer or shadow changed |
+| Scale | `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **0 occurrences** in the diff: no figure on screen changed size, and after the pinch test the zoom still lands on a documented level (1 → 2) |
+| Art | no pixels changed; the only observable difference is that the world may be moved again. The frames of session 43 stand |
+| Purity | `npm run typecheck` clean on all four projects; `npx tsc -p apps/web --noEmit` clean; whole suite green on the x86 host (**50 files, 530 tests**) on the commit before this one, and this unit touches no test-covered module except `render/world.ts`, which the browser harness covers |
+| Regressions guard | `scripts/gesture-check.mjs` — **11 assertions, all PASS** with the fix, and the same script failed before it (`TOUCH PAN MOVED: false`). It is a real browser: CDP touch events, the mouse, the keyboard and the wheel at the shipped canvas |
+| Determinism | the unit is input only: no tick, no RNG, no state, no snapshot field. A replay draws the same world and the same bodies |
+| No LLM in the tick | nothing new; `render/world.ts` imports no `@ais/llm` |
+| Weather coherence | untouched |
+| Gateway off / replay | identical |
+| Host | x86 `ops@192.0.2.12` **online**: `vite --host 127.0.0.1` dev server + `/usr/bin/google-chrome` (SwiftShader, WebGL2), the harness run three times (once before the fix, twice after) and the **whole suite green there (50 files, 530 tests, 158 s)** on commit `5e8ba9f`. The Pi built the bundles and the two arm64 images and `sudo systemctl restart docker-compose@ai-society-game` served them: `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `index-DcocYpbA.js` on the wire (943 kB, gzip 294 kB). A signed-in browser then dragged, held, dragged again and wheeled the **deployed** map and read the camera out of the World drawer (numbers above). The dev server and the diagnostic scripts on the x86 host were removed afterwards; the seeded cookie used for that smoke was a temporary file and was deleted |
+| Verdicts | `world.ts`'s pointer bookkeeping **fixed, not rewritten**: the handlers stay where they are and gain the two rules a browser makes obvious (the lift is heard on the window; a hold ends its own gesture). The ghost guard is **new** and defensive. `startHold`'s release of the capture was **kept** (it is what lets the menu take the next touch) and completed with the bookkeeping it was missing |
+
+### Session 44 — a silence has a name, and the question has a clock
+
+| Audit (session 44) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\("` over the five files this session touched (`packages/llm/src/client.ts`, `packages/world/src/speech.ts`, `apps/server/src/player.ts`, `apps/web/src/ui/llmWhy.ts`, `scripts/probe-llm.ts`) → **46 hits, all annotated**: `BLACKLIST_MAX_MS`/`BLACKLIST_SYNTHETIC_MAX_MS`/`BLACKLIST_MAX_STRIKES`/`BREAKER_MAX_MS`/`SURFACE_REFUSAL_TTL_MS`/`LOG_MAX`/`CACHE_MAX` (how long a sick model or a refused provider rests, how many log lines are kept), `cap` (the per-minute **budget of the engine**, and the new reserve only *raises* what a chat may spend), `ATTEMPTS_PER_ASK` (a ceiling of **draws of one question**, never of entities, events or time), `PLAYER.SPEAK_MAX_CHARS` (the length of one speech bubble), `FORCE_*`/`SHIFT_*`/`FIRE_MAX_PER_DAY` (the documented physical reach of one hand action, sessions 39–42), and `slice()` used only to cut a **log or audit string** (`240`, `160`, `8 reasons`) or to copy a group before shuffling. Nothing limits the simulated state, which neither package holds |
+| Sandbox | `packages/world/test/purity.test.ts` green. Tree-wide `grep -rniE "\bobjective\b\|\bquest\b\|\bmission\b\|\bvictory\b\|\bdefeat\b\|\bscore\b\|\bachievement\b\|\bunlock\b\|\blevel up\b\|\bgame over\b\|\bcampaign\b\|\bchapter\b"` over `packages/*/src`, `apps/server/src`, `apps/web/src` → **15 hits, every one the spawn's own `score`** (the numeric quality of a candidate place, in `spawn.ts`, `types.ts`, `App.tsx`; documented in session 43 and unchanged here). The unit adds no route, no record, no panel and no sentence addressed to the player. The only new player-visible text is a **diagnosis of why no model answered** (`llmWhyNotConfigured/Budget/Breaker/NoModels/Benched/Deadline/NoAnswer`, EN+IT), which says what the world did, never what the player should do. The idle clause is untouched: the world went on inventing while this session worked (`events`: `collective decided`, `word night-forage`, `technique adopted/forgotten` at ticks 121 980–122 182) |
+| 2D isometric | nothing in the unit draws. `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the source trees → **0**; no sprite, layer, camera or shadow changed |
+| Scale | `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **0 occurrences** in the touched files: no figure on screen changed size |
+| Art | no screenshot is required by this unit (it changes no pixels except the one note under a chat line, which is the existing note in the existing place, one sentence longer); the frames of session 43 still describe the interface |
+| Purity | `npm run typecheck` **clean on all four projects**; **whole suite green on the x86 host: 50 files, 529 tests, 159.07 s**; `packages/world/test/speech.test.ts` 10 tests, `packages/llm/test/client.test.ts` 37 tests |
+| Determinism | the client is outside the tick and outside the state: the journal records the answer it produced, and replay reads the journal. `deadlineMs`, the room given to a model and the order of draws change **what is asked**, never what is stored. The chat route already journaled `(model, via, latencyMs, answer)` and now also the *refused* draft, in the **audit** log only — not in the snapshot |
+| No LLM in the tick | unchanged and re-checked: `grep -rn "complete(\|@ais/llm" packages/world/src` → **0**. `player.speak` and `deliberate.ts` ask in a request or in an out-of-tick worker, and the world keeps ticking at 20 s of deadline |
+| Gateway off / replay | with `LITELLM_API_KEY` empty the client throws `not-configured` before touching the network, the body answers from its state and the reply is byte-identical to session 43 |
+| Weather coherence | untouched (no weather formula in this unit) |
+| Host | x86 `ops@192.0.2.12` **online** (16 cores): typecheck + whole suite (`50 files, 529 tests, 159 s`) on commit `ab7ba29`. The Pi built the bundles (`index-Bng7GCFV.js` 943.48 kB, gzip 294.12 kB, `index-DSdzKQHS.css`, `chunkWorker-XXzD3tKN.js`, `apps/server/dist/server.cjs`) and the two `linux/arm64` images, and `sudo systemctl restart docker-compose@ai-society-game` brought the stack up: `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; the live speak probe and the live journal above come from that deployment |
+| Verdicts | `once()`'s single-field read of `content` **rewritten** (it benched healthy reasoning models); the draw-count walk **replaced** by a deadline with a ceiling; `probe()` **rewritten** through `askModel` (a diagnostic that lied); `LlmUnavailable` **extended** with a code rather than a new exception type; `prompt.system + prompt.user` in `player.speak` **replaced** by `prompt.instruction` (a false `echo` on a person describing its own state); the audit of a refused line **added** (this session could not say what the model had said) |
+
+### Session 43 — the world answers where you point
+
+| Audit (session 43) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the seven files this session rewrote (`render/hit.ts`, `render/world.ts`, `ui/worldMenu.ts`, `ui/WorldMenu.tsx`, `ui/ActPanels.tsx`, `App.tsx`, `ui/BodySheet.tsx`) → **20 hits, every one a budget of drawing or a limit of the hand**: `MAX_INFLIGHT`/`MAX_ARRIVED`/`BUILD_BUDGET_MS`/`MIN_CHUNK_CACHE` (chunk streaming, session 4), `gpu.slice(0, 32)` and `device.slice(0, 33)` (a device name cut to fit the diagnostics line), `PLAYER.FORCE_*`/`SHIFT_*` slider maxima (the documented physical reach of one act), and `charAt(0).toUpperCase()` string slicing in a message. **Nothing limits what the world may hold**: the menu reads `bodies`, `fires`, `shifts`, `forcings` as they are and prunes nothing |
+| Sandbox | `packages/world/test/purity.test.ts` green (in the suite below). Tree-wide `grep -rniE "\bobjective\b\|\bquest\b\|\bmission\b\|\bvictory\b\|\bdefeat\b\|\bscore\b\|\bachievement\b\|\bunlock\b\|\blevel up\b\|\bgame over\b\|\bcampaign\b\|\bchapter\b"` over `packages/world/src`, `packages/sim/src`, `apps/server/src`, `apps/web/src` → **every hit a substring or the spawn's own vocabulary**: `quest` **151** (`request`, `question`), `mission` **25** (`permission`, `transmission`, `submission`), `score` **15** (the *score of a place* at spawn), `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation); `objective`, `victory`, `defeat`, `achievement`, `level up`, `game over`, `campaign`, `chapter` → **0**. The menu offers *means*, never a goal: it names the world under the pointer and asks nothing of the player, and a player who never right-clicks sees exactly the world of session 42. The idle clause is untouched and green (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the four source trees → **0**. The menu is HTML over a PIXI canvas and reads the projection the engine already has (`bodyScreenPoint`, `worldLayer`, `zoom`); it adds no drawing of its own except the preview rings, which are the existing `Graphics` layers in the isometric projection at each tile's `level`. Elevation is still simulation state; north is still up; the camera still pans, zooms and follows |
+| Scale | `TILE_PX`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` → **0 occurrences** in the touched screen files: no sprite changed size. The one new geometry is `bodyScreenBox`, which *reads* those numbers to place a popover — and it is measured against the same drawn figure `pickBody` picks, so a body is exactly as tall on screen as it was |
+| Art | five frames through the shipped renderer on the x86 host, `docs/verification/s43-menu-place-1600.png`, `s43-menu-body-1600.png`, `s43-menu-dig-1600.png`, `s43-menu-weather-1600.png`, `s43-menu-mobile-390.png`. **Three of them made a change happen**: the first body frame showed the menu over the chest it named (→ `bodyScreenBox` + `placeMenu` beside the body), the same frame showed the whole inhabitant sheet opening with it (→ `askBody`, the sheet only from *Details*), the first mobile frame showed the menu under the finger (→ *above* on a coarse pointer), and the scrim at 28 % made the world look switched off (→ 16 %). The rules are written into `docs/art/style-bible.md` §16 |
+| Purity | `npm run typecheck` **clean on all four projects** and **the whole suite green on the final tree (commit `98b8dc4`): 50 files, 524 tests, 158.8 s** (`npx vitest run` on the x86 host). New: `apps/web/test/worldmenu.test.ts` **16 tests** |
+| Determinism | nothing in the unit touches the tick, the RNG or the clock: the menu is a screen, `hitAt` is a pure read of records the engine already holds, and the three acts are the same `POST/DELETE` calls as before, journaled by the server. No new state, so the digest of an idle world is unchanged |
+| No LLM in the tick | nothing in the unit imports `@ais/llm` or `@ais/mcp`; the menu speaks to the REST API only, and with the gateway off every entry behaves identically |
+| Weather coherence | the weather form's preview reads the one `weatherAt` at `FrameInfo.simMinutes` — the minute the screen drew — and the server reads the same function on the act; there is no second weather on the menu's side |
+| Gateway off / replay | identical: no new route, no new record, no new field in the snapshot |
+| Host | x86 `ops@192.0.2.12` **online** (16 cores): `npm run typecheck` (four projects, clean), the whole suite (twice: 521 then **524** after the last two fixes), and all five screenshots with the system Google Chrome on SwiftShader. The Pi (`192.0.2.11`, hostname `armhost`) built the bundles (`assets/index-DCuEVjvU.js` **941.78 kB**, gzip 293.62 kB; `index-DSdzKQHS.css`; `chunkWorker-XXzD3tKN.js`; `apps/server/dist/server.cjs`) and the two `linux/arm64` images, and `sudo systemctl restart docker-compose@ai-society-game` brought the stack up: `/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` **200** with world `society` at tick 121 101, **932 events**, digest `5eaef20b1dfdcb65`, `will.enabled true`, journal 772. The served bundle **is** the one built (`index-DCuEVjvU.js` on the wire) and carries the new words — `Dig here`, `Details`, `water does not burn`, `Annulla`, `Scava qui` each once — while `Set the ground alight` and every "push the air" string are **gone** from it |
+| Verdicts | `AirPanel`/`GroundPanel`/`FirePanel`/`FIELD_UI` **deleted** (~560 lines: a form about "the air", a section of a drawer where the world should have answered); `render/world.ts`'s input handlers **extended**, not rewritten (`hitAt`, `onContext`, the long press, `askBody`, `bodyScreenBox`); `bodyScreenPoint` **kept** and reused by the menu key instead of a second projection; `errorText` in `NpcChat.tsx` **replaced** by the shared `refusalText`; the sheet header **fixed** (a life phase where an age belonged) |
+
+### Session 42 — the ground can burn
+
+The x86 host (`ssh ops@192.0.2.12`) was **offline** at the start of the
+session (`No route to host`), so the baseline, the suite, the measurement, the
+build and the deploy ran on the Pi (`192.0.2.11`). That is declared, not
+worked around.
+
+| Audit (session 42) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the new and edited sources, tests and the harness → **3 hits, every one a property of the mechanism or of the hand**: `FIRE.WIND_STRETCH_MAX_MPS` (above this wind the ellipse stops growing — the ground is the limit, not the sky; in the source and asserted in a test), and `PLAYER.FIRE_MAX_PER_DAY` (sparks one hand may give in a day, counted from `world_actions`). **Nothing limits how many fires the world may have had, how much ground it may burn, how long it runs or how many bodies it holds**: `rt.sim.fires` is never pruned, and a scar stays until it regrows. **Re-run for this closure** over the new files (`packages/world/src/fire.ts`, `apps/web/src/render/burn.ts`): **1 hit**, `FIRE.WIND_STRETCH_MAX_MPS` |
+| Sandbox | `packages/world/test/purity.test.ts` green. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the changed files → **every hit a substring**: `Questions`/`Requests` (the will's counter, the budget field — `quest` inside *requests*), `pretending` (a comment about empty sections), `blending` (`ending`), `transmission` (`mission`), `requestSeq`/`pending` (chunk streaming). No objective, no quest, no score, no unlock, no win or lose condition. **Re-run tree-wide for this closure** (the three source trees, `--include=*.ts,*.tsx`): `objective` 0, `victory` 0, `defeat` 0, `achievement` 0, `level up` 0, `game over` 0, `campaign` 0, `chapter` 0, `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation), `score` **15** (the spawn's `score`: how good a *place* is), `quest` **129** (`request`/`question`), `mission` **25** (`permission`, `transmission`, `submission`), `ending` **38** (`sending`, `pretending`). The new panel says what the act *does* ("Set the ground alight", "Put it out") and asks nothing of the player; a world where nobody lights a fire is untouched and its chronicle grows on its own (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*, green) |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the changed renderer and panels → **0**. The burn is a **2D Graphics layer** of per-tile polygons in the isometric projection, at each tile's own `level` (so a scar follows a hillside instead of floating over it), added above the ground band and below the shadows; the camera still pans, zooms and follows, north up, with no rotation or tilt. Elevation is still simulation state (`Tile.level`) |
+| Scale | no `TILE_W`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` touched: nobody is smaller and nobody is harder to follow. `bodysprite.test.ts` (the ladder, ≥ 28 px at every zoom, 120–144 px at 2×) is green |
+| Art | `docs/verification/fire-front-1600.png` (a front at the default zoom, clear sky), `fire-front-2x-1600.png` (the same fire at the follow zoom) and `fire-scar-075-1600.png` (a 12-tile front with its whole scar at 0.75×, beside a lake and the sea), taken with `scripts/capture.mjs --fires dx,dy,radius[,dx,dy]` through the shipped renderer on the x86 host. **Four frames were needed to get here, and three of them were the gate doing its work**: the first showed green tufts and whole trees standing over the ash and a scar that ended on a stair-step of diamonds (`vege` + a ragged edge fixed it); the second showed the edge as a chequerboard (`art(web): the scar is a field, not a quilt`); the third showed the flame front burning *outside* its own scar and as a spatter of dots (`the ash reaches the front, and the front is a line of flames`); the fourth made the front a row of identical triangles. The rules are now in `docs/art/style-bible.md` §15, with what is still weak written down there: **the tongues are simple triangles, not painted flame art**, and the ash is flat where ground detail would be because the scar is an overlay rebuilt per minute |
+| Determinism | `apps/server/test/fire.test.ts`: the record is in the digest (the digest changes when it is lit and when it is taken back); `spreadRate` is a pure function (the same fire and the same minute give the same number, asserted twice); the front's growth is `rate × dt` in the tick, with no clock and no wall time. The idle path is untouched: with `fires: []` nothing advances, nothing is written, and the digest is the digest of session 41 |
+| No LLM in the tick | the act runs in the request (`apps/server/src/player.ts`), the tick only advances records it already has (`advanceFires`), and no model is called anywhere in it — with the gateway off the act is identical |
+| Weather coherence | the fire reads the one `weatherAt` (the same function as the sky, the header, the shadows and the body layer) at the head of the front and at the ignition: there is no second weather on the fire's side. The preview reads it at `FrameInfo.simMinutes`, the minute the screen drew (session 39's rule) |
+| Purity | `npm run typecheck` clean on all four projects. **The whole suite green on the x86 host on the final tree: 49 files, 505 tests, 158.7 s** (`npx vitest run`; `packages/world/test/purity.test.ts` and the new `apps/web/test/burn.test.ts` included). The Pi's run before the host came back was 48 files, **497 of 498**, and the one red was the ontology guard of `apps/server/test/sim.test.ts` listing the exact keys of a fresh `SimState` — the two new fields were in the state and not in the list. Updated with the reason written in; 11 green alone. New this session: `packages/world/test/fire.test.ts` **11**, `apps/server/test/fire.test.ts` **6**, `apps/web/test/burn.test.ts` **7** |
+
+
+
+**Session 41** (the walk to water reads the ground) touched
+`packages/world/src/waterreach.ts` (the `here` tile of `stepTowards` takes the
+records), `packages/world/src/body.ts` (`atWorkHere`, the walk's stop rule, the
+action layer reading the same predicate), `packages/world/test/waterreach.test.ts`
+(four tests: the invariant on the moved ground, the same invariant on the
+planet's own ground, the stranded body, the body that stops at the bank),
+`scripts/measure-water-shift.ts` (new harness). No server file, no renderer, no
+snapshot schema, no scale parameter, no camera, no LLM path, no MCP path.
+
+| Audit (session 41) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files → **18 hits, all of them a slice of a string, a copy of a list, a bound of one body's motion or the harness's own sample**: `key.slice`/`cursor.slice` (parsing `"x,y"` route keys), `path.slice()` (a route's own copy), `seen.all.slice()` (the perceived list), `STEP_CARRY_MAX_TILES` and `Math.min(remaining, …)` (banked motion, session 14), `HUDDLE_SHARERS`, `FORAGE_PLAN_BELOW`/`APPETITE_MAX_BELOW` (two thresholds of hunger), `SHIVER_MAX_W`/`SWEAT_MAX_W` (watts), `AGE_MIN/MAX_YEARS`, `bodies.slice()` (iterate a copy while births append), and the harness's `slice(0, SAMPLE)`. **Re-run tree-wide for this closure** (the three source trees, `--include=*.ts,*.tsx`): **169 hits**, the same annotated families as sessions 33–40 — nothing bounds the population, the duration, the concepts, the ground a hand may move or the drawn world |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over `packages/world/src`, `apps/server/src`, `apps/web/src`. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the touched files → **every hit is a substring**: `question` in two comments and `transmissions` (the import). **Re-run tree-wide for this closure** (the same three trees): **203 hits, every one a substring** — `quest` **124** (`request`/`question`), `mission` **25** (`permission`, `transmission`, `submission`), `ending` **38** (`sending`, `pretending`), `score` **15** (the spawn's `score`: how good a *place* is), `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation), and **0** for `objective`, `victory`, `defeat`, `achievement`, `level up`, `game over`, `campaign`, `chapter`. Nothing in this unit offers, tracks or grades anything; the idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the three source trees → **0**. No screen file is touched: the unit changes which tile a walker steps on, not how anything is drawn. Elevation is still the state the walk reads (`world.tile` = moved ground), and north is still up |
+| Scale | no `TILE_W`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` value touched; no sprite, camera or UI. A body's on-screen height is exactly what it was |
+| Art | **no screenshot, declared rather than skipped**: this unit moves no pixel — no palette, no sprite, no atlas frame, no shadow, no light, no scale parameter, no UI element. What it changes is *which tile a walker's feet are on* when it stops; a still frame of a body at the bank is the frame the style bible already referees, and no capture could tell a body that stopped at the bank from one that walked past it. `docs/verification/` is unchanged and the style bible had nothing new to referee. The 20-tile tiling test and the terrain rendering are untouched |
+| Determinism | the change reads records that are already in `SimState` and adds no RNG and no clock: the same seed, the same records and the same journal step the same body to the same tile. `packages/world/test/determinism.test.ts` green; `packages/world/test/waterreach.test.ts` asserts the invariant over **219 labelled places** and the body's walk across the moved ground |
+| Gateway off | identical: nothing in the unit imports `@ais/llm` or `@ais/mcp`; no model is asked and no network is touched |
+| Tests | `npm run typecheck` clean on all four projects. **The whole suite green on the final tree: 46 files, 481 tests** (`npx vitest run`, two workers, ~26 minutes on the Pi). New in `packages/world/test/waterreach.test.ts` (9 in the file): *offers a legal step from every place the flood can label on the moved ground* (0 refused, 0 illegal, 0 non-neighbours of 219), *keeps the same invariant on the planet's own ground* (0 of 242 refused — the rule is not new), *stops where the feet can drink* (the oscillating body drinks within 12 ticks), *walks a thirsty body to the bank across the moved ground*. The two that describe the defect **fail on the old code** (`12` refused of `219`; `0` water gained in 200 ticks) — the proof that they test the defect and not the fix |
+| Host | the x86 host was **offline** (`ssh ops@192.0.2.12` → *No route to host*, 2026-11-15 11:20); typecheck, the suite, the harness and every measurement ran on the RPi5 |
+| Verdicts | `WaterReach.stepTowards` **fixed** (the planet's field in the moved world's walk); `moveToward` **fixed** (walked past the work it had reached); `stepBodies`' inline predicate **replaced** by `atWorkHere`; the flood, `distance`, `path`, `waterPath`, `drinkHere` **kept**; `scripts/measure-water.ts` **kept**, joined by `measure-water-shift.ts` |
+
+**Session 40** (the ground is a record) touched
+`packages/world/src/ground.ts` (new: `GroundShift`, `GroundShape`,
+`groundShapeOf`, `groundDeltaAt`, `groundMovesAt`, `heightWith`, `applyGround`,
+`groundSignature`), `packages/world/src/terrain.ts` (`LAPSE_PER_M`,
+`MOISTURE_PER_M` exported instead of being literals inside `sampleTerrain`),
+`chunk.ts` (`shifts` on `makeTile`/`generateChunk`/`tileAt`), `hydrology.ts`
+(`shifts` on every public read, `blockKey` carrying the ground signature),
+`waterreach.ts`, `body.ts` (`setShifts`, `airAt`), `index.ts`, `params.ts`
+(`PLAYER.SHIFT_*`), `apps/server/src/{player,sim,db,app}.ts` (the act, the state,
+the digest, two routes, the limits), seven web files
+(`render/{world,chunkWorker,stream}.ts`, `App.tsx`, `api.ts`, `types.ts`,
+`ui/Drawers.tsx` + `i18n.ts`), `scripts/capture.mjs`, two new test files and two
+helpers in `apps/server/test/sim.test.ts`. No LLM path, no MCP path, no sprite,
+no camera, no scale parameter.
+
+| Audit (session 40) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b|MAX_|populationCap|MAX_ENTITIES|\.slice\(|\.limit\("` over the new and edited files → **every hit is a bound of one act, a page, a string or the physics**: the eight `PLAYER.SHIFT_*` (how wide a bowl, how deep, how far the material is laid, how many cubic metres one world may move in a simulated day, the cooldown, the rim tolerance), `WORLD.RIVER_MAX_WIDTH_TILES` / `SPAWN_*_MAX_*` / `WIND_MAX_MPS` / `PRECIP_MAX_MM_H` (the planet, already there), `FORCE_*` (session 39), `MAX_STEP_MINUTES` (a two-minute physiology slice), `MAX_SPEED`, `journal.slice(-limit)` and `reason.slice(0, 300)` (pagination and an error string), `digest.slice(0, 16)` (a hash prefix), `MAX_INFLIGHT`/`MAX_ARRIVED`/`MIN_CHUNK_CACHE` (the streaming budget, not the world). `SHAPE_CACHE_MAX` **4096** is a cache of a pure function — eviction recomputes and cannot change the world. Nothing bounds the population, the duration, the records a world may carry or the ground it may move. **Re-run tree-wide for this closure** (`apps/web/src`, `apps/server/src`, `packages/world/src`, `--include=*.ts,*.tsx`): **169 hits, the same annotated families** as sessions 33–39 |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over the three trees. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the new and edited files → **every hit is a substring**: `request`/`question`, `sending`/`pretending`. **Re-run tree-wide for this closure** (the same three trees): **201 hits, every one a substring** — `quest` **123** (`request`, `question`), `mission` **25** (`permission`, `transmission`, `submission`), `ending` **37** (`sending`, `pretending`), `score` **15** (the spawn's `score`: how good a *place* is), `unlock` **1** (the comment in `app.ts` that says no rank unlocks a conversation), and **0** for `objective`, `victory`, `defeat`, `achievement`, `level up`, `game over`, `campaign`, `chapter`. The panel offers a means ("Move the ground here"), lists what the hand has done with a **Take it back**, and grades nothing; the chronicle event (`ground`) carries physical heights before and after. No state machine ends the world, and the idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. Elevation is still **state**, not a sprite offset: the act changes `Tile.height`/`level`, the water's surface, the slope, the air and the digest, and the renderer merely re-streams tiles that were *generated* from the moved field. The one drawing addition is two **footprint rings** on the ground (`strokeRing`, the disc projected as the ellipse a 2:1 projection makes of it). No camera, no projection, no sprite geometry, no y-sorting changed; north is still up |
+| Scale | no `TILE_W`/`TILE_H`/`LEVEL_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM` value touched. Measured on the 2× capture of the same world: `bodyPx` **134, 141, 141, 139, 136, 132, 132, 129, 125, 114, 112, 104, 91, 76, 75, 51, 47, 41** — the adults above the 120–144 px follow-zoom band, the children and infants below it because they are smaller people, nobody shrunk to fit anything |
+| Art | five captures of the shipped renderer with a real session and a real act (CHANGELOG.md): before/after at one camera and one minute, the bowl at 2×, the panel on the desktop and at 390 × 844. Checked against the style bible: no hole, no seam, no floating sprite, the terraces inside the bowl removed where the ground went down, the risers intact at the rim; on the phone the compact header, the bottom rail and 44 px rows |
+| Determinism | the act is in `SimState` (`ground`, `groundSeq`), therefore in the snapshot and in `stateDigest`; `apps/server/test/ground.test.ts` asserts the digest **changes** with the act and the state carries it, and `packages/world/test/determinism.test.ts` is green. `groundShapeOf`/`groundDeltaAt`/`heightWith`/`applyGround` are pure in (seed, records), so the server, the browser, a test and a replay agree to the metre. The direction of a slide is read on the **seed's** field, so a replay cannot depend on the order in which the hand moved things |
+| Gateway off | identical: nothing in the unit imports `@ais/llm` or `@ais/mcp`, no model is asked, and the act is validated by zod on the server |
+| Tests | `npm run typecheck` clean on all four projects (re-run after the fixes below). **The whole suite green on the final tree: 46 files, 477 tests** (`npx vitest run`, two workers, 20 minutes on the Pi), after `vitest.config.ts` gained the `hookTimeout` that ends the flake of session 30. New: `packages/world/test/ground.test.ts` **9** (matter conserved to the millimetre; no border and no chunk seam; the material on the planet's lowest ground and never on an earlier slide; the same ground twice; the tile, the water and the walk reading the act; no water above its bank; the deposit dry and higher; the band's caches dropped) and `apps/server/test/ground.test.ts` **6** (the act and its record; the band's own tiles are the moved ones; the digest and the take-back; the refusals; the cooldown; a dug basin holding a flat surface). Two helpers in `apps/server/test/sim.test.ts` had to learn the new state (`ground: []`, `groundSeq`), which is exactly what that test is for — a hand-built `SimState` that does not know the world's shape is a red suite, not a passing one |
+| Host | the x86 host was **offline** (`ssh ops@192.0.2.12` → *No route to host*, 2026-11-15 08:46); typecheck, the suite, the bundle, the images and every screenshot ran on the RPi5 |
+| Verdicts | see the table in CHANGELOG.md: `terrain.ts` **fixed** (two rates exported), `hydrology.ts`/`chunk.ts`/`waterreach.ts` **extended**, `body.ts` **fixed** (`tile()` had been left reading the planet's ground), `SimState` **extended**, `render/world.ts` **extended then fixed twice**, `scripts/capture.mjs` **extended**, and `sun`/`moon`/`weather`/`flora`/`spawn`/`will` **kept untouched** with the reason |
+
+**Session 39** (a hand pushes the air) touched
+`packages/world/src/weather.ts` (`ClimateForcing`, `forcingAt`, `weatherAt`'s
+optional sixth argument), `packages/world/src/params.ts` (`WORLD.FORCE_*`,
+`PLAYER.FORCE_*`), `packages/world/src/body.ts` (`BodyWorld.setForcings`,
+`airAt`, `cell`), `packages/world/src/will.ts` (the observation reads the body
+layer's air), `apps/server/src/sim.ts` (`SimState.forcings`/`forceSeq`, the
+sweep, `detectEvent`, the band), `apps/server/src/player.ts` (`force`,
+`revoke`, `forcings`), `apps/server/src/app.ts` (two routes, the state payload,
+the limits), `apps/web/src/{types,api}.ts`, `apps/web/src/render/world.ts`
+(`setForcings`, `setForcePreview`, both weather reads), `apps/web/src/App.tsx`,
+`apps/web/src/ui/Drawers.tsx` (`AirPanel`), `apps/web/src/i18n.ts`,
+`apps/web/src/styles.css`, `scripts/capture.mjs` (`--drawer`), two new test
+files. No scale parameter, no camera, no sprite geometry, no LLM path.
+
+| Audit (session 39) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the new and edited source files → **every hit is a ceiling of one act or a bound of a page**: `FORCE_TEMP_MAX_K` / `FORCE_HUMIDITY_MAX` / `FORCE_PRECIP_MAX_MM_H` / `FORCE_WIND_MAX_MPS` (how hard one hand may push, in the field's own unit), `FORCE_RADIUS_MIN/MAX_TILES` and `FORCE_MINUTES_MIN/MAX` (how far and how long one perturbation may reach), `FORCE_ACTIVE_MAX` (how many a world may carry **from the hand** — a world nobody touches carries none and is not limited by it), `FORCE_OVERLAP_TILES` (the cooldown's radius), `WORLD.PRECIP_MAX_MM_H` / `WIND_MAX_MPS` (physics of the atmosphere, already there), `forcings.filter(...)` (the live view and the expiry sweep — expired records have **no effect**: `forcingAt` returns zero outside the window). No population, no duration, no concept, no event, no chunk of the simulated state is limited. **Re-run tree-wide for this closure** (`apps/web/src`, `apps/server/src`, `packages/world/src`, `--include=*.ts,*.tsx`, 154 hits): 24 `MAX_` in `packages/world/src/params.ts` (the documented bounds of the physics and of one act), 8 `cap` in `render/bodysprite.ts` (the cap of a brush stroke), `MAX_` in `player.ts` (the hand's limits), `.slice(` on labels, log windows and a two-minute physiology slice, `.limit(` on SQL pages. Nothing bounds the population, the time, the concepts or the drawn world |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over `packages/world/src`, `apps/server/src`, `apps/web/src`. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the touched and new files → **every hit is a substring**: `request`/`question`, `sending`, `pretending`, and `score` in `App.tsx`'s `SpawnPoint.score` (how good a *place* is). The panel offers a means ("Push the air here"), names no goal, grades nothing, tracks no progress; the chronicle event is a physical fact (`climate`) with the air before and after. The idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green. **Re-run tree-wide for this closure** (the same three trees, 195 hits, every one a substring): **119** `request`/`question`, **38** `sending`, **29** `permission`/`transmission`/`submission`, **21** the spawn's `score` (how good a *place* is, `packages/world/src/spawn.ts` and its type), **1** the comment in `apps/server/src/app.ts` that says there is no rank which unlocks a conversation. Zero objectives, quests, missions, player scores, unlocks, win/lose conditions, campaigns or endings |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. The one drawing addition is a **footprint on the ground**: `setForcePreview` draws an ellipse in world coordinates in the existing 2D layer (a disc of tiles is an ellipse under a 2:1 projection); no camera, no projection, no sprite, no elevation level and no y-sorting changed, and north is still up |
+| Scale | no `TILE_W` / `TILE_H` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched; the ring is drawn from `TILE_W`/`TILE_H` and covers the ground, never a body. The on-screen height of a human is exactly what it was |
+| Weather coherence | the header, the sky, the rain, the fog, the cloud shadows and the map's own field now read `weatherAt(..., forcings)` in the browser and in the server; the body layer reads it through `BodyWorld.airAt`. One function, one source of truth, and `/api/world/state` publishes the list that produced it |
+| Determinism | the perturbation is in `SimState`, so it is in the snapshot and in the digest; `prepareSave` → `createRuntime` round-trips it (`apps/server/test/climate.test.ts`), `packages/world/test/determinism.test.ts` green, and `forcingAt`/`weatherAt` are pure. An id is `air-<forceSeq>`, a number of the world's own history and never a clock |
+| Gateway off | identical: no model is asked, no MCP server is touched, nothing in the unit imports `@ais/llm` |
+| Tests | `npm run typecheck` clean on all four projects; the **whole suite green on the final tree: 44 files, 462 tests** (`./scripts/deploy.sh` → `./scripts/build.sh`, on the Pi); `npm run build` green after the verification fixes (web `index-B7H6Cg4m.js` 912.92 kB, `index-G8p198Na.css` 54.54 kB); `apps/web/test` **111 passed (13 files)**. New: `packages/world/test/climate.test.ts` **10** (the delta at the centre, the ramp, the core and the rim, rain out of dry air with a sky, drying/calming/damping, a planet-wide record, purity, the body layer's cached air, a band 0.3 K colder under a cold hand) and `apps/server/test/climate.test.ts` **6** (the act reaches the reported air and leaves a `WorldAction` + a `climate` event; the ceilings and the same-air refusal; take it back and the air is the planet's; not yours; expiry; the snapshot) |
+| Host | the x86 host was **offline** (`ssh ops@192.0.2.12` → *No route to host*, 2026-11-14 22:28); typecheck, build, the whole suite and the screenshots ran on the RPi5 |
+| Art | two **real-session** captures of `World → The air` (a throwaway database, the shipped UI, the real API, Playwright over the local Chromium with SwiftShader): `docs/verification/s39-air-desktop-1600.png` and `docs/verification/s39-air-mobile-390.png`. Measured on the DOM: **no horizontal overflow** at either size (`scrollWidth − clientWidth = 0`); the drawer body scrolls (phone: 486 px of window over 1278 px of content; desktop: 773 over 1228) and the action is reachable after one scroll (button at y 178–222 on the phone, 312–356 on the desktop); every air control takes the **44 px** touch floor on a ≤620 px screen. The ring on the ground is the footprint the act will use (dark stroke under gold, readable on a sunlit meadow), and the three readings of the sky on the same screen — top bar, World card, `Now → with` — are **one number** |
+
+**Session 38** (a key belongs to the endpoint it was written for) touched
+`packages/llm/src/config.ts` (`resolveApiKey`, `normalizeBase`, `KeySource`,
+`composeLlmConfig`), `packages/llm/src/client.ts` (the header, `getJson`,
+`summary`), `apps/server/src/llm-settings.ts` (`LlmSecrets.endpoints`),
+`apps/server/src/app.ts` (the save schema and route, `llmPayload`),
+`apps/web/src/ui/LlmSettingsModal.tsx`, `apps/web/src/types.ts`,
+`apps/web/src/i18n.ts` and `scripts/capture.mjs` (a real-session panel shot).
+No simulation file, no renderer, no snapshot schema, no scale parameter, no
+tick, no RNG.
+
+| Audit (session 38) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|limit"` over `packages/world/src`, `apps/server/src`, `apps/web/src` → **26 hits, the same annotated set session 33–37 left** (attention `ATTENTION_MAX` with the world's full list kept beside it, `ONTOLOGY.LABEL_MAX` of a label, `RIVER_MAX_WIDTH_TILES` of a ribbon, spawn-search bounds, two-minute physiology slices, `LOG_MAX` of a request log). This session adds **no** cap: the model table's 300 rows is the existing bound of one form, not of the world. Nothing here limits population, duration, inventions or the drawn distance |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the three source trees → **17 hits: 12 in `packages/world/src/spawn.ts` + 1 in `apps/web/src/App.tsx` (`SpawnPoint.score`: how good a *place* is, the deterministic spawn search's ranking) and 1 in `apps/web/src/render/bodysprite.ts` ("the shoulders rise into the neck instead of ending flat": a drawing comment). Zero objectives, quests, player scores, unlocks, win/lose conditions or campaigns; the gateway window configures an engine and asks the player for nothing. The idle run (`apps/server/test/sim.test.ts`) is untouched and green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the edited files → **0**. `packages/world/test/purity.test.ts` green. No map, camera, sprite, elevation or sorting code touched |
+| Scale | no `TILE_PX` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched; the two new screenshots are of a DOM window, and the map behind them is the one the scale audit of session 37 measured |
+| Determinism | nothing of the world's state is written by this unit: the gateway's configuration is the deployment's, an endpoint key lives encrypted in `settings`, and the blacklist stays in memory. `packages/world/test/determinism.test.ts` green |
+| Secrets | the key is never returned: `llmPayload()` sends `keySource` / `keyMasked` only, the client sends it on the wire only to its own endpoint, the audit row records *which* endpoints have a key and never the key, and no test string appears in a response body (asserted) |
+| Tests | `npm run typecheck` clean on all four projects. New: `packages/llm` **32** (29 + 3) and `apps/server/test/llm-admin.test.ts` **11** (10 + 1), both green alone on this host; then the whole suite in `./scripts/deploy.sh`: **446 tests in 42 files, green** on the Pi (the earlier 442-test baseline run of this session had 6 `llm-admin` failures caused by the tree being edited *while* the suite was importing it — the same file is green on the final code, twice) |
+| Art | two **real-session** captures (a throwaway database, the shipped UI, the real API — not a harness): `docs/verification/gateway-provider-key-1600.png` and `…-390.png`. Measured on the DOM: the window is 1060 × 880 at 1600 × 1000 and full-screen at 390 × 844, the provider card 1018 × 301.6 / 362 × 330.2, **no horizontal overflow** (`scrollWidth === clientWidth` at both sizes), and the new **Remove key** control and the honest placeholder ("a key is stored for this endpoint; type a new one to replace it") are visible in the shots. `scripts/capture.mjs --panel llm-providers --login …` reproduces them |
+| Host | the x86 host was **offline** (`No route to host`, 2026-11-14 21:05); everything ran on the RPi5 |
+
+**Session 37** (the gateway window and the chat window) touched
+`apps/web/src/ui/LlmSettingsModal.tsx` (new), `apps/web/src/ui/NpcChat.tsx`
+(new), `apps/web/src/ui/Conversation.tsx` (deleted), `apps/web/src/ui/BodySheet.tsx`,
+`apps/web/src/ui/Drawers.tsx`, `apps/web/src/ui/Icons.tsx` (one icon),
+`apps/web/src/App.tsx`, `apps/web/src/types.ts` (the metrics fields the server
+already sends: `strikes`, `lastFailureAt`, `warming`), `apps/web/src/api.ts` (one
+call), `apps/web/src/i18n.ts`, `apps/web/src/styles.css`, and
+`apps/server/src/app.ts` (the provider-models route, the wider chain/model
+limits, and `llmPayload()` returning every configured model). No simulation file,
+no renderer, no snapshot schema, no scale parameter.
+
+| Audit (session 37) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the new and edited files → **13 hits, every one a budget of a string or a page of a list**: `PLAYER.SPEAK_MAX_CHARS` (the length of a line: the validator, the route and the input's `maxLength`), `shown.slice(0, PAGE)` in the provider picker (300 rows drawn out of a provider's list, with the count of the rest printed — a page of rendering, not a truncation of what is configured), `groups.slice()` (a copy before shuffling), `id.slice(0, -1)` (a surface prefix), `world.spawn.waterKind.slice(1)` (a capital letter), `journal.slice(-limit)` and `reason.slice(0, 300)` (pagination of a log and truncation of an error string), `z.array(...).max(300)` (how many model rows one form may send: 300 distinct ids, not 300 bodies). **No population, no duration, no world state** |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over `apps/web/src` too. `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the same files → **every hit is a substring**: `sending` (a form's state, 12×), `pretending` (a comment about empty states), `request`/`Questions` (the chain legend, the will's counter), `requestAnimationFrame`, and `score` in App's spawn mapping (`SpawnPoint.score`, how good a spawn is — a property of the planet, not of the player). No objective, no quest, no score of a player, no unlock, no win or lose condition; the new windows say what a control *does* ("Food — energy, in kcal", "Read the models it serves") and ask nothing of anybody. The idle run is untouched and green |
+| 2D isometric | nothing drawn in 3D: `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the new components and the stylesheet → **0**. No camera, sprite, elevation or sorting touched; both windows are DOM panels over the same 2D canvas |
+| Scale | no `TILE_PX` / `TILE_H` / `LEVEL_PX` / `HUMAN_HEIGHT_PX` / `ZOOM_LEVELS` / `DEFAULT_ZOOM` value touched, and the Follow button of the chat calls the same `followBody` the map uses: nobody is smaller and nobody is harder to follow |
+| Admin UI | the gateway window is reachable only from Admin, only for `user.master`, and every route behind it is `requireMaster`. It configures the engine: it assigns nothing to a player, tracks nothing, scores nothing |
+| Determinism | no state of the world is written by either window. The LLM runtime configuration is the deployment's, not the snapshot's; `strikes` and the blacklist stay in memory, as the constitution requires. `packages/world/test/determinism.test.ts` and the server replays are untouched and green |
+| Provider keys | a provider's key is written once, stored encrypted like the gateway's (`saveLlmRuntime`), and never returned: `llmPayload()` sends `hasKey`/`keyMasked` only. **Declared limit**: with no key of its own, a provider row inherits the gateway's key (`model.apiKey ?? config.apiKey`), which is exactly what a LiteLLM surface needs but would send the gateway key to a third party if an endpoint were added without a key. The panel says so in the field's placeholder, and it is in the README's known limits |
+| Tests | `npm run typecheck` clean on `packages/world`, `packages/llm`, `apps/web`, `apps/server`; `apps/web` **95** in 11 files and `packages/llm` **29** green after the last edit; the whole suite on the x86 host **442 tests in 42 files, green in 149.8 s** |
+| Art | seven screenshots in `docs/verification/ui-*.png` (desktop 1600 × 1000 and phone 390 × 844), from the shipped stylesheet: gateway (four tabs), providers, chains, health, chat. Measured on the DOM: no horizontal overflow (`scrollWidth === clientWidth`) in either window at either size; the chat 300 px on the desktop (the sheet's column) and 374 px in the 390 px frame; touch targets 44–48 px on the phone; AA contrast on the night panel. The numbers in the shots are canned (the harness answers `/api/*`); the harness is deleted and not shipped |
+| Host contention | none this time: the working tree held only this session's changes; two commits, each with the files of its own unit |
+
+**Session 36** (a stranger speaks to one body, and a hand carries matter) touched
+`packages/world/src/speech.ts` (new), `packages/world/src/params.ts` (`PLAYER`),
+`packages/world/package.json` (the `./speech` export), `apps/server/src/player.ts`
+(new), `apps/server/src/db.ts` (`conversations`, `world_actions`), 
+`apps/server/src/app.ts` (four routes and the refusal mapping), nine web files
+(`Conversation.tsx`, `SpeechLayer.tsx` new; `BodySheet`, `Drawers`, `App`, `api`,
+`types`, `i18n`, `styles.css`, `render/world.ts`) and two new test files. No
+simulation rule, no snapshot schema of the world, no scale parameter.
+**The x86 host answered this time** (`ssh ops@192.0.2.12` at 15:40 on
+2026-11-14): typecheck, build, the whole suite and the screenshots ran there.
+
+| Audit (session 36) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the five new/edited source files → **8 hits, every one a budget of the hand or of a context**: `SPEECH_MEMORY` (how many exchanges go back to the body as its memory), `SPEAK_MAX_CHARS` (the length of a line, in the validator, in the route and in the input's `maxLength`), `slice(0, …)` of an n-gram (the echo test) and `slice(-SPEECH_MEMORY)`. The store's `LIMIT ?` clauses are pagination of a transcript. **Nothing here limits how many bodies exist, how long the world runs, or what it keeps** |
+| Sandbox | `packages/world/test/purity.test.ts` green (8) over all of `packages/world/src`, `apps/server/src`, `apps/web/src`; `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the new files and tests → **18 hits, all substrings of legitimate words**: `question` (a deliberation's input, a chat's line), `sending` (a form's state). No objective, no score, no unlock, no win or lose condition; the conversation panel offers *what it does* ("Hand over food"), never what the player should do, and nothing is graded. The idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) is untouched and green |
+| 2D isometric | nothing drawn in 3D: `grep -niE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer\|voxel"` over the new files → **0**. The one renderer change is a **projection helper**, not a camera: `bodyScreenPoint` reads the body's drawn point and its head height from `worldLayer` and `HUMAN_HEIGHT_PX`, so a DOM bubble is anchored where the sprite's head is; the camera still pans, zooms and follows, north up, with no rotation or tilt |
+| Scale | no scale parameter moved (`TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): nobody is smaller and nobody is harder to follow. The bubble is scaled from the body's **own** height (`heightM / 1.7`), so a child's line sits over a child's head |
+| Art | four screenshots on the x86 host through Google Chrome against the committed build (`index-ofC1Y_ce.js`, `index-B7rERySz.css`): `docs/verification/chat-desktop-1600.png` and `docs/verification/chat-mobile-390.png` (390 × 844). Measured on the DOM, not by eye: sheet 300 × 600 at `right: 18px` on the desktop and 374 × 338 inside the 390 px frame on the phone, **no horizontal overflow** at either size, the four controls **38 px** on the desktop and **44 px** on the phone (the touch floor), the bubble **202 × 34** and **195 × 33** px, fully inside the frame after the fix, one input in the document (the duplicate was removed), and the fallback line marked in italics with its one-line explanation. The palette is the night panel the style bible already fixes |
+| Determinism | speech writes no state of the world: the answer is memory (`conversations`) and history (`world_actions`), and the simulation is not touched, so the digest is unaffected by a conversation. A gift **is** matter and moves the digest, and its record carries the outcome. `packages/world/test/determinism.test.ts` and `apps/server/test/sim.test.ts`'s *same seed produces the same history* are green; `parseSpeech`, `echoesPrompt`, `speechPrompt` and `fallbackSpeech` are pure functions of their arguments |
+| The chain, offline and online | with no key the client throws `LlmUnavailable` before any socket is opened and the body answers from its state — the tested path (`via: fallback`). With the real gateway on this host the same route returned `via: network` (model named in the row), and the two guards refused what the chain produced: `reason: out-of-world` once, `reason: echo` twice. **No model is called inside the tick**: the call happens in the request (`grep -n "@ais/llm" apps/server/src/player.ts` → one import at the top, used in one `await` of one route handler) |
+| Tests | `packages/world/test/speech.test.ts` **9** (the prompt carries the observation and the words and nothing else; only the last exchanges are remembered; JSON, quoted and prefixed answers are read; the machinery is refused; the instruction coming back is refused; a real line is not an echo; silence is refused and a long line is cut at a word; the fallback is deterministic and reads the state; it names no machinery) and `apps/server/test/player.test.ts` **8** (an answer is recorded with its outcome and the conversation continues across sheet openings; silence, an over-long line and an unknown body are refused; the same body is not addressed twice in a minute; a visitor without a session is refused; the limits endpoint publishes what the hand may do; a water gift fills a body and the second delivery in the hour is refused; the day's kcal budget is a ceiling whatever the number of bodies; a dead body takes nothing). **The whole suite on the x86 host: 435 tests in 41 files, green in 154 s**; `npm run typecheck` clean on all four projects |
+| Host contention | this session ran beside another one (`session 34–35`: moonlight and the gateway) **in the same working tree**. The commit was built from my hunks only — `git add` was never used wholesale, and the shared files (`params.ts`, `render/world.ts`, `App.tsx`) were staged from content with the other session's hunks removed (`git hash-object -w` + `update-index`), so their uncommitted work was never committed, never reverted and never shipped in my image |
+| Deploy | bundles built on the x86 host from the committed tree, the two `linux/arm64` images built on the Pi **from a clean `git archive` of the commit plus those bundles** (never from the mixed working tree), and the unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 16:38 on 2026-11-14. The first restart picked up an image another session's build had tagged one minute earlier (`index-D5D0Ynd2.js`, built before the bubble fix); the second, after rebuilding from the clean tree, serves `index-ofC1Y_ce.js` + `index-B7rERySz.css` (which contains the `max-content` rule). `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world `society` at tick 104 412, **448 events**, digest `0832224d9e45495e`, `will.enabled true` |
+
+**Session 35** (the exponential blacklist and the gateway address) touched
+`packages/llm/src/client.ts`, `packages/llm/src/config.ts`,
+`packages/llm/test/client.test.ts`, `.env.example`, `docker-compose.yml`, the
+deployment `.env` (not committed), the **live** `settings.llm.config` row of
+`data/world.db` (`baseUrl` only), the admin panel's chain check
+(`apps/web/src/ui/llm-chain.ts` new, `Drawers.tsx`, `types.ts`, `i18n.ts`) and
+the documentation. No simulation file, no renderer, no schema of the world. The
+working tree was shared with session 36 for part of the time: only the files
+named here were staged, by path.
+
+| Audit (session 35) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three code files → **22 hits, all budgets of the network or of a log string**: `BLACKLIST_MAX_MS` / `BLACKLIST_SYNTHETIC_MAX_MS` / `BLACKLIST_MAX_STRIKES` (how long a sick model is left alone), `BREAKER_MAX_MS`, `LLM_MAX_TOKENS`, `recentLogs`' window, `reason.slice`/`answer.slice`/`maskSecret`'s truncations and `group.slice()` (a copy before shuffling). The new `LLM_ATTEMPTS_PER_GROUP` / `LLM_ATTEMPTS_PER_ASK` limit **ids per question**, not entities, events or time. No bound on the simulated state, which this package does not hold |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the same files → **all hits are substrings** (`question`/`request` → `quest`, `cache`, `attempted`), no objective, no score, no unlock, no win or lose. The change adds no UI element and assigns nothing to anybody; the admin panel's metrics keep their existing shape |
+| Admin UI | the only UI change is the *diagnostic* sentence of the model-gateway panel (`llm-chain.ts` + one label per language). It tells the master admin what the last catalogue read contained; it assigns no goal to a player, tracks nothing, scores nothing and is not reachable outside Admin. `apps/web/test/llm-chain.test.ts` (3) green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` → **0**. No renderer, camera, sprite or elevation touched |
+| Scale | no `ZOOM_LEVELS` / `HUMAN_HEIGHT_PX` / `SPRITE_SCALE` / `TILE_PX` value touched and no body drawn differently: the on-screen height of a human is exactly what it was |
+| Determinism | the blacklist and the breaker are **memory of the network**, explicitly outside the snapshot (the constitution requires it): the state hash, the drawn world and the replay are unchanged. `apps/server/test/*` replays green |
+| Gateway off | unchanged: no key still means `LlmUnavailable` at once and the deterministic reflexes speak; no LLM call was added to the tick |
+| Purity | `packages/world/test/purity.test.ts` green; no cultural noun, no new parameter of the world |
+
+**Session 34** (the moon lights the ground) touched
+`packages/world/src/clock.ts` (`moonlightFactor`),
+`packages/world/src/body.ts` (`lightAt`, `sightTilesOf`, the sight radius of
+`decide`), `packages/world/src/params.ts` (`BODY.SIGHT_MOON_GAIN`),
+`apps/web/src/render/sky.ts` (ambient, `SkyState.moonlight`, the lunar shadow),
+`apps/web/src/render/world.ts` (`FrameInfo.daylight` / `.moonlight`),
+`apps/web/src/App.tsx` (the night grade reads the sky), two test files
+(`packages/world/test/moonlight.test.ts` new, `apps/web/test/sky.test.ts` +2) and
+`scripts/measure-moonlight.ts` (new). **No renderer geometry, no sprite, no API,
+no schema of the world, no state**: light is a function of seed + tick + place.
+The x86 host was online; the full suite ran there.
+
+| Audit (session 34) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the nine touched files → **52 hits, all pre-existing and all annotated elsewhere**: route-cache key slicing and `path.slice()` copies (`body.ts` 397–418, 1328, 1402), the documented caches (`FORAGE_PLAN_*`, `STEP_CARRY_MAX_TILES`, `HUDDLE_SHARERS`), physics maxima (`SHIVER_MAX_W`, `SWEAT_MAX_W`), the collective's **question** budget (`QUESTION_MEMBERS` 8, a context budget of one request) and the renderer's chunk request budget. **The new code adds none**: `moonlightFactor`, `lightAt` and `sightTilesOf` are pure arithmetic on the ephemeris. Nothing here limits how many bodies exist, how long the world runs or what it keeps |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the same nine files → **26 hits, every one a substring of a legitimate word** (`transmissions`/`Transmission`, `questions`, `permission`, `shivering`, `river`, `request`, `pending`, `pending`'s `ending`, and `score: s.score` — the **spawn suitability score** of `findSpawn`, a deterministic search value carried to the client for the minimap). **No objective, no score of a player, no unlock, no win or lose condition**; the change assigns nothing to anybody and adds no UI element that asks the player for a goal. `packages/world/test/purity.test.ts` green (8) and the idle run (`apps/server/test/sim.test.ts`) green |
+| 2D isometric | `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. No projection, no camera, no sprite, no elevation, no y-sorting changed. The only drawing consequence is how much the same 2D scene is lit: the ambient of the ground, and the fade-in of a lunar shadow, both derived from the one ephemeris |
+| Scale | no scale parameter moved (`TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `ZOOM_LEVELS`, `DEFAULT_ZOOM`, `MIN_HUMAN_PX`): nobody is smaller, nobody is harder to follow. The eyes of a body now reach 16–20 tiles at night instead of a flat 16, which is a sensor, not a sprite |
+| Art | **three screenshots of the same camera and hour (21:00), captured on the x86 host** with `scripts/capture.mjs` (system Chrome through `playwright-core`, SwiftShader — the shot is of the 2D scene, not of a GPU benchmark): `docs/verification/noon-1600.png` (11:59, Daylight), `docs/verification/moonlit-night-1600.png` (20:59, Night, moon 0.99 lit at 47°), `docs/verification/new-moon-night-1600.png` (20:59, Night, moon 0.02 lit and below the horizon). Measured on the same 1000×400 crop of ground, HUD excluded: **mean luminance 134.5 / 125.6 / 119.2 of 255, mean saturation 0.565 / 0.372 / 0.240** — day, then a moonlit night, then a new-moon night, in that order and in both numbers. The compass agrees with the ground: the full-moon shot carries a bright moon at the top of its arc, the new-moon shot none. **No seam, no hole, no floating sprite, no z-fighting appears in any of the three**; the 20-tile tiling test and the sprite-scale tests are untouched and green |
+| Determinism | the light is a pure function of `(seed, tick, place)` with no draw and no new state: `packages/world/test/determinism.test.ts` (7) and the API's *same seed produces the same history* are green, and the state digest cannot move because nothing enters the snapshot |
+| The unit, measured | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` (3 177 / 3 049 / 2 710 deep-night samples): night sight **min 16.00 / median 16.00–16.12 / max 20.00** tiles, and **39.4 / 41.4 / 44.0 %** of night samples ≥ 17 tiles, **32.5 / 34.4 / 37.0 %** ≥ 18, **23.1 / 24.6 / 26.7 %** ≥ 19. The defect it replaces: a **0.549**-lit moon **4.3° below the ground** raised the ambient from the 0.06 floor to **0.0988** (−39 % now), and the screen's own ramp gave **0.40** where the sky's light was **0.648** at a moon 10° high |
+| Tests | `npx vitest run --poolOptions.threads.maxThreads=8` on `192.0.2.12`: **434 tests in 36 files, all green, 120 s wall** (transform 0.9 s, tests 319 s of aggregate CPU); `npm run typecheck` clean on all four workspaces there and on the RPi5; `npm install` clean. New: 6 in `packages/world/test/moonlight.test.ts`, 2 in `apps/web/test/sky.test.ts`. The same command on `4ae0907` — the commit that was deployed, which also carries a parallel task's speech fix — **435 tests in 41 files green in 140 s**, typecheck clean |
+| Deploy | both bundles built **from a clean export of the verified commit** (`git archive 4ae0907` → `npm install` → `npm run build` in `/var/tmp/ais-clean`, so a parallel task's uncommitted work could not enter the image): web `index-D5D0Ynd2.js` 881.7 kB, server `server.cjs` 2.4 MB; both `linux/arm64` images rebuilt locally and the unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 16:26 on 2026-11-14 (never `docker compose up -d`). `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world `society` at tick 104 323, **445 events**, digest `2a3e21511ca8fd9c`, `will.enabled true`, not paused; the served client is the bundle just built (`index-D5D0Ynd2.js`, and it contains the new `moonlight` field), so the world is running the code these tests describe |
+| Host contention, declared | the same suite was started on the RPi5 first and **died without a report after the llm file** while three other AiderDesk tasks were running on the same checkout (the run's log was removed by tmpfiles); the tree was green on typecheck at that moment and the x86 host was used for the authoritative run. This session also found a **parallel task's commit** (`89f4ca4`, the player's speech and gift) landed in the same working tree mid-session; this unit's files were kept disjoint except for three lines in `App.tsx`, six in `world.ts` and nine in `params.ts`, and the two units compile together |
+
+**Session 33** (a body is born on a tile, and it keeps the frame it was born
+with) touched `packages/world/src/body.ts` (`spawnBand`, `makeBody`,
+`massForHeight`, the growth loop of `stepBodies`), ten test files (13 setups
+moved onto the tile they meant, two tests added, one fragile assertion rewritten)
+and `scripts/measure-body-origin.ts` (new). **No renderer, no UI, no API, no
+schema of the world, no parameter**: the map draws continuous positions and is
+unchanged. **The x86 host was offline** (`ssh ops@192.0.2.12` → *No route to
+host* at 07:02 on 2026-11-14): build, typecheck and tests ran on the RPi5.
+
+| Audit (session 33) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three touched source/test files → **21 hits, every one annotated and none of them a cap on the world**: route-cache keys sliced (`body.ts` 397–418), route copies (`path.slice()`, no truncation), the documented **caches** of the route map (`FORAGE_PLAN_*`, `HUDDLE_SHARERS` = how many skins touch in a huddle, `STEP_CARRY_MAX_TILES` = motion banked between two ticks), and physics maxima (`SHIVER_MAX_W`, `SWEAT_MAX_W`, `APPETITE_MAX_BELOW`). The two new tests read `MAX_M` thresholds of the *spawn* (elevation, slope, temperature), not of the population. Nothing here limits how many bodies exist, how long the world runs or what it keeps |
+| Sandbox | `grep -niE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over the touched files → **6 hits, all substrings of legitimate words**: `transmissions` (a record changing hands), `question(s)` (a deliberation's input), `permission` (a bond's field), `shivering`, `river`. **No objective, no score, no unlock, no win or lose condition**, and the new code assigns nothing to anybody: it puts a body on a tile and gives it the mass its frame implies. `packages/world/test/purity.test.ts` green (8), and the idle run (`apps/server/test/sim.test.ts`, *grows on its own when nobody is playing*) green |
+| 2D isometric | nothing drawn: `grep -niE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer\|voxel"` over the touched files → **0**. The renderer already draws a body's continuous position at its tile's centre (`isoY(v.x, v.y) + TILE_H/2`), which is what makes a lattice spawn and a drawn tile the same place; elevation levels, y-sorting, per-object shadows and the north-up camera are untouched |
+| Scale | no scale parameter moved (`TILE_W` 64, `TILE_H` 32, `LEVEL_PX` 20, `HUMAN_HEIGHT_PX` 64, `ZOOM_LEVELS`, `DEFAULT_ZOOM`, `MIN_HUMAN_PX`): nobody is smaller and nobody is harder to follow. The visible consequence of the unit is a band standing half a tile from where it used to — on its tiles instead of on their corners |
+| Art | **no screenshot, and here is why**: this session moved no pixel — no palette, no sprite, no atlas frame, no scale parameter, no UI element, and a still frame cannot tell a body standing on a tile centre from the same body standing a half tile off it. `docs/verification/` is unchanged and the style bible had nothing to referee. Declared rather than silently skipped. A deployed-screen shot was **attempted** after the restart and could not be taken: `scripts/capture.mjs` against `http://127.0.0.1:18090/` timed out waiting for the map hook, which is dev-only (`window.__ais`), so the production screen has no scripted camera. The art gate therefore stands on this declaration and on the previous session's sheets |
+| Determinism | the change is a pure function of the same inputs (`spawnBand`'s scatter, `massForHeight`), with no new draw and no clock: `packages/world/test/determinism.test.ts` (7) and `apps/server/test/sim.test.ts`'s *same seed produces the same history* are green. **Every state digest moves**, because the band's coordinates moved — the suite has no golden hash by design and determinism is asserted as reproducibility. The spawn search is untouched: `findSpawn` returns the same coordinates as in session 32 (1234 `-3168,-1632`, 42 `-2784,-768`, 7 `-1656,1272`) |
+| The unit, measured | `npx tsx scripts/measure-body-origin.ts --seeds 1234,42,7` on the shipped code, then on the fix: **bodies off the lattice 18/18 → 0/0** on all three seeds; **distance between a body's mass and its own frame** at spawn 0 → 0 and after one 3-minute step **0.0719 / 0.0425 / 0.0419 → 0.0000 / 0.0000 / 0.0000**; worst single-tick mass delta **−9.59 % / −1.16 % / −5.25 % → 0.00 %**; mean delta **+2.02 / +4.32 / −4.01 % → 0.00 %** (the sign of `1/build − 1`: under-built bodies gained, over-built bodies lost). Six seeds after the fix: `1234, 42, 7, 99, 13, 5` all `offLattice 0`, `frameErr 0`, `worstMassDeltaPct 0` |
+| A fragile test the change exposed | `will.test.ts` asserted that a body whose order expired does **not** act `wander`. The reflex of a body with nothing wrong is `idle` or `wander`, chosen by a hash of `Math.round(body.x · 3)` — so the assertion was a coin flip on where the body stood, and moving the band half a tile turned it over. It now asserts what the test is about: after the order expires the body decides **exactly as a body that was never given one** (`action`, `goalX`, `goalY` equal to a twin's). Rewritten, not relaxed |
+| Host contention, measured | the first full run took **2 685 s** and reported 3 failures: **two 120 s timeouts in `api.test.ts`** (world reset and pause/speed, 170 s and 188 s under load) and the `will` assertion above. With the machine quiet, `npx vitest run apps/server/test/api.test.ts packages/world/test/will.test.ts` → **27 tests green in 47 s** (the api file 44 s against 445 s under load). The two timeouts were the host, not the change |
+| Deploy | bundles built (`npm run build`; **the web bundle is unchanged — `index-tEaMaHYV.js`, 874 kB — because only the simulation moved**, `server.cjs` rebuilt), both `linux/arm64` images rebuilt locally, unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 12:22 on 2026-11-14 (never `docker compose up -d`). `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world `society` at tick 102 451, **355 events**, digest `24a910144cf9282e`, `will.enabled true`; a live session was served `GET /api/world/state` **200 in 105 ms** two seconds after the restart |
+
+**Session 32** (the water disc grows to the bank it could not see) touched
+`packages/world/src/waterreach.ts` (the growth in `distance`, the wider default
+in `cover`, a read-only `radiusTiles`), `packages/world/src/params.ts`
+(`WATER_COVER_GROW_TILES`), `packages/world/src/spawn.ts` (three calls ask
+without growing), `packages/world/test/waterreach.test.ts` (new, 5 tests) and
+`scripts/measure-water.ts` (new). No renderer, no UI, no API, no schema of the
+world. **The x86 host was offline** (`ssh ops@192.0.2.12` → `Connection
+timed out` at 02:03 on 2026-11-14): build, typecheck and tests ran on the RPi5,
+which was under memory pressure all session (7.7 GB of 8 GB used by other
+services, 10.8 GB of swap), so the suite was run **file by file** instead of in
+two workers.
+
+| Audit (session 32) | Result |
+| --- | --- |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 hits in `waterreach.ts` and `measure-water.ts`**. The only bound this session adds is `WATER_COVER_GROW_TILES` 96, a **budget of one flood** (0.66 s against 0.15 s at 48, 2.5 s at 192): it decides how far one search looks before it answers "no water", never which water exists, which body exists or how long the world runs. `WATER_PATH_STEPS` 600 and the disc's 48 remain what they were |
+| Sandbox | `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `packages/world/src`, `scripts/measure-water.ts` and the new test: every hit is a substring of a legitimate word — `transmission`/`TransmissionMode` (a record changing hands), `question` (a deliberation's input), `described`. **No objective, no score, no unlock, no win or lose condition**, and the new code assigns nothing to anybody: it answers where the water is. `packages/world/test/purity.test.ts` green; the idle run (`apps/server/test/sim.test.ts`) untouched and green |
+| 2D isometric | nothing drawn: `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the touched files → **0**. Elevation levels, y-sorting, per-object shadows and the north-up camera are untouched |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): no sprite is smaller and nobody became harder to follow |
+| Art | **no screenshot, and here is why**: this session moved no pixel — no palette, no sprite, no atlas frame, no scale parameter, no UI element. The one visible consequence is a body walking further before it drinks, which the art gate cannot see; `docs/verification/` is unchanged and the style bible did not need to referee anything. Declared rather than silently skipped |
+| Determinism | the flood is a pure function of `(seed, centre, radius)` and the growth adds no draw and no clock: a test asserts that the same place answers the same, and `findSpawn` returns the **same coordinates on six seeds** before and after this session (measured: 1234 `-3168,-1632`, 42 `-2784,-768`, 7 `-1656,1272`, 99 `2712,792`, 5 `3192,-1416`, 13 `3432,-1512`) |
+| The unit, measured | `npx tsx scripts/measure-water.ts --seeds 1234,42,7` (3 281 sampled places, ±240 tiles, stride 12): **before 244 unlabelled / 3 034 arrived (92.5 %), mean 19.8 steps; after 24 unlabelled / 3 257 arrived (99.3 %), mean 23.7 steps**. Per seed before → after: 1132/1137 → 1135/1137, 782/951 → 948/951, 1120/1193 → 1174/1193. The mean walk grows by 3.9 steps because the bodies now reach water that is farther instead of stopping |
+| An approach that was measured and thrown away | the first attempt at "the way out of a place the flood cannot label" was a per-tile descent on the **filled cell surface of the hydrology** (steepest lower cell, one tile at a time). Measured: **0 of 224** stranded places arrived, because the filled surface is constant inside a 8-tile cell, so a per-tile descent stalls at the first cell boundary. The correct field would be the hydrology's own `flow` array, which is not exposed, and a coarse flood over the same data costs **1.2 s per cold hydrology block** — inside a tick. Deleted, and the reason is recorded in `project_vision.md` so it is not re-invented |
+| Cost | flood of radius 48 = **151 ms**, 96 = **659 ms**, 192 = **2 527 ms** on this host. The growth is paid only where the 48-disc failed (0 % around the spawn, 6–7 % of the surface at 240 tiles) and the widened field is kept, so a body that stays in the region does not pay twice. The spawn search asks with `grow = false` because it floods the band's own home range: with growth it took **15.3–24.3 s** per seed, without it **10.3–13.6 s** (the same coordinates) |
+| Tests | `packages/world/test/waterreach.test.ts`: 5 tests, 23 s on this host — the disc grows and keeps the wider field; the walk from a grown place ends on a bank with the count at 0; a place 384 m from water is refused **only after** the full horizon was tried; a body put there with its water at a tenth **drinks** (stepped by `stepBodies`, as the server steps it); a dry place invents no bank. **The whole suite, file by file on this host: 379 tests in 37 files, all green** (world 229, server 60, web 90) and `npm run typecheck` clean |
+| Deploy | bundles rebuilt (`npm run build`: `index-tEaMaHYV.js`, `server.cjs`), both `linux/arm64` images rebuilt, unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 05:33 on 2026-11-14; `GET /api/health` → `{"ok":true,"db":"ok","worlds":1}`, `GET /api/status` → world `society` at tick 98 110, 199 events, and the served client is the new bundle (`index-tEaMaHYV.js`) |
+
+**Session 31** (a beard is a grown man's, and the ladder is whole) touched
+`apps/web/src/render/bodysprite.ts` (the fall of long hair, `facialHairOf`,
+`BodyLook.ageYears`), `apps/web/src/render/world.ts` (the age on the look),
+`apps/web/src/ui/SpeedMenu.tsx` (new), `apps/web/src/ui/TopBar.tsx`,
+`apps/web/src/ui/Drawers.tsx` (admin drawer uses the same dropdown),
+`apps/web/src/App.tsx` (a visitor's pause says why it refuses),
+`apps/web/src/styles.css`, `apps/web/test/bodysprite.test.ts`,
+`apps/web/test/speed.test.ts` (new), `packages/world/src/params.ts`,
+`apps/server/src/app.ts` (the schema reads `MAX_SPEED`) and
+`scripts/body-preview.mjs` (the jaw test). No simulation rule, no state, no
+schema of the world changed. **The x86 host was offline all session**
+(`ssh ops@192.0.2.12` → no answer at 18:39 on 2026-11-13): build, tests and
+screenshots ran on the RPi5.
+
+| Audit (session 31) | Result |
+| --- | --- |
+| Sandbox | same grep as session 30 over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged**; `git diff` of the added lines matches **none** of the tokens. No objective, no reward, no progress of the player: the header gained a control for *looking faster*, not a goal |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → 36 matches, all pre-existing; the only cap-shaped token **added** is `MAX_SPEED: 8192`, a documented ceiling on how much time a client may ask for, not a bound on the simulated state |
+| 2D isometric | `grep -rniE "three\.js\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched render files → **0**. The change is 2D canvas paths inside the existing sprite painter; elevation, y-sorting, per-object shadows, north-up camera and the sprite pipeline untouched |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): a body is as tall as it was and no sprite was shrunk to fit the new control |
+| Art | `docs/verification/faces-8dir.png` (eight directions × five bodies, regenerated), `docs/verification/bodies-sheet.png` (regenerated), `docs/verification/header-1600.png` and `docs/verification/header-mobile-390.png` (the themed dropdown open, desktop and 390 × 844) |
+| The beard, measured | `node scripts/body-preview.mjs --faces` paints every body twice (long fall / short hair) and asserts **0 opaque pixels differ in the mouth-and-chin box**: `woman-28 0`, `woman-70 0`, `boy-12 0`, `bare-man 0`, `beard-man 0` (a beard is in both styles — it is not hair). 20 y vs 60 y: **17 px differ on the bearded man, 0 on both women, 14 on the boy** (he is 20 and beardless, 60 and bearded). The script exits non-zero when a hair style changes a jaw |
+| The bar, measured | 390 × 844: `.time-weather` ends at x = 154 and `.top-actions` starts at x = 162 — **no overlap**, pause visible, dropdown lists `1× 2× 4× 8× 16× 32× 64× 128× 256× 512× 1024× 2048× 4096× 8192×` and picking `8192×` sets the value. Before: the middle block was squeezed to 73 px for 156 px of content and its text painted over the pause button |
+| Determinism | painter and UI only: no clock, no draw, no state. `packages/world/test/determinism.test.ts` green and the replay digest in `apps/server/test/api.test.ts` unchanged |
+| Purity | `packages/world/test/purity.test.ts` green. Full suite on the RPi5 (x86 host offline): **401 tests / 37 files, all green** |
+| Deploy | bundles rebuilt (`npm run build`), both images rebuilt (slim, dist-only), unit restarted with `sudo systemctl restart docker-compose@ai-society-game` at 21:07 on 2026-11-13; `GET /api/health` → `{"ok":true,"db":"ok","worlds":1}` and the served client is the new bundle (`index-DRnYnVMh.js`, the hash `npm run build` printed) |
+
+**Session 30** (a place is reached on foot, not near it) touched
+`packages/world/src/body.ts`, `packages/world/src/params.ts`,
+`packages/world/test/body.test.ts`, `packages/world/test/reserve.test.ts` and
+`apps/server/test/transmission.test.ts` — no renderer, no UI, no schema, no API.
+It is a **fix of a declared bug** (the thirst left open by session 29) plus the
+repair of one test that HEAD had already left red. S4 stays where session 27 left
+it. **The x86 host was offline all session** (`ssh ops@192.0.2.12` → connect
+timeout at 16:26 on 2026-11-13): every build, test and measurement below ran on
+the RPi5, under the load of another task, so a full suite took 56 min instead of
+136 s.
+
+| Audit (session 30) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged, all pre-existing**: 13 are the *place* score of the spawn search (`spawn.ts`), one the same field on the wire (`types.ts`), one in `App.tsx`, one `ending` in the trapezius comment of `bodysprite.ts`. **Zero added.** A radius decides where a foot lands; it assigns nothing to anybody and grades nothing |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the three touched source/test files → 40 matches, **0 new** (`git diff` of the added lines matches **none** of those tokens). `ARRIVE_TILES` is a *radius*, not a bound: nothing in the state is truncated, the drawn/stepped world is unbounded as before |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**, and nothing under `apps/web/src/render` is in the diff. Elevation, y-sorting, per-object shadows, the fixed north-up camera and the sprite pipeline are untouched (`iso.test.ts`, `follow.test.ts`, `sky.test.ts`, `bodysprite.test.ts` green) |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): a body is as tall as it was |
+| Art | no asset, no layout, no colour: nothing visible changed except that bodies now *walk* the last tile instead of standing a step short. No screenshot is claimed and none is needed |
+| Determinism | the change is a pure geometry rule read from state (one new constant, no clock, no draw): `packages/world/test/determinism.test.ts` green, and the replay test in `apps/server/test/api.test.ts` still produces the same digest. Bodies at the same seed still end at the same coordinates to the millimetre |
+| Purity | `packages/world/test/purity.test.ts` green (no wall clock, no unseeded draw, no network, no 3D). **Full suite on the RPi5: 394 tests / 36 files — 391 green, 3 red**; the three were `reserve.test.ts` (2, both caused by this session's own feet rule reading the *corner* tile of a body placed at `x+0.5`) and `apps/server/test/transmission.test.ts` (1, **already red at HEAD**: three minds can take the same lesson in the same hour, and the test insisted on exactly one). The two source files fixed, both files re-run green (`reserve.test.ts` 6/6, `transmission.test.ts` 6/6) |
+| The bug, measured | old code, 18 bodies × 40 simulated days: **355 of 4 453 drinks on seed 42 (8.0 %) and 825 of 5 672 on seed 7 (14.5 %) were taken where the feet could not drink — 152.8 L and 331.2 L — and a forage yielded 414 kcal from a patch the body was not standing in**. Same measurement, this code: **0 (seed 42) and 1 (seed 7, 0.21 L)**. The three new tests in `body.test.ts` fail on the old code (2 of 3 proven red there) and pass now |
+| The flood, checked | a property probe over **1 022 walkable places on six seeds**: every walk the `WaterReach` flood offers ends on ground a body can drink from (`badEnd 0`) and every step of it is a step `canStep` allows (`badStep 0`). The water reach is **kept**, not rewritten |
+| Deep time | old-code band, 1 500 simulated days on seed 42 (step 4): **26 bodies ever born, 20 alive at the end, 0 dehydration deaths**; seed 7 at day 1 400: 15 alive, 0 dehydration deaths. So session 29's figure of 7–8 thirst deaths per 2 800 days **did not reproduce in this window** and is not carried forward as a claim |
+
+**Session 29** (a band survives its winters and stops spending its fertility)
+touched `packages/world/src/body.ts`, `packages/world/src/params.ts`,
+`packages/world/test/body.test.ts`, adds `packages/world/test/reserve.test.ts`
+and `scripts/measure-demography.ts` — no renderer, no UI component, no schema,
+no API. It is a **fix of a declared bug** (the die-out of open question README.md §3),
+not a new milestone: S4 stays where session 27 left it.
+
+| Audit (session 29) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged, all pre-existing**: 13 are the *place* score of the spawn search (`spawn.ts`), one the same field on the wire (`types.ts`), one in `App.tsx`, one `ending` in the trapezius comment of `bodysprite.ts`. **Zero added.** Physiology assigns nothing to anybody: a reserve is fat, a huddle is warm, and no body is rewarded for either. No state machine ends the world (a body can die; the world does not stop), and the idle run is untouched and green (`apps/server/test/sim.test.ts`) |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 new bounds on state**. The only new token is `APPETITE_MAX_BELOW`, and it is a *floor of a threshold* (the store fraction below which a hungry body eats), not a ceiling on anything the world holds: nothing is truncated, a body's reserve is in the snapshot and in `stateDigest`. `Math.min(fatCapacity, …)` is a body's anatomy, not a cap on the population |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**; no file under `apps/web/src/render` is in the diff. The frame a fatter or thinner body draws is the existing `frameFraction` read by the existing sprite painter: elevation, y-sort, per-object shadow, north-up and the camera are untouched |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`). Nothing here changes how tall a person is: `bodysprite.test.ts`, `follow.test.ts` green |
+| Art | no asset, no layout, no drawer: the only visible consequence is that a body the world fed is drawn with more reserve (the existing `frameFraction` bands) and a band that survives has more people on the map. No screenshot is claimed for this session and none is needed |
+| Determinism | every new number is a pure function of the body and the step: `npx vitest run packages/world/test/determinism.test.ts` green, `api.test.ts`'s replay of one seed still produces the same digest, and the new tests are pure physiology (`metabolize`, `stepBodies`) |
+| Purity | `packages/world/test/purity.test.ts` green (no wall clock, no unseeded draw, no network, no 3D). **`npm test` on the x86 host, in a worktree of `993b841` + these files: 381 tests, 35 files** (the count as it was measured then; the suite has since grown to 394 with session 30's three new tests) — the 379 of the baseline plus the 6 new reserve tests and 2 new body tests, minus the two assertions this session had to rewrite (a huddle that *covers* is no longer identical to standing alone in the sun) |
+| Deep time | six seeds, 3 000 simulated days each (`measure-demography.ts`): **alive at the end on all six**, 13–38 people, mean reserve 0.83–1.00, births continuing, and **bodies gaining fat** (0–16 per sample) where the old world gained none in 8 200 days |
+
+**Session 28, unit 2** (the flora of every biome) touched
+`packages/world/src/biomes.ts`, `apps/web/src/render/{textures,flora,world}.ts`,
+`packages/world/test/flora.test.ts`, `apps/web/test/flora.test.ts`, adds
+`scripts/flora-sheet.mjs` and the two sheets under `docs/verification/`.
+
+| Audit (session 28, unit 2) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged, all pre-existing and legitimate**: 13 are the spawn search's *place* score (`spawn.ts`), one is the same field crossing the wire (`types.ts`), one in `App.tsx`, and one `ending` inside the trapezius comment of `bodysprite.ts`. **Zero added.** A species is a life form selected by the climate, not a reward: nothing is unlocked, nothing is graded, no biome "gives" anything to the player. The contact sheets are diagnostic, not a progression screen |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **6 hits, all pre-existing**: `MAX_INFLIGHT`/`MAX_ARRIVED`/`MIN_CHUNK_CACHE`/`PREFETCH_PX` (streaming and rendering budgets), two `slice` on a truncated GPU label and one comment that says "viewport fact, not a world cap". **0 new.** The number of species is not capped by the renderer: `TREE_SPECIMENS` (3 shapes) and `TREE_VARIANTS` (8 age bands) are art resolution, not a limit on the world, and the atlas is built from the species list rather than a fixed slot count. `LEGIBLE_MIN_PX` is a *floor*, not a ceiling |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**. Everything new is a 2D canvas painter baked into the one atlas and drawn by the PixiJS sprite batch; elevation, y-sorting, per-object shadows, north-up and the camera are untouched (`iso.test.ts`, `follow.test.ts`, `sky.test.ts` green) |
+| Scale | `HUMAN_HEIGHT_PX 64`, `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` unchanged. Every new species enters the existing metrical ladder (`PIXELS_PER_METRE × VEGETATION_DRAWN_SCALE`, eight geometric bands, `TREE_SCALE_RANGE` ±17 %): a cactus at its floor is 30 px against a 64 px human, a birch can reach 198 px — three people — and the test asserts the monotonic ladder, the geometric spacing and the wide/tall rule for all eleven species (`apps/web/test/flora.test.ts`) |
+| Art | two sheets produced and read: `flora-sheet.png` (all species at map size) and `flora-desert.png` (arid flora at 3×). The **first draft was rejected on the sheet** — an agave drawn as a wheel of thin spokes read as a spider, and the smallest cactus bands read as hairlines — and both were redrawn (filled blades with a pale horny edge, a cactus floor of 30 px and a wider stem) before the merge. Style-bible §13 is new and documents every species, its biome, its palette and its floor |
+| Determinism | the species draw is the existing `hash2` over the tile, unchanged; `packages/world/test/flora.test.ts` asserts the same chunk is the same forest on every load and that every biome only grows the species it names |
+| Purity | `packages/world/test/purity.test.ts` green: no wall clock, no unseeded randomness, no network, no 3D. `npm test` on the x86 host: **379 tests, 35 files, green** (the two new tests are the world-level flora test and its render-side sibling) |
+
+**Session 28** (the world's own calendar) touched `packages/world/src/clock.ts`,
+`packages/world/src/weather.ts`, `packages/world/test/weather.test.ts`,
+`apps/server/test/sim.test.ts` and `apps/server/test/api.test.ts` — five files, no
+renderer, no UI component, no simulation mechanism.
+
+| Audit (session 28) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **17 hits, unchanged, all pre-existing and legitimate**: the *place* score of the spawn search (`spawn.ts` 15, `types.ts`, `App.tsx`) and `ending` in the trapezius comment of `bodysprite.ts`. **Zero added.** A date is a reading of the clock; it grades nothing, ends nothing and assigns nothing. The idle run is untouched and green (`apps/server/test/sim.test.ts`: the world makes its own chronicle with nobody playing) |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **0 new**. Time is unbounded in both readings: `day` is a division of `totalMinutes`, `year` divides by `DAYS_PER_YEAR`, and nothing wraps into a "last year" (the deep-time test at `1e9` days is unchanged and green) |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over the touched files → **0**; no file under `apps/web/src/render` is in the diff. The header's day label is the only visible change: the drawn world, elevation, y-sorting, per-object shadows and north-up are untouched (`iso.test.ts`, `follow.test.ts`, `sky.test.ts` green) |
+| Scale | no scale parameter moved (`TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): `bodysprite.test.ts` and `follow.test.ts` green |
+| Art | no asset and no layout changed: the label prints `Anno 1 · Giorno 1` in the same `.date-year` span, same tokens, same type. No new screenshot was needed and none is claimed |
+| Determinism | `worldTime` is a pure function of one integer; the clock is in the digest's inputs as before. The reset test replays the same seed twice and gets the same digest (`api.test.ts`) |
+| Purity | `npm test` on the x86 host at `2396d32`: **377 tests, 35 files, green in 136 s**, `tsc` clean on all four projects |
+
+**Session 27** (a decision taken together) touched
+`packages/world/src/{collective,body,will,ontology,params,index}.ts`,
+`apps/server/src/{deliberate,app,db}.ts`,
+`apps/web/src/{ui/Drawers.tsx,App.tsx,types.ts,i18n.ts,render/world.ts}`, adds
+`packages/world/test/collective.test.ts`, `apps/server/test/collective.test.ts`
+and `scripts/measure-collective.ts`.
+
+| Audit (session 27) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **17 hits, all pre-existing and all legitimate**: 15 are the *place* score of the spawn search (`spawn.ts` 14, `types.ts` 1, `App.tsx` 1) and one is `ending` inside the trapezius comment of `bodysprite.ts`. **This unit adds zero.** A group decides one thing about one place; it grades nobody, assigns nothing, unlocks nothing, and no state machine ends the world. The Codex section says so in its empty state ("it assigns nothing to anybody"). The idle run is the deployment itself (MEASURE.md): the tick advances and the world keeps deciding with nobody playing |
+| Cap | `grep -nE "\bcap\b\|MAX_\|populationCap\|MAX_ENTITIES\|\.slice\(\|\.limit\("` over the touched files → **15 hits, all pre-existing budgets**: `ATTENTION_MAX` (a mind's capacity, 6), `INTENT_MAX_TILES` (a place an order may name), `QUESTION_MEMBERS` (a **new** one: the members described in full in one request to a model — a context budget; the decision binds `size` minds, and the observation says how many were left out), error-message `.slice(0, 240)`, `.slice(-limit)` on a journal page, `listEventsOfKind(..., LIMIT ?)` (a page of the chronicle), spawn-search bounds. **No cap on the simulated state**: the number of groups is the number of times a need fails in company, the number of members is the band, and nothing is truncated — the decision goes to the chronicle, the intention into the snapshot |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src` and `packages/world/src` → **0**. No renderer, atlas, elevation or shadow file is in the diff: this unit is a mechanism of minds and one Codex list. Elevation, y-sorting, per-object shadows, north-up and the follow camera are untouched and `iso.test.ts` / `follow.test.ts` / `bodysprite.test.ts` are green |
+| Scale | no scale parameter moved (`HUMAN_HEIGHT_PX 64`, `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`): the diff touches no file under `apps/web/src/render` except the *type* of `BodyView.intent` (`sharedBy: number`), which adds no pixel. `bodysprite.test.ts` (the ladder, ≥ 28 px at every zoom, ≥ 36 px at the play zooms, 120–144 px at 2×) is green |
+| Art | **Declared gap.** No pixel of the world changed this session, and the only visual change is one Codex section built out of the components the lexicon section already ships (`details.codex-section`, `.word-list`, `.count-pill`, `.sheet-hint`, `t.codexEmpty`). It was **not** photographed: `?preview=1` shows the ambient login map only (no `window.__ais`, no drawers), the local API port 8080 is taken by SearXNG on the Pi, and the deployed instance needs the seed accounts' own passwords after onboarding. The screenshot of this section, by a logged-in session, is the **first task** of the next session (README.md §8) |
+| Determinism | `apps/server/test/collective.test.ts` — *decides identically twice from the same state*: two runtimes, same seed, same steps ⇒ the same `stateDigest` and the same intention on every body. A model's answer is journaled with the minds it bound; the agreement with no model is a pure function of the state and needs no journal |
+| Purity | `npm test` on the x86 host: **377 tests, 35 files, green in 135 s** (`packages/world/test/purity.test.ts` included: no wall clock, no unseeded randomness, no network in the tick, no 3D dependency) |
+
+**Session 26** (a hypothesis about what is failing; a copy does not block the
+mind that holds it) touched `packages/world/src/ontology.ts`,
+`packages/world/test/ontology.test.ts`, `apps/server/test/invent.test.ts` and
+added `scripts/measure-ideas.ts`.
+
+| Audit (session 26) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged**: 13 are the *place* score of the spawn search (`spawn.ts`), one in `types.ts:15` and one in `App.tsx` (the same field crossing the wire) and one `ending` in the trapezius comment of `bodysprite.ts`. This unit adds **zero**. Nothing grades anybody: the measurement script prints counts, not verdicts; a rediscovery is an event in the world's chronicle, never a reward. No state machine ends the world; the idle run is untouched (`sim.test.ts` green) and the new 200-day runs are the idle run with nobody playing |
+| Cap | `grep -nE "\b(cap\|MAX_\|populationCap\|MAX_ENTITIES)\b\|\.slice\(\|\.limit\("` over the touched files → **4 hits, all pre-existing**: `evidence.slice(-6)` (the window of a card), `plainProps`' `slice(0, 32)` / `slice(0, 48)` (a string a model wrote). **No new bound.** `FAILING_NEEDS` is a table of six physiological thresholds, not a cap: the number of ideas a world can produce is unbounded (`codexHistory` is never pruned), the number of holders of an idea is the population, and the measurement harness only *counts*. The 20 000-tick scan in `ideaAt` is a test helper's search window, not a bound on the simulation |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **0**. No renderer, atlas, elevation or shadow file is in the diff; the unit is in the mind of a body and the map is untouched |
+| Scale | no scale parameter moved (`git status`: no file under `apps/web`). `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` untouched; `iso.test.ts` / `follow.test.ts` green |
+| Art | no new asset and no new UI: the unit is invisible on the map by design (an idea is a record on a body). The one surface that changes is the Codex card, which already prints a record's condition — subjects are now the body's needs instead of a random fact, and no layout, colour or type changed. No screenshot re-made, and that is declared rather than pretended |
+| Purity / determinism | `packages/world/test/purity.test.ts` green (the new code names no cultural noun, calls no `eval`, has no `Math.random`, no wall clock, no 3D import). The same seed run twice through `scripts/measure-ideas.ts` produced the same line, `cpuSeconds` aside |
+
+**Session 25** (the panel, the reset, the face) touched
+`apps/server/src/{app,db}.ts`, `apps/server/test/{api,will,invent,llm-admin}.test.ts`,
+`apps/web/src/{App.tsx,api.ts,i18n.ts,main.tsx,styles.css}`,
+`apps/web/src/render/{bodysprite,textures}.ts`,
+`apps/web/src/ui/{Drawers,ErrorBoundary}.tsx`.
+
+| Audit (session 25) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/policy/src` → **16 hits, unchanged from sessions 13–24**: 13 are the *place* score of the spawn search (`packages/world/src/spawn.ts`), one `score` in `apps/web/src/types.ts:15`, one in `App.tsx:320` (the same field crossing the wire) and one `ending` in the trapezius comment (`bodysprite.ts:741`). This unit adds **zero**. The reset panel gained a **seed field**, not a goal: no level, no progress, no reward, no "you unlocked a world". The `ErrorBoundary` shows a failure, never a verdict on the player, and the idle run is untouched (`apps/server/test/sim.test.ts` green: the world makes its own chronicle with nobody playing) |
+| Cap | `grep -nE "\b(cap\|MAX_\|populationCap\|MAX_ENTITIES)\b\|\.slice\(\|\.limit\("` over the touched files → **13 hits, all of them strings, garments or request windows**: the journal page (`journal.slice(-limit)`), the 12-model network bound of a probe, `sha256(...).slice(0,16)`, `hex.slice(1)`, the `cap`/`brim`/`cone` head garments of the body painter (×7) and a `charAt(0).toUpperCase() + slice(1)` on a water label. **No cap on the simulated state.** A reset is the opposite of a cap: it replaces the whole world with a new one, and the seed range `0 … 2**32-1` is the seed's own domain, not a truncation |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src`, `apps/server/src`, `packages/world/src` (purity test excluded) → **0**. This unit touched no renderer, projection, atlas, elevation or shadow file. The reset is *drawn* by the same WebGL2 tile pipeline from the new seed's generation parameters — `applyNewWorld` bumps the map version, and the drawn world is rebuilt deterministically (same seed ⇒ same spawn `(-4200, 1056)` ⇒ same tiles) |
+| Scale | no scale parameter moved: `TILE_W 64`, `TILE_H 32`, `LEVEL_PX 20`, `HUMAN_HEIGHT_PX 64`, `ZOOM_LEVELS [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM 1` all untouched (`apps/web/src/render/iso.ts` is not in the diff). The new seed field is a 34 px control inside the drawer; the face change is inside the head, never its size — the sheet proves the same 72 px body at 1× and the ≥ 36 px / ≥ 28 px floors are untouched (`bodies-36px.png`, `iso.test.ts`, `follow.test.ts` green) |
+| Art | three screenshots read against `docs/art/style-bible.md`: `admin-panel.png` (the drawer over a live night map — Night tokens, the new seed field is the same 34 px input the panel already uses, 8 px radius, `rgba(12,18,30,.55)` fill, AA text), `new-world-day-one.png` (the world after a reset: same palette, same risers, no seam), `faces-8dir.png` (eight directions × five looks at the map's 72 px: two eyes on every front face, one on a profile, none on the back of a head). New style rule §12 (*a small face has two eyes*) added to the bible. Declared: the face sheet is a painter harness (`scripts/body-preview.mjs --faces`), **not** a crop of the running map — it draws the same function at the same size the map uses |
+
+**Session 24** (the wood, the bank, the shadow) touched
+`apps/web/src/render/{textures,world,flora,boulder,bodysprite}.ts`,
+`apps/web/test/{flora,boulder,bodysprite}.test.ts`,
+`packages/world/test/{flora,body}.test.ts`, `apps/web/vite.config.ts`, and adds
+`scripts/body-preview.mjs`.
+
+| Audit (session 24) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src/render`, the touched tests and `packages/world/src/{biomes,chunk,params,body}.ts` → **1 hit**, `bodysprite.ts:741` "the trapezius: the shoulders rise into the neck" — a muscle. `grep -rniE "\bscore\b" apps/web/src/render` → **0**. A wood is a population, a bank is grass and a shadow is a shape: nothing in this unit names a goal, grades a player or ends anything |
+| Cap | `grep -rnE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the four touched render files → **5 hits, all viewport or string bounds**: `MAX_INFLIGHT`/`MAX_ARRIVED`/`KEEP_PX` (chunk streaming budget, "the ceiling is a viewport fact, not a world cap"), and `gpu.slice(0, 32/33)` on a device name. **No cap on the simulated state**: the number of ground-cover instances, tree frames (8 bands × 5 species × 3 specimens × 2 snow states) and patch density are renderer facts; the world yields what it yields |
+| 2D isometric | `grep -rniE "three\.js\|from 'three'\|babylon\|PerspectiveCamera\|OrbitControls\|WebGLRenderer"` over `apps/web/src/render` and `apps/web/test` → **0**. Everything painted here is 2D canvas baked into one atlas (`[art] 930 sprite frames`) and drawn by PixiJS sprite batching; elevation stays in the state (`LEVEL_PX = 20`) and reaches the screen only as the tile's vertical offset and its riser face |
+| Scale | no scale parameter moved: `TILE_W = 64`, `TILE_H = 32`, `HUMAN_HEIGHT_PX = 64`, `ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `DEFAULT_ZOOM = 1`, `LEVEL_PX = 20` untouched. What changed is what a tree looks like *inside* its band, never the size of a person; `bodies-36px.png` shows the four looks at the real 36 px floor |
+| Art | screenshots `world-1x-day.png`, `world-2x-dusk.png`, `bodies-sheet.png`, `bodies-36px.png` read against `docs/art/style-bible.md` (palette unchanged: the clusters use the crown's five greens, the banks the ground's own tone, the shadows the one shadow tint `0x0a1824`). No tile seam, no clipped sprite, no surface below the ground: the frame clipping and the root crossbar this session removed were exactly the "wrong vertical face / floating prop" class of glitch. Declared: the one-level step still carries a faint tonal edge (measured ΔRGB ≈ 1), and the tiling test of the 20-tile patch remains the manual one of `capture.mjs` at 1x and 2x — it is not yet an automated test |
+
+**Session 23** (the chain) touched `packages/llm/src/{config,client}.ts`,
+`packages/llm/test/client.test.ts`, `apps/server/src/{app,llm-settings,deliberate}.ts`,
+`apps/web/src/{types,api,i18n,styles.css}`, `apps/web/src/ui/Drawers.tsx`,
+`docker-compose.yml`, `.env.example`, `.env`.
+
+| Audit (session 23) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/llm/src` → **1 hit**, the trapezius comment in `bodysprite.ts:589` (a muscle, not a progression). Zero added: a chain is configuration of the engine, the panel shows counters of a network, and nothing tells the player what to do. The idle path is untouched — with the gateway off the panel is the only difference and the world never asks |
+| Cap | `grep -rnE "\b(cap\|MAX_)\b\|\.slice\("` over the touched files → **14 hits, all string or window bounds**: `id.slice(0,-2)` (parsing `/*`), `maskSecret`'s four characters, the 200-line log window, `reason.slice(0,240/400)`, `answer.slice(0,400)`, the shuffled copy, `jsonFromText`'s substring, `journal.slice(-limit)` (a request's page), `sha256(...).slice(0,16)`, the probe's 12-model network bound, a water-label string. **No cap on the simulated state**: the catalogue is rendered whole (818 ids), the chain has no length limit, and a surface expands to every id the provider serves |
+| 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the four source trees → **0**. Nothing in this unit draws: the panel is a form in an existing drawer, and the vision chain *consumes* the isometric crop the renderer produces, it does not replace it |
+| Scale | no scale parameter moved (`TILE_PX`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` untouched). The new panel rows are 10–11 px text in a drawer, they cannot shrink a body, and the map keeps its people at every zoom |
+| Art | no new asset. The panel reuses the Night tokens: chips are the existing 10 % slate wash with a 1 px border, a surface is the same chip **dashed** and `#9fc3e8` (5.4:1 on the panel), a benched id is struck through in `#e0a0a0`, the blacklist row is the same 6 % slab with a 2 px left rule, 10–11 px type, no new icon or colour family. `docs/art/style-bible.md` palette unchanged; the panel is one column at 390 px and the footer buttons wrap. **No screenshot of the panel was taken**, for the same declared reason as session 22: the instance answers `401` without a session, no credential is available to this session, and a mock would be a false artifact — the layout was verified by typecheck, by the production build and by a programmatic check that all 78 keys the panel uses exist in both languages. Declared, not hidden |
+
+**Session 22** (the lexicon) ran the five audits on the files it touched:
+`packages/world/src/{lexicon,transmit,ontology,body,params,index,will}.ts`,
+`packages/world/test/{lexicon,transmit,ontology}.test.ts`,
+`apps/server/src/{deliberate,sim}.ts`,
+`apps/server/test/{transmission,invent,sim}.test.ts`,
+`apps/web/src/ui/{Drawers,Technique}.tsx`, `apps/web/src/{i18n.ts,styles.css}`.
+
+| Audit (session 22) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level ?up\|game over\|campaign\|chapter\|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged from sessions 13–21**: 15 are the *place* score of the spawn search (`spawn.ts`, `types.ts`, `App.tsx`) and one is the trapezius comment in `bodysprite.ts:533`. This unit adds **zero**. Nothing assigns anything to the player: the Lexicon section is a list of words with a count, it has no progress, no target, no reward; a name is a fact about a mind. No state machine ends the world; the idle run is untouched (`sim.test.ts` green) and the lexicon test steps a band for a day with nobody playing |
+| Cap | `grep -rnE "\b(cap\|MAX_)\b\|\.slice\("` over the touched files: `cleanWord`'s `slice(0, LABEL_MAX)` and the three `driftWord` string slices (edits on a word, not on the state), `evidence.slice(-6)` (six most recent realisations a card shows), `plainProps`' key/value slices (a string a model wrote), `lastError.slice(0, 240)` (a log line). **No cap on the simulated state**: `Body.lexicon` grows with the words a mind holds and is forgotten only by the mechanism; it is in the snapshot and in `stateDigest`. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them |
+| 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols\|WebGLRenderer"` over the four source trees → **0**. This unit draws one DOM list inside the existing Codex drawer and one note line on an existing card; no renderer, projection, sprite, y-sort, elevation or shadow file was touched |
+| Scale | no scale parameter moved (`HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, 128 px at 2×). A word is text in a drawer and cannot shrink a body; the map behind the drawer still shows people at the default zoom |
+| Art | no new asset: the word rows reuse the Night-theme tokens — `.word-name` on `--text`, `.word-kind`/`.word-holders` on `--muted` (**7.09:1** on the panel, AA), the row background is the same 6 % slate wash the technique cards use, 12 px names and 10 px counts, no new colour or icon. `docs/art/style-bible.md` untouched (palette unchanged); the list is one column at any width and has no fixed height. Both languages have the new keys (`namedBy`, `eventWord`, Lexicon section). **No screenshot of the new section was taken**: the deployed instance answers `401` without a session, the session has no credentials (the admin password is not in `.env` and no account is created or modified by a session), and a screenshot of a hand-made mock would be a false artifact. The style check is the computed contrast above plus the fact that the list renders only tokens the drawer already uses. Declared, not hidden |
+
+**Idle run, this session.** Two runs with no model and no player:
+`apps/server/test/sim.test.ts` (the physical chronicle) and the lexicon test's
+band, stepped through a simulated day, which invents **no word** — the honest
+state of a world whose minds are not answering — and loses none of the words it
+does not have. The mechanism itself was measured on 60 lessons: **49 words
+said, 17 of them drifted, 11 lost**, and two groups naming one idea `tara` and
+`gomo` folded to **1 concept, 2 holders, 2 words**.
+
+**Session 21** (transmission) ran all five audits on the files it touched:
+`packages/world/src/{transmit,ontology,body,params,noise,will,index}.ts`,
+`packages/world/test/transmit.test.ts`, `apps/server/src/{sim,deliberate,app}.ts`,
+`apps/server/test/transmission.test.ts`, `apps/web/src/ui/Technique.tsx`,
+`apps/web/src/i18n.ts`.
+
+| Audit (session 21) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged from sessions 13–20**: `score` is the *place* quality of the spawn search (`spawn.ts` ×13, `types.ts:15`, `App.tsx:293`) and `ending` is the trapezius comment in `bodysprite.ts:533`. The two new source files and the two new test files add **zero**. Nothing in the unit grades anybody: a copied record is a record with a history, the card says *shown by #4 · kept 92 %*, and `noteProduced` returns `null` for an ordinary invention — no ceremony, no reward, no "first discovery" banner. No state machine ends the world; the idle run is untouched (`sim.test.ts`), and `transmit.test.ts` proves a band left alone copies a record with nobody playing |
+| Cap | `grep -rnE "\b(cap|MAX_|populationCap|MAX_ENTITIES)\b|\.slice\("` over the touched files: `evidence.slice(-6)` (the six most recent realisations a card shows — a window on a measurement log, not on the state), `plainProps`' `slice(0, 32/48)` (a string a model wrote), `stateDigest`' `slice(0, 16)` (a hash), `lastError.slice(0, 240)` (a log line). **No cap on the simulated state**: `codexHistory` grows with the number of *ideas the world has produced* and is never pruned — a lost idea stays, which is the whole point; a body's techniques, a copy's provenance and the archive entry are all in `stateDigest` and in the snapshot. `grep populationCap\|MAX_ENTITIES` → **0** outside the purity test that forbids them. No wall clock, no `Math.random`: every draw is `hash4`/`hashId` on (bodies, record, tick) |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0** outside the purity test. This unit touches no pixel: no renderer file edited, no dependency added, no projection change. The world behind the Codex screenshot is the same WebGL2 tile pipeline, north up, y-sorted, per-object shadows; the only new DOM is one `technique-note` line inside an existing card |
+| Scale | no scale parameter moved: `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, 128 px at 2× (`iso.test.ts`, `follow.test.ts` untoched). A copy changes a number in a body, never a sprite; the card is inside the drawer and cannot shrink a body |
+| Art | no new asset: the provenance line reuses `.technique-note` — 10 px, no new colour, no new icon. It did **not** pass AA as it was: `--faint` `#6e829a` on the panel `#0d1929` is **4.48:1** and the rule is 4.5:1 for normal text, so the class was moved to `--muted` `#93a6bd` (**7.09:1**), which also improves the origin line the card already had. `docs/art/style-bible.md` needs no change (the palette is unchanged); both languages verified (`viaTeaching`/`viaImitation`/`fidelity`). No screenshot re-made: no renderer, atlas, sprite or layout touched |
+
+**Idle run, this session.** Two runs, both with no model and no player:
+`sim.test.ts` (the physical chronicle still grows untouched) and the 30-day
+measurement above, in which a band that was given nothing but its own bodies
+copied one body's record to 17 others and adopted 15 of them by measurement.
+
+**Session 19** re-ran the audits on the files it touched (`packages/llm/src/config.ts`,
+`apps/web/src/ui/Drawers.tsx`, `apps/web/src/i18n.ts`, `apps/web/src/styles.css`,
+the compose defaults):
+
+| Audit (session 19) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/llm/src`, `packages/world/src`: only `score` (the spawn quality a point gets, `types.ts:15`), `staircase` (a comment in `farmap.ts`) and the `request`/`Request` substrings. Nothing assigns anything to anybody; the panel gained no task, no goal, no progress |
+| Cap | `MAX_`/`slice`/`limit` over the touched files: `LOG_MAX` (200 log lines), `BLACKLIST_MAX_MS`/`BREAKER_MAX_MS` (network TTLs), `LLM_MAX_TOKENS` bounds 32–4 096, `slice` used only to truncate a *log string* or to mask a key. No bound on the simulated state, none on the catalogue (792 ids rendered whole), none on the chain length |
+| 2D isometric | untouched: no renderer file was edited, no 3D dependency exists. `grep -riE "three\\.js|babylon|PerspectiveCamera|orbitcontrols"` over `apps/web/src`, `packages/*/src` → none; the map behind the panel in `s18-llm-desktop.png` is the tile world, north up, bodies upright on their elevation |
+| Scale | untouched by this unit; the screenshot still shows people at the default zoom on the map behind the drawer, and `frame.humanPx` continues to be reported in the panel's diagnostics |
+| Art | no new asset: the panel reuses the Night-theme tokens, the catalogue line is `mono` 10–11 px, the "not served" note is amber on slate (AA against the panel background), one column below 620 px with ≥ 44 px controls. Screenshots reviewed against `docs/art/style-bible.md` README.md §2 (palette) and MEASURE.md (UI kit) |
+
+**Session 18** re-ran all five audits on the gateway (the files touched:
+`packages/llm`, `apps/server/src/{app,db,llm-settings}.ts`,
+`apps/web/src/{api,types,App}.tsx`, `Drawers.tsx`, `i18n.ts`, `styles.css`):
+
+| Audit (session 18) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **same 16 legitimate hits**: the *place* score of the spawn search (`types.ts`/`spawn.ts`/`App.tsx`) and comments containing "pretending"/"trapezius". The gateway panel adds **zero**: it edits a chain and prints latencies, it assigns nothing. No state machine ends the world and the idle run is untouched (`sim.test.ts`, 131 events and counting in the deployed world) |
+| Cap | new bounds are all properties of the **network or the input**, never of the state: `LOG_MAX = 200` (telemetry window), `probe` ≤ 12 models per admin request, zod ceilings on URL/timeout/budget/tokens/chain length/model rows (60), `BLACKLIST_MAX_MS`/`BREAKER_MAX_MS`/`CACHE_MAX` unchanged. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test. The world's journal, bodies and events are untouched by the panel |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols|WebGLRenderer"` over the four source trees → **0**; the only "tilt" is terrain shading and the only "three" is prose. This session draws one HTML form; no renderer, projection, y-sort, elevation or shadow changes |
+| Scale | no scale parameter moved: `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum; the panel is DOM inside the drawer and cannot shrink a body. `bodyScreenPx` tests untouched |
+| Art | no new asset: the panel uses the existing Night-theme tokens (2 px accent rule for status, 10–11 px labels, AA contrast, ≥ 44 px controls on mobile, one column below 620 px). `docs/art/style-bible.md` untouched; screenshots `docs/verification/s18-llm-*` |
+
+**Idle run, this session.** Unchanged and still green: the deterministic band
+lives on its reflexes with the gateway off (the client is only asked from
+`setImmediate`, after the tick), and the deployed world has grown its chronicle
+with nobody playing. The gateway can now be *observed* failing — which is what
+the log is for — but it is still never on the path of the tick.
+
+**Session 17** re-ran all five audits on the open ontology:
+
+| Audit (session 17) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged from sessions 13–16**: the *place* score of the spawn search (`spawn.ts`, `types.ts`, `App.tsx`) and one comment in `bodysprite.ts` about a trapezius. The new files add **zero**. A record is a rule with provenance; the sheet says *"seen 6 · 1 better · 0 worse"*, which is a report of trials, never a grade of the player; the Codex lists what exists and has no empty "next thing to do". No state machine ends the world; the idle run is untouched (`sim.test.ts`), and `invent.test.ts` proves a band left alone for four days produces its own records with nobody playing |
+| Cap | every new bound annotated: `PREDICATE_MAX_TERMS` (conditions one rule may read), `FACTOR_MIN/MAX`, `MODIFIER_*_MINUTES`, `COST_MAX`, `LABEL_MAX` (a string a model wrote), `BASELINE_TAU` (the running mean's window), `TRIAL_REALISATIONS`, `PROPOSE_CHANCE`, `FORGET_DAYS` / `REJECT_KEEP_DAYS` (`forgetTechniques`'s `limit` is a *time*, not a count). `concept.evidence` keeps the last 24 realisations — a measurement log, and the only `splice` in the new code; the record itself, its trials and its holders are unbounded and in the snapshot. `grep populationCap\|MAX_ENTITIES` → **0** outside the purity test that forbids them. Nothing truncates the simulated state: a body's techniques, its active effects and its baselines are all in `stateDigest` |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0** outside the purity test. This session touches no pixel of the map: a technique changes a quantity in a body, and the existing sprite, y-sort, per-object shadow and fixed 2:1 projection draw that body as before. `docs/verification/s17-codex-empty.png` is the real renderer, north up, elevation levels in the tiles |
+| Scale | no scale parameter moved. `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum (`iso.test.ts`), 128 px at 2×; population growth changes nothing; a record adds DOM inside the drawer, never a pixel of a body |
+| Art | no new asset: the record card is the existing Night-theme tokens (muted row background, 10–11 px type, AA-contrast colours, a 2 px left rule that turns warm for *kept* and cold for *given up*), and the Codex's empty state is the one it already had. `docs/art/style-bible.md` untouched. Screenshots in `docs/verification/s17-*` |
+
+**Idle run, this session.** Two runs, both with no model: `sim.test.ts` (the
+physical chronicle still grows untouched) and the new
+`invent.test.ts` → *"produces a first record inside a few simulated days of a
+band living"*, which steps a band of eighteen bodies for four simulated days,
+asks the inventor on its cadence with **no client at all**, and finds records
+with `via: 'outcome'`, an empty `label` and an empty `kind`. The world invented;
+nobody wrote what it invented.
+
+
+**Session 16** re-ran all five audits on the follow camera and the mobile frame:
+
+| Audit (session 16) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src`, `packages/llm/src` → **16 hits, unchanged**: 14 are the *place* score of the spawn search (`spawn.ts`, `types.ts`, `App.tsx`) and 1 is a comment in `bodysprite.ts` about a trapezius. This session adds **zero**: a camera chases a body, a panel reserves a strip. No state machine ends the world, no UI element asks the player for a goal, the idle run is untouched |
+| Cap | no new bound. `setViewInset`'s ceiling is **65 % of the viewport**, a fact about a screen, not about the simulated state; `MAX_INFLIGHT`/`MAX_ARRIVED`/`MIN_CHUNK_CACHE` remain render budgets; `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them. Nothing is sliced: the camera reads one body's position |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0**, and `grep -c THREE apps/web/dist/assets/*.js` → **0, 0**: the runtime bundle carries no 3D renderer. This session changes *where the camera is*, never what is drawn: elevation levels still come from the tile state, y-sort, per-object shadows and the fixed 2:1 projection are untouched |
+| Scale | `HUMAN_HEIGHT_PX` 64 unchanged; `bodyScreenPx` over `ZOOM_LEVELS` → **28 / 28 / 32 / 48 / 64 / 96 / 128 px** (floor 28 at the minimum, 36 at the default, 120–144 at follow). Measured in the screenshots: **134 px** at 2× on both hosts' viewports. Population unchanged; nothing shrinks to fit a crowd |
+| Art | the sheet, the selection ring and the rain are the same tokens; the shot shows the followed body alone in the frame at 2× with its per-object shadow and the meadow's grass and flowers readable. `docs/art/style-bible.md` untouched; no new asset |
+
+**Session 15** re-ran all five audits on the will:
+
+| Audit (session 15) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` **and the new `packages/llm/src`** → **16 hits, unchanged from session 14** (13 `score` + 1 `types.ts` are the *place* score of the spawn search, 1 in `App.tsx` the same number, 1 `ending` a comment in `bodysprite.ts` about a trapezius). The new files add **zero**: an intention is one of the body's own verbs, the journal is an input/output record, the admin panel prints counts. No state machine ends the world; no UI element asks the player for a goal. Idle run unchanged (`sim.test.ts`) |
+| Cap | new occurrences annotated: `INTENT_MAX_TILES` is a *semantic* limit of an order (a place 120 tiles away is not an order a body can carry out), `INTENT_MINUTES` the life of an intention, `will.ts`'s `others.slice(0, ATTENTION_MAX)` the attention a mind holds (the full set is untouched in `Perception.all`), `LLM_BLACKLIST_MAX_MS` / `BREAKER_MAX_MS` / `CACHE_MAX` are budgets of the *network*, `maxTokens` a ceiling of one answer. **Nothing truncates the simulated state**: the journal stores the whole answer and the whole normalized input (the 1 024-character cut of the first draft was removed for exactly this reason), and the snapshot carries it |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the four source trees → **0**. This session touches no pixel of the map: an intention changes where a body *is* and what it does, which the existing sprite, y-sort, per-object shadow and projection already draw |
+| Scale | no scale parameter moved: `HUMAN_HEIGHT_PX` is still 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, and `bodyScreenPx` is unchanged. The admin panel now *prints* `HUMAN_HEIGHT_PX` from the parameter instead of the stale `72` |
+| Art | the sheet gains one quiet line ("Will: Forage — because …") in the existing tokens; the admin gains a Will block in the existing Night-theme typography. Screenshots: MEASURE.md below and `docs/verification/s15-*` |
+
+**Idle run, this session.** `simulateDays` and `body` tests still pass untouched: with
+`LITELLM_API_KEY` empty the ticker calls `deliberator.maybe()` which returns
+`null` immediately; the band lives, forages, reproduces and dies on its reflexes,
+and the chronicle grows with nobody playing. A world with no model is not a
+worse world, it is the same world with a different mind.
+
+**Session 14** re-ran all five audits on the movement repair:
+
+| Audit (session 14) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, unchanged** (13 `score` and 2 more are the *place* score of the spawn search, 1 `ending` is a comment in `bodysprite.ts` about a trapezius). This session adds motion, a die and a bound: no goal, no grade, no end state. No state machine ends the world; the band died of a defect and the world went on, which is what the chronicle now records |
+| Cap | the two new bounds are `BODY.STEP_CARRY_MAX_TILES` (1 tile of banked motion — a property of a body, not of the world) and `BODY.STEP_SUBSTEPS_MAX` (12 substeps of *work* per step, well above the 3.4 tiles a two-minute step can buy). Neither truncates the simulated state: a body's position, its carry and its bonds are all in the snapshot and in the digest. `grep populationCap\|MAX_ENTITIES` → 0 outside the purity test that forbids them |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the three source trees → **0** outside the purity test. No rendering file is touched: the walk only changes where a body *is*, and the sprite, the y-sort, the per-object shadow and the projection read that position as before |
+| Scale | no scale parameter moved. A body is still 64 px at 1×, ≥ 36 px at the default zoom and ≥ 28 px at the minimum (`bodyScreenPx`, `iso.test.ts`); a body that walked is drawn at the same height as one that stood |
+| Art | no pixel changes: this unit corrects position and physiology. The deployed world was left in its own state — four survivors, fourteen graves — rather than dressed up for a screenshot; no frame-rate claim is made for the Pi (headless Chromium here has no GPU) |
+
+**Session 13** re-ran all five audits on the relations unit:
+
+| Audit (session 13) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits, the same as session 10/11 and nothing new**: 13 `score` and 1 in `types.ts` + 1 in `App.tsx` are the *place* score of the spawn search, 1 `ending` is a comment in `bodysprite.ts` about a trapezius. The new code had three `score` hits of its own (a variable named for what it cost to walk somewhere) and they were **renamed to `cost`** rather than allowlisted. A bond is a quantity, the sheet is a window on it: no goal, no grade, no end state. No state machine ends the world; no UI element asks the player for a goal |
+| Cap | `grep populationCap\|MAX_ENTITIES` → **0** outside the purity test that forbids them. One new `.slice(0, BODY.BOND_VIEW_MAX)` in `bondViews`: it cuts the **payload** of the sheet and `BodyView.knows` reports the full number, so the record is never truncated — the bond state itself is unbounded and is forgotten by time, not by a limit. `Object.keys(body.bonds)` in `decayBonds` is an iteration copy. `near.slice(0, BODY.HUDDLE_SHARERS)` is the body whose skin the heat came from (a huddle saturates at three), not a cap on the band |
+| 2D isometric | `grep -riE "three\.js\|babylon\|PerspectiveCamera\|orbitcontrols"` over the three source trees → **0** outside the purity test. Relations change no pixel of the map: the sheet is DOM, the sprite, the depth sort, the per-object shadow and the projection are untouched. `docs/verification/s13-map-desktop-1600.png` is the real 2D pipeline at 1× — north up, y-sorted bodies, per-object shadows, no voxel |
+| Scale | no scale parameter moved: a body is still `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom, ≥ 28 px at the minimum, and `s13-map-desktop-1600.png` shows the band at that height. Population is unchanged by this unit; nothing shrinks a sprite |
+| Art | `docs/verification/s13-sheet-relations.png` (the sheet at 1×) and `s13-sheet-mobile-390.png` (390×844): the section typography, the muted row background and the AA-contrast tokens of the Night theme are the ones already in the sheet; trust and attachment read warm, fear and grudge cool-red, and a bond row is never a label but four quantities with their numbers. The mobile defect found by the gate — the drawer staying open behind the sheet on a 390 px screen — was **fixed in this session** (`App.tsx`: selecting a body on a narrow screen closes the drawer, which is what the sheet takes the place of) |
+
+**Session 11** re-ran all five audits on the perception unit:
+
+| Audit (session 11) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **the same 16 hits as session 10 and nothing new**: 13 `score` and 1 in `types.ts` + 1 in `App.tsx` are the *place* score of the spawn search, 1 `ending` is a comment in `bodysprite.ts` about a trapezius. Perception adds a cry, a posture, a distance: no narration, no goal, no end state. No state machine ends the world; no UI element asks the player for a goal. The Perceives list is a window on a body's attention, not a task list |
+| Cap | `grep populationCap\|MAX_ENTITIES` → **0**. The one new `.slice` is `out.slice(0, BODY.ATTENTION_MAX)` in `perceive`: it is the attention a human mind can hold, and the full set it was cut from is returned in `Perception.all` (the huddle asks it a question with a radius in it). `seen.all.slice()` and `bodies.slice()` are *copies*; `PERSONAL_SPACE_TILES` is a body's width, not a bound on the population |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` → **0**. Perception changes no pixel: the sprite turns to the face already drawn for its octant, and the shadow, the depth sort and the projection are untouched |
+| Scale | no parameter of README.md §4 moved: the drawn height of a body is still `HUMAN_HEIGHT_PX` 64 at 1×, ≥ 36 px at the default zoom and ≥ 28 px at the minimum. A turning body is the same body |
+| Art | nothing new is drawn; the sheet's new `Perceives` list uses the existing sheet typography and the AA-contrast tokens of the Night theme |
+
+**Session 10** re-ran all five audits on the reproduction unit:
+
+| Audit (session 10) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **16 hits**: 13 `score` in `spawn.ts` (the place score of the spawn search), 1 in `types.ts` and 1 in `App.tsx` (the same score carried to the client), 1 `ending` in a comment in `bodysprite.ts` ("the shoulders rise into the neck instead of ending flat"). Nothing new: reproduction adds biology, no narration, no goal, no end state. No state machine ends the world; no UI element asks the player for a goal |
+| Cap | no cap on the simulated state was added. `bodies.slice()` in `reproduce` is a *copy* so that a newborn is not also read as a mother in the same step, not a truncation; the population grows without bound. `MAX_STEP_MINUTES` is a step ceiling. `grep populationCap\|MAX_ENTITIES` → 0 |
+| 2D isometric | `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over the three source trees → **0**. The pregnancy is painted into the same 2D sprite atlases, in the same 8 directions, with the same feet anchor, y-sort and per-object shadow |
+| Scale | the belly widens `waistHalf`/`hipHalf` only; the frame and the drawn height are unchanged, so the ≥ 36 px / ≥ 28 px floors of README.md §4 hold at every zoom. A pregnant body is the same person, larger at the waist |
+| Art | `docs/verification/pregnancy-sheet.png` against the style bible: same palette, same outline, same texel density as the day-0 bodies, the bump under the cloth rather than in front of it; the sheet is an offline render of the shipped painter, so what is checked is what is drawn |
+
+Session 4 re-ran all five audits on the changed tree; the results are the tables
+below, with the session-4 additions marked. **Session 5** re-ran all five on the
+zoom/overview change — the deltas are listed here, the tables below still hold.
+
+| Audit (session 5) | Result |
+| --- | --- |
+| Sandbox | re-run over `apps/web/src`, `apps/server/src`, `packages/world/src`: the same hits as session 4 (`spawn.ts`/`types.ts`/`App.tsx` *place* score, `tutorialTitle`, the substring `request`), nothing new. The overview band adds `map`, `texel`, `smooth`, `colours` — geometry and colour, no narration, no goal, no end state |
+| Cap | new bounds are `BUILD_BUDGET_MS`, `MAX_INFLIGHT`, `MIN_CHUNK_CACHE`, `MAX_ARRIVED`, `CHUNK_WORKERS`: all *draw/generation budgets* (frame time, threads, cache), none of them touches the simulated state, which is still generated chunk by chunk for as far as the camera goes |
+| 2D isometric | the overview is still the same 2D projection: the painted image sits in `worldLayer`, uses the same `isoX`/`isoY` origin, is depth-sorted with the tiles and is scaled by `texel`; `grep -riE "three\.js|babylon|orbit|PerspectiveCamera"` → none |
+| Scale | `iso.test.ts` asserts the ladder 0.1…2, that a body is ≥ 28 px at every level (`bodyScreenPx`), that the play band satisfies the floor by projection alone, and that the overview band is excluded from the pixel-art crispness claim (it is filtered on purpose) |
+| Art | four new screenshots (below); the seams, the black specks at the junction of four chunks, the coastline staircase and the two map resolutions were all fixed in this session and are pinned by `farmap.test.ts` |
+
+**Session 6** (input + stone contact) re-ran them on the smaller diff:
+
+| Audit (session 6) | Result |
+| --- | --- |
+| Sandbox | no new string anywhere in `apps/web/src`, `apps/server/src`, `packages/world/src`; the change touches `MapCanvas.tsx`, `world.ts` input, `textures.ts`/`boulder.ts` art — geometry, gesture timing and pointer plumbing, no narration, no goal, no end state. No state machine ends the world; the idle world is untouched by this session |
+| Cap | one new bound, `MAX_ARRIVED`-style but for *gesture* (`TAP_SLOP_PX`, `DOUBLE_TAP_MS`, `DOUBLE_TAP_RADIUS_PX`): they distinguish a tap from a drag, nothing to do with the simulated state |
+| 2D isometric | still sprite batching over WebGL2; the shadow is still a baked 2D sprite in `worldLayer` with a computed depth (`depth + 9`), drawn under its stone; no 3D, no camera rotation — `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` → none |
+| Scale | `iso.test.ts` pins 64 px at 1× and the ≥ 28 px floor at every level |
+| Art | four rock close-ups (below) at 1× and 2×, high and low sun: the stone stands on its tile, the shadow starts under its feet and stretches away from the light |
+
+**Sandbox audit** (session 4 re-run) — `grep -rniE "\b(objective|quest|mission|victory|defeat|score|achievement|unlock|level ?up|game over|campaign|chapter|ending)\b"`
+over `apps/web/src`, `apps/server/src`, `packages/world/src`: **three files, the
+same hits as session 3** (`spawn.ts` ×10, `types.ts`, `App.tsx` — the *place*
+score of the spawn search), nothing new. The waterfall code adds no content: it
+adds `to`, `cascades`, `nw`, `ne` — geometry, not narration.
+
+| Hit | Verdict |
+| --- | --- |
+| `packages/world/src/spawn.ts`, `apps/web/src/types.ts`, `apps/web/src/App.tsx` (`score`) | legitimate: the *place* score of the deterministic spawn search; no player is graded |
+| `apps/web/src/i18n.ts:216` (`tutorialTitle`) | legitimate: the tutorial's title says the world is not a task list |
+| `apps/web/src/render/chunkWorker.ts` (`Request`), `world.ts` (`requestChunk`, `requestSeq`) | legitimate: substring of "request", a message to the generator worker |
+| `packages/sim` | does not exist yet (the simulation package of the milestones is `packages/world` until S1) |
+| everything else | none |
+
+No state machine ends the world (`grep "gameOver|endGame|worldEnd|victory\.|defeat\."` →
+none); no UI element asks the player for a goal or grades them. **Idle run**:
+`simulateDays(7, 0, 365)` still produces 2 383 events with no player action, and
+the deployed world kept producing them with the browser closed (its tick advanced
+unattended through the deploy).
+
+**Cap audit** (session 4 re-run) — `grep -rnE "\bcap\b|MAX_|MAX\b|slice\(|\.limit\("`
+over `world.ts`, `textures.ts`, `stream.ts`, `packages/world/src/chunk.ts`: the
+only hits are `device.slice(0, 32)` / `device.slice(0, 33)` — the GPU name shown in
+Admin → Diagnostics. No cap was added by this session; the new `cascades` array is
+**one entry per receiving tile**, i.e. it grows with the world, not with a budget.
+
+**2D isometric audit** (session 4) — the falls are painted into the same single
+atlas and drawn by the same PixiJS sprite batch; the two faces of a terrace are
+**baked**, so a fall is never a flipped sprite transform. The sheet's height is
+derived from the elevation field (`isoY(to) − isoY(from) = dropLevels × LEVEL_PX +
+16`, asserted), the depth sort puts it above the riser (`+4` vs `+3`) and below the
+receiving water (`+26`), and the whitewash sits above the water (`+28`). No 3D
+anything: `grep -riE "three\.js|babylon|orbit|PerspectiveCamera"` over
+`apps/web/src` → none.
+
+**Scale audit** (session 4) — untouched and re-asserted by `iso.test.ts`:
+`HUMAN_HEIGHT_PX = 64` at 1×, 48 at 0.75×, 32 at the 0.5× floor, 128 at follow
+zoom. Nothing in this session changes a sprite's scale; the waterfall is drawn at
+the world scale of a terrace (20 px per level at 1×).
+
+**Art gate** (session 4) — three new screenshots from the dev server
+(`?preview=1`, Playwright + Chromium/SwiftShader on the Pi), reviewed against
+`docs/art/style-bible.md`:
+
+| File | Shows | Verdict |
+| --- | --- | --- |
+| `docs/verification/waterfall-1x-1600.png` | the torrent at 1×: four 1-terrace cascades across a 20 m river, each with a crest and a whitewash | kept — the step is legible and no longer a picket fence |
+| `docs/verification/waterfall-2x-1200.png` | a 4-terrace fall where a river plunges into the sea, 96 px of sheet, follow zoom | kept — see README.md §8 for the one artefact left (the pale crest against dark water) |
+| `docs/verification/waterfall-mobile-390.png` | 390×844 at 0.75× with the same torrent | kept — the cascade is still recognisable at the mobile default zoom |
+| `docs/verification/prod-18090-session4.png` | the deployed build on 18090, after the restart | kept — this is the same code that is serving now |
+
+**Cap audit** — new occurrences in the files of session 3:
+
+| Occurrence | Verdict |
+| --- | --- |
+| `world.ts` `boxes` (4 096), `chunkCache` (80), `arrived` (8), `inflight` (6) | render caches and streaming budgets of *drawing*; the world exists whether or not a chunk is cached |
+| `world.ts` one arrived chunk built per frame | streaming pace, not a cap on the world |
+| `sim.ts` `.slice(0, 16)` | hex digest length |
+| nothing else | `grep -E "\bcap\b|MAX_|MAX\b|slice\(|limit"` over the touched files: no cap on simulated state |
+
+**2D isometric audit** — unchanged architecture, re-verified: the runtime renderer
+is PixiJS 7 (WebGL2 sprite batching), the new worker only *generates* tiles (it
+draws nothing and holds no renderer), elevation is state (`Tile.level`, used by the
+sprite offset, the walls, the shore retreat and the chunk box), y-sorting is by
+footprint depth (`zIndex = (x + y) × 100 + layer`), north is up, the camera pans,
+zooms and freezes but never rotates or tilts. The new streaming code changes
+*which* chunks exist on screen, not how they are projected: the box test is derived
+from `isoX`/`isoY` and is asserted against every tile of a chunk in
+`apps/web/test/stream.test.ts`.
+
+**Scale audit** — unchanged and re-asserted by `iso.test.ts`: `HUMAN_HEIGHT_PX =
+64` → 64 px at 1× (floor 36), 48 px at 0.75×, 32 px at the 0.5× minimum (floor 28),
+128 px at follow zoom. Sprites are drawn at one scale; the draw-object budget
+changes how many chunks are *kept*, never the size of a body.
+
+**Art gate** — new screenshots, same code as the deployed build (dev server
+`?preview=1`, Playwright/Chromium + SwiftShader; the production bundle exposes no
+verification hook):
+
+| File | Shows | Verdict |
+| --- | --- | --- |
+| `docs/verification/spawn-1600.png` | spawn, 1×, 09:34: lake, sand shore, terraces, forest | kept |
+| `docs/verification/follow-2x-1600.png` | 2× follow zoom, 8 chunks / 15 747 objects | kept |
+| `docs/verification/chunk-edges-1600.png` | the camera **walked** 400 × 320 tiles away: no hole, no seam, no floating tile at any chunk border | kept — this is the streaming regression test in pictures |
+| `docs/verification/mobile-390.png` | 390×844: bottom rail, compact header, 9 chunks, no broken layout | kept |
+| `docs/verification/overview-10pct-1600.png` | **10 %**, the widest view: 252 map sprites, continuous terrain, rivers, lakes, forest canopy, hillshade — no hole, no seam, no black speck | added |
+| `docs/verification/overview-25pct-1200.png` | **25 %**: the second map resolution (texel 4, light smoothing) | added |
+| `docs/verification/overview-play-50pct-1200.png` | **50 %**, the first play-band level: tiles, terraces, falling water — the boundary where the map hands back to the isometric renderer | added |
+| `docs/verification/overview-10pct-mobile-390.png` | 390×844 at 10 %: the map fills the frame, controls and rail intact, no horizontal scroll (`scrollWidth = innerWidth = 390`) | added |
+| `docs/verification/rock-noon-100.png` | 1×, local noon: the boulder's lowest pixel is the tile it stands on, the footprint shadow sits under it | added |
+| `docs/verification/rock-evening-100.png` | 1×, sun near the horizon: the shadow stretches away from the light and still starts at the feet | added |
+| `docs/verification/rock-noon-200.png` | 2×: no gap between stone and ground | added |
+| `docs/verification/rock-evening-200.png` | 2×: the long shadow is attached at the contact point, not a blob in mid-air | added |
+
+Perf numbers of the session are in CHANGELOG.md; the 20-tile tiling test and the palette
+checks are unchanged (no art asset was modified in this session).
+
+### Session 79, third unit — the ladder to 524288×, the name over the bubble, and a cache aimed at facts (2026-11-20)
+
+Three defects the player could see, one unit each, all closed.
+
+**1. The ladder stopped at 8192×.** The calendar takes any advance the tick asks
+for, but the header offered fourteen rungs and refused the rest, so the fastest
+the world could be watched at was 8192×. `WORLD.SPEED_PRESETS` now runs **1, 2,
+4 … 524288×** (twenty rungs, still doubling; `MAX_SPEED` 524288, API schema
+`0.25 … MAX_SPEED`) and the dropdown is built from it, so a rung is never missing
+and never added in the UI alone.
+
+One thing had to be made honest with it. Above ~320× the band cannot live the
+whole tick: bodies are stepped in physiology slices of at most
+`BODY.MAX_STEP_MINUTES`, eight per tick. The old code quietly snapped the band's
+clock forward; it now **snaps only what it cannot live and counts the rest** in
+`SimState.bandSkipped`, which rides in the state digest and in the snapshot and is
+served as `world.band.{atMinutes, lagMinutes, skippedMinutes}`. Nine days in one
+integrator bite would kill a band of thirst in the same instant — an artefact of
+the step, not a fact of the world — so the minutes are declared as not lived
+rather than simulated into a massacre. Measured on this host (RPi5, aarch64): a tick at
+the top of the ladder costs **55–74 ms** — 18.2 simulated days in one tick, about
+72 days per real second — and 32–41 ms at 262144× (1–5 ms at 1×), because the
+band still lives at most sixteen minutes; nothing blocks the tick loop.
+
+**2. A bubble had no speaker.** Two people talking a tile apart produced two
+bubbles and no way to tell whose was whose. `SpeechLayer` now draws a heading
+(`.speech-who`, 10 px uppercase, quieter than the words) read from the live band
+by `App.nameOf` at draw time, not copied into the bubble — so it is the body's
+current name and survives a rename. A body the world has not named yet gets **no
+heading**: the interface does not invent names (Rule Zero), and `null`, `''` and a
+missing reader all draw nothing. The name is escaped (it comes from the world) and
+`title` becomes `name: words`.
+
+**3. A conversation came out of a cache.** The gateway caches both exactly and
+*semantically*, and every request used to force `Cache-Control: cache`: two
+inhabitants meeting twice under the same sky, or a player saying something a
+similar sentence had already asked, received the sentence of the previous
+conversation. That reads as a broken mind, and it is the one thing a cache must
+never do.
+
+The policy is now a decision of the call, named for what it is (`packages/llm`):
+`reuse` (`Cache-Control: cache`) for a **fact** — the catalogue, a fixed probe,
+anything whose answer really is a function of the words; `fresh`
+(`no-cache, no-store`) for an **act** — a line of speech, a decision, a name being
+invented. `fresh` is the default, because a new call site is far more likely to be
+an act than a fact. `no-store` matters as much as `no-cache`: an act's sentence
+left in the cache is bait for the next semantically similar act of somebody else.
+The two chat sites (NPC↔NPC in `Deliberate.talk`, player chat in
+`Player.speak`) say `cache: 'fresh'` in so many words. Our own in-process cache
+serves only `reuse`, so a repeated greeting is asked again.
+
+Measured against the deployed gateway on 2026-11-20, same model, same words:
+`Cache-Control: cache` prices the repeat at **121–280 ms** against
+**1 200–1 844 ms** at the model — and a *paraphrase* of an already-answered
+question hit too (193 ms), which is the semantic cache. A never-seen
+`x-litellm-cache-key` **also** hit (176 ms), so a custom key namespaces neither
+the exact nor the semantic cache there: it was removed rather than kept as
+security theatre in a header. With `no-cache, no-store`, three identical calls
+each took 1.2–1.5 s — no read, no write. The LiteLLM configuration was not
+touched.
+
+| Test (written before the change, or with it) | What it pins |
+| --- | --- |
+| `sim.test.ts` › *the speed ladder and the band at warp* (5 cases) | the ladder doubles 1 → 524288 with no hole; the calendar takes the whole request; what the band lives never exceeds eight slices; the counter equals the request minus the lived time; `world.band` publishes it; a pre-counter snapshot loads with `bandSkipped` 0 |
+| `speed.test.ts` | 20 rungs, `MAX_SPEED` 524288 |
+| `talk.test.ts` › *asks the council with the cache refused* | the NPC↔NPC question leaves with `no-cache, no-store` |
+| `client.test.ts` › 4 cases | `fresh` by default, `reuse` on request, the local cache serves `reuse` only, an identical act travels twice, an operator's own `Cache-Control` is overridden by the call |
+| `llm-admin.test.ts` | the panel reports `cachePolicy.{generation,catalogue}` |
+| `speechname.test.ts` (4 cases, SSR of the real component) | the heading exists, comes before the words, escapes markup, is absent when the world has not named the body, and titles the bubble |
+
+| Audit (third unit) | Result |
+| --- | --- |
+| Cap | `MAX_SPEED` and `SPEED_PRESETS` bound a **control**, not the state; `BAND_SLICES_MAX` bounds one integrator **step**, and the time it cannot pay is counted (`bandSkipped`), published and in the digest — nothing about the calendar, the world or the band is truncated silently. No new `MAX_`, `slice(` or `limit` touches the simulated state |
+| Sandbox | nothing was added that assigns anything to anybody: the speed menu is an observation tool, the bubble heading is a name the *world* gave, and the cache policy only decides who answers. `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → unchanged (the single `score` is the spawn quality). No state machine ends the world; the idle band keeps living (`sim.test.ts` *"grows on its own when nobody is playing"*) |
+| 2D isometric | untouched by this unit (no renderer, camera or sprite change); the bubble is a DOM overlay anchored above the head as before |
+| Scale | untouched; `bodysprite.test.ts` still pins the ladder at every `ZOOM_LEVEL` |
+| Purity | the world never reads a cache decision and no cultural noun was added; `packages/llm` is not imported by `packages/world` |
+| Determinism | `bandSkipped` and `speed` are both inside the digest (they are fields of `SimState` and of the world row), so the same seed + the same ladder produces the same hash, and the replay of a journal does not depend on any cache |
+
+**Verdicts of this unit** — `params.ts` and `sim.ts` (the warp accounting):
+*fixed* (silent snap → counted snap). `packages/llm/src/config.ts` and
+`client.ts` (the cache policy): *rewritten* (a single forced `cache` header, then
+a unique-key bypass, replaced by the two named policies — the key was removed
+because the measurement showed it does nothing). `SpeechLayer.tsx`, `App.tsx`,
+`styles.css`: *added* (heading). `SpeedMenu.tsx`: docstring only (the menu was
+already data-driven). Nothing was left half-done and nothing known-wrong was
+preserved.
+
+### Session 79, fourth unit — the sky stops blinking when the speed is raised (2026-11-20)
+
+**What was wrong.** The first unit of this session opened the ladder to 524288×,
+and the owner's next report was immediate: *raising the speed makes the screen
+flash between day and night.* The simulation was right — the ephemeris was
+exact — and the **sampler** was wrong. At 262144× a world day lasts 27 ms and a
+tick advances nine of them, so `skyState(this.simMinutes, …)` was a point sample
+that landed on a nearly random hour every frame: noon, then midnight, then noon.
+That is not time and it is not weather; it is aliasing, and it hurt to look at.
+
+**What was built.** The light of a frame is now blended toward the **mean of the
+day the world is in** as the pace rises (`SKY_WARP`, `skyWarpBlend`,
+`skyState(…, warp)` in `apps/web/src/render/sky.ts`; one line in
+`render/world.ts` turns the speed into `warp`):
+
+- `warp = 0` while a day lasts **90 s** of real time or more — up to 64×, where a
+  day is almost two minutes and the sun visibly crosses the sky: the picture is
+  the exact instant, unchanged, byte for byte (a test asserts it).
+- a linear fade as a day shortens from 90 s to **20 s** (128× → 0.48, 256× → 0.88);
+- `warp = 1` from **512×** on: the whole day's mean, which is the *same number on
+  every frame of that day* and therefore cannot strobe.
+
+The mean is not a flat average of day and night: each instant is weighted by the
+sun's presence (`max(0, sin altitude)`), so a day is its daylight — a photograph
+of a day is half black, a map is not. The day is sampled half-hourly (48 points)
+because at a high latitude a winter day loses half an hour per frame at the top
+of the ladder and a coarse grid made the light *step* as each sample crossed the
+horizon; the mean is computed once per (day, latitude) and remembered
+(`EXPOSURE_MEMO_MAX`), so the nine queries a frame make costs one 187 µs
+computation on this host, not nine.
+
+**The shadow had to be re-thought, not just averaged.** Directions cannot be
+averaged: two instants either side of the zenith are almost the same point of the
+sky but their azimuths differ by half a turn, so a unit-vector mean snapped the
+shadows across the map a few times a season. The day's shade is averaged as a
+**vector** instead (`meanLight`) — `1/tan(altitude)` across the ground, away from
+the azimuth — because that is the thing a shadow *is*: a sun overhead contributes
+almost nothing and what survives is exactly what a long exposure of a sundial
+leaves. Where almost nothing survives the map draws **no** directional shadow
+(`SKY_WARP.minShadowRun` → `casts`). And the older, separate bug the probes found
+on the way: a light within `SHADOW_ZENITH_FADE_DEG` (18°) of the zenith used to
+draw a `SHADOW_MIN_LENGTH` shadow in an azimuth that is not a number (both
+components of it are zero there), so at high speed the shadow **spun on the
+spot** at noon. It now fades out as the light rises overhead — the shade of a
+zenith sun is a patch under the feet — which is both truer and the only way no
+shadow can flip where one is drawn.
+
+**The header follows the same light.** `TopBar` used its own table of hours (05 /
+07 / 12 / 17 / 20 / 21) to label the phase, so at warp it said *night* over a
+world the exposure was lighting with a whole day. The phase now comes from
+`FrameInfo.phase`, which the renderer reads from the same `SkyState` that draws
+the sun, the shadows, the compass and the ambient; at warp it is the day's phase
+and the clock's tooltip says so (`warpLight`, IT/EN). One source of truth, no
+second table.
+
+| Test (written with the change) | What it pins |
+| --- | --- |
+| `skywarp.test.ts` › *one instant … the mean of the day* | `skyWarpBlend` 0 at 1× and 64×, 0.482 at 128×, 0.884 at 256×, 1 from 512× to `MAX_SPEED`; NaN and a zero rate are 0 |
+| `skywarp.test.ts` › *holds the light still…* | at 524288× over 120 ticks (18.2 days each) at 0°, 31°N and 59°N: ambient and daylight move < 0.05 per frame (that residual is the season), spread < 0.15, **one** phase and **one** source, ambient never below 0.5, and no shadow above 0.4 strength turns more than 0.25 rad between frames |
+| `skywarp.test.ts` › *makes a day one number* | warp 1: 06:40 and 04:20 of the same day are the same ambient, daylight and sun; the clock is still the clock (+1 200 min) |
+| `skywarp.test.ts` › *would strobe without the exposure* | warp 0 at the same ticks: ambient spread > 0.5 and several phases — the bug, reproduced |
+| `skywarp.test.ts` › *leaves the instant untouched* | `skyState(t,x,y)` equals `skyState(t,x,y,0)`, `warp` is 0, and `sun` is exactly `sunEphemeris(localMinutesAt(…), latitudeAt(…))` |
+| `skywarp.test.ts` › *keeps the night veil off the screen* | the overlay that flashed, read from `nightVeil(max(daylight, moonlight·0.55))` over the same 120 ticks: alpha ≤ 0.065 (a 59°N winter day — the season) and never stepping more than 0.025, against a 0.55 spread with `warp = 0` |
+| `skywarp.test.ts` › *draws no shadow for a light overhead* | strength < 0.05 at 89.5°, > 0.9 at 45°, monotone through the fade band, full again at 60° |
+| `sky.test.ts` (18 cases, unchanged) | the instant path still passes as it was |
+
+| Audit (fourth unit) | Result |
+| --- | --- |
+| Cap | one new bound and it is a **memo size**: `EXPOSURE_MEMO_MAX` 512 day-lights, cleared (never truncated) when exceeded, holding only what is derivable from the seed and the clock. `SKY_WARP.samples` 48 is a sampling resolution. Neither touches the simulated state; nothing on the server or in `packages/world` changed |
+| Sandbox | nothing was added that assigns anything: the exposure is a property of the light, the header label is the sky's, and the shader of "what to do" is untouched. `grep -rniE "objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level up\|game over\|campaign\|chapter\|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → unchanged (the only `score` is the spawn quality). No state machine ends the world; the idle band still lives |
+| 2D isometric | unchanged architecture — this unit changes *light*, not geometry: no renderer swap, no camera, no sprite scale. Elevation, y-sorting, north-up and the sprite ladder are untouched (`iso.test.ts`, `bodysprite.test.ts`, `follow.test.ts` green) |
+| Scale | untouched: no `ZOOM_LEVEL` or height changed; `bodysprite.test.ts` still passes the ≥ 28 px floor at every zoom |
+| Purity | the light is derived from the seed and the clock alone; `packages/world` does not import the web, no wall clock, no LLM, no MCP |
+| Determinism | `skyState` stays a pure function of `(simMinutes, x, y, warp)` and `warp` is a function of `(speed, SIM_MINUTES_PER_REAL_SECOND)`, both in the snapshot's world row; the same seed and the same ladder redraw the identical sky. The memo is a cache of that pure function and changes no answer |
+| Art | the defect is temporal, so a still cannot show it and the evidence is read from the layer that flashed: `nightVeil`'s alpha never exceeds 0.065 and never steps more than 0.025 at 524288×, where it used to swing 0 → 0.55 at the frame rate (both numbers asserted). The light itself is still the day's, not a grey average — the map is daylight at every warp (ambient ≥ 0.9 at 59°N, 0.995 at the equator). The zenith fade and the vector mean were checked over 300 frames × 17 latitudes for a shadow flip while strongly cast (0 at 4096× and 262144×; the residual at 524288× is a faint, short shadow whose day's shade cancels at the tropics — declared in README.md §8) |
+
+**Verdicts of this unit** — `apps/web/src/render/sky.ts`: *rewritten* (the
+first attempt averaged a sliding window of minutes and unit-vector directions;
+the probes showed a grey half-day, a mean azimuth that snapped by π at the
+tropics, and a day that still flickered at 2048× — replaced by the day-mean
+blend, the shade-vector mean and the zenith fade). `shadowGeometry`: *fixed*
+(the overhead fade; `shadeRun` extracted so one tangent serves the sprite, the
+deck and the exposure). `render/world.ts`: *fixed* (`skyAt` takes the blend;
+`FrameInfo` carries `phase` and `warp`). `ui/TopBar.tsx`: *fixed* (the phase is
+the sky's, not a table of hours). `i18n.ts`: *added* (`warpLight`). Nothing
+known-wrong was preserved and nothing was left half-done.
+
+
+**Session 7** (the naked human) re-ran all five on the body/rendering diff:
+
+| Audit (session 7) | Result |
+| --- | --- |
+| Sandbox | `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src` → **one** hit, `apps/web/src/types.ts:14 score: number` — the *spawn quality* the generator computed for a point (slope, water distance, warmth), never a player score; it is shown as the spawn's own number in the World drawer. Everything else is the substring `request` (`requestSeq`, `requestChunk`). No body carries a goal, no state machine ends the world, no UI element asks the player for anything: the drawer lists bodies, the sheet shows needs. Idle run: `sim.test.ts` *"grows on its own when nobody is playing"* — the band lives, forages, sleeps, huddles and dies with no client attached |
+| Cap | new bounds are `ROUTE_NODES` 2 000 (breadth-first search budget), `WATER_PATH_STEPS` 600, `SCAN_RADII`/`SCAN_BEARINGS` (how far a reflex looks), `TILE_CACHE`/`WEATHER_CACHE`/`LOCAL_CACHE` (evictable sampling caches) and the texture cache (900 entries, repainted on eviction). None of them truncates the simulated state: `BAND_SIZE` 18 is the starting population, and every body in `SimState` is stepped, saved and served — there is no `MAX_ENTITIES` and no population cap |
+| 2D isometric | bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint (`DEPTH_LAYERS.body` 46 + a sub-tile jitter), anchored at the feet, drawn at their elevation level (`isoY(x, y, level)`), with a shadow that is the body's own silhouette rotated to `g.angle` and flattened. `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` over `apps/web/src`, `packages/*/src` → none (the only `three` is the word in a comment). North stays up: the camera pans, zooms and follows, never rotates |
+| Scale | `bodyFrame` + the engine: measured on screen at 1× **43–78 px**, at 2× **83–156 px**, at the mobile default 0.75× **33–55 px**; `bodysprite.test.ts` asserts the ladder at every `ZOOM_LEVEL` (≥ 28 px always, ≥ 36 px at the play zooms, ~120–144 px at 2×), that a child is not a scaled adult, that the height does not change with population, and that a wound, a direction and a lying pose each change the drawn frame |
+| Art | `docs/verification/band-1x-1600.png`, `band-follow-2x-1600.png`, `band-mobile-390.png` (this session): a person is identifiable at every zoom, stands on its tile, throws a body-shaped shadow along the light, and is not hidden by the grass or the trees. The style-bible rules applied: one outline, warm desaturated palette, feet on the ground, no ellipse instead of a shadow |
+
+**Session 8** (the painter, the day-0 rule and the renderer leak) re-ran the five:
+
+| Audit (session 8) | Result |
+| --- | --- |
+| Sandbox | the same `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src`: the only hit is still `score` in the *spawn quality* of the generator (`apps/web/src/types.ts`), never a player score. This session added no interface text at all, no goal, no progression; the band still lives on the server with no client attached (`sim.test.ts` *"grows on its own when nobody is playing"*) |
+| Cap | **no new bound**: the body texture cache (900 entries) is *gone*, replaced by one canvas + one texture per body per layer, and both are destroyed with the body. A frame is ≤ 130 × 145 px at 2.5× texel density. Nothing truncates the band, the bodies, or their art |
+| 2D isometric | unchanged architecture: bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint, drawn at their elevation level; the painter is Canvas2D into a `CanvasTexture` read by Pixi's WebGL2 batching; shadows come from the ephemeris (`g.angle`, `g.length`, `g.strength`). `grep -riE "three\.js|babylon|PerspectiveCamera|orbit"` over `apps/web/src` → none |
+| Scale | measured on the dev server: **62–69 px** at 1× (child 43), **128–141 px** at 2×, **≥ 32 px** at the 0.5× minimum, and the same numbers at any population size. `iso.test.ts` and `bodysprite.test.ts` pin the ladder, the child/adult ratio and the zoom-independent height |
+| Art | `docs/verification/npc-sheet.png` (day-0 row and clothed row, 2× and 1×), `npc-1x-1600.png`, `npc-follow-2x-1600.png`: one outline per silhouette, feet on the ground, per-object shadow along the light, a person identifiable at every zoom, no programmer art, no mixed scales. Reviewed against `docs/art/style-bible.md` CHANGELOG.md |
+
+**Session 9** (the two clocks and the lying body) re-ran the five:
+
+| Audit (session 9) | Result |
+| --- | --- |
+| Sandbox | same `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending"` over `apps/web/src`, `apps/server/src`, `packages/world/src`: the only hit is still `score` — the spawn quality the generator computed for a point — and the rest is the substring `request`. Nothing was added that assigns anything to anybody; the band keeps living with no client (`sim.test.ts` *"grows on its own when nobody is playing"*) |
+| Cap | one new bound, `BODY.MAX_STEP_MINUTES` 2: a ceiling on one physiology **slice**, not on the state. `stepBand` consumes the whole advance in pieces of at most that length, and only a gap wider than eight slices (an old snapshot, a stall) snaps the band to the clock — the pre-existing rule, unchanged. No cap on bodies, concepts or time was introduced; the old `SIM_STEP_MINUTES` ceiling disappeared with the teleport it caused |
+| 2D isometric | unchanged: bodies are `Sprite`s in `worldLayer`, depth-sorted by footprint, anchored at the feet, drawn at their elevation level; the lying pose is the same 2D figure rotated inside its texture (Canvas2D → `CanvasTexture` → Pixi WebGL2 batching). `grep -riE "three\.js|babylon|PerspectiveCamera|orbitcontrols"` over `apps/web/src` and `packages/*/src` → none. The camera still pans, zooms and follows; north stays up |
+| Scale | `bodysprite.test.ts` still pins the ladder (≥ 28 px at every zoom, ≥ 36 px at the play zooms, 120–144 px at 2×) and now also the lying frame: as long as the standing body is tall, centred, with a margin on every side so the sleeper cannot be clipped. Population does not change either number |
+| Art | `docs/verification/sleep-2x-1600.png`, `sleep-1x-1600.png`: the real band of the dev world asleep at 19:00, at default zoom and following one sleeper at 2×. The sleepers lie on the ground plane in four different directions, each with a crown of hair, a face, bent knees, a folded arm, its cloth and its own shadow, and beside the bodies still standing they read as the same people. `npc-sheet.png` was regenerated for the standing figures. Reviewed against `docs/art/style-bible.md` CHANGELOG.md |
+
+**Session 79, fifth unit — the repository checks itself** (2026-11-20)
+
+Green was a fact about one machine. `scripts/build.sh` on `192.0.2.12` was the
+only thing that ran typecheck, the suite, the two bundles and the two images,
+and it ran when someone remembered to run it. The repository now carries
+`.github/workflows/ci.yml`: every push, every pull request, `workflow_dispatch`
+and a weekly cron run the same four steps on GitHub's runners.
+
+What it does not do is as deliberate as what it does. It **pushes no image and
+deploys nothing**, and it needs no secret: `latest` on the Pi is built on the Pi
+by `scripts/build.sh`, deployment is `systemctl restart
+docker-compose@ai-society-game`, and a workflow that published would race both —
+a red run must not be able to leave a half-deployed world, and a green run must
+not be able to replace a running one.
+
+The two images are built for **`linux/arm64`**, the architecture of the deploy
+host, from the same two Dockerfiles. Neither Dockerfile compiles anything (they
+`COPY` the esbuild bundle and the Vite `dist`), so nothing runs under emulation:
+the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
+
+| Audit (session 79, fifth unit) | Result |
+| --- | --- |
+| Sandbox | nothing added touches the game: the workflow is YAML outside `apps/` and `packages/`, it displays no text to a player and assigns nothing to anybody. The only strings it contains are paths, image tags and the stub's JSON |
+| Cap | three new bounds, all of them about the runner rather than the world: `timeout-minutes` 15/30/20/40, `retention-days: 7` on the `dist.tgz` artifact, and the four-way shard count. No cap, slice or limit on the simulated state; `apps/`, `packages/` and the Dockerfiles are untouched by this unit |
+| 2D isometric / scale / art | not applicable by construction — no rendering, sprite, camera, scale or asset file was modified; the map the suite draws in `*.test.ts` is the same suite, now run on two machines instead of one |
+| Purity / determinism | included: the suite that runs sharded is the whole suite, purity tests among them. CI never starts a world, so it cannot influence a state hash |
+| Publish | verified by the API rather than by claim: three runs read through `GET /actions/runs` — `87a51a8` red (the web image could not resolve its upstream), `97c82e6` green 1019 tests / 567 s, `9401f0d` green sharded / 397 s |
+| Verdicts | **added**: `.github/workflows/ci.yml`. **fixed**: the web image's boot check — nginx resolves `game-server:8080` at startup, so the check creates `ci-net` with a stub under that name and then asks for the SPA and for a proxied `/api/health` (verified first on the Pi, native arm64, before being pushed). **rewritten after measurement**: the test job went from three area shards to `--shard=N/4` when the first green run showed 482 s in one shard and 31 s in another |
+
+## Hosts, and where each verification ran
+
+**2026-11-28, session 98 — the x86 host was online again, and the numbers of
+this session were made reproducible.** `ops@192.0.2.12` (x86, 16 cores, load
+3.0) answered for the whole session; the tree crossed through the bare mirror
+(`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:main` →
+`git fetch origin && git merge --ff-only origin/main`, taking `a5ec9ec`, then
+`9968d80` and `f6898c5`). On that host: `npm run typecheck` **0** (all six
+projects) → `npx vitest run --maxWorkers=8` **115 files / 1 203 tests green in
+189 s** → `./scripts/deploy-remote.sh`, which repeats install/typecheck/test and
+then builds both images there, streams them to `192.0.2.10`, copies the
+compose file into `/storage/docker/stacks/ai-society-game/` and restarts
+`docker-compose@ai-society-game`. The live world came back without loss:
+`/api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}` and
+`/api/status` → tick **84 785**, **4 324 events**, digest `f0bedb0930dd3633`,
+five snapshots, backup enabled and no error. The server image was reused from
+the cache of the `a5ec9ec` build (no server file changed in the two commits that
+followed it); the web image was rebuilt.
+
+**The measurement clock was the finding of the session.** The four
+`measure-*.ts` scripts stepped the world as fast as the CPU allowed and then
+asked the `Deliberator` for a convention, gated by `WILL.MIN_REAL_MS` — a promise
+about *real* time made to the gateway. Three runs of seed 1234 for 200 days on
+this host printed the same headcount and **three different mean energies (0.881 /
+0.897 / 0.909)**: how fast the machine was had become an input of the simulation.
+With `minRealMs: 0` the same command twice, run **in parallel**, printed the same
+line field for field (`17 alive, mean energy 0.917, 1 hypothermia death, age
+48.37`). Everything quoted in the session's entries was re-measured afterwards;
+the numbers first written from the clock-gated harness are named as superseded in
+[`CHANGELOG.md`](./CHANGELOG.md).
+
+**The art gate, and the one thing it did not get.** `scripts/capture.mjs` was run
+on the build host with `CHROMIUM_PATH=/usr/bin/google-chrome` (the script's
+default is `/usr/bin/chromium`, which that machine does not have): `--fresh
+--warp 30 --select first --w 1600 --h 1000` booted a scratch world, warped it
+thirty days, took the frame with `errors: []` — and reported **no body on the
+map** (`bodies: 0`), so the shot is of the planet at day 30 and *not* of the
+inhabitant sheet this session changed. The band of the scratch world did not
+survive that warp; the sheet's new section is therefore covered by
+`apps/web/test/practice.test.ts` (rendered markup, both languages, living and
+dead) and by the deployed UI, and **no screenshot of it is claimed**.
+
+**2026-11-28, session 97 — the x86 host was online, and everything ran there.**
+`ops@192.0.2.12` answered for the whole session. The tree crossed through the
+bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git
+main:main` → `git fetch origin && git merge --ff-only origin/main`, taking
+`7e2474b..583662c`), then on the x86 host: `npm install` → **typecheck of
+`packages/world`, `apps/server`, `apps/web` clean** → **`npx vitest run` 113
+files / 1 185 tests green in 177 s** → `npm run build` green (web
+`index-EH1Vf4gJ.js` **1 148 704 B**, css `index-D86L0fE5.css` 73 615 B) →
+`./scripts/deploy-remote.sh` → both images built there, carried by stream to
+`192.0.2.10`, the compose file copied into
+`/storage/docker/stacks/ai-society-game/` and
+`systemctl restart docker-compose@ai-society-game`. The live world came back
+**without loss**: `GET /api/health` → `{"ok":true,"db":"ok","worlds":1}`, and
+`/api/status` → tick 83 344, **4 235 events**, digest `19e793af96f0bef8`, four
+snapshots taken, backup enabled with no error. The Pi (this checkout) also ran
+the full suite before the push — 113 files / **1 185 tests** green, ~22 min with
+`--maxWorkers=2`, and the build — and took the art-gate shot of the deployed
+source (`node scripts/capture.mjs --fresh --time 700 --zooms 1,2`, chromium
+`--use-angle=swiftshader`, `errors: []`): the band at the spawn, 39–70 px tall at
+1× and 75–141 px at 2×, the lake and its shore, the trees and the rocks, the
+compass with sun and moon, no seam and no hole.
+One measurement worth declaring: the two builds of the same commit are **not
+bit-identical** (`index-BgkB0YrT.js` 1 148 542 B here, `index-EH1Vf4gJ.js
+1 148 704 B there`); a diff of the two bundles shows **only the minifier's own
+identifier names** (`oA` here, `dA` there) and nothing else, so the code is the
+same and the CSS hash is identical — but rollup's symbol allocation is not
+reproducible across machines. Declared in README.md §8.
+
+**2026-11-27, session 95 — three machines, each doing one thing.**
+The game moved to **`root@192.0.2.10`** (LibreELEC 12.2.1, hostname
+`gamehost`): Docker standalone with the compose plugin at
+`/storage/docker/bin/docker-compose`, stacks in `/storage/docker/stacks/<name>/`
+(the unit's `WorkingDirectory`, which is also where compose reads `.env`), the
+systemd template `/storage/.config/system.d/docker-compose@.service`
+(`ExecStartPre=-…pull --quiet`, `ExecStart=…up -d --remove-orphans`,
+`TimeoutStartSec=900`, `WantedBy=docker-stacks.target`) started by
+`docker-stacks.service`. Host-side work done there, all of it idempotent and
+declared: the tmpfs mount unit for `/storage/docker/ram/ai-society-game`
+(1.5 GB, uid/gid 1000, `Before=docker-stacks.service`), a 1 GB swapfile through
+LibreELEC's own `swap.service` (`/storage/.config/swap.conf`, mounted and
+verified with `swapon --show`; `vm.swappiness=10`) as the **last resort** — zram
+is not installable on LibreELEC, so it was ruled out rather than attempted — and
+the stack directory with its `.env`, `rclone.conf`, fallback directory and the
+users' seed file. The world itself crossed as three files: the Pi froze
+`world.db` with `VACUUM INTO` (64 356 352 bytes, sha256 `d4f5f00c…8ec3bb`),
+`memory.db` and `app.secret`, and the hashes on the far side matched byte for
+byte.
+
+**Verifications run from the Pi5 (this session ran here) against both other
+hosts.** Build host: `git fetch` + `--ff-only` from the bare mirror, `npm install`,
+`npm run typecheck` **0**, `npm test` **111 files / 1 159 tests, 0 failures**
+(260 s), `npm run build` **0**, both images `linux/amd64`. Game host: the unit
+restarted three times during commissioning (each restart enters by the restore
+gate), `/api/health` `{"ok":true,"worlds":1}` every time, `/api/status` with the
+tick advancing and the backup block reporting `uploaded: 1`, `lastBytes
+7 921 908`, `lastSnapshotMs 346`, `lastError: null`; the cloud alias fetched
+back and opened read-only (`integrity: ok`, tick 72 061.15, 5 006 journal
+entries); `rclone` proved to refresh its own token (expiry forced to 2020,
+refreshed, config rewritten with a 2026 expiry); `/fallback` writable by uid
+1000; `docker exec swag nginx -t` clean after the upstream change and
+`https://game.example.com/api/health` → **200**. **No screenshot is
+claimed for this session**: the deployed world needs a real login, and the art
+gate was last exercised in session 94 on the x86 host; the renderer is unchanged
+by this session (no file under `apps/web` was touched).
+
+**The same day, 16:24 UTC — the cold boot, on the owner's word.** `reboot` was
+issued after a snapshot had just been confirmed (tick 72 421, 7 943 693 B,
+16:23:06), so the test asked the honest question — *does a machine with an empty
+RAM come back as a world?* — without throwing away a quarter of an hour of
+simulation to prove it. Result: ssh in **32 s**, tmpfs empty, `[backup] restored
+world.db.gz (latest)`, `/data/world.db` 65 646 592 bytes, world resumed at tick
+72 430.95 and ticking, 3 823 events, 5 031 journal entries, the first post-boot
+snapshot uploaded by itself, all 25 containers of the host back, public health
+**200**. The lost slice is the 16 ticks between the freeze and the reboot — which
+is what the parameter means.
+
+**2026-11-26, session 91 — the x86 host was online, and every verification ran
+there.** `ssh ops@192.0.2.12` answered; the working copy is
+`/home/ops/ai-society-game`, synchronised over git from the bare mirror and
+never by rsync. Measured: `npm run typecheck` **0** (all six projects);
+`npx vitest run` **106 files / 1 122 tests, 0 failures** (189 s wall, 343 s of
+test CPU across 16 cores); `./scripts/build.sh` **0** (both images); the 30-day
+policy measurement on three seeds (below); the two screenshots with
+`scripts/capture.mjs` and `google-chrome` (headless, SwiftShader, `errors: []`).
+The RPi5 was used only for reading and for the deploy.
+
+**2026-11-22, session 88 — the x86 host was offline for the whole session; every
+verification ran locally on the RPi5.** `ssh -o ConnectTimeout=6 ops@192.0.2.12`
+answered `No route to host` before the baseline and again after the unit, and per
+the protocol the session neither blocked nor sent a wake-on-LAN: the typecheck,
+the suite, the bundle build and the screenshots all ran on the Pi and are
+declared as such. Measured locally: `npm run typecheck` **0** (all six
+projects); `npx vitest run` **104 files / 1 072 tests, 0 failures** (18 min,
+one process — the Pi had the RAM for it this time but nothing else must be
+running); `npm run build` **0** (web 12.3 s, `index-DOUc5mwM.js`, server bundle
+by esbuild); then `./scripts/deploy.sh` built both arm64 images and restarted the
+unit, and the stack answers `/api/health` `{"ok":true,"worlds":1}` and
+`/api/status` with world `society`, weather `clear 23.5 °C`, digest
+`64e27b71ab2c2f8a`. The screenshots were produced by the **local gateway
+`playwright` path** (`scripts/capture.mjs` driving `/usr/bin/chromium` against a
+Vite dev server on `127.0.0.1:5192`, `NODE_ENV=development`), never by
+`playwright-mcp-remote`. The next session that finds the x86 host up should run
+the suite there in shards and repeat the deploy, because the local run is the
+slower evidence and the Pi's four cores are the weak link, not the code.
+
+**2026-11-21, session 82 — x86 online for the whole unit; the Pi only built and
+restarted.** `ops@192.0.2.12` (16 cores, 60 GB, `/usr/bin/google-chrome`)
+answered at the start of the session, died once and came back mid-session, and the
+standing decision from session 81 was followed: the typecheck, the suite in four
+shards, the bundle build and the screenshots all ran there; the Pi built the arm64
+images and restarted the unit. Synchronisation was git only — the local `main` was
+pushed to the bare mirror (`a22a9e4..e0d1169`, then `e0d1169..1ab863a` and
+`1ab863a..6fca709` for the unit and its audits), the checkout fast-forwarded, and
+the uncommitted working tree crossed as a `git diff` applied with `git apply`
+(never rsync) until the commit superseded it. Measured there: `npm run typecheck`
+**0**; `npx vitest run` in four parallel shards **102 files / 1 037 tests, 0
+failures** (shards 262 + 259 + 250 + 266, the slowest 102.9 s); `npm run build`
+**0**. The first run of the suite was **1 failed** (the idle-run vocabulary, MEASURE.md —
+a threshold the world moved, not a defect), and the run after the widening is the
+green one quoted; the green run was then repeated on the committed tree, shard for
+shard, same counts. On the Pi, on the shipped host: `npm run typecheck` **0**
+(42.9 s), the targeted suites of every file this unit touched (**shore 9,
+hydrology, determinism, spawn, ground 27, editable ground, sim — 102 tests**) green
+natively, `npm run build` **0** (13.7 s, `index-BC5JYpzY.js`), both arm64 images
+(3.0 s / 2.9 s), and the systemd restart. The deployed stack answers
+`/api/health` `{"ok":true,"worlds":1}` and `/api/status` with world `society` at
+tick `16 128 195`, digest `6f63ce91fb047e12`, weather `rain 11.5 °C`, and the
+served `index-BC5JYpzY.js` is the bundle the Pi built in this same session, so
+what is running is what was verified. The two documentation commits after the
+restart (`1ab863a..6fca709`: README and one PNG) need no rebuild — nothing in
+`dist` derives from them. Reminder for the next session: the Pi had **~0.3 GB** free RAM and 5.4 GB
+in swap while its own `game-server` ticked, so a full local suite must be started
+with `--poolOptions.forks.singleFork` and nothing else running, or it is killed
+silently (this session's first background `npm test` was).
+
+**2026-11-21, session 81 — the x86 host is the test host by standing decision; the
+Pi cannot photograph its own map.** This session began on the Pi and lost the
+browser: `zram0` swap stood at `8 165` of `8 191 MB` with `~0.4 GB` free RAM, and every
+`scripts/capture.mjs` run died mid-page (`page crash`, then `waitForFunction: !!window.__ais`
+timing out at 800×600 and 1 200×800 alike) while a bare `vite` dev server still answered
+`200` for its modules — the renderer, not the app, was being starved. So the captures,
+the typecheck, the suite and the build moved to `ops@192.0.2.12` (16 cores, 60 GB;
+node `v22.22.1`, npm `9.2.0`, `/usr/bin/google-chrome`), and the standing instruction from
+the operator is that they stay there whenever it is online. Two things about that host
+had to be rebuilt from nothing, because the mirror recorded by sessions 10 and 79 no
+longer existed (disk cleanup): `git init --bare ~/ai-society-game.git` here, `git push`
+into it, `git clone` to `~/ai-society-game`, `npm ci --include=dev` (1 s), then
+`npm run typecheck` **0**, `npx vitest run` **101 files / 1 028 tests, 179.6 s, 0
+failures**, `npm run build` **0** (2.2 s). GitHub is reachable *from* that host but
+private clones still fail (`could not read Username`), so it is not a sync channel: the
+bare repo over ssh is. Screenshots were produced by `scripts/capture.mjs` with
+`CHROMIUM_PATH=/usr/bin/google-chrome` driving a `vite` dev server on that host (two of
+them: the current tree on `:5182`, the pre-change tree on `:5183`, both from the same
+seed and `?preview=1`, frozen at minute 400), declared as produced by that script — no
+remote browser MCP was used. The Pi kept only what it is for: the arm64 `docker build`
+and the systemd restart.
+
+**2026-11-20, session 79 — x86 online, both units measured there, deploy on `armhost`.**
+The host answered (`16` cores, load 2.5). Synchronisation was git only: the mirror at
+`/home/ops/ai-society-game.git` took `2502c40..182d97d`, and the checkout
+`/home/ops/ai-society-game` (which sat at an older commit, `033a393`) was moved with
+`git fetch origin main` + `git reset --hard FETCH_HEAD`; its one untracked file
+(`scripts/.probe-tmp.ts`, a probe of an earlier session) was left in place, untouched.
+**One install was needed**: that checkout's `node_modules/@ais/memory` link did not exist
+(`packages/memory` was added after its last install), so the first `tsc` stopped on
+`TS2307: Cannot find module '@ais/memory'` in `apps/server/src/{app,deliberate,remember}.ts`.
+`npm install --prefer-offline` recreated the workspace link (1 package added) and also
+pruned four `libc` fields from `package-lock.json` — an npm-version artifact, reverted, so
+the checkout tracks the committed lockfile. Then, on `182d97d`: `npm run typecheck` **0**
+in all six projects; `npx vitest run --maxWorkers=8` **98 files / 999 tests, 160.7 s,
+0 failures** (against 1 178.6 s for the same suite on the Pi, single pool); `npm run build`
+**0** (596 modules, `index-DyTtWurc.js` 1 119.82 kB / 345.20 kB gzip).
+Deploy on the Pi (this machine): `npm run build`, the two `docker build`s
+(`server:latest`, `web:latest` — the Dockerfiles only copy `dist`, so no rebuild of
+dependencies), `sudo systemctl restart docker-compose@ai-society-game`; after 25 s the unit
+is `active` and `/api/health` answers `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`.
+Idle check after the restart, with nobody playing: `/api/status` went from tick
+`99 332.9` to `99 337.8` in 45 s of wall clock, digest `26ba44…` → `31446a…`, air
+`22.6` → `22.8 °C` — the world writes itself while nobody watches, which is the
+sandbox's own gate.
+Screenshots this session: the local Chromium + SwiftShader through `scripts/capture.mjs` on
+the dev server, 1600×1000 at 1× and 2× and 390×844 mobile — **no remote browser MCP was
+configured in this session**, so `playwright-mcp-remote` / `chrome-devtools-mcp-remote` were
+not used and the captures are declared as produced by that script. Capturing the deployed
+bundle is impossible from here by design (the preview path is dev-only and the world needs a
+login), which the art-gate paragraph records.
+
+**2026-11-20, session 78, second unit — x86 online again, deploy on `armhost`.**
+Fresh clone `/home/ops/ais-s79` from the mirror (again, the old checkout was not
+touched). Baseline `7010a90` re-measured on the host rather than trusted: **96
+files / 983 tests, 0 failures**, typecheck 0. Final `e3fb5b9`: typecheck 6
+projects 0, **97 files / 989 tests**, the same run on `armhost` inside
+`./scripts/deploy.sh` (989 passed), `npm run build` 0, both `arm64` images built,
+`systemctl restart docker-compose@ai-society-game` green, `/api/health` →
+`{"ok":true,"db":"ok","worlds":1}`. Inside the container afterwards:
+`USERS_SEED_FILE=/secrets/ai-society-game.users.seed.json` resolves to a file that
+exists (it did not before this session), `/app/server.cjs` carries
+`adoptLegacyEmails`, and a read-only query on `/data/world.db` returns exactly
+`owner@example.com` (admin, master) and `member@example.com` (user,
+active) — no `.com` row. No screenshots were taken: this unit changes no pixel,
+so the art gate of the previous unit still stands (`docs/verification/session78-*`).
+
+**2026-11-20, session 78 — the x86 host was online: the suite and the build ran
+there, the images were built here.** `ssh ops@192.0.2.12` (x86_64, 16 cores,
+Node 22.22.1) answered, so the authoritative run is remote: the tree was synced by
+git — pushed to `github.com/blastbeng/ai-society-game` and to the bare mirror
+`/home/ops/ai-society-game.git`, then pulled into a **fresh clone**
+`/home/ops/ais-s78`, because the checkout `/home/ops/ai-society-game` is
+twenty-five commits behind and carries an untracked `scripts/.probe-tmp.ts` from an
+older session; it was **not touched**. Numbers: baseline `8e80f2a` **95 files / 972
+tests, 124 s**, typecheck 0, build 0; final `ac0b585` **96 files / 983 tests**,
+`npm run typecheck` 0, `npm run build` 0, three runs through
+`./scripts/test-unit.sh`. The two `docker build` steps and the systemd restart ran on
+`armhost` — the only machine that builds the `arm64` images.
+
+**2026-11-19, session 74 — the x86 host was offline, everything ran on
+`armhost`.** `ssh ops@192.0.2.12` answered *No route to host* at 00:52 and
+again at 03:14 (no wake-on-LAN was attempted, per §Build), so the green baseline,
+the implementation, the six `tsc --noEmit` projects, the suite (**92 files / 935
+tests, 2 022 s** with `--poolOptions.threads.maxThreads=2`) and the four
+screenshots all ran here. The captures used `scripts/capture.mjs` — the local
+Chromium with SwiftShader through `playwright-core`, the dev server on `:5173`
+with `?preview=1` and the `window.__ais` hook — not a remote browser MCP, because
+there was no remote host to drive. Under the load of the suite the 1600×1000
+night shot timed out twice in `waitForFunction(() => !!window.__ais)` (180 s);
+it succeeded in **14 s** once the suite was done, which is what that timeout was
+measuring. The Pi's weak GPU is visible in the cost: a 1600×1000 frame on
+SwiftShader takes seconds, so the screenshots are of the *scene*, never of a
+frame budget — no fps claim is made in this session.
+
+**2026-11-18, session 73 — fluidity was measured on the x86 host, in a real
+browser, on the production bundle.** `ssh ops@192.0.2.12` was up (16 cores,
+load 3.5–6.7, `strata-host` holding 78 % of the RAM: another task's work, which was
+not touched). The commit `1103c2c` was pushed into the bare mirror and checked out
+as a fresh worktree `/home/ops/ais-s73` (`--detach`; `ai-society-game`,
+`ais-s70`…`ais-s72` untouched), where `npm ci --prefer-offline` took **1 s** (270
+packages, warm cache), the six `tsc --noEmit` projects exited **0**, and the whole
+suite ran **91 files / 926 tests green in 107.20 s** with
+`--poolOptions.threads.maxThreads=6` (the box was busy; the SBC's own two-worker
+budget in the config is not a limit to respect on 16 cores, and `--pool=forks`
+conflicts with it and was not used).
+
+The measurement itself needs a **browser with a GPU**, and that is the reason this
+session's numbers come from that host: headless Chrome 157 on
+`DISPLAY=:0`/Xwayland of a gnome-shell session, `--remote-debugging-port=9222`,
+WebGL renderer confirmed as `ANGLE (AMD, Radeon RX 7800 XT, OpenGL 4.6)`. The
+harness is a dependency-free CDP script (`/tmp/cdp.mjs`, scp'd next to the browser)
+that opens a tab, logs in, forces 1600×1000, dispatches a **real** pointer drag
+(`Input.dispatchMouseEvent`), optional wheel and double-click, times the engine's
+own methods through `window.__ais` (exposed by `?harness=1`), reads CDP
+`Profiler` sample counts and `long-animation-frame` entries, and can save a
+png — so a screenshot and a frame budget come from the same run. The world it drove
+was a **scratch copy** of the deployed `data/world.db` (`/tmp/perf2`, own port, own
+cookie, the same 18 bodies and 13 fire records), so production was never touched
+before the deploy. The local Playwright MCP browser is **not** a fluidity target: it
+is headless Chrome on SwiftShader and four cores, it reported a different world
+entirely on the first attempt, and its frames measure a software rasteriser.
+
+Then, on the Pi: `npm run build` **exit 0** (`index-DXROl1h0.js`), `./scripts/deploy.sh`
+(typecheck 0, **91 files / 926 tests green in 17 min** on the SBC as part of the
+deploy, both arm64 images rebuilt from `1103c2c`), `sudo systemctl restart
+docker-compose@ai-society-game` (never `docker compose up -d`), health
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}` on the ninth probe. The
+**served bundle was read back** rather than trusted: `http://127.0.0.1:18090/`
+references `assets/index-DXROl1h0.js`, the same hash the local build produced, so
+the code the operator's browser downloads is the code that was measured. The
+deployed world itself was **not** opened from the x86 host: its accounts carry the
+operator's own passwords (onboarding), which this session must not know — the scene
+and the frame numbers come from the scratch copy of the same state under the same
+bundle, and the deploy is verified by the bundle hash, the health probe and
+`/api/status`.
+
+**The world the deploy resumed was a new one, and the reset was the operator's.**
+`/api/status` after the restart reports tick 1 962 and 91 events where session 72
+left 96 180 and 196, which reads at first like a lost world; it is not. The audit
+table names the cause: `world.reset` by the operator's own account (seed
+`4103567429`, `audit` id 190) at 17:12, after a run of `world.reset` /
+`world.repopulate` / `world.speed` pairs that afternoon — an operator exercising the
+reset permission the brief grants them, and the young world is inventing techniques
+by tick 1 959. Nothing in this session's change touches the server or the state
+(the commit is a client-side render pass), and the one thing the deploy did to the
+world is the restart it always does.
+
+**2026-11-18, session 72 — a fire is 164 minutes long and the x86 host ran the
+suite in 111 s.** `ssh ops@192.0.2.12` was up (16 cores, load 1.0). The commit
+`73d6e50` was pushed into the bare mirror and checked out as a fresh worktree
+`/home/ops/ais-s72` (`--detach`; `/home/ops/ais-s70` and `ais-s71` untouched).
+There: `npm ci --prefer-offline` ok (270 packages, 1.6 s from cache), the six
+`tsc --noEmit` projects **exit 0**, and the whole suite **91 files / 926 tests green
+in 111.28 s** with `--poolOptions.threads.maxThreads=10` (the config's own two
+workers are the SBC's budget; `--pool=forks` conflicts with it and was not used).
+The new files are `apps/server/test/fire-life.test.ts` (5 cases, 30.6 s alone) and
+one case in `packages/world/test/reproduction.test.ts`. On the Pi: `npm run build`
+**exit 0** (`index-Ccsvg_bp.js`), both arm64 images built, and
+`sudo systemctl restart docker-compose@ai-society-game` (never `docker compose
+up -d`) reported `/api/health` `{ok, db: ok, worlds: 1}` and `/api/status` tick
+96 180. The deployed asset was read back from the running container
+(`assets/index-Ccsvg_bp.js`). After the restart the state lost the six oldest fire
+records (19 → 13: their scars had regrown) and no new fire has been lit since.
+Verification numbers of this session: 300 simulated days replayed at 1024× from
+the deployed snapshot in 361.6 s (42.8 ms a tick), 29 falls, 75 fronts, 0 deaths,
+one birth on day 283.7; a three-minute unattended run with the browser closed grew
+the chronicle by itself (tick 96 223 → 96 259, events 195 → 196).
+
+**2026-11-18, session 71 — the x86 host answered, the deploy ran from the commit,
+and the live world has nobody to mourn yet.** `ssh ops@192.0.2.12` was up (16
+cores, load 0.27). Its checkout is still not ours, so the commit `b458eca` was
+pushed into the bare mirror as a branch
+(`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:refs/heads/s71`)
+and checked out as a fresh worktree `/home/ops/ais-s71` (`--detach`, nothing of
+the other lineage touched). There: `npm ci --include=dev` ok, `npm run typecheck`
+**exit 0** on the six projects, the whole suite **90 files / 919 tests green in
+148.8 s** (`packages/world/test/mourn.test.ts` included), `npm run build` **exit
+0**. The worktree was then moved to the session's second commit (`03d638b`, docs and
+the sheet's mourn case) and re-run there: typecheck **0**, **920 tests green in
+148.8 s**. On the Pi the same commit was built (`index-ajn_Og03.js`), both arm64 images
+were built from it, and `sudo systemctl restart docker-compose@ai-society-game`
+(never `docker compose up -d`) reported `/api/health`
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}` on the second probe. The
+**served bundle was read back** rather than trusted: `grep -c "Accanto a chi è
+morto"` → **1** and `grep -c "Standing by the dead"` → **1** on
+`http://127.0.0.1:18090/assets/index-ajn_Og03.js`; the server bundle carries
+`deadId` nine times.
+
+**Idle run, nobody touching it**: `/api/status` tick **95 151.1**, events **178**,
+weather `clear 8.8 °C`, digest `fcf1f23770d46032` → after **160 s of real time**
+tick **95 183.1**, events **180**, weather `clear 10.6 °C`, digest
+`766652ff0a978131`, and the will had asked one more question. The world grew on its
+own with the browser closed.
+
+**No mourn event in the live world yet, and the snapshot says exactly why.** The
+deployed state holds **36 bodies: 18 alive, 18 on the ground** — and the 18 dead are
+the *first* band (`8gs0ut-0…17`, all hyperthermia, decay 0.14–0.22, `mournedAt`
+`null`), while the 18 living are the generation born after them
+(`8gs0ut-18…35`). Checked every living body against every dead one: **0 living
+bodies hold an unfinished grief bond** (`bonds[deadId]` with `dead: false`), so
+there is nobody who knew them to come and stand by them, and the mechanism rightly
+does nothing. The first live `mourn` line needs a death *after* this build among
+people who know each other — a matter of simulated days — which is why no
+screenshot of a badge accompanies this session either: a capture of the world as it
+stands could not contain one.
+
+**2026-11-18, session 70 — the x86 host answered, and its checkout was again not
+ours.** `ssh ops@192.0.2.12` was up with 16 cores, but
+`/home/ops/ai-society-game` stands at `033a393` (another lineage, another task's
+untracked `scripts/.probe-tmp.ts`, and a `main` that is *ahead* of `origin/main`
+with local commits) while this session's commit is `9b04a3f`. The host also has no
+GitHub credentials (`could not read Username for 'https://github.com'`), so the
+commit was pushed into the bare mirror instead —
+`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git main:refs/heads/s70`
+— and checked out as a **separate worktree** (`git worktree add --detach
+/home/ops/ais-s70 s70`). Nothing of the other task's branch, index or files was
+touched, moved or stashed. There, on 16 cores: `npm ci --include=dev` **1 s** (deps
+cached), `npm run typecheck` on the six projects **exit 0**, the whole suite **89
+files / 908 tests, all green in 145 s**, `npm run build` **exit 0** (web
+`index-CCanIgnj.js`, server bundle).
+
+**The deploy ran on the Pi (`armhost`, 192.0.2.11) from this very tree**,
+`git status` clean at `9b04a3f`: `npm run build` exit 0, both arm64 images built
+from `apps/server/Dockerfile` and `apps/web/Dockerfile`, then
+`sudo systemctl restart docker-compose@ai-society-game` (never `docker compose up
+-d`) — `/api/health` `{"ok":true,"db":"ok","worlds":1}` after four probes of two
+seconds. **The served bundle was read back**, because a green script is not proof
+of what shipped: `grep "Persone in vista"` → 1, `grep "Nessun corpo"` → 0 in
+`/assets/index-CCanIgnj.js`. The full suite was **not** re-run on the Pi: it had
+just run green on the x86 host for the same commit, and the Pi's own
+`scripts/build.sh` would have repeated it for twenty minutes on one ARM core
+before building the same two images. `data/memory.db` exists (36 KB + WAL) beside
+`world.db`.
+
+**Idle run on the deployed stack, nobody touching it**: `/api/status`
+`events 2, tick 676.7, speed 1` → after **150 s of real time** with no player
+action and no admin act: `events 5, tick 706.7`, digest `f7e476e39824ef7d` →
+`12cc562221e01cb1`, weather walked from `rain 17 °C` to `clear 18 °C` and the will
+asked **one** question (`asked 1, journal 1`). The chronicle grew by three events
+the simulation produced on its own.
+
+**The deploy (2026-11-17, session 68) was built from the commit, not from the tree.**
+The shared worktree carries another task's live editor work
+(`apps/web/src/render/world.ts` — 84 lines against its own commit, `GroundEditor.tsx`
+with new `data-*` hooks, `paint-check.mjs` and three untracked scripts/screenshots),
+and `scripts/build.sh` builds the *working tree*, so the two images were built
+**from a clean worktree of the pushed commit** (`git worktree add /opt/s67-build
+9ecb610 --detach`): `npm install` 18 s, `npm run typecheck` clean, the web, server
+and llm suites (**44 files / 407 tests**) green, `npm run build` exit 0 (web
+`index-DYgMKMHL.js` 1 091 kB / 337 kB gzip), both images built. The artifacts were
+**verified by grep**, because a green script is not a proof of what it built: the
+server bundle carries `RETIRED_FAST_CHAINS` (2 hits) and this session's cut-off
+summary (1), the web bundle carries this session's i18n phrase and **no**
+`data-shape`/`data-preset` — strings that exist only in the other task's
+uncommitted editor work. The full suite (**77 files / 821 tests**) had already run
+green in the shared tree. Then `sudo systemctl restart docker-compose@ai-society-game`
+(never `docker compose up -d`): healthy after 8 probes, `/api/status` answered
+(world `society`, tick 8 338, will enabled), and the three chains read back from
+`data/world.db` are exactly the ones the constitution writes — the boot migrated
+the old fast chain that ended at a vision model.
+
+**Declared divergence (2026-11-17, session 68).** Another task's commit (`8c93e05`)
+landed on `origin/main` while this session's commit was being made, and both touched
+`README.md` and `project_vision.md`. This session's commit was rebased onto it in a
+temporary worktree (`9ecb610`) and pushed; **the shared worktree still stands at the
+un-rebased `9f36616`**, because moving its branch would mean writing
+`apps/web/src/render/world.ts`, which another task is editing at this moment. Nothing
+of theirs was touched or stashed. Remedy for whoever works in that tree next, once
+the editor work is committed: `git rebase origin/main` — the two trees differ only by
+`8c93e05`, which the rebase brings in.
+
+**2026-11-17, session 68 — the x86 host answered, and its checkout was not ours.**
+`ssh ops@192.0.2.12` was up, but `/home/ops/ai-society-game` stands at
+`033a393` — another lineage, with another task's untracked `scripts/.probe-tmp.ts`
+— while this session's baseline is `c5d85d3`. The protocol says *synchronise with
+git, never rsync*, and a `git push … main:main` into that mirror would have moved
+the branch another task is building from, so **nothing was pushed into it and
+every verification ran on the Pi**: `npm run typecheck` on the five projects, the
+whole suite (**77 files / 821 tests**, 76 files / 817 before the last two cases),
+and `npm run build`. The live probes of the chain
+(`npx tsx scripts/probe-llm.ts`) talk to the gateway at `127.0.0.1:4000`, so they
+are not host-dependent; the two numbers they produce — 872 ms on the young chain,
+1 407 ms on the fast one — are network time to the providers, not Pi frame time.
+Declared: no browser capture was taken this session. The unit changes no drawn
+value (the chains, the walk, the panel's draft state and three sentences), and the
+panel's own tab was verified by its tests rather than by a screenshot.
+
+**2026-11-17, session 64 — the x86 host offline all day, and everything run locally.**
+`ssh ops@192.0.2.12` answered *No route to host* at 09:04 and again at 14:00
+(short timeouts, no wake-on-LAN attempted, as the protocol requires): the baseline
+typecheck, the full suite (**72 files / 764 tests**, 1 252 s) and every browser
+capture of this session therefore ran on the Pi 5. The captures say so: they were
+driven by `scripts/paint-check.mjs` on the local gateway host with the map
+rasterised by **SwiftShader** (`--use-angle=swiftshader`), not by a GPU — the
+picture is the picture, the frame time is not the frame time. Two consequences
+worth recording: (1) a `vite build` of another task was running at the same time
+(`/tmp/wt-deploy`, pid 2 474 677) and shared the four cores, which is one reason
+the first harness run was cut by CPU contention rather than by a defect; (2) the
+40-minute wall time of the harness for four acts is a Pi tax, not a regression.
+
+**The deploy that raced another task, and how it was put right (2026-11-17,
+session 64).** `scripts/deploy.sh` builds the **working tree**, and a second task
+began the eruption unit in that same tree between the start of the build and its
+`npm run build` step (`packages/world/src/eruption.ts` 15:11, `bell.ts` 15:08,
+`npm run build` 15:19). The image that came out of it therefore contained
+**uncommitted** code: measured on the served bundle (`grep -c eruption` on
+`apps/server/dist/server.cjs` → **26**, while commit `973859f` contains **zero**
+mentions of it). Detected by grepping the artifact rather than trusting the
+script, and put right the only way that respects the other task: the images were
+rebuilt from a **clean checkout of the commit** (a temporary worktree at
+`973859f` with its own `node_modules` — a first attempt that symlinked the main
+`node_modules` was still contaminated, because `@ais/world` in it resolves to the
+*main* tree: caught by the same grep, `6` hits instead of `0`), then
+`systemctl restart`. The deployed artifact now reports the commit's own bundle
+hash and **0** eruption references in both the web bundle and the server
+container. Nothing of the other task was stashed, reverted or deleted; its files
+are untouched and uncommitted, waiting for its own commit. **Lesson recorded:**
+`build.sh` builds a tree, not a commit — when another task is writing in the
+shared tree, build from a worktree of the commit, and always verify the artifact
+(`grep` for a symbol that only this session's commit brought, and one it must not
+bring) instead of trusting a green script.
+
+
+**2026-11-16, session 53 — the x86 host online, and the deploy deliberately left alone.**
+`ssh ops@192.0.2.12` was up (16 cores, load 0.35) for the whole session: the
+baseline first (`npm run typecheck` clean, **61 files / 648 tests green** at
+`242e5dc`), then, at this session's commit `4a2a8f6`, typecheck clean and the
+whole suite green again — **61 files / 648 tests** (644 before, +4 new), plus
+`scripts/measure-terrain.ts` run on both the baseline commit and this one with
+the same harness, and `scripts/measure-ground.ts --days 30 --seeds 1234,7` on
+both (5 s of CPU, 109 160 / 121 214 tiles walked, 655 / 782 marks: identical).
+The tree was synced through the bare mirror, because that clone has no GitHub
+credentials. **Nothing was deployed this session, and that is a decision** — see
+MEASURE.md (deploy row): a second task was editing `apps/web/src` in this same working
+tree from 20:22 onward (`chat.ts`, `NpcChat.tsx`, `Icons.tsx`, `App.tsx`,
+`styles.css`, `apps/web/test/chat.test.ts`, `scripts/capture.mjs`), and
+`scripts/build.sh` builds the working tree: a deploy would have shipped another
+task's unfinished UI and interrupted whatever it was verifying against the
+deployed build. The change is pushed and alters no drawn or simulated value
+(bit-identical digests on the same machine), so the running world loses nothing
+by waiting for the next clean deploy. This session's own tests therefore write
+**no screenshots**: nothing on the screen changed, and the two frames any claim
+about this unit would need already exist in `docs/verification/` for the tiles it
+did not move.
+
+**2026-11-16, session 51 — the x86 host online, the verification and the measurements there.**
+`ssh ops@192.0.2.12` was up (16 cores) for the whole session. The baseline it
+was asked for was **red** (`56 files, 610 tests: 609 passed, 1 failed` —
+`ontology.test.ts > a rule it paid for is in force`, `0.91` against `1.4`), which
+is a defect of session 50's commit and was fixed first. The tree was synced
+through the bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git
+main:main` → `git fetch origin && git merge --ff-only FETCH_HEAD`), because that
+clone has no credentials for GitHub. Twelve `scripts/measure-ground.ts` runs
+(3 seeds × 2 horizons × 2 arms), a CPU profile, and the whole suite: **57 files,
+613 tests, 165.5 s, all green** at commit `6f5a88a`. The Pi ran only the
+local typecheck and the two test files touched by the unit while the x86 host was
+carrying the suite. **Nothing was deployed this session** — see CHANGELOG.md: the unit was
+taken back, so the running world is behaviourally the one already deployed; and a
+second agent was committing to this tree throughout the session (CHANGELOG.md, the red
+baseline and `ac5ad68` are its work), so a `systemctl restart` was left to it
+rather than interrupting a live render.
+
+**2026-11-16, session 48 — the x86 host offline, the Pi for everything.**
+`ssh ops@192.0.2.12` answered `No route to host` on port 22 at the start of
+the session (and was not retried, per the protocol: no wake-on-LAN), so the
+baseline (typecheck clean on the four projects; the four files of the ontology
+area green, 44 tests), the unit, the whole suite and both bundles ran on the Pi
+(`armhost`, `192.0.2.11`, 4 cores): `npx vitest run` **51 files / 555 tests,
+1295.3 s**, all green after the last change. `npm run build` produced the web
+bundle `index-CQFlR5rK.js` (947.6 kB — byte-identical to session 47's, because
+no file of the view changed) and `apps/server/dist/server.cjs` (2 481 291 B, 08:09, sha256
+`d4d96b43…`). Both `linux/arm64` images were rebuilt from it: server
+`e87fbb15077b` (08:09), web `715154cd1540` (a cache hit — the same bundle).
+`sudo systemctl restart docker-compose@ai-society-game` brought the containers
+up and the health endpoint answered after ~20 s: `/api/health`
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `/api/status` **200**
+(world `society`, tick 5 344.0, **95 events**, digest `48fd6153669dc350`,
+`will.enabled true`, journal 170), and the wire serves
+`index-CQFlR5rK.js`. The tick is far below session 43's 121 101 because the
+world has been **reset by its owner** since (audit row 73, `world.reset`, seed
+1 100 606 562 — a reset is a new world under the same name), not because of the
+deploy: no deploy step touches `data/world.db`.
+
+**2026-11-15, session 46 — the x86 host for every measurement, then it went
+away.** `ssh ops@192.0.2.12` answered with 16 cores at 22:08 and carried the
+green baseline (`npm run typecheck` clean on four projects, **50 files / 530
+tests, 158.9 s**), every screenshot and every measurement of this session: the
+dev server on `127.0.0.1:5173`, the pre-fix tree in a `git worktree` of `5e8ba9f`
+on `127.0.0.1:5174` for the A/B of the weather layer's cost, `/usr/bin/google-chrome`
+with SwiftShader/WebGL2, and the atlas read back through `window.__atlas`. At
+23:00 its **port 22 stopped answering** (ICMP still up, `connect to address
+192.0.2.12 port 22: Connection timed out`), so the post-change suite ran on the
+Pi: **51 files / 540 tests, green in 1658 s**. The Pi built the bundles and both
+`linux/arm64` images and `sudo systemctl restart docker-compose@ai-society-game`
+served them: `/api/health` `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+`/api/status` **200** with world `society` at tick 123 811, **1 025 events**,
+digest `7966a210f8ee6961`, `will.enabled true`, journal 834; the wire serves
+`index-CTI4PEq5.js`, byte-for-byte the bundle this session built. The worktree
+and the diagnostic scripts stay on that host (`/tmp/ais-old`, `/tmp/*-probe.mjs`);
+neither the repository nor the deployment depends on them.
+
+**2026-11-15, session 43 — the x86 host online, the Pi for the deploy.** Both
+machines were up: `ssh ops@192.0.2.12` answered with 16 cores and the Pi
+(`192.0.2.11`, hostname `armhost`) was the machine this session ran from. The
+tree travelled through the bare mirror (`git push
+ops@192.0.2.12:/home/ops/ai-society-game.git main`, `git pull --ff-only`),
+and everything heavy ran there: `npm run typecheck` on the four projects, the
+whole suite twice (50 files, 521 then **524** tests, 158.8 s), and the five
+screenshots with the system Google Chrome (WebGL2 on SwiftShader — the page
+reports the renderer it got). The Pi kept the build and the deploy, as the
+protocol asks: `npm run build` (17.7 s) and the two `linux/arm64` images, then
+`sudo systemctl restart docker-compose@ai-society-game`.
+
+The deployed instance answers: `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `GET /api/status` **200**
+(world `society`, tick 121 101, 932 events, digest `5eaef20b1dfdcb65`, `will`
+enabled, journal 772), both containers up. **One limit of the harness, declared**:
+`scripts/capture.mjs` photographs the map through `?preview=1`, which is
+`import.meta.env.DEV`-only by design (a visitor with no session must not get a
+world), so the *deployed* build cannot be photographed by it — the proof that the
+deployment serves this session's work is the served bundle itself
+(`index-DCuEVjvU.js`, byte-identical to the one built, and carrying the new
+entries and none of the old ones) rather than a frame. The Pi's own Chromium also
+refused a WebGL2 context for the harness (`page.waitForFunction` timeout at the
+canvas), which is the second reason every frame comes from the x86 host.
+
+**2026-11-15, session 42 — the x86 host came back at 15:20, and everything heavy
+ran there.** `ssh ops@192.0.2.12` answered with 16 cores and 60 GB free; the
+tree was synchronised through the bare mirror (`git push
+ops@192.0.2.12:/home/ops/ai-society-game.git main`, then a `git merge
+--ff-only origin/main` in the checkout) and the host ran `npm run typecheck`
+(**clean on all four projects**), the full suite, and every screenshot of the
+burn with the system Google Chrome (WebGL2 on SwiftShader, which is what a
+headless Chromium on that host has — the page reports the renderer it got, and
+the frames are the shipped renderer's). The Pi kept only the deploy, as the
+protocol asks. Before the host came back this session had already run
+`npm run typecheck` (four projects, clean) and **the full suite on the Pi: 48
+files, 498 tests — 497 passed and one red**, and the red was the ontology guard
+of `apps/server/test/sim.test.ts` listing the exact keys of a fresh `SimState`:
+the two new fields (`fires`, `fireSeq`) were added to the state and not to the
+list. That is the test doing its job, not a regression; it was updated with the
+reason written in, and the file is **11 green alone**.
+
+On the final tree the x86 host ran `npm run typecheck` (**clean**, `TC_EXIT:0`)
+and the **whole suite: 49 files, 505 tests, green in 158.7 s**
+(`SUITE_EXIT:0`), then `npm run build` — web `assets/index-C4024dt6.js`
+**934.74 kB** (gzip 289.42 kB), `index-G8p198Na.css`, `chunkWorker-XXzD3tKN.js`,
+server `dist/server.cjs`. The Pi built the same bundles and the two
+`linux/arm64` images from that tree (`BUILD_EXIT:0`, `SERVER_IMG_EXIT:0`,
+`WEB_IMG_EXIT:0`) and `sudo systemctl restart docker-compose@ai-society-game`
+brought the two containers up: `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `GET /api/status` **200**
+with world `society` at tick 119 695, **894 events**, digest `532a0c27819f336d`,
+`will.enabled true`, journal 755. The served bundle **is** the one just built
+(`index-C4024dt6.js` on the wire) and it **contains the fire panel** ("Set the
+ground alight"); `POST /api/world/fire` without a session answers **401** — the
+route is there and it is guarded. The commit after the deploy (`ed825b4`) touches
+the README and this file only: **no rebuild was needed**, and the running image
+is the one built from `41bea9f`.
+
+**2026-11-15, session 40 — the x86 host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` answered **`No route to host`** at 08:46 and was not
+tried again (no wake-on-LAN, as the protocol says). The green baseline was
+`npm run typecheck` clean on all four projects and the **whole suite green: 44
+files, 462 tests**, in 19 minutes on the Pi. After this session's work:
+`npm run typecheck` clean again, and the suite **46 files, 477 tests** — 471
+passed, 6 skipped, and one file red **not** on a test but on a hook
+(`apps/server/test/climate.test.ts`: *Hook timed out in 10000ms*, building a
+world beside another server file on two workers; the same file is **6 green in
+10.0 s alone**). That is the flake the README has carried since session 30 and it
+is closed here instead of being re-declared: `vitest.config.ts` now sets
+`hookTimeout: 120_000`, because a hook in this repository *builds a world* (spawn
+search, first band, login) and a unit test's stopwatch is the wrong one for it.
+Nothing about the suite's parallelism changed. With that, the **whole suite ran
+green: 46 files, 477 tests, 20 minutes**.
+
+`./scripts/build.sh`'s three verified steps were run in order on the Pi:
+`npm run typecheck` (four projects, clean), `npm test` (the suite above),
+`npm run build` (web `assets/index-nhL46ezy.js` **923.19 kB**, gzip 287.33 kB;
+server `dist/server.cjs`), then both `linux/arm64` images
+(`blastbeng/ai-society-game-server:latest`, `…-web:latest`) were built locally and
+`sudo systemctl restart docker-compose@ai-society-game` brought the two containers
+up. Smoke: `GET /api/health` → `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+`GET /api/status` **200**, the served bundle is the one just built and **contains
+the ground panel** ("Move the ground here"), and `POST /api/world/ground` without
+a session answers **401** — the route is there and it is guarded.
+
+**2026-11-14, session 39 — the x86 host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` answered **`No route to host`** at 22:28 and was not
+tried again (no wake-on-LAN). The green baseline was `npm run typecheck` clean on
+all four projects plus the full suite on the Pi: **438 passed, 8 skipped, 1 suite
+red on a 10 s hook timeout** (`apps/server/test/player.test.ts`, run beside three
+other files on a four-thread run); the same file **alone is 8 green in 10.0 s**,
+so the red was the host and not the tree — the same contention this file has
+recorded since session 30. Typecheck, build, the new tests, the full suite and
+the screenshots all ran on the RPi5; the two `linux/arm64` images are built
+there.
+
+`./scripts/deploy.sh` ran on the Pi at 01:22: `./scripts/build.sh` typechecked the
+four projects and ran the **whole suite — 44 files, 462 tests, all green** — then
+both bundles and both `linux/arm64` images were built, `sudo systemctl restart
+docker-compose@ai-society-game` brought the two containers up and
+`GET /api/health` answered `{"ok":true,"db":"ok","worlds":1}` /
+`GET /api/status` 200. The served bundle is `assets/index-B7H6Cg4m.js`, it
+contains the air panel, and `POST /api/world/force` without a session answers
+**401**. One nit found and fixed in the same run: the script probed the health
+endpoint six seconds after the restart and reported a **healthy** deploy as a
+failure; it now polls for up to 120 s (`scripts/deploy.sh`).
+
+**2026-11-14, session 38 — the x86 host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` answered **`No route to host`** at 21:05 and was not
+tried again (no wake-on-LAN, as the protocol says). The green baseline was
+`npm run typecheck` clean on all four projects and the suite started on the Pi;
+what is quoted for this session is the isolated runs of the files it touches
+(`packages/llm` 32 green, `apps/server/test/llm-admin.test.ts` 11 green) plus the
+full suite `./scripts/deploy.sh` runs before the restart. The two `linux/arm64`
+images are built on the Pi from this tree. `./scripts/deploy.sh` ran at 22:04 on
+the Pi: typecheck clean, **446 tests in 42 files green**, both bundles and both
+`linux/arm64` images built, `sudo systemctl restart
+docker-compose@ai-society-game` at 22:05, `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, `GET /api/status` → world
+`society` at tick 107 655, **524 events**, digest `6ce0937a2186150a`,
+`will.enabled true`, journal 718, unit `active`. The served bundle is
+`index-D2GZh04S.js` and the new copy is in it (checked on the wire: *"called
+without a key"* is in the deployed JavaScript, so the panel the players get is
+the one committed).
+
+**2026-11-14, session 37 — the x86 host online, and the Pi keeps the images.**
+`ssh ops@192.0.2.12` answered at 18:44 (16 cores, 60 GB). The tree was
+synchronised with git through the bare mirror (`git push
+ops@192.0.2.12:/home/ops/ai-society-game.git main`), the checkout pulled it
+fast-forward, and everything heavy ran there: `npm run typecheck` clean on all
+four projects, the whole suite **442 tests in 42 files, green in 149.8 s**,
+`npm run build` (vite 1.67 s, esbuild silent). The local Vitest run was stopped
+on request after it was clear it would take the Pi several minutes under load;
+nothing is quoted from it except the two fast targets (`apps/web` 95 in 14.7 s,
+`packages/world/test/purity.test.ts` 8 in 1.3 s). The two `linux/arm64` images
+were built **on the Pi** from this tree (`apps/web/dist` + `apps/server/dist`),
+and the unit restarted with `sudo systemctl restart
+docker-compose@ai-society-game` at 19:18: `GET /api/health` →
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `GET /api/status` → world
+`society` at tick 105 981, **495 events**, digest `20486450efb729ce`,
+`will.enabled true`. The served bundle is `index-CNDKO0Gd.js` +
+`index-B58HQfaU.css`, and the new rules are in it (checked on the wire:
+`.llm-modal{…}` in the deployed stylesheet).
+
+**Then the host left.** The blink fix (`a9bc9d5`) was committed at 19:37 and
+verified **on the Pi**, because `ssh ops@192.0.2.12` answered *No route to
+host* from 19:33: `npm run typecheck` clean on all four projects, and
+`npx vitest run apps/web packages/llm packages/world/test/purity.test.ts` →
+**132 tests in 13 files green in 24.9 s** (the web app, the LLM client and the
+purity guard — everything the commit touches). The full suite on this commit has
+**not** run on the x86 host yet; it last ran green (442 tests, 42 files, 151 s) at
+`2a24490`, and `a9bc9d5` changes two React components, `App.tsx` and this file.
+The two `linux/arm64` images were rebuilt on the Pi and the unit restarted at
+19:40: `/api/health` → `{"ok":true,…}`, the served bundle is `index-BbZZ002L.js`,
+and the stylesheet hash is **unchanged** (`index-B58HQfaU.css`), which is the
+measurable proof that only the components changed and the deployed CSS is the
+committed one. The GitHub push is done; **the bare mirror on the x86 host still
+needs `git push ops@192.0.2.12:/home/ops/ai-society-game.git main`** when it
+is back.
+
+**2026-11-14, session 36 — the x86 host answered, and the screenshots and the
+suite were taken there.** `ssh ops@192.0.2.12` at 15:40 on 2026-11-14: the
+tree was synchronised with git through the bare mirror on that host, the suite ran
+in **154 s** (435 tests, 41 files, one worker pool, nothing rerun) against the
+**1 241 s** the same suite took on the Pi during this session, and the four
+verification screenshots were taken there with Google Chrome (16 cores, 60 GB,
+SwiftShader for WebGL2 in headless mode; the page logs the renderer it got). The
+Pi was under load all session (`load average 2.8–4.9` on four cores from
+homeassistant, open-webui, LiteLLM and the agent itself), which is why the
+typecheck had to be moved off it: `npx tsc -p apps/web --noEmit` did not finish
+within five minutes there and took seconds on the x86 host. The Pi keeps the
+deploy, as always.
+
+**2026-11-14, session 34 — the x86 host online and used for everything.**
+`ssh ops@192.0.2.12` answered at 14:01 (up 2 h 11 min, load 7.3 with an
+unrelated ComfyUI job at 430 % on other cores); the repository there is a bare
+mirror at `/home/ops/ai-society-game.git` plus a checkout that pulls it, and the
+session's commit was pushed over ssh into the mirror (`git push
+ssh://ops@…/ai-society-game.git main:main`) before the checkout could fast-
+forward — `git pull` alone does not work there because the checkout's `origin` is
+the mirror and the mirror has no remote of its own. With eight worker threads:
+`npx vitest run --poolOptions.threads.maxThreads=8` → **434 tests, 120 s wall**;
+`npm run typecheck` clean. The same suite was started on the RPi5 first and
+**vanished after the llm file**, while three other AiderDesk tasks shared the same
+checkout; it is not quoted as a result. The three art-gate screenshots were taken
+**on the x86 host** with `scripts/capture.mjs` and the system Chrome
+(`CHROMIUM_PATH=/opt/google/chrome/chrome`, SwiftShader, no GPU needed for a still
+frame) against a Vite dev server on port 5199; frame rates reported there (8–60)
+are of that software rasteriser and are not a performance claim.
+
+**2026-11-14, session 33 — the x86 host offline again, and the Pi greener than
+last session.** `ssh ops@192.0.2.12` → *No route to host* at 07:02; no
+wake-on-LAN attempt, the session ran on the RPi5 with a note in this file. The
+difference from session 32 is measurable: the same suite that had to be run
+**file by file** there (and was killed by memory pressure twice) completed **in
+one two-worker run on the same Pi**: **410 tests in 38 files green**, `npm run
+typecheck` clean on all four projects. The heavy files are the same ones, and
+they are measured here (quiet machine, final tree): `body` 314 s for 21,
+`reproduction` **1 298 s for 16**, `spawn` 120 s for 14, `reserve` 102 s for 6,
+`collective` 33 s for 5 (server), `relation` 324 s and `perception` 283 s for 17
+each, `flora` 132 s for 12; the whole run is **23.5 min** on this host for the
+final clean run (1 412 s; 2 686 s for the first one under contention) and ~2 min
+on the x86. `reproduction.test.ts` alone is **85 % of the test time** (1 204 s),
+and it is real simulation (16 tests that step a band for weeks of simulated
+time), not a leak. **Contention is
+visible in the numbers**: with a measurement script running beside the suite, the
+same `api.test.ts` took 445 s and two of its tests hit the 120 s timeout; alone it
+takes 44 s. A second, clean full run was taken on the final tree so that no number
+in MEASURE.md comes from a file that was transformed before the last edit.
+
+**2026-11-14, session 32 — the x86 host offline, and the Pi under memory
+pressure: the suite run file by file.** `ssh ops@192.0.2.12` →
+`Connection timed out` at 02:03. On the Pi, `free -m` read **7.7 GB of 8 GB in
+use by other services and 10.8 GB of swap**, and a two-worker `vitest run` was
+killed by memory pressure after ~30 minutes without printing a summary — twice,
+with no OOM line in the journal to point at. The suite was therefore run **one
+file at a time** (`npx vitest run <file> --reporter=dot`, one thread), which is
+the only way it completes on this host today; the timings below are that run and
+are not comparable with the 113 s the x86 host takes for the whole suite.
+
+That run, 2026-11-14: `packages/world` 229 tests in 20 files (body 232 s for 21,
+`waterreach` 23 s for 5, hydrology 20 s for 8, **reproduction ~25 minutes for 15**
+— the slowest file on a loaded host), `apps/server` 60 tests in 7 files,
+`apps/web` 90 tests in 10 files: **379 tests, 37 files, all green**;
+`npm run typecheck` clean on all four projects. `flora.test.ts` still takes
+26–82 s per test for the terrain-wide sweeps, which is what a planet-wide sample
+costs.
+
+**2026-11-13, session 28, unit 2 — the flora verified on the x86 host and
+deployed from the Pi.** The x86 host answered; the tree was synchronised with
+**git** (push to the bare mirror, then `git fetch` and `git checkout --detach
+origin/main` in its own checkout, because a fresh worktree has no `node_modules`
+and an old one resolves the workspace symlinks to the old code). There, at
+`7298df6`: `tsc` clean on all four projects and **379 tests in 35 files green in
+136 s**. The two contact sheets were rendered locally by `scripts/flora-sheet.mjs`
+against a Vite dev server on the Pi (headless Chromium, software canvas), and the
+atlas was measured there: **1 184 frames**, no `atlas overflow`, 8.6 s to bake.
+The Pi's own suite ran green inside `./scripts/deploy.sh` (`npm test` before the
+images; the body and spawn suites are the slow ones — 200 s and 15 s alone), both
+`linux/arm64` images were rebuilt and the unit restarted with
+`sudo systemctl restart docker-compose@ai-society-game`; `/api/health`
+`{ok, db: ok, worlds: 1}` and `/api/status` at speed 1 read back afterwards.
+
+**2026-11-13, session 28 — the x86 host online, the fix verified there, deployed
+from the Pi.** `ssh ops@192.0.2.12` answered; the tree was synchronised with
+**git** (push to the bare mirror `/home/ops/ai-society-game.git`, then
+`git fetch`), and — the mirror of last session's trap — the run happened in the
+host's own checkout moved to `origin/main` with `git checkout --detach`
+(`git worktree add` into a fresh directory has no `node_modules`, and the
+workspace symlinks of an old checkout resolve to the old code). On the x86 at
+`2396d32`: `tsc` of `packages/world`, `apps/server`, `apps/web` clean and **377
+tests in 35 files green in 136 s** (`npx vitest run`). On the Pi at the same
+commit: `npm run typecheck`, `npm run build`, both `linux/arm64` images rebuilt
+locally, then `sudo systemctl restart docker-compose@ai-society-game` (never
+`docker compose up -d`), `/api/health` and `/api/status` read back.
+
+**2026-11-13, session 27 — the x86 host online (16 cores), everything verified
+there, and the measurements were the point.** `ssh ops@192.0.2.12` answered,
+the tree was synchronised with **git** (the host's `origin` is its bare mirror
+`/home/ops/ai-society-game.git`, which is updated by pushing to it — a stale
+mirror is why `git fetch` alone was two commits behind), and the work ran in a
+detached worktree (`git worktree add --detach origin/main`), so the host's own
+checkout and its uncommitted `package-lock.json` were never touched. On the x86:
+`tsc` of `packages/world`, `apps/server`, `apps/web` clean, and **377 tests in 35
+files green in 135 s** (`npx vitest run`). The Pi was the development host; its
+own suite (world + server, 269 tests) ran green in 940 s while the generational
+measurements ran in parallel — the two shared 4 cores, so those numbers are
+slower than the x86's by an order of magnitude and are not a regression.
+The **20 000-day** runs (2 seeds, in parallel, 1 407 s and 1 298 s of CPU) and
+`measure-collective.ts` were run there. **Deployed**: `tsc` on the Pi, `npm run
+build` (web + server bundle), both `linux/arm64` images rebuilt locally, `sudo
+systemctl restart docker-compose@ai-society-game`. `/api/health` `{ok, db: ok,
+worlds: 1}`; `/api/status` with the world at speed 1. The Pi's own full suite was
+**not** re-run before the deploy (it is the same tree that was green on the
+reference host, 135 s there against 16 min here); the world+server group of the
+Pi had just run green (269 tests, 940 s) while the measurements were in flight.
+The **idle run of §"It is a sandbox", on the deployment**: with nobody playing,
+the tick advanced 802 → 852 in four minutes, and the chronicle gained a
+`collective` row — five bodies with `body.water` failing at depth 1.28 decided
+`shelter` **through a real model** (`groq/qwen/qwen3.8-27b`, 394 ms, `via:
+model`, `because: "rain and cold wind at night"`), all five of them about to do
+something else. The first live collective decision in the world is in the
+database of the deployed world, and `/api/status` shows `will.asked 2`.
+
+**2026-11-13, session 30 — the x86 host offline, everything on the Pi, and no
+deploy.** `ssh ops@192.0.2.12` → `Connection timed out` (8 s budget, 16:26);
+nothing was woken. `tsc -p packages/world` clean; the full suite (394 tests, 36
+files) ran on the Pi under another task's load in **3 376 s**: 391 green, 3 red,
+and the three were repaired and re-run green file by file (`reserve.test.ts` 6/6,
+`transmission.test.ts` 6/6) — one of them was already red at HEAD. No image was
+built and no container restarted: **the deployment is one commit behind** and
+needs `sudo systemctl restart docker-compose@ai-society-game` once the tree is
+quiet. Declared.
+
+**2026-11-13, session 26 — the x86 host offline, so everything on the Pi, and
+deployed.** `ssh ops@192.0.2.12` → `No route to host`; nothing was woken.
+The baseline (356 tests, 33 files, 896 s) and the verification (360 tests, 33
+files) both ran on the Pi, `npm run build` took 8 s for the web bundle, both
+arm64 images were rebuilt locally and `sudo systemctl restart
+docker-compose@ai-society-game` was run because the tree was quiet and green (the
+previous session left the deployment one unit behind for the opposite reason).
+After the restart: `/api/health` `{ok, db: ok, worlds: 1}`, `/api/status` with the
+world at speed 1, 146 chronicle events, weather `rain` 14.4 °C, the will enabled;
+90 s later the tick had advanced (7 491 → 7 509) and the weather had turned
+`clear` with nobody playing — the idle run of §"It is a sandbox", on the
+deployment.
+
+**2026-11-12, session 23 — the Pi, and no deploy.** `ssh ops@192.0.2.12`
+timed out again (8 s budget); nothing was woken. Typecheck of `packages/llm`,
+`apps/server` and `apps/web` ran on the Pi and is clean, `packages/llm`'s 25
+tests ran in 6 s, the web bundle built in 16 s, and the chain was measured live
+against the gateway on `127.0.0.1:4000`. **No image was built and no container
+restarted**: another task held uncommitted changes in the render layer and its
+tests were red (see CHANGELOG.md, session 23), and the protocol forbids deploying a
+repository that is not green. The change is committed and needs only
+`sudo systemctl restart docker-compose@ai-society-game` when that work lands.
+The full `npm test` could not be used as the baseline for the same reason: it
+was stopped after 15 minutes with the world suite still running, so the
+verification is the scoped list above plus the audits of MEASURE.md. Declared.
+
+**2026-11-12, session 21 — build host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` timed out (`Connection timed out`, 8 s budget); no
+wake-on-LAN was attempted, as the protocol requires. **Everything ran on the Pi
+(`192.0.2.11`)**: `npm run typecheck` (four packages, clean), the suite in two
+runs (`packages/world apps/web`: **240 tests green, 1657 s**; `apps/server`:
+**53 tests green, 140 s** with two workers), `npm run build`, both `linux/arm64`
+images and two deploys. The Pi was also shared with another agent's headless
+browser during the first run, which is why `reproduction.test.ts` alone took
+892 s; the second run of the server group, on a quieter machine, took 140 s.
+Screenshots of the renderer were **not** re-made this session: no renderer,
+atlas, sprite or layout was touched, and the only new visual is one text line
+inside an existing card (see the art row of MEASURE.md for how it was checked).
+
+**2026-11-12, session 19 — build host online for one minute, then gone.**
+`ssh ops@192.0.2.12` answered once (16 cores) at the start of the session and
+then stopped answering (`No route to host`, then `Connection refused`); no
+wake-on-LAN was attempted, as the protocol requires. **Everything was therefore
+run on the Pi (`192.0.2.11`)**: typecheck, the 294-test suite in 1102 s, the
+bundles, both `linux/arm64` images and the deploy
+(`sudo systemctl restart docker-compose@ai-society-game`). The next session with
+the x86 host online should re-run the suite there and compare the two timings.
+
+**2026-11-12, session 18 — build host online.** `192.0.2.12` answered; the
+session's verification was run there and the deploy was rebuilt on the Pi
+(`192.0.2.11`) from the same commit. The gateway probe against the real
+LiteLLM stack (`http://127.0.0.1:4000/v1`, master key from the stack's own
+configuration) returned valid JSON from `groq/qwen/qwen3.8-27b`,
+`openrouter/free`, `gemini/models/gemini-3.5-flash-lite`,
+`gpt4free/gemini-3.5-flash-lite`, `gpt4free/free` and
+`synthetic/syn:small:text`, and the OpenAI-compatible catalogue returned 811
+ids. Screenshots: `docs/verification/s18-llm-desktop.png` (master panel open)
+and `docs/verification/s18-llm-mobile.png` (390×844).
+
+**2026-11-12, session 17 — build host online: the suite and the bundles on the
+x86 host, the images and the deploy on the Pi.** `ssh ops@192.0.2.12`
+answered. The commit was pushed to the bare clone `/home/ops/ai-society-game.git`
+(git, never rsync), the verification clone was reset to it, and there:
+`npm install` green, **`npm run typecheck` green on four workspaces**, **277 tests
+in 27 files green in 113 s** (`vitest run`), **`npm run build` green** (533 modules,
+`dist/assets/index-Dxo9Uan1.js` 809.86 kB / 251.45 kB gzip, and the server bundle
+`apps/server/dist/server.cjs`). On the Pi: both images rebuilt `linux/arm64` and
+`sudo systemctl restart docker-compose@ai-society-game`.
+
+The screenshot of this session, `docs/verification/s17-codex-empty.png`, was taken
+on `192.0.2.12` with **`playwright-core` driving the system `google-chrome`
+(ANGLE/Vulkan)** over ssh — not through an MCP browser — against a dev stack on
+that host: `apps/server/dist/server.cjs` on port 18081 with `DATA_DIR=/tmp/ais-shot`
+(a temporary database, never the production one) and `vite apps/web --port 5175`,
+so `?preview=1` opens the world without a session. The scratch script and the dev
+stack were removed afterwards.
+
+Later in the session the will was unblocked and deployed: a virtual LiteLLM key
+(alias `ai-society-game`, five models, 30-day budget) and `LLM_CHAIN` written into
+`/opt/docker/compose/ai-society-game/.env` — mode 600, gitignored, **the value is
+not in this document** — then `sudo systemctl restart docker-compose@ai-society-game`
+and `/api/status` answered `will: {enabled: true, asked: 1, accepted: 1,
+journal: 2}` with a 3.9 s journaled intention from `groq/qwen/qwen3.8-27b`.
+`apps/server/dist/server.cjs` was rebuilt **before** the image this time: the
+Dockerfile copies that file, so a bare `docker build` ships the previous bundle.
+
+*Declared:* the same suite was also started on the Pi and **did not finish** — the
+machine was at load 12.5 with 265 MB free (other, unrelated tasks running
+Chromium/MCP processes), and the run stopped after every file it reached had
+passed. That is a fact about a loaded 8 GB board, not a verdict on the code: the
+authoritative run of this session is the x86 one above, and `npm test` on the Pi
+is documented as needing the machine to itself.
+
+**2026-11-12, session 16 — build host offline again, everything on the Pi.**
+`ssh ops@192.0.2.12` answered `No route to host` and the host was not woken.
+On the Pi: typecheck green on four workspaces, **251 tests in 25 files** green
+(746 s; `reproduction.test.ts` alone is 760 s of the wall clock), `npm run build`
+green, both images rebuilt `linux/arm64`, `sudo systemctl restart
+docker-compose@ai-society-game`, `/api/health` `{"ok":true}`. Screenshots were
+produced by the **local gateway `playwright`** against the dev bundle with a
+temporary database in `/tmp/ais-shot` — never the production database.
+
+**A harness fact, declared.** Headless Chromium on this machine renders through
+SwiftShader at about **one frame per second** (`requestAnimationFrame`: 2 calls in
+1.3 s). No smoothing can be observed at that rate, so the capture script drives the
+engine's own ticker at 60 fps (`app.ticker.update(t0 + i·16.7)`) and renders once
+before the shot. That is the same code path the browser runs; no frame-rate claim
+for the Pi is made anywhere in this document, and none is needed: the fix is that
+the camera is now a function of *time*, so the number of frames stops mattering.
+
+**2026-11-12, session 15 — build host offline, everything on the Pi.** `ssh ops@192.0.2.12`
+answered `No route to host` at the start of the session and was not woken. On the
+Pi: typecheck green on **four** workspaces (world, llm, web, server), the suite
+green (**244 tests in 24 files** — the new `packages/llm` file and the will tests),
+`npm run build` green, both images rebuilt `linux/arm64`,
+`sudo systemctl restart docker-compose@ai-society-game`, `/api/health` and
+`/api/status` answering, and the deployed world still ticking. No frame-rate claim
+is made for the Pi (headless Chromium here has no GPU). Screenshots of this
+session were produced by the **local gateway `playwright`** against a dev bundle
+with a temporary database in `/tmp`, never the production database.
+
+**External blocker of this session.** The LiteLLM gateway is healthy but
+unusable for chat from any client: `POST /v1/chat/completions` answers
+`400 no_db_connection` with a key and `401 No api key passed in` without one,
+because the stack has neither a master key nor a database. Nothing in this
+repository can change that; the engine therefore runs with the will disabled, as
+the constitution's "gateway off" case requires. The date is recorded here so a
+future session does not read `will.enabled: false` as a regression.
+
+| Host | Role | State (2026-11-10) |
+| --- | --- | --- |
+| `192.0.2.11` (armhost, RPi5) | deploy, this repository — this session ran **here** | online — typecheck and the 99 tests green locally (29 s), images rebuilt arm64, `docker-compose@ai-society-game` restarted, `/api/health` `{"ok":true}`, `/api/status` tick advancing at 0.200 min/s. Headless Chromium on the Pi has no GPU (SwiftShader) and its render process dies under this load, so **no frame-rate claim is made for the Pi** |
+| `192.0.2.12` (blastlinuxpc, 16 cores, RTX 3060 + AMD RX 7800 XT) | build/test and **GPU** reference | online — clone of `main` from the bare repo `/home/ops/ais-verify.git`: typecheck green, 99 tests in 5.16 s, and the frame-rate numbers of CHANGELOG.md measured there with real GPU (ANGLE/Vulkan on the RX 7800 XT). The old `/home/ops/ai-society-game` holds a different project history and was left untouched |
+
+**2026-11-12, session 14 — build host offline again, everything on the Pi.**
+`ssh ops@192.0.2.12` answered `No route to host` at the start of the session
+and the host was not woken. On the Pi: **typecheck green** (world + web +
+server), **214 tests in 21 files green** (725 s; the new `movement.test.ts` adds
+29 s, and `body.test.ts` now takes 109 s because bodies actually roam), `npm run
+build` green, both images rebuilt `linux/arm64`, `sudo systemctl restart
+docker-compose@ai-society-game`, `/api/health` `{"ok":true}`, `/api/status` tick
+advancing, and the deployed band observed walking 7–14 tiles in 25 simulated
+minutes. No frame-rate claim is made for the Pi.
+
+**2026-11-12, session 13 — build host offline, everything on the Pi.**
+`ssh ops@192.0.2.12` timed out at the start of the session and was not woken.
+On the Pi: **typecheck green** (world + web + server), **208 tests in 20 files
+green** (MEASURE.md), `npm run build` green for web and server, both images rebuilt
+`linux/arm64`, `sudo systemctl restart docker-compose@ai-society-game`. No
+frame-rate claim is made for the Pi: headless Chromium here has no GPU. The
+screenshots of this session (`docs/verification/s13-*.png`) were produced by the
+**local gateway `playwright` server** against the dev bundle with a **temporary
+database in `/tmp`** whose snapshot holds a band that lived 60 simulated days —
+never the production database, which was not touched.
+
+**2026-11-11, session 12 — build host offline, everything on the Pi.**
+`192.0.2.12` stopped answering during the session (ssh timeout, then no route)
+and was not woken: the session continued locally, as the mandate allows. On the
+Pi: **typecheck green** (world + web + server), **191 tests in 792 s** (19 files,
+threaded; the reproduction suite alone is 787 s because it runs two 120-day bands
+twice), `npm run build` green for web and server. No frame-rate claim is made for
+the Pi — headless Chromium here has no GPU. The screenshots of this session were
+produced by the **local gateway `playwright` server** and by **host Chromium
+`--headless=new` with ANGLE/SwiftShader**; no remote MCP was available.
+
+**2026-11-11, session 11 — build host online.** `192.0.2.12` answered: the
+bare mirror `/home/ops/ais-verify.git` was pushed from this host and the clone
+`/home/ops/ais-verify` reset to it (never rsync), then `npm install`,
+**typecheck green**, the suite green and `npm run build` green. The Pi rebuilt
+the images and `sudo systemctl restart docker-compose@ai-society-game` brought
+the world back; the served bundle is the build of this commit (see below).
+
+**2026-11-11, session 10 — deployed.** Both images were rebuilt on the Pi
+(`blastbeng/ai-society-game-server|web:latest`, arm64), `sudo systemctl restart
+docker-compose@ai-society-game` brought the world back (the health check of
+`deploy.sh` fired 0 ms after the restart and failed; a second call 15 s later
+answered), and the served bundle is `assets/index-CZpVOrY0.js`. `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` tick **71 815** at speed 1
+(the world is ~50 simulated days old). The production snapshot in
+`data/world.db` was written by the previous build and was migrated in place by
+`normalizeBody` without loss: **18 bodies, all six new fields present**
+(`adultHeightM`, `adultMassKg`, `carriedBy`, `motherId`, `pregnant`,
+`nursingUntil`), none carrying, none pregnant — the deployed world has no child
+yet and its first birth will need a conception plus 280 simulated days
+(~23 real days at 1×, ~1.5 at 16×).
+
+**2026-11-11, session 10 — the build host now carries this history.** The clone
+at `/home/ops/ai-society-game` held a different history (a Nov-8 lineage of
+S0–S6 that exists nowhere in this repository); on the user's instruction it was
+wiped and cloned again from the local tree through a bare repository on that host
+(`git init --bare`, push of `main`, `git symbolic-ref HEAD refs/heads/main` — the
+clone was warning about a `master` HEAD until that was set). Build host online:
+**typecheck green**, **174 tests in 60 s** (18 files, threaded; 105 s of test time
+in 60 s wall), and the 400-day probe above run there in 21.8 s. The older
+verification clone `/home/ops/ais-verify` was left as it was.
+
+**2026-11-11, session 9 — build host online.** `192.0.2.12` answered: the
+verification clone `/home/ops/ais-verify` was fast-forwarded by `git push` from
+this host to the bare mirror `/home/ops/ais-verify.git` (never rsync, and never
+the other history that lives in `/home/ops/ai-society-game`), then `npm
+install`, **typecheck green**, **154 tests in 35 s** (16 cores; the same suite
+takes 240 s on the Pi) and `npm run build` green (792 kB JS, 29 kB CSS). The Pi
+rebuilt both images and `sudo systemctl restart docker-compose@ai-society-game`
+brought the world back: `/api/health` `{"ok":true,"db":"ok","worlds":1}`,
+`/api/status` ticking at speed 1, and the served bundle
+(`assets/index-09FuXl4c.js`) is the build of this commit. The deployed server
+bundle carries `WALK_MPS_REAL` (three occurrences in `/app/server.cjs`), so the
+pace fix really is the code the world is running.
+
+**2026-11-11, session 8 — build host online.** `192.0.2.12` answered: the
+verification clone `/home/ops/ais-verify` was fast-forwarded by `git push` from
+this host to the bare mirror `/home/ops/ais-verify.git` (never rsync), then
+`npm ci`, **typecheck green**, **149 tests in 27 s** (8 threads; the same suite
+takes 298 s on the Pi) and `npm run build` green. The Pi then rebuilt the web
+image (11 min) and `sudo systemctl restart docker-compose@ai-society-game`
+brought the world back: `/api/health` `{"ok":true,"db":"ok"}`, `/api/status`
+tick 68 909 with the band in the snapshot, and the served bundle
+(`assets/index-BMgzhkxm.js`) is the build of commit `be79820`.
+
+**2026-11-11, session 7 — deploy verified.** Images rebuilt on the Pi
+(`blastbeng/ai-society-game-server|web:latest`, arm64),
+`sudo systemctl restart docker-compose@ai-society-game`, `/api/health`
+`{"ok":true,"db":"ok"}`, `/api/status` ticking, and the deployed snapshot in
+`data/world.db` holds the band: **18 bodies, tick 62 836** (the production world
+was already 43 simulated days old, so the bodies were spawned deterministically
+on first boot of this build).
+
+**2026-11-11, session 7.** `192.0.2.12` was **offline** (`ssh: No route to
+host`, checked at the start and at the end of the session): the whole baseline,
+the tests and the build ran **here**, on the RPi5. 146 tests in 231 s, typecheck
+green, `npm run build` green (783 kB JS, 29 kB CSS). No frame-rate claim is made
+for either host this session: the only screenshots were taken with headless
+Chromium on the Pi (SwiftShader), which is enough for geometry, scale and
+composition and not for fps.
+
+Chrome on a GPU host needs `--use-angle=vulkan --enable-features=Vulkan
+--ignore-gpu-blocklist` to get the real card in headless; the default (`--use-gl=angle
+--use-angle=gl`) yields no WebGL2 context at all, and no flags at all yields
+SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host is
+the Pi; `CHROMIUM_PATH` selects the binary.

@@ -38,7 +38,7 @@ run in `apps/server/test/sim.test.ts`.
 ### 2026-11-03 — The world is unbounded and the state is never truncated
 
 Chunk streaming, hydrology windows and atlas sizes limit *detail*, never
-existence. Every `MAX_`/cache/`slice` in the tree is annotated in README §6.
+existence. Every `MAX_`/cache/`slice` in the tree is annotated in MEASURE.md.
 
 ### 2026-11-03 — Biomes are physical, not written
 
@@ -694,7 +694,7 @@ and is a pure function of the seed.
 **Trade-off accepted.** The mass change moves BMR and every store capacity by up
 to ±10 % for the affected bodies, i.e. it moves the energy budget the survival
 measurements of sessions 29–32 were taken on. The full suite was re-run on the
-new numbers (see README §6) and the band's first day is green; a deep-time
+new numbers (see MEASURE.md) and the band's first day is green; a deep-time
 demography run on the corrected bodies is the first verification the next unit
 owes.
 
@@ -1554,7 +1554,7 @@ boot.
   model is choosing one that exists rather than typing a hope; the chain specs
   are still free text, because a chain is an operator's decision, and a wrong id
   is now *named* at the moment it is typed instead of failing silently at night.
-- The evidence is a measurement, not a memory: README §5 (session 19) carries the
+- The evidence is a measurement, not a memory: CHANGELOG.md (session 19) carries the
   latency table, and the next session that sees a default time out must re-run
   `/v1/models` before changing anything else.
 
@@ -3076,7 +3076,7 @@ and the compass read) and displaces the cloud's ground point by
 the source's azimuth, through `groundRunToScreen`. Consequence: the offset is
 zero at the zenith, longest at a low sun, walks round through the day and
 changes side between morning and afternoon — asserted in the tests and measured
-on the running renderer (README §5, the table of one day). The height is the
+on the running renderer (CHANGELOG.md, the table of one day). The height is the
 *drawing's* deck height, not a physical altitude, because this projection
 compresses height about ten times against the ground; that is declared in the
 parameter's own docstring.
@@ -3167,7 +3167,7 @@ text value is a phrase. They are bounds of a description, not of the number of
 concepts, holders or inventions, and that number stays unbounded.
 
 **Consequence measured, not argued.** On the shipped module the boundary table
-in README §5 (session 48): 16 properties accepted intact / 17 refused; 32-char
+in CHANGELOG.md (session 48): 16 properties accepted intact / 17 refused; 32-char
 key intact / 33 refused; 48-char text intact / 49 refused; a nested value
 refused; an array refused. Every one of the "before" cells was produced by the
 old code in the red run of the same test that now passes.
@@ -3357,7 +3357,7 @@ and a hungry body with nothing above `BODY.EDIBLE_FOOD` in reach aimed at the
 richest ground it could see. It worked: the band covered **2.5–13×** the ground
 while walking **20–30 % less** (six runs, ablation = the same code with the meal at
 infinity, which reproduces the pre-unit numbers to the digit on seed 1234; the
-table is in README §5).
+table is in CHANGELOG.md).
 
 **Decision (binding): a band may travel only as a band, and only on ground that is
 cheap to make.** Two blockers, both measured, neither a matter of taste:
@@ -3390,7 +3390,7 @@ body with nothing edible in reach does not set out) — the defect asserted, so
 "the band stays" can never again be mistaken for "the band never needed to move".
 
 **What was deleted.** The home move, the `rich` sweep of `scan` and
-`BODY.HOME_MEAL_KCAL`, with their numbers left in README §5 and here. Also fixed:
+`BODY.HOME_MEAL_KCAL`, with their numbers left in CHANGELOG.md and here. Also fixed:
 the red test session 50 committed (`ontology.test.ts`, `0.91` where the
 technique's factor is `1.4` — the second arm read the food tile in the first arm's
 world and was placed on a poorer one, exactly `TAKE_SHARE`'s 0.65 arriving through
@@ -5851,7 +5851,7 @@ the upper rungs real.
 there, together with `needs` and `vitals`. The corpse's *state* keeps the verb it was carrying out
 when it died. Every screen follows the view instead of deciding for itself what a dead body is.
 
-**Why.** The art gate's corpse frame (README §6, session 84) read `DEAD … ACTION: Drinking`: four
+**Why.** The art gate's corpse frame (MEASURE.md, session 84) read `DEAD … ACTION: Drinking`: four
 consumers of a body view each decided alone whether a body was alive, and the sheet did not. A view
 that mixes "what is true now" with "what was last true" cannot be consumed correctly by anyone — the
 consumer has to know the domain to read it, which is how a player came to see the dead drink.
