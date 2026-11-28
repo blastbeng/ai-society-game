@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, COLLECTIVE, NORM, agreedDecision,
-  applyCollective, carriedDecisions, collectiveCandidate, decide, findSpawn, forgetPractices,
+  applyCollective, bodyView, carriedDecisions, collectiveCandidate, decide, findSpawn, forgetPractices,
   holdsPractice, notePractice, practiceFor, practiceInReach, reflexChoices, spawnBand, stepBodies,
   type Body, type Practice,
 } from '../src';
@@ -345,5 +345,29 @@ describe('the agreement writes the memory, and the memory is what travels', () =
     expect(born).toHaveLength(1);
     expect(born[0].bodyId).toBe(joiner.id);
     expect(born[0].data).toMatchObject({ state: 'joined', need: 'body.water', action: 'drink', times: NORM.REPEATS });
+  });
+});
+
+describe('the sheet is a window: it shows what the body holds, not what it is counting', () => {
+  it('lists only the places the body has made its own', () => {
+    const { bodies } = band(0);
+    const body = bodies[0];
+    let practices: Practice[] = [];
+    // One place taken part in three times: held. One taken part in once: a note
+    // the world is keeping, and not yet something this person does with anybody.
+    for (let i = 0; i < NORM.REPEATS; i++) {
+      practices = notePractice(practices, { need: 'body.water', action: 'drink', x: 4, y: 5, tick: i * 30 }).practices;
+    }
+    practices = notePractice(practices, { need: 'body.energy', action: 'forage', x: 9, y: 9, tick: 90 }).practices;
+    expect(practices).toHaveLength(2);
+    body.practices = practices;
+
+    const view = bodyView(body, 120);
+    expect(view.practices).toHaveLength(1);
+    expect(view.practices![0].need).toBe('body.water');
+    expect(view.practices![0].action).toBe('drink');
+    expect(view.practices![0].times).toBe(NORM.REPEATS);
+    // The state keeps both: the view is a window, not the memory itself.
+    expect(body.practices).toHaveLength(2);
   });
 });

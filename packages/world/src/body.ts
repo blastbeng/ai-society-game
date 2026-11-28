@@ -1,7 +1,7 @@
 import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
-import { forgetPractices, notePractice, practiceFor, practiceInReach, type Practice } from './norm';
+import { forgetPractices, holdsPractice, notePractice, practiceFor, practiceInReach, type Practice } from './norm';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
@@ -4049,8 +4049,12 @@ export function bodyView(body: Body, tick: number): BodyView {
     wordCount: body.lexicon.length,
     // Most recently taken part in first, rounded the way the rest of the view is:
     // a practice is a place on the map and a count of hands, not a statistic.
+    // Only the places this body actually *holds*: a note of one or two hands is
+    // the world counting toward a practice, and the sheet that says "what it does
+    // with its people" must not offer a place it has not yet made its own.
     practices: (body.practices ?? [])
-      .slice()
+      .filter(holdsPractice)
+      .sort((a, b) => b.lastAt - a.lastAt || (a.need < b.need ? -1 : a.need > b.need ? 1 : a.action < b.action ? -1 : 1))
       .sort((a, b) => b.lastAt - a.lastAt || (a.need < b.need ? -1 : a.need > b.need ? 1 : a.action < b.action ? -1 : 1))
       .map((p) => ({
         need: p.need,

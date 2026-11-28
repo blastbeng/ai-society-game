@@ -88,7 +88,11 @@ holds the evidence and nothing else.
   pass per living body, one view field. `apps/web/src/ui/chronicle.ts` —
   **fixed**: the `collective` record was showing an Italian reader the engine's
   verb (`forage`); the verbs are now words in both languages, read through the
-  same `val` table as every other value. `apps/web/src/ui/BodySheet.tsx` —
+  same `val` table as every other value. `packages/world/src/body.ts` —
+  **fixed**: `bodyView` emitted every *note* of a place, so the sheet could list a
+  place taken part in once as a practice; the view now carries only what the body
+  holds (`holdsPractice`), the state keeps the rest, and a test pins the
+  difference. `apps/web/src/ui/BodySheet.tsx` —
   **extended, then fixed**: one section, no new component, and the section is
   drawn only while the body is alive — it was first written unconditionally, so
   opening the sheet on a corpse described a body walking to a bank it would never

@@ -701,7 +701,11 @@ and it is born for the body on the third hand it lent.
 has a `norm` record (`kept` at the crossing, `forgotten` when the clock takes it
 back, with how long it was kept), and the inhabitant sheet has a *"What it does
 with its people"* section with the verb, the need, the count and a control that
-centres the map on the place. The words are composed where they are read: the
+centres the map on the place. The sheet lists only the places the body **holds**
+(`holdsPractice`): the first version showed every note as well, so a panel called
+*"What it does with its people"* listed a place taken part in **once** — 6, 5, 4,
+2, *1 times* under a threshold of three — and a screenshot of the deployed sheet
+is what caught it, not a test. The words are composed where they are read: the
 sheet and the chronicle now translate the verbs themselves (`drink` →
 *bere* / *drink*, `forage` → *cercare cibo* / *look for food*), which also fixed
 the `collective` record, where an Italian reader was being shown `forage`.
