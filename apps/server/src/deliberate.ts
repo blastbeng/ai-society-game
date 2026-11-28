@@ -549,8 +549,28 @@ export class Deliberator {
       .filter((b): b is (typeof rt.sim.bodies)[number] => !!b && !b.cause);
     if (alive.length < COLLECTIVE.MIN_MEMBERS) return;
 
-    const given = applyCollective(alive, decision, tick, cluster.need.fact);
+    const { given, born } = applyCollective(alive, decision, tick, cluster.need.fact);
     this.convened++;
+    // A place that has now been chosen often enough to be the band's own is
+    // said once, for the group, and not once per body that crossed the line in
+    // the same agreement: what the world learned is where these people go, not
+    // that five of them learned it at the same minute (S4, `norm.ts`).
+    if (born.length) {
+      const place = born[0].practice;
+      this.emit?.({
+        kind: 'norm',
+        severity: 0.26,
+        data: {
+          state: 'kept',
+          need: place.need,
+          action: place.action,
+          times: place.times,
+          bodies: born.map((b) => b.bodyId),
+          x: Math.round(place.x * 10) / 10,
+          y: Math.round(place.y * 10) / 10,
+        },
+      }, rt);
+    }
     const diverged = choices.filter((c) => given.includes(c.id) && c.action !== decision.action).length;
     // An answer that came from a model is journaled: it is state, replay reads
     // it instead of a network, and a refusal is part of what happened. The

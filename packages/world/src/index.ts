@@ -25,6 +25,7 @@ export * from './relation';
 export * from './ontology';
 export * from './collective';
 export * from './carry';
+export * from './norm';
 export * from './talk';
 export * from './transmit';
 export * from './lexicon';

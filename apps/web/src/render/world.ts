@@ -489,6 +489,20 @@ export interface BodyView {
   techniques: TechniqueView[];
   /** How many records it holds in all. */
   techniqueCount: number;
+  /**
+   * The places this body goes back to with its people (S4). A practice is a
+   * place and a count of hands, never a rule: the band walked there for the same
+   * reason often enough to remember it. Most recently taken part in first.
+   */
+  practices?: Array<{
+    need: string;
+    action: string;
+    times: number;
+    since: number;
+    lastAt: number;
+    x: number;
+    y: number;
+  }>;
 }
 
 export type { WorldHit };

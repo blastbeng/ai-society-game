@@ -75,7 +75,7 @@ const T = {
     campSetOut: 'Set out for another ground', campTaken: 'Took another ground', campLeft: 'Left a ground',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     talk: 'A conversation', mourn: 'Mourning',
-    weather: 'Weather',
+    norm: 'A practice', weather: 'Weather',
     // sentences
     began: {
       rain: 'It began to rain over the place the band lives.',
@@ -102,6 +102,8 @@ const T = {
     decided: 'people decided together',
     joinedCarried: 'fell in with a decision',
     atSecondHand: 'the order had already changed hands',
+    keptPractice: 'kept a practice',
+    practiceGone: 'let a practice go',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     stormFormed: 'A storm formed.',
@@ -136,6 +138,7 @@ const T = {
       sex: 'Sex', x: 'Position', y: '', level: 'Height level', tiles: 'Area (tiles)',
       radiusTiles: 'Radius (tiles)', minutes: 'Minutes', at: 'Place', by: 'By', need: 'Need',
       action: 'Action', size: 'Minds', members: 'Who', diverged: 'Who disagreed',
+      times: 'Times taken part in', keptFor: 'Kept for (days)',
       to: 'Joined', hops: 'Hands the order passed through', until: 'The order ends at (minute)',
       because: 'Why', holders: 'Minds holding it', heardBy: 'Minds that heard it',
       count: 'Named', names: 'Names', depth: 'How badly it was needed', giver: 'Given by',
@@ -164,6 +167,9 @@ const T = {
       kin: 'its own blood', knowledge: 'what it knows', company: 'nothing but company',
       // A decision that reached somebody who did not take it.
       carried: 'met by others',
+      // What a body was doing, as the body layer names the verb.
+      idle: 'wait', wander: 'walk', settle: 'settle', drink: 'drink', forage: 'look for food',
+      sleep: 'sleep', shelter: 'shelter', nurse: 'nurse', mourn: 'mourn',
     } as Record<string, string>,
     yes: 'yes', no: 'no', unnamed: 'someone unnamed',
   },
@@ -175,7 +181,7 @@ const T = {
     injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     talk: 'Una conversazione', mourn: 'Lutto',
-    weather: 'Meteo',
+    norm: 'Una consuetudine', weather: 'Meteo',
     began: {
       rain: 'Ha cominciato a piovere sul posto dove vive la banda.',
       snow: 'Ha cominciato a nevicare sul posto dove vive la banda.',
@@ -201,6 +207,8 @@ const T = {
     decided: 'persone hanno deciso insieme',
     joinedCarried: 'si sono uniti a una decisione',
     atSecondHand: 'l’ordine era già passato di mano',
+    keptPractice: 'ha preso una consuetudine',
+    practiceGone: 'ha lasciato andare una consuetudine',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     stormFormed: 'Si è formata una tempesta.',
@@ -232,6 +240,7 @@ const T = {
       sex: 'Sesso', x: 'Posizione', y: '', level: 'Livello', tiles: 'Area (celle)',
       radiusTiles: 'Raggio (celle)', minutes: 'Minuti', at: 'Luogo', by: 'Da', need: 'Bisogno',
       action: 'Azione', size: 'Menti', members: 'Chi', diverged: 'Chi non era d’accordo',
+      times: 'Volte a cui ha preso parte', keptFor: 'Tenuta per (giorni)',
       to: 'Si sono uniti', hops: 'Passaggi di mano dell’ordine', until: 'L’ordine scade al minuto',
       because: 'Perché', holders: 'Menti che la tengono', heardBy: 'Menti che l’hanno sentita',
       count: 'Nominati', names: 'Nomi', depth: 'Quanto mancava', giver: 'Dato da',
@@ -257,6 +266,8 @@ const T = {
       water: 'l’acqua', food: 'il cibo', warmth: 'il calore', rest: 'il riposo', pain: 'il dolore',
       kin: 'il proprio sangue', knowledge: 'quello che sa fare', company: 'solo la compagnia',
       carried: 'incontrata da altri',
+      idle: 'aspettare', wander: 'camminare', settle: 'fermarsi', drink: 'bere', forage: 'cercare cibo',
+      sleep: 'dormire', shelter: 'ripararsi', nurse: 'allattare', mourn: 'vegliare',
     } as Record<string, string>,
     yes: 'sì', no: 'no', unnamed: 'qualcuno senza nome',
   },
@@ -768,6 +779,30 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const need = typeof d.need === 'string' ? d.need : null;
       const diverged = typeof d.diverged === 'number' && d.diverged > 0 ? `${d.diverged} ${lang === 'it' ? 'non erano d’accordo' : 'disagreed'}` : null;
       return story(`${size} ${t.decided}`, [action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null, need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'norm': {
+      // A practice: the place a band goes back to for the same reason often
+      // enough that going there is no longer a decision. It is told as a place
+      // and a reason, never as a rule — nothing was written down and nothing was
+      // imposed; the walking is what kept it, and the walking is what ends it.
+      const need = typeof d.need === 'string' && d.need ? factName(lang, d.need) : null;
+      const action = typeof d.action === 'string' ? valueText(lang, 'action', d.action) : null;
+      const times = typeof d.times === 'number' ? d.times : null;
+      if (state === 'forgotten') {
+        const kept = typeof d.keptFor === 'number' ? d.keptFor : null;
+        return story(`${who('bodyId')} ${t.practiceGone}`, [
+          action ? `${lang === 'it' ? 'andava a' : 'used to go to'} ${action}` : null,
+          need ? `${lang === 'it' ? 'perché mancava' : 'because they lacked'} ${need}` : null,
+          kept != null ? `${lang === 'it' ? 'tenuta per' : 'kept for'} ${num(kept, 1)} ${lang === 'it' ? 'giorni' : 'days'}` : null,
+          where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+        ]);
+      }
+      return story(`${who('bodyId')} ${t.keptPractice}`, [
+        action ? `${lang === 'it' ? 'si va a' : 'they go to'} ${action}` : null,
+        need ? `${lang === 'it' ? 'perché manca' : 'because they lack'} ${need}` : null,
+        times != null ? (lang === 'it' ? `per la ${times}ª volta` : `${times} times running`) : null,
+        where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+      ]);
     }
     default:
       // A kind this file has never seen: the headline is the kind, read as words,

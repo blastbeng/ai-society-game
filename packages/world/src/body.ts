@@ -1,6 +1,7 @@
 import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
+import { forgetPractices, notePractice, practiceFor, practiceInReach, type Practice } from './norm';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
@@ -20,7 +21,7 @@ import {
 } from './relation';
 import {
   factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, ruleSignature, settleTechniques, techniqueViews,
-  type ActiveEffect, type Baseline, type FactSheet, type Technique, type TechniqueView,
+  type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import { forgetWord, type Lexeme } from './lexicon';
 import { nameText, type PersonName } from './naming';
@@ -209,6 +210,16 @@ export interface Body {
    * names.
    */
   lexicon: Lexeme[];
+  /**
+   * What this body remembers of the agreements it has taken part in (S4): the
+   * places its people went, for the need they had in common, often enough that
+   * the place is theirs. It is not knowledge of a rule — a practice names no
+   * obligation and no custom — it is the memory of a place chosen together, and
+   * it is what a band keeps after the thirty minutes of the agreement are over
+   * (`norm.ts`). Forgotten when it is no longer taken part in, like everything
+   * else a body carries.
+   */
+  practices: Practice[];
   /**
    * What this body has learned from living (S5). The policy itself is one and
    * shared by the world (`BodyWorld.policy`), because the architecture is shared
@@ -439,6 +450,14 @@ export interface BodyView {
   techniqueCount: number;
   /** How many words this body says: the size of the lexicon it carries. */
   wordCount: number;
+  /**
+   * The places this body remembers going to with its people, most recently
+   * taken part in first: a need, a verb, how often it has been agreed and where
+   * the group went. The sheet shows them as what they are — *where these people
+   * go when this need fails* — never as a custom, a law or an obligation, which
+   * the world has not invented yet.
+   */
+  practices: Practice[];
 }
 
 /** One body as another one perceived it: the geometry of the encounter. */
@@ -461,7 +480,7 @@ export interface BodyEvent {
    * `camp` is a place being taken: a body that was sent to make a home has
    * arrived, and the world moves the band's place onto the ground it reached.
    */
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -1968,22 +1987,48 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    * where the body stands. Otherwise nothing is used and the body goes where it
    * would have gone alone.
    */
-  const sharedSpot = (action: BodyAction): { x: number; y: number; path: Array<{ x: number; y: number }> } | null => {
+  const sharedSpot = (action: BodyAction, need: FactKey): { x: number; y: number; path: Array<{ x: number; y: number }> } | null => {
+    /**
+     * The name on the ground, checked before it is walked to.
+     *
+     * A place is only useful if the work can be done on it: a bank that has run
+     * dry, a patch that has been eaten bare, a tile a landslip has buried. The
+     * agreement's *place* is a memory like any other, and a memory is not a
+     * promise about the ground — the two actions that happen at a place rather
+     * than on it are checked here, once, for the order and for the practice
+     * alike (`atWorkHere` is the same predicate the feet use).
+     */
+    const placeFor = (x: number, y: number): { x: number; y: number; path: Array<{ x: number; y: number }> } | null => {
+      const gx = Math.round(x);
+      const gy = Math.round(y);
+      if (!world.local(gx, gy).walkable) return null;
+      if ((action === 'drink' || action === 'forage') && !atWorkHere(world, action, gx, gy)) return null;
+      const path = world.route(Math.round(body.x), Math.round(body.y), gx, gy);
+      if (!path) return null;
+      return { x: gx, y: gy, path };
+    };
     const intent = body.intent;
-    if (!intent || !intent.sharedBy || intent.action !== action) return null;
-    if (intent.x == null || intent.y == null) return null;
-    if (tick > intent.until) return null;
-    const gx = Math.round(intent.x);
-    const gy = Math.round(intent.y);
-    if (!world.local(gx, gy).walkable) return null;
-    const path = world.route(Math.round(body.x), Math.round(body.y), gx, gy);
-    if (!path) return null;
-    return { x: gx, y: gy, path };
+    if (intent && intent.sharedBy && intent.action === action && intent.x != null && intent.y != null && tick <= intent.until) {
+      const spot = placeFor(intent.x, intent.y);
+      if (spot) return spot;
+    }
+    /**
+     * No order in force, and this body has been here before with its people
+     * (S4): the practice is the same place, remembered instead of heard. The
+     * same limits apply — the ground must still be walkable, the work must still
+     * be doable there, and the place must be within `NORM.REACH_TILES`, so a
+     * band that has moved looks for water where it now lives.
+     */
+    const practice = practiceFor(body.practices ?? [], need, action);
+    if (!practice) return null;
+    if (!practiceInReach(practice, body.x, body.y)) return null;
+    return placeFor(practice.x, practice.y);
   };
   const seekShelter = (action: 'shelter' | 'sleep'): boolean => {
-    // A place the group agreed on, if it is a windbreak the body could use:
-    // people who are cold together get out of the wind in the same lee.
-    const agreed = sharedSpot(action);
+    // A place the group agreed on — or one this body's people have used often
+    // enough to remember — if it is a windbreak the body could use: people who
+    // are cold together get out of the wind in the same lee.
+    const agreed = sharedSpot(action, 'body.coreC');
     if (agreed && !world.local(agreed.x, agreed.y).water && world.local(agreed.x, agreed.y).shelter > 0.28) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = action;
@@ -2139,8 +2184,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     //
     // A group that agreed on one bank drinks there together, if the way is
     // walkable from where this body stands: an agreement changes the place,
-    // never the thirst.
-    const agreed = sharedSpot('drink');
+    // never the thirst. A body whose people have drunk at the same bank three
+    // times walks there on its own, with no agreement in force (`norm.ts`).
+    const agreed = sharedSpot('drink', 'body.water');
     if (agreed) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = 'drink';
@@ -2205,8 +2251,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   // 3. Sleep: at night, or when the debt is too large to carry. The windbreak
   //    doubles as the sleeping place, which is how a band keeps its warmth.
   if ((night && body.fatigue > BODY.SLEEP_AT_NIGHT_ABOVE) || body.fatigue > BODY.SLEEP_ABOVE) {
-    // A group that agreed on where to lie down sleeps in the same lee.
-    const agreed = sharedSpot('sleep');
+    // A group that agreed on where to lie down sleeps in the same lee — and
+    // keeps sleeping there after the agreement is over, if it remembers it.
+    const agreed = sharedSpot('sleep', 'body.fatigue');
     if (agreed && !world.local(agreed.x, agreed.y).water) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = 'sleep';
@@ -2252,8 +2299,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     : appetiteBelow(body));
   if (wantFood) {
     // A group that agreed on where to eat walks there together, while that
-    // ground still has food on it.
-    const agreed = sharedSpot('forage');
+    // ground still has food on it — remembered by the practice when nobody is
+    // agreeing any more.
+    const agreed = sharedSpot('forage', 'body.energy');
     if (agreed && world.local(agreed.x, agreed.y).food > BODY.EDIBLE_FOOD) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = 'forage';
@@ -2817,6 +2865,45 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // and can be followed in turn (`carry.ts`). This is how an order taken by a
   // group reaches bodies that were not there — no word, no messenger, no rank.
   for (const told of carriedDecisions(bodies, tick)) {
+    /**
+     * Falling in with an order is taking part in it: a body that saw its people
+     * head for the same bank for the same reason remembers the bank (S4). That
+     * is how a practice spreads through a band — not by being announced, but by
+     * being done where somebody else could see it — and it is the same channel
+     * the order travelled on, one hand at a time.
+     */
+    if (told.need) {
+      for (const id of told.to) {
+        const joiner = bodies.find((b) => b.id === id);
+        if (!joiner || joiner.cause) continue;
+        const noted = notePractice(joiner.practices ?? [], {
+          need: told.need as FactKey,
+          action: told.action,
+          x: told.x,
+          y: told.y,
+          tick,
+        });
+        joiner.practices = noted.practices;
+        if (noted.born) {
+          const practice = noted.practices.find((p) => p.need === told.need && p.action === told.action)!;
+          events.push({
+            kind: 'norm',
+            bodyId: joiner.id,
+            severity: 0.22,
+            data: {
+              state: 'joined',
+              need: practice.need,
+              action: practice.action,
+              times: practice.times,
+              x: round(practice.x, 1),
+              y: round(practice.y, 1),
+              by: told.by,
+              hops: told.hops,
+            },
+          });
+        }
+      }
+    }
     events.push({
       kind: 'collective',
       bodyId: told.to[0],
@@ -2846,6 +2933,29 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   }
   for (const body of bodies) {
     if (body.cause) continue;
+    // What is no longer taken part in is forgotten, by the same clock that
+    // forgets a bond and a rule. A practice nobody has gone to with the band for
+    // a month is not a custom any more; it is a place this body used to know.
+    const pruned = forgetPractices(body.practices ?? [], tick);
+    if (pruned.forgotten.length) {
+      body.practices = pruned.practices;
+      for (const gone of pruned.forgotten) {
+        events.push({
+          kind: 'norm',
+          bodyId: body.id,
+          severity: 0.12,
+          data: {
+            state: 'forgotten',
+            need: gone.need,
+            action: gone.action,
+            times: gone.times,
+            x: round(gone.x, 1),
+            y: round(gone.y, 1),
+            keptFor: round((gone.lastAt - gone.since) / 1440, 1),
+          },
+        });
+      }
+    }
     // A body grows with the clock. Stature and mass are state, not a value
     // written once when the band was made: a child that never grew would keep
     // a newborn's surface per kilo and freeze in air an adult ignores.
@@ -3513,6 +3623,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     // blood, and this one has worked nothing out yet.
     techniques: [],
     lexicon: [],
+    practices: [],
     effects: [],
     baselines: {},
     // A mind that has lived nothing: no proposal pending, nothing measured. It
@@ -3809,6 +3920,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     // word for anything.
     techniques: [],
     lexicon: [],
+    practices: [],
     effects: [],
     baselines: {},
     policy: newBodyPolicy(),
@@ -3935,6 +4047,20 @@ export function bodyView(body: Body, tick: number): BodyView {
     techniques: techniqueViews(body),
     techniqueCount: body.techniques.length,
     wordCount: body.lexicon.length,
+    // Most recently taken part in first, rounded the way the rest of the view is:
+    // a practice is a place on the map and a count of hands, not a statistic.
+    practices: (body.practices ?? [])
+      .slice()
+      .sort((a, b) => b.lastAt - a.lastAt || (a.need < b.need ? -1 : a.need > b.need ? 1 : a.action < b.action ? -1 : 1))
+      .map((p) => ({
+        need: p.need,
+        action: p.action,
+        times: p.times,
+        since: round(p.since, 1),
+        lastAt: round(p.lastAt, 1),
+        x: round(p.x, 1),
+        y: round(p.y, 1),
+      })),
   };
 }
 
@@ -4010,6 +4136,10 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before the will existed has no order in force: the body
   // is given none, and its reflexes speak for it until a deliberation arrives.
   if (body.intent === undefined) body.intent = null;
+  // A snapshot written before practices existed is a band that has agreed on
+  // nothing: it remembers nothing, which is what a body with no agreement has
+  // lived. The past is not invented, and the next agreement is noted normally.
+  if (!Array.isArray(body.practices)) body.practices = [];
   // A snapshot written before people spoke to each other is a band in the middle
   // of no conversation and with nothing said: the past is not invented.
   if (body.talk === undefined) body.talk = null;

@@ -147,7 +147,7 @@ describe('the decision reaches the bodies, and the body has the last word', () =
     for (const body of bodies.slice(0, 5)) thirsty(body);
     const cluster = collectiveCandidate(world, bodies, 0)!;
     const decision = agreedDecision(reflexChoices(world, cluster, 0, bodies), cluster)!;
-    const given = applyCollective(cluster.members, decision, 30);
+    const { given } = applyCollective(cluster.members, decision, 30);
     expect(given).toHaveLength(cluster.members.length);
     for (const member of cluster.members) {
       expect(member.intent).toMatchObject({
@@ -204,7 +204,7 @@ describe('the decision reaches the bodies, and the body has the last word', () =
     const decision = agreedDecision(reflexChoices(world, cluster, 0, bodies), cluster)!;
     members[1].cause = 'illness';
     members[1].intent = null;
-    const given = applyCollective(cluster.members, decision, 0);
+    const { given } = applyCollective(cluster.members, decision, 0);
     expect(given).not.toContain(members[1].id);
     expect(members[1].intent).toBeNull();
     expect(given.length).toBe(cluster.members.length - 1);

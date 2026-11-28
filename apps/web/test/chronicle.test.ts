@@ -38,6 +38,8 @@ const KINDS = [
   // A band walking into a world that has lost everybody: the other way out of an
   // empty world, and an event like any other in the chronicle.
   'arrival',
+  // A practice: the place a band goes back to after the decision is over.
+  'norm',
 ];
 
 describe('a record is never shown as a record', () => {
@@ -210,7 +212,10 @@ describe('a record is never shown as a record', () => {
     const en = rendered('en', carried);
     expect(en).toContain('2 fell in with a decision');
     expect(en).toContain('following Aru');
-    expect(en).toContain('forage');
+    // The verb is a body's own word for what it was doing, in the reader's
+    // language — never the engine's key `forage`.
+    expect(en).toContain('they went to look for food');
+    expect(en).not.toContain('forage');
     // The need is the world's word for a physical quantity, not the engine's key.
     expect(en).toContain('Water');
     expect(en).not.toContain('body.water');
@@ -223,6 +228,7 @@ describe('a record is never shown as a record', () => {
     const it_ = rendered('it', carried);
     expect(it_).toContain('si sono uniti a una decisione');
     expect(it_).toContain('seguendo Aru');
+    expect(it_).toContain('sono andati a cercare cibo');
     expect(it_).toContain('Acqua');
     expect(it_).not.toMatch(/b-[1-3]/);
 
@@ -230,6 +236,40 @@ describe('a record is never shown as a record', () => {
     const first = event('collective', { state: 'carried', by: 'b-1', to: ['b-2'], action: 'forage', hops: 1 });
     expect(rendered('en', first)).not.toContain('changed hands');
     expect(rendered('en', first)).toContain('1 fell in with a decision');
+  });
+
+  it('tells a practice as a place the band keeps going back to', () => {
+    // A practice was born: the same people walked to the same place for the
+    // same reason three times. It is a place and a reason, never a rule: nobody
+    // announced it and nobody can be punished for it.
+    const kept = event('norm', {
+      state: 'kept', bodyId: 'b-1', need: 'body.water', action: 'drink', times: 3, x: 12.5, y: -7,
+    });
+    const en = rendered('en', kept);
+    expect(en).toContain('Aru kept a practice');
+    expect(en).toContain('they go to drink');
+    expect(en).toContain('because they lack Water');
+    expect(en).toContain('3 times running');
+    expect(en).toContain('12.5, -7');
+    expect(en).not.toContain('body.water');
+    expect(en).not.toMatch(/b-[1-3]/);
+
+    const it_ = rendered('it', kept);
+    expect(it_).toContain('ha preso una consuetudine');
+    expect(it_).toContain('si va a bere');
+    expect(it_).toContain('per la 3ª volta');
+    expect(it_).toContain('Acqua');
+    expect(it_).not.toMatch(/b-[1-3]/);
+
+    // A practice let go: the clock took it back, and it says how long it lasted.
+    const gone = event('norm', {
+      state: 'forgotten', bodyId: 'b-2', need: 'body.water', action: 'drink', keptFor: 31.4, times: 4,
+    });
+    const ended = rendered('en', gone);
+    expect(ended).toContain('Nemi let a practice go');
+    expect(ended).toContain('kept for 31.4 days');
+    expect(ended).toContain('used to go to drink');
+    expect(rendered('it', gone)).toContain('ha lasciato andare una consuetudine');
   });
 
   it('does not shorten what it has no reason to shorten', () => {

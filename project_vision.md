@@ -6941,3 +6941,86 @@ orders every step.
 joiner may drop the order on its next step and nothing makes a body decline one.
 The next admissible units of S4 remain what they were, and now have a channel to
 travel on.
+
+## Session 98 — a practice is a place, not a rule (2026-11-28)
+
+Session 97 built the channel; this session gave the band something to keep on it.
+Every unit of S4 before this one ended when `COLLECTIVE.INTENT_MINUTES` ran out:
+a group could decide, and the decision could reach bodies that were not there,
+but nothing a band did survived the hour in which it did it. A norm is exactly
+that survival, and its first form is the weakest one that is still a mechanism:
+**a place**.
+
+**Decision — a practice is the place a body has gone to with its people
+`NORM.REPEATS` times, for one need and one verb.** `packages/world/src/norm.ts`,
+pure and deterministic (`notePractice`, `practiceFor`, `practiceInReach`,
+`forgetPractices`, `holdsPractice`). The design choices, and what they refuse:
+
+- **It is a place, not a rule.** The record holds `need` (`body.water`), `action`
+  (`drink`), a count and a tile. Nothing is written in the engine's vocabulary
+  that the world did not produce: the need is a fact of the body layer and the
+  verb is one of the body's own primitives. A practice cannot oblige, forbid or
+  punish — it can only make a body **walk somewhere**, and only for an act the
+  reflex already chose (`sharedSpot(action, need)`, the session-27 rule: an
+  agreement changes the place of an action, never the action).
+- **Repetition is the whole threshold.** `NORM.REPEATS` = 3. One is a
+  coincidence, two is a habit of the ground, three is where the band goes. The
+  count is per body: there is no shared ledger, no vote, no record of who agreed
+  — a practice is what *this* person remembers of what *its* people did.
+- **It is local in space and in time.** `NORM.REACH_TILES` = 12 (48 m): a body
+  that has moved across the valley looks for water where it now lives instead of
+  walking back to the life it left. `NORM.FORGET_DAYS` = 30: what is not renewed
+  fades, by the same kind of clock that fades a bond (`BOND_TAU_DAYS`). Both are
+  limits on **when a memory is used**, never on how many memories exist.
+- **It travels the way the order travelled.** A member of a convened decision
+  notes the place (`applyCollective` → `PracticeBorn`); a body that falls in with
+  an order it *saw* notes it too (`stepBodies` over `carriedDecisions`). Nothing
+  is announced and there is no teaching step: a practice spreads by being done in
+  front of somebody, which is what "a custom" physically is before anybody calls
+  it one.
+- **The living order wins.** If an order is in force, it is followed;
+  the practice is the fallback of a body that has nobody to follow and a
+  remembered place to go to. A dry place, a place out of reach and a place that
+  is no longer usable are all refused by the same predicate that accepts a good
+  one (`walkable`, `atWorkHere`, `world.route`).
+
+**Alternatives weighed, and why not.** (1) *A shared practice record on the camp
+or on the group* — an institution by the back door, and it would have made the
+band remember what no individual remembers. (2) *A practice without a verb*
+(just "we go to the water") — it would have had to be applied by the body layer
+to whatever action came next, which is how a memory becomes an order. (3) *The
+practice replaces the agreement* (a body with a practice stops convening) — that
+would have made the older mechanism unreachable, and a band that has moved must
+be able to convene again. Convening stays; the practice is what a body does when
+nobody convenes.
+
+**Measured.** `npm run typecheck` 0; `apps/web` 327 tests green; the world and
+server suites green; `scripts/measure-norm.ts --days 30`, gateway off: **9 / 16**
+practices born on seeds 1234 / 7 (4 / 1 in the group, 5 / 15 by falling in),
+**17 / 18** of the band holding one, **10 212 / 13 060** body-minutes walked to a
+practised place, mean distance **4.3 / 5.3** tiles; `measure-demography.ts
+--days 400` (§7 of the README) unchanged in kind: the mechanism can only move
+where a body walks for an act it already chose.
+
+**Verdict on the area audited.** `collective.ts` — **extended**: `applyCollective`
+returned `string[]` and now returns `{ given, born }`; the three call sites were
+updated rather than the return being smuggled through a side channel, because a
+caller has to be able to say what a decision *made* and not only what it bound.
+`body.ts` — **extended**: `practices` is state (snapshot, `normalizeBody`,
+`bodyView`), `sharedSpot` gained the need it answers, one join loop and one forget
+pass per living body. `chronicle.ts` — **fixed**, not extended: the `collective`
+record was printing the engine's verb in an Italian sentence (`sono andati a
+forage`); verbs are now words in both languages through the same value table.
+`norm.test.ts` — **new**, 14 tests; two of them were corrected during the session
+because they asserted the wrong yardstick (the reflex's own bank can be farther
+than the nearest one) and the wrong step (an inherited order stays in force, so a
+second sighting needs the first to expire) — the code was right and the tests were
+wrong, and the tests were fixed, not the code.
+
+**Left open.** No sanction, no obligation, no expectation: a body that ignores a
+practice is not punished and not marked, and there is no record of anybody
+*failing* to keep one. That is the next unit of S4, and it must be built the same
+way — a mechanism with a parameter, a measure and no content. Also open: the
+count of practices is one per need-and-verb pair, which is enough for water, food,
+rest and shelter and would be too coarse if the band ever had two banks it
+alternated between; that will be a decision for the session that needs it.

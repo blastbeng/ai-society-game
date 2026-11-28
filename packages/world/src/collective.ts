@@ -22,6 +22,7 @@
  */
 
 import { COLLECTIVE } from './params';
+import { notePractice, type Practice } from './norm';
 import {
   decide, factsOfBody, type Body, type BodyAction, type BodyWorld,
 } from './body';
@@ -170,6 +171,20 @@ export function agreedDecision(choices: ReflexChoice[], cluster: CollectiveClust
   };
 }
 
+/** A body for which an agreement was the one that made the place a practice. */
+export interface PracticeBorn {
+  bodyId: string;
+  practice: Practice;
+}
+
+/** What binding a group did: who was bound, and whose memory it changed. */
+export interface CollectiveResult {
+  /** The members that were given the intention, in the band's own order. */
+  given: string[];
+  /** The members for which this was the `NORM.REPEATS`-th agreement. */
+  born: PracticeBorn[];
+}
+
 /**
  * Hand the group's decision to every member as one intention.
  *
@@ -180,13 +195,35 @@ export function agreedDecision(choices: ReflexChoice[], cluster: CollectiveClust
  * anyway, which is the only thing an agreement can change in a body that is
  * already failing.
  *
- * Returns the ids that were actually given the intention: a member that died
- * while the question was being asked is not a participant any more.
+ * Returns the ids that were actually given the intention — a member that died
+ * while the question was being asked is not a participant any more — and the
+ * bodies for which this agreement was the one that turned the place into a
+ * practice (S4, `norm.ts`): the chronicle says that once, at the crossing.
  */
-export function applyCollective(members: Body[], decision: CollectiveDecision, tick: number, need?: string): string[] {
+export function applyCollective(members: Body[], decision: CollectiveDecision, tick: number, need?: string): CollectiveResult {
   const given: string[] = [];
+  const born: PracticeBorn[] = [];
   for (const member of members) {
     if (member.cause) continue;
+    /**
+     * What this agreement adds to the member's memory (S4): the same need, the
+     * same verb, the same place, often enough and it is a practice — the place
+     * its people go, kept after the thirty minutes of the order are over. It is
+     * noted here and not where the chronicle is written, because binding a group
+     * *is* the agreement: any path that hands an order to a group hands its
+     * memory too, and the world has one of those.
+     */
+    if (need && decision.x != null && decision.y != null) {
+      const noted = notePractice(member.practices ?? [], {
+        need: need as FactKey,
+        action: decision.action,
+        x: decision.x,
+        y: decision.y,
+        tick,
+      });
+      member.practices = noted.practices;
+      if (noted.born) born.push({ bodyId: member.id, practice: noted.practices.find((p) => p.need === need && p.action === decision.action)! });
+    }
     const intention: Intention = {
       action: decision.action,
       x: decision.x,
@@ -205,7 +242,7 @@ export function applyCollective(members: Body[], decision: CollectiveDecision, t
     member.intent = intention;
     given.push(member.id);
   }
-  return given;
+  return { given, born };
 }
 
 /** What the chronicle and the Codex say happened: never a word the world invented. */

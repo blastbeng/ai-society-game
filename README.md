@@ -675,7 +675,7 @@ visual: it is the referee for palette, scale and forbidden shortcuts.
 | **S1 — naked human** | **closed 2026-11-12 (session 14: unit 4 closed, the walk repaired at the tick the server runs)** | a band of 18 bodies with real physiology (energy, fat, water, core temperature, fatigue, injury, health, death), weather-driven reflexes, deterministic survival over 30 days on 10 seeds, persisted in the snapshot and served on `/api/world/state` and the WS tick; 2D isometric bodies with human proportions, 8 directions, a gait, a lying pose and a per-object shadow; selection and the Follow camera. Unit 2 (session 10): a body grows with the clock, a fertile woman conceives in her window, a 280-day pregnancy ends in a body that inherits stature and temperament, a nursing mother feeds her child at her own cost, an infant that cannot walk is carried. Unit 3 (session 11): **perception** — a sight line walked over the elevation field, a cry carried over a crest, attention of six bodies, and the first social act of the world, a mother answering her child's cry (800 days: 20 of 23 alive, 5 births, 3 hypothermia deaths, 4 650 answered cries). Unit 4 (session 13): **relations and affect** — a directed **bond** toward every person a body has actually met (trust, attachment, fear, resentment, a debt in kcal), moved only by measured outcomes (heat received from a huddle, split among the bodies whose skin it came from; milk given; a cry answered; a way blocked), faded to nothing in a month of silence and dropped when nothing is left; a two-dimensional **affect** (distress from what the body's own physiology is failing at, fear that only the world pushes up) smoothed over hours and read by the reflex layer; a cold body walks to the one it trusts instead of the nearest one, a body whose preference is below −0.35 is passed over while another is in reach, a body it fears is given more room on the map; grief, once, when a known body is found dead, after which the bond is a memory that never moves again; the sheet shows the mood and the bodies it knows. Verified: 400 simulated days on seed 1234 unchanged at 23/23 alive and 5 births, 313 bonds (13.6 per body, max 18), 251 asymmetric, 540 ms of CPU per simulated day; 17 new tests. **Not yet**: the decision journal (S2). Session 14: the reflex layer was dead at the production tick — a step shorter than a tile was discarded, fourteen of eighteen died of thirst beside water, and the walk now carries what it cannot walk (§5). Session 32: **the last declared thirst gap is closed** — the water disc grows once to 96 steps when the 48-tile horizon comes up empty, so a body told "no water here" is 384 m from a bank and not one tile past a search budget (arrival 92.5 % → 99.3 % of the sampled ground, §6) |
 | **S2 — will and open ontology** | **closed 2026-11-12 (session 15: the will; session 17: the ontology)** | Unit 1: a deliberation outside the tick through `packages/llm` (LiteLLM only), validated by zod into an intention over the body's own primitive verbs, journaled in the snapshot with the normalized input, delivered to the same reflex layer that may refuse it. Unit 2: **the open ontology** — `ConceptRecord` + `RuleRecord` on the body that holds them (`Body.techniques`, in the snapshot and in the digest), a predicate over the closed core facts, effects that are *modifiers on one measured outcome* and *costs paid out of the body's own store*, an **interpreter** (no `eval`, no generated code, `move`/`transform`/`create`/`bind`/`destroy` refused until they have a consumer), a **trial** per firing decided against the body's own baseline (`gained − baseline·n − spent`), adoption/rejection by measurement, forgetting by time, a **Codex folded out of the holders**, and two proposers (a model's claim, or the body's own measured history) through the same validator. With the gateway off `apps/server/test/invent.test.ts` shows a band inventing unnamed records on its own in four simulated days. Named concepts need a working gateway — the *mechanism* does not. Session 48: **a record says what it says** — the property bag of an invented concept is a gate, not a filter: a claim outside `PROPS_MAX`, `PROP_KEY_MAX` or `PROP_VALUE_MAX`, with a value that is not a quantity, or with a bag that is not a bag, is refused with the reason instead of being quietly trimmed, which was the last place where the interpreter stored a shorter record than the mind said |
 | S3 — learning and transmission | **closed 2026-11-13 (sessions 21–22 and 26 built it; session 27 measured the generational clause)** | a record is copied between bodies by showing or by watching, with drift and no inherited proof; the Codex groups copies by the signature of the idea (`1 concept, 4 holders` after three generations); the archive of ideas that have existed makes a return a **rediscovery** in the chronicle. A **word** is now a record of its own, held by the mind that says it: invented by a claim, said in a lesson and not visible to a bystander, copied with one sound lost, dropped when the technique is forgotten, and folded into the Codex per idea — so two groups can name one idea differently (`1 concept, 2 words`). Session 26: **loss and rediscovery are measured, not just possible** — a hypothesis is about the failing need (`FAILING_NEEDS`), so the same problem reaches the same shape again, and a learned copy no longer blocks the mind that holds it from inventing; over 200 simulated days on seeds 1234 and 7 the band produced 63 / 75 ideas, 611 / 603 holders, 9 / 7 ideas lost and **4 / 2 rediscoveries** with `lostAt` and `rediscoveredFrom` in the chronicle (`npx tsx scripts/measure-ideas.ts`). Session 27 ran the gate's **generational** clause on the x86 host: 20 000 simulated days on two seeds in parallel (23 min of CPU each) gave 1 363 / 1 402 copies, 903 / 780 adoptions, 20 / 14 ideas lost and **25 / 19 rediscoveries** — a record outlives the bodies that worked it out. Still open by design: transmission decided by the policy (S5), and a second group whose lexicon can diverge (S6: it takes a model to name an idea and a migration to make two groups) |
-| S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. From session 97 a decision **travels**: a body acting on a shared decision tells whoever stands within `CARRY_REACH_TILES` of it and has no plan of its own, one hand per step, up to `CARRY_HOPS`; the joiner inherits the action, the place, the need and the expiry, and the chronicle records the carrier. Measured: 36 / 80 carried orders in 20 days, 130 / 259 bodies told, 10 carriers, 2 hops. Still open: norms and sanctions, property, exchange, leadership — each at least one mechanism, none of them written |
+| S4 — the collective | **in progress (session 27: a decision taken together)** | a group is the bodies that share the same failing need within `COLLECTIVE.REACH_TILES`; it is asked one question outside the tick (a model's validated answer) or agrees on what most of its own reflexes were about to do (no model, no network); the answer binds every member as one intention with `sharedBy`, and changes the *place* of an action the body is taking anyway, never the action; the decision is chronicle history with the minds it bound, the intention is state, a model's answer is journaled. Measured: 194 / 117 groups in 30 days, 7.2 / 4.8 minds each, 28 % diverted, 9–11 tiles moved. From session 97 a decision **travels**: a body acting on a shared decision tells whoever stands within `CARRY_REACH_TILES` of it and has no plan of its own, one hand per step, up to `CARRY_HOPS`; the joiner inherits the action, the place, the need and the expiry, and the chronicle records the carrier. Measured: 36 / 80 carried orders in 20 days, 130 / 259 bodies told, 10 carriers, 2 hops. From session 98 a decision **outlives itself**: a body that has taken part in the same agreement (need + verb + place) `NORM.REPEATS` times holds a **practice** — it walks back to that place when the need fails again, without anybody convening — remembered for `NORM.FORGET_DAYS` and only within `NORM.REACH_TILES`, and spread by the carried order a body sees happen. Measured: 9 / 16 practices born in 30 days (5 / 15 of them by falling in), 17 / 18 of the band holding one, 10 212 / 13 060 body-minutes walked to a practised place. Still open: sanctions and obligation (a practice is a memory, not yet an expectation), property, exchange, leadership — each at least one mechanism, none of them written |
 | S5 — individuals that learn | **in progress (sessions 49 and 91: the mechanism, and the chain as its curator)** | `packages/policy`: one shared network (28 physical features → 12 ReLU → the body's 4 quiet verbs), one REINFORCE step with a running baseline and a documented exploration floor, a rollback that keeps the last good weights, a digest in the state hash, a training pool that is a window of a mind. Experiences are born only from a measured window of the body's own stores (`gainOf`), the step is taken once per hour of simulated time after the whole band has acted, and the proof is per body: its first `PROOF_WINDOW` outcomes against everything since, with a Welch confidence interval. Measured: 30 simulated days on seeds 1234 and 7 → **3 and 6 of 18 bodies "learning demonstrated"**, all four verbs still lived, the shared policy on the verb that pays (gathering, −0.06/h against −0.19 for idling), and the band's mean outcome turned from −0.22/h (collapsed weights) to +0.05/h at 60 days on seed 1234. Since session 91 the batch itself is chosen by **the chain, asked outside the tick** (`curationObservation` → zod → `BatchCuration` in the policy record, read once by the next step and journalled), with the world's own outcome-derived label (`labelBatch`: advantage × novelty × low-read × recency → credit) as the batch when the chain is off, late or refused. Still open: per-body checkpoints beyond the shared record, and the S5 clause "two individuals diverge" beyond outcomes (their *situations* differ; the weights are one by design) |
 | S6 — widening world | not started | migration, settlements, conflict |
 | S7 — deep time | not started | 1 000-year runs |
@@ -1324,6 +1324,16 @@ role or a procedure:
 | `QUESTION_MEMBERS` | `8` | members described in full in the question a model is asked — a request budget, never a limit on who takes part |
 | `TRIGGER_DEPTH` | `1` | how far past the body layer's own threshold a need must be, in resolution steps of its own fact, before its group is worth asking |
 
+What a band keeps of a decision after it is over (`NORM` in
+`packages/world/src/params.ts`, S4, session 98). A practice is a **place** a
+person remembers going to with its people — never a rule, a custom or a duty:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `REPEATS` | `3` | how many times the same agreement (need + verb + place) must be taken part in before the place is a practice. One is a coincidence, three is where the band goes |
+| `REACH_TILES` | `12` | how far from a practice a person may stand and still use it (48 m). Past this the person looks for water where it stands, which is what keeps a band that has moved from being dragged back to its old life |
+| `FORGET_DAYS` | `30` | how long a practice survives without being taken part in again — the same kind of clock that fades a bond (`BOND_TAU_DAYS`) and forgets a rule, never a count of practices |
+
 An individual's own policy (`POLICY` in `packages/world/src/params.ts`, S5). The
 cadence of the step, the weights of an outcome measured on a body's own stores,
 and the size of the memory a mind trains on — never a behaviour, never a gain
@@ -1688,6 +1698,75 @@ Renderer constants that go with it (`apps/web/src/render/world.ts`,
 | terrace lip | `2–3 px` | the lit lip of a cliff sprite (`textures.ts`), drawn in the cliff's **own** tone instead of the lit grass palette: a 4–7 px grass-coloured lip was the pale "chalk" line along every contour |
 
 ## 5. What changed
+
+### 2026-11-28, session 98 — a practice outlives the decision that made it
+
+**An agreement died with its thirty minutes.** Sessions 27 and 97 gave the band
+a decision that binds a group (`applyCollective`) and an order that reaches the
+bodies standing nearby (`carriedDecisions`), and both have the same expiry:
+`COLLECTIVE.INTENT_MINUTES` after it is taken, everybody is alone again. A band
+that went down to the same bank three days running still had to convene to go
+there a fourth time, and nothing it had agreed could outlive the hour in which
+it agreed it. That is the difference between a decision and a norm.
+
+**What was built** (`packages/world/src/norm.ts`): a body that has taken part in
+the same agreement — same failing need, same verb, same place — `NORM.REPEATS`
+times **holds a practice**. When that need fails again it walks to that place
+without waiting for anyone to convene, and it is still the body layer that
+decides *what* it is doing: a practice moves the place of an action the reflex
+already chose, and never the action (`sharedSpot`, unchanged rule from session
+27). Three physical limits, all in `params.ts` and all in §4:
+
+- **`NORM.REPEATS` (3)** — a place visited once is a coincidence; the same place
+  chosen by people failing the same way three times is where the band goes.
+- **`NORM.REACH_TILES` (12)** — a practice is a place the person still lives
+  near. A band that has moved on is not sent back across the map to the bank of
+  a river it left a season ago.
+- **`NORM.FORGET_DAYS` (30)** — a practice nobody has taken part in for a month
+  is gone, by the same clock that forgets a bond and a rule.
+
+**How a practice spreads.** Through the channel session 97 built: every member
+of a convened decision notes the place (`applyCollective` → `PracticeBorn`), and
+a body that falls in with an order it *saw* happening notes the same place when
+the body layer hands it over (`stepBodies` → `carriedDecisions`). Nothing is
+announced; a practice travels the way the order travelled, one hand at a time,
+and it is born for the body on the third hand it lent.
+
+**What the world says about it.** `Body.practices` is state (snapshot, digest,
+`normalizeBody`), `BodyView.practices` carries it to the screen, the chronicle
+has a `norm` record (`kept` at the crossing, `forgotten` when the clock takes it
+back, with how long it was kept), and the inhabitant sheet has a *"What it does
+with its people"* section with the verb, the need, the count and a control that
+centres the map on the place. The words are composed where they are read: the
+sheet and the chronicle now translate the verbs themselves (`drink` →
+*bere* / *drink*, `forage` → *cercare cibo* / *look for food*), which also fixed
+the `collective` record, where an Italian reader was being shown `forage`.
+
+**Measured** (`scripts/measure-norm.ts --days 30`, gateway off, the band stepped
+as the server steps it):
+
+| Seed | Practices born | In the group | By falling in | Living holders | Minutes walked to a practice | Mean distance |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 9 | 4 | 5 | 17 of 17 | 10 212 | 4.3 tiles |
+| 7 | 16 | 1 | 15 | 18 of 18 | 13 060 | 5.3 tiles |
+
+Every practice in both runs was about water except one in seed 1234 (two about
+energy); nothing above `NORM.REPEATS` was ever forgotten inside thirty days,
+which is the honest reading — `FORGET_DAYS` is 30 and the run is 30 days long.
+On seed 7 almost every practice was born from a carried order rather than from a
+convened decision: the channel, not the convening, is what makes a band keep a
+place.
+
+**Survival is not made worse** (`scripts/measure-demography.ts --days 400 --seeds
+1234`): see §7 for the run of this session — the mechanism can only change
+*where* a body walks for an act it had already chosen, so it cannot change what
+it eats or drinks except through that place.
+
+**Not claimed.** There is still no **sanction**, no **obligation** and no
+punishment: a body that ignores a practice is not punished, not criticised and
+not marked. What exists is the memory of a place, and the next unit of S4 is the
+one that makes a practice something the band can *expect* — with the same
+discipline: a mechanism, a parameter, a measure, and no content.
 
 ### 2026-11-28, session 97 — a decision that reaches the people who were not there
 
@@ -8295,6 +8374,81 @@ the place button under it.
   (`scripts/capture.mjs` + system Chromium), not from `playwright-mcp-remote`.
 
 ## 6. Audits of this session
+
+### Session 98 — audits (2026-11-28)
+
+- **Unit of work.** A practice (`packages/world/src/norm.ts`): the place a group
+  chose, remembered by each body that took part in it `NORM.REPEATS` times, used
+  by the body layer to move the *place* of an act it had already chosen, spread
+  by the carried order of session 97, forgotten by `NORM.FORGET_DAYS`, bounded in
+  use by `NORM.REACH_TILES`. State (`Body.practices`), view
+  (`BodyView.practices`), chronicle (`norm`/`kept`/`forgotten`), inhabitant sheet,
+  three documented parameters, 14 world tests and 1 web test.
+- **Cap audit.** `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src` → **0**. In the new module the only `slice(` is
+  `practices.slice()` in `notePractice`, a **copy for immutability** (the caller is
+  handed a new list, the old one is never mutated), not a truncation; the list it
+  copies is one entry per need-and-verb pair — six needs, nine verbs — so it is
+  bounded by the body layer's own vocabulary and not by a budget.
+  `NORM.REPEATS`, `NORM.REACH_TILES` and `NORM.FORGET_DAYS` bound *when* a place
+  is remembered, *how far* it is used and *how long* it lasts — never how many
+  practices, bodies, places or decisions may exist. `BodyView.practices` is the
+  whole list, unsorted for size: no `slice(0, n)` on any payload of this unit.
+- **Sandbox audit.** `grep -rniE 'objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending'`
+  over the same four trees → **461 hits, all ordinary English** (the session
+  changed none of them: `packages/world/src/norm.ts` → **0**, and the diff's new
+  prose contains no hit). The words are `question`, `submission`, `permission`,
+  `endsWith`, the spawn search's ranking (`score` as a metric's name) and comments
+  that say what a number is **not**. No hit names a goal, a level, an unlock or an
+  ending. No state machine ends the world: this unit adds none. **No UI element
+  asks the player for a goal**: the sheet's new section describes what an
+  *inhabitant* does with its people, and its one control centres the map on a
+  place. **Idle run:** `scripts/measure-norm.ts` steps the band for 30 simulated
+  days with the gateway off and nobody acting (pointer events impossible — the
+  harness has no client) and the chronicle grew with the world's own records:
+  **9 / 16 practices born**, 17 / 18 bodies holding one, 10 212 / 13 060
+  body-minutes walked to a practised place. That is the idle-run proof of this
+  session: an event the world produced by itself, about a place no player touched.
+- **2D isometric audit.** No renderer, camera, projection, sprite or shadow
+  touched; `apps/web/src/render/world.ts` gained **one optional field** of the
+  body payload (`practices`, read by the sheet, never by the map). Elevation
+  levels, y-sorting, per-object shadows and north-up are unchanged; the audits of
+  sessions 96 and 97 stand and `iso.test.ts`, `follow.test.ts`,
+  `bodysprite.test.ts` are green in this run.
+- **Scale audit.** `TILE_PX`, `SPRITE_SCALE`, `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`,
+  `DEFAULT_ZOOM` untouched; `follow.test.ts` and the `bodyPx` floors green. No
+  sprite, atlas or animation changed.
+- **Art gate.** The visual change is one section of the inhabitant sheet built
+  from the existing tokens and type scale (`practice-list` in `styles.css`, the
+  same 11 px row as a bond), plus one chronicle record. No asset, colour ramp or
+  font was added; the tiling/palette tests are green. The deployed instance was
+  re-checked after the rollout (§7).
+- **Purity tests.** `packages/world/test/purity.test.ts` (8) and
+  `apps/web/test/purity.test.ts` green. The first run of this session was **red**
+  and it was right: the English hint read *"… for the same reason three
+  times"*, and the web purity test forbids the word `three` in `apps/web/src` (it
+  is how a runtime three.js renderer would announce itself). The sentence was
+  rewritten. `apps/web/test/terms.test.ts` was red for the same kind of reason —
+  the hint said *"the body has moved out of reach"*, and the interface says
+  *person* — and was rewritten, not silenced.
+- **Determinism/replay.** `norm.test.ts` — *"names the same place twice: no
+  clock, no chance"* — decides twice from one state and asserts the same place
+  and the same verb; `apps/server/test/collective.test.ts` still asserts one
+  `stateDigest` over two runtimes from one seed, now with `practices` inside the
+  body records the digest walks (the field is part of the body JSON, so the state
+  hash covers it — no digest change was needed and none was made).
+- **Verdicts of this session.** `packages/world/src/norm.ts` — **new** (pure
+  module, 161 lines). `packages/world/src/collective.ts` — **extended**:
+  `applyCollective` now returns `{ given, born }` instead of `given`, so the
+  caller can say what a decision made; the three call sites were updated, none
+  patched around. `packages/world/src/body.ts` — **extended**: `practices` state,
+  `sharedSpot(action, need)` gains the need it answers, one join loop, one forget
+  pass per living body, one view field. `apps/web/src/ui/chronicle.ts` —
+  **fixed**: the `collective` record was showing an Italian reader the engine's
+  verb (`forage`); the verbs are now words in both languages, read through the
+  same `val` table as every other value. `apps/web/src/ui/BodySheet.tsx` —
+  **extended**: one section, no new component.
 
 ### Session 97 — audits (2026-11-28)
 

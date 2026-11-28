@@ -1607,6 +1607,40 @@ export const COLLECTIVE = {
 } as const;
 
 /**
+ * A practice: what a body remembers of a decision it took part in (S4).
+ *
+ * A decision binds for `COLLECTIVE.INTENT_MINUTES` and then it is over. A body
+ * that has taken part in the same agreement three times does not need a fourth
+ * one to know where its people go, and these are the three quantities that say
+ * how that memory is made, how far it reaches and how long it lives. None of
+ * them is a limit on how many practices a world may have: a practice is one
+ * entry per need and per verb (six needs, three verbs in practice), and a world
+ * of ten thousand bodies holds as many as its people have lived.
+ */
+export const NORM = {
+  /**
+   * How many agreements about the same need, performed with the same verb, make
+   * a place *where we go* instead of a place where we happened to be. Two is a
+   * coincidence and four is a season; three is the smallest number that cannot
+   * be one bad afternoon.
+   */
+  REPEATS: 3,
+  /**
+   * How far from the place it names a body will still go there for a practice
+   * (tiles). A band that has moved a hundred metres keeps its bank; a band that
+   * has moved across the valley looks for water where it now lives, and the
+   * practice fades from disuse rather than dragging people back.
+   */
+  REACH_TILES: 12,
+  /**
+   * How long a practice no longer taken part in is remembered, in simulated
+   * days. It is the same kind of clock that fades a bond (`BOND_TAU_DAYS`) and
+   * forgets a rule: what is remembered is what keeps being done.
+   */
+  FORGET_DAYS: 30,
+} as const;
+
+/**
  * The camp: the place a band holds (S6).
  *
  * A camp is not a settlement and not a building — it is the ground a group of
