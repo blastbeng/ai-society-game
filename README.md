@@ -1081,9 +1081,9 @@ closed.
 
 **The last time the tree was verified** (2026-11-28, session 98, on the build
 host): `npm run typecheck` clean over the six projects; `npx vitest run
---maxWorkers=8` → **115 files / 1 203 tests green in 189 s**; `npm run build`
+--maxWorkers=8` → **115 files / 1 204 tests green in 184 s**; `npm run build`
 green; `./scripts/deploy-remote.sh` → health `{"ok":true,"db":"ok","worlds":1}`,
-tick 84 785, 4 324 events, digest `f0bedb0930dd3633`. The commands are in
+tick 90 323, 4 677 events, digest `00bac3dae4d3f598`. The commands are in
 §2 and the per-audit evidence in [`MEASURE.md`](./MEASURE.md).
 
 ## 7. Hosts
@@ -1093,7 +1093,7 @@ Three machines, three jobs, and the deploy path is the only place they meet.
 | Host | Address | What it is for | State (2026-11-28) |
 | --- | --- | --- | --- |
 | build host | `ssh ops@192.0.2.12` — x86, 16 cores, project in `/home/ops/ai-society-game` | `npm install`, typecheck, tests, build, `docker build` | online |
-| game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | runs the two containers under `docker-compose@ai-society-game`, publishes `18090` | serving (tick 84 785, 4 324 events at the last deploy) |
+| game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | runs the two containers under `docker-compose@ai-society-game`, publishes `18090` | serving (tick 90 323, 4 677 events at the last deploy) |
 | model gateway | `LITELLM_BASE_URL` | the only exit for every LLM call | see `Admin → LLM` |
 
 The tree moves between them over git only: the build host pulls from the bare

@@ -55,8 +55,12 @@ holds the evidence and nothing else.
 - **Art gate.** The visual change is one section of the inhabitant sheet built
   from the existing tokens and type scale (`practice-list` in `styles.css`, the
   same 11 px row as a bond), plus one chronicle record. No asset, colour ramp or
-  font was added; the tiling/palette tests are green. The deployed instance was
-  re-checked after the rollout (MEASURE.md).
+  font was added; the tiling/palette tests are green. The shots are
+  `docs/verification/session98-sheet-{practices,alive}-1600.png` and
+  `session98-sheet-1600.png` (`errors: []` in all three, taken with
+  `scripts/capture.mjs --fresh --warp 12` on the build host, chromium
+  `--use-angle=swiftshader`); the practices shot is how the view defect of the
+  previous bullet was found.
 - **Purity tests.** `packages/world/test/purity.test.ts` (8) and
   `apps/web/test/purity.test.ts` green. The first run of this session was **red**
   and it was right: the English hint read *"… for the same reason three
@@ -3133,7 +3137,8 @@ this session were made reproducible.** `ops@192.0.2.12` (x86, 16 cores, load
 `git fetch origin && git merge --ff-only origin/main`, taking `a5ec9ec`, then
 `9968d80` and `f6898c5`). On that host: `npm run typecheck` **0** (all six
 projects) → `npx vitest run --maxWorkers=8` **115 files / 1 203 tests green in
-189 s** → `./scripts/deploy-remote.sh`, which repeats install/typecheck/test and
+189 s** (and, after the last fix of the session, **115 files / 1 204 tests in
+184 s**) → `./scripts/deploy-remote.sh`, which repeats install/typecheck/test and
 then builds both images there, streams them to `192.0.2.10`, copies the
 compose file into `/storage/docker/stacks/ai-society-game/` and restarts
 `docker-compose@ai-society-game`. The live world came back without loss:
@@ -3141,7 +3146,9 @@ compose file into `/storage/docker/stacks/ai-society-game/` and restarts
 `/api/status` → tick **84 785**, **4 324 events**, digest `f0bedb0930dd3633`,
 five snapshots, backup enabled and no error. The server image was reused from
 the cache of the `a5ec9ec` build (no server file changed in the two commits that
-followed it); the web image was rebuilt.
+followed it); the web image was rebuilt. After the view fix the same script ran
+again and the stack came back on it: `/api/health` ok, `/api/status` → tick
+**90 323**, **4 677 events**, digest `00bac3dae4d3f598`, four snapshots.
 
 **The measurement clock was the finding of the session.** The four
 `measure-*.ts` scripts stepped the world as fast as the CPU allowed and then
@@ -3155,16 +3162,27 @@ line field for field (`17 alive, mean energy 0.917, 1 hypothermia death, age
 the numbers first written from the clock-gated harness are named as superseded in
 [`CHANGELOG.md`](./CHANGELOG.md).
 
-**The art gate, and the one thing it did not get.** `scripts/capture.mjs` was run
-on the build host with `CHROMIUM_PATH=/usr/bin/google-chrome` (the script's
-default is `/usr/bin/chromium`, which that machine does not have): `--fresh
---warp 30 --select first --w 1600 --h 1000` booted a scratch world, warped it
-thirty days, took the frame with `errors: []` — and reported **no body on the
-map** (`bodies: 0`), so the shot is of the planet at day 30 and *not* of the
-inhabitant sheet this session changed. The band of the scratch world did not
-survive that warp; the sheet's new section is therefore covered by
-`apps/web/test/practice.test.ts` (rendered markup, both languages, living and
-dead) and by the deployed UI, and **no screenshot of it is claimed**.
+**The art gate — and the defect a screenshot found that no test did.**
+`scripts/capture.mjs` was run on the build host with
+`CHROMIUM_PATH=/usr/bin/google-chrome` (the script's default is
+`/usr/bin/chromium`, which that machine does not have). Three things had to be
+added to the harness on the way, each because the shot could not otherwise be
+taken: `--select alive` (the map's first key was a body dead of heat, so the
+first sheet shot was of a corpse), `--sheet-bottom` and `--sheet-scroll
+text:<title>` (the panel is taller than its frame, and the mid-panel section was
+unreachable). Then `--fresh --warp 12 --select alive --sheet-scroll "text:What it
+does with its people" --w 1600 --h 1000` came back with `bodies: 18`,
+`errors: []` — and the frame showed the section's own defect: **five rows at 6,
+5, 4, 2 and 1 times** under a heading that says these are what the person does
+with its people, against `NORM.REPEATS` = 3. `bodyView` was emitting every note.
+Fixed in `packages/world/src/body.ts` (the view carries only `holdsPractice`) and
+pinned by a test; the shot was retaken on the deployed code and shows **three
+rows — gathering food / energy / 5 times, drinking / water / 9 times, drinking /
+energy / 3 times**, with the crosshair control and the hint. Evidence:
+`docs/verification/session98-sheet-practices-1600.png` (the section, after the
+fix), `session98-sheet-alive-1600.png` (a living person's sheet, head) and
+`session98-sheet-1600.png` (the sheet of a corpse at day 13: no practice section
+at all, which is the gate this session added).
 
 **2026-11-28, session 97 — the x86 host was online, and everything ran there.**
 `ops@192.0.2.12` answered for the whole session. The tree crossed through the
