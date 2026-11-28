@@ -331,35 +331,41 @@ export function BodySheet({
       {/* The places this body goes back to with its people (S4). A practice is a
           place it walked to with the band often enough to remember — not a rule
           anybody gave it — so the row says where and how many times, and pressing
-          the row shows the ground. Nothing here can be imposed or punished. */}
-      <div className="section-title">
-        {t.practices}
-        {(body.practices?.length ?? 0) > 0 ? <span className="section-count">{body.practices!.length}</span> : null}
-      </div>
-      {(body.practices?.length ?? 0) === 0 ? (
-        <p className="sheet-empty">{t.practicesNone}</p>
-      ) : (
-        <ul className="practice-list">
-          {body.practices!.map((p) => (
-            <li key={`${p.need}:${p.action}:${p.x},${p.y}`} className="practice-row">
-              <span className="practice-act">{actionLabel(lang, p.action)}</span>
-              <span className="practice-need">{factName(lang, p.need)}</span>
-              <span className="mono practice-times">{p.times} {t.practiceTimes}</span>
-              {onLocate ? (
-                <button
-                  className="icon-btn ghost"
-                  onClick={() => onLocate({ x: p.x, y: p.y })}
-                  title={t.practiceWhere}
-                  aria-label={t.practiceWhere}
-                >
-                  <TargetIcon />
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="sheet-hint">{t.practicesHint}</p>
+          the row shows the ground. Nothing here can be imposed or punished.
+          A practice is something a body *does*: the dead have none, and offering
+          them a place to walk back to would describe a body that is not there. */}
+      {body.alive ? (
+        <>
+          <div className="section-title">
+            {t.practices}
+            {(body.practices?.length ?? 0) > 0 ? <span className="section-count">{body.practices!.length}</span> : null}
+          </div>
+          {(body.practices?.length ?? 0) === 0 ? (
+            <p className="sheet-empty">{t.practicesNone}</p>
+          ) : (
+            <ul className="practice-list">
+              {body.practices!.map((p) => (
+                <li key={`${p.need}:${p.action}:${p.x},${p.y}`} className="practice-row">
+                  <span className="practice-act">{actionLabel(lang, p.action)}</span>
+                  <span className="practice-need">{factName(lang, p.need)}</span>
+                  <span className="mono practice-times">{p.times} {t.practiceTimes}</span>
+                  {onLocate ? (
+                    <button
+                      className="icon-btn ghost"
+                      onClick={() => onLocate({ x: p.x, y: p.y })}
+                      title={t.practiceWhere}
+                      aria-label={t.practiceWhere}
+                    >
+                      <TargetIcon />
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="sheet-hint">{t.practicesHint}</p>
+        </>
+      ) : null}
 
       {/* What this body lived, from its own store: the past of one person, not
           the world's chronicle. It reads itself from the server so the sheet
