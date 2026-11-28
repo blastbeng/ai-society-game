@@ -84,8 +84,10 @@ const poses = flag('poses');
 // line and sends it, which is how a transcript (and the body's answer, or the
 // deterministic fallback when the chain is off) appears in the shot.
 const talk = opt('talk', 'false') === 'true';
-// The sheet scrolls; `--sheet-bottom` takes the shot at its last section.
+// The sheet scrolls; `--sheet-bottom` takes the shot at its last section, and
+// `--sheet-scroll <selector|text:Title>` at a section of its own.
 const sheetBottom = flag('sheet-bottom');
+const sheetScroll = opt('sheet-scroll', null);
 const talkSay = opt('talk-say', null);
 // A window of the game rather than the map: `--panel llm-providers` opens the
 // model gateway over the world and shows that tab. It needs `--login`: the
@@ -258,12 +260,22 @@ if (select || follow || talk) {
 }
 // A sheet is taller than the frame it is given: `--sheet-bottom` scrolls the panel
 // to its last section, so the shot can be of what a reader reaches by scrolling
-// (a practice, a memory, the dead) and not only of the head.
-if (sheetBottom) {
-  await page.evaluate(() => {
-    const el = document.querySelector('.map-body-sheet');
-    if (el) el.scrollTop = el.scrollHeight;
-  });
+// (a practice, a memory, the dead) and not only of the head. `--sheet-scroll
+// text:Learning` scrolls to the section that begins with that title instead, for
+// a section that sits in the middle of a long sheet.
+if (sheetBottom || sheetScroll) {
+  await page.evaluate((sel) => {
+    const wrap = document.querySelector('.map-body-sheet');
+    if (!wrap) return;
+    if (!sel) {
+      wrap.scrollTop = wrap.scrollHeight;
+      return;
+    }
+    const target = sel.startsWith('text:')
+      ? [...wrap.querySelectorAll('.section-title')].find((e) => (e.textContent || '').trim().startsWith(sel.slice(5)))
+      : wrap.querySelector(sel);
+    if (target) target.scrollIntoView({ block: 'center' });
+  }, sheetScroll);
   await page.waitForTimeout(400);
 }
 if (talk) {
