@@ -11320,6 +11320,34 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 
 ## 7. Hosts
 
+**2026-11-28, session 97 — the x86 host was online, and everything ran there.**
+`ops@192.0.2.12` answered for the whole session. The tree crossed through the
+bare mirror (`git push ssh://ops@192.0.2.12/home/ops/ai-society-game.git
+main:main` → `git fetch origin && git merge --ff-only origin/main`, taking
+`7e2474b..583662c`), then on the x86 host: `npm install` → **typecheck of
+`packages/world`, `apps/server`, `apps/web` clean** → **`npx vitest run` 113
+files / 1 185 tests green in 177 s** → `npm run build` green (web
+`index-EH1Vf4gJ.js` **1 148 704 B**, css `index-D86L0fE5.css` 73 615 B) →
+`./scripts/deploy-remote.sh` → both images built there, carried by stream to
+`192.0.2.10`, the compose file copied into
+`/storage/docker/stacks/ai-society-game/` and
+`systemctl restart docker-compose@ai-society-game`. The live world came back
+**without loss**: `GET /api/health` → `{"ok":true,"db":"ok","worlds":1}`, and
+`/api/status` → tick 83 344, **4 235 events**, digest `19e793af96f0bef8`, four
+snapshots taken, backup enabled with no error. The Pi (this checkout) also ran
+the full suite before the push — 113 files / **1 185 tests** green, ~22 min with
+`--maxWorkers=2`, and the build — and took the art-gate shot of the deployed
+source (`node scripts/capture.mjs --fresh --time 700 --zooms 1,2`, chromium
+`--use-angle=swiftshader`, `errors: []`): the band at the spawn, 39–70 px tall at
+1× and 75–141 px at 2×, the lake and its shore, the trees and the rocks, the
+compass with sun and moon, no seam and no hole.
+One measurement worth declaring: the two builds of the same commit are **not
+bit-identical** (`index-BgkB0YrT.js` 1 148 542 B here, `index-EH1Vf4gJ.js
+1 148 704 B there`); a diff of the two bundles shows **only the minifier's own
+identifier names** (`oA` here, `dA` there) and nothing else, so the code is the
+same and the CSS hash is identical — but rollup's symbol allocation is not
+reproducible across machines. Declared in §8.
+
 **2026-11-27, session 95 — three machines, each doing one thing.**
 The game moved to **`root@192.0.2.10`** (LibreELEC 12.2.1, hostname
 `gamehost`): Docker standalone with the compose plugin at
@@ -12367,6 +12395,24 @@ the Pi; `CHROMIUM_PATH` selects the binary.
 
 ## 8. Known limits and declared debt
 
+- **The web bundle is not bit-reproducible across machines** (declared
+  2026-11-28, session 97). The same commit built on the Pi and on the x86 host
+  gives two different asset names for the same code — 1 148 542 B vs 1 148 704 B,
+  `index-BgkB0YrT.js` vs `index-EH1Vf4gJ.js` — and a diff of the two bundles
+  shows **only the minifier's own identifier names** (`oA` here, `dA` there),
+  while the CSS hash is identical and the behaviour is the same. Rollup's symbol
+  allocation is not stable across machines. What that costs: a deploy cannot be
+  verified by hash, only by the world it serves (`/api/health`, `/api/status`,
+  digest) and by the suite in front of it. Fixing it means pinning the minifier's
+  name allocation or shipping unminified modules — neither is worth the size
+  today, and it is written down rather than hidden.
+- **A carried order cannot be refused** (declared 2026-11-28, session 97). The
+  channel that lets a decision reach a body which was not in the group is
+  physical and wordless: a body that sees others heading somewhere for the same
+  reason falls in with them. Nothing lets that body say no, and nothing lets the
+  carrier be told no — a refusal needs a dialogue (`TALK`) or a norm, and neither
+  exists yet. `CARRY_HOPS` 2 and `CARRY_REACH_TILES` 4 are the declared bounds of
+  the channel, not of the world.
 - **The loss window of the hybrid host is the snapshot interval** (declared
   2026-11-27, session 95, by decision of the owner). The world lives in RAM and
   the durable copy is taken every `BACKUP_SNAPSHOT_SECONDS` (900 s), so a power
