@@ -95,6 +95,9 @@ async function run(seed: number): Promise<void> {
   const tally = emptyTally();
   const deliberator = new Deliberator({
     client: null,
+    // Real time must not decide a run stepped as fast as the CPU allows: the
+    // harness spaces the inventions itself, in the world's own minutes.
+    minRealMs: 0,
     inventMinutes: INVENT_MINUTES,
     // An idea that arrives from outside the tick goes into the chronicle through
     // the same door the server gives it.

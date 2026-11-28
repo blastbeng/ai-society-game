@@ -62,7 +62,11 @@ async function run(seed: number): Promise<void> {
     kept++;
     byNeed.set(String(data.need), (byNeed.get(String(data.need)) ?? 0) + 1);
   };
-  const deliberator = new Deliberator({ client: null, emit: count });
+  // The real-time interval between questions is a promise to the gateway; a
+  // harness that steps the world as fast as the CPU allows must not let it
+  // decide the world (see `measure-demography.ts`). The world's own cadence, in
+  // its own minutes, is what spaces the conventions here.
+  const deliberator = new Deliberator({ client: null, emit: count, minRealMs: 0 });
 
   const started = Date.now();
   const end = DAYS * WORLD.MINUTES_PER_DAY;

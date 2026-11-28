@@ -105,7 +105,13 @@ async function run(seed: number): Promise<void> {
     id: `demography-${seed}`, name: `demography-${seed}`, seed, owner_id: 'measure',
     tick: 0, speed: 1, paused: 0, sim_state: '{}', created_at: 0, updated_at: 0,
   });
-  const deliberator = new Deliberator({ client: null, emit: () => {} });
+  // `minRealMs: 0`: the world's promise to the gateway ("the same question not
+  // more often than 1.2 s") is a promise about *real* time, and a harness that
+  // steps a world as fast as the CPU allows would let the machine decide the
+  // world — three runs of this seed gave three different mean energies before
+  // this. What spaces the questions here is the world's own cadence, in its own
+  // minutes, so the same seed gives the same run on any host.
+  const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
   const win: Window = { births: 0, deaths: new Map(), dead: [], reserve: new Map() };
   const rows: Array<Record<string, unknown>> = [];
   const started = Date.now();

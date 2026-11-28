@@ -68,7 +68,9 @@ async function run(seed: number): Promise<void> {
     diverged += data.diverged ?? 0;
     byNeed.set(String(data.need), (byNeed.get(String(data.need)) ?? 0) + 1);
   };
-  const deliberator = new Deliberator({ client: null, emit: count });
+  // Real time must not decide a run that steps the world as fast as the CPU
+  // allows: the conventions are spaced by the world's own cadence, in minutes.
+  const deliberator = new Deliberator({ client: null, emit: count, minRealMs: 0 });
 
   const started = Date.now();
   const end = DAYS * WORLD.MINUTES_PER_DAY;
