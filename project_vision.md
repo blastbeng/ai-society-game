@@ -7080,10 +7080,13 @@ first co-presence* — it would have made co-presence create knowledge, and the
 bond's whole design is that outcomes, not proximity, make a relationship.
 
 **Measured.** `npm run typecheck` 0; full suite green on the build host
-(1 212 tests, 116 files, +8); `scripts/measure-norm.ts --days 30 --seeds 1234,7`,
-gateway off: **93 / 23** co-keepings and **58 / 17** let-downs, mean distance of
-a let-down **6.44 / 8.05** tiles (inside `NORM.REACH_TILES` 12), band unchanged
-at **18 / 18** alive, practices and walks to practised places unchanged in kind.
+(1 212 tests, 116 files, +8); `scripts/measure-norm.ts --days 30 --seeds 1234,7`
+on the reference host (Node 22), gateway off: **60 / 23** co-keepings and
+**47 / 17** let-downs, mean distance of a let-down **5.74 / 8.05** tiles (inside
+`NORM.REACH_TILES` 12), practices and walks to practised places unchanged in
+kind. `scripts/measure-demography.ts --days 400` on seed 1234: no extinction,
+**17** alive at day 200, **5** pregnancies, **1** hypothermia death — the
+mechanism can only move where a body walks for an act it already chose.
 The mechanism costs one pass an hour over the bodies that are keeping a
 practice, and it is off the per-step path.
 
