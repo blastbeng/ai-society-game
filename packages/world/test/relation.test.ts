@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, blocked, bondOf, bondViews, decayBonds, decide, findSpawn, grieved, knows, nursed,
+  BODY, BodyWorld, WORLD, blocked, bondOf, bondViews, decayBonds, decide, exchange, findSpawn, grieved, knows, nursed,
   fedBy, normalizeBond, roomBetween, sharedWarmth, spawnBand, stepBodies, updateAffect, warmthPreference,
   type Body, type Bond,
 } from '../src/index';
@@ -356,5 +356,61 @@ describe('a bond comes back as it was written', () => {
     expect('gaveAt' in old).toBe(false);
     expect(old.lastAt).toBe(7);
     expect(old.trust).toBeCloseTo(0.2, 10);
+  });
+});
+
+describe('an exchange has two sides, and a debt can be paid', () => {
+  it('cancels what the giver owes before it creates what the eater owes', () => {
+    const giver = { ...holder(), id: 'a' };
+    const eater = { ...holder(), id: 'b' };
+    // `b` fed `a` 60 kcal some time ago: `a` carries the debt.
+    bondOf(giver, 'b', 0).debtKcal = 60;
+    const settled = exchange(giver, eater, 100, 10);
+    expect(settled.paid).toBeCloseTo(60, 10);
+    expect(settled.owed).toBeCloseTo(40, 10);
+    // paid + owed is the whole transfer: nothing is created, nothing is lost.
+    expect(settled.paid + settled.owed).toBeCloseTo(100, 10);
+    expect(giver.bonds.b.debtKcal).toBe(0);
+    expect(eater.bonds.b).toBeUndefined();
+    expect(eater.bonds.a.debtKcal).toBeCloseTo(40, 10);
+    // Being fed is an outcome whether it was a gift or a payment.
+    expect(eater.bonds.a.trust).toBeGreaterThan(0);
+    expect(settled.occasion).toBe(true);
+  });
+
+  it('creates no account on the giver for a body it never exchanged with', () => {
+    const giver = { ...holder(), id: 'a' };
+    const eater = { ...holder(), id: 'b' };
+    const settled = exchange(giver, eater, 120, 5);
+    expect(settled.paid).toBe(0);
+    expect(settled.owed).toBeCloseTo(120, 10);
+    // Looking an account up is not making one: a body does not "know" whoever
+    // it fed once.
+    expect(giver.bonds.b).toBeUndefined();
+    expect(eater.bonds.a.debtKcal).toBeCloseTo(120, 10);
+  });
+
+  it('never pays more than is owed, and never lets a debt go negative', () => {
+    const giver = { ...holder(), id: 'a' };
+    const eater = { ...holder(), id: 'b' };
+    bondOf(giver, 'b', 0).debtKcal = 30;
+    exchange(giver, eater, 500, 1);
+    expect(giver.bonds.b.debtKcal).toBe(0);
+    exchange(giver, eater, 500, 2);
+    expect(giver.bonds.b.debtKcal).toBe(0);
+    // The second meal is entirely the eater's debt, and it grows by that much:
+    // 470 + 500, and the giver's own account is untouched by it.
+    expect(eater.bonds.a.debtKcal).toBeCloseTo(970, 6);
+    expect(giver.bonds.b.debtKcal).toBe(0);
+  });
+
+  it('pays nothing when there is no matter to move', () => {
+    const giver = { ...holder(), id: 'a' };
+    const eater = { ...holder(), id: 'b' };
+    bondOf(giver, 'b', 0).debtKcal = 90;
+    const settled = exchange(giver, eater, 0, 0);
+    expect(settled).toEqual({ paid: 0, owed: 0, occasion: false });
+    expect(giver.bonds.b.debtKcal).toBe(90);
+    expect(eater.bonds.a).toBeUndefined();
   });
 });

@@ -696,6 +696,7 @@ function InhabitantsDrawer({
           onClose={() => setOpenId(null)}
           onTalk={open.alive ? () => onTalk(open.id) : undefined}
           names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+          bodies={bodies}
           onPick={onSelect}
           onLocate={onLocate}
         />

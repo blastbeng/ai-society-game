@@ -13,7 +13,9 @@ import { clamp } from './noise';
  *  - **shared warmth** — this body received heat from that one (kcal), which is
  *    what huddling physically is: the source of trust and attachment;
  *  - **milk** — a store of energy moved from a lactating body to a child, which
- *    is a debt of matter and the only exchange the world has so far;
+ *    is a debt of matter (S1), and — since session 100 — **a meal handed over
+ *    between two adults**, an account with two sides that a later meal can pay
+ *    (`exchange`);
  *  - **an answered cry** — a body that was in distress and is no longer alone;
  *  - **a blocked way** — a body was pushed off its own heading by another one
  *    standing in it: the only harm one body can do to another at t=0, and the
@@ -42,7 +44,12 @@ export interface Bond {
   affection: number;
   /** 0..1 grudge for a way blocked. Eased by heat shared afterwards. */
   resentment: number;
-  /** kcal this body owes that one: a signed account of matter actually received. */
+  /**
+   * kcal this body owes that one: an account of matter actually received, which
+   * a meal handed back cancels before anything becomes a new debt (`exchange`).
+   * It is never negative — what is given beyond a debt is the other body's
+   * account, not a credit on this one.
+   */
   debtKcal: number;
   /** Simulated minute of the last outcome attributed to this pair. */
   lastAt: number;
@@ -202,9 +209,13 @@ export function nursed(
  * This is the first outcome between two adults that is not heat, milk or a
  * blocked way: matter changed hands, and the body that ate it carries the
  * account — a debt measured in the kcal it actually received, and the trust
- * that being fed is. The giver's own record does not move, because nothing
- * about giving pays the giver back: a bond moves only on what happened *to*
- * that body, and this happened to the one that ate.
+ * that being fed is.
+ *
+ * `owedKcal` is the part of that meal which is still a debt (they are the same
+ * number unless the meal was partly cancelling a debt of the giver's: see
+ * `exchange`). Eating is eating, so the trust moves on the whole `kcal`
+ * whether it was a gift or a payment — a bond moves on what happened *to* that
+ * body, and being fed happened to it either way.
  *
  * Returns whether the chronicle should be told: a meal that changes hands
  * between the same two people all afternoon is one line, not fifty
@@ -215,11 +226,12 @@ export function fedBy(
   giverId: string,
   kcal: number,
   tick: number,
+  owedKcal = kcal,
 ): boolean {
   if (!(kcal > 0)) return false;
   const bond = bondOf(eater, giverId, tick);
   if (bond.dead) return false;
-  bond.debtKcal += kcal;
+  bond.debtKcal += Math.max(0, owedKcal);
   const share = Math.min(1, kcal / BODY.SHARE_TRUST_REFERENCE_KCAL);
   bond.trust = close(bond.trust, share * BODY.BOND_SHARE_TRUST);
   bond.affection = close(bond.affection, share * BODY.BOND_SHARE_AFFECTION);
@@ -230,6 +242,45 @@ export function fedBy(
   const occasion = bond.gaveAt == null || tick - bond.gaveAt >= BODY.SHARE_EVENT_GAP_MINUTES;
   bond.gaveAt = tick;
   return occasion;
+}
+
+/**
+ * Matter handed from one body to another, and the account it settles first (S4).
+ *
+ * Until session 100 a bond held one side of an exchange: the body that ate
+ * remembered the kcal it received. A debt that can only grow is not an account,
+ * it is a tally — nobody could pay one back and nothing about giving paid the
+ * giver. This is the other side, and it is one function because the two halves
+ * must be one act: **the matter that moves cancels what the giver owes before it
+ * becomes what the eater owes.**
+ *
+ * The account is therefore *signed per direction*: `giver.bonds[receiver].debtKcal`
+ * is what the giver still owes, and `receiver.bonds[giver].debtKcal` is what the
+ * receiver owes afterwards. `paid + owed === kcal` always, so nothing is created
+ * and nothing is lost; a debt is never negative; and a payment is an outcome on
+ * both bonds (the giver's account shrinks, the eater's trust grows on the whole
+ * meal — eating is eating).
+ *
+ * Only an existing bond is touched on the giver's side: looking up an account
+ * creates no account, so a body does not "know" whoever it fed once.
+ */
+export function exchange(
+  giver: { id: string; bonds: Record<string, Bond> },
+  receiver: { id: string; bonds: Record<string, Bond> },
+  kcal: number,
+  tick: number,
+): { paid: number; owed: number; occasion: boolean } {
+  if (!(kcal > 0)) return { paid: 0, owed: 0, occasion: false };
+  const account = giver.bonds[receiver.id];
+  let paid = 0;
+  if (account && !account.dead && account.debtKcal > 0) {
+    paid = Math.min(kcal, account.debtKcal);
+    account.debtKcal = account.debtKcal - paid <= 1e-9 ? 0 : account.debtKcal - paid;
+    touch(account, tick);
+  }
+  const owed = kcal - paid;
+  const occasion = fedBy(receiver, giver.id, kcal, tick, owed);
+  return { paid, owed, occasion };
 }
 
 /**
@@ -521,7 +572,9 @@ export function normalizeBond(id: string, raw: Partial<Bond>, tick: number): Bon
     fear: clamp(n(raw.fear), 0, 1),
     affection: clamp(n(raw.affection), 0, 1),
     resentment: clamp(n(raw.resentment), 0, 1),
-    debtKcal: n(raw.debtKcal),
+    // A debt is what this body owes: a record that says otherwise is clamped,
+    // because the credit of a payment lives on the other body's bond.
+    debtKcal: Math.max(0, n(raw.debtKcal)),
     lastAt: n(raw.lastAt) || tick,
     contacts: Math.max(0, Math.round(n(raw.contacts))),
     dead: raw.dead === true,

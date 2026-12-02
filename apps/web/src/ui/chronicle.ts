@@ -107,6 +107,8 @@ const T = {
     keptTogether: 'kept a practice together',
     practiceMissed: 'was let down',
     gaveMeal: 'handed a meal to',
+    gaveMealBack: 'paid a meal back to',
+    repaidKcal: '{kcal} kcal of what it owed',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     stormFormed: 'A storm formed.',
@@ -215,6 +217,8 @@ const T = {
     keptTogether: 'ha tenuto una consuetudine insieme a',
     practiceMissed: 'è rimasto deluso da',
     gaveMeal: 'ha dato da mangiare a',
+    gaveMealBack: 'ha restituito un pasto a',
+    repaidKcal: '{kcal} kcal di quanto doveva',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     stormFormed: 'Si è formata una tempesta.',
@@ -787,14 +791,18 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       return story(`${size} ${t.decided}`, [action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null, need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
     }
     case 'share': {
-      // A meal that did not fit was handed to a body within reach: the first
-      // exchange of matter between two adults the world has. It is told as what
-      // happened — who gave, who ate, how much — and never as generosity, because
-      // what moved the giver was the cost of storing the surplus, not a virtue.
+      // Matter that changed hands between two adults: the handful was divided at
+      // the patch it grew on. It is told as what happened — who gave, who ate,
+      // how much — and never as generosity, because the world measured the need
+      // of the one that ate, not the virtue of the one that gave. A meal that
+      // settled an account is told as a payment: that is the other side of the
+      // same act, and it is the only way a debt ever falls.
       const other = typeof d.otherId === 'string' ? named(d.otherId) : null;
       const kcal = typeof d.kcal === 'number' ? Math.round(d.kcal) : null;
-      return story(`${who('bodyId')} ${t.gaveMeal} ${other ?? t.unnamed}`, [
+      const repaid = typeof d.repaid === 'number' && d.repaid > 0 ? Math.round(d.repaid) : null;
+      return story(`${who('bodyId')} ${repaid != null ? t.gaveMealBack : t.gaveMeal} ${other ?? t.unnamed}`, [
         kcal != null ? `${kcal} kcal` : null,
+        repaid != null ? t.repaidKcal.replace('{kcal}', String(repaid)) : null,
         where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
       ]);
     }

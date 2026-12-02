@@ -16,7 +16,7 @@ import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
 import {
-  bondViews, blocked, decayBonds, fearOf, fedBy, grieved, knows, nursed, normalizeBond, practiceKept, practiceMissed,
+  bondViews, blocked, decayBonds, exchange, fearOf, grieved, knows, nursed, normalizeBond, practiceKept, practiceMissed,
   roomBetween, sharedWarmth, updateAffect, warmthPreference, type Bond, type BondView,
 } from './relation';
 import {
@@ -2713,41 +2713,64 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
  * and the kcal that moved is the kcal the other one received.
  *
  * The choice of the body is physical, not social: the emptiest store in reach
- * takes it, ties settled by the band's own order. The receiver's bond records
- * the outcome (`fedBy`); the giver's does not move.
+ * takes it, ties settled by the band's own order — and the account moves the
+ * *queue*, never the rule. A body this one owes is a mouth at
+ * `BODY.SHARE_CREDITOR_BELOW` instead of `BODY.SHARE_RECEIVER_BELOW` (a debt is
+ * a reason to feed somebody before they are failing), it never overtakes a
+ * hungrier body, and above the failing threshold it is handed **at most what is
+ * owed**: a payment, not a gift.
+ *
+ * What moves between the two bonds is `exchange` (S4, session 102): the kcal
+ * given cancels what the giver owes first, so a debt can be paid and the picker
+ * eats the rest of its own handful either way.
  */
 function handOver(
   giver: Body, gainedKcal: number, tick: number, band: Body[],
-): { given: number; event: BodyEvent | null } | null {
+): { given: number; paid: number; event: BodyEvent | null } | null {
   if (!(gainedKcal > 0)) return null;
   let eater: Body | null = null;
   let room = 0;
   let worst = Infinity;
+  let accountKcal = 0;
   for (const other of band) {
     if (other === giver || other.cause || other.carriedBy) continue;
     if (Math.hypot(other.x - giver.x, other.y - giver.y) > BODY.SHARE_REACH_TILES) continue;
+    // What this body owes the other, read off its own bond: an account, not a
+    // feeling, and absent when the two have never exchanged matter.
+    const account = giver.bonds[other.id];
+    const owes = account && !account.dead ? Math.max(0, account.debtKcal) : 0;
+    const below = owes > 0
+      ? Math.max(BODY.SHARE_RECEIVER_BELOW, BODY.SHARE_CREDITOR_BELOW)
+      : BODY.SHARE_RECEIVER_BELOW;
     const need = energyFraction(other);
-    if (need >= BODY.SHARE_RECEIVER_BELOW) continue;
+    if (need >= below) continue;
     const space = Math.max(0, glycogenCapacity(other) - other.energyKcal);
     if (space < BODY.SHARE_MIN_KCAL) continue;
     // The emptiest store in reach takes it; a tie is the band's own order,
-    // never chance.
+    // never chance. A debt buys a place in the queue, not a place ahead of a
+    // hungrier body.
     if (need < worst) {
       worst = need;
       eater = other;
       room = space;
+      accountKcal = owes;
     }
   }
   if (!eater) return null;
-  const given = Math.min(gainedKcal * BODY.SHARE_FRACTION, BODY.SHARE_MAX_KCAL, room);
+  let given = Math.min(gainedKcal * BODY.SHARE_FRACTION, BODY.SHARE_MAX_KCAL, room);
+  // A body that is not failing was let into the queue by a debt: it is paid
+  // what it is owed, and no more. A gift is for a body that is failing.
+  if (accountKcal > 0 && worst >= BODY.SHARE_RECEIVER_BELOW) given = Math.min(given, accountKcal);
   if (given < BODY.SHARE_MIN_KCAL) return null;
   eater.energyKcal += given;
   // `given` is the exact number of kcal that moved: the picker eats what is
-  // left, so the meal is conserved to the calorie.
-  const occasion = fedBy(eater, giver.id, given, tick);
+  // left, so the meal is conserved to the calorie. What it settles is the
+  // account between the two, on both bonds at once.
+  const settled = exchange(giver, eater, given, tick);
   return {
     given,
-    event: occasion
+    paid: settled.paid,
+    event: settled.occasion
       ? {
         kind: 'share',
         bodyId: giver.id,
@@ -2755,6 +2778,7 @@ function handOver(
         data: {
           otherId: eater.id,
           kcal: Math.round(given),
+          ...(settled.paid >= 1 ? { repaid: Math.round(settled.paid) } : {}),
           x: round(giver.x, 1),
           y: round(giver.y, 1),
         },
@@ -2797,7 +2821,8 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     const gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
     // A body failing beside the picker eats first, out of the same handful: the
     // meal is divided at the patch it grew on, before it becomes anybody's store
-    // (S4). What is left is the picker's.
+    // (S4). What is left is the picker's, and what moved between the two bonds
+    // is `exchange`'s business: a debt paid first, a debt created after.
     const handed = handOver(body, gained, tick, band);
     if (handed?.event) events.push(handed.event);
     const mine = gained - (handed ? handed.given : 0);

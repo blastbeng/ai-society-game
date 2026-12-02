@@ -294,6 +294,20 @@ describe('a record is never shown as a record', () => {
     expect(kindLabel('it', 'share')).toBeTruthy();
   });
 
+  it('tells a meal that settled a debt as a payment, and says how much of it was owed', () => {
+    // The other side of the same act (session 102): the giver was paying back
+    // what it had eaten, and the sentence must not call that a gift.
+    const e = event('share', { bodyId: 'b-1', otherId: 'b-2', kcal: 180, repaid: 120, x: 12.5, y: -7 });
+    const en = rendered('en', e);
+    expect(en).toContain('Aru paid a meal back to Nemi');
+    expect(en).toContain('180 kcal');
+    expect(en).toContain('120 kcal of what it owed');
+    expect(en).not.toContain('handed a meal to');
+    const it_ = rendered('it', e);
+    expect(it_).toContain('Aru ha restituito un pasto a Nemi');
+    expect(it_).toContain('120 kcal di quanto doveva');
+  });
+
   it('does not shorten what it has no reason to shorten', () => {
     // A signature is a fingerprint and is shown short on purpose; a sentence the
     // world wrote is not a fingerprint and is shown whole.

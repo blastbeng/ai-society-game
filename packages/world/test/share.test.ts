@@ -217,6 +217,90 @@ describe('a share of the meal is eaten by the body that is failing', () => {
   });
 });
 
+describe('a debt can be paid (S4, session 102)', () => {
+  /**
+   * The other side of the same act. Until this unit a bond held one end of an
+   * exchange and the number could only grow; what is proven here is that the
+   * matter that moves cancels what the giver owes before it becomes what the
+   * eater owes, that a debt buys a place in the queue and never the place of a
+   * hungrier body, and that a body which is not failing is paid what it is owed
+   * and no more.
+   */
+
+  it('cancels the giver’s debt before it creates one, and creates none when nothing is left', () => {
+    // The eater fed the giver 150 kcal in the past: it holds the credit.
+    const s = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
+    bondOf(s.giver, s.eater.id, 0).debtKcal = 150;
+    const events = stepBodies(s.world, [s.giver, s.eater], 0, 0.05);
+    const share = shares(events)[0];
+    expect(share).toBeDefined();
+    // A body above the failing threshold was let in by the debt alone: it is
+    // paid what it is owed, and no more.
+    expect(Number(share.data.kcal)).toBeLessThanOrEqual(150);
+    const left = bondOf(s.giver, s.eater.id, 0).debtKcal;
+    // What left the giver's account is exactly the kcal the chronicle says it
+    // paid, to the kcal: the debt and the payment cannot disagree.
+    expect(Math.round(150 - left)).toBe(Number(share.data.repaid));
+    expect(left).toBeGreaterThanOrEqual(0);
+    // Nothing is owed in the other direction: a payment is not a gift.
+    expect(s.eater.bonds[s.giver.id]?.debtKcal ?? 0).toBe(0);
+    // The one that ate was still fed: trust moves on the whole meal, and the
+    // chronicle's clock is set whether or not a new debt was born.
+    expect(bondOf(s.eater, s.giver.id, 0).trust).toBeGreaterThan(0);
+    expect(bondOf(s.eater, s.giver.id, 0).gaveAt).toBe(0);
+  });
+
+  it('leaves the change of a debt larger than the handful, and pays in part', () => {
+    const s = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
+    bondOf(s.giver, s.eater.id, 0).debtKcal = 5000;
+    stepBodies(s.world, [s.giver, s.eater], 0, 0.05);
+    const bond = bondOf(s.giver, s.eater.id, 0);
+    expect(bond.debtKcal).toBeGreaterThan(0);
+    expect(bond.debtKcal).toBeLessThan(5000);
+    // What was given is exactly what left the debt: nothing vanished on the way.
+    expect(5000 - bond.debtKcal).toBeLessThanOrEqual(BODY.SHARE_MAX_KCAL + 1e-9);
+    expect(s.eater.bonds[s.giver.id]?.debtKcal ?? 0).toBe(0);
+  });
+
+  it('does not feed a stranger at the same store: a debt is the whole of the claim', () => {
+    const stranger = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
+    expect(shares(stepBodies(stranger.world, [stranger.giver, stranger.eater], 0, 0.05))).toHaveLength(0);
+  });
+
+  it('never lets the debt overtake a hungrier body', () => {
+    const s = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
+    bondOf(s.giver, s.eater.id, 0).debtKcal = 5000;
+    const hungrier = structuredClone(s.eater);
+    hungrier.id = `${s.eater.id}~hungry`;
+    hungrier.x = s.giver.x - 1;
+    hungrier.y = s.giver.y;
+    hungrier.energyKcal = glycogenCapacity(hungrier) * 0.02;
+    stepBodies(s.world, [s.giver, s.eater, hungrier], 0, 0.05);
+    expect(bondOf(hungrier, s.giver.id, 0).debtKcal).toBeGreaterThan(0);
+    // The creditor's account is untouched: the emptiest store in reach wins.
+    expect(bondOf(s.giver, s.eater.id, 0).debtKcal).toBe(5000);
+  });
+
+  it('is deterministic, and the redeemed debt survives a save', () => {
+    const runs = [0, 1].map(() => {
+      const s = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
+      bondOf(s.giver, s.eater.id, 0).debtKcal = 320;
+      const events = stepBodies(s.world, [s.giver, s.eater], 0, 0.05);
+      return {
+        kcal: shares(events).map((e) => e.data.kcal),
+        repaid: shares(events).map((e) => e.data.repaid),
+        left: bondOf(s.giver, s.eater.id, 0).debtKcal,
+      };
+    });
+    expect(runs[0]).toEqual(runs[1]);
+    // A world reloaded holds the same account: the normaliser keeps the number
+    // and never lets it go negative.
+    const onDisk = JSON.parse(JSON.stringify(runs[0].left));
+    expect(normalizeBond('b', { debtKcal: onDisk }, 0).debtKcal).toBe(onDisk);
+    expect(normalizeBond('b', { debtKcal: -40 }, 0).debtKcal).toBe(0);
+  });
+});
+
 describe('a bond remembers the clocks of what happened between two people', () => {
   it('keeps the expectation and the meal when a world is reloaded', () => {
     // Session 99's two clocks were being dropped by the normaliser: a reload put

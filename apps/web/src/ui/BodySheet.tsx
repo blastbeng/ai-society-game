@@ -54,6 +54,19 @@ export function causeLabel(lang: Lang, cause: string | null): string {
   return map[cause] ?? cause;
 }
 
+/**
+ * What one person owes another, read from *that* person's bond.
+ *
+ * A bond is directed: what this body owes somebody is on its own record, and
+ * what it is owed is on theirs. The sheet shows both sides of the same account,
+ * because a debt that can only be seen from one end is half a debt.
+ */
+function bondCredit(bodies: BodyView[] | undefined, otherId: string, selfId: string): number {
+  const other = bodies?.find((b) => b.id === otherId);
+  const back = other?.bonds.find((bond) => bond.id === selfId);
+  return back ? Math.max(0, back.debtKcal) : 0;
+}
+
 function Bar({ label, value, tone }: { label: string; value: number; tone: 'good' | 'warn' | 'bad' }) {
   const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
   return (
@@ -104,10 +117,16 @@ function pct(value: number): string {
 }
 
 export function BodySheet({
-  lang, body, following, onFollow, onClose, onTalk, talking = false, names, onPick, onLocate,
+  lang, body, following, onFollow, onClose, onTalk, talking = false, names, onPick, onLocate, bodies,
 }: {
   lang: Lang;
   body: BodyView;
+  /**
+   * The band, when the caller has it: a debt is an account with two sides, and
+   * what somebody owes *this* body lives on the other body's bond. Without the
+   * list the sheet shows only what this body owes — the state it carries itself.
+   */
+  bodies?: BodyView[];
   following: boolean;
   onFollow: () => void;
   onClose: () => void;
@@ -298,7 +317,14 @@ export function BodySheet({
                 {bond.resentment > 0.02 ? <span className="bond-chip tone-grudge">{t.bondResentment} {pct(bond.resentment)}</span> : null}
               </span>
               <span className="mono bond-note">
-                {bond.dead ? t.bondDead : bond.debtKcal >= 1 ? `${Math.round(bond.debtKcal)} ${t.bondDebt}` : ''}
+                {bond.dead ? t.bondDead : (
+                  <>
+                    {bond.debtKcal >= 1 ? `${Math.round(bond.debtKcal)} ${t.bondDebt}` : ''}
+                    {bondCredit(bodies, bond.id, body.id) >= 1
+                      ? `${bond.debtKcal >= 1 ? ' · ' : ''}${Math.round(bondCredit(bodies, bond.id, body.id))} ${t.bondCredit}`
+                      : ''}
+                  </>
+                )}
               </span>
             </li>
           ))}

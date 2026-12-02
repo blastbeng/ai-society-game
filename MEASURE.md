@@ -7,6 +7,77 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 102 — audits (2026-12-02)
+
+- **Unit of work.** A debt has two sides: `exchange` nets a share against what the
+  giver owes, `SHARE_CREDITOR_BELOW` makes a creditor a mouth earlier, the sheet
+  shows the credit and the chronicle tells a repayment as one. Measured before it
+  was designed (a preference among failing candidates fires 5 times in 34 shares;
+  co-presence of a debtor and its creditor is 7.1 % of foraging minutes, 4 164 /
+  58 539 samples over 20 days on seed 1234, gateway off).
+- **The mechanism, measured** (`scripts/measure-share.ts --days 30 --seeds
+  1234,7`, gateway off, `tsx` on the aarch64 workstation, Node 24 — the reference
+  host is Node 22, so these numbers are compared only against each other on the
+  same machine):
+
+  | seed 1234, 30 days | shares | kcal | paid a debt | debt cancelled | debt standing | mean energy | min energy | spread |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | `--nopay` (no claim) | 168 | 18 568 | 29 | 2 785 | 11 935 | 0.945 | 0.813 | 0.056 |
+  | with the claim | **273** | **28 838** | **118** | **10 506** | **6 344** | **0.964** | **0.886** | **0.031** |
+  | `--off` (no share at all, session 100) | 0 | 0 | — | — | — | — | — | — |
+
+  Both runs: 17 alive after 30 days, one hypothermia death, nobody hungry at the
+  end. **seed 7** is a quiet world either way — 3 shares, 326 kcal, 1 payment, 1
+  creditor — which is the ground's answer, not the mechanism's.
+- **Over deep time** (`scripts/measure-demography.ts --days 400 --seeds 1234
+  --sample 200`, gateway off, same machine, 412 s / 417 s of CPU): with the claim
+  **everBorn 22, one hypothermia death, 17 alive and 5 pregnant at day 200, no
+  extinction**; without it (`--nopay`) **everBorn 20, 4 pregnant**. Same alive,
+  same death, same mean reserve (1.0) and energy (0.892) at day 200: the
+  mechanism's footprint is the account, and a small difference in conceptions.
+- **Cap audit** — `grep` of `cap`, `MAX_`, `slice(`, `limit` over
+  `packages/world/src`, `apps/server/src`, `apps/web/src`. No new occurrence in
+  this session. Every hit is annotated where it lives and none is a cap on the
+  simulated state: `PLAYER.POUR_MAX_TILES` (`pool.ts`) bounds **one act** of the
+  hand; `FIRE.MAX_STEP_TILES` and `BODY.MAX_STEP_MINUTES` bound the **work of one
+  tick**, not a world; `BODY.ATTENTION_MAX` / `BOND_VIEW_MAX` /
+  `COLLECTIVE.QUESTION_MEMBERS` / `POLICY.CURATE_CANDIDATES` are limits on a
+  **payload** (perception, a panel, one question, one batch) while the state keeps
+  every body, bond and record; `slice(` hits are string/array formatting, the
+  view's own truncation, and `perception.ts`'s payload. `SHARE_CREDITOR_BELOW` is
+  a **threshold of need**, not a cap.
+- **Sandbox audit** — `grep -i` of `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level ?up|game ?over|campaign|chapter|ending` over
+  `packages/world/src`, `apps/server/src`, `apps/web/src`: the only hits are
+  `quest` inside **question** (`perception.ts`, `naming.ts`, `fire.ts`,
+  `hydrology.ts`, `params.ts`) and `mission` inside **transmission**
+  (`transmit.ts`). No objective, no reward, no unlock, no end state; nothing in
+  this unit asks the player for anything or grades them. The panel touched is the
+  inhabitant sheet, which shows two numbers about two people and no goal.
+- **Idle run** — the deployed world is left alone and grows its chronicle by
+  itself (the reading is in the README §6, taken after the deploy of this
+  commit); the mechanism is a reflex fired by the body layer, so nothing in it
+  needs the browser, the gateway or a player.
+- **2D isometric audit** — no renderer, asset, terrain or camera code is touched
+  by this session: the map is unchanged, so the standing evidence of §§
+  "the world is a true 2D isometric" holds (`three`/`babylon`/`orbit` in
+  `apps/web/src` appear only as the English word *three* in comments; no
+  `PerspectiveCamera`, no runtime mesh). The one visual change is a line of text
+  in the sheet and a sentence in the chronicle, in both languages.
+- **Scale audit** — untouched by this session: no sprite, no zoom level, no camera
+  path changed. A human is still drawn at `HUMAN_HEIGHT_PX` and the floors of
+  §"Scale, legibility and following an NPC" are those of session 101's tree.
+- **Purity / determinism** — the new mechanism is a pure function over the state
+  (`exchange`), reads no clock and no RNG; `share` events are chronicle, not
+  state; the state digest therefore moves only because a bond's `debtKcal` moved,
+  which is state. The two identical runs of a scene in
+  `packages/world/test/share.test.ts` ("is deterministic, and the redeemed debt
+  survives a save") produce identical kcal, repaid and remaining debt.
+- **Verification** — typecheck, the whole suite, the bundles, the two images and
+  the boot check in GitHub CI; the measurements above on the workstation; the
+  deploy through `scripts/deploy.sh`. The run id, the shard timings and the live
+  reading are recorded in README §6.
+
 ### Session 101 — audits (2026-12-02)
 
 - **Unit of work.** The build leaves the house: GitHub CI is the only builder and

@@ -1038,8 +1038,8 @@ export const BODY = {
    * meal, and it is the one thing a hand can do with food that is not yet in a
    * stomach: the meal is divided at the patch it was picked on, before anybody
    * swallows it. Nothing is carried and nothing is stored, so the world gains no
-   * inventory — only a debt, measured in the kcal that actually moved, on the
-   * bond of the body that ate (`relation.ts`).
+   * inventory — only an account, measured in the kcal that actually moved,
+   * between the two bonds (`relation.ts`).
    *
    * What decides it is measurement, not a custom: the receiver's store, in the
    * same fraction the body layer uses for its own hunger, and the distance
@@ -1052,10 +1052,27 @@ export const BODY = {
    * meals in 6 days on seed 1234. What the world does produce is a body under
    * `HUNGER_BELOW` standing next to a body that is eating: 342–643 such pairings
    * in 10 days on the two seeds sampled. That is the door this mechanism uses.
+   *
+   * Since session 102 the account has **two sides**: matter handed to a body
+   * this one already owes cancels that debt before it creates one, and a body
+   * that is owed is fed a little earlier than a stranger.
    */
   SHARE_REACH_TILES: 2.6,
   /** The receiver's store fraction below which a share is offered. */
   SHARE_RECEIVER_BELOW: 0.3,
+  /**
+   * The store fraction under which a body this one *owes* takes a share.
+   *
+   * A debt is an account, and an account is a reason to feed somebody before
+   * they are failing: a body that fed this one is a mouth as soon as it is
+   * hungry, at the same point the body layer calls hunger, instead of waiting for
+   * `SHARE_RECEIVER_BELOW`. The value equals `HUNGER_BELOW` on purpose — a debt
+   * buys an earlier place in the queue, not a different idea of hunger — and it
+   * is its own parameter so the claim of a debt can move without moving hunger.
+   * A creditor above `SHARE_RECEIVER_BELOW` is handed **at most what is owed**,
+   * never a gift (`handOver`, `body.ts`).
+   */
+  SHARE_CREDITOR_BELOW: 0.45,
   /** The share of a picked meal that goes to the other body, 0..1. */
   SHARE_FRACTION: 0.5,
   /** The most one meal hands on, kcal: half a day's store, not a store. */

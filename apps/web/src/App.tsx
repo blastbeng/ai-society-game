@@ -1030,6 +1030,7 @@ export default function App() {
                   onClose={() => selectBody(null)}
                   onTalk={body.alive ? () => openTalk(body.id) : undefined}
                   names={(id) => bodies.find((b) => b.id === id)?.name ?? null}
+                  bodies={bodies}
                   onPick={(id) => selectBody(id)}
                   onLocate={locateAt}
                 />

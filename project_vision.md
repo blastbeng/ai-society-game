@@ -7268,3 +7268,100 @@ under the new pipeline immediately, because the suite now runs on the same Node
 major as the container and cannot be waved away as "the other machine's Node";
 its fix — and the test that compares a snapshot with its own bytes — is part of
 this unit.
+
+## Session 102 — a debt has two sides, and a meal can pay one (2026-12-02)
+
+The open question left on 2026-12-02 (session 100) was exact: *"Reciprocity (the
+giver still holds no account of what it gave), obligation, property, leadership,
+and the will's own verb to order a share."* This session takes the first of them,
+and only the part of it the world can actually produce: an account that can be
+paid back.
+
+**Measured before it was designed, and the first design was wrong.** The
+mechanism that suggests itself — among the failing bodies in reach, prefer the one
+this body owes — was probed on the shipped body layer before a line was written
+(20 simulated days, seed 1234, gateway off): of **34 shares**, only **5** had a
+second failing body in reach and **3** had a creditor anywhere within
+`SHARE_REACH_TILES`. A preference among candidates would have been a parameter
+wrapped around a mechanism that fires five times in three weeks, which is dead
+code by this project's own standard. What the world does produce is *co-presence*:
+a body that owes somebody stands within reach of it in **7.1 %** of its foraging
+minutes (4 164 of 58 539 sampled) and that body is under hunger in **1.3 %** of
+them (783; under `SHARE_RECEIVER_BELOW` in 78). The door was never the choice
+between candidates — it was the eligibility of the one candidate.
+
+**Decision — the account is signed per direction, and a transfer settles it
+first.** `relation.ts` (`exchange`, `fedBy`), `body.ts` (`handOver`), `params.ts`
+(`SHARE_CREDITOR_BELOW`):
+
+- **`exchange(giver, receiver, kcal, tick)` is the only place matter moves between
+  two adults**, and it exists so the two halves cannot disagree:
+  `paid = min(kcal, what the giver's bond owes)` leaves the giver's account,
+  `owed = kcal − paid` enters the eater's, and `paid + owed === kcal`. Nothing is
+  created, nothing vanishes, a debt is never negative, and a record written by an
+  older build with a negative debt is clamped on load because the credit of a
+  payment lives on the *other* body's bond. One signed quantity per direction, no
+  second ledger to drift.
+- **A payment is an outcome on both bonds.** The eater's trust and affection move
+  on the whole meal whether it was a gift or a payment — eating is eating, and the
+  bond moves on what happened *to* that body — while the giver's bond moves only
+  its **debt**, because a debt is an account and not a feeling. Session 100 wrote
+  *"the giver's bond never moves: nothing about giving pays the giver back"*; what
+  was missing was not a feeling but the arithmetic, and it is there now.
+- **A debt buys a place in the queue, never the place of a hungrier body.** A
+  stranger is a mouth under `SHARE_RECEIVER_BELOW` (0.3); a body this one owes is
+  a mouth under `SHARE_CREDITOR_BELOW` (0.45 — the body layer's own hunger, a
+  parameter of its own so the claim of a debt can move without moving hunger).
+  Among the eligible the emptiest store still takes the handful, and above the
+  failing threshold the creditor is handed **at most what is owed**: a payment,
+  not a gift, so a debt can never become a subsidy.
+- **No content, no verb, no new store.** Nothing is carried, named, locked or
+  ruled: the mechanism reads two numbers the state already holds (a store and a
+  debt) and one distance. It creates no word and no institution — an obligation, a
+  price and a property are still somebody else's session.
+
+**Alternatives weighed, and why not.** (1) *A preference among candidates* —
+measured dead above. (2) *Carrying food in a hand, so a debt can be paid away from
+a patch* — the honest long-term design and the only one that makes a debt travel,
+but it puts a new store on every body and competes with `FAT_FROM_SURPLUS`, which
+is the only thing that keeps a band's fertility alive (sessions 29–30); it changes
+when a meal is eaten and it is a session of its own, not an addition to this one.
+(3) *Forgive a debt with time* — a debt that disappears without matter moving is a
+number that lies. (4) *Let the will order a repayment* — it would leave the
+mechanism unfired whenever the gateway is off, and the constitution asks the
+mechanism to work with the gateway off.
+
+**A wrong label found while touching the view.** The inhabitant sheet labelled
+`debtKcal` as *"kcal received"* — the amount is what the body **owes**, and it
+could only ever grow, so the label never had to be right. It is now *"kcal owed"*,
+and the sheet shows the other side too (`kcal owed to it`), read from the other
+body's bond: a debt that can only be seen from one end is half a debt. Verdict:
+`relation.ts` **extended**; `BodySheet.tsx` and `i18n.ts` **fixed**.
+
+**Measured.** `scripts/measure-share.ts --days 30 --seeds 1234,7`, gateway off, on
+the aarch64 workstation (Node 24 — not the reference host, and the numbers are
+compared only against the same machine and seed):
+
+| seed 1234, 30 days | shares | kcal moved | meals that paid a debt | debt cancelled | debt standing | energy spread |
+| --- | --- | --- | --- | --- | --- | --- |
+| without the claim (`--nopay`) | 168 | 18 568 | 29 | 2 785 | 11 935 | 0.056 |
+| with it | **273** | **28 838** | **118** | **10 506** | **6 344** | **0.031** |
+
+Survival was identical in both runs (17 alive, one hypothermia death), and the
+energy *floor* rose from 0.813 to 0.886. Seed 7 is a quiet world either way (3
+shares, 1 paid) — the mechanism cannot manufacture an exchange the ground does
+not produce. `scripts/measure-demography.ts --days 400 --seeds 1234`: **no
+extinction, 17 alive at day 200, one hypothermia death, 5 pregnant** — against
+**4 pregnant and 2 fewer births** in 400 days without the claim (`--nopay`,
+everBorn 20 vs 22). A small difference on one seed, and not the unit's value: what
+this unit buys is an account that closes, not a life saved.
+
+**Environment.** Typecheck and the suite ran in GitHub CI only (`main`, four
+shards); the two measurements above ran on the workstation because they are
+`tsx` harnesses, not the build. The world was deployed through
+`scripts/deploy.sh` from the CI image of this commit.
+
+**Left open.** Obligation (a let-down is still a feeling, not a duty), property,
+leadership, the will's own verb to order a share, carrying food (the unit that
+would let a debt be paid away from a patch), and reciprocity of *behaviour* — a
+body does not choose where to stand or whom to walk beside because of what it owes.

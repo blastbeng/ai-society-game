@@ -11,6 +11,28 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-02, session 102): **a debt can be paid.** Session 100 gave the
+  world an exchange — a handful divided at the patch between a picker and a body
+  that is failing — and the record it wrote could only grow: the eater remembered
+  the kcal, the giver remembered nothing, and "reciprocity" was a word without a
+  mechanism. Now the account has two sides (`relation.ts`, `exchange`): the matter
+  a body hands to somebody it already owes leaves **its** debt first and only what
+  is left becomes the eater's, so `paid + owed === kcal` and a meal pays a meal
+  back. A body this one owes is also a mouth earlier than a stranger
+  (`SHARE_CREDITOR_BELOW` 0.45, the body layer's own hunger) — but never ahead of
+  a hungrier body, and above the failing threshold it is paid **at most what is
+  owed**: a debt buys a place in the queue, not a gift. The design was measured
+  before it was built and the first one was wrong: a preference *among* failing
+  candidates fires 5 times in 34 shares, so the door was the eligibility of the
+  single candidate (7.1 % of a debtor's foraging minutes stand a creditor in
+  reach). Measured, 30 days, seed 1234, gateway off: **273 shares and 118 meals
+  that paid a debt (10 506 kcal) against 168 and 29 (2 785 kcal) with the claim
+  removed**, the debt standing in the world **11 935 → 6 344 kcal**, the energy
+  spread halved (0.056 → 0.031) at the same survival. 400 days: no extinction, 17
+  alive at day 200, 5 pregnant against 4. The sheet now shows both sides of the
+  account (`kcal owed`, `kcal owed to it`) and the chronicle tells a repayment as
+  one.
+
 - Changed (2026-12-02, session 101): **the build leaves the house.** Nothing of
   ours compiles, tests or packages the project any more: every push runs the whole
   verification in GitHub CI (typecheck, the suite on four shards, the two bundles,
@@ -694,6 +716,49 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-02, session 102 — a debt has two sides, and a meal can pay one
+
+**What was wrong.** The exchange of session 100 wrote one end of itself: the body
+that ate carried a debt in kcal, and the body that gave carried nothing. A number
+that can only grow is a tally, not an account — nobody could pay a meal back, a
+body that fed others could never be fed *because* it had fed, and the milestone's
+"reciprocity" was a word in a document. The sheet even called the quantity *"kcal
+received"*, which was true only because it never fell.
+
+**What it is now.** `exchange(giver, receiver, kcal, tick)` in
+`packages/world/src/relation.ts` is the only place matter moves between two
+adults. The kcal given cancels what the giver owes (`min(kcal, debt)`), and only
+the remainder becomes the eater's debt, so `paid + owed === kcal`: nothing
+created, nothing lost, no debt negative. A payment is an outcome on **both**
+bonds — the eater's trust on the whole meal (eating is eating), the giver's
+account by exactly what it paid. In `handOver` a body this one owes is eligible at
+`SHARE_CREDITOR_BELOW` (0.45) instead of `SHARE_RECEIVER_BELOW` (0.3), the
+emptiest eligible store still wins, and above the failing threshold the creditor
+is handed at most what it is owed. Nothing is carried, nothing is stored, no
+verb, no institution: an account, a threshold and a distance.
+
+**Measured first, and the first design was dropped.** A preference among the
+failing bodies in reach fires **5 times in 34 shares** (20 days, seed 1234, 168
+checks) — a parameter around a dead mechanism. Co-presence is what the world
+produces: 7.1 % of a debtor's foraging minutes have a creditor within
+`SHARE_REACH_TILES` (4 164 / 58 539 samples), 1.3 % have it hungry. The unit was
+designed around that number, not around the intuition.
+
+**The number that proves it.** 30 days, seed 1234, gateway off, `tsx` on the
+aarch64 workstation (Node 24): **273 shares, 28 838 kcal, 118 meals that paid a
+debt (10 506 kcal), 6 344 kcal of debt standing** with the claim, against **168
+shares, 18 568 kcal, 29 payments (2 785 kcal), 11 935 kcal standing** with the
+claim removed (`--nopay`). Survival identical (17 alive, one hypothermia death);
+the energy spread halves (0.056 → 0.031) and the floor rises (0.813 → 0.886).
+Seed 7: 3 shares either way — an honest reminder that the mechanism cannot
+manufacture an exchange the ground does not produce. 400 days on seed 1234: no
+extinction, 17 alive at day 200, one hypothermia death, 5 pregnant (4 without the
+claim; everBorn 22 vs 20).
+
+**Fixed on the way.** `normalizeBond` now clamps a negative debt (a record can only
+owe, the credit lives on the other bond), and the sheet's label is *"kcal owed"* +
+*"kcal owed to it"* in both languages, read from the other body's bond.
 
 ### 2026-12-02, session 101 — the build leaves the house
 

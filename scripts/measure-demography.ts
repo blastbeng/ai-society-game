@@ -28,6 +28,9 @@ const DAYS = Number(arg('days', '3000'));
 const SEEDS = arg('seeds', '1234').split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
 const STEP_MINUTES = Number(arg('step', '4'));
 const SAMPLE_DAYS = Number(arg('sample', '200'));
+// `--nopay` removes the claim of a debt (a creditor is then a stranger), so the
+// same seed can be read with and without the account's two sides (session 102).
+if (process.argv.includes('--nopay')) BODY.SHARE_CREDITOR_BELOW = BODY.SHARE_RECEIVER_BELOW;
 
 interface Window {
   births: number;

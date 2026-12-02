@@ -13,8 +13,12 @@
 // - `givers` / `fed`: how many bodies handed a share on, and how many ate one;
 // - `pairs`: distinct (giver, eater) pairs, so a band feeding one person all day
 //   is not mistaken for a band that shares;
-// - `debtors`: living bodies ending the run with a meal owed to somebody —
-//   `gaveAt` on the bond, which is not milk and not heat;
+// - `debtors`: living bodies ending the run owing a meal to somebody — the
+//   `debtKcal` on their own bond, which is not milk and not heat;
+// - `creditors`: living bodies somebody still owes a meal to, read off the
+//   other bodies' bonds (an account has two sides);
+// - `repaid` / `repaidKcal`: meals that cancelled a debt the giver carried, and
+//   the kcal of debt that left the world that way (session 102);
 // - `people` / `deaths` / `meanEnergy`: the demography the same run produced, so
 //   the mechanism's cost can be read against the run without it (`--off` sets
 //   `BODY.SHARE_FRACTION` to zero before the world is seeded).
@@ -37,6 +41,10 @@ const SEEDS = arg('seeds', '1234').split(',').map((s) => Number(s.trim())).filte
 const STEP_MINUTES = Number(arg('step', '4'));
 const OFF = flag('off');
 if (OFF) BODY.SHARE_FRACTION = 0;
+// `--nopay` keeps the share and the gift but removes the claim of a debt: a
+// creditor is then a stranger, and the same seed shows what the account alone
+// added (session 102).
+if (flag('nopay')) BODY.SHARE_CREDITOR_BELOW = BODY.SHARE_RECEIVER_BELOW;
 
 async function run(seed: number): Promise<void> {
   const rt: WorldRuntime = createRuntime({
@@ -45,6 +53,8 @@ async function run(seed: number): Promise<void> {
   });
   let shares = 0;
   let kcal = 0;
+  let repaidEvents = 0;
+  let repaidKcal = 0;
   const givers = new Set<string>();
   const fed = new Set<string>();
   const pairs = new Set<string>();
@@ -62,6 +72,11 @@ async function run(seed: number): Promise<void> {
     if (data.bodyId) givers.add(data.bodyId);
     if (data.otherId) fed.add(data.otherId);
     pairs.add(`${data.bodyId}>${data.otherId}`);
+    const repaid = Number((data as { repaid?: number }).repaid ?? 0);
+    if (repaid > 0) {
+      repaidEvents++;
+      repaidKcal += repaid;
+    }
   };
   const deliberator = new Deliberator({ client: null, emit: count, minRealMs: 0 });
 
@@ -74,7 +89,18 @@ async function run(seed: number): Promise<void> {
     if (pending) await pending;
   }
   const live = rt.sim.bodies.filter((b) => !b.cause);
+  // As in session 100: a debt that came from a share (`gaveAt`), not milk.
   const debtors = live.filter((b) => Object.values(b.bonds).some((bond) => bond.gaveAt != null && bond.debtKcal > 0));
+  const creditors = new Set<string>();
+  for (const b of live) {
+    for (const bond of Object.values(b.bonds)) {
+      if (bond.debtKcal > 0) creditors.add(bond.id);
+    }
+  }
+  const totalDebt = live.reduce(
+    (sum, b) => sum + Object.values(b.bonds).reduce((t, bond) => t + Math.max(0, bond.debtKcal), 0),
+    0,
+  );
   const energies = live.map((b) => energyFraction(b));
   const meanEnergy = energies.length
     ? energies.reduce((s, v) => s + v, 0) / energies.length
@@ -97,6 +123,10 @@ async function run(seed: number): Promise<void> {
     fed: fed.size,
     pairs: pairs.size,
     debtors: debtors.length,
+    creditors: creditors.size,
+    totalDebtKcal: Math.round(totalDebt),
+    repaid: repaidEvents,
+    repaidKcal: Math.round(repaidKcal),
     people: live.length,
     deaths: Object.fromEntries([...deaths.entries()].sort()),
     meanEnergy: Number(meanEnergy.toFixed(3)),
