@@ -1638,6 +1638,42 @@ export const NORM = {
    * forgets a rule: what is remembered is what keeps being done.
    */
   FORGET_DAYS: 30,
+  /**
+   * How close to the place a body must stand, and be doing the verb, to count
+   * as *keeping* its practice right now (tiles). Two bodies that keep the same
+   * practice from two tiles apart are at the same bank, not in two different
+   * lives; beyond this they are merely both thirsty in the same valley.
+   */
+  SHARE_TILES: 2,
+  /**
+   * The interval at which an expectation is read (simulated minutes). Practices
+   * are memories that move with the feet; reading them every hour is enough to
+   * see a band keep a place together, and it keeps the pass off the per-step
+   * path of a large world.
+   */
+  EXPECT_MINUTES: 60,
+  /**
+   * Trust credited to a bond when two people who hold the same practice are at
+   * the same place for the same need in the same hour. It saturates, so a
+   * lifetime of sleeping in the same lee cannot turn into an unbounded number:
+   * keeping each other company is familiarity, not devotion.
+   */
+  TOGETHER_TRUST: 0.02,
+  /**
+   * Trust removed when a body that shares the practice is expected at the place
+   * — it needs the same thing, it is within reach, and a way exists — and does
+   * not come. It is a *felt* let-down, never a punishment applied by the world:
+   * nothing is taken from the body that stayed away.
+   */
+  MISS_TRUST: 0.06,
+  /** Resentment added by the same let-down. */
+  MISS_RESENT: 0.04,
+  /**
+   * How long before the same pair can be marked as let down again (simulated
+   * minutes). Without it, an hour of thirst beside a sleeper would be a
+   * hundred found faults; a day is one wrong, remembered.
+   */
+  LETDOWN_REFIRE_MINUTES: 1440,
 } as const;
 
 /**

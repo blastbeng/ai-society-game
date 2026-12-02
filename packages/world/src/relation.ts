@@ -1,4 +1,4 @@
-import { BODY, WORLD } from './params';
+import { BODY, NORM, WORLD } from './params';
 import { clamp } from './noise';
 
 /**
@@ -53,6 +53,18 @@ export interface Bond {
    * hour of shared shade, is not the same thing as having talked.
    */
   spokeAt?: number;
+  /**
+   * Simulated minute these two last kept the same practised place together. It
+   * is the clock of an expectation met: a body that keeps a practice sees the
+   * ones it already knows there, and familiarity grows (S4).
+   */
+  keptAt?: number;
+  /**
+   * Simulated minute this body last felt that one was expected at a shared
+   * practised place and did not come. It is the clock of an expectation missed,
+   * and it is what keeps one lapse from being counted a hundred times.
+   */
+  letDownAt?: number;
   /** How many measured outcomes this pair has produced. */
   contacts: number;
   /** That body is dead: the bond is a memory and never moves again. */
@@ -233,6 +245,60 @@ export function keptCompany(
     bond.spokeAt = tick;
     touch(bond, tick);
   }
+}
+
+/**
+ * Two bodies kept the same practised place together.
+ *
+ * This is not the same thing as talking, and it is deliberately not routed
+ * through `keptCompany`: nobody said anything. What happened is physical — two
+ * people who already know each other went to the place their people go for the
+ * same need in the same hour — and the bond moves because of that, not because
+ * of a word. It is counted at most once per `NORM.EXPECT_MINUTES`, so a night
+ * spent in the same shelter is one night of familiarity, not eight.
+ *
+ * A stranger is not credited: the bond must exist. An expectation is something
+ * two people who know each other can hold; it is not how a stranger becomes one.
+ */
+export function practiceKept(
+  body: { bonds: Record<string, Bond> },
+  otherId: string,
+  tick: number,
+): boolean {
+  const bond = body.bonds[otherId];
+  if (!bond || bond.dead) return false;
+  if (bond.keptAt != null && tick - bond.keptAt < NORM.EXPECT_MINUTES) return false;
+  bond.keptAt = tick;
+  bond.trust = close(bond.trust, NORM.TOGETHER_TRUST);
+  bond.affection = close(bond.affection, NORM.TOGETHER_TRUST * 0.5);
+  touch(bond, tick);
+  return true;
+}
+
+/**
+ * A body that shares this one's practice was expected at the place and did not
+ * come.
+ *
+ * The harm is not a punishment: the world takes nothing from the body that
+ * stayed away, and it is not told to anybody. What moves is what the body that
+ * came *feels* — a little trust withdrawn and a little resentment laid down —
+ * because a companion that needs the same thing, stands within reach of the
+ * same place, and is not on its way there is a companion that did not come. The
+ * same wrong is counted at most once per `NORM.LETDOWN_REFIRE_MINUTES`.
+ */
+export function practiceMissed(
+  body: { bonds: Record<string, Bond> },
+  otherId: string,
+  tick: number,
+): boolean {
+  const bond = body.bonds[otherId];
+  if (!bond || bond.dead) return false;
+  if (bond.letDownAt != null && tick - bond.letDownAt < NORM.LETDOWN_REFIRE_MINUTES) return false;
+  bond.letDownAt = tick;
+  bond.trust = Math.max(0, bond.trust - NORM.MISS_TRUST);
+  bond.resentment = clamp(bond.resentment + NORM.MISS_RESENT, 0, 1);
+  touch(bond, tick);
+  return true;
 }
 
 /**

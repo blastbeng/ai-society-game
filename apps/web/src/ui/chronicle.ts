@@ -104,6 +104,8 @@ const T = {
     atSecondHand: 'the order had already changed hands',
     keptPractice: 'kept a practice',
     practiceGone: 'let a practice go',
+    keptTogether: 'kept a practice together',
+    practiceMissed: 'was let down',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     stormFormed: 'A storm formed.',
@@ -209,6 +211,8 @@ const T = {
     atSecondHand: 'l’ordine era già passato di mano',
     keptPractice: 'ha preso una consuetudine',
     practiceGone: 'ha lasciato andare una consuetudine',
+    keptTogether: 'ha tenuto una consuetudine insieme a',
+    practiceMissed: 'è rimasto deluso da',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     stormFormed: 'Si è formata una tempesta.',
@@ -788,6 +792,29 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const need = typeof d.need === 'string' && d.need ? factName(lang, d.need) : null;
       const action = typeof d.action === 'string' ? valueText(lang, 'action', d.action) : null;
       const times = typeof d.times === 'number' ? d.times : null;
+      if (state === 'letdown') {
+        // An expectation missed: the one who came, the one it knows that shares
+        // the practice and did not, the need, and how far away it stood. No
+        // punishment, no announcement — a feeling, told as what it is.
+        const other = typeof d.otherId === 'string' ? who('otherId') : null;
+        const distance = typeof d.distance === 'number' ? d.distance : null;
+        return story(`${who('bodyId')} ${t.practiceMissed}${other ? ` ${other}` : ''}`, [
+          action ? `${lang === 'it' ? 'andava a' : 'went to'} ${action}` : null,
+          need ? `${lang === 'it' ? 'perché mancava' : 'because they lacked'} ${need}` : null,
+          distance != null ? `${lang === 'it' ? 'a' : 'at'} ${num(distance, 1)} ${lang === 'it' ? 'tessere di distanza' : 'tiles away'}` : null,
+          where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+        ]);
+      }
+      if (state === 'together') {
+        // Two people who know each other kept the same place for the same need
+        // in the same hour: the expectation was met, and the bond grew.
+        const other = typeof d.otherId === 'string' ? who('otherId') : null;
+        return story(`${who('bodyId')} ${t.keptTogether}${other ? ` ${other}` : ''}`, [
+          action ? `${lang === 'it' ? 'a' : 'to'} ${action}` : null,
+          need ? `${lang === 'it' ? 'perché mancava' : 'because they lacked'} ${need}` : null,
+          where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+        ]);
+      }
       if (state === 'forgotten') {
         const kept = typeof d.keptFor === 'number' ? d.keptFor : null;
         return story(`${who('bodyId')} ${t.practiceGone}`, [

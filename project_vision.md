@@ -7024,3 +7024,85 @@ way — a mechanism with a parameter, a measure and no content. Also open: the
 count of practices is one per need-and-verb pair, which is enough for water, food,
 rest and shelter and would be too coarse if the band ever had two banks it
 alternated between; that will be a decision for the session that needs it.
+
+## Session 99 — a practice is an expectation, and a let-down is felt (2026-12-02)
+
+The open question of 2026-11-28 was exact: *"No sanction, no obligation, no
+expectation: a body that ignores a practice is not punished and not marked, and
+there is no record of anybody failing to keep one."* A practice was a cue — a
+place to walk to — and nothing connected it to the people a body walks there
+with. This session adds the social half of the same mechanism, and it adds no
+content: no law, no duty, no punishment, no written norm.
+
+**Decision — a shared practice is an expectation, met or missed on the bond.**
+`packages/world/src/norm.ts` (`keepingNow`, `sharedPractice`),
+`relation.ts` (`practiceKept`, `practiceMissed`, `Bond.keptAt`/`letDownAt`) and
+`body.ts` (`applyPractices`, called from `stepBodies` once an hour):
+
+- **Keeping it now is physical.** A body keeps a practice when it stands within
+  `NORM.SHARE_TILES` (2 tiles) of the place and its current verb is the
+  practice's verb. A note below `NORM.REPEATS` is not a practice and is not
+  read. No body is credited with a place it did not go and act on.
+- **Two people who know each other and keep the same place together grow a
+  little trust.** The pair must already hold a bond: an expectation is something
+  two people who know each other can have, and it is not how a stranger becomes
+  known. `NORM.TOGETHER_TRUST` saturates through the same `close()` the rest of
+  the bond uses; it is counted at most once per `NORM.EXPECT_MINUTES`, so a
+  night in the same lee is one night of familiarity.
+- **A companion that shares the practice and does not come is *felt*.** The
+  miss needs all of: the two bodies hold the same practice (same need, verb and
+  place within `NORM.SHARE_TILES`); the absent one is failing the *same* need;
+  it stands within `NORM.REACH_TILES` of the place; and it is not already on its
+  way there (same verb and a goal within reach of the place). Then the one who
+  came loses `NORM.MISS_TRUST` and lays down `NORM.MISS_RESENT`. The same wrong
+  is counted at most once per `NORM.LETDOWN_REFIRE_MINUTES` (a day).
+- **Nothing is taken from the body that stayed away, and nothing is announced.**
+  There is no penalty applied by the world, no message, no rule: the only effect
+  is that the companion's trust falls and its resentment rises, which is already
+  what moves `warmthPreference`, the room two bodies keep and the choices of the
+  reflex layer. This is the seed of a sanction, not a sanction written into the
+  engine.
+- **It is read from the state the body already is** — position, current verb,
+  practices, bonds, failing need — and it is deterministic: bodies, bonds and
+  practices are walked in the band's own order, and the pass runs on a boundary
+  of `tick`, never on a wall clock or a mutable cache, so a reload at the same
+  tick produces the same expectation.
+
+**Alternatives weighed, and why not.** (1) *A punishment applied to the body
+that stayed away* — it would have made the engine the author of a duty and of a
+penalty, which is exactly the prohibited content. The felt let-down is the
+mechanism; a sanction, if the world ever invents one, will be an action some
+body takes with this feeling as its cause. (2) *A shared practice record on the
+camp or the group* — an institution by the back door, and it would have let the
+band remember what no individual remembers; the expectation is per body, on its
+own bonds, like every other thing a body feels. (3) *Crediting a stranger on
+first co-presence* — it would have made co-presence create knowledge, and the
+bond's whole design is that outcomes, not proximity, make a relationship.
+
+**Measured.** `npm run typecheck` 0; full suite green on the build host
+(1 212 tests, 116 files, +8); `scripts/measure-norm.ts --days 30 --seeds 1234,7`,
+gateway off: **93 / 23** co-keepings and **58 / 17** let-downs, mean distance of
+a let-down **6.44 / 8.05** tiles (inside `NORM.REACH_TILES` 12), band unchanged
+at **18 / 18** alive, practices and walks to practised places unchanged in kind.
+The mechanism costs one pass an hour over the bodies that are keeping a
+practice, and it is off the per-step path.
+
+**Verdict on the area audited.** `norm.ts` — **extended** with two pure
+readers (`keepingNow`, `sharedPractice`); the practice record was not changed.
+`relation.ts` — **extended**: two optional fields on `Bond` (`keptAt`,
+`letDownAt`) and two mutators; `BondView` was deliberately **not** changed, so
+the sheet keeps showing the same five quantities and a let-down is visible as
+the trust and resentment it already shows. `body.ts` — **extended** with one
+exported pass and one guarded call; the carried-order and practice-note paths
+were left untouched. `chronicle.ts` — **extended** with two `norm` states
+(`together`, `letdown`), each read as what it is, in both languages; the existing
+`forgotten` and "kept a practice" readings were not changed. No code was deleted.
+
+**Left open.** An expectation can be missed but not yet *told*: nothing carries
+"you were expected" to the body that stayed away, because that needs speech and
+a refusal (session 97's open channel), not a bond arithmetic. And a body that
+keeps a practice every day forever saturates `TOGETHER_TRUST`, which is
+deliberate (familiarity, not devotion) but means the bond cannot distinguish a
+companion of a month from one of a year — a decision for the session that needs
+a second timescale. Obligation, property, exchange and leadership remain the
+open units of S4.

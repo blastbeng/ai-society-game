@@ -41,6 +41,9 @@ async function run(seed: number): Promise<void> {
   let kept = 0;
   let joined = 0;
   let forgotten = 0;
+  let together = 0;
+  let letdown = 0;
+  let letdownTiles = 0;
   let keptForDays = 0;
   let actsOnPractice = 0;
   let practiceWalkTiles = 0;
@@ -57,6 +60,16 @@ async function run(seed: number): Promise<void> {
     if (data.state === 'forgotten') {
       forgotten++;
       keptForDays += data.keptFor ?? 0;
+      return;
+    }
+    if (data.state === 'together') {
+      together++;
+      return;
+    }
+    if (data.state === 'letdown') {
+      letdown++;
+      letdownTiles += typeof (event.data as { distance?: number }).distance === 'number'
+        ? (event.data as { distance: number }).distance : 0;
       return;
     }
     kept++;
@@ -111,6 +124,9 @@ async function run(seed: number): Promise<void> {
     kept,
     joined,
     forgotten,
+    together,
+    letdown,
+    meanLetdownTiles: letdown ? Number((letdownTiles / letdown).toFixed(2)) : 0,
     meanKeptDays: forgotten ? Number((keptForDays / forgotten).toFixed(1)) : 0,
     holders: inside.size,
     practicesHeld: [...inside.values()].reduce((a, b) => a + b, 0),

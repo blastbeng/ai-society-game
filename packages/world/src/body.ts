@@ -1,7 +1,7 @@
-import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, POLICY, TALK, WORLD } from './params';
+import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, NORM, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
-import { forgetPractices, holdsPractice, notePractice, practiceFor, practiceInReach, type Practice } from './norm';
+import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
@@ -16,11 +16,11 @@ import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
 import {
-  bondViews, blocked, decayBonds, fearOf, grieved, knows, nursed, normalizeBond, roomBetween, sharedWarmth,
-  updateAffect, warmthPreference, type Bond, type BondView,
+  bondViews, blocked, decayBonds, fearOf, grieved, knows, nursed, normalizeBond, practiceKept, practiceMissed,
+  roomBetween, sharedWarmth, updateAffect, warmthPreference, type Bond, type BondView,
 } from './relation';
 import {
-  factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, ruleSignature, settleTechniques, techniqueViews,
+  failingNeedOf, factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, ruleSignature, settleTechniques, techniqueViews,
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import { forgetWord, type Lexeme } from './lexicon';
@@ -2786,6 +2786,127 @@ function updateCrowding(bodies: Body[]): Map<string, string[]> {
 }
 
 /**
+ * An expectation (S4): a shared practice kept together, or a companion missed.
+ *
+ * A practice became a cue in session 98 — a place a body walks to when a need
+ * fails. This pass reads the *social* half, at most once an hour: who is
+ * physically at the place their people use for the need they are failing, and
+ * who of the bodies they already know was expected there and is not coming.
+ *
+ * - **Kept together**: two bodies that hold the same practice and are both at
+ *   the place doing the verb in the same hour. The bond between them — which
+ *   must already exist; an expectation is not how a stranger becomes known —
+ *   gains a little trust. Being with your people is the whole reward.
+ * - **Let down**: a body that came, and a body it knows that holds the same
+ *   practice, fails the same need, stands within `NORM.REACH_TILES` of the place
+ *   and is not on its way there. The one who came loses a little trust and lays
+ *   down a little resentment. Nothing is taken from the one that stayed away and
+ *   nothing is announced: it is a feeling, remembered and chronicled once a day.
+ *
+ * Read from position and action alone. No body is credited with a practice it
+ * did not go and do, and no body is blamed for a need it was not failing.
+ * Deterministic: bodies, bonds and practices are walked in the band's own order.
+ */
+export function applyPractices(world: BodyWorld, bodies: Body[], tick: number): BodyEvent[] {
+  const events: BodyEvent[] = [];
+  const byId = new Map<string, Body>();
+  for (const body of bodies) byId.set(body.id, body);
+  // Who is keeping a practice right now, and which one.
+  const keepers = new Map<string, Practice>();
+  for (const body of bodies) {
+    if (body.cause || body.carriedBy) continue;
+    const practice = keepingNow(body.practices ?? [], body.x, body.y, body.action);
+    if (practice) keepers.set(body.id, practice);
+  }
+  if (!keepers.size) return events;
+  // A body's failing need is read once per pass, never once per bond.
+  const failing = new Map<string, FactKey | null>();
+  const failingOf = (body: Body): FactKey | null => {
+    const known = failing.get(body.id);
+    if (known !== undefined) return known;
+    const need = failingNeedOf(factsOfBody(world, body, tick));
+    const fact = need ? need.fact : null;
+    failing.set(body.id, fact);
+    return fact;
+  };
+  const keeperList = [...keepers.entries()];
+  // Kept together: unordered pairs, so a pair is credited once and not twice.
+  for (let i = 0; i < keeperList.length; i++) {
+    const [idA, pA] = keeperList[i];
+    const a = byId.get(idA);
+    if (!a) continue;
+    for (let j = i + 1; j < keeperList.length; j++) {
+      const [idB, pB] = keeperList[j];
+      const b = byId.get(idB);
+      if (!b) continue;
+      const shared = sharedPractice([pA], [pB]);
+      if (!shared) continue;
+      const first = a.bonds[idB]?.keptAt == null || b.bonds[idA]?.keptAt == null;
+      const keptA = practiceKept(a, idB, tick);
+      const keptB = practiceKept(b, idA, tick);
+      if ((keptA || keptB) && first) {
+        events.push({
+          kind: 'norm',
+          bodyId: idA,
+          severity: 0.12,
+          data: {
+            state: 'together',
+            otherId: idB,
+            need: shared.need,
+            action: shared.action,
+            x: round((pA.x + pB.x) / 2, 1),
+            y: round((pA.y + pB.y) / 2, 1),
+          },
+        });
+      }
+    }
+  }
+  // Let down: a body that came, and one it knows that holds the same practice
+  // and did not. Only bonds that already exist can carry an expectation.
+  for (const [idK, p] of keeperList) {
+    const k = byId.get(idK);
+    if (!k) continue;
+    for (const otherId of Object.keys(k.bonds)) {
+      const m = byId.get(otherId);
+      if (!m || m.cause || m.carriedBy) continue;
+      // A body standing at the place is present, whatever verb it is between.
+      const atPlace = Math.hypot(m.x - p.x, m.y - p.y) <= NORM.SHARE_TILES;
+      if (atPlace) continue;
+      const mp = keepers.get(otherId);
+      // Both keeping the same place is 'together', never a miss.
+      if (mp && mp.need === p.need && mp.action === p.action
+        && Math.hypot(mp.x - p.x, mp.y - p.y) <= NORM.SHARE_TILES) continue;
+      // The expectation must be shared: M holds the same practice.
+      if (!sharedPractice(m.practices ?? [], [p])) continue;
+      // …and M must need the same thing: a sated body is not letting anybody down.
+      if (failingOf(m) !== p.need) continue;
+      // …and be within reach of the place.
+      const away = Math.hypot(m.x - p.x, m.y - p.y);
+      if (away > NORM.REACH_TILES) continue;
+      // …and not already on its way there: a body walking to the place has not missed it.
+      if (m.action === p.action && m.goalX != null && m.goalY != null
+        && Math.hypot(m.goalX - p.x, m.goalY - p.y) <= NORM.REACH_TILES) continue;
+      if (!practiceMissed(k, otherId, tick)) continue;
+      events.push({
+        kind: 'norm',
+        bodyId: k.id,
+        severity: 0.2,
+        data: {
+          state: 'letdown',
+          otherId,
+          need: p.need,
+          action: p.action,
+          x: round(p.x, 1),
+          y: round(p.y, 1),
+          distance: round(away, 1),
+        },
+      });
+    }
+  }
+  return events;
+}
+
+/**
  * One step of a whole band: physiology, action progress and movement. Returns
  * the physical events a person standing there would notice — a death, an injury.
  */
@@ -3279,6 +3400,16 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // appended while the loop above is walking the array would be stepped twice.
   reproduce(world, bodies, tick, events);
   carry(bodies, tick);
+  /**
+   * An expectation is read once an hour (S4): who keeps a shared practice
+   * together, and who a body expected there. It runs after everybody has moved
+   * and before spacing, so a body is judged where it actually stands at the end
+   * of the step, and it never runs twice for the same minute.
+   */
+  if (dtMinutes > 0 && (dtMinutes >= NORM.EXPECT_MINUTES
+    || Math.floor(tick / NORM.EXPECT_MINUTES) !== Math.floor((tick - dtMinutes) / NORM.EXPECT_MINUTES))) {
+    events.push(...applyPractices(world, bodies, tick));
+  }
   // Bodies occupy volume: two of them cannot stand in the same place. This runs
   // after everybody has moved, so a step never puts a body inside another one.
   resolveSpacing(world, bodies, tick);

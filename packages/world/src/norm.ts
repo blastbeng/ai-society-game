@@ -158,3 +158,46 @@ export function forgetPractices(practices: Practice[], tick: number): { practice
 export function practiceInReach(practice: Practice, x: number, y: number): boolean {
   return Math.hypot(practice.x - x, practice.y - y) <= NORM.REACH_TILES;
 }
+
+/**
+ * The practice a body is *keeping right now*: it stands where the practice says
+ * its people go, and it is doing the verb the practice is about.
+ *
+ * This is the social half of a practice (S4). Until now a practice was only a
+ * cue — a place to walk to when a need failed. Being there, with the others who
+ * hold it, is what turns the memory into something shared: the same two tiles,
+ * the same act, the same hour. It is read from position and action alone, so a
+ * body cannot be said to keep a practice it did not physically go and do.
+ */
+export function keepingNow(
+  practices: Practice[],
+  x: number,
+  y: number,
+  action: BodyAction,
+): Practice | null {
+  for (const practice of practices) {
+    if (!holdsPractice(practice) || practice.action !== action) continue;
+    if (Math.hypot(practice.x - x, practice.y - y) <= NORM.SHARE_TILES) return practice;
+  }
+  return null;
+}
+
+/**
+ * The practice two bodies hold in common: the same need, the same verb, and a
+ * place within `NORM.SHARE_TILES` of each other.
+ *
+ * A practice is a place, and two people who go to the same bank for water have
+ * the same custom even if one of them learned it a tile off. The place is
+ * allowed to drift by the width of a shore; the need and the verb never drift.
+ */
+export function sharedPractice(a: Practice[], b: Practice[]): Practice | null {
+  for (const p of a) {
+    if (!holdsPractice(p)) continue;
+    for (const q of b) {
+      if (!holdsPractice(q)) continue;
+      if (p.need !== q.need || p.action !== q.action) continue;
+      if (Math.hypot(p.x - q.x, p.y - q.y) <= NORM.SHARE_TILES) return p;
+    }
+  }
+  return null;
+}
