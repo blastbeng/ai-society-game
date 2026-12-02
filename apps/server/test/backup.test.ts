@@ -57,12 +57,15 @@ function fakeRemote(root: string): Remote {
         state.failNext -= 1;
         throw new Error('CRITICAL: Failed to create file system for "gdrive:ais-society": couldn\'t fetch token');
       }
-      // `Backup` prefixes every call with its own flags (`--config`, `--retries`…):
-      // the test reads the call the way rclone does, from the first word that is
-      // a command and not a flag or a flag's value.
+      // `Backup` prefixes every call with its own flags (`--config`, `--retries`…)
+      // and a delete carries a backend flag too. The test reads the call the way
+      // rclone does: the command is the first word that is not a flag, and the
+      // paths are the words after it that are not flags either.
       const known = new Set(['copyto', 'lsf', 'deletefile']);
       const at = args.findIndex((word) => known.has(word));
-      const [command, a, b] = args.slice(at === -1 ? 0 : at);
+      const command = args[at === -1 ? 0 : at];
+      const rest = args.slice((at === -1 ? 0 : at) + 1).filter((word) => !word.startsWith('-'));
+      const [a, b] = rest;
       switch (command) {
         case 'copyto': {
           const to = remotePath(b);
