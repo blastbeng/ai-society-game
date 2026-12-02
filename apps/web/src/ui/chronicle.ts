@@ -75,7 +75,7 @@ const T = {
     campSetOut: 'Set out for another ground', campTaken: 'Took another ground', campLeft: 'Left a ground',
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     talk: 'A conversation', mourn: 'Mourning',
-    norm: 'A practice', weather: 'Weather',
+    norm: 'A practice', share: 'A meal handed over', weather: 'Weather',
     // sentences
     began: {
       rain: 'It began to rain over the place the band lives.',
@@ -106,6 +106,7 @@ const T = {
     practiceGone: 'let a practice go',
     keptTogether: 'kept a practice together',
     practiceMissed: 'was let down',
+    gaveMeal: 'handed a meal to',
     fireOut: 'A fire went out.',
     fireBurning: 'A fire is spreading.',
     stormFormed: 'A storm formed.',
@@ -150,7 +151,7 @@ const T = {
       since: 'Since', model: 'Mind that answered', source: 'From', target: 'Of',
       factor: 'Factor', outcome: 'Outcome', place: 'Place', clock: 'Moment',
       withId: 'With', topic: 'What about', spoken: 'What was said', first: 'First time',
-      deadId: 'Who died',
+      deadId: 'Who died', kcal: 'Energy (kcal)',
     } as Record<string, string>,
     // values
     val: {
@@ -183,7 +184,7 @@ const T = {
     injury: 'Ferita',
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     talk: 'Una conversazione', mourn: 'Lutto',
-    norm: 'Una consuetudine', weather: 'Meteo',
+    norm: 'Una consuetudine', share: 'Un pasto passato', weather: 'Meteo',
     began: {
       rain: 'Ha cominciato a piovere sul posto dove vive la banda.',
       snow: 'Ha cominciato a nevicare sul posto dove vive la banda.',
@@ -213,6 +214,7 @@ const T = {
     practiceGone: 'ha lasciato andare una consuetudine',
     keptTogether: 'ha tenuto una consuetudine insieme a',
     practiceMissed: 'è rimasto deluso da',
+    gaveMeal: 'ha dato da mangiare a',
     fireOut: 'Un incendio si è spento.',
     fireBurning: 'Un incendio si sta allargando.',
     stormFormed: 'Si è formata una tempesta.',
@@ -254,7 +256,7 @@ const T = {
       since: 'Da', model: 'Mente che ha risposto', source: 'Da', target: 'Di',
       factor: 'Fattore', outcome: 'Esito', place: 'Luogo', clock: 'Momento',
       withId: 'Con', topic: 'Di che cosa', spoken: 'Che cosa si sono detti', first: 'Prima volta',
-      deadId: 'Chi è morto',
+      deadId: 'Chi è morto', kcal: 'Energia (kcal)',
     } as Record<string, string>,
     val: {
       model: 'una mente', outcome: 'la banda stessa', network: 'una mente', cache: 'una mente',
@@ -783,6 +785,18 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const need = typeof d.need === 'string' ? d.need : null;
       const diverged = typeof d.diverged === 'number' && d.diverged > 0 ? `${d.diverged} ${lang === 'it' ? 'non erano d’accordo' : 'disagreed'}` : null;
       return story(`${size} ${t.decided}`, [action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null, need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'share': {
+      // A meal that did not fit was handed to a body within reach: the first
+      // exchange of matter between two adults the world has. It is told as what
+      // happened — who gave, who ate, how much — and never as generosity, because
+      // what moved the giver was the cost of storing the surplus, not a virtue.
+      const other = typeof d.otherId === 'string' ? named(d.otherId) : null;
+      const kcal = typeof d.kcal === 'number' ? Math.round(d.kcal) : null;
+      return story(`${who('bodyId')} ${t.gaveMeal} ${other ?? t.unnamed}`, [
+        kcal != null ? `${kcal} kcal` : null,
+        where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+      ]);
     }
     case 'norm': {
       // A practice: the place a band goes back to for the same reason often

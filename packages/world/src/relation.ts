@@ -65,6 +65,13 @@ export interface Bond {
    * and it is what keeps one lapse from being counted a hundred times.
    */
   letDownAt?: number;
+  /**
+   * Simulated minute this body was last fed by that one (S4): a meal handed
+   * over, out of a gatherer's own surplus. It is the clock of an exchange of
+   * matter between two adults — the first the world has besides milk — and it
+   * is what keeps the chronicle from repeating one meal all day.
+   */
+  gaveAt?: number;
   /** How many measured outcomes this pair has produced. */
   contacts: number;
   /** That body is dead: the bond is a memory and never moves again. */
@@ -187,6 +194,42 @@ export function nursed(
       touch(bond, tick);
     }
   }
+}
+
+/**
+ * A meal received from another body, in kcal (S4).
+ *
+ * This is the first outcome between two adults that is not heat, milk or a
+ * blocked way: matter changed hands, and the body that ate it carries the
+ * account — a debt measured in the kcal it actually received, and the trust
+ * that being fed is. The giver's own record does not move, because nothing
+ * about giving pays the giver back: a bond moves only on what happened *to*
+ * that body, and this happened to the one that ate.
+ *
+ * Returns whether the chronicle should be told: a meal that changes hands
+ * between the same two people all afternoon is one line, not fifty
+ * (`BODY.SHARE_EVENT_GAP_MINUTES`).
+ */
+export function fedBy(
+  eater: { bonds: Record<string, Bond> },
+  giverId: string,
+  kcal: number,
+  tick: number,
+): boolean {
+  if (!(kcal > 0)) return false;
+  const bond = bondOf(eater, giverId, tick);
+  if (bond.dead) return false;
+  bond.debtKcal += kcal;
+  const share = Math.min(1, kcal / BODY.SHARE_TRUST_REFERENCE_KCAL);
+  bond.trust = close(bond.trust, share * BODY.BOND_SHARE_TRUST);
+  bond.affection = close(bond.affection, share * BODY.BOND_SHARE_AFFECTION);
+  // A meal is evidence against a grudge: the body that once blocked a way is
+  // the body that fed it now.
+  bond.fear = Math.max(0, bond.fear * (1 - share * 0.5));
+  touch(bond, tick);
+  const occasion = bond.gaveAt == null || tick - bond.gaveAt >= BODY.SHARE_EVENT_GAP_MINUTES;
+  bond.gaveAt = tick;
+  return occasion;
 }
 
 /**
@@ -460,7 +503,15 @@ export function normalizeBond(id: string, raw: Partial<Bond>, tick: number): Bon
     lastAt: n(raw.lastAt) || tick,
     // Absent, never invented: a bond from a world before people spoke carries no
     // memory of a conversation, and the first one it has is the first it has.
+    // The clocks of an expectation (kept, let down) and of a meal (fed) are
+    // carried for the same reason they exist: a reload that dropped them would
+    // count yesterday's let-down again and tell the chronicle one meal twice.
+    // They were dropped until session 100 — `normalizeBond` rebuilt the record
+    // from the five quantities and the two clocks of session 99 fell out of it.
     ...(typeof raw.spokeAt === 'number' && Number.isFinite(raw.spokeAt) ? { spokeAt: raw.spokeAt } : {}),
+    ...(typeof raw.keptAt === 'number' && Number.isFinite(raw.keptAt) ? { keptAt: raw.keptAt } : {}),
+    ...(typeof raw.letDownAt === 'number' && Number.isFinite(raw.letDownAt) ? { letDownAt: raw.letDownAt } : {}),
+    ...(typeof raw.gaveAt === 'number' && Number.isFinite(raw.gaveAt) ? { gaveAt: raw.gaveAt } : {}),
     contacts: Math.max(0, Math.round(n(raw.contacts))),
     dead: raw.dead === true,
   };

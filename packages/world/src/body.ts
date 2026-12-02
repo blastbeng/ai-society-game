@@ -16,7 +16,7 @@ import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
 import {
-  bondViews, blocked, decayBonds, fearOf, grieved, knows, nursed, normalizeBond, practiceKept, practiceMissed,
+  bondViews, blocked, decayBonds, fearOf, fedBy, grieved, knows, nursed, normalizeBond, practiceKept, practiceMissed,
   roomBetween, sharedWarmth, updateAffect, warmthPreference, type Bond, type BondView,
 } from './relation';
 import {
@@ -480,7 +480,7 @@ export interface BodyEvent {
    * `camp` is a place being taken: a body that was sent to make a home has
    * arrived, and the world moves the band's place onto the ground it reached.
    */
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm' | 'share';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -2701,8 +2701,71 @@ function moveToward(world: BodyWorld, body: Body, tick: number, dtMinutes: numbe
   }
 }
 
+/**
+ * A share of a just-picked meal, eaten by a body that is failing (S4).
+ *
+ * A gathering act yields a handful — a mean of 342 kcal in the world as it
+ * stands — and the body that picked it eats it where it stands. This is the one
+ * moment food is matter and not yet a store: if a body within
+ * `BODY.SHARE_REACH_TILES` is under `BODY.SHARE_RECEIVER_BELOW` and has room in
+ * its own store, part of the handful is eaten by that body instead. Nothing is
+ * carried, nothing is stored and nothing is created: the giver simply eats less,
+ * and the kcal that moved is the kcal the other one received.
+ *
+ * The choice of the body is physical, not social: the emptiest store in reach
+ * takes it, ties settled by the band's own order. The receiver's bond records
+ * the outcome (`fedBy`); the giver's does not move.
+ */
+function handOver(
+  giver: Body, gainedKcal: number, tick: number, band: Body[],
+): { given: number; event: BodyEvent | null } | null {
+  if (!(gainedKcal > 0)) return null;
+  let eater: Body | null = null;
+  let room = 0;
+  let worst = Infinity;
+  for (const other of band) {
+    if (other === giver || other.cause || other.carriedBy) continue;
+    if (Math.hypot(other.x - giver.x, other.y - giver.y) > BODY.SHARE_REACH_TILES) continue;
+    const need = energyFraction(other);
+    if (need >= BODY.SHARE_RECEIVER_BELOW) continue;
+    const space = Math.max(0, glycogenCapacity(other) - other.energyKcal);
+    if (space < BODY.SHARE_MIN_KCAL) continue;
+    // The emptiest store in reach takes it; a tie is the band's own order,
+    // never chance.
+    if (need < worst) {
+      worst = need;
+      eater = other;
+      room = space;
+    }
+  }
+  if (!eater) return null;
+  const given = Math.min(gainedKcal * BODY.SHARE_FRACTION, BODY.SHARE_MAX_KCAL, room);
+  if (given < BODY.SHARE_MIN_KCAL) return null;
+  eater.energyKcal += given;
+  // `given` is the exact number of kcal that moved: the picker eats what is
+  // left, so the meal is conserved to the calorie.
+  const occasion = fedBy(eater, giver.id, given, tick);
+  return {
+    given,
+    event: occasion
+      ? {
+        kind: 'share',
+        bodyId: giver.id,
+        severity: 0.16,
+        data: {
+          otherId: eater.id,
+          kcal: Math.round(given),
+          x: round(giver.x, 1),
+          y: round(giver.y, 1),
+        },
+      }
+      : null,
+  };
+}
+
 /** Finish an action that the body has been performing. */
-function completeAction(world: BodyWorld, body: Body, tick: number): void {
+function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]): BodyEvent[] {
+  const events: BodyEvent[] = [];
   if (body.action === 'drink') {
     // Drinking is a physical act at a physical place: water has to be at hand.
     // A body that walked to an aim point and found dry ground has not drunk,
@@ -2732,15 +2795,21 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
     // Digging, gathering and carrying it back is work: more than walking.
     noteEffort(body, tick, BODY.FORAGE_LOAD_TILES);
     const gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
+    // A body failing beside the picker eats first, out of the same handful: the
+    // meal is divided at the patch it grew on, before it becomes anybody's store
+    // (S4). What is left is the picker's.
+    const handed = handOver(body, gained, tick, band);
+    if (handed?.event) events.push(handed.event);
+    const mine = gained - (handed ? handed.given : 0);
     // A meal fills the store the body carries through the day; what does not fit
     // is not thrown away, it is laid down as fat, at the cost of turning it into
     // a reserve. This is the only way a reserve ever grows, and a reserve that
     // can only fall is a body that spends its fertility once (see
     // `BODY.FAT_FROM_SURPLUS`).
     const room = Math.max(0, glycogenCapacity(body) - body.energyKcal);
-    const eaten = Math.min(gained, room);
+    const eaten = Math.min(mine, room);
     body.energyKcal += eaten;
-    const surplus = gained - eaten;
+    const surplus = mine - eaten;
     if (surplus > 0) {
       // Only what fits is added: a reserve that is already above the capacity of
       // *this* body is never clamped down by a meal (mass follows age, so the
@@ -2752,13 +2821,18 @@ function completeAction(world: BodyWorld, body: Body, tick: number): void {
     // The ground gave what grew on it, and taking it costs the ground: the patch
     // a body has just eaten from is thinner the next time (S0/S4).
     world.takeFrom(Math.round(body.x), Math.round(body.y), tick);
-    noteOutcome(body, 'forage.kcal', gained, tick);
+    // What the body *got* from the act is what it ate of it, not what the ground
+    // gave: a handful shared is a smaller meal, and the trial of a rule about
+    // gathering is judged on the meal. Sharing is therefore never free in the
+    // measurement a body learns from.
+    noteOutcome(body, 'forage.kcal', mine, tick);
   }
   body.action = 'idle';
   body.engaged = false;
   body.goalX = null;
   body.goalY = null;
   body.actionUntil = tick + BODY.DECISION_MINUTES;
+  return events;
 }
 
 /** Count the bodies close enough to share warmth with each one. */
@@ -3268,7 +3342,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
         }
       }
-      if (body.engaged && tick >= body.actionUntil) completeAction(world, body, tick);
+      if (body.engaged && tick >= body.actionUntil) events.push(...completeAction(world, body, tick, bodies));
     } else if (body.action === 'sleep' || body.action === 'shelter') {
       const gx = body.goalX ?? body.x;
       const gy = body.goalY ?? body.y;

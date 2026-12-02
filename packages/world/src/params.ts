@@ -1028,6 +1028,52 @@ export const BODY = {
    */
   FAT_FROM_SURPLUS: 0.85,
 
+  /**
+   * A share of a meal, handed to a body that is failing (S4).
+   *
+   * The first exchange of matter between two adults the world has — milk was the
+   * only one, and a child is not a peer. A body gathers a handful of food; if a
+   * body it can see is failing badly and stands within `SHARE_REACH_TILES`, part
+   * of that handful is eaten by the other instead. It costs the giver its own
+   * meal, and it is the one thing a hand can do with food that is not yet in a
+   * stomach: the meal is divided at the patch it was picked on, before anybody
+   * swallows it. Nothing is carried and nothing is stored, so the world gains no
+   * inventory — only a debt, measured in the kcal that actually moved, on the
+   * bond of the body that ate (`relation.ts`).
+   *
+   * What decides it is measurement, not a custom: the receiver's store, in the
+   * same fraction the body layer uses for its own hunger, and the distance
+   * between two bodies. What the giver never does is the prohibited thing — it
+   * hands over food that exists, and only what it has just picked.
+   *
+   * Measured before the mechanism was built (session 100): a forage yields a
+   * mean **342 kcal** and a body almost never has more than its store can hold,
+   * so a "surplus at the meal" is not a thing the world produces — 0 surplus
+   * meals in 6 days on seed 1234. What the world does produce is a body under
+   * `HUNGER_BELOW` standing next to a body that is eating: 342–643 such pairings
+   * in 10 days on the two seeds sampled. That is the door this mechanism uses.
+   */
+  SHARE_REACH_TILES: 2.6,
+  /** The receiver's store fraction below which a share is offered. */
+  SHARE_RECEIVER_BELOW: 0.3,
+  /** The share of a picked meal that goes to the other body, 0..1. */
+  SHARE_FRACTION: 0.5,
+  /** The most one meal hands on, kcal: half a day's store, not a store. */
+  SHARE_MAX_KCAL: 400,
+  /** Below this a share is not worth the act: it stays with the picker, kcal. */
+  SHARE_MIN_KCAL: 40,
+  /** The reference a received share's trust is measured against, kcal. */
+  SHARE_TRUST_REFERENCE_KCAL: 600,
+  /**
+   * How much trust a received share buys, saturating: being fed is an outcome
+   * between two people like heat shared or a way blocked. It never moves the
+   * giver's own bond — nothing about giving pays the giver back.
+   */
+  BOND_SHARE_TRUST: 0.1,
+  BOND_SHARE_AFFECTION: 0.06,
+  /** The chronicle is told of a share once per pair per this many minutes. */
+  SHARE_EVENT_GAP_MINUTES: 240,
+
   /** A body that has not moved this long is stuck, and breaks out by reflex. */
   STUCK_MINUTES: 12,
   /** A body stuck against a wall looks for a way round it (nodes explored). */
