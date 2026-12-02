@@ -65,14 +65,15 @@ holds the evidence and nothing else.
   first — a file copied into the folder and removed with
   `rclone deletefile --drive-use-trash=false` left the trash unchanged (0 new
   objects) — then two real rotations observed by the world itself: `history`
-  stayed at **exactly three pairs** while snapshots `-0001` (20:50) and `-0002`
-  (21:05) arrived and `-0005` was pruned, `/api/status` reading `lastError: null`,
+  stayed at **exactly three pairs** while two consecutive snapshots (`-0001`,
+  `-0002`, fifteen minutes apart) arrived and `-0005` was pruned, `/api/status` reading `lastError: null`,
   `uploaded: 2`, `history: 3`, and `rclone about` **`Used 301.8 MiB`, `Trashed
   0 B`, `Free 14.533 GiB`**. The 27.5 MB that the first purge left behind was two
   **empty trashed folders** (`ai-society-game/`, `ai-society-game/history/`) that
   rclone cannot reach by path; Drive removed them itself once their last object
-  was gone. An upload of the 27.5 MB world takes two to five minutes on this
-  uplink — the snapshot of 20:50 to 21:05 gap is that, not a stall.
+  was gone. An upload of the 27.5 MB world takes a couple of seconds of CPU and a
+  minute and a half of the household uplink: the fifteen minutes between two
+  snapshots is the cadence, not a stall.
 
 ### Session 102 — audits (2026-12-02)
 
