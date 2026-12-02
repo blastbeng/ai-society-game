@@ -11,6 +11,26 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-02, session 104): **the meadow stopped reading as a hedge maze.**
+  The ground was lit from the sun's own azimuth, but with each *tile's* gradient
+  and a hard `clamp(0.94 + tilt · 0.055, 0.74, 1)`. On terraced ground the fine
+  gradient is non-zero only on the row of tiles along a contour, and the clamp
+  turns every slope past a threshold into one flat value whose edge is a contour
+  line drawn in brightness — one tile of shade every 4–8 tiles across the whole
+  spawn view. The light now reads `Tile.reliefX/Y`, the same gradient low-passed
+  over a **3×3 block** (computed in the chunk's own halo, so two chunks agree on
+  the tiles they share and no seam opens), and the response is a soft `tanh`
+  (`hillshade.ts`, `HILLSHADE_RANGE` 0.09, `HILLSHADE_SOFTNESS` 1.4 m/tile,
+  `HILLSHADE_MOON_SHARE` 0.35), continuous everywhere: a flat field sits at the
+  middle of the range, a slope turned to the sun goes to 1, one turned away to
+  0.91, and no slope crosses a cliff in brightness. Measured on the spawn view at
+  15:21 (same seed, camera and clock, `docs/verification/s104-meadow-before-1600.png`
+  → `s104-meadow-after-1600.png`): the spread of the ground's brightness falls
+  **17.11 → 14.11**, and the step between adjacent blocks **6.73 → 5.75**
+  (grass-only patches 6.59 → 5.28), with the relief now running *across* the
+  field instead of tracing its steps. Nothing of the simulation moved: `gradX/Y`
+  — which the walk and the fire read — are untouched, and the state digest of a
+  seed is unchanged.
 - Fixed (2026-12-02, session 103): **the cloud keeps three copies, and its
   housekeeping is final.** The alias a cold boot reads first (`world.db.gz`) is
   deleted and copied again on every snapshot because Drive has no unique names —
@@ -734,6 +754,57 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-02, session 104 — a meadow is a slope, not a staircase
+
+**What was wrong.** The debt was the oldest open art question in the tree: *"the
+meadow still reads as a hedge maze at 1× and 0.75×"* (session 4, re-measured in
+§8), with three remedies sketched and none chosen — raise `LEVEL_STEPS` (which
+moves the elevation field everywhere, i.e. the whole world of a live save), a
+2×1 dither (which needs the front tile's ground to reach the riser or it leaves a
+hole), or a slope shading strong enough to read the staircase as a slope. The
+session did what the note asked for and looked at the screen first.
+
+**Measured before designed.** Two probes on the preview at the spawn, same seed
+and clock. (1) The ground's lighting pass was **disabled** and the shot
+re-captured: the banding nearly vanished (`m8` vs `m7`, mean |Δ| 8.3 luma over the
+frame), which named the cause — not the riser art, not the palette, not the
+terrace spacing. (2) The bank and the tile shading were then poked
+(magenta ramp, `shade = 1`, a marker in `buildChunk`) to prove which pixels were
+which: the ribbons were the **lighting**, thrown per tile.
+
+**What it is now.** Two changes, both of them in the drawn light and neither in
+the world:
+
+- **`Tile.reliefX/reliefY`** (`chunk.ts`): the tile's gradient averaged over a
+  3×3 block, computed over the chunk's existing one-tile halo, so the same world
+  tile seen from two chunks is averaged over the same nine positions and no seam
+  can open (`relief.test.ts`: the block mean to 9 decimals, the shared column
+  identical on both sides, neighbour-to-neighbour variation **below half** the
+  fine gradient's, and `gradX/Y` untouched — the walk and the fire still read the
+  tile's own slope).
+- **`hillshade.ts`**: the light as a pure function of the relief and of the one
+  ephemeris (`lightRun` = cot(altitude) · the raking direction, the same `run`
+  the shadows use), with a soft `tanh` instead of a clamp. `HILLSHADE_RANGE`
+  0.09 (a slope turned away keeps 0.91 of its tone, a slope turned to the sun 1),
+  `HILLSHADE_SOFTNESS` 1.4 m/tile, `HILLSHADE_MOON_SHARE` 0.35 and the whole
+  range scaled by the same `ambient` the veil reads. A NaN relief (a tile the
+  hydrology could not differentiate) is exactly 1, never black.
+
+**Numbers.** Same seed, camera and clock, 1600 × 1000 at the spawn: spread of the
+ground brightness **17.11 → 14.11**, adjacent-block step **6.73 → 5.75** (a
+grass-only patch 6.59 → 5.28). Shots at 0.75× and 2×, on a prairie hillside
+(relief visible as a broad roll and one honest terrace line), at 23:01 under the
+moon and at 390 × 844 all keep the read. The simulation is untouched: no tile
+field the walk, the fire or the water reads has changed, and the digest of a seed
+does not move.
+
+**What was *not* done, and why.** `LEVEL_STEPS` was not raised: it moves the
+elevation field of every existing world, and the defect was never the terraces —
+it was the light that drew their steps as walls. The 2×1 dither was not needed
+once the light stopped banding. The residual per-tile quilt (a few luma of
+diamond-scale variation) is the ground textures' own patches, not the light:
+it survives with the lighting switched off and is declared in §8.
 
 ### 2026-12-02, session 103 — the cloud keeps three copies, and its housekeeping is final
 

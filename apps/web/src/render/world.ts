@@ -19,6 +19,7 @@ import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type S
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
 import { coverOf, coverTint, faceTone } from './face';
+import { hillshade, hillshadeRange, lightRun } from './hillshade';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import {
   DROPS_MAX, FLAKES_MAX, HAIL_FALL_PX_S, RAIN_ALPHA_MAX, RAIN_FALL_PX_S, SNOW_ALPHA_MAX,
@@ -206,8 +207,9 @@ interface ShadowItem {
 
 interface GroundItem {
   sprite: Sprite;
-  gradX: number;
-  gradY: number;
+  /** The tile's low-passed height gradient (m per tile), the slope the light reads. */
+  reliefX: number;
+  reliefY: number;
   /** Base tint from the tile's own tone, before the sun is applied. */
   base: number;
   /**
@@ -2702,8 +2704,8 @@ export class WorldEngine {
       // otherwise keep its lawn until the next front crossed it.
       view.ground.push({
         sprite: ground,
-        gradX: tile.gradX,
-        gradY: tile.gradY,
+        reliefX: tile.reliefX,
+        reliefY: tile.reliefY,
         base: g,
         wet: !!tile.water,
         x: tile.x,
@@ -3261,19 +3263,16 @@ export class WorldEngine {
    * moves with the hour because it reads the sun, not a fixed lighting rig.
    */
   private applyTerrainLighting(view: ChunkView, sky: SkyState): void {
-    const src = sky.sun.altitude > 0 ? sky.sun : sky.moon;
-    const altDeg = Math.max(4, src.altitude);
-    const alt = (altDeg * Math.PI) / 180;
-    const az = ((src.azimuth + 180) * Math.PI) / 180;
-    // Horizontal run per unit of vertical rise: low sun rakes the ground.
-    const run = Math.cos(alt) / Math.max(0.18, Math.sin(alt));
-    const lx = Math.sin(az) * run;
-    const ly = -Math.cos(az) * run;
-    const strength = (sky.sun.altitude > 0 ? 0.055 : 0.02) * Math.min(1, sky.ambient + 0.25);
+    const isSun = sky.sun.altitude > 0;
+    const src = isSun ? sky.sun : sky.moon;
+    const light = lightRun(src.altitude, src.azimuth);
+    // The moon's light is a fraction of the sun's, and neither is applied below
+    // the horizon: the veil of the hour is not the only thing that darkens a
+    // slope, it just darkens everything.
+    const range = hillshadeRange(isSun) * Math.min(1, sky.ambient + 0.25);
     const sheen = groundSheen(this.smooth.wet);
     for (const item of view.ground) {
-      const tilt = -(item.gradX * lx + item.gradY * ly);
-      const k = Math.max(0.74, Math.min(1, 0.94 + tilt * strength));
+      const k = hillshade(item.reliefX, item.reliefY, light, range);
       // A bed under water is damp, and damp sediment is darker and cooler than
       // the dry bank beside it; the same light falls on both (`k`).
       // Burnt ground is not lit greener: `kept` is the fire's own multiplier,

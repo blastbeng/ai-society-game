@@ -562,6 +562,10 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `DEPTH_PER_TILE` | `100` | painter's-algorithm stride |
 | `DEPTH_LAYERS` | ground 0 … tree 50 | layer offsets inside one tile |
 | `SHADOW_MAX_LENGTH` | `4.2` footprints | shadow clamp so a sunset shadow stays in the chunk |
+| `HILLSHADE_RANGE` | `0.09` | how much of its own tone the ground may lose where it faces away from the light (`apps/web/src/render/hillshade.ts`); flat ground sits at the middle of the range |
+| `HILLSHADE_SOFTNESS` | `1.4` m/tile | rise at which the soft saturation is ~76 % of the way; the response is a `tanh`, never a clamp |
+| `HILLSHADE_MOON_SHARE` | `0.35` | the moon's light against the sun's, for the same ground |
+| relief baseline | 3 × 3 tiles | the block the drawn light averages `Tile.gradX/Y` over (`Tile.reliefX/Y`, computed in the chunk halo); the simulation keeps reading the tile's own gradient |
 | `FPS_CHOICES` (Settings → Frame rate) | `30, 60, 90, 120, 144, unlimited` | the rungs the player may ask for (`apps/web/src/render/framerate.ts`) |
 | `FPS_DEFAULT` | `30` | what the game draws at until the player says otherwise: PixiJS `Ticker.maxFPS` for the map, and the interval of the DOM loops that follow it (badges, bubbles). Pixi spells "no limit" as `0` |
 | `ais.fps` | `30` | the key the rung is remembered under; a stored value that is not one of the rungs is discarded and the default wins |
@@ -2410,15 +2414,33 @@ host itself.
   matches its neighbours at the shared edge is the next step.
 - Tree crowns are still five hand-painted variants: fine at 1×, repetitive in a
   forest at 2×.
-- **The meadow still reads as a hedge maze at 1× and 0.75×.** Measured in session
-  4: a one-terrace riser is a 20 px vertical face, and in the spawn's meadow the
-  terraces come every 4–8 tiles, so the bank ribbons cross the whole view. The
-  palette was already the smaller half of the problem — the gradient of a 1-level
-  bank was moved from `-0.44` to `-0.24` of the ground tone (sampled: the body
-  went from ≈`#4e6f33` to ≈`#577e3b`) and the reading did not change. The defect
-  is the terracing of an apparently flat meadow, i.e. a terrain decision
-  (`LEVEL_STEPS`, and whether a 1-level step should become a 2×1 dither), not a
-  painter. Recorded as the next art unit.
+- ~~**The meadow still reads as a hedge maze at 1× and 0.75×.**~~ **Closed
+  2026-12-02, session 104 — the defect was the light, not the terraces.** The
+  ground was lit from the sun's azimuth with each *tile's* own gradient and a
+  hard `clamp(…, 0.74, 1)`: on terraced ground the fine gradient is non-zero only
+  along the row of tiles where a terrace steps, and the clamp flattens every
+  slope past a threshold into one value whose edge is a contour line in
+  brightness. The light now reads `Tile.reliefX/Y` — the same gradient low-passed
+  over a 3×3 block, computed in the chunk halo, so two chunks agree on the tiles
+  they share — and the response is a documented soft `tanh`
+  (`apps/web/src/render/hillshade.ts`, `HILLSHADE_RANGE` 0.09 / `SOFTNESS`
+  1.4 / `MOON_SHARE` 0.35). Measured at the spawn, same seed, camera and clock
+  (`docs/verification/s104-meadow-before-1600.png` → `s104-meadow-after-1600.png`):
+  brightness spread **17.11 → 14.11**, adjacent-block step **6.73 → 5.75**, and
+  the relief now runs across the field instead of tracing its steps. `LEVEL_STEPS`
+  was refused (it rewrites the elevation field of every saved world for a painting
+  bug) and the 2×1 dither was not needed. What remains is the ground textures'
+  own per-tile quilt — a few luma of diamond-scale variation that survives with
+  the lighting switched off — declared below.
+- **The ground still carries a faint per-tile quilt** (declared 2026-12-02,
+  session 104). With the hillshade at zero the meadow is not perfectly uniform:
+  a few luma units of diamond-scale variation remain, and they are the ground
+  textures' own per-tile soft patches and the ten `paint` variants (`drawGround`,
+  `textures.ts`). They do not read as a grid in motion at 1× and they are visible
+  in a still on a large field; the fix is a bake whose patches cross tile edges
+  (or a blended ground), which is a texture session and not a shading one. The
+  *overview* band keeps its own texel shading (`farmap.ts`): at 10–25 % a tile is
+  one texel, so a per-tile value is a dither there and not a band.
 - **A tall fall's crest is a bright staircase against dark water.** At 2× (see
   `waterfall-2x-1200.png`) the 1:2 stepped silhouette of the face is visible as
   notches where the near-white crest meets the deep sea. The crest was moved one

@@ -3827,20 +3827,20 @@ the moved ground that the flora, the water and the walk can read), never content
   reference sites (coast, mountain, wetland) so a cold spell is recorded somewhere
   it actually happened? Decided tentatively: **no** — a site list is authored
   content about *where* things matter. Inhabitants will answer it.
-- **Terracing vs. continuous slopes (re-opened by measurement, 2026-11-10).**
+- **Terracing vs. continuous slopes — closed 2026-12-02 (session 104).**
   Terraces make cliffs and waterfalls possible and are needed for the isometric
   elevation faces, but the earlier note ("a 1-terrace step is visually subtle at
-  1×") was wrong. Measured in session 4: in the spawn meadow the terraces come
-  every 4–8 tiles, so their risers cross the whole view and the terrain reads as
-  a hedge maze at 1× and at the 0.75× mobile default. Lightening the bank gradient
-  changed the sampled colour but not the reading, so the options are now explicit
-  and none is free: (a) raise `LEVEL_STEPS` in the low bands so terraces are rarer
-  (changes the drawn world and the elevation levels everywhere); (b) a 2×1 dither
-  between terraces, which needs the front tile's ground to reach the riser or it
-  leaves a hole (the `__noWalls` experiment of session 4 shows the hole);
-  (c) keep the terraces and give the meadow a *slope shading* strong enough to
-  read the staircase as a slope. To be decided with screenshots at 0.5×, 0.75×
-  and 1× before any of them is implemented.
+  1×") was wrong: in the spawn meadow the terraces come every 4–8 tiles, and the
+  terrain read as a hedge maze at 1× and at the 0.75× mobile default. The three
+  options were weighed with screenshots and the verdict was **(c)**, implemented
+  as a light that reads a *hillside* rather than a tile: the fine gradient was
+  low-passed into `Tile.reliefX/Y` and the clamp replaced by a soft `tanh`
+  (`apps/web/src/render/hillshade.ts`). Option (a) was refused because it rewrites
+  the elevation field — and the ground under every body of a saved world — for a
+  painting bug; option (b) was not needed once the light stopped banding. The
+  decision, the numbers (brightness spread 17.11 → 14.11, adjacent-block step
+  6.73 → 5.75) and the shots are in "Session 104" at the end of this file and in
+  README §8.
 - **World scale vs. body scale (opened 2026-11-11).** The world is drawn at about
   8–13 px per metre (a 4 m tile is 64 px wide, a young pine ~110 px), while a
   person is drawn for legibility at 64 px, which is a 8 m figure at that scale.
@@ -7452,3 +7452,65 @@ the deployed world: a hard-delete probe (a file copied in and removed with the
 flag) left the trash untouched, and two real rotations kept `history` at exactly
 three pairs with `/api/status` reading `lastError: null`, `uploaded: 2`,
 `history: 3`, `rclone about` **`Used 301.8 MiB`, `Trashed 0 B`**.
+
+## Session 104 — a meadow is a slope, not a staircase (2026-12-02)
+
+**The question this session answers was opened in session 4 and re-opened twice
+since** (§"Open questions": *"Terracing vs. continuous slopes"*, with option (c):
+*"give the meadow a slope shading strong enough to read the staircase as a slope.
+To be decided with screenshots at 0.5×, 0.75× and 1× before any of them is
+implemented."*). The session took that literally.
+
+**Decision — the light reads the hillside, and it saturates softly.** Three
+findings, in the order they were measured:
+
+1. **The terraces were never the defect; the light was.** With the ground's
+   lighting pass switched off the spawn view calmed down at once (mean |Δ| 8.3
+   luma over the frame, and the banding nearly gone). Raising `LEVEL_STEPS`
+   (option a) would have rewritten the elevation field — and with it the ground
+   under every body of a saved world — to fix a *painting* bug, so it was
+   refused. The 2×1 dither (option b) was not needed once the light behaved.
+2. **A per-tile light on terraced ground draws contour lines by construction.**
+   The fine gradient of a tile is non-zero only on the row of tiles where a
+   terrace steps, so lighting with it puts a one-tile band of shade along every
+   contour — one every 4–8 tiles in the spawn meadow. The light now reads
+   `Tile.reliefX/Y`: the same gradient low-passed over a **3×3 block**, computed
+   inside the chunk's halo so two chunks agree on the tiles they share (this is
+   the same rule the shore foam and the waterfall halo already follow). The
+   simulation's own `gradX/Y` — read by the walk's bearing and by the way a fire
+   climbs — are **not** smoothed and not moved: a drawing value must never enter
+   the state, and a simulation value must never be reshaped to flatter a picture.
+3. **A clamp is a wall drawn in brightness.** `clamp(…, 0.74, 1)` turned every
+   slope beyond a threshold into one flat value; the edge of that value is a
+   contour line and the eye finds it instantly. The response is `tanh`
+   (`apps/web/src/render/hillshade.ts`): bounded, monotone, continuous, and with
+   a documented amplitude — `HILLSHADE_RANGE` 0.09 of the ground's own tone,
+   `HILLSHADE_SOFTNESS` 1.4 m of rise per tile, `HILLSHADE_MOON_SHARE` 0.35 — and
+   the light is the *same ephemeris* as the shadows (`lightRun` is cot(altitude)
+   times the raking direction, exactly the `run` the shadow pass uses). The
+   module is pure and is tested as such (`apps/web/test/hillshade.test.ts`): flat
+   ground at the middle of the range, the slope turned to the sun at 1, one
+   turned away at `1 − range`, no step larger than 2 % of the range over a
+   hundredth of a slope, no brightening as a slope leans away, and a NaN relief
+   that is 1 rather than black.
+
+**Measured.** Seed `2062088885`, the spawn, 15:21, 1600 × 1000, before and after
+(`docs/verification/s104-meadow-before-1600.png` /
+`s104-meadow-after-1600.png`): spread of the ground brightness **17.11 → 14.11**,
+adjacent-block step **6.73 → 5.75**, grass-only patch 6.59 → 5.28. The rest of the
+gate: 0.75× and 2×, a prairie hillside (`s104-hill-after-1200.png` — the relief is
+a broad roll and one honest terrace line), 23:01 under the moon
+(`s104-night-after-1200.png`), 390 × 844 (`s104-mobile-after-390.png`). Nothing in
+the state moved: the digest of a seed is unchanged, and the three new
+`relief.test.ts` cases pin the smoothing, the chunk boundary and the untouched
+`gradX/Y`.
+
+**Still open, and named rather than hidden.** The residual diamond-scale quilt of
+a few luma units is the ground textures' own per-tile patches (it survives with
+the lighting switched off) — a texture-bake question for a later session. The
+*overview* band (`farmap.ts`) keeps its own texel shading: at 10–25 % a tile is
+one texel, where a per-tile value is a dither and not a band, and the strategic
+map's palette is its own; if it ever bands, it now has `reliefX/Y` to read. And
+the meadow's *terraces* remain what they always were — the drawn quantisation of
+a continuous field — which is the price of cliffs, waterfalls and the isometric
+elevation faces the projection needs.

@@ -63,9 +63,26 @@ export interface Tile {
   temperature: number;
   moisture: number;
   slope: number;
-  /** Height gradient (m per tile), used by the sun shading of the ground. */
+  /**
+   * Height gradient (m per tile) over an 8 m baseline. The *simulation* reads it
+   * (the walk's bearing, the way a fire climbs), so it is never a drawing value.
+   */
   gradX: number;
   gradY: number;
+  /**
+   * The same gradient, low-passed over a 3×3 block of tiles (`RELIEF_TILES`).
+   *
+   * It exists because the drawn light needs a *slope*, not a difference between
+   * one tile and the next: on terraced ground the fine gradient is non-zero only
+   * on the row of tiles along a contour, so lighting the ground with it painted a
+   * one-tile band of shade along every contour line — the "hedge maze" of the
+   * meadows (fixed 2026-12-02, session 104). The block average is the slope of
+   * the *hillside* the terrace is a step of, so the light runs across a meadow
+   * instead of tracing its steps. It borrows the chunk's halo, so two chunks
+   * compute the same value on the tiles they share and no seam appears.
+   */
+  reliefX: number;
+  reliefY: number;
   water: WaterSample | null;
   waterLevel: number;
   tree: Tree | null;
@@ -237,6 +254,8 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
     x, y, height, terrainHeight: t.height, level, biome, material, earth,
     temperature: t.temperature, moisture: t.moisture, slope: t.slope,
     gradX: t.gradX, gradY: t.gradY,
+    // Filled by the block pass at the end of `generateChunk`, over the halo.
+    reliefX: t.gradX, reliefY: t.gradY,
     water, waterLevel, tree, rock, shrub, tuft, flower, reed, pebble,
     seed: h, paint: Math.floor(valueNoise(seed ^ 0x9a71, x * 0.035, y * 0.035) * 10) % 10,
     tone: valueNoise(seed ^ 0x7a55, x * 0.0065, y * 0.0065) * 2 - 1,
@@ -323,6 +342,33 @@ export function generateChunk(seed: number, cx: number, cy: number, shifts?: rea
           shoreFlora(seed, tile, inland);
         }
       }
+    }
+  }
+
+  // Second pass: the low-passed gradient the drawn light reads (`Tile.reliefX`).
+  //
+  // The fine gradient is a property of the *tile*: on terraced ground it is
+  // non-zero only along the row of tiles where the terrace steps, which is why
+  // casting the light with it drew a one-tile band of shade along every contour
+  // of a meadow — a staircase, not a slope. Averaged over a 3×3 block the field
+  // becomes the slope of the hillside the terrace is a step of. The pass covers
+  // the inner tiles only and borrows the halo, so a tile on a chunk boundary and
+  // the same tile seen from the neighbouring chunk are averaged over the same
+  // nine world positions and no seam appears.
+  for (let j = 1; j <= size; j++) {
+    for (let i = 1; i <= size; i++) {
+      const tile = ext[j * extSize + i];
+      let sx = 0;
+      let sy = 0;
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          const n = ext[(j + dj) * extSize + i + di];
+          sx += n.gradX;
+          sy += n.gradY;
+        }
+      }
+      tile.reliefX = sx / 9;
+      tile.reliefY = sy / 9;
     }
   }
 
