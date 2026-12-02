@@ -490,10 +490,32 @@ export function bondViews(body: { bonds: Record<string, Bond> }): BondView[] {
     }));
 }
 
-/** Bring a bond written by an older build up to the current record. */
+/**
+ * Bring a bond written by an older build up to the current record.
+ *
+ * **The record keeps the order of the keys the file has.** A bond is not a bag
+ * of values whose order is free: the state is hashed as the JSON a save writes,
+ * so a reload that rebuilt the record in another order would produce another
+ * digest over the same world — and the digest is the contract that says a
+ * replay is the same run (session 101: the clocks were appended by the runtime
+ * at the end of the record and rebuilt here in the middle of it, and two suites
+ * that compare a state with its own snapshot went red).
+ *
+ * The rule that follows is one line: spread what the file holds, overwrite the
+ * fields that must be sanitised in place (an existing key keeps its position),
+ * and only then append the fields the record is missing. A clock is absent, never
+ * invented: a bond from a world before people spoke carries no memory of a
+ * conversation, and the first one it has is the first it has. The clocks of an
+ * expectation (kept, let down) and of a meal (fed) are carried for the same
+ * reason they exist: a reload that dropped them would count yesterday's let-down
+ * again and tell the chronicle one meal twice. They were dropped until session
+ * 100 — this function rebuilt the record from the five quantities and the two
+ * clocks of session 99 fell out of it.
+ */
 export function normalizeBond(id: string, raw: Partial<Bond>, tick: number): Bond {
   const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-  return {
+  const out = {
+    ...raw,
     id,
     trust: clamp(n(raw.trust), 0, 1),
     fear: clamp(n(raw.fear), 0, 1),
@@ -501,20 +523,15 @@ export function normalizeBond(id: string, raw: Partial<Bond>, tick: number): Bon
     resentment: clamp(n(raw.resentment), 0, 1),
     debtKcal: n(raw.debtKcal),
     lastAt: n(raw.lastAt) || tick,
-    // Absent, never invented: a bond from a world before people spoke carries no
-    // memory of a conversation, and the first one it has is the first it has.
-    // The clocks of an expectation (kept, let down) and of a meal (fed) are
-    // carried for the same reason they exist: a reload that dropped them would
-    // count yesterday's let-down again and tell the chronicle one meal twice.
-    // They were dropped until session 100 — `normalizeBond` rebuilt the record
-    // from the five quantities and the two clocks of session 99 fell out of it.
-    ...(typeof raw.spokeAt === 'number' && Number.isFinite(raw.spokeAt) ? { spokeAt: raw.spokeAt } : {}),
-    ...(typeof raw.keptAt === 'number' && Number.isFinite(raw.keptAt) ? { keptAt: raw.keptAt } : {}),
-    ...(typeof raw.letDownAt === 'number' && Number.isFinite(raw.letDownAt) ? { letDownAt: raw.letDownAt } : {}),
-    ...(typeof raw.gaveAt === 'number' && Number.isFinite(raw.gaveAt) ? { gaveAt: raw.gaveAt } : {}),
     contacts: Math.max(0, Math.round(n(raw.contacts))),
     dead: raw.dead === true,
-  };
+  } as Bond;
+  for (const clock of ['spokeAt', 'keptAt', 'letDownAt', 'gaveAt'] as const) {
+    const value = raw[clock];
+    if (typeof value === 'number' && Number.isFinite(value)) out[clock] = value;
+    else delete out[clock];
+  }
+  return out;
 }
 
 function round(v: number): number {

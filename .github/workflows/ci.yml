@@ -1,14 +1,27 @@
 name: CI
 
-# The same four things scripts/build.sh does on the x86 host — typecheck, the
-# whole suite, the two bundles, the two images — run on every push, so that
-# "green" is a fact about the repository and not about one machine.
+# Everything this repository needs in order to be called green — and the only
+# place an image is ever built. Typecheck, the whole suite (sharded over four
+# runners), the two bundles, the two linux/amd64 images, and the images' boot
+# contract. No machine of ours compiles, tests or packages the project any more:
+# the source leaves this repository as a commit, and everything else leaves it as
+# a published image.
 #
-# It never pushes an image and never deploys. The images the world runs on are
-# built on the Pi from these same Dockerfiles by scripts/build.sh, and deploying
-# is `systemctl restart docker-compose@ai-society-game`: a red run therefore
-# cannot leave a half-deployed world behind, and a green run cannot race the
-# deploy for the `latest` tag.
+# A push to `main` publishes
+#
+#   ghcr.io/<owner>/ai-society-game-server
+#   ghcr.io/<owner>/ai-society-game-web
+#
+# under two tags: the immutable `sha-<commit>` and `:latest`, which is moved onto
+# that commit only after typecheck, the suite, the bundles and both images are
+# green. The game host pulls `:latest` (`docker-compose.yml`, `pull_policy:
+# always`) and `scripts/deploy.sh` refuses to restart the stack unless the image
+# it pulled carries this commit in `org.opencontainers.image.revision` — so a
+# half-published or superseded run can never be mistaken for a deploy.
+#
+# Every other event (a branch, a pull request, a fork) builds the same images
+# without a registry and without a login: it proves the pipeline, and the images
+# are loaded locally for the boot check.
 
 on:
   push:
@@ -28,9 +41,19 @@ permissions:
 
 env:
   # The same major as both Dockerfiles (`node:22-*`), and the version the
-  # reference host runs. node:sqlite — which the server uses directly — needs no
-  # flag from 22.13 on.
+  # deployed container runs. node:sqlite — which the server uses directly —
+  # needs no flag from 22.13 on.
   NODE_VERSION: '22'
+  # The deploy host is x86: an image built for another architecture would build
+  # here and fail at start time there.
+  PLATFORM: linux/amd64
+  REGISTRY: ghcr.io
+  IMAGE_SERVER: ghcr.io/${{ github.repository_owner }}/ai-society-game-server
+  IMAGE_WEB: ghcr.io/${{ github.repository_owner }}/ai-society-game-web
+  # Publishing is a property of *this ref on this event*, not of the pipeline:
+  # a pull request from a fork has no packages:write and must not need it, and
+  # the weekly dependency run must not move an alias onto an older commit.
+  PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
 
 jobs:
   typecheck:
@@ -69,6 +92,19 @@ jobs:
       # The default two threads of vitest.config.ts is what a two-vCPU runner
       # can carry; --shard composes with it, so four runners give eight workers.
       - run: npx vitest run --shard=${{ matrix.shard }}/4 --reporter=dot
+      # A suite builds its own world in a temporary directory it names. Nothing
+      # may appear in the checkout: this is the guarantee `scripts/test-unit.sh`
+      # used to watch for on a machine that carries the deployed world, asserted
+      # here on the files the run leaves behind.
+      - name: the suite wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'a suite wrote into the checkout — it must build its world where it was told'
+            exit 1
+          fi
 
   build:
     name: build
@@ -94,15 +130,17 @@ jobs:
           retention-days: 7
 
   images:
-    name: images (linux/arm64)
+    name: images (linux/amd64)
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
+      # No QEMU: the deploy host is x86 and the runner is x86, so the image that
+      # is checked is native and the image that is deployed is the one checked.
       - uses: docker/setup-buildx-action@v3
       - uses: actions/download-artifact@v4
         with:
@@ -110,20 +148,29 @@ jobs:
           path: .
       - run: tar -xzf dist.tgz && rm dist.tgz
 
-      # The deploy target is a 64-bit ARM SBC, so the image that is checked is
-      # the image that is deployed — a tag on an x86 runner would prove nothing.
-      # Neither Dockerfile compiles anything (they copy the two bundles), so
-      # there is no native build under emulation: only the base pull and the
-      # COPY, which is why this stays a couple of minutes.
+      - name: log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The tag is the commit: an image is never "the newest one", it is *this*
+      # commit's image, and the deploy compares that name with its own HEAD.
       - name: server image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/server/Dockerfile
-          platforms: linux/arm64
-          push: false
-          load: true
-          tags: blastbeng/ai-society-game-server:ci
+          platforms: ${{ env.PLATFORM }}
+          push: ${{ env.PUBLISH == 'true' }}
+          load: ${{ env.PUBLISH != 'true' }}
+          tags: ${{ env.IMAGE_SERVER }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=ai-society-game server
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
 
@@ -132,37 +179,63 @@ jobs:
         with:
           context: .
           file: apps/web/Dockerfile
-          platforms: linux/arm64
-          push: false
-          load: true
-          tags: blastbeng/ai-society-game-web:ci
+          platforms: ${{ env.PLATFORM }}
+          push: ${{ env.PUBLISH == 'true' }}
+          load: ${{ env.PUBLISH != 'true' }}
+          tags: ${{ env.IMAGE_WEB }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=ai-society-game web
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
-      # An image that builds is not an image that runs. The web image is nginx
-      # with deploy/nginx.conf, and that file resolves its upstream
-      # (`game-server:8080`) at startup: on its own the container exits with
-      # "host not found in upstream". So the check gives it the name it expects —
-      # a stub on a user network — and then asks it for both the shell and a
-      # proxied /api call, which is the whole contract of that container.
-      - name: the arm64 images must boot
+      # The alias the game host pulls, moved only once *both* images exist: a run
+      # that published a server and then failed on the web leaves `:latest` where
+      # it was, so a deploy either has both halves of this commit or neither.
+      - name: move :latest onto this commit
+        if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
+          for image in "$IMAGE_SERVER" "$IMAGE_WEB"; do
+            docker buildx imagetools create -t "$image:latest" "$image:sha-$GITHUB_SHA"
+            docker buildx imagetools inspect "$image:latest" | sed -n '1,6p'
+          done
+
+      - name: fetch what was published
+        if: env.PUBLISH == 'true'
+        run: |
+          docker pull "$IMAGE_SERVER:sha-$GITHUB_SHA"
+          docker pull "$IMAGE_WEB:sha-$GITHUB_SHA"
+
+      # An image that builds is not an image that runs, and an image that runs is
+      # not the image the deploy host will accept. The web image is nginx with
+      # deploy/nginx.conf, and that file resolves its upstream (`game-server:8080`)
+      # at startup: on its own the container exits with "host not found in
+      # upstream". So the check gives it the name it expects — a stub on a user
+      # network — and then asks it for both the shell and a proxied /api call,
+      # which is the whole contract of that container.
+      - name: the images must boot, and carry this commit
+        run: |
+          set -euo pipefail
+          SERVER="$IMAGE_SERVER:sha-$GITHUB_SHA"
+          WEB="$IMAGE_WEB:sha-$GITHUB_SHA"
           trap 'docker logs web 2>/dev/null || true; docker rm -f web game-server 2>/dev/null || true; docker network rm ci-net 2>/dev/null || true' EXIT
 
-          docker run --rm --platform linux/arm64 \
-            --entrypoint node blastbeng/ai-society-game-server:ci \
-            -e 'console.log("server image node", process.version)'
-          docker run --rm --platform linux/arm64 \
-            --entrypoint sh blastbeng/ai-society-game-server:ci \
-            -c 'test -s /app/server.cjs && echo "server bundle present"'
+          for image in "$SERVER" "$WEB"; do
+            test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64 \
+              || { echo "$image is not amd64"; exit 1; }
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA" \
+              || { echo "$image does not carry $GITHUB_SHA"; exit 1; }
+          done
+          docker run --rm --entrypoint node "$SERVER" -e 'console.log("server image node", process.version)'
+          docker run --rm --entrypoint sh "$SERVER" -c 'test -s /app/server.cjs && echo "server bundle present"'
 
           docker network create ci-net
-          docker run -d --network ci-net --name game-server --platform linux/arm64 \
+          docker run -d --network ci-net --name game-server \
             --entrypoint node node:22-bookworm-slim \
             -e 'require("http").createServer((q,s)=>{s.setHeader("content-type","application/json");s.end(JSON.stringify({ok:true,path:q.url}))}).listen(8080)'
-          docker run -d --network ci-net --name web --platform linux/arm64 -p 8081:80 \
-            blastbeng/ai-society-game-web:ci
+          docker run -d --network ci-net --name web -p 8081:80 "$WEB"
 
           for _ in $(seq 1 60); do
             if curl -fsS -m 2 http://127.0.0.1:8081/ -o /tmp/index.html; then break; fi

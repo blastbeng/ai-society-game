@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WORLD, fedBy } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import type { WorldRow } from '../src/db';
 import {
-  applySavedWorld, createRuntime, digestOf, hotState, journalDigest, stateDigest,
-  type SimState, type WorldRuntime,
+  applySavedWorld, createRuntime, digestOf, hotState, journalDigest, prepareSave, stateDigest,
+  stepRuntime, type SimState, type WorldRuntime,
 } from '../src/sim';
 
 /**
@@ -190,4 +191,22 @@ describe('a poll reads the digest of what the world wrote', () => {
     expect(reopened.journalSaved).toBe(server.store.countJournal(rt.row.id));
     expect(stateDigest(reopened.row, reopened.sim, count)).toBe(second);
   });
+});
+
+describe('a snapshot is not a rewrite of the state', () => {
+  it('comes back to the same bytes, so the digest of a world and of its own save agree', () => {
+    // The digest is the hash of the JSON a save writes. A reload that rebuilt a
+    // record in another key order would hash the same world differently — which
+    // is what two suites caught in session 101, on a bond whose clock the
+    // runtime had appended at the end and the normaliser rebuilt in the middle.
+    const built = createRuntime(rowOf(1234, 0));
+    const end = WORLD.MINUTES_PER_DAY;
+    while (built.row.tick < end) stepRuntime(built);
+    const [eater, giver] = built.sim.bodies;
+    expect(fedBy(eater, giver.id, 300, built.row.tick)).toBe(true);
+    const before = JSON.stringify(hotState(built.sim));
+    const back = createRuntime(prepareSave(built));
+    expect(JSON.stringify(hotState(back.sim))).toBe(before);
+    expect(stateDigest(back.row, back.sim, 0)).toBe(stateDigest(built.row, built.sim, 0));
+  }, 300_000);
 });

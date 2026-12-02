@@ -1,20 +1,123 @@
 #!/usr/bin/env bash
-# Deploy only a green build. The unit runs `docker compose up`, never `up -d`.
+# Deploy the image GitHub CI published for this commit, and restart the stack.
+#
+# Nothing is built here and nothing is built on any machine of ours. CI
+# (`.github/workflows/ci.yml`) typechecks, runs the whole suite, bundles the two
+# applications and builds the two `linux/amd64` images; a green run on `main`
+# pushes them to GHCR as `sha-<commit>` and moves `:latest` onto that commit.
+# The game host holds no toolchain and builds nothing: this script makes it pull
+# `:latest`, carries the compose file, restarts the unit, and refuses to leave a
+# stack running that is not this commit.
+#
+#   ./scripts/deploy.sh
+#   DEPLOY_HOST=root@192.0.2.10 ./scripts/deploy.sh
+#
+# One-time, on the game host — a private package needs a credential to pull:
+#
+#   docker login ghcr.io -u blastbeng        # a token with read:packages
+#
+# ...or hand the credential to this script and it logs in for you, without the
+# token ever reaching the repository or a log:
+#
+#   GHCR_TOKEN=... ./scripts/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-./scripts/build.sh
+DEPLOY_HOST="${DEPLOY_HOST:-root@192.0.2.10}"
+DEPLOY_STACK="${DEPLOY_STACK:-ai-society-game}"
+STACK_DIR="${STACK_DIR:-/storage/docker/stacks/$DEPLOY_STACK}"
+WEB_PORT="${WEB_PORT:-18090}"
+REGISTRY="${REGISTRY:-ghcr.io}"
+OWNER="${OWNER:-blastbeng}"
+REPO="${REPO:-$OWNER/ai-society-game}"
+SERVER_IMAGE="$REGISTRY/$OWNER/ai-society-game-server"
+WEB_IMAGE="$REGISTRY/$OWNER/ai-society-game-web"
+# A run is typecheck + four shards + build + two images: measured under ten
+# minutes, but a cold cache and a queue can triple it.
+WAIT_SECONDS="${WAIT_SECONDS:-2700}"
+POLL_SECONDS="${POLL_SECONDS:-20}"
+SSH="ssh -o ConnectTimeout=15"
 
-sudo systemctl restart docker-compose@ai-society-game
-sudo systemctl status docker-compose@ai-society-game --no-pager -n 15 || true
-# A restart is not a ready server: on the Pi the container takes tens of seconds
-# to open the database and the port, and a single probe six seconds after the
-# restart reported a *healthy* deploy as a failure. The deploy waits for the
-# health endpoint the compose healthcheck itself waits for.
-url="http://127.0.0.1:${WEB_PORT:-18090}/api/health"
-for _ in $(seq 1 60); do
-  if curl -fsS -m 3 "$url"; then echo; exit 0; fi
+say() { printf '\n== %s\n' "$1"; }
+die() { printf '\ndeploy: %s\n' "$1" >&2; exit 1; }
+
+say 'the commit this deploy carries'
+# The image CI published is a commit, not a working copy: a dirty tree would
+# deploy something that was never verified.
+[ -z "$(git status --porcelain)" ] || die 'the tree has changes — commit and push, CI publishes commits'
+git fetch -q origin main
+SHA="$(git rev-parse HEAD)"
+[ "$(git rev-parse origin/main)" = "$SHA" ] || die "HEAD ($SHA) is not origin/main; push first — CI publishes what is on main"
+printf '  %s %s\n' "${SHA:0:12}" "$(git log --oneline -1 --format=%s)"
+
+if [ -n "${GHCR_TOKEN:-}" ]; then
+  say "log $DEPLOY_HOST in to $REGISTRY"
+  printf '%s' "$GHCR_TOKEN" \
+    | $SSH "$DEPLOY_HOST" "docker login $REGISTRY -u '${GHCR_USER:-blastbeng}' --password-stdin" >/dev/null
+fi
+
+say "wait for CI to publish sha-${SHA:0:12}"
+# The tag is the commit. A manifest that is not there yet is a run still going,
+# a run that went red, or a credential the host does not have — the three are
+# told apart by the message rather than by guessing.
+deadline=$(( $(date +%s) + WAIT_SECONDS ))
+until $SSH "$DEPLOY_HOST" "docker manifest inspect $SERVER_IMAGE:sha-$SHA >/dev/null 2>&1 \
+  && docker manifest inspect $WEB_IMAGE:sha-$SHA >/dev/null 2>&1"; do
+  left=$(( deadline - $(date +%s) ))
+  if [ "$left" -le 0 ]; then
+    die "no image for ${SHA:0:12} after ${WAIT_SECONDS}s.
+       A run that is red publishes nothing: https://github.com/$REPO/actions
+       A private package the host cannot see answers 'unauthorized': docker login $REGISTRY there."
+  fi
+  printf '  not yet — %ss left\n' "$left"
+  sleep "$POLL_SECONDS"
+done
+
+say "pull :latest on $DEPLOY_HOST"
+$SSH "$DEPLOY_HOST" "docker pull $SERVER_IMAGE:latest >/dev/null && docker pull $WEB_IMAGE:latest >/dev/null \
+  && docker image inspect --format '  {{.RepoTags}} {{.Architecture}}' $SERVER_IMAGE:latest $WEB_IMAGE:latest"
+
+# `:latest` is an alias, and an alias can have been moved by a newer push
+# between the manifest check above and this pull. What is deployed is what the
+# label says it is, so the label is the condition.
+say 'the pulled images must be this commit, for this architecture'
+for image in "$SERVER_IMAGE:latest" "$WEB_IMAGE:latest"; do
+  revision="$($SSH "$DEPLOY_HOST" "docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $image")"
+  arch="$($SSH "$DEPLOY_HOST" "docker image inspect --format '{{.Architecture}}' $image")"
+  [ "$revision" = "$SHA" ] || die "$image carries $revision, not $SHA — a newer commit has moved :latest; deploy that one instead"
+  [ "$arch" = 'amd64' ] || die "$image is $arch, and $DEPLOY_HOST is x86_64"
+  printf '  %s → %s (%s)\n' "$image" "${SHA:0:12}" "$arch"
+done
+
+say 'carry the compose file'
+$SSH "$DEPLOY_HOST" "mkdir -p $STACK_DIR"
+scp -q docker-compose.yml "$DEPLOY_HOST:$STACK_DIR/docker-compose.yml"
+
+say 'restart the stack'
+# Never `docker compose up -d`: the unit is the only supported entry point, and
+# its ExecStop brings the old container down before the new one opens the world.
+$SSH "$DEPLOY_HOST" "systemctl restart docker-compose@$DEPLOY_STACK"
+
+say 'wait for the world'
+url="http://${DEPLOY_HOST#*@}:$WEB_PORT/api/health"
+healthy=0
+for _ in $(seq 1 90); do
+  if curl -fsS -m 3 "$url" >/dev/null 2>&1; then healthy=1; break; fi
   sleep 2
 done
-echo "deploy: no answer from $url after 120 s" >&2
-exit 1
+if [ "$healthy" = 0 ]; then
+  $SSH "$DEPLOY_HOST" "docker logs --tail 40 \$(docker ps -aq --filter label=com.docker.compose.project=$DEPLOY_STACK --filter label=com.docker.compose.service=game-server)" >&2 || true
+  die "no answer from $url after 180 s"
+fi
+curl -fsS -m 5 "$url"; echo
+
+# The health endpoint answers from whatever is running; the container is the
+# one that was asked for.
+container="$($SSH "$DEPLOY_HOST" "docker ps -q --filter label=com.docker.compose.project=$DEPLOY_STACK --filter label=com.docker.compose.service=game-server")"
+[ -n "$container" ] || die 'no game-server container is running'
+running="$($SSH "$DEPLOY_HOST" "docker inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $container")"
+[ "$running" = "$SHA" ] || die "the running server is $running, not $SHA"
+printf 'running revision %s\n' "${running:0:12}"
+
+curl -fsS -m 10 "http://${DEPLOY_HOST#*@}:$WEB_PORT/api/status" \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({tick:j.world.tick,events:j.events,digest:j.digest,backup:j.backup},null,1));})'

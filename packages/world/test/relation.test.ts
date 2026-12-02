@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, blocked, bondViews, decayBonds, decide, findSpawn, grieved, knows, nursed,
-  roomBetween, sharedWarmth, spawnBand, stepBodies, updateAffect, warmthPreference, type Body, type Bond,
+  BODY, BodyWorld, WORLD, blocked, bondOf, bondViews, decayBonds, decide, findSpawn, grieved, knows, nursed,
+  fedBy, normalizeBond, roomBetween, sharedWarmth, spawnBand, stepBodies, updateAffect, warmthPreference,
+  type Body, type Bond,
 } from '../src/index';
 
 /**
@@ -329,4 +330,31 @@ describe('a band that lives together comes to know each other', () => {
     const b = live(10);
     expect(bondDigest(a.bodies)).toBe(bondDigest(b.bodies));
   }, 300_000);
+});
+
+describe('a bond comes back as it was written', () => {
+  it('keeps the order of the keys, and a clock set later stays where the runtime put it', () => {
+    // The state is hashed as the JSON a save writes, so the record a reload hands
+    // back has to be the record the save wrote — byte for byte, order included.
+    const a = holder();
+    const bond = bondOf(a, 'b', 10);
+    const asMade = Object.keys(bond);
+    expect(fedBy(a, 'b', 300, 50)).toBe(true);
+    // The runtime appends the clock at the end of the record, after the fields
+    // the bond was born with.
+    expect(Object.keys(a.bonds.b)).toEqual([...asMade, 'gaveAt']);
+    const onDisk = JSON.parse(JSON.stringify(a.bonds.b)) as Bond;
+    const back = normalizeBond('b', onDisk, 60);
+    expect(JSON.stringify(back)).toBe(JSON.stringify(a.bonds.b));
+    expect(back.gaveAt).toBe(50);
+    expect(back.debtKcal).toBe(a.bonds.b.debtKcal);
+  });
+
+  it('never invents a clock, and never keeps one that is not a number', () => {
+    const old = normalizeBond('c', { trust: 0.2, spokeAt: 'yesterday' } as unknown as Partial<Bond>, 7);
+    expect('spokeAt' in old).toBe(false);
+    expect('gaveAt' in old).toBe(false);
+    expect(old.lastAt).toBe(7);
+    expect(old.trust).toBeCloseTo(0.2, 10);
+  });
 });
