@@ -48,11 +48,31 @@ holds the evidence and nothing else.
 - **Determinism.** Unaffected: no tick code, no RNG, no state field changed. The
   snapshot **name** carries the wall clock (documented, `snapshot()`), which is
   why the retention is a function of the cloud folder and not of the state hash.
-- **Tests** (CI only, four shards): the three new cases in
-  `apps/server/test/backup.test.ts` — the clamp (24 → 3; 2 stays 2), every
-  `deletefile` on a Drive remote carrying `--drive-use-trash=false`, an `s3:`
-  remote never receiving that flag, and six snapshots leaving exactly three
-  world/memory pairs with no orphan.
+- **Tests** (CI only, four shards): the first push (`d7d224b`) went **red on
+  shard 3** — three rotation tests, all for one reason: the fake remote took the
+  word after `deletefile` as the path, so a call that now carries a backend flag
+  (`deletefile --drive-use-trash=false <path>`) was read as a delete *of the flag*
+  and pruned nothing while reporting success. The fake was fixed to read the call
+  the way rclone parses it (command = first non-flag word, paths = the non-flag
+  words after it) in `3465b94`, and the run went green: **run 46964818839**, 7 m
+  30 s, `typecheck` 40 s, the suite on four shards **1 243 tests, 0 failed** (310
+  / 322 / 320 / 291), `build` 28 s, `images (linux/amd64)` 1 m 41 s. The three new
+  cases: the clamp (24 → 3; 2 stays 2), every `deletefile` on a Drive remote
+  carrying `--drive-use-trash=false`, an `s3:` remote never receiving that flag,
+  and six snapshots leaving exactly three world/memory pairs with no orphan.
+- **The fix on the live world** (deployed `3465b94` with `scripts/deploy.sh`, the
+  revision label checked on both sides of the restart): one **hard-delete probe**
+  first — a file copied into the folder and removed with
+  `rclone deletefile --drive-use-trash=false` left the trash unchanged (0 new
+  objects) — then two real rotations observed by the world itself: `history`
+  stayed at **exactly three pairs** while snapshots `-0001` (20:50) and `-0002`
+  (21:05) arrived and `-0005` was pruned, `/api/status` reading `lastError: null`,
+  `uploaded: 2`, `history: 3`, and `rclone about` **`Used 301.8 MiB`, `Trashed
+  0 B`, `Free 14.533 GiB`**. The 27.5 MB that the first purge left behind was two
+  **empty trashed folders** (`ai-society-game/`, `ai-society-game/history/`) that
+  rclone cannot reach by path; Drive removed them itself once their last object
+  was gone. An upload of the 27.5 MB world takes two to five minutes on this
+  uplink — the snapshot of 20:50 to 21:05 gap is that, not a stall.
 
 ### Session 102 — audits (2026-12-02)
 

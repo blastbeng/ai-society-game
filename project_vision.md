@@ -7411,7 +7411,9 @@ that then refused even the aliases it needed.
   discovered weeks later, not a wrong number read at review time. Three
   generations is two more chances than one and costs ~2 × the world (~50 MB
   gzipped); an archive is a deliberate export with its own retention, not a folder
-  that grows on a timer.
+  that grows on a timer. The game host's `.env` said `24` and was corrected to `3`
+  as well: the clamp already made the old value powerless, but a configuration
+  that lies about the policy is the next reader's trap.
 - **Every delete of the mechanism is final** (`Backup.del`, the single place that
   deletes: alias rewrite, history rotation, duplicate collapse). It sends
   `--drive-use-trash=false` **only when the remote is `gdrive:`/`drive:`** — the
@@ -7439,6 +7441,14 @@ to a folder that fills a personal Drive.
 **Verification.** Three new cases in `apps/server/test/backup.test.ts` — the clamp
 (24 → 3, 2 stays 2), the hard delete on a Drive remote, the *absence* of the Drive
 flag on an `s3:` remote, and six snapshots leaving exactly three pairs with no
-orphan memory file — plus the existing restore-order suite, all green in CI. The
-live check after the deploy is `/api/status`: `lastError: null`, `history: 3`,
-and a growing `uploaded`.
+orphan memory file — plus the existing restore-order suite. The first push was
+**red** and the reason is instructive: the fake remote parsed
+`deletefile --drive-use-trash=false <path>` by taking the word after the command
+as the path, so it deleted the flag, reported success and pruned nothing. A fake
+that does not parse its command the way the real binary does hides the very bug
+it is there to catch; it was fixed (paths are the non-flag words after the
+command) and the run went green — **1 243 tests, four shards, both images**. On
+the deployed world: a hard-delete probe (a file copied in and removed with the
+flag) left the trash untouched, and two real rotations kept `history` at exactly
+three pairs with `/api/status` reading `lastError: null`, `uploaded: 2`,
+`history: 3`, `rclone about` **`Used 301.8 MiB`, `Trashed 0 B`**.

@@ -1109,8 +1109,22 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-02, session 102 — in CI and
-nowhere else): run **46948497580** on `main` (`688d566`), green end to end in
+**The last time the tree was verified** (2026-12-02, session 103 — in CI and
+nowhere else): run **46964818839** on `main` (`3465b94`), green end to end in
+**7 min 30 s**: `typecheck` 40 s, the suite on four shards **1 243 tests, 0
+failed** (310 / 322 / 320 / 291), `build` 28 s and `images (linux/amd64)` 1 m
+41 s, both images `sha-3465b94…` with `:latest` moved onto it. Then
+`./scripts/deploy.sh` pulled them and restarted the stack with the revision
+label checked before *and* after; the live check is the backup itself —
+`history` **exactly three pairs**, one of them pruned permanently as the next
+snapshot arrived, `/api/status` `lastError: null`, and `rclone about` **`Used
+301.8 MiB`, `Trashed 0 B`, `Free 14.533 GiB`** where the account held 5.751 GiB
+and a 5.290 GiB trash the same morning. The first push of this session
+(`d7d224b`) was **red on shard 3** — three rotation tests, because the fake
+remote read `deletefile --drive-use-trash=false <path>` as a delete of the flag
+— and the fix is the commit above. Numbers in [`MEASURE.md`](./MEASURE.md).
+
+The verification before it (2026-12-02, session 102): run **46948497580** on `main` (`688d566`), green end to end in
 **8 min 27 s**: `typecheck` 56 s, the suite on four shards **1 236 tests, 0
 failed** (2 m 29 s / 1 m 41 s / 1 m 54 s / 5 m 39 s), `build` 39 s and `images
 (linux/amd64)` 1 m 54 s — both images built, pushed as `sha-688d566…`, `:latest`
@@ -1254,8 +1268,12 @@ host itself.
   obeyed, because the failure it produced was discovered weeks later as a full
   Drive. In the cloud, the same day and by hand: `history/` from **10 pairs to the
   3 newest**, 4 memory snapshots whose world was gone deleted, and the **914
-  trashed objects emptied for good** — Drive `Used 5.751 GiB → 299.6 MiB`,
-  `Trashed 5.290 GiB → 0 B`, uploads resumed (`lastError: null`, `history: 3`).
+  trashed objects emptied for good** — Drive `Used 5.751 GiB → 301.8 MiB`,
+  `Trashed 5.290 GiB → 0 B`, uploads resumed and rotating (`lastError: null`,
+  `uploaded: 2`, `history: 3`, `Free 9.076 → 14.533 GiB`). Two empty trashed
+  folders (`ai-society-game/`, `ai-society-game/history/`) survived the first
+  pass because rclone cannot reach a trashed folder by path; Drive removed them
+  itself once their last object was gone, which is why the trash reads 0 B.
   What is not covered: that purge was scoped to `ai-society-game/` and was a
   single act, because other folders of the same account share the trash and are
   not ours to destroy; a poisoned `latest` now has two other generations behind

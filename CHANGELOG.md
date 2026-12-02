@@ -784,6 +784,16 @@ three world/memory pairs, each memory beside its own world, and no orphan**. The
 fake remote now maps any `<scheme>:` prefix, so the second backend is exercised
 through the same mechanism.
 
+**The first push was red, and why.** Run of `d7d224b` failed shard 3 on three
+rotation tests: the fake remote read `deletefile --drive-use-trash=false <path>`
+by taking the word after the command as the path — i.e. it deleted *the flag*,
+reported success and removed nothing, so history never rotated in the harness.
+The fake was taught what rclone actually parses (command = first non-flag word,
+paths = the non-flag words after it) in `3465b94`; that run is green — **1 243
+tests on four shards, 0 failed**, both images built and pushed — and the deployed
+world then rotated twice in front of the measurement: three pairs kept, the fourth
+pruned for good, trash 0 B.
+
 **The honest cost.** A poisoned `latest` now has two generations behind it
 instead of twenty-three; anything deeper is a deliberate export. The trash purge
 was scoped to our folder and was a single act — other folders of the same account
