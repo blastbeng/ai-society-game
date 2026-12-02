@@ -7380,3 +7380,65 @@ shards); the two measurements above ran on the workstation because they are
 leadership, the will's own verb to order a share, carrying food (the unit that
 would let a debt be paid away from a patch), and reciprocity of *behaviour* — a
 body does not choose where to stand or whom to walk beside because of what it owes.
+
+## Session 103 — the durable copy is three generations, and its housekeeping is final (2026-12-02)
+
+**What the incident was.** The owner reported the cause of an exhausted quota in
+one line — *"our code does a lot of backups gz … in the cloud. DONT DO THAT, KEEP
+ONLY MAX 3 BACKUPS"* — and the world's own status page said the same thing from
+the inside: `backup.lastError` was `googleapi: Error 403: The user's Drive storage
+quota has been exceeded`, `uploaded: 0`, and the deployment had been living on the
+SSD fallback. Reading the folder explained the shape: `history/` held 10
+world/memory pairs (the retention of the day was 24), and the account's **trash
+held 5.290 GiB of 15 GiB in 914 objects**, almost all of them full databases.
+
+**The mechanism of the leak, named.** `world.db.gz` is not an archive name: it is
+the alias a cold boot reads first, and Google Drive has no unique names — two
+objects may share it and a `copyto` onto it does not reliably update *that* one.
+`alias()` therefore deletes, then copies. Drive's own delete, however, is a move
+to the *trash*, and the trash counts against the quota, so the deployment binned a
+whole database and a whole memory store **every `BACKUP_SNAPSHOT_SECONDS` (900
+s)** and never emptied the bin. Ninety-six times a day, for weeks: a full Drive
+that then refused even the aliases it needed.
+
+**Decision — three generations, and a delete that means delete**.
+
+- **`BACKUP_KEEP_HISTORY` defaults to 3 and has a ceiling of 3** (`WORLD.
+  SNAPSHOT_HISTORY_MAX`), enforced in the constructor (`Math.min`) and not only in
+  the default. The ceiling is a parameter of the **code**, not of the
+  environment: a deployment that still carries `BACKUP_KEEP_HISTORY=24` is
+  *refused*, because the failure mode the instruction is about is a filled account
+  discovered weeks later, not a wrong number read at review time. Three
+  generations is two more chances than one and costs ~2 × the world (~50 MB
+  gzipped); an archive is a deliberate export with its own retention, not a folder
+  that grows on a timer.
+- **Every delete of the mechanism is final** (`Backup.del`, the single place that
+  deletes: alias rewrite, history rotation, duplicate collapse). It sends
+  `--drive-use-trash=false` **only when the remote is `gdrive:`/`drive:`** — the
+  flag belongs to that backend and would be an unknown flag on S3, B2 or a disk,
+  where a delete is already final and the flag would break pruning. Housekeeping
+  of a folder rewritten by design is not something anyone intends to undo.
+- **Pruning is no longer silent.** A failed listing used to be an empty `catch`
+  with the comment "pruning is housekeeping: it never fails a backup"; a folder
+  that is never pruned *does* fail a backup, three weeks later, so the failure is
+  a log line now.
+- **The cloud was cleaned the same day, by hand** (the owner asked for it): the
+  folder cut to the 3 newest pairs, 4 memory snapshots whose world no longer
+  existed deleted, and the 914 trashed objects under `ai-society-game/` emptied
+  for good. Measured: `Used 5.751 GiB → 299.6 MiB`, `Trashed 5.290 GiB → 0 B`,
+  `Free 9.076 → 14.535 GiB`. The purge is scoped to our folder because the trash
+  is per-account and other folders of that account are not ours to destroy — the
+  same reason nothing in the code purges legacy trash automatically.
+
+**Trade-off accepted.** A poisoned or torn `latest` now has two other generations
+behind it instead of twenty-three. Anything deeper than three is a deliberate
+export, and if a disaster ever needs an older world than three snapshots (three
+quarters of an hour) the answer is a policy decision about exports, not a return
+to a folder that fills a personal Drive.
+
+**Verification.** Three new cases in `apps/server/test/backup.test.ts` — the clamp
+(24 → 3, 2 stays 2), the hard delete on a Drive remote, the *absence* of the Drive
+flag on an `s3:` remote, and six snapshots leaving exactly three pairs with no
+orphan memory file — plus the existing restore-order suite, all green in CI. The
+live check after the deploy is `/api/status`: `lastError: null`, `history: 3`,
+and a growing `uploaded`.

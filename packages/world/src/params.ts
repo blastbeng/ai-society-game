@@ -237,11 +237,24 @@ export const WORLD = {
   /**
    * Snapshots kept in the cloud, in `history/`.
    *
-   * A history is what makes a torn or poisoned "latest" recoverable, and it is
-   * the only place where a mistake that is only noticed days later can still be
-   * undone. 24 gzipped snapshots of a 60 MB world are ~290 MB of a 15 GB Drive.
+   * A history is what makes a torn or poisoned "latest" recoverable: the newest
+   * generation is also the `latest` alias, so three generations are two more
+   * chances than one and cost 2 × the world (≈ 50 MB gzipped). It is **not** an
+   * archive — an archive is a deliberate export with its own retention — and a
+   * cloud folder that grows with every save is a folder that fills the account.
+   * The owner's instruction of 2026-12-02: keep at most three.
    */
-  SNAPSHOT_HISTORY: 24,
+  SNAPSHOT_HISTORY: 3,
+
+  /**
+   * The ceiling of `SNAPSHOT_HISTORY`, and the ceiling of `BACKUP_KEEP_HISTORY`.
+   *
+   * The owner asked for "max 3 backups", not for a default of 3: an environment
+   * that says 24 must be *refused*, not obeyed, because the failure it produces
+   * is a full Google Drive discovered weeks later. The ceiling is code, not
+   * configuration, and the constructor clamps to it (`backup.ts`).
+   */
+  SNAPSHOT_HISTORY_MAX: 3,
 
   /**
    * How long after a refused upload the same snapshot is offered to the cloud

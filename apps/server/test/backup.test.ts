@@ -38,8 +38,11 @@ interface Remote {
 function fakeRemote(root: string): Remote {
   const calls: string[][] = [];
   const remotePath = (raw: string): string => {
-    if (!raw.startsWith('drive:')) return raw;
-    return join(root, raw.slice('drive:'.length));
+    // Any `<scheme>:` — `drive:`, `gdrive:`, or the S3 name one test uses to
+    // prove that a backend without a bin is not sent a Drive flag.
+    const scheme = /^[a-z0-9]+:/.exec(raw);
+    if (!scheme) return raw;
+    return join(root, raw.slice(scheme[0].length));
   };
   const state: Remote = {
     calls,
@@ -364,13 +367,63 @@ describe('the world has a copy outside this machine', () => {
   });
 });
 
+describe('the cloud keeps three generations, and housekeeping does not use the bin', () => {
+  it('clamps a configured history to the ceiling, and keeps it when it is lower', async () => {
+    const over = make({ keepHistory: 24 });
+    await over.backup.snapshotAndPush(1);
+    // The ceiling is a parameter of the code, not of the environment.
+    expect((over.backup as unknown as { keepHistory: number }).keepHistory).toBe(3);
+    const under = make({ keepHistory: 2 });
+    await under.backup.snapshotAndPush(1);
+    expect((under.backup as unknown as { keepHistory: number }).keepHistory).toBe(2);
+  });
+
+  it('deletes for good: every deletefile asks the remote not to use the trash', async () => {
+    // Drive's delete is a move to the trash, and the trash counts against the
+    // quota: rewriting the alias on every save filled 5.7 GB of a 15 GB account.
+    const s = make({ keepHistory: 1 });
+    await s.backup.snapshotAndPush(1);
+    await s.backup.snapshotAndPush(2);
+    const deletes = s.remote.calls.filter((args) => args.includes('deletefile'));
+    expect(deletes.length).toBeGreaterThan(0);
+    for (const args of deletes) expect(args).toContain('--drive-use-trash=false');
+  });
+
+  it('does not send a Drive flag to a backend that has no bin', async () => {
+    // `--drive-use-trash` is a flag of the drive backend: sent to another
+    // remote it is an unknown flag, and every prune and alias rewrite would
+    // fail — the folder would grow forever on a backend where a delete is
+    // already final.
+    const s = make({ remote: 's3:ais-society', keepHistory: 1 });
+    await s.backup.snapshotAndPush(1);
+    await s.backup.snapshotAndPush(2);
+    const deletes = s.remote.calls.filter((args) => args.includes('deletefile'));
+    expect(deletes.length).toBeGreaterThan(0);
+    for (const args of deletes) expect(args).not.toContain('--drive-use-trash=false');
+  });
+
+  it('keeps three generations, each with its memory, and no orphan beside them', async () => {
+    const s = make();
+    for (let i = 1; i <= 6; i += 1) await s.backup.snapshotAndPush(i);
+    const names = readdirSync(s.remote.path('history')).sort();
+    const worlds = names.filter((n) => n.endsWith('.db.gz') && !n.endsWith('.mem.db.gz'));
+    const memories = names.filter((n) => n.endsWith('.mem.db.gz'));
+    expect(worlds.length).toBe(3);
+    expect(memories.length).toBe(3);
+    for (const mem of memories) expect(worlds).toContain(mem.replace(/\.mem\.db\.gz$/, '.db.gz'));
+    // The newest generation is still the alias a cold boot reads first.
+    expect(existsSync(s.remote.path('world.db.gz'))).toBe(true);
+  });
+});
+
 describe('the parameters of the backup', () => {
   it('reads the environment, with the world\'s own defaults', () => {
     const plain = backupOptions('/data', {} as NodeJS.ProcessEnv);
     expect(plain.remote).toBe('');
     expect(plain.everySeconds).toBe(900);
     expect(plain.keepLocal).toBe(3);
-    expect(plain.keepHistory).toBe(24);
+    expect(plain.keepHistory).toBe(3);
+    expect(plain.keepHistoryMax).toBe(3);
 
     const told = backupOptions('/data', {
       BACKUP_REMOTE: ' drive:ais-society ',
@@ -384,7 +437,10 @@ describe('the parameters of the backup', () => {
     expect(told.remote).toBe('drive:ais-society');
     expect(told.everySeconds).toBe(300);
     expect(told.keepLocal).toBe(2);
+    // The environment may lower the history, never raise it above the ceiling:
+    // twenty-four was what filled the Drive (2026-12-02).
     expect(told.keepHistory).toBe(8);
+    expect(told.keepHistoryMax).toBe(3);
     expect(told.fallbackDir).toBe('/ssd/keep');
     expect(told.config).toBe('/etc/rclone/rclone.conf');
     expect(told.bwlimit).toBe('2M');

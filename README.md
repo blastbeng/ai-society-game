@@ -310,9 +310,9 @@ Copy `.env.example` to `.env` (never commit it).
 | `BACKUP_REMOTE` | *(empty)* | the durable copy of the world: `gdrive:ai-society-game` on the hybrid host. Empty = the host's own disk **is** the durable copy and the mechanism is off — not degraded, off |
 | `BACKUP_FALLBACK_HOST_DIR` / `BACKUP_FALLBACK_DIR` | `./backup` / `/fallback` | where a snapshot waits when the cloud is unreachable: a real disk (the SSD), never the tmpfs. Compose cannot see the host's paths from inside the container, so the two names differ by design |
 | `RCLONE_CONFIG` | `/etc/rclone/rclone.conf` | the config path **inside** the container |
-| `BACKUP_SNAPSHOT_SECONDS` | `900` | `VACUUM INTO` + gzip + upload, in real seconds. This is the loss window of the machine: 96 snapshots a day of a 64 MB world are ~790 MB gzipped 8.2:1 |
+| `BACKUP_SNAPSHOT_SECONDS` | `900` | `VACUUM INTO` + gzip + upload, in real seconds. This is the loss window of the machine. 96 snapshots a day of a 64 MB world are ~790 MB gzipped 8.2:1 **sent**; what is *kept* is `BACKUP_KEEP_HISTORY` of them (~75 MB) |
 | `BACKUP_KEEP_LOCAL` | `3` | snapshots kept beside the live database, in RAM (they are what a corrupt download falls back to) |
-| `BACKUP_KEEP_HISTORY` | `24` | snapshots kept in the cloud's `history/`. What makes a poisoned `latest` recoverable |
+| `BACKUP_KEEP_HISTORY` | `3` | snapshots kept in the cloud's `history/`. What makes a poisoned `latest` recoverable. **Clamped to `WORLD.SNAPSHOT_HISTORY_MAX` (3) in code**, not in the environment: a configured `24` is refused, and the ceiling is the owner's instruction of 2026-12-02 after twenty-four generations filled the Drive |
 | `BACKUP_RETRY_SECONDS` / `BACKUP_RETRY_MAX_SECONDS` | `60` / `900` | a snapshot the cloud refused is offered **again** after this wait, the wait doubling on every refusal up to the ceiling and reset on the first success — the same frozen image, no second `VACUUM INTO`. `403 rateLimitExceeded` clears in a minute, and a quarter of an hour of the world should not sit unbacked meanwhile |
 | `BACKUP_BWLIMIT` | *(empty)* | an upload ceiling (e.g. `2M`) so the snapshots do not eat a household uplink |
 | `USERS_SEED_FILE` | *(none)* | `scrypt$…` hashes for the two seed accounts, **outside the repo** |
@@ -1237,6 +1237,30 @@ host itself.
   refreshed at most once every 24 h, because the whole point of the move was to
   stop writing to the card) — a deliberate write-wear guard, declared, and the
   next unit in this area if the owner wants a tighter one.
+- **The cloud keeps three generations, and its housekeeping does not go to the
+  bin** (declared 2026-12-02, session 103, by instruction of the owner — *"keep
+  only max 3 backups"*). `world.db.gz` is the alias a cold boot reads first, and
+  Drive has no unique names, so it is **deleted and copied again on every
+  snapshot**; Drive's delete only moves an object to the trash, and the trash
+  still counts against the account. By 2026-12-02 the trash held **912 objects,
+  5.679 GB of a 15 GB Drive**, almost all of them whole databases rewritten every
+  fifteen minutes; the account answered `403 storageQuotaExceeded`, the uploads
+  stopped (`uploaded: 0`) and the world was running on the SSD fallback alone.
+  Both ends are fixed. In code, `Backup.del` asks rclone
+  `--drive-use-trash=false` (only for a `gdrive:`/`drive:` remote — the flag does
+  not exist for S3, B2 or a disk, where a delete is already final), and
+  `BACKUP_KEEP_HISTORY` now defaults to **3** and is **clamped to
+  `WORLD.SNAPSHOT_HISTORY_MAX` (3)**: an environment that says 24 is refused, not
+  obeyed, because the failure it produced was discovered weeks later as a full
+  Drive. In the cloud, the same day and by hand: `history/` from **10 pairs to the
+  3 newest**, 4 memory snapshots whose world was gone deleted, and the **914
+  trashed objects emptied for good** — Drive `Used 5.751 GiB → 299.6 MiB`,
+  `Trashed 5.290 GiB → 0 B`, uploads resumed (`lastError: null`, `history: 3`).
+  What is not covered: that purge was scoped to `ai-society-game/` and was a
+  single act, because other folders of the same account share the trash and are
+  not ours to destroy; a poisoned `latest` now has two other generations behind
+  it instead of twenty-three, and anything longer than that is a deliberate
+  export, not a folder that grows by itself.
 - **A failing backup is visible, not announced** (declared 2026-11-27, session
   95). `/api/status` carries the whole `backup` block (`lastPushAt`, `lastError`,
   `uploaded`, `lastBytes`, `history`, `fallbackAt`) and every refusal is a log

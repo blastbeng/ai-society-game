@@ -54,8 +54,15 @@ export interface BackupOptions {
   everySeconds?: number;
   /** Snapshots kept beside the live database, in RAM. */
   keepLocal?: number;
-  /** Snapshots kept in the cloud. */
+  /** Snapshots kept in the cloud. Never more than `keepHistoryMax`. */
   keepHistory?: number;
+  /**
+   * The ceiling of `keepHistory`. It is a parameter of the code, not of the
+   * environment: the owner's instruction is "keep at most three backups", and a
+   * configuration that asked for twenty-four filled the Drive's quota with
+   * trashed copies (2026-12-02).
+   */
+  keepHistoryMax?: number;
   /** Where a snapshot waits when the cloud is unreachable (an SSD, not the RAM). */
   fallbackDir?: string;
   /** The `rclone` binary. */
@@ -160,6 +167,7 @@ export function backupOptions(dir: string, env: NodeJS.ProcessEnv = process.env)
     everySeconds: num(env.BACKUP_SNAPSHOT_SECONDS, WORLD.SNAPSHOT_SECONDS, 30),
     keepLocal: num(env.BACKUP_KEEP_LOCAL, WORLD.SNAPSHOT_KEEP, 1),
     keepHistory: num(env.BACKUP_KEEP_HISTORY, WORLD.SNAPSHOT_HISTORY, 1),
+    keepHistoryMax: WORLD.SNAPSHOT_HISTORY_MAX,
     retrySeconds: num(env.BACKUP_RETRY_SECONDS, WORLD.SNAPSHOT_RETRY_SECONDS, 5),
     retryMaxSeconds: num(env.BACKUP_RETRY_MAX_SECONDS, WORLD.SNAPSHOT_RETRY_MAX_SECONDS, 30),
     fallbackDir: (env.BACKUP_FALLBACK_DIR || '').trim(),
@@ -172,11 +180,20 @@ export function backupOptions(dir: string, env: NodeJS.ProcessEnv = process.env)
 export class Backup {
   private readonly dir: string;
   private readonly remote: string;
+  /**
+   * Whether the remote's delete parks the object in a bin that still counts
+   * against the account — Google Drive does, every other backend rclone speaks
+   * (S3, B2, a plain disk) does not. The pruning below is housekeeping of a
+   * folder rewritten by design, so it is never undoable in a bin.
+   */
+  private readonly trashless: boolean;
   private readonly vacuumInto: ((path: string) => void) | null;
   private readonly vacuumMemory: ((path: string) => void) | null;
   private readonly everyMs: number;
   private readonly keepLocal: number;
   private readonly keepHistory: number;
+  /** The ceiling of `keepHistory`, and of the cloud folder it prunes. */
+  private readonly keepHistoryMax: number;
   private readonly retryBaseMs: number;
   private readonly retryMaxMs: number;
   private readonly pushDelayMs: number;
@@ -210,11 +227,21 @@ export class Backup {
   constructor(opts: BackupOptions) {
     this.dir = opts.dir;
     this.remote = (opts.remote || '').trim();
+    // `gdrive:` and its older alias `drive:` are the same backend, and the only
+    // one of the documented targets whose delete goes to a bin. `--drive-use-trash`
+    // is a flag of *that* backend: sent to an S3 remote it would be an unknown
+    // flag, and every prune and every alias rewrite would fail.
+    const provider = this.remote.split(':')[0].toLowerCase();
+    this.trashless = provider === 'gdrive' || provider === 'drive';
     this.vacuumInto = opts.vacuumInto ?? null;
     this.vacuumMemory = opts.vacuumMemory ?? null;
     this.everyMs = Math.max(1, opts.everySeconds ?? WORLD.SNAPSHOT_SECONDS) * 1000;
     this.keepLocal = Math.max(1, opts.keepLocal ?? WORLD.SNAPSHOT_KEEP);
-    this.keepHistory = Math.max(1, opts.keepHistory ?? WORLD.SNAPSHOT_HISTORY);
+    this.keepHistoryMax = Math.max(1, opts.keepHistoryMax ?? WORLD.SNAPSHOT_HISTORY_MAX);
+    this.keepHistory = Math.min(
+      this.keepHistoryMax,
+      Math.max(1, opts.keepHistory ?? WORLD.SNAPSHOT_HISTORY),
+    );
     this.retryBaseMs = Math.max(1, opts.retrySeconds ?? WORLD.SNAPSHOT_RETRY_SECONDS) * 1000;
     this.retryMaxMs = Math.max(this.retryBaseMs, (opts.retryMaxSeconds ?? WORLD.SNAPSHOT_RETRY_MAX_SECONDS) * 1000);
     this.retryWaitMs = this.retryBaseMs;
@@ -467,10 +494,27 @@ export class Backup {
     // Delete until a delete reports that there is nothing left: one call is one
     // object, and the cloud had two.
     for (let tries = 0; tries < 3; tries += 1) {
-      const empty = await this.run(['deletefile', to]).then(() => false).catch(() => true);
+      const empty = await this.del(to).then(() => false).catch(() => true);
       if (empty) break;
     }
     await this.run(['copyto', from, to]);
+  }
+
+  /**
+   * Delete one object **for good**.
+   *
+   * Google Drive's own delete moves the object to the trash, where it still
+   * counts against the account: the alias is rewritten on every save, so
+   * deleting it before the copy put one whole database in the trash every
+   * fifteen minutes — 912 objects and **5.7 GB of a 15 GB Drive** by 2026-12-02,
+   * which is what made the account answer `storageQuotaExceeded` and left the
+   * world with only the SSD fallback. Housekeeping of a folder that is rewritten
+   * by design is not something to be undone, so it does not go to the bin.
+   */
+  private del(path: string): Promise<string> {
+    return this.trashless
+      ? this.run(['deletefile', '--drive-use-trash=false', path])
+      : this.run(['deletefile', path]);
   }
 
   private async pruneRemote(): Promise<void> {
@@ -483,8 +527,8 @@ export class Backup {
       const old = names.slice(0, Math.max(0, names.length - this.keepHistory));
       for (const name of old) {
         const stem = name.replace(/\.db\.gz$/, '');
-        await this.run(['deletefile', `${this.remote}/history/${name}`]).catch(() => { /* already gone */ });
-        await this.run(['deletefile', `${this.remote}/history/${stem}.mem.db.gz`]).catch(() => { /* no companion */ });
+        await this.del(`${this.remote}/history/${name}`).catch(() => { /* already gone */ });
+        await this.del(`${this.remote}/history/${stem}.mem.db.gz`).catch(() => { /* no companion */ });
       }
       this.historyCount = names.length - old.length;
       // One name, one object. A duplicate alias is not housekeeping to be left
@@ -495,12 +539,14 @@ export class Backup {
       for (const name of [LATEST, LATEST_MEMORY, SECRET]) {
         let count = listed.filter((n) => n === name).length;
         for (let tries = 0; count > 1 && tries < 3; tries += 1) {
-          await this.run(['deletefile', `${this.remote}/${name}`]).catch(() => { /* nothing to delete */ });
+          await this.del(`${this.remote}/${name}`).catch(() => { /* nothing to delete */ });
           count -= 1;
         }
       }
-    } catch {
-      /* pruning is housekeeping: it never fails a backup */
+    } catch (err) {
+      // Pruning is housekeeping: it never fails a backup, and it is never silent
+      // either — a folder that is not pruned is a folder that fills the account.
+      this.log(`[backup] history not pruned: ${short(err)}`);
     }
   }
 

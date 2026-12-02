@@ -11,6 +11,20 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-02, session 103): **the cloud keeps three copies, and its
+  housekeeping is final.** The alias a cold boot reads first (`world.db.gz`) is
+  deleted and copied again on every snapshot because Drive has no unique names —
+  and Drive's delete only moves to the trash, which counts against the account.
+  Fifteen-minute snapshots therefore put one whole database in the bin every
+  quarter of an hour: **912 objects and 5.679 GB of a 15 GB Drive**, the account
+  answering `403 storageQuotaExceeded` and the uploads stopped. `Backup.del` now
+  asks rclone `--drive-use-trash=false` (only on a `gdrive:`/`drive:` remote — the
+  flag does not exist elsewhere), and `BACKUP_KEEP_HISTORY` defaults to **3** and
+  is **clamped to `WORLD.SNAPSHOT_HISTORY_MAX` (3)** in the constructor, so an
+  environment still saying 24 is refused. The cloud was cleaned the same day:
+  `history/` 10 pairs → the 3 newest, 4 orphan memory snapshots deleted, **914
+  trashed objects emptied** — `Used 5.751 GiB → 299.6 MiB`, `Trashed 5.290 GiB →
+  0 B`, uploads resumed.
 - Added (2026-12-02, session 102): **a debt can be paid.** Session 100 gave the
   world an exchange — a handful divided at the patch between a picker and a body
   that is failing — and the record it wrote could only grow: the eater remembered
@@ -720,6 +734,61 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-02, session 103 — the cloud keeps three copies, and its housekeeping is final
+
+**What was wrong.** The quota of the Google Drive that holds the world's durable
+copy was exhausted, and the owner said why: the folder was accumulating snapshots
+(`world-<stamp>-<tick>-<seq>.db.gz`). The live `/api/status` agreed —
+`lastError: googleapi: Error 403: The user's Drive storage quota has been
+exceeded`, `uploaded: 0`, `lastError` on every attempt — and `rclone about`
+explained the shape of it: **`Used 5.751 GiB`, `Trashed 5.290 GiB` of a 15 GiB
+account**, and `history/` held 20 objects (10 world/memory pairs). The trash was
+the discovery: `world.db.gz` is the alias a cold boot reads first, Drive has no
+unique names, so `alias()` deletes it and copies it again on **every** snapshot —
+and Drive's delete is a *move to the trash*, which still counts against the
+quota. One whole database was binned every fifteen minutes: 914 objects,
+5.679 GB, all of it under `ai-society-game/`, most of them `world.db.gz` and
+`memory.db.gz` of earlier snapshots.
+
+**What it is now.** Two ends, fixed together.
+
+*Code.* `Backup.del` is the single way this class deletes an object, and it asks
+rclone `--drive-use-trash=false` — a **hard** delete. The flag is sent only when
+the remote is `gdrive:` or `drive:`: `--drive-use-trash` is a flag of that
+backend, and sending it to an S3 or a disk remote would be an unknown flag that
+failed every prune and every alias rewrite, which is the same leak on a backend
+where a delete is already final. `BACKUP_KEEP_HISTORY` defaults to **3** (was
+24) and is **clamped in the constructor to `WORLD.SNAPSHOT_HISTORY_MAX` (3)**, a
+parameter of the code and not of the environment: the owner's instruction is "max
+3 backups", so a deployment still carrying `BACKUP_KEEP_HISTORY=24` is refused
+rather than obeyed. Pruning also stopped being silent — a folder that is not
+pruned is a folder that fills the account, so a failed `lsf` is a log line now
+instead of an empty `catch`.
+
+*Cloud, by hand, the same day.* `history/` was cut from 10 world/memory pairs to
+the **3 newest** (7 pairs permanently deleted, their memory companions with
+them); 4 `.mem.db.gz` left behind by worlds that no longer existed were deleted;
+then **914 trashed objects under `ai-society-game/` were emptied for good**
+(`rclone delete --drive-trashed-only --drive-use-trash=false --include
+'ai-society-game/**'`). Measured: `Used` **5.751 GiB → 299.6 MiB**, `Trashed`
+**5.290 GiB → 0 B**, `Free` **9.076 GiB → 14.535 GiB**; the folder now holds
+`app.secret`, the two aliases and **3 pairs**; the live status answers
+`lastError: null`, `history: 3`, `uploaded: 2`.
+
+**Tests.** Three new cases in `apps/server/test/backup.test.ts`: the constructor
+clamps a configured 24 to 3 and keeps a lower 2; every `deletefile` a Drive remote
+receives carries `--drive-use-trash=false`; an `s3:` remote receives it **never**
+(so a backend without a bin keeps working); and six snapshots leave **exactly
+three world/memory pairs, each memory beside its own world, and no orphan**. The
+fake remote now maps any `<scheme>:` prefix, so the second backend is exercised
+through the same mechanism.
+
+**The honest cost.** A poisoned `latest` now has two generations behind it
+instead of twenty-three; anything deeper is a deliberate export. The trash purge
+was scoped to our folder and was a single act — other folders of the same account
+share that trash and are not ours to destroy — and nothing in the code purges
+legacy trash automatically, which is declared in README (§8) rather than hidden.
 
 ### 2026-12-02, session 102 — a debt has two sides, and a meal can pay one
 

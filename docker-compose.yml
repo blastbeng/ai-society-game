@@ -82,7 +82,7 @@ services:
       RCLONE_CONFIG: ${RCLONE_CONFIG:-/etc/rclone/rclone.conf}
       BACKUP_SNAPSHOT_SECONDS: ${BACKUP_SNAPSHOT_SECONDS:-900}
       BACKUP_KEEP_LOCAL: ${BACKUP_KEEP_LOCAL:-3}
-      BACKUP_KEEP_HISTORY: ${BACKUP_KEEP_HISTORY:-24}
+      BACKUP_KEEP_HISTORY: ${BACKUP_KEEP_HISTORY:-3}
       # A refused upload is offered again at this pace, doubling to the ceiling:
       # a throttled cloud clears in a minute, and a quarter of an hour of the
       # world should not sit unbacked while it does.

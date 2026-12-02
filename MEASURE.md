@@ -7,6 +7,53 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 103 — audits (2026-12-02)
+
+- **Unit of work.** A bug in the durable copy of the world: the cloud folder grew
+  without a ceiling and its housekeeping went to Drive's trash, which still counts
+  against the quota. Fixed in code (three generations, hard deletes) and in the
+  cloud (the folder cut, the bin emptied) — see `CHANGELOG.md` (session 103) and
+  `project_vision.md` (the decision).
+- **What the live deployment said before the fix** (`/api/status`, 2026-12-02):
+  `backup.lastError: "googleapi: Error 403: The user's Drive storage quota has
+  been exceeded"`, `uploaded: 0`, `history: 10`, `fallbackAt` set — i.e. the world
+  had been running on the SSD last-resort copy.
+- **What the cloud actually held** (`rclone about gdrive:` and `lsl` from inside
+  the server container): `Total 15 GiB · Used 5.751 GiB · Free 9.076 GiB ·
+  **Trashed 5.290 GiB**`; `history/` = **20 objects, 10 world/memory pairs**
+  (oldest 07:11, newest 20:08); the trashed listing = **914 objects under
+  `ai-society-game/`**, most of them `world.db.gz` / `memory.db.gz`, sizes 0.5–25
+  MB — the alias rewritten every 900 s.
+- **The cleanup, measured.** `history/` → the **3 newest pairs** (7 pairs deleted
+  permanently, companions with them); **4 orphan `.mem.db.gz`** (their world was
+  already gone) deleted; **914 trashed objects** emptied with
+  `rclone delete gdrive: --drive-trashed-only --drive-use-trash=false --include
+  'ai-society-game/**'`. After: `Used **299.598 MiB**`, `Trashed **0 B**`, `Free
+  **14.535 GiB**`; the folder holds `app.secret`, `world.db.gz`,
+  `memory.db.gz` and 3 pairs.
+- **Cap audit** (`grep -n 'cap\|MAX_\|slice(\|limit' packages/sim apps/server
+  apps/web`, this session's diff only): the new occurrences are
+  `SNAPSHOT_HISTORY_MAX` (a ceiling on **retention of a backup folder**, i.e. on
+  bytes in a cloud, not on simulated state) and `Math.min`/`Math.max` clamps on
+  that same number. Nothing in this session touches the size of the world, the
+  population, the chronicle or the journal.
+- **Sandbox audit.** No new player-facing surface: the change is inside
+  `apps/server/src/backup.ts`, its options, a test and documentation. `grep -n
+  'objective\|quest\|mission\|victory\|defeat\|score\|achievement\|unlock\|level
+  up\|game over\|campaign\|chapter\|ending'` over `packages/sim apps/server
+  apps/web`: unchanged from session 102 (the only hits are `window`/`outcome`
+  style words, annotated there). No UI, no goal, no state that ends the world.
+- **2D isometric / scale / art gates.** Not applicable: this session changes no
+  renderer, no camera, no asset and no sprite. Nothing in the drawn world moved.
+- **Determinism.** Unaffected: no tick code, no RNG, no state field changed. The
+  snapshot **name** carries the wall clock (documented, `snapshot()`), which is
+  why the retention is a function of the cloud folder and not of the state hash.
+- **Tests** (CI only, four shards): the three new cases in
+  `apps/server/test/backup.test.ts` — the clamp (24 → 3; 2 stays 2), every
+  `deletefile` on a Drive remote carrying `--drive-use-trash=false`, an `s3:`
+  remote never receiving that flag, and six snapshots leaving exactly three
+  world/memory pairs with no orphan.
+
 ### Session 102 — audits (2026-12-02)
 
 - **Unit of work.** A debt has two sides: `exchange` nets a share against what the
