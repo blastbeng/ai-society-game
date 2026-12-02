@@ -167,9 +167,12 @@ the same machine:
   available on that host, `memswap_limit` equals `mem_limit` so the container never
   swaps, and no part of the world may ever be paged out to the disk it was moved
   off;
-- the images are built on `192.0.2.12` (`linux/amd64`), carried over one stream,
-  and the stack runs `pull_policy: never`: the unit's own pull would replace a
-  local image with a `latest` that the registry does not have;
+- the images are built by **GitHub CI** (`linux/amd64`) and pulled from **GHCR** by
+  the host — *superseded 2026-12-02*: see the CI decision of that date, which
+  replaced a second x86 machine that built them and a one-stream `docker save |
+  ssh | docker load` with a registry and `pull_policy: always`. Until then the
+  stack ran `pull_policy: never`, because a pull would have replaced a locally
+  loaded image with a `latest` the registry did not have;
 - **nothing of SQLite reaches the card, not even as a temporary file**: the
   container's `TMPDIR` is `/data`, so a temp b-tree that ever spilled would land in
   the world's own tmpfs instead of the image's overlay on the disk. Measured
@@ -4403,7 +4406,7 @@ the browser. A number that the interface maintains about the world is a number
 that will disagree with the world.
 
 **The verifications of this session were run in an isolated clone on the build
-host (2026-11-17).** `/home/ops/ai-society-game` on `192.0.2.12` is on an
+host (2026-11-17).** `/home/ops/ai-society-game` on the x86 build host is on an
 unpublished sibling lineage whose `origin` is a local bare mirror; it does not
 contain the published commits. Rather than resetting somebody else's tree, the
 session pushed to a separate bare repository (`/home/ops/ais-verify65.git`) and
@@ -4952,7 +4955,7 @@ lookup, a `smoothstep`) four times a second on the deployed state. The cost of
 drawing grew with the **history of the world** (session 72 made a fire a state that
 outlives itself) instead of with what was moving, and panning was the worst case
 because the layer covered exactly the ground that was on screen when it was painted.
-Measured on `ops@192.0.2.12`, production bundle, the deployed state: `paintFires`
+Measured on the x86 build host, production bundle, the deployed state: `paintFires`
 **267.5 ms** at p50, 9.5 s of the main thread in a ten-second drag, 35 animation
 frames over 200 ms, worst frame 257 ms. After: **0.1 ms** p50, 55 ms total, one long
 frame, worst frame 13.9 ms, 144 fps. The scar now belongs to the terrain it marks, so
@@ -5003,7 +5006,7 @@ now per chunk), `BURN_REPAINT_MS`, the `NaN`-sentinel lesson the module document
 `charPlants` at 11 ms per sweep in a burning region — the next fluidity unit, if one
 is ever needed, is there and not in the fire pass. (2) The local Playwright browser
 is SwiftShader and 4 cores: it measures a **software** renderer and is not a valid
-fluidity target; fluidity is measured only on `ops@192.0.2.12`. (3) A chunk's
+fluidity target; fluidity is measured only on the x86 build host. (3) A chunk's
 first paint is still a 2–8 ms event per chunk; a pre-warmed ring around the view
 would remove it, and it is not worth its memory until a zoom-out stutter is
 observed on a real player's machine.
@@ -5228,7 +5231,7 @@ it is a rule worth writing down: a test run and a build read the working tree, s
 editing it mid-run verifies a repository that never existed. The deploy was restarted
 from a commit nobody touched while it ran.
 
-**Measured.** x86 host `192.0.2.12`: baseline `8e80f2a` **95 files / 972 tests**,
+**Measured.** the x86 build host: baseline `8e80f2a` **95 files / 972 tests**,
 typecheck 0, build 0, 124 s; final commit `ac0b585` **96 files / 983 tests** (+11),
 typecheck 0, `npm run build` 0, the suite run three times through
 `./scripts/test-unit.sh`. The watch
@@ -5278,7 +5281,7 @@ The adoption case and the wrapped-shape case failed against the code as it stood
 after adoption; the generated hash instead of the file's), which is what makes the six
 green cases evidence rather than ceremony.
 
-**Measured.** Local: 6/6. x86 host `192.0.2.12`: typecheck 6 projects clean, unit suite
+**Measured.** Local: 6/6. the x86 build host: typecheck 6 projects clean, unit suite
 96 files / 989 tests green (983 + 6, no test removed). Deployment: read-only query on
 `/data/world.db` shows exactly `owner@example.com` (admin, master) and
 `member@example.com` (user, active, onboarding cleared) — no `.com` row exists, so
@@ -5684,7 +5687,7 @@ water steps off a shelf that does not exist. That is bathymetry in the hydrology
 shelf between `SEA_LEVEL_M` and the bed — and it is the named next hydrology unit, not a colour.
 
 **Standing decision, recorded so no session re-derives it.** Builds, typecheck, tests and
-screenshots run on `ops@192.0.2.12` whenever it answers (bare repo `~/ai-society-game.git`,
+screenshots run on the x86 build host whenever it answers (bare repo `~/ai-society-game.git`,
 checkout `~/ai-society-game`, `CHROMIUM_PATH=/usr/bin/google-chrome`); the Pi keeps the arm64
 `docker build` and the systemd restart. This is the operator's instruction, not a convenience: the
 Pi's `zram0` is exhausted and a browser started there is starved of memory before it can draw.
@@ -5769,7 +5772,7 @@ transport, a delta that silts up, or a drowned forest — a real sediment field 
 get those, and it is the next bathymetry unit if the world asks for it.
 
 **Standing decision, re-confirmed.** Builds, typecheck, tests and screenshots ran on
-`ops@192.0.2.12` (16 cores, 60 GB) as the operator instructed; the Pi kept only the arm64
+the x86 build host (16 cores, 60 GB) as the operator instructed; the Pi kept only the arm64
 `docker build` and the systemd restart. Full suite: **102 files / 1 037 tests**, typecheck clean,
 build green.
 
@@ -5927,7 +5930,7 @@ minute; expensive ones (a corpse, a winter) are run deliberately, in the backgro
 **Where shots run.** Not on the Pi while the stack is up: with containers resident it has ~1 GB
 available and no swap, and chromium with software WebGL died mid-run in two different ways
 (`Page crashed`, then `Target page … closed`). The harness is unchanged — same command, same flags —
-and runs on `192.0.2.12` with `CHROMIUM_PATH=/usr/bin/google-chrome`, `errors: []`. This is a
+and runs on the x86 build host with `CHROMIUM_PATH=/usr/bin/google-chrome`, `errors: []`. This is a
 property of the *host*, declared in README §2, not a property of the game.
 
 **Two defects of the harness, fixed rather than worked around.** Option parsing treated every option
@@ -6599,16 +6602,17 @@ copy onto the alias `world.db.gz`. The bodies' memory (`memory.db`) and
   is 10, `memswap_limit` equals `mem_limit` (the container never swaps), and zram is
   not available on that host. No part of the world may be paged out to the disk it
   was moved off.
-- **Two hosts, one stream.** `192.0.2.12` builds (`Linux/amd64`), `192.0.2.10`
-  runs; neither can do the other's job and they meet only in
-  `scripts/deploy-remote.sh`, which fast-forwards the build checkout, typechecks,
-  tests, builds both images, streams them as one pipe
-  (`docker save | gzip -1 | ssh | gunzip | docker load`), copies the compose file
-  and restarts the unit. `pull_policy: never` keeps the unit's `ExecStartPre` pull
-  from replacing a verified local image with a `latest` the registry does not have.
-  The two external Docker networks left the compose file: this host shares no
-  network with the old Pi's LiteLLM container, so the gateway is reached at its
-  published port.
+- **Two hosts, one stream** — *superseded 2026-12-02 by the CI decision of that
+  date, and kept here as the reason the split exists.* The build machine builds
+  (`Linux/amd64`), `192.0.2.10` runs; neither can do the other's job and they
+  met only in `scripts/deploy-remote.sh`, which fast-forwarded the build checkout,
+  typechecked, tested, built both images, streamed them as one pipe
+  (`docker save | gzip -1 | ssh | gunzip | docker load`), copied the compose file
+  and restarted the unit. `pull_policy: never` kept the unit's `ExecStartPre` pull
+  from replacing a verified local image with a `latest` the registry did not have.
+  The two external Docker networks left the compose file and have not come back:
+  this host shares no network with the gateway's container, so the gateway is
+  reached at its published port.
 
 **What is now true of the machine, measured on the shipped host.** `/api/health` →
 `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `/api/status` →
@@ -6639,12 +6643,14 @@ shutdown: the declared bound, paid once and measured.
   session** (`6e72dc1`, `56c6f09`): the retry ladder and the single-name alias are
   not features, they are the two defects commissioning found. It carries 14 tests
   of its own.
-- `scripts/deploy.sh` — **kept**, and it is still the single-host path (build here,
-  run here). `scripts/deploy-remote.sh` is **new** and is the path this deployment
-  uses. Two scripts, one contract: the unit is the only entry point.
+- `scripts/deploy.sh` — **kept** and **rewritten 2026-12-02**: it builds nothing,
+  waits for the image CI published for this commit, pulls it on the game host and
+  verifies the revision label before and after the restart.
+  `scripts/deploy-remote.sh` was **new** here and is **deleted** with
+  `scripts/build.sh`; one script, one contract: the unit is the only entry point.
 - `docker-compose.yml` — **edited**: backup parameters, `DATA_PATH`,
   `SECRETS_DIR`, `RCLONE_CONFIG_DIR`, `SERVER_MEM_LIMIT`, the `/fallback` mount,
-  `pull_policy: never`; the `default`/`litellm_default`/`ai-mcp`/`redis_default`
+  `pull_policy: never` (now `always`, 2026-12-02); the `default`/`litellm_default`/`ai-mcp`/`redis_default`
   attachments **deleted** (they named networks that do not exist on this host).
 - `apps/server/Dockerfile` — **fixed**: `ca-certificates` and the `rclone` binary.
   A `node:*-slim` ships no system CA bundle, so `rclone` failed
@@ -7201,10 +7207,64 @@ obligation, property, leadership, and the will's own verb to order a share. Also
 carrying food, which is the mechanism that would let a debt travel beyond the
 patch it was picked on.
 
-**Environment, and the deploy.** The build host closed ssh for the whole session
-(port 22 timed out from 16:26), so typecheck, the suite, the bundles and every
-measurement ran on the aarch64 machine that ran the session (Node 24), and the
-deploy is **pending**: the world keeps living on session 99's images until
-`./scripts/deploy-remote.sh` can run. Two snapshot-digest tests fail on Node 24
-and fail identically at the base commit `4120bc5`; they are the declared
-cross-Node-major debt, not this session's work.
+**Environment, and the deploy** — *amended 2026-12-02 (session 101).* The build
+host closed ssh for the whole session, so typecheck, the suite, the bundles and
+every measurement ran on the aarch64 machine that ran the session (Node 24), and
+the deploy was pending. Session 101 shipped it, through the pipeline that replaced
+that host.
+
+**Two snapshot-digest tests failed here, and the reading was wrong.** They were
+declared a cross-Node-major artefact; they were a real defect of the state
+digest, present on every major: `normalizeBond` rebuilt a bond in a fixed field
+order while the runtime appended a clock at the end, so a state and its own
+snapshot hashed differently over an identical world. Fixed in session 101 by
+making the normaliser keep the file's order, with a test that saves a world,
+reloads it and compares the two JSON strings byte for byte. The lesson is in
+`README.md` §8: a red suite is never "the other machine's fault" until the bytes
+have been compared.
+
+### 2026-12-02 — The build moves to GitHub CI, and the image comes from GHCR
+
+**Decision.** Nothing of ours builds or tests the project any more. Every push
+runs `.github/workflows/ci.yml` — typecheck, the whole suite on four shards, the
+two bundles, the two `linux/amd64` images and a boot check of both — and a green
+run on `main` publishes them to GHCR as `sha-<commit>` and then moves `:latest`
+onto that commit. The game host declares `image: ghcr.io/blastbeng/ai-society-game-*:latest`
+with `pull_policy: always`, and `scripts/deploy.sh` waits for the immutable tag,
+pulls, checks `org.opencontainers.image.revision` against its own `HEAD` before and
+after the restart, and fails loudly if the alias moved. `scripts/build.sh`,
+`scripts/deploy-remote.sh` and `scripts/test-unit.sh` are **deleted**; the x86 build
+host is retired and its address removed from every document.
+
+**What was wrong.** The build lived on a machine that was frequently offline
+(three of the last ten sessions opened by noting it unreachable), on a path that
+needed a *third* machine to move the images, and the verification of a commit was
+a property of whichever host happened to be awake. The deploy could not run at
+all in session 100 for that reason. Meanwhile the same work ran twice — locally
+and on the host — on an aarch64 machine that is slow on purpose and a game host
+that is busy serving a world.
+
+**Alternatives weighed.** (1) *Keep the host and add CI as a second opinion* — two
+sources of truth for "green", and the host stays the one that can be asleep.
+(2) *Build on the game host* — it is x86, but it is the machine whose CPU the world
+needs, and a build there competes with the tick and the backups. (3) *Build on
+`main` only, no per-branch images* — a branch still needs to prove the images
+assemble, so branches build and load them locally in the runner; only `main`
+publishes.
+
+**Consequences, accepted.** The deploy now depends on GitHub's availability; a
+hotfix is a commit. The packages are private because the repository is, so the
+game host holds one credential with `read:packages` outside the repository (it can
+be passed per run as `GHCR_TOKEN`). The alias `:latest` is deliberately mutable:
+what makes it safe is not immutability but the label check on both sides of the
+restart. CI boots the images and does not run a world — that proof remains
+`/api/health` and `/api/status` after the restart, as before.
+
+**Measured, and what it changed.** The first run of the new pipeline is recorded in
+`MEASURE.md` (session 101): typecheck + four shards + build + two images + boot,
+and the run that published session 101's commit is the one the host is running.
+The digest defect that kept `main` red for three pushes (session 100) surfaced
+under the new pipeline immediately, because the suite now runs on the same Node
+major as the container and cannot be waved away as "the other machine's Node";
+its fix — and the test that compares a snapshot with its own bytes — is part of
+this unit.

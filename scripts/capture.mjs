@@ -132,7 +132,7 @@ const browser = await chromium.launch({
   args: [
     '--no-sandbox',
     '--disable-dev-shm-usage',
-    // Headless Chromium on the build host has no GPU: SwiftShader is the only
+    // Headless Chromium on a host without a GPU: SwiftShader is the only
     // way to get a WebGL2 context there. On a machine with a GPU, drop the two
     // swiftshader flags and the same script renders on the GPU.
     '--use-gl=angle',

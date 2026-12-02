@@ -77,9 +77,9 @@ const browser = await chromium.launch({
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--ignore-gpu-blocklist',
-    // The Pi has no GPU a browser may use, so the map there is rasterised by
-    // SwiftShader — slow, but the picture is the picture. The build host has
-    // GPUs, and on it the run must be the run a player has: `AIS_HARNESS_GL=gpu`.
+    // A host with no GPU a browser may use rasterises the map with SwiftShader —
+    // slow, but the picture is the picture. On a machine with a GPU the run must
+    // be the run a player has: `AIS_HARNESS_GL=gpu`.
     ...(process.env.AIS_HARNESS_GL === 'gpu'
       ? ['--enable-gpu', '--use-gl=angle', '--use-angle=gl']
       : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),

@@ -127,37 +127,57 @@ NODE_ENV=development npx vite --host 127.0.0.1 --port 5173 \
 ### Build, test, deploy
 
 ```bash
-./scripts/build.sh          # install, typecheck, tests, bundles, docker images — on this machine
-./scripts/deploy-remote.sh  # build on the x86 host, carry the images, restart the unit on the game host
+# Nothing is built locally: push, let CI verify and publish, then
+./scripts/deploy.sh         # the game host pulls :latest from GHCR, the unit restarts
 ```
+
+**Since 2026-12-02 nothing of ours builds or tests the project** (session 101).
+The old split — an x86 build host that typechecked, ran the suite and built the
+images, a third machine that carried them over `ssh` — is gone, and with it the
+whole class of "the build host is offline" sessions:
+
+1. a push to `main` starts `.github/workflows/ci.yml`: `npm run typecheck`, the
+   whole suite on four shards, the two bundles, the two `linux/amd64` images, and
+   a boot check of both images (the server bundle runs; nginx serves the SPA and
+   proxies `/api/health` to a stub `game-server`);
+2. a green run publishes them to
+   `ghcr.io/blastbeng/ai-society-game-{server,web}` under `sha-<commit>` and
+   **then** moves `:latest` onto that commit — never before, so an image the game
+   host can pull is always an image of a commit that passed everything;
+3. `./scripts/deploy.sh` waits for `sha-<commit>` to answer on the **game host's
+   own** view of the registry, pulls `:latest`, checks the image's
+   `org.opencontainers.image.revision` label against `HEAD` (a newer push that
+   moved the alias aborts the deploy instead of downgrading it), copies
+   `docker-compose.yml` into the stack directory and restarts the unit;
+4. after the restart it waits for `/api/health`, prints `/api/status`, and reads
+   the revision label out of the **running** container — the deploy ends on this
+   commit or fails loudly.
 
 Deployment is **only** through the systemd unit; `docker compose up -d` is not
 the supported path. The unit runs `docker compose up --abort-on-container-exit`,
-so there is never a second copy of the world.
+so there is never a second copy of the world, and its `ExecStartPre` pull is the
+host's own independent auto-update (compose declares `pull_policy: always` for the
+same reason: the game host has no toolchain and trusts the registry, not a stale
+local image).
 
-**Since 2026-11-27 the game does not run where it is built** (session 95). The
-build host is the x86 machine `ops@192.0.2.12` (16 cores, bare git mirror at
-`/home/ops/ai-society-game.git`) and the game host is `root@192.0.2.10`
-(LibreELEC, Docker standalone, stacks under `/storage/docker/stacks/`, systemd
-template `docker-compose@.service` mounted by `docker-stacks.target`). Neither can
-do the other's job: the build host has no world, the game host has no toolchain.
-`./scripts/deploy-remote.sh` is the only place they meet, and it must be run from
-a third machine that reaches both (the Pi5, a laptop):
+The game host is `root@192.0.2.10` (LibreELEC, Docker 28, stacks under
+`/storage/docker/stacks/`, systemd template `docker-compose@.service` mounted by
+`docker-stacks.target`). It runs the two containers and nothing else: no Node, no
+`npm`, no `docker build`.
 
-1. `git fetch` + `git merge --ff-only` on the build host — the deploy carries the
-   commit that was pushed to the mirror, never a working tree;
-2. `npm install --include=dev`, `npm run typecheck`, `npm test`, `npm run build`;
-3. both Dockerfiles built `--platform linux/amd64` (`PLATFORM` overrides);
-4. the images streamed to the game host as one pipe — `docker save | gzip -1 |
-   ssh … 'gunzip | docker load'` — so no registry is involved and neither end
-   keeps a tarball;
-5. `docker-compose.yml` copied into the stack directory, then
-   `systemctl restart docker-compose@ai-society-game`, `/api/health` polled and
-   `/api/status` printed.
+**A private package needs a credential to pull.** `ghcr.io/blastbeng/*` is
+private, because the repository is, so the game host logs in once with a token
+that has `read:packages`:
 
-The stack runs with `pull_policy: never`: the unit's `ExecStartPre` pull would
-otherwise try to replace a locally loaded image with a `latest` that does not
-exist on Docker Hub, and the world would be started on somebody else's build.
+```bash
+ssh root@192.0.2.10 docker login ghcr.io -u blastbeng   # token typed at the prompt
+# or, from a machine that already holds the token:
+GHCR_TOKEN=... ./scripts/deploy.sh                          # logs in, then deploys
+```
+
+Nothing about that credential lives in this repository; it lands in
+`/storage/.docker/config.json` on the host, beside the Docker Hub one.
+
 The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 `rclone` fails `x509: certificate signed by unknown authority` while Node's own
 `fetch` keeps working) and the `rclone` binary.
@@ -165,8 +185,9 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | Command | What it proves |
 | --- | --- |
 | `npm run typecheck` | all four workspaces typecheck (world, llm, web, server) |
-| `npm test` | the whole suite: **65 files, 686 tests**, threaded — **1 015 s on the RPi5** alone (session 56), **~39 minutes** when it is also running the browser harnesses (2354.7 s, session 47), because the heavy files are the world's own month-long simulations; on the x86 host it is **160 s** (session 52) |
-| `./scripts/test-unit.sh` | `npm test` **with the run directory watched**: `data/` must come back byte-identical, because that is the deployed world on this machine. With no `data/` the watch plants a sentinel and removes it; with a `game-server` container running it says the watch is skipped, since then the directory is written by the world itself (session 78) |
+| `npm test` | the whole suite, **in CI, never on a workstation**: four shards on GitHub runners (session 101). The suite builds worlds, so it is the one thing a session does not run locally — a number from a laptop is another Node major and not comparable (§8) |
+| `npx vitest run <file>` | one file, while a fix is being written. The suite as a whole belongs to CI: the machine that runs the sessions is aarch64, and the deploy host is busy serving the world |
+| `git status --porcelain` after a run | **the run wrote nothing into the tree** — the guarantee the old local test watch carried, now asserted by CI after every shard (session 101) |
 | `node scripts/paint-check.mjs --login email:password [--mobile --w 390 --h 844]` | **the ground can be painted by a hand**: opens a real session (never `?preview=1`, which draws no state), refuses to go on unless the moved ground the map draws is the ground `/api/world/state` holds, finds dry ground with the engine's own `hitAt` over the whole brush disc, paints a stroke with the mouse (or a held finger on a phone), asserts the form's footprint is on the map, applies it and reads the record back from the state. Exits non-zero on any of it (session 56) |
 | `npx tsx scripts/measure-terrain.ts` | **what the ground costs**: the same harness the generator's price is read with — a tile in flooded ground, a tile in fresh ground, one fresh hydrology block, the memo's size and a chunk digest. Session 53 measured 0.0028 → 0.0013 ms (flooded, x86) and 0.0292 → 0.0255 ms (fresh) at digest `02e5eefcd50c`; the next session reads the same three numbers instead of remembering a different one |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
@@ -226,49 +247,45 @@ magnitude below GitHub's limits; the archaeology is worth more than the bytes.
 If the pack ever becomes a problem, that rewrite is the decision to take, with
 this paragraph as its starting point.
 
-### Continuous integration
+### Continuous integration — the build
 
-`.github/workflows/ci.yml` (session 79) runs the four things `scripts/build.sh`
-does by hand — so that "green" is a fact about the repository and not about one
-machine. Triggers: every push, every pull request, `workflow_dispatch`, and a
-weekly cron (Monday 04:00 UTC), which is the run that notices dependencies
-moving while nobody is pushing.
+`.github/workflows/ci.yml` is the build: not a second opinion on a build that
+happens elsewhere. **Since 2026-12-02 (session 101) no machine of ours compiles,
+tests or packages this project** — the x86 build host was retired with the class
+of sessions that began by noticing it was offline, and the machine that runs the
+sessions is aarch64 and slow on purpose: it writes code.
+
+Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
+(Monday 04:00 UTC), the run that notices dependencies moving while nobody pushes.
 
 | Job | What it does |
 | --- | --- |
-| `typecheck` | `npm ci` + `npm run typecheck` |
-| `test (shard N/4)` | the whole suite across four runners, `--shard=N/4`, two threads each (the config's own cap) |
+| `typecheck` | `npm ci` + `npm run typecheck` (all six projects) |
+| `test (shard N/4)` | the whole suite across four runners, `--shard=N/4`, two threads each (the config's own cap), then asserts the run left the checkout clean — a suite that writes into the tree fails the shard |
 | `build` | `npm run build`, then `apps/web/dist` + `apps/server/dist` handed over as one `dist.tgz` artifact |
-| `images (linux/arm64)` | both Dockerfiles built for **arm64 — the architecture of the deploy host**, then **booted**: the server image prints its node version and proves `/app/server.cjs`; the web image gets a `game-server` stub on a user network, serves the SPA and proxies `/api/health` |
+| `images (linux/amd64)` | both Dockerfiles built **for the deploy host's architecture**, pushed to GHCR as `sha-<commit>` when this is `main`, `:latest` moved onto that commit only once **both** exist, pulled back and **booted**: the server prints its node version and proves `/app/server.cjs`; the web image gets a `game-server` stub on a user network, serves the SPA and proxies `/api/health`; both are checked for `amd64` and for the revision label the deploy reads |
 
-- **It never pushes an image and never deploys**, and it needs no secret. `latest`
-  on the Pi is built there by `scripts/build.sh`; deployment is a systemd restart.
-  A workflow that published would race both, and a red run cannot leave a
-  half-deployed world behind.
+- **The tag is the commit.** `sha-<commit>` is immutable; `:latest` is an alias CI
+  moves only after a fully green run, so the game host pulls a commit that passed
+  everything, and `scripts/deploy.sh` compares the pulled image's
+  `org.opencontainers.image.revision` with its own `HEAD`.
+- **The alias moves once, after both images exist**: a run that pushed a server
+  and then failed on the web leaves `:latest` where it was, so a deploy either has
+  both halves of a commit or neither.
 - **No emulation cost**: neither Dockerfile compiles anything (they copy the two
-  bundles), so the arm64 build is a base pull and a `COPY`; the layer cache is
-  per image (`type=gha,scope=server|web`).
-- **Node 22**, the major of both Dockerfiles and of the reference host;
+  bundles), so the image build is a base pull and a `COPY`; the layer cache is per
+  image (`type=gha,scope=server|web`).
+- **Node 22**, the major of both Dockerfiles and of the deployed container;
   `node:sqlite` needs no flag from 22.13 on.
 - The web image does not start on its own: `deploy/nginx.conf` resolves
-  `game-server:8080` at startup, and without that name nginx exits. The boot
-  check therefore supplies the name (a stub container on `ci-net`) instead of
-  relaxing the check — the first run failed exactly there, which is why the
+  `game-server:8080` at startup, and without that name nginx exits. The boot check
+  therefore supplies the name (a stub container on `ci-net`) instead of relaxing
+  the check — the first run of this job failed exactly there, which is why the
   check exists.
-- **Measured**, three runs on 2026-11-20 (private repo, two-vCPU runners, `gh`
-  not installed — a run is read with `GET
-  /repos/blastbeng/ai-society-game/actions/runs`):
-
-  | Run | Wall | Result |
-  | --- | --- | --- |
-  | `87a51a8` | 483 s | red in `images`: nginx cannot resolve `game-server` |
-  | `97c82e6` | 567 s | **green**, 1019 tests; `packages` shard alone 482 s |
-  | `9401f0d` | 397 s | **green**, sharded 4 ways; longest shard 316 s |
-  | `32baf10` | 351 s | **green** (docs), the shards this time better balanced |
-
-  `images` costs 47–53 s of that: two arm64 base pulls, two `COPY`s, two boots.
-  A duration-balanced split (vitest shares files, not seconds, so one shard
-  inherits `packages/world`) is the next improvement if push volume grows.
+- **What it does not prove**: that a world boots, restores and ticks. That proof
+  is the deploy's (`/api/health`, `/api/status`, the running container's revision),
+  so a green run means "this commit can be deployed", never "this commit is
+  deployed".
 
 ## 3. Environment
 
@@ -1091,39 +1108,33 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-02, session 100, on the
-aarch64 machine that ran the session — **the build host was offline**, see §7):
-`npm run typecheck` clean over the six projects; `npm run build` green (web
-`index-CSFtEcxP.js` 1 152.58 kB, server bundle); `npx vitest run --maxWorkers=8`
-→ **117 files / 1 222 tests, 1 220 green, 2 red** — `apps/server/test/camp.test.ts`
-and `apps/server/test/policy.test.ts`, both snapshot-digest equalities that **also
-fail at the base commit `4120bc5` on Node 24** and are the declared
-not-reproducible-across-Node-majors debt of §8, not this session's work. The new
-suites are green on their own (`share.test.ts` 9 tests, `chronicle.test.ts` 15).
-**The deploy is pending**: the two `linux/amd64` images can only be built on the
-build host, which was unreachable for the whole session. The commands are in §2
-and the per-audit evidence in [`MEASURE.md`](./MEASURE.md).
+**The last time the tree was verified** (2026-12-02, session 101 — in CI and
+nowhere else): the run that published `main` was green end to end — `typecheck`
+clean over the six projects, four test shards, `npm run build` green, both
+`linux/amd64` images built, pushed as `sha-<commit>`, moved onto `:latest` and
+booted; then `./scripts/deploy.sh` pulled that image on the game host, the unit
+restarted on it, `/api/health` answered and `/api/status` printed the tick. The
+run id, the durations and the deploy's own output are in
+[`MEASURE.md`](./MEASURE.md). The two red digest suites of session 100 are fixed
+by this session (§8): they were never a Node-major artefact.
 
 ## 7. Hosts
 
-Three machines, three jobs, and the deploy path is the only place they meet.
+Two machines and one registry; the registry is the only place they meet.
 
 | Host | Address | What it is for | State (2026-12-02) |
 | --- | --- | --- | --- |
-| build host | `ssh ops@192.0.2.12` — x86, 16 cores, project in `/home/ops/ai-society-game` | `npm install`, typecheck, tests, build, `docker build` | **offline since 16:26 on 2026-12-02**: ICMP answers, port 22 times out (retried 16:26, 16:30, 16:35, 17:00). Session 100 therefore verified and measured on the aarch64 machine that ran it (Node 24) and the deploy is pending |
-| game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | runs the two containers under `docker-compose@ai-society-game`, publishes `18090` | reachable and serving the images of session 99 (the last build); it carries **no session-100 code** until the pending deploy |
+| CI + registry | GitHub Actions (`.github/workflows/ci.yml`) and `ghcr.io/blastbeng/ai-society-game-{server,web}` | typecheck, the whole suite, the bundles, the `linux/amd64` images and their boot check; publishes `sha-<commit>` and `:latest` | the only place anything is built or tested (session 101) |
+| game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | pulls `:latest` from GHCR and runs the two containers under `docker-compose@ai-society-game`, publishing `18090` | reachable; carries session 101 |
 | model gateway | `LITELLM_BASE_URL` | the only exit for every LLM call | see `Admin → LLM` |
+| workstation | wherever the session runs | writing code, `git`, `scripts/deploy.sh`, the `measure-*.ts` harnesses, screenshots | aarch64 and slow on purpose: it never builds an image and never runs the suite |
 
-The tree moves between them over git only: the build host pulls from the bare
-mirror `ssh://ops@192.0.2.12/home/ops/ai-society-game.git`, and
-`./scripts/deploy-remote.sh` (run from a machine that reaches both) fast-forwards
-that checkout, runs install/typecheck/test/build there, builds both images,
-streams them to the game host, copies the compose file into the stack directory
-and restarts the unit. The two ends cannot see each other; nothing is copied by
-`rsync`.
-
-The dated history — which sessions ran where, with which numbers and which
-failures — is in [`MEASURE.md`](./MEASURE.md).
+The code reaches the game host as an image, never as a checkout: `git` moves the
+tree between sessions, `scp` carries only `docker-compose.yml`, and nothing is
+copied by `rsync`. The dated history — which sessions ran where, with which
+numbers and which failures — is in [`MEASURE.md`](./MEASURE.md); the address of
+the retired build host was removed from these documents on 2026-12-02 with the
+host itself.
 
 ## 8. Known limits and declared debt
 
@@ -1135,13 +1146,22 @@ failures — is in [`MEASURE.md`](./MEASURE.md).
   property and obligation are the open units of S4, and each needs its own
   mechanism rather than a flag added here. What exists is the transfer and its
   record on the eater's bond.
-- **The session-100 deploy is pending** (declared 2026-12-02). The build host
-  `ops@192.0.2.12` closed ssh for the whole session, and the game host runs
-  `linux/amd64` images that only that host can build; a QEMU cross-build on the
-  aarch64 machine that ran the session was not attempted (no `binfmt_misc`
-  handler, and the server image has a `RUN apt-get`). The commit is pushed and
-  verified on the runtime it ran on; the world keeps living on session 99's
-  images until the next session (or the owner) runs `./scripts/deploy-remote.sh`.
+- **The build has no fallback when GitHub is down** (declared 2026-12-02, session
+  101). CI is the only builder: if a run cannot start, or the registry refuses a
+  push, no image appears — `scripts/deploy.sh` waits, then says so, and the world
+  keeps living on the image it already runs. That is deliberate (a second build
+  path is exactly what produced "the build host is offline" sessions) but it makes
+  the deploy depend on GitHub's availability, and a hotfix is a commit.
+- **The game host holds a GHCR credential** (declared 2026-12-02, session 101). The
+  packages are private because the repository is, so the host logs in once with a
+  token that has `read:packages`; the credential lives in
+  `/storage/.docker/config.json` on the host and never in this repository, and
+  `GHCR_TOKEN` is how a session passes it without a prompt. Revoking it stops
+  deploys, not the running world.
+- **A session no longer runs the suite locally** (declared 2026-12-02, session
+  101). A green tree is now a property of the commit on `main` — CI, four shards —
+  and a session that pushes without waiting for the run does not know whether it
+  pushed green. `gh run watch` (or the deploy's wait) is the read.
 - **The snapshot restore is a single `JSON.parse`, and its peak grows with the
   world** (declared 2026-12-02, session 99). The server boots by parsing the
   `sim_state` column into JS objects; a lived world's 8.5 MB of JSON expands past
@@ -1153,10 +1173,10 @@ failures — is in [`MEASURE.md`](./MEASURE.md).
   discovered at the next deploy.
 - **A simulated run is reproducible on one Node major, not across majors**
   (declared 2026-12-02, session 99). The same commit and seed stepped on Node 22
-  (the build host and the container) reproduce exactly; the same run on Node 24
+  (the container and the CI runners) reproduce exactly; the same run on Node 24
   diverges, because the band is chaotic and the two engines' `Math` differ in the
-  last bits. The reference for every measure in this README is the build host
-  (Node 22); a number produced on a Node 24 dev machine is not comparable. The
+  last bits. The reference for every measure in this README is Node 22 (the
+  container); a number produced on a Node 24 dev machine is not comparable. The
   engine itself has no wall clock and no `Math.random`, so replay on the runtime
   it ships on is still deterministic — this is a property of the harness on the
   wrong runtime, written down rather than hidden.
@@ -1256,13 +1276,14 @@ failures — is in [`MEASURE.md`](./MEASURE.md).
   after day 283, and a 200-day run has none) and seasonal scarcity. **A three-year
   run — growth, carrying capacity, the first move caused by people rather than by
   a test — is not measured and is the next unit in this area.**
-- **CI proves that the images assemble and boot, not that they run a world**
-  (declared 2026-11-20, session 79). The workflow needs no secret and pushes
-  nothing, so `latest` stays the Pi's own build and deployment stays a systemd
-  restart: a release still needs the Pi (or the x86 mirror) to build and
-  `/api/health` to answer. It runs the suite a second time — the mirror on
-  `192.0.2.12` stays the authority the deploy is decided on — and, on a private
-  repository with two-vCPU runners, a push spends roughly twelve job-minutes.
+- **CI boots the images; it does not run a world** (declared 2026-11-20, session
+  79; rewritten 2026-12-02, session 101). The publish job proves that the server
+  bundle starts and that nginx serves the SPA and proxies `/api/health` to a stub —
+  not that the world boots, restores and ticks. That proof is the deploy's:
+  `/api/health`, `/api/status`, and the revision label of the running container. A
+  green run means "this commit can be deployed", never "this commit is deployed";
+  on a private repository with two-vCPU runners it spends roughly twelve
+  job-minutes per push.
 - **Above ~320× the band lives, at most, sixteen minutes per tick** (`BAND_SLICES_MAX`
   8 × `BODY.MAX_STEP_MINUTES` 2). The calendar takes the whole request, so a day at
   the top of the ladder is a day of weather, fire, soil and geology, but the
@@ -1332,7 +1353,7 @@ failures — is in [`MEASURE.md`](./MEASURE.md).
   (~11 ms per sweep, but only inside a region that is actually burning). A pre-warm
   ring of chunks around the view would remove the first and is not worth its memory
   until a zoom-out stutter is observed on a player's machine; the second disappears
-  when the fire does. **Fluidity is measured only on `ops@192.0.2.12`**: the
+  when the fire does. **Fluidity is measured only on the x86 desktop with the discrete GPU**: the
   local Playwright MCP browser runs SwiftShader on four cores, and a software
   rasteriser is not a valid judge of a WebGL2 sprite pipeline — a slow number there
   says nothing about the game, and this session's before/after table was produced
@@ -1414,9 +1435,10 @@ failures — is in [`MEASURE.md`](./MEASURE.md).
   started from; the committed files restored: **11 pass**, nothing created). The
   first negative check, run in this working tree, used `git stash` and left one
   orphan row in the deployed store — removed in this session, declared in MEASURE.md.
-  `scripts/test-unit.sh` watches `data/` across a run and fails if anything under it
-  changes, plants a sentinel when the host ships no world, and says so when a running
-  `game-server` is the writer. No suite needs `DATA_DIR` or `MEMORY_FILE` set any more.
+  The local watch that used to guard `data/` across a run is gone with the local
+  suite: CI asserts the equivalent after every shard (the run leaves the checkout
+  untouched), and the rule it enforced still holds — no suite needs `DATA_DIR` or
+  `MEMORY_FILE` set any more.
 - **A death is answered, and standing there is all the world does with it yet
   (declared 2026-11-18, session 71).** The mourn hold exists (session 71): the
   people who knew the dead walk to the body, stop at their own distance, turn to it

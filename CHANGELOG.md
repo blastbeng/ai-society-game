@@ -11,6 +11,22 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Changed (2026-12-02, session 101): **the build leaves the house.** Nothing of
+  ours compiles, tests or packages the project any more: every push runs the whole
+  verification in GitHub CI (typecheck, the suite on four shards, the two bundles,
+  the two `linux/amd64` images and their boot check) and a green run on `main`
+  publishes them to GHCR as `sha-<commit>`, moving `:latest` onto that commit only
+  after both images exist. The game host runs `ghcr.io/blastbeng/ai-society-game-*:latest`
+  with `pull_policy: always`; `scripts/deploy.sh` waits for the immutable tag,
+  pulls, compares `org.opencontainers.image.revision` with its own `HEAD` before
+  *and* after the restart, and refuses to leave a stack running that is not this
+  commit. `build.sh`, `deploy-remote.sh` and `test-unit.sh` are deleted with the
+  x86 build host they existed for. Found on the way, because CI now runs the suite
+  on the container's own Node major: the two red digest suites of session 100 were
+  never a Node artefact — `normalizeBond` rebuilt a bond in a fixed field order
+  while the runtime appended a clock at the end, so a state and its own snapshot
+  hashed differently over an identical world. Fixed, with a test that reloads a
+  world and compares the two JSON strings byte for byte.
 - Added (2026-12-02, session 100): **a meal is divided where it was picked.**
   The world had no exchange between two adults: milk was the only matter that
   moved, and a child is not a peer. The obvious design — a gatherer hands on its
@@ -82,7 +98,7 @@ in the README.
   (`water-bed-wet.png`). `apps/web/test/watertone.test.ts` holds the tone to the
   field; `scripts/codex-check.mjs` holds the drawer: five sections, none open at
   rest, each opened and closed by its own summary (`s81-codex-folded.png`).
-  Screenshots this session were produced on `ops@192.0.2.12` (see *Host
+  Screenshots this session were produced on the x86 build host (see *Host
   status* below). Deployed the same evening: the arm64 images were built on the Pi
   from the dists the x86 host compiled (the artifacts are tar-copied, never
   committed), and the bundle actually served by `http://192.0.2.11:18090` is
@@ -679,6 +695,73 @@ in the README.
 
 ## Session by session
 
+### 2026-12-02, session 101 — the build leaves the house
+
+**What was wrong.** The verification of a commit was a property of whichever
+machine happened to be awake. The path ran through an x86 build host that
+typechecked, ran the suite and built the images, plus a *third* machine that
+carried them over `ssh`; session 100 could not deploy at all because that host
+was offline, and three of the last ten sessions opened by recording it
+unreachable. The same work also ran twice — locally on an aarch64 laptop that is
+slow on purpose, and on a game host that is busy serving a world — and the local
+suite could be waved away as "the other machine's Node" when it went red.
+
+**What it is now.** `.github/workflows/ci.yml` is the build. Typecheck, the whole
+suite on four shards, the two bundles, the two `linux/amd64` images, and a boot
+check of both images (the server bundle prints its node version and is proved at
+`/app/server.cjs`; the web image gets a `game-server` stub on a user network,
+serves the SPA and proxies `/api/health`). A green run on `main` pushes them to
+`ghcr.io/blastbeng/ai-society-game-{server,web}` as `sha-<commit>` and then — only
+once **both** exist — moves `:latest` onto that commit. Branches and pull requests
+build the same images and load them locally; they publish nothing and need no
+secret.
+
+`docker-compose.yml` now names the registry image with `pull_policy: always`,
+`build:` is gone (the host has no toolchain and no source), and
+`scripts/deploy.sh` is the only deploy path: it refuses a dirty tree, waits for
+`sha-<commit>` to answer on the host's own view of the registry, pulls `:latest`,
+checks `org.opencontainers.image.revision` against `HEAD` **before** the restart
+(so a newer push that moved the alias aborts instead of downgrading) and reads it
+again out of the **running** container afterwards, then waits for `/api/health`
+and prints `/api/status`. `scripts/build.sh`, `scripts/deploy-remote.sh` and
+`scripts/test-unit.sh` are **deleted**; the third machine disappeared with them.
+
+**A defect the new pipeline found at once.** The first run of the rewritten
+workflow failed the same two suites that had been red since session 100:
+`apps/server/test/camp.test.ts` and `apps/server/test/policy.test.ts`, both
+`state digest of a state == state digest of its own snapshot`. Session 100
+declared them a cross-Node-major artefact after reproducing them at the base
+commit under Node 24. They were not: on the container's own Node 22 they failed
+the same way. The cause is one record: a bond is born with its fields in one
+order, the runtime appends `gaveAt` at the end when a meal is handed over, and
+`normalizeBond` rebuilt the record with the clock in the **middle**. The digest
+is the SHA-256 of the JSON a save writes, so the same world hashed two ways. The
+normaliser now spreads the file first, sanitises in place, and appends only the
+fields the record is missing — the order of the file is the order it comes back
+in. Two tests hold it: `packages/world/test/relation.test.ts` ("keeps the order
+of the keys, and a clock set later stays where the runtime put it") and
+`apps/server/test/digest.test.ts` ("comes back to the same bytes, so the digest
+of a world and of its own save agree"), which force the exact case with `fedBy`.
+
+**Verdicts (audit of this unit).** `.github/workflows/ci.yml` — *rewritten*: the
+arm64/QEMU job of session 79 was building for a host that no longer runs the game,
+and a pipeline that proves an image without publishing it cannot be a deploy
+path. `docker-compose.yml` — *edited*: registry images, `pull_policy: always`,
+`build:` deleted. `scripts/deploy.sh` — *rewritten*; `build.sh`,
+`deploy-remote.sh`, `test-unit.sh` — *deleted*: each was a path that no longer
+exists, and the `data/` guarantee the last one carried is now a CI step
+(`git status --porcelain` after every shard). `packages/world/src/relation.ts` —
+*fixed* (the digest defect above). Documentation — *edited*: every mention of the
+retired build host removed from `README.md`, `MEASURE.md`, `CHANGELOG.md` and
+`project_vision.md`, and the current-arrangement passages of the vision marked
+superseded rather than silently rewritten.
+
+**Environment.** The workstation that ran the session is aarch64; per the owner's
+instruction it ran **no** suite and built **no** image this session. The only
+commands executed locally were `npx vitest run <file>` on the four files this
+unit touches (relation, share, digest, camp+policy) while the fix was being
+written, and they are recorded in `MEASURE.md` as such.
+
 ### 2026-12-02, session 100 — a meal is divided where it was picked
 
 **The world had no exchange between two adults.** Milk was the only matter that
@@ -764,7 +847,7 @@ remain the open units of S4. The giver gives from a handful it has just picked
 and never from a store it is carrying, because carrying food does not exist yet
 in this world.
 
-**Environment.** The build host `ops@192.0.2.12` answered ICMP but **closed
+**Environment.** The x86 build host answered ICMP but **closed
 ssh for the whole session** (verified repeatedly, port 22 timed out from 16:26
 to 17:00+), so typecheck, tests and the bundles ran on the machine that ran the
 session (aarch64, Node 24) and the deploy is **pending** — see README.md §7. On
@@ -1052,7 +1135,7 @@ last snapshot, never the civilisation. Verified on the live host: tmpfs wiped,
 container restarted, `[backup] restored world.db.gz (latest)` → the world came
 back at tick 71 666.75 with 3 778 events and 4 974 journal entries.
 
-**Two hosts, one stream.** The build host (`192.0.2.12`, x86) has no world and
+**Two hosts, one stream.** The x86 build host has no world and
 the game host (`192.0.2.10`, LibreELEC) has no toolchain, so
 `scripts/deploy-remote.sh` builds `linux/amd64` there and carries the images over
 one pipe (`docker save | gzip -1 | ssh | gunzip | docker load`) plus the compose
@@ -1571,7 +1654,7 @@ schema — **kept** (written 2026-11-23, now exercised).
 
 | gate | result |
 | --- | --- |
-| build / typecheck / tests | `npm run typecheck` green on all six projects; full suite on **both** hosts after the third fix — x86 `192.0.2.12` **1127 tests, 107 files, 0 failed**, and the Pi's own deploy run the same **1127 / 107**; the new regression test is *"asks with the room its answer needs, not the deployment default"* |
+| build / typecheck / tests | `npm run typecheck` green on all six projects; full suite on **both** hosts after the third fix — the x86 build host **1127 tests, 107 files, 0 failed**, and the Pi's own deploy run the same **1127 / 107**; the new regression test is *"asks with the room its answer needs, not the deployment default"* |
 | cap audit | `grep -nE "\bcap\b\|MAX_\|\.slice\(\|\.limit\("` over the touched files: the only ceilings are `POLICY.BATCH` (how many lives **one step** reads), `CURATE_CANDIDATES` (how many lives one question shows the model — a context budget), `PROOF_WINDOW`, `CREDIT_MIN/MAX` (the range one pick may carry) and text truncation of `why`/`because` (prose in a record). `.slice()` hits are array copies. Nothing bounds how many experiences a world collects, how many steps it takes or how long its history grows |
 | sandbox audit | the §"Closure" grep re-run over `apps/{web,server}/src`, `packages/{world,policy}/src`: 32 hits, all annotated — 15 the *place* score of the spawn search, the rest prose that says a thing is **not** a score or a game over, plus the local `score` of `labelBatch` (curriculum priority, allowlisted in `purity.test.ts`). Nothing ends a world, no UI element assigns anything to anybody, and the batch curation is about the mind, never about the player |
 | 2D isometric audit | no renderer code touched this session: the map is still the PixiJS sprite pipeline with tiles, elevation levels, y-sorting and per-object shadows; the screenshots below show it |
@@ -1707,7 +1790,7 @@ rebuilt and the unit restarted with the live world reloaded from its snapshot
   on-screen height of a body at every `ZOOM_LEVEL` against the floors; green in
   the suite above. This session adds no sprite and changes no scale.
 - *Art gate*: **not obtainable this session**, and said rather than skipped. The
-  x86 host (`192.0.2.12`) is unreachable (`No route to host`), and on the Pi the
+  the x86 build host is unreachable (`No route to host`), and on the Pi the
   capture of a scratch world fails twice — the browser is closed under it
   (out of memory) and the mobile pass times out waiting for the first frame,
   which is the limit session 84 already measured (a full-screen world cannot be
@@ -1974,7 +2057,7 @@ artefacts gives **0.589** of noon's luminance and **0.634** of its saturation �
 a different minute and a different moon from the controlled pair above, and
 quoted so the two are not confused.
 
-**Deployed without the x86 host.** `192.0.2.12` was offline all session
+**Deployed without a build host.** The x86 build host was offline all session
 (`ssh`: *No route to host*, at 00:52 and again at 03:14), so the build, the
 typecheck and the suite ran here. `npm run build` produced
 `index-K9FvKCRU.js` (1 113.56 kB) and `index-BBNhl14i.css` (72.90 kB); only
@@ -1996,7 +2079,7 @@ implementazione del gioco! il nostro gioco deve esser fluido."* Not "add a
 feature": the same world, made fluid.
 
 **How it was measured, and where.** Not on the SBC and not on a software
-renderer: a headless Chrome on `ops@192.0.2.12` driving the **production
+renderer: a headless Chrome on the x86 build host driving the **production
 bundle** (`?harness=1`), 1600×1000, `ANGLE (AMD, Radeon RX 7800 XT)`, over a
 scratch copy of the deployed world (`/tmp/perf2`, the live `data/world.db`
 copied, the same 18 bodies and 13 fire records, own port, own cookie; production
@@ -2374,7 +2457,7 @@ green** (32 of them new: 14 on the mechanism in `packages/world/test/talk.test.t
 8 on the boundary and the record in `apps/server/test/talk.test.ts` — including the
 first-exchange rule and the `spokeAt` regression — 6 on the distance and the
 turn-taking in `apps/web/test/talkbubbles.test.ts`, 1 on the chronicle's sentence);
-`npm run build` green; the idle runs above. The x86 host `ops@192.0.2.12` was
+`npm run build` green; the idle runs above. The the x86 build host was
 **offline** on 2026-11-18 (ssh timed out), so everything ran on the deploy host.
 
 **What this host can and cannot photograph, and how it was established.** A browser
@@ -2505,7 +2588,7 @@ while the world keeps two; a chain an operator wrote is never touched.
 **Verification of this session.** `npm run typecheck` on every package (0 errors);
 `npm run build` exit 0 (web `index-*.js` 1 086 kB / 336 kB gzip, server bundle via
 esbuild); the **whole suite on the Pi: 77 files, 821 tests, all green** (the x86
-host `192.0.2.12` answered, but its checkout carries another task's lineage and
+the x86 build host answered, but its checkout carries another task's lineage and
 builds, so nothing was pushed into it this session — declared below). New cases:
 7 in `packages/llm/test/client.test.ts` (the ladder, the remembered room, the
 bounded give-up whose summary names the cause, the cut-off JSON, `lastError`
@@ -2570,7 +2653,7 @@ ground and not a veil over the world.
 **Verification of this session.** `npm run typecheck` on every package (0
 errors); `apps/server/test/ground.test.ts` **15** cases; `packages/world/test/
 ground.test.ts` **27**; the full suite **72 files / 764 tests passed** in
-1 252 s on the Pi (`192.0.2.12` was offline at 09:04 and still offline at
+1 252 s on the Pi (the x86 build host was offline at 09:04 and still offline at
 14:00 — declared, everything ran locally); and `scripts/paint-check.mjs` driving
 a real pointer on the world for `level`, `fill`, `smooth` and the phone layout,
 each run exiting 0 and re-reading `/api/world/state` to assert the record the
@@ -2682,7 +2765,7 @@ the pattern the new module follows. `player.ts` / `app.ts` / `WorldMenu.tsx` /
 this session and no known-wrong code was preserved.
 
 **Run, deployed and verified on 2026-11-17** (host `armhost`, the deploy host
-itself; the x86 host `192.0.2.12` was not used this session):
+itself; the the x86 build host was not used this session):
 
 | step | result |
 |---|---|
@@ -2855,7 +2938,7 @@ LLM_ATTEMPTS_PER_ASK` answered `30000 / 90000 / 8`, while `grep -c unfit
 in, `/api/status` read `will: {asked: 3, accepted: 1, refused: 0, journal: 85}` —
 the deployed chain answers, which is the whole point of the five fixes.
 
-**Declared**: the build host `192.0.2.12` answered at 11:11 and was unreachable
+**Declared**: the x86 build host answered at 11:11 and was unreachable
 (`No route to host`) three minutes later, so typecheck, tests and the image build
 ran on the Pi (arm64, the deploy host itself) instead of the x86 host. The chat
 was not re-tested with a live logged-in session (the seed accounts' passwords are
@@ -3044,7 +3127,7 @@ tests**.
 suite **69 files / 716 tests green** on the Pi (`npx vitest run`, 2026-11-17
 08:45–09:03, 1 077 s); `scripts/measure-fall.ts` is the harness behind the table
 above. **Host:** the x86 build/test host is still **offline** (`ssh
-ops@192.0.2.12` → *no route to host*, 2026-11-17 09:04), so baseline, suite,
+the x86 build host` → *no route to host*, 2026-11-17 09:04), so baseline, suite,
 measurement, captures, build and deploy all ran on the Pi. **Baseline before
 touching anything:** the tree at `1a987ce`, typecheck clean and 67 files / 701
 tests green (measured 07:49–08:05 on this host).
@@ -3170,7 +3253,7 @@ touch target ≥ 44 px, no overflow at 390 px, IT and EN.
 suite **67 files / 701 tests green** on the Pi (`npx vitest run`, 2026-11-17
 07:49–08:05, 947 s); `scripts/measure-storm.ts` is the harness behind every
 number above. **Host:** the x86 build/test host was **offline** again
-(`ssh ops@192.0.2.12` → *no route to host*, 2026-11-17 06:56), so the
+(`ssh` to the x86 build host → *no route to host*, 2026-11-17 06:56), so the
 baseline, the suite, the measurement, the captures, the build and the deploy all
 ran on the Pi, as the protocol allows. **Baseline before touching anything:**
 typecheck clean, 65 files / 686 tests green (971 s, 06:17–06:33).
@@ -3289,7 +3372,7 @@ stepped slope), `apps/web/test/stroke.test.ts` 4, `packages/world/test/ground.te
 green in 1 015 s** on the Pi (`npx vitest run`, 2026-11-17 05:31–05:48).
 
 **Host and deploy of this session.** The x86 build/test host was **offline**
-(`ssh ops@192.0.2.12` → connection timed out, 2026-11-17 02:3x), so the
+(`ssh` to the x86 build host → connection timed out, 2026-11-17 02:3x), so the
 baseline, the typecheck, the suite, the captures and the build all ran on the
 Pi, as the protocol allows. Nothing in this unit is a documentation-only change,
 so the images are rebuilt and the unit restarted from this tree.
@@ -3373,7 +3456,7 @@ people). The chronicle's own test now renders the `arrival` kind in both
 languages.
 
 **Deploy of this session.** The x86 build host was **offline** (`ssh
-ops@192.0.2.12` → connection timed out, 2026-11-16 22:16), so everything was
+the x86 build host` → connection timed out, 2026-11-16 22:16), so everything was
 built and tested on the Pi: `npm run typecheck` (5 projects), `npm test`
 (**64 files, 669 tests**, 2026-11-16 23:5x), `npm run build`, the two arm64 images
 (`blastbeng/ai-society-game-server:latest`, `-web:latest`) and
@@ -6010,7 +6093,7 @@ knowledge table; it is what people say to each other.
 | determinism | same file | same learner, word and minute ⇒ same word, same fidelity |
 | the word is state | `apps/server/test/transmission.test.ts` | the digest moves when a word is added; the lexeme survives `prepareSave`/`createRuntime`; an old snapshot reloads with `lexicon: []` |
 | the naming path | `apps/server/test/invent.test.ts` | a model claim with a label leaves `body.lexicon[0].word` = that label, with the record's signature |
-| the whole suite | `npm test` on `192.0.2.12` (16 cores) | **31 files, 322 tests passed** (was 310; +11 in `lexicon.test.ts`, +1 in `apps/server/test/transmission.test.ts`), `npm run typecheck` clean, `npm run build` exit 0 |
+| the whole suite | `npm test` on the x86 build host (16 cores) | **31 files, 322 tests passed** (was 310; +11 in `lexicon.test.ts`, +1 in `apps/server/test/transmission.test.ts`), `npm run typecheck` clean, `npm run build` exit 0 |
 
 **Not this unit**: *whether to teach* and *whether to imitate* as decisions of
 the learned policy (S5); a lexicon that grows new words for things nobody has
@@ -7003,7 +7086,7 @@ Three further stalls were found by instrumenting the pan and are fixed:
   `(software)` when the browser handed back a rasteriser — the console warns
   too). "GPU acceleration is on" is now observable instead of assumed.
 
-Measured on `192.0.2.12` (Chrome + ANGLE/Vulkan on the **AMD Radeon RX 7800 XT**,
+Measured on the x86 build host (Chrome + ANGLE/Vulkan on the **AMD Radeon RX 7800 XT**,
 1600×1000): frame p50 **16.7 ms**, p90 17.4, p99 18.8, max 26.8 (**60 fps
 locked**); `render` 3.2 ms; the world tick handler 0.05 ms; a 200-tile pan p50
 16.6 / p90 19.2 / **max 26 ms** (it was 346 ms). On the RPi5 the same page runs in
@@ -7295,7 +7378,7 @@ of the world.
 
 **Verification.** `npm run typecheck` clean on all five projects (`tsc -b` on
 `apps/web`, `apps/server`, `packages/world`); `npx vitest run` on
-`ops@192.0.2.12` in an isolated worktree pinned to this commit: **78 files /
+the x86 build host in an isolated worktree pinned to this commit: **78 files /
 826 tests green in 136.0 s** (820 before this session's six), `npm run build`
 green (vite 586 modules, `assets/index-LB6LGIU9.js` 1 089.07 kB / 335.15 kB gzip,
 CSS 70.70 kB, esbuild clean). New: `apps/web/test/technique.test.ts` (10 tests —
@@ -7409,7 +7492,7 @@ the place button under it.
   `s90-map-risers.png` (terraces as continuous soft bands, no dotted contour),
   `s90-mobile-0.75x.png` / `s90-mobile-0.25x.png` (390×844). Captured by the local
   `playwright` MCP through `scripts/capture.mjs --fresh --zooms 1,0.25 --fires …`.
-  Host `192.0.2.12` **offline** on 2026-11-22 (ssh timeout): typecheck, tests
+  Host the x86 build host **offline** on 2026-11-22 (ssh timeout): typecheck, tests
   and build run locally, as recorded here.
 - **Known limits (unchanged, declared).** The void of unloaded chunks is visible
   when the camera is zoomed below the streaming ring; a faint per-tile lip
@@ -7473,7 +7556,7 @@ the place button under it.
   frames of the art gate: `docs/verification/s88-scar-after-2x-1600.png`,
   `s88-scar-after-1x-1600.png`, `s88-scar-after-mobile-390.png` (default and
   follow zoom, desktop and 390×844), all with the flames out and the scar alone.
-- **The x86 host was offline all session** (`ssh: connect to host 192.0.2.12
+- **The x86 host was offline all session** (`ssh: connect to the x86 build host
   port 22: No route to host`, retried before and after the work), so the baseline,
   the suite and the build ran **locally on the RPi5** and are declared as such
   (MEASURE.md). The screenshots come from the local gateway `playwright` path

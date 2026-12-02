@@ -93,9 +93,9 @@ jobs:
       # can carry; --shard composes with it, so four runners give eight workers.
       - run: npx vitest run --shard=${{ matrix.shard }}/4 --reporter=dot
       # A suite builds its own world in a temporary directory it names. Nothing
-      # may appear in the checkout: this is the guarantee `scripts/test-unit.sh`
-      # used to watch for on a machine that carries the deployed world, asserted
-      # here on the files the run leaves behind.
+      # may appear in the checkout: the watch the local test runner used to keep
+      # on a machine that carries the deployed world, asserted here on the files
+      # the run leaves behind.
       - name: the suite wrote nothing into the tree
         run: |
           set -euo pipefail

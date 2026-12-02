@@ -12,13 +12,16 @@ name: ai-society-game
 
 services:
   game-server:
-    image: blastbeng/ai-society-game-server:latest
-    # Built on the build host and loaded there: a pull from a registry would put
-    # an older image in place of the one this deploy just verified.
-    pull_policy: never
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
+    # Published by GitHub CI from the commit that is being deployed (see
+    # `.github/workflows/ci.yml`). The tag is `:latest` because that is the alias
+    # CI moves onto a green main; the image itself carries the commit in
+    # `org.opencontainers.image.revision`, which `scripts/deploy.sh` checks
+    # before and after the restart, so "the newest image" is never a guess.
+    image: ghcr.io/blastbeng/ai-society-game-server:latest
+    # Always: the host holds no toolchain and builds nothing, so every start of
+    # the unit asks the registry for the alias instead of trusting whatever was
+    # pulled for a previous run.
+    pull_policy: always
     restart: unless-stopped
     environment:
       PORT: '8080'
@@ -125,11 +128,8 @@ services:
       - default
 
   game-web:
-    image: blastbeng/ai-society-game-web:latest
-    pull_policy: never
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
+    image: ghcr.io/blastbeng/ai-society-game-web:latest
+    pull_policy: always
     restart: unless-stopped
     depends_on:
       game-server:
