@@ -7,6 +7,83 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 101 — audits (2026-12-02)
+
+- **Unit of work.** The build leaves the house: GitHub CI is the only builder and
+  tester, GHCR is the only source of images, `192.0.2.10` pulls `:latest` and
+  nothing of ours compiles anything any more. On the way, the defect that had kept
+  `main` red since session 100: `normalizeBond` rebuilt a bond in a fixed field
+  order while the runtime appends a clock at the end of the record, so **a state
+  and its own snapshot hashed differently over an identical world** (the digest is
+  the SHA-256 of the JSON a save writes). Fixed in
+  `packages/world/src/relation.ts`; held by `packages/world/test/relation.test.ts`
+  ("keeps the order of the keys, and a clock set later stays where the runtime put
+  it") and `apps/server/test/digest.test.ts` ("comes back to the same bytes, so
+  the digest of a world and of its own save agree", which forces the case with
+  `fedBy`).
+- **Verification, and where.** In CI only, per the owner's instruction: no suite
+  and no image ran on the workstation. Run **46930563415** on `main` (`61f2155`),
+  green end to end, **6 min 6 s of wall clock**:
+
+  | Job | Wall | What it proved |
+  | --- | --- | --- |
+  | `typecheck` | 41 s | `tsc --noEmit` over the six projects |
+  | `test` shards 1–4 | 2 m 30 s / 3 m 8 s / 1 m 30 s / 4 m 28 s | **319 + 310 + 281 + 315 = 1 225 tests, 0 failed** (1 222 before, +3 from this unit's regression tests — including the two suites that had been red) |
+  | `build` | 29 s | the two bundles, handed over as `dist.tgz` |
+  | `images (linux/amd64)` | 1 m 26 s | both images built, pushed as `sha-61f21559…`, `:latest` moved only after both existed, pulled back and **booted**: the server prints its node version and proves `/app/server.cjs`; nginx serves the SPA and proxies `/api/health` to a stub `game-server`; both checked for `amd64` and for `org.opencontainers.image.revision == $GITHUB_SHA` |
+
+- **While the fix was being written**, four files were run with
+  `npx vitest run <file>` on the workstation: `packages/world/test/relation.test.ts`
+  → **19 tests**, `apps/server/test/camp.test.ts` + `apps/server/test/policy.test.ts`
+  → **16 tests** (the two that had been red, the snapshot-digest equalities),
+  and the earlier three-file run (relation, share, digest) → **35 tests**. No
+  other suite and no build ran locally.
+- **Deploy, measured.** `./scripts/deploy.sh`, from the workstation over `ssh` to
+  the game host: `sha-61f21559d01a` answered on the host's own registry view;
+  `docker pull` of both `:latest` images — digests `sha256:09e9eb9ce8e7…` (server)
+  and `sha256:b5a69dbc1f0e…` (web), both `amd64`, both carrying revision
+  `61f2155`; the compose file copied into `/storage/docker/stacks/ai-society-game/`;
+  `systemctl restart docker-compose@ai-society-game`; `/api/health` →
+  `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`; `/api/status` → tick
+  **157 258.75**, **8 778 events**, digest `1c00648237afaeb5`, backup enabled with
+  no error; and the **running** container's revision label read back as `61f2155`.
+  The world came back from its snapshot without loss, as it must.
+- **Cap audit.** `grep -rnE '\bcap\b|MAX_|MAX\b|slice\(|\.limit\('` over
+  `packages/world/src`, `packages/policy/src`, `apps/server/src`, `apps/web/src`
+  → **529 hits, all ordinary** (`slice` on strings and arrays, `MAX` inside
+  documented parameter names such as `BAND_SLICES_MAX`, `SHARE_MAX_KCAL`);
+  `grep -rnE '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'`
+  over those four source trees → **0** (the only two hits in the repository are
+  the purity test's own regexes, `packages/world/test/purity.test.ts:129,132`).
+  This unit adds no cap and no truncation: the new source is a normaliser.
+- **Sandbox audit.** `grep -rniE 'objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending'` over `apps/web`,
+  `apps/server`, `packages` → **790 hits, all ordinary English** (`ending` in
+  string trimming, `score` in "the score of a comparison", `mission` nowhere near
+  a UI). No state machine ends the world, no element asks the player for a goal,
+  and this unit adds no UI at all.
+- **2D isometric, scale and art gates.** **Not exercised, and nothing claimed**:
+  this unit touched no renderer, no sprite, no atlas, no palette, no camera, no
+  layout and no parameter of scale. No screenshot is offered this session, because
+  a screenshot of an unchanged renderer would be an old picture with a new date.
+  The running world was verified through the API after the restart, not through a
+  frame.
+- **Determinism.** The new byte-identity test is the determinism proof of this
+  unit: from a world that has lived a day *and recorded a meal*, `prepareSave` →
+  `createRuntime` returns the same `JSON.stringify(hotState)` **to the character**
+  and the same digest. Same seed + same journal ⇒ same state hash, and the fix is
+  what makes that sentence true for a record with optional clocks.
+- **Verdicts.** `.github/workflows/ci.yml` — **rewritten** (arm64/QEMU job of
+  session 79 replaced by an amd64 build that publishes). `docker-compose.yml` —
+  **edited** (registry images, `pull_policy: always`, `build:` deleted).
+  `scripts/deploy.sh` — **rewritten**; `scripts/build.sh`, `scripts/deploy-remote.sh`,
+  `scripts/test-unit.sh` — **deleted** (each was a path that no longer exists; the
+  `data/` guarantee of the last one is a CI step after every shard: `git status
+  --porcelain` must be empty). `packages/world/src/relation.ts` — **fixed**.
+  Documents — **edited**: every mention of the retired x86 build host removed from
+  `README.md`, `MEASURE.md`, `CHANGELOG.md`, `project_vision.md`; the passages that
+  described the old arrangement are marked *superseded*, not silently rewritten.
+
 ### Session 100 — audits (2026-12-02)
 
 - **Unit of work.** A share of a meal between two adults
@@ -3207,6 +3284,16 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 | Verdicts | **added**: `.github/workflows/ci.yml`. **fixed**: the web image's boot check — nginx resolves `game-server:8080` at startup, so the check creates `ci-net` with a stub under that name and then asks for the SPA and for a proxied `/api/health` (verified first on the Pi, native arm64, before being pushed). **rewritten after measurement**: the test job went from three area shards to `--shard=N/4` when the first green run showed 482 s in one shard and 31 s in another |
 
 ## Hosts, and where each verification ran
+
+**2026-12-02, session 101 — the build is in CI and the image comes from GHCR.**
+There is no build host to name any more: run **46930563415** (6 min 6 s wall,
+1 225 tests across four shards, two `linux/amd64` images pushed to
+`ghcr.io/blastbeng/ai-society-game-{server,web}` and booted) and the deploy that
+pulled them (`./scripts/deploy.sh`: revision `61f2155` checked before and after
+the restart, `/api/health` ok, `/api/status` tick 157 258.75, 8 778 events). The
+previous paragraphs name the x86 machine that used to build, and they are kept as
+the record of where those numbers were produced; its address is gone from these
+documents with the machine's role.
 
 **2026-11-28, session 98 — the x86 host was online again, and the numbers of
 this session were made reproducible.** the x86 build host (x86, 16 cores, load

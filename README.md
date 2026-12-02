@@ -1109,12 +1109,19 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 closed.
 
 **The last time the tree was verified** (2026-12-02, session 101 — in CI and
-nowhere else): the run that published `main` was green end to end — `typecheck`
-clean over the six projects, four test shards, `npm run build` green, both
-`linux/amd64` images built, pushed as `sha-<commit>`, moved onto `:latest` and
-booted; then `./scripts/deploy.sh` pulled that image on the game host, the unit
-restarted on it, `/api/health` answered and `/api/status` printed the tick. The
-run id, the durations and the deploy's own output are in
+nowhere else): run **46930563415** on `main` (`61f2155`), green end to end in
+**6 min 06 s**: `typecheck` 41 s, the suite on four shards **1 225 tests, 0
+failed** (2 m 30 s / 3 m 8 s / 1 m 30 s / 4 m 28 s), `build` 29 s, and
+`images (linux/amd64)` 1 m 26 s — both images built, pushed as `sha-61f2155…`,
+`:latest` moved after both existed, pulled back, booted, and checked for `amd64`
+and for the revision label. Then `./scripts/deploy.sh` pulled them on the game
+host (digests `sha256:09e9eb9c…` / `sha256:b5a69dbc…`), checked the revision
+before and after the restart, `/api/health` → `{"ok":true,…,"db":"ok","worlds":1}`
+and `/api/status` → tick **157 258.75**, **8 778 events**, digest
+`1c00648237afaeb5`. An **idle run** on that deployed world — nobody acting, the
+browser closed — moved it 14.2 simulated minutes in 70 real seconds and grew the
+chronicle from **8 779 to 8 782 events** (digest `375aa50c…` → `bc88f895…`). The
+durations, the digests and the deploy's output are in
 [`MEASURE.md`](./MEASURE.md). The two red digest suites of session 100 are fixed
 by this session (§8): they were never a Node-major artefact.
 
