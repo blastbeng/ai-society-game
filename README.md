@@ -1095,7 +1095,7 @@ closed.
 aarch64 machine that ran the session — **the build host was offline**, see §7):
 `npm run typecheck` clean over the six projects; `npm run build` green (web
 `index-CSFtEcxP.js` 1 152.58 kB, server bundle); `npx vitest run --maxWorkers=8`
-→ **117 files / 1 221 tests, 1 219 green, 2 red** — `apps/server/test/camp.test.ts`
+→ **117 files / 1 222 tests, 1 220 green, 2 red** — `apps/server/test/camp.test.ts`
 and `apps/server/test/policy.test.ts`, both snapshot-digest equalities that **also
 fail at the base commit `4120bc5` on Node 24** and are the declared
 not-reproducible-across-Node-majors debt of §8, not this session's work. The new

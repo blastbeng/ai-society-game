@@ -77,8 +77,8 @@ holds the evidence and nothing else.
   on port 22 for the whole session** (retried at 16:26, 16:30, 16:35, 17:00),
   so `npm run typecheck` (all six projects, clean), `npm run build` (web + server
   bundles, green), the suite and every measurement ran on the aarch64 machine
-  that ran the session (Node 24). The full suite there: **117 files, 1 221
-  tests — 1 219 green, 2 red** (`apps/server/test/camp.test.ts` and
+  that ran the session (Node 24). The full suite there: **117 files, 1 222
+  tests — 1 220 green, 2 red** (`apps/server/test/camp.test.ts` and
   `apps/server/test/policy.test.ts`, both snapshot-digest equalities). Both were
   re-run in a worktree at the base commit `4120bc5` **and failed there too**: they
   are the declared "a simulated run is reproducible on one Node major, not across
