@@ -1123,6 +1123,12 @@ that deployed world — nobody acting, the browser closed — moved it 18.4 simu
 minutes in 80 real seconds and grew the chronicle **9 125 → 9 126** (digest
 `0130d940e306d5fd`). The workflows are in [`MEASURE.md`](./MEASURE.md).
 
+The commit that carries the tests and these words (`d76a4b4`) is green in its own
+run **46951841703** — **1 239 tests** on the four shards, the three new ones in
+`apps/web/test/bondsheet.test.ts` among them — and it changes no runtime code, so
+the image the game host runs is still `688d566`: a documentation-and-test change
+needs neither a rebuild nor a restart, declared.
+
 **Note on the two runs before it.** GitHub delivered the push events for the two
 earlier commits of this session minutes late, and each delayed run — older
 commit — cancelled the dispatch that was verifying the newer one by the
