@@ -66,12 +66,13 @@ holds the evidence and nothing else.
   (Node 24) and are not comparable with a Node 22 run; the unit's own
   determinism is asserted in `share.test.ts` (same scene → same calories) and
   the suite's determinism tests stayed green.
-- **Demography, a 400-day run on seed 1234 with sharing on** (Node 24), read at
-  its day-200 window — **18/18
-  alive, 5 pregnancies, 0 deaths, mean reserve 1.00**, mean energy 0.916; the
-  same band that session 99 ran at 17 alive / 1 hypothermia death. No extinction
-  and no collapse: the mechanism moves 1.7 % of the band's intake and cannot
-  rewrite its demography by itself.
+- **Demography, a 400-day run on seed 1234 with sharing on** (Node 24,
+  `scripts/measure-demography.ts --days 400 --sample 200 --step 8`, 490 s of
+  CPU): the run **ends at day 400 with `extinctAtDay: null` and 23 bodies ever
+  born**. Day 200 — **18/18 alive, 5 pregnancies, 0 deaths, mean reserve 1.00**,
+  mean energy 0.916; the same band that session 99 ran at 17 alive / 1
+  hypothermia death. No extinction and no collapse: the mechanism moves 1.7 % of
+  the band's intake and cannot rewrite its demography by itself.
 - **Hosts.** The build host `ops@192.0.2.12` answered ICMP and **closed ssh
   on port 22 for the whole session** (retried at 16:26, 16:30, 16:35, 17:00),
   so `npm run typecheck` (all six projects, clean), `npm run build` (web + server
