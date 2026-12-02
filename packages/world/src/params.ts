@@ -1070,7 +1070,10 @@ export const BODY = {
    * buys an earlier place in the queue, not a different idea of hunger — and it
    * is its own parameter so the claim of a debt can move without moving hunger.
    * A creditor above `SHARE_RECEIVER_BELOW` is handed **at most what is owed**,
-   * never a gift (`handOver`, `body.ts`).
+   * never a gift, and only by a picker that is not itself failing (its own store
+   * above `SHARE_RECEIVER_BELOW`): a hungry body eats its own handful first, so a
+   * debt is a claim on food to spare, never on a body that is going under
+   * (`handOver`, `body.ts`).
    */
   SHARE_CREDITOR_BELOW: 0.45,
   /** The share of a picked meal that goes to the other body, 0..1. */

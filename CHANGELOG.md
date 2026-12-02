@@ -21,17 +21,21 @@ in the README.
   back. A body this one owes is also a mouth earlier than a stranger
   (`SHARE_CREDITOR_BELOW` 0.45, the body layer's own hunger) — but never ahead of
   a hungrier body, and above the failing threshold it is paid **at most what is
-  owed**: a debt buys a place in the queue, not a gift. The design was measured
+  owed**, and only by a picker that is not itself failing: a debt buys a place in
+  the queue, not a gift and not a claim on a hungry body. The design was measured
   before it was built and the first one was wrong: a preference *among* failing
   candidates fires 5 times in 34 shares, so the door was the eligibility of the
   single candidate (7.1 % of a debtor's foraging minutes stand a creditor in
-  reach). Measured, 30 days, seed 1234, gateway off: **273 shares and 118 meals
-  that paid a debt (10 506 kcal) against 168 and 29 (2 785 kcal) with the claim
-  removed**, the debt standing in the world **11 935 → 6 344 kcal**, the energy
-  spread halved (0.056 → 0.031) at the same survival. 400 days: no extinction, 17
-  alive at day 200, 5 pregnant against 4. The sheet now shows both sides of the
-  account (`kcal owed`, `kcal owed to it`) and the chronicle tells a repayment as
-  one.
+  reach). Measured, 30 days, seed 1234, gateway off: **192 shares and 76 meals
+  that paid a debt (7 009 kcal) against 168 and 29 (2 785 kcal) with the claim
+  removed**, the debt standing in the world **11 935 → 5 487 kcal**, the energy
+  spread 0.056 → 0.048 — and **no survival gain claimed**: the same seed ends
+  with 15 alive instead of 17, the two extra dead being 48-year-olds lost to cold
+  (feeding changes whom a body trusts; trust changes whom it huddles with). 400
+  days, no extinction on either seed: seed 1234 15 alive at day 200 and 1 birth
+  against 17 and 2 without the claim; seed 7 18 alive, no deaths, 3 pregnant. The
+  sheet now shows both sides of the account (`kcal owed`, `kcal owed to it`) and
+  the chronicle tells a repayment as one.
 
 - Changed (2026-12-02, session 101): **the build leaves the house.** Nothing of
   ours compiles, tests or packages the project any more: every push runs the whole
@@ -746,15 +750,23 @@ produces: 7.1 % of a debtor's foraging minutes have a creditor within
 designed around that number, not around the intuition.
 
 **The number that proves it.** 30 days, seed 1234, gateway off, `tsx` on the
-aarch64 workstation (Node 24): **273 shares, 28 838 kcal, 118 meals that paid a
-debt (10 506 kcal), 6 344 kcal of debt standing** with the claim, against **168
-shares, 18 568 kcal, 29 payments (2 785 kcal), 11 935 kcal standing** with the
-claim removed (`--nopay`). Survival identical (17 alive, one hypothermia death);
-the energy spread halves (0.056 → 0.031) and the floor rises (0.813 → 0.886).
-Seed 7: 3 shares either way — an honest reminder that the mechanism cannot
-manufacture an exchange the ground does not produce. 400 days on seed 1234: no
-extinction, 17 alive at day 200, one hypothermia death, 5 pregnant (4 without the
-claim; everBorn 22 vs 20).
+aarch64 workstation (Node 24): **192 shares, 76 meals that paid a debt (7 009
+kcal), 5 487 kcal of debt standing** with the claim, against **168 shares, 29
+payments (2 785 kcal), 11 935 kcal standing** with the claim removed
+(`--nopay`); the energy floor rises 0.813 → 0.845 and the spread falls 0.056 →
+0.048. Seed 7: 3 shares either way — an honest reminder that the mechanism cannot
+manufacture an exchange the ground does not produce.
+
+**The cost, measured and not hidden.** On seed 1234 the same 30 days end with
+**15 alive instead of 17**, and both extra dead are hypothermia at 48 years old
+with food in them (energy 0.31–0.39, water 0.76–0.89): they froze, they did not
+starve. Feeding moves trust, trust moves whom a body huddles with, and an old
+body whose neighbour's shoulder went elsewhere dies of exposure — an interaction
+of mechanisms, not a leak. 400 days: no extinction on either seed; seed 1234 ends
+with 15 alive at day 200 and 1 birth (17 and 2 without the claim), seed 7 with 18
+alive, no deaths and 3 pregnant. A first conception probe on seed 20260101 puts
+the band at day **21.7** with the account against 22.9 without it — the unit does
+not buy survival or fertility, it buys an account that closes.
 
 **Fixed on the way.** `normalizeBond` now clamps a negative debt (a record can only
 owe, the credit lives on the other bond), and the sheet's label is *"kcal owed"* +

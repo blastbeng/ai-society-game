@@ -7315,6 +7315,15 @@ first.** `relation.ts` (`exchange`, `fedBy`), `body.ts` (`handOver`), `params.ts
   Among the eligible the emptiest store still takes the handful, and above the
   failing threshold the creditor is handed **at most what is owed**: a payment,
   not a gift, so a debt can never become a subsidy.
+- **A hungry picker eats its own handful first.** The widened eligibility holds
+  only for a picker whose own store is above `SHARE_RECEIVER_BELOW`; a body that
+  is itself failing treats everybody by the failing line, and a failing body in
+  reach still takes its share (that rule is older than the account and is not
+  about who owes whom). This was not in the first draft and the first draft was
+  wrong in a way a red test found: on seed 20260101 the first conception moved
+  from day 22.9 to **day 110**, because a debtor woman paid a merely hungry
+  creditor out of every handful. With the gate it conceives at day **21.7**. The
+  test was right and the mechanism was corrected.
 - **No content, no verb, no new store.** Nothing is carried, named, locked or
   ruled: the mechanism reads two numbers the state already holds (a store and a
   debt) and one distance. It creates no word and no institution — an obligation, a
@@ -7326,10 +7335,13 @@ a patch* — the honest long-term design and the only one that makes a debt trav
 but it puts a new store on every body and competes with `FAT_FROM_SURPLUS`, which
 is the only thing that keeps a band's fertility alive (sessions 29–30); it changes
 when a meal is eaten and it is a session of its own, not an addition to this one.
-(3) *Forgive a debt with time* — a debt that disappears without matter moving is a
-number that lies. (4) *Let the will order a repayment* — it would leave the
-mechanism unfired whenever the gateway is off, and the constitution asks the
-mechanism to work with the gateway off.
+(3) *Forgive a debt with time* — it already happens, and it is forgetting, not
+worthiness: `decayBonds` fades `debtKcal` with the rest of the bond (τ 30 days),
+which is the same mechanism that makes a body forget who fed it. What it cannot
+do is let anybody *pay*, and a world where the only way a debt ends is that both
+people forget is a world with no account at all. (4) *Let the will order a
+repayment* — it would leave the mechanism unfired whenever the gateway is off,
+and the constitution asks the mechanism to work with the gateway off.
 
 **A wrong label found while touching the view.** The inhabitant sheet labelled
 `debtKcal` as *"kcal received"* — the amount is what the body **owes**, and it
@@ -7342,19 +7354,22 @@ body's bond: a debt that can only be seen from one end is half a debt. Verdict:
 the aarch64 workstation (Node 24 — not the reference host, and the numbers are
 compared only against the same machine and seed):
 
-| seed 1234, 30 days | shares | kcal moved | meals that paid a debt | debt cancelled | debt standing | energy spread |
-| --- | --- | --- | --- | --- | --- | --- |
-| without the claim (`--nopay`) | 168 | 18 568 | 29 | 2 785 | 11 935 | 0.056 |
-| with it | **273** | **28 838** | **118** | **10 506** | **6 344** | **0.031** |
+| seed 1234, 30 days | shares | meals that paid a debt | debt cancelled | debt standing | energy spread | alive | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| without the claim (`--nopay`) | 168 | 29 | 2 785 | 11 935 | 0.056 | 17 | 1 |
+| with it | **192** | **76** | **7 009** | **5 487** | **0.048** | 15 | 3 |
 
-Survival was identical in both runs (17 alive, one hypothermia death), and the
-energy *floor* rose from 0.813 to 0.886. Seed 7 is a quiet world either way (3
-shares, 1 paid) — the mechanism cannot manufacture an exchange the ground does
-not produce. `scripts/measure-demography.ts --days 400 --seeds 1234`: **no
-extinction, 17 alive at day 200, one hypothermia death, 5 pregnant** — against
-**4 pregnant and 2 fewer births** in 400 days without the claim (`--nopay`,
-everBorn 20 vs 22). A small difference on one seed, and not the unit's value: what
-this unit buys is an account that closes, not a life saved.
+The debt standing in the world more than halves and the energy *floor* rises
+(0.813 → 0.845). **The cost is real and it is not hidden**: on this seed the same
+30 days end with two more dead, both hypothermia at 48 years old with food in
+them (energy 0.31–0.39) — they froze, they did not starve. Feeding moves trust,
+trust moves whom a body huddles with, and an old body whose neighbour's shoulder
+went elsewhere dies of exposure. Seed 7 is a quiet world either way (3 shares, 1
+paid) — the mechanism cannot manufacture an exchange the ground does not produce.
+`scripts/measure-demography.ts --days 400 --seeds 1234,7`: **no extinction on
+either seed**; seed 1234 → 15 alive at day 200 and 1 birth against 17 and 2
+without the claim; seed 7 → 18 alive, no deaths, 3 pregnant. The unit does not
+buy survival or fertility; it buys an account that closes.
 
 **Environment.** Typecheck and the suite ran in GitHub CI only (`main`, four
 shards); the two measurements above ran on the workstation because they are

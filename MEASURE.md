@@ -20,21 +20,35 @@ holds the evidence and nothing else.
   host is Node 22, so these numbers are compared only against each other on the
   same machine):
 
-  | seed 1234, 30 days | shares | kcal | paid a debt | debt cancelled | debt standing | mean energy | min energy | spread |
-  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-  | `--nopay` (no claim) | 168 | 18 568 | 29 | 2 785 | 11 935 | 0.945 | 0.813 | 0.056 |
-  | with the claim | **273** | **28 838** | **118** | **10 506** | **6 344** | **0.964** | **0.886** | **0.031** |
-  | `--off` (no share at all, session 100) | 0 | 0 | — | — | — | — | — | — |
+  | seed 1234, 30 days | shares | kcal | paid a debt | debt cancelled | debt standing | mean energy | min energy | spread | alive | deaths |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | `--nopay` (no claim) | 168 | 18 568 | 29 | 2 785 | 11 935 | 0.945 | 0.813 | 0.056 | 17 | 1 |
+  | with the claim | **192** | **21 219** | **76** | **7 009** | **5 487** | 0.944 | **0.845** | **0.048** | 15 | 3 |
+  | `--off` (no share at all, session 100) | 0 | 0 | — | — | — | — | — | — | 17 | 1 |
 
-  Both runs: 17 alive after 30 days, one hypothermia death, nobody hungry at the
-  end. **seed 7** is a quiet world either way — 3 shares, 326 kcal, 1 payment, 1
-  creditor — which is the ground's answer, not the mechanism's.
-- **Over deep time** (`scripts/measure-demography.ts --days 400 --seeds 1234
-  --sample 200`, gateway off, same machine, 412 s / 417 s of CPU): with the claim
-  **everBorn 22, one hypothermia death, 17 alive and 5 pregnant at day 200, no
-  extinction**; without it (`--nopay`) **everBorn 20, 4 pregnant**. Same alive,
-  same death, same mean reserve (1.0) and energy (0.892) at day 200: the
-  mechanism's footprint is the account, and a small difference in conceptions.
+  Nobody was hungry at the end of any run. The **cost is real and is not hidden**:
+  the two extra dead with the claim are hypothermia at 48.37 and 47.79 years with
+  food in them (energy 0.356 / 0.389, water 0.759 / 0.892) — the same 28.91-year-old
+  died in both runs. Feeding moves trust, trust moves whom a body huddles with,
+  and an old body that loses its neighbour's shoulder freezes. **seed 7** is a
+  quiet world either way — 3 shares, 326 kcal, 1 payment, 1 creditor, 18 alive,
+  no deaths — which is the ground's answer, not the mechanism's.
+- **Over deep time** (`scripts/measure-demography.ts --days 400 --seeds 1234,7
+  --sample 200`, gateway off, same machine, 350 s + 443 s of CPU, and 417 s for
+  the `--nopay` baseline of seed 1234): with the claim, **no extinction on either
+  seed**; seed 1234 → **15 alive and 3 hypothermia deaths at day 200, everBorn
+  19** (one birth), seed 7 → **18 alive, no deaths, everBorn 19, 3 pregnant at
+  day 200**. Without the claim, seed 1234 → **17 alive, 1 death, everBorn 20**.
+  The mechanism's footprint over 400 days on one seed is a slower start, not a
+  collapse; the unit does not claim a demographic gain.
+- **A probe the gate did not ask for, because a red test asked first**
+  (`packages/world/test/reproduction.test.ts`, seed 20260101): the first
+  conception moved from day 22.9 to **day 110** when a debtor paid a merely
+  hungry creditor — a woman who owed somebody fed it out of every handful. The
+  rule was corrected rather than the test: a picker that is itself failing
+  (`energyFraction < SHARE_RECEIVER_BELOW`) does not pay a creditor that is only
+  hungry, and the same seed then conceives at day **21.7**. The test's window
+  (60 days) was not touched.
 - **Cap audit** — `grep` of `cap`, `MAX_`, `slice(`, `limit` over
   `packages/world/src`, `apps/server/src`, `apps/web/src`. No new occurrence in
   this session. Every hit is annotated where it lives and none is a cap on the

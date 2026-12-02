@@ -267,6 +267,14 @@ describe('a debt can be paid (S4, session 102)', () => {
     expect(shares(stepBodies(stranger.world, [stranger.giver, stranger.eater], 0, 0.05))).toHaveLength(0);
   });
 
+  it('pays nothing when the picker is itself failing: a debt is not a claim on a hungry body', () => {
+    const s = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
+    bondOf(s.giver, s.eater.id, 0).debtKcal = 150;
+    s.giver.energyKcal = glycogenCapacity(s.giver) * (BODY.SHARE_RECEIVER_BELOW - 0.1);
+    expect(shares(stepBodies(s.world, [s.giver, s.eater], 0, 0.05))).toHaveLength(0);
+    expect(bondOf(s.giver, s.eater.id, 0).debtKcal).toBeCloseTo(150, 0);
+  });
+
   it('never lets the debt overtake a hungrier body', () => {
     const s = scene(1, BODY.SHARE_RECEIVER_BELOW + 0.05);
     bondOf(s.giver, s.eater.id, 0).debtKcal = 5000;

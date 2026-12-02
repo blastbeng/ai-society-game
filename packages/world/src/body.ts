@@ -2732,6 +2732,11 @@ function handOver(
   let room = 0;
   let worst = Infinity;
   let accountKcal = 0;
+  // A picker that is itself failing eats its own handful first: the claim of a
+  // debt is a claim on a body that has food to spare, not on one that is going
+  // under. A failing body in reach still takes its share — that rule is older
+  // than the account and it is not about who owes whom.
+  const selfFailing = energyFraction(giver) < BODY.SHARE_RECEIVER_BELOW;
   for (const other of band) {
     if (other === giver || other.cause || other.carriedBy) continue;
     if (Math.hypot(other.x - giver.x, other.y - giver.y) > BODY.SHARE_REACH_TILES) continue;
@@ -2739,7 +2744,7 @@ function handOver(
     // feeling, and absent when the two have never exchanged matter.
     const account = giver.bonds[other.id];
     const owes = account && !account.dead ? Math.max(0, account.debtKcal) : 0;
-    const below = owes > 0
+    const below = owes > 0 && !selfFailing
       ? Math.max(BODY.SHARE_RECEIVER_BELOW, BODY.SHARE_CREDITOR_BELOW)
       : BODY.SHARE_RECEIVER_BELOW;
     const need = energyFraction(other);
