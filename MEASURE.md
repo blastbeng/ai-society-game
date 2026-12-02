@@ -87,10 +87,30 @@ holds the evidence and nothing else.
   which is state. The two identical runs of a scene in
   `packages/world/test/share.test.ts` ("is deterministic, and the redeemed debt
   survives a save") produce identical kcal, repaid and remaining debt.
-- **Verification** — typecheck, the whole suite, the bundles, the two images and
-  the boot check in GitHub CI; the measurements above on the workstation; the
-  deploy through `scripts/deploy.sh`. The run id, the shard timings and the live
-  reading are recorded in README §6.
+- **Verification** — CI run **46948497580** on `main` (`688d566`), green in
+  **8 min 27 s**: `typecheck` 56 s, the suite on four shards **1 236 tests, 0
+  failed** (2 m 29 s / 1 m 41 s / 1 m 54 s / 5 m 39 s), `build` 39 s, `images
+  (linux/amd64)` 1 m 54 s, both pushed as `sha-688d566…` with `:latest` moved
+  after both existed. The measurements above ran on the aarch64 workstation
+  (`tsx` harnesses, not the build). `./scripts/deploy.sh` pulled the images on
+  the game host, checked the revision label before and after the restart, and
+  `/api/health` answered `ok` with `/api/status` at tick **158 781.45**, **9 125
+  events**, digest `121eaf694c56c0cb`; the idle run moved the world 18.4
+  simulated minutes in 80 real seconds and the chronicle **9 125 → 9 126**
+  (digest `0130d940e306d5fd`). GitHub delivered two push events minutes late and
+  the delayed (older) runs cancelled the dispatches of the newer commits by the
+  workflow's concurrency rule, so the run that published this commit was started
+  with `gh workflow run ci.yml --ref main` — same workflow, same commit, and
+  `deploy.sh` still proves the image by its revision label.
+- **What the deploy found in the live world, out of this session's scope.**
+  `/api/status` answered with `backup.lastError` = `googleapi: Error 403: The
+  user's Drive storage quota has been exceeded.`, `uploaded: 0`, `history: 0` and
+  a `fallbackAt` from the day before: the durable copy was the **SSD fallback**,
+  not the cloud. Nothing in this unit touches the backup (session 95's code is
+  intact and the refusal is visible in `/api/status` as designed), and it is
+  reported here rather than fixed: the fix is a storage decision for the owner
+  (a bigger Drive, a different `BACKUP_REMOTE`, or pruning `history/`), not a
+  mechanism of the world.
 
 ### Session 101 — audits (2026-12-02)
 

@@ -1109,22 +1109,28 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-02, session 101 — in CI and
-nowhere else): run **46930563415** on `main` (`61f2155`), green end to end in
-**6 min 06 s**: `typecheck` 41 s, the suite on four shards **1 225 tests, 0
-failed** (2 m 30 s / 3 m 8 s / 1 m 30 s / 4 m 28 s), `build` 29 s, and
-`images (linux/amd64)` 1 m 26 s — both images built, pushed as `sha-61f2155…`,
-`:latest` moved after both existed, pulled back, booted, and checked for `amd64`
-and for the revision label. Then `./scripts/deploy.sh` pulled them on the game
-host (digests `sha256:09e9eb9c…` / `sha256:b5a69dbc…`), checked the revision
-before and after the restart, `/api/health` → `{"ok":true,…,"db":"ok","worlds":1}`
-and `/api/status` → tick **157 258.75**, **8 778 events**, digest
-`1c00648237afaeb5`. An **idle run** on that deployed world — nobody acting, the
-browser closed — moved it 14.2 simulated minutes in 70 real seconds and grew the
-chronicle from **8 779 to 8 782 events** (digest `375aa50c…` → `bc88f895…`). The
-durations, the digests and the deploy's output are in
-[`MEASURE.md`](./MEASURE.md). The two red digest suites of session 100 are fixed
-by this session (§8): they were never a Node-major artefact.
+**The last time the tree was verified** (2026-12-02, session 102 — in CI and
+nowhere else): run **46948497580** on `main` (`688d566`), green end to end in
+**8 min 27 s**: `typecheck` 56 s, the suite on four shards **1 236 tests, 0
+failed** (2 m 29 s / 1 m 41 s / 1 m 54 s / 5 m 39 s), `build` 39 s and `images
+(linux/amd64)` 1 m 54 s — both images built, pushed as `sha-688d566…`, `:latest`
+moved onto that commit only after both existed, pulled back, booted and checked
+for `amd64` and for the revision label. Then `./scripts/deploy.sh` pulled them on
+the game host, checked `org.opencontainers.image.revision` before *and* after the
+restart, and `/api/health` answered `ok` while `/api/status` read tick
+**158 781.45**, **9 125 events**, digest `121eaf694c56c0cb`. An **idle run** on
+that deployed world — nobody acting, the browser closed — moved it 18.4 simulated
+minutes in 80 real seconds and grew the chronicle **9 125 → 9 126** (digest
+`0130d940e306d5fd`). The workflows are in [`MEASURE.md`](./MEASURE.md).
+
+**Note on the two runs before it.** GitHub delivered the push events for the two
+earlier commits of this session minutes late, and each delayed run — older
+commit — cancelled the dispatch that was verifying the newer one by the
+workflow's own concurrency rule. The publishing run of `688d566` was therefore
+started by hand (`gh workflow run ci.yml --ref main`): same workflow, same
+commit, same tags; what identifies the image is still
+`org.opencontainers.image.revision`, which `deploy.sh` checks on both sides of
+the restart.
 
 ## 7. Hosts
 
