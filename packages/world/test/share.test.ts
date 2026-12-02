@@ -285,8 +285,10 @@ describe('a debt can be paid (S4, session 102)', () => {
     hungrier.energyKcal = glycogenCapacity(hungrier) * 0.02;
     stepBodies(s.world, [s.giver, s.eater, hungrier], 0, 0.05);
     expect(bondOf(hungrier, s.giver.id, 0).debtKcal).toBeGreaterThan(0);
-    // The creditor's account is untouched: the emptiest store in reach wins.
-    expect(bondOf(s.giver, s.eater.id, 0).debtKcal).toBe(5000);
+    // The creditor's account is untouched — but for the bond's own forgetting,
+    // which fades every quantity with τ 30 days (`decayBonds`): the emptiest
+    // store in reach wins, and the debt is still the debt.
+    expect(bondOf(s.giver, s.eater.id, 0).debtKcal).toBeGreaterThan(4999);
   });
 
   it('is deterministic, and the redeemed debt survives a save', () => {
