@@ -7137,3 +7137,74 @@ patch. (3) *Truncate the state to make it parse* — prohibited by §"No limit".
 **Verdict.** `docker-compose.yml`, `.env.example`, `README.md` §3/§8:
 **extended**, no code path, no simulated state changed. The deploy of the code
 itself (session 99's mechanism) is the images already running.
+
+## Session 100 — exchange exists, and it is a handful divided (2026-12-02)
+
+**The open unit was exchange.** Session 99 closed a practice as an expectation
+and left four S4 units open: obligation, property, exchange, leadership. Exchange
+was chosen because it is the primitive everything else in S4 stands on: a debt of
+matter between two adults is what an obligation, a property and a price are made
+of, and the world had none — `relation.ts` said it in its own header, *milk is
+the only exchange the world has so far*, and a child is not a peer.
+
+**The design that suggested itself was wrong, and it was measured before it was
+built.** The obvious mechanism is the surplus: a gatherer eats what it needs,
+hands on the rest, the receiver records a debt. Three probes on the shipped body
+layer (session 100, gateway off, seed 1234, six simulated days) showed that the
+premise does not exist in this world: a forage yields a **mean 342 kcal**, a body
+eats to the brim of its glycogen store, and the number of meals with a surplus
+worth sharing was **0**. A mechanism built on that would have been dead code with
+a parameter, and the measurement cost ten minutes. What the world *does* produce
+is a failing body standing next to one that is picking: **342 / 643 such pairings
+in 10 days** on seeds 1234 and 7.
+
+**Decision — the share happens where food is still matter.** The handful is
+divided at the patch it grew on, before it becomes anybody's store: the emptiest
+store within `SHARE_REACH_TILES` that is under `SHARE_RECEIVER_BELOW` and has
+room eats up to `SHARE_FRACTION` of the handful (max `SHARE_MAX_KCAL`), and the
+picker eats the rest. The meal is conserved to the calorie, nothing is carried,
+nothing is stored, no inventory appears, and `forage.kcal` — the outcome the
+policy and the rule trials learn from — reports what the body actually ate, so
+sharing is never free in the measurement. The eater's bond records the kcal and
+the trust being fed is (`fedBy`); the giver's bond does not move.
+
+**Alternatives weighed, and why not.** (1) *Give from the giver's own store when
+it is well fed* — physically false: glycogen is not a hand, and a body cannot
+hand over what is inside it. (2) *Carry food in a hand and hand it over later* —
+the honest long-term design, and the one a future unit should build, but it puts
+a new store on every body, changes when a meal is eaten, and re-opens the fat and
+fertility dynamics sessions 29–30 closed; it is a session of its own, not this
+one. (3) *Only the will may order a share* — it would leave the mechanism
+unfired whenever the gateway is off, and the constitution asks the mechanism to
+work with the gateway off. (4) *Share with anybody in reach, not only the failing*
+— a universal redistribution with no measured reason; the receiver's own store is
+the number that decides, like every other need in the reflex layer.
+
+**A defect found while touching the record.** `normalizeBond` rebuilt a bond from
+the five quantities and `spokeAt`, so session 99's `keptAt` and `letDownAt` fell
+out of every reload: a let-down was felt again after each restart, and a share
+would have been chronicled twice. The normaliser now carries every clock the
+record has (`keptAt`, `letDownAt`, `gaveAt`), with a test that fails against the
+old code. Verdict: `relation.ts` **fixed**, not extended-by-accident.
+
+**Measured, and what it is not.** 30 simulated days, gateway off, Node 24 (the
+build host was offline, see below): seed 1234 → **166 shares, 18 327 kcal** —
+35.9 kcal per body per day, **1.7 % of a person's intake** — 18 givers, 17 fed,
+107 distinct pairs, **16 of 17 living bodies owing a meal**, one hypothermia death
+against none without the mechanism; seed 7 → 3 shares, 365 kcal, no death either
+way; energy spread 0.056 against 0.048. The honest reading: the mechanism moves
+matter and writes debts, and it does **not** buy survival on these seeds. That is
+the unit's value: an exchange the world can build on, not a life saved.
+
+**Left open.** Reciprocity (the giver still holds no account of what it gave),
+obligation, property, leadership, and the will's own verb to order a share. Also
+carrying food, which is the mechanism that would let a debt travel beyond the
+patch it was picked on.
+
+**Environment, and the deploy.** The build host closed ssh for the whole session
+(port 22 timed out from 16:26), so typecheck, the suite, the bundles and every
+measurement ran on the aarch64 machine that ran the session (Node 24), and the
+deploy is **pending**: the world keeps living on session 99's images until
+`./scripts/deploy-remote.sh` can run. Two snapshot-digest tests fail on Node 24
+and fail identically at the base commit `4120bc5`; they are the declared
+cross-Node-major debt, not this session's work.

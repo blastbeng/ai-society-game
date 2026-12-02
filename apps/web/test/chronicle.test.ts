@@ -40,6 +40,8 @@ const KINDS = [
   'arrival',
   // A practice: the place a band goes back to after the decision is over.
   'norm',
+  // A share of a meal: the first exchange of matter between two adults.
+  'share',
 ];
 
 describe('a record is never shown as a record', () => {
@@ -53,6 +55,7 @@ describe('a record is never shown as a record', () => {
       // Two people reached by a decision carried to them: a list of persons, and
       // a list of persons is a list of names, never a list of engine keys.
       to: ['b-2', 'b-3'], hops: 2,
+      otherId: 'b-2', kcal: 120,
       names: [{ name: 'Aru' }, { name: 'Nemi' }], signature: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
       state: 'named', clock: 61, weather: { cloud: 0.4, wind: 2 },
     };
@@ -270,6 +273,25 @@ describe('a record is never shown as a record', () => {
     expect(ended).toContain('kept for 31.4 days');
     expect(ended).toContain('used to go to drink');
     expect(rendered('it', gone)).toContain('ha lasciato andare una consuetudine');
+  });
+
+  it('says who handed a meal to whom, and how much of it', () => {
+    // The first exchange of matter between two adults: it is told as what
+    // happened — a meal, two people, a place — and never as generosity, because
+    // nothing in the engine knows what generosity is.
+    const e = event('share', { bodyId: 'b-1', otherId: 'b-2', kcal: 274, x: 12.5, y: -7 });
+    const en = rendered('en', e);
+    expect(en).toContain('Aru handed a meal to Nemi');
+    expect(en).toContain('274 kcal');
+    expect(en).toContain('12.5, -7');
+    expect(en).not.toMatch(/b-[1-3]/);
+    const it_ = rendered('it', e);
+    expect(it_).toContain('Aru ha dato da mangiare a Nemi');
+    expect(it_).toContain('274 kcal');
+    expect(it_).not.toMatch(/b-[1-3]/);
+    // The kind has a name a reader can filter by, in both languages.
+    expect(kindLabel('en', 'share')).toBeTruthy();
+    expect(kindLabel('it', 'share')).toBeTruthy();
   });
 
   it('does not shorten what it has no reason to shorten', () => {

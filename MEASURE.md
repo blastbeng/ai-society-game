@@ -7,6 +7,83 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 100 — audits (2026-12-02)
+
+- **Unit of work.** A share of a meal between two adults
+  (`packages/world/src/body.ts` → `handOver`, `packages/world/src/relation.ts` →
+  `fedBy`): a gathering act's handful is divided at the patch, before it becomes
+  anybody's store; up to `SHARE_FRACTION` of it (max `SHARE_MAX_KCAL`) goes to
+  the emptiest store within `SHARE_REACH_TILES` that is under
+  `SHARE_RECEIVER_BELOW` and has room, and the picker eats the rest. No new
+  state on the body; the exchange lives on the eater's bond (`debtKcal`,
+  `gaveAt`). One defect fixed on the way: `normalizeBond` was dropping
+  `keptAt`/`letDownAt` (session 99) and would have dropped `gaveAt`, so a reload
+  re-counted a let-down and would have re-chronicled a meal.
+- **Cap audit.** `grep -rnE '\bcap\b|MAX_|MAX\b|slice\(|\.limit\('` over
+  `packages/world/src`, `packages/policy/src`, `apps/server/src`, `apps/web/src`
+  → **529 hits, all ordinary**; `grep -rnE
+  '\b(populationCap|MAX_ENTITIES|MAX_AGENTS|MAX_BODIES|MAX_POPULATION)\b'` → **0**.
+  In the files this session touched the occurrences are: `key.slice(...)` /
+  `path.slice()` (string parsing and **copy for immutability**), `seen.all.slice()`
+  (a copy before sorting), `bodies.slice()` (a copy before iterating while the
+  list grows), `near.slice(0, HUDDLE_SHARERS)` / `.slice(0, BOND_VIEW_MAX)` (the
+  *view* of a huddle and of a sheet, not the state), and `SHARE_MAX_KCAL` —
+  a **per-act limit on one transfer** (400 kcal), not a ceiling on how many
+  shares, bodies, meals or bonds may exist. Nothing this session added truncates
+  the simulated state: the state it touches already existed in full.
+- **Sandbox audit.** `grep -rniE
+  'objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending'`
+  over the same four trees → **461 hits, all ordinary English** (the same count
+  as session 98: this session added none). In the files it touched the matches
+  are `question` (chronicle.ts:54, body.ts:878/2491), `transmission(s)`
+  (body.ts:2/3008), `spending` (body.ts:2240/3834), `ending` in `pending`
+  (measure-share.ts:16/73/74) — no hit names a goal, a level, an unlock or an
+  ending. **No state machine ends the world**: the unit adds none. **No UI
+  element asks the player for a goal**: the only screen change is one sentence
+  in the chronicle, which describes what two *inhabitants* did. **Idle run:**
+  `scripts/measure-share.ts --days 30 --seeds 1234,7` (gateway off, no client:
+  no player can act) produced **166 / 3 shares, 18 327 / 365 kcal**, 1 death on
+  seed 1234 and the chronicle grew with the world's own records. That is the
+  idle-run evidence of this session.
+- **2D isometric audit.** No renderer, tile, sprite, atlas or camera file was
+  touched: the runtime renderer is still PixiJS over WebGL2 sprite batching,
+  elevation is still `Tile.level` in the state, y-sorting is by footprint depth,
+  north is up, the camera pans/zooms/follows and never rotates or tilts.
+  `grep -riE 'three\.js|babylon|PerspectiveCamera|orbit' apps/web/src` → the only
+  hit is the Italian word *assorbiti* in `i18n.ts`, not a renderer.
+- **Scale audit.** Untouched: `HUMAN_HEIGHT_PX` 64 at 1× (floor 36), 48 at
+  0.75×, 32 at the 0.5× minimum (floor 28), 128 at follow zoom; nothing in this
+  session changes a sprite's scale or a body's existence.
+- **Art gate.** No asset, palette, UI layout or effect changed: the screen adds
+  one chronicle sentence, in both languages, held by a test
+  (`apps/web/test/chronicle.test.ts`: *Aru handed a meal to Nemi · 274 kcal · at
+  12.5, −7*, no engine key on screen). **No screenshot is claimed for this
+  session** — there is nothing new to look at, and the build host that produces
+  the capture harness was offline (below).
+- **Determinism.** The same 30-day run on seed 1234 was executed twice: **the
+  same 166 shares, the same 18 327 kcal, the same 17 living**. The band is
+  chaotic across Node majors (declared debt), so the numbers are this host's
+  (Node 24) and are not comparable with a Node 22 run; the unit's own
+  determinism is asserted in `share.test.ts` (same scene → same calories) and
+  the suite's determinism tests stayed green.
+- **Demography, a 400-day run on seed 1234 with sharing on** (Node 24), read at
+  its day-200 window — **18/18
+  alive, 5 pregnancies, 0 deaths, mean reserve 1.00**, mean energy 0.916; the
+  same band that session 99 ran at 17 alive / 1 hypothermia death. No extinction
+  and no collapse: the mechanism moves 1.7 % of the band's intake and cannot
+  rewrite its demography by itself.
+- **Hosts.** The build host `ops@192.0.2.12` answered ICMP and **closed ssh
+  on port 22 for the whole session** (retried at 16:26, 16:30, 16:35, 17:00),
+  so `npm run typecheck` (all six projects, clean), `npm run build` (web + server
+  bundles, green), the suite and every measurement ran on the aarch64 machine
+  that ran the session (Node 24). The full suite there: **117 files, 1 221
+  tests — 1 219 green, 2 red** (`apps/server/test/camp.test.ts` and
+  `apps/server/test/policy.test.ts`, both snapshot-digest equalities). Both were
+  re-run in a worktree at the base commit `4120bc5` **and failed there too**: they
+  are the declared "a simulated run is reproducible on one Node major, not across
+  majors" debt of session 99, not this session's work. **Deploy pending** — the
+  deploy path needs the build host to build the two `linux/amd64` images.
+
 ### Session 98 — audits (2026-11-28)
 
 - **Unit of work.** A practice (`packages/world/src/norm.ts`): the place a group

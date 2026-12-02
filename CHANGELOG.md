@@ -11,6 +11,22 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-02, session 100): **a meal is divided where it was picked.**
+  The world had no exchange between two adults: milk was the only matter that
+  moved, and a child is not a peer. The obvious design — a gatherer hands on its
+  surplus — was measured first and was **false**: a forage yields a mean 342 kcal,
+  bodies eat to the brim, and 6 simulated days produced **0** meals with a
+  surplus. What exists is a failing body beside one that is picking, so the share
+  happens at the handful: `handOver` gives up to half of it (max 400 kcal) to the
+  emptiest store within 2.6 tiles that is under 30 % and has room, and the picker
+  eats the rest — conserved to the calorie, nothing carried, nothing created. The
+  eater's bond records the kcal and the trust (`fedBy`), the chronicle says one
+  line per pair per four hours, and `normalizeBond` now keeps the clocks session
+  99 added (they were being dropped at every reload). Measured, 30 days, gateway
+  off: seed 1234 → **166 shares, 18 327 kcal (35.9 per body-day), 16 of 17
+  bodies owing a meal**; seed 7 → 3 shares. Honest about what it is not: no
+  survival gain on these seeds (one hypothermia death with, none without).
+
 - Added (2026-11-22, session 89): **the band has a place, and it can leave it.**
   Session 51 pinned the band and said why: *"give the band a place that belongs to
   the group; then the band can travel, and it can travel together."* The place is
@@ -662,6 +678,99 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-02, session 100 — a meal is divided where it was picked
+
+**The world had no exchange between two adults.** Milk was the only matter that
+ever moved between bodies, and a child is not a peer: two grown people could
+stand side by side for a lifetime and never pass each other anything. S4's list
+had *exchange* open, and the obvious design was the surplus — a gatherer eats
+what it needs and hands on the rest. That design was measured before it was
+built, and it was wrong: a forage yields a mean of **342 kcal**, a body eats to
+the brim of its glycogen, and over **6 simulated days on seed 1234 there were 0
+meals with a surplus worth sharing** (`/tmp` probe, reproduced in this session's
+reasoning below). The mechanism would never have fired.
+
+**What the world does produce** is a body under `HUNGER_BELOW` standing next to
+one that is picking a meal: **342 / 643 such pairings in 10 days** on seeds
+1234 and 7. So the share happens in the only moment food is matter and not yet a
+store — the handful is divided at the patch it grew on, before anybody swallows
+it. Nothing is carried, nothing is stored, and no inventory appears in the
+world.
+
+**What was built.**
+
+- `packages/world/src/body.ts` (`handOver`, called by `completeAction`): the
+  emptiest store within `SHARE_REACH_TILES` under `SHARE_RECEIVER_BELOW`, with
+  room in its own glycogen, eats at most `SHARE_FRACTION` of the handful up to
+  `SHARE_MAX_KCAL`; the picker eats what is left, so the meal is conserved to the
+  calorie. `noteOutcome(..., 'forage.kcal', mine)` now reports what the body
+  actually ate, not what the ground gave: sharing is never free in the outcome
+  the policy and the rule trials learn from.
+- `packages/world/src/relation.ts` (`fedBy`): the eater's bond records the kcal
+  it received and the trust being fed is; the giver's bond does not move —
+  nothing about giving pays the giver back. A `gaveAt` clock throttles the
+  chronicle to one line per pair per `SHARE_EVENT_GAP_MINUTES`.
+- `packages/world/src/relation.ts` (`normalizeBond`): **a defect found while
+  touching the record.** Session 99's `keptAt`/`letDownAt` were being dropped by
+  the normaliser, so a reload put the bond back with no clock: a let-down was
+  felt again after every restart, and a meal would have been chronicled twice.
+- `packages/world/src/params.ts`: `SHARE_*` and `BOND_SHARE_*`, each documented
+  with the measurement that chose it (README.md §4).
+- `apps/web/src/ui/chronicle.ts`: the act in IT/EN — *Aru handed a meal to
+  Nemi · 274 kcal · at 12.5, −7* — told as what happened, never as generosity.
+
+**Measured** (`scripts/measure-share.ts`, gateway off, Node 24 on the machine
+that ran this session — the reference host was offline, see below):
+
+| seed | sharing | shares | kcal | givers / fed | pairs | debtors | people | deaths | mean energy | min | spread |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | on | 166 | 18 327 | 18 / 17 | 107 | 16 | 17 | 1 hypothermia | 0.945 | 0.813 | 0.056 |
+| 1234 | off (`SHARE_FRACTION=0`) | 0 | 0 | – | – | 0 | 18 | none | 0.948 | 0.831 | 0.048 |
+| 7 | on | 3 | 365 | 3 / 3 | 3 | 3 | 18 | none | 0.977 | – | – |
+| 7 | off | 0 | 0 | – | – | 0 | 18 | none | 0.935 | – | – |
+
+What the numbers say, honestly: the mechanism fires (**166 meals in 30 days** on
+seed 1234), it moves **35.9 kcal per body per day — 1.7 % of a person's intake**,
+and it leaves **16 of 17 living bodies owing somebody a meal** — the exchange the
+world did not have, in the only place it can be read: the bond. It does **not**
+improve survival on these seeds (one hypothermia death with sharing, none
+without, and the band is chaotic): the coefficient is not a life, and the unit's
+value is the debt and the record, not a demographic gain. The run is
+deterministic — repeated twice at 30 days it produced the same 166 shares and
+the same 18 327 kcal.
+
+**Verdict on the area audited.** `body.ts` — **extended** with one function, one
+call in `completeAction` and one honest outcome; the reflex layer's decision
+order was not touched. `relation.ts` — **extended** (`fedBy`, `Bond.gaveAt`) and
+**fixed** (`normalizeBond` was silently dropping three clocks; the fix was
+proved by a test that fails against the old code). `chronicle.ts` — **extended**
+with one kind, in both languages. No code was deleted. `BodyView` was left
+unchanged: a share is visible as the debt the sheet already shows and as the
+line in the chronicle.
+
+**Tests.** `packages/world/test/share.test.ts` — 9 tests: the meal conserved to
+the calorie (measured by subtraction against the same scene with nobody
+gathering), no reach past the reach, a full store and a corpse passed over, the
+emptiest store chosen, determinism, the chronicle's cadence, the reload clocks,
+and a 12-day band in which meals change hands and debts are not milk.
+`apps/web/test/chronicle.test.ts` — the sentence in both languages, no engine key
+on screen.
+
+**Left open, declared.** A share is a *reflex floor*, not a deliberated act:
+nothing lets the will (S2) order one body to feed another, and nothing lets the
+body that gave later expect the debt back — reciprocity, property and obligation
+remain the open units of S4. The giver gives from a handful it has just picked
+and never from a store it is carrying, because carrying food does not exist yet
+in this world.
+
+**Environment.** The build host `ops@192.0.2.12` answered ICMP but **closed
+ssh for the whole session** (verified repeatedly, port 22 timed out from 16:26
+to 17:00+), so typecheck, tests and the bundles ran on the machine that ran the
+session (aarch64, Node 24) and the deploy is **pending** — see README.md §7. On
+that runtime two snapshot-digest tests (`camp`, `policy`) fail, and they fail at
+the base commit `4120bc5` too: they are the declared "not reproducible across
+Node majors" debt, not this session's work.
 
 ### 2026-11-28, session 98 — a practice outlives the decision that made it
 

@@ -75,8 +75,16 @@ async function run(seed: number): Promise<void> {
   }
   const live = rt.sim.bodies.filter((b) => !b.cause);
   const debtors = live.filter((b) => Object.values(b.bonds).some((bond) => bond.gaveAt != null && bond.debtKcal > 0));
-  const meanEnergy = live.length
-    ? live.reduce((s, b) => s + energyFraction(b), 0) / live.length
+  const energies = live.map((b) => energyFraction(b));
+  const meanEnergy = energies.length
+    ? energies.reduce((s, v) => s + v, 0) / energies.length
+    : 0;
+  // Who the mechanism reached: a share is offered only to a body under
+  // `SHARE_RECEIVER_BELOW`, so the number that matters is how far the emptiest
+  // store is from the band's mean, not how many lines the chronicle got.
+  const minEnergy = energies.length ? Math.min(...energies) : 0;
+  const spread = energies.length
+    ? Math.sqrt(energies.reduce((s, v) => s + (v - meanEnergy) ** 2, 0) / energies.length)
     : 0;
   console.log(JSON.stringify({
     seed,
@@ -92,6 +100,10 @@ async function run(seed: number): Promise<void> {
     people: live.length,
     deaths: Object.fromEntries([...deaths.entries()].sort()),
     meanEnergy: Number(meanEnergy.toFixed(3)),
+    minEnergy: Number(minEnergy.toFixed(3)),
+    spread: Number(spread.toFixed(3)),
+    hungryAtEnd: live.filter((b) => energyFraction(b) < BODY.HUNGER_BELOW).length,
+    kcalPerBodyDay: Number((kcal / Math.max(1, live.length) / DAYS).toFixed(2)),
   }));
 }
 
