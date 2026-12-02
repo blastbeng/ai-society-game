@@ -7109,3 +7109,31 @@ deliberate (familiarity, not devotion) but means the bond cannot distinguish a
 companion of a month from one of a year — a decision for the session that needs
 a second timescale. Obligation, property, exchange and leadership remain the
 open units of S4.
+
+### Decision (2026-12-02, session 99, deploy) — a lived world is parsed, so the heap is a documented parameter
+
+The first deploy of this session built and carried both images, and then the
+stack failed to become healthy: the server was killed by
+`FATAL ERROR: Reached heap limit` inside `JSON.parse` at boot. The world is a
+JSON document at rest (8.5 MB this day) and it expands several times its bytes
+when materialised; Node's default heap is 512 MB, and it was not enough. No data
+was lost — the DB on the tmpfs was intact — but the site was down until the
+ceiling was raised.
+
+**Decision.** The server heap is a documented parameter, not the Node default:
+`NODE_OPTIONS=${SERVER_NODE_OPTIONS:---max-old-space-size=1024}` in the compose
+environment, under `SERVER_MEM_LIMIT` 1280m (both `mem_limit` and
+`memswap_limit`, so the container still never swaps). The unit was restarted
+through systemd, the service returned `{"ok":true}` and the world continued from
+its tick (151 343, 8 206 events) with its digest and backup intact.
+
+**Alternatives weighed, and why not.** (1) *Raise the heap without a ceiling* —
+it would have hidden the growing cost and let one runaway snapshot take the host;
+the cgroup keeps a real ceiling. (2) *Stream the restore now* — correct, and the
+real fix, but a large unit that would have left the site down for longer; it is
+declared as debt in the README (§8) and is the next S9 unit, not a silent
+patch. (3) *Truncate the state to make it parse* — prohibited by §"No limit".
+
+**Verdict.** `docker-compose.yml`, `.env.example`, `README.md` §3/§8:
+**extended**, no code path, no simulated state changed. The deploy of the code
+itself (session 99's mechanism) is the images already running.

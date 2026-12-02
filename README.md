@@ -287,7 +287,8 @@ Copy `.env.example` to `.env` (never commit it).
 | `TMPDIR` | `/data` | where SQLite would put a temporary b-tree that spills, and where everything else in the process would put a temp file. The image's `/tmp` is the overlay on the card, so the default would have been the one path by which database bytes could still reach the disk. **Measured 2026-11-27**: `node:sqlite` keeps its temp database **in memory** (`PRAGMA database_list` reports `temp` with an empty file, and no `etilqs*` file is open while a 500 000-row temp table is alive), so this is belt-and-braces, not a fix — it costs nothing and survives a future driver that spills |
 | `SECRETS_DIR` | `/opt/docker/compose/.secrets` | the host directory compose mounts at `/secrets:ro`, holding `ai-society-game.users.seed.json` (mode 600, never in the repo) |
 | `RCLONE_CONFIG_DIR` | `./rclone` | the host directory compose mounts at `/etc/rclone`, holding `rclone.conf` and our OAuth client json; read only when `BACKUP_REMOTE` is set |
-| `SERVER_MEM_LIMIT` | `1024m` | the world plus one snapshot image. `memswap_limit` equals it, which is the documented "this container never swaps": a tmpfs world must not be paged out to the disk it was moved off |
+| `SERVER_MEM_LIMIT` | `1280m` | the world plus one snapshot image. `memswap_limit` equals it, which is the documented "this container never swaps": a tmpfs world must not be paged out to the disk it was moved off. Raised from `1024m` in session 99 because the server heap now needs the room below |
+| `SERVER_NODE_OPTIONS` | `--max-old-space-size=1024` | the server's V8 heap, kept under `SERVER_MEM_LIMIT`. A lived world is a JSON document that expands several times its bytes when parsed; the Node default (512 MB) died on `JSON.parse` at boot (2026-12-02). The cgroup still owns the ceiling — this is not an unbounded heap |
 | `BACKUP_REMOTE` | *(empty)* | the durable copy of the world: `gdrive:ai-society-game` on the hybrid host. Empty = the host's own disk **is** the durable copy and the mechanism is off — not degraded, off |
 | `BACKUP_FALLBACK_HOST_DIR` / `BACKUP_FALLBACK_DIR` | `./backup` / `/fallback` | where a snapshot waits when the cloud is unreachable: a real disk (the SSD), never the tmpfs. Compose cannot see the host's paths from inside the container, so the two names differ by design |
 | `RCLONE_CONFIG` | `/etc/rclone/rclone.conf` | the config path **inside** the container |
@@ -1115,6 +1116,15 @@ failures — is in [`MEASURE.md`](./MEASURE.md).
 
 ## 8. Known limits and declared debt
 
+- **The snapshot restore is a single `JSON.parse`, and its peak grows with the
+  world** (declared 2026-12-02, session 99). The server boots by parsing the
+  `sim_state` column into JS objects; a lived world's 8.5 MB of JSON expands past
+  the 512 MB Node default and the process died at boot (the restart of this
+  session). The heap is now `SERVER_NODE_OPTIONS` (1024 MB, under the 1280 MB
+  cgroup), which restores service but is still a ceiling that the world will
+  eventually reach. The real fix is a streaming or columnar restore that does not
+  materialise the whole state at once — an S9 unit, declared here rather than
+  discovered at the next deploy.
 - **A simulated run is reproducible on one Node major, not across majors**
   (declared 2026-12-02, session 99). The same commit and seed stepped on Node 22
   (the build host and the container) reproduce exactly; the same run on Node 24

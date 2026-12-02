@@ -34,6 +34,12 @@ services:
       # temp_store=MEMORY`, which would let one runaway sort grow the heap with
       # no ceiling at all.
       TMPDIR: /data
+      # The world is a JSON document at rest and a lived world expands to several
+      # times its bytes when it is parsed: the 512 MB Node default was not enough
+      # and the process died on `JSON.parse` at boot (2026-12-02, session 99).
+      # Documented, and kept under `SERVER_MEM_LIMIT` so the cgroup still owns the
+      # ceiling — never an unbounded heap.
+      NODE_OPTIONS: ${SERVER_NODE_OPTIONS:---max-old-space-size=1024}
       # The constitution's seed file: the account whose password it holds is not
       # created with a generated password. The whole .secrets directory is mounted,
       # so the name here is the file's name on the host, not a copy of it.
@@ -100,11 +106,11 @@ services:
       - ${BACKUP_FALLBACK_HOST_DIR:-./backup}:/fallback
     # The world is frozen into a consistent copy while the process keeps running,
     # so the ceiling is the world plus one snapshot image, not the world alone.
-    mem_limit: ${SERVER_MEM_LIMIT:-1024m}
+    mem_limit: ${SERVER_MEM_LIMIT:-1280m}
     # Equal to `mem_limit` is the documented decision "this container never
     # swaps": under cgroup v2 it sets `memory.swap.max = 0`. A tmpfs-backed world
     # swapped to disk is a world on the disk we were trying to keep it off.
-    memswap_limit: ${SERVER_MEM_LIMIT:-1024m}
+    memswap_limit: ${SERVER_MEM_LIMIT:-1280m}
     healthcheck:
       test:
         - CMD
