@@ -8,6 +8,7 @@ import {
 } from './biomes';
 import { waterAt } from './hydrology';
 import { growsIn, materialOf, shiftMaterial, type MaterialId } from './material';
+import { ecotoneOf, type Ecotone } from './ecotone';
 
 export interface Tree {
   species: TreeSpecies;
@@ -117,6 +118,20 @@ export interface Tile {
   edgeLeftLevel: number;
   /** Bitmask of neighbours that are water: 1=SE, 2=SW, 4=NW, 8=NE. */
   waterNb: number;
+  /**
+   * The neighbouring biome whose ground is mixed into this tile's, and how much
+   * (`ecotone.ts`), or `null` in the interior of a biome and on the water.
+   *
+   * It exists because the classification is a cascade of thresholds and a biome
+   * boundary is therefore drawn on the lattice: the map painted the whole palette
+   * difference between two biomes on the one line between them, which read as a
+   * ruled border across the landscape instead of an ecotone. This is a field of
+   * the *drawing* — the simulation's own label, and everything that grows or is
+   * foraged, still reads `biome` — and it is derived from the surrounding labels,
+   * filled over the chunk's halo by the same block pass as `reliefX/Y`, so two
+   * chunks agree on the tiles they share.
+   */
+  ecotone: Ecotone | null;
 }
 
 export interface Chunk {
@@ -276,6 +291,8 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
     dry: smoothstep(0.6, 0.95, pn),
     tone: valueNoise(seed ^ 0x7a55, x * 0.0065, y * 0.0065) * 2 - 1,
     edgeRightLevel: level, edgeLeftLevel: level, waterNb: 0,
+    // Filled by the block pass at the end of `generateChunk`, over the halo.
+    ecotone: null,
   };
 }
 
@@ -385,6 +402,26 @@ export function generateChunk(seed: number, cx: number, cy: number, shifts?: rea
       }
       tile.reliefX = sx / 9;
       tile.reliefY = sy / 9;
+    }
+  }
+
+  // Third pass: the ecotone (`Tile.ecotone`), over the same halo and for the same
+  // reason — the window a tile is mixed over is the world's nine positions and not
+  // the chunk's, so the band does not restart at a chunk edge. It runs after the
+  // shore pass, because the shore is where a land tile becomes `beach` and the
+  // beach is one of the grounds that is not mixed.
+  const ring: BiomeId[] = [];
+  for (let j = 1; j <= size; j++) {
+    for (let i = 1; i <= size; i++) {
+      const tile = ext[j * extSize + i];
+      ring.length = 0;
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          if (di === 0 && dj === 0) continue;
+          ring.push(ext[(j + dj) * extSize + i + di].biome);
+        }
+      }
+      tile.ecotone = ecotoneOf(tile.biome, ring);
     }
   }
 

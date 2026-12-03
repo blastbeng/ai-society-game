@@ -208,6 +208,14 @@ interface ShadowItem {
 
 interface GroundItem {
   sprite: Sprite;
+  /**
+   * The neighbouring biome's ground laid over this tile's at the weight of the
+   * ecotone (`Tile.ecotone`), or absent in the interior of a biome. It is part of
+   * the ground and not a decal: it takes the tile's own tint in the lighting pass,
+   * so the band is lit by the same sun as the two grounds it mixes and cannot
+   * drift from them as the hour moves.
+   */
+  blend?: Sprite;
   /** The tile's low-passed height gradient (m per tile), the slope the light reads. */
   reliefX: number;
   reliefY: number;
@@ -2747,8 +2755,30 @@ export class WorldEngine {
         ? (Math.round(g * 0.82) << 16) | (Math.round(g * 0.82) << 8) | Math.round(g * 0.86)
         : groundTint(g, false, kept, tile.dry);
       add(ground, this.groundLayer);
+      // The ecotone: the ground of the biome around this tile, laid over its own
+      // at the share of the window that surrounds it (`ecotone.ts`). The two
+      // biomes' grounds are baked, not tinted, so the transition between them was
+      // a line drawn with the whole difference of two palettes; here the line
+      // becomes a band of mixed ground, one tile of half and one of a tenth on
+      // each side. It is a ground sprite and not a filter: it takes the same
+      // tint as the tile under it in the lighting pass, and it is neither drawn
+      // on water (the bed's colour is a depth) nor on earth a hand laid (a
+      // causeway is the substance it was built of, not the biome behind it).
+      let blend: Sprite | undefined;
+      if (tile.ecotone && !tile.water && !tile.earth) {
+        blend = new Sprite(this.art.ground(tile.ecotone.biome, tile.paint));
+        blend.anchor.set(0.5, GROUND_ANCHOR_Y);
+        blend.position.set(sx, sy);
+        // One step above its own tile's ground, so the band is drawn on the ground
+        // and never at the same depth as it (two sprites at one depth are an order
+        // the eye has to guess; the water above starts at +26).
+        blend.zIndex = depth + 1;
+        blend.tint = ground.tint as number;
+        blend.alpha = tile.ecotone.weight;
+        add(blend, this.groundLayer);
+      }
       view.ground.push({
-        sprite: ground,
+        sprite: ground, blend,
         reliefX: tile.reliefX,
         reliefY: tile.reliefY,
         base: g,
@@ -3330,7 +3360,11 @@ export class WorldEngine {
       // meadow it is raining on, which is half of what makes rain read as water
       // arriving instead of streaks drawn on the glass (s96).
       const v = Math.round(item.base * k * sheen * (item.wet ? 0.82 : 1) * item.kept);
-      item.sprite.tint = groundTint(v, item.wet, item.kept, item.dry);
+      const tint = groundTint(v, item.wet, item.kept, item.dry);
+      item.sprite.tint = tint;
+      // The ecotone's half of the tile is the same ground in the same light: one
+      // tint for both sprites, written in the one place the ground is lit.
+      if (item.blend) item.blend.tint = tint;
     }
   }
 

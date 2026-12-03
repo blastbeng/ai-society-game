@@ -1,4 +1,4 @@
-import { BIOMES, MATERIALS, WORLD, type Chunk, type Tile } from '@ais/world';
+import { BIOMES, MATERIALS, WORLD, type BiomeId, type Chunk, type Tile } from '@ais/world';
 import { faceTone } from './face';
 import { LEVEL_PX, TILE_H, TILE_W, isoX, isoY } from './iso';
 import { ashRgb, ashTone, charWarmth } from './scar';
@@ -438,33 +438,52 @@ function faceColour(c: readonly number[], levels: number, tile: Tile): [number, 
 }
 
 /**
+ * The palette entry a tile is painted from in the strategic band, by the role it
+ * plays there: a bed under water, the earth a hand laid, a canopy, a boulder, a
+ * snowfield, or the ground's own mid tone — for a given biome. It is asked twice
+ * per tile at most (its own biome and the one the ecotone mixes in), so the rule
+ * that picks the role lives here and not in two copies that could drift.
+ */
+function overviewHex(tile: Tile, biome: BiomeId): { hex: string; boost: number } {
+  if (tile.water) {
+    // A bed's colour is a depth, not a biome: the same water whichever coast.
+    return { hex: waterHex(tile), boost: 1 };
+  }
+  if (tile.earth) {
+    // The earth a hand laid, in the same palette the tile art is painted from: a
+    // causeway is visible from the overview, not only from the play zoom.
+    return { hex: MATERIALS[tile.earth].ground[1], boost: 1 };
+  }
+  if (tile.tree) {
+    // Canopy, not a forest-coloured tile: the darkest ground ramp of the biome is
+    // what a wood looks like from above.
+    return { hex: BIOMES[biome].ground[2], boost: 1.06 };
+  }
+  if (tile.rock) return { hex: BIOMES[biome].wall[2], boost: 1.12 };
+  if (biome === 'snow' || biome === 'glacier') return { hex: BIOMES[biome].minimap, boost: 1.04 };
+  return { hex: BIOMES[biome].ground[1], boost: 1 };
+}
+
+/**
  * The colour of one tile: biome, water, canopy or rock, then the sun's hillshade
  * and the slow tonal field — the same sun and the same palette as the tiles.
  */
 function shadeTile(tile: Tile, light: MapLight): [number, number, number] {
-  let hex: string;
-  let boost = 1;
-  if (tile.water) {
-    hex = waterHex(tile);
-  } else if (tile.earth) {
-    // The earth a hand laid, in the same palette the tile art is painted from: a
-    // causeway is visible from the overview, not only from the play zoom.
-    hex = MATERIALS[tile.earth].ground[1];
-  } else if (tile.tree) {
-    // Canopy, not a forest-coloured tile: the darkest ground ramp of the biome is
-    // what a wood looks like from above.
-    hex = BIOMES[tile.biome].ground[2];
-    boost = 1.06;
-  } else if (tile.rock) {
-    hex = BIOMES[tile.biome].wall[2];
-    boost = 1.12;
-  } else if (tile.biome === 'snow' || tile.biome === 'glacier') {
-    hex = BIOMES[tile.biome].minimap;
-    boost = 1.04;
-  } else {
-    hex = BIOMES[tile.biome].ground[1];
+  const own = overviewHex(tile, tile.biome);
+  let c = rgb(own.hex);
+  let boost = own.boost;
+  // The ecotone, in the same rule as the play band: the neighbour's ground mixed
+  // into this one's at the share of the window around it (`Tile.ecotone`). At
+  // 10 % a tile is one texel and the band is two, but a strategic map that drew
+  // a biome border as a ruled line while the play band drew a gradient would be
+  // the same world contradicted by its own picture.
+  if (tile.ecotone && !tile.water && !tile.earth) {
+    const other = overviewHex(tile, tile.ecotone.biome);
+    const o = rgb(other.hex);
+    const w = tile.ecotone.weight;
+    c = [c[0] + (o[0] - c[0]) * w, c[1] + (o[1] - c[1]) * w, c[2] + (o[2] - c[2]) * w];
+    boost = own.boost + (other.boost - own.boost) * w;
   }
-  const c = rgb(hex);
   const tilt = -(tile.gradX * light.lx + tile.gradY * light.ly);
   // A tile the hydrology could not differentiate has a NaN slope; without this
   // guard its texel is written as pure black, i.e. a black square in a meadow.

@@ -4,6 +4,7 @@ export * from './terrain';
 export * from './bell';
 export * from './ground';
 export * from './material';
+export * from './ecotone';
 export * from './fire';
 export * from './pick';
 export * from './biomes';

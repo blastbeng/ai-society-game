@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD, generateChunk, type Chunk, type Tile } from '@ais/world';
+import { WORLD, generateChunk, hashSeed, type Chunk, type Tile } from '@ais/world';
 import { MAP_TEXEL_PX, chunkMapRect, mapLight, paintChunkMap, texelAt } from '../src/render/farmap';
 import { LEVEL_PX, TILE_CENTRE_Y, TILE_H, TILE_W } from '../src/render/iso';
 
@@ -331,5 +331,34 @@ describe('the overview map is the same world, painted once per chunk', () => {
       if (map.data[p + 3] && map.data[p] + map.data[p + 1] + map.data[p + 2] < 24) black++;
     }
     expect(black).toBe(0);
+  });
+
+  it('paints the biome band of the ground, not only the play zoom', () => {
+    // The play band mixes the neighbouring biome's ground over the boundary
+    // (`Tile.ecotone`); a strategic map that kept painting a ruled line between
+    // two biomes would be the same world contradicted by its own picture. This
+    // chunk is three chunks from the spawn of a new world, where the meadow runs
+    // into rainforest; the control is the same ground with the field stripped,
+    // and nothing else about the chunk is touched.
+    const chunk = generateChunk(hashSeed('society'), -120, -23);
+    expect(chunk.tiles.filter((t) => t.ecotone).length).toBeGreaterThan(20);
+    const stripped: Chunk = { ...chunk, tiles: chunk.tiles.map((t) => ({ ...t, ecotone: null })) };
+    const band = paintChunkMap(chunk, LIGHT, 2);
+    const plain = paintChunkMap(stripped, LIGHT, 2);
+    let changed = 0;
+    let opaque = 0;
+    let max = 0;
+    for (let p = 0; p < band.data.length; p += 4) {
+      if (!band.data[p + 3]) continue;
+      opaque++;
+      const d = Math.abs(band.data[p] - plain.data[p]) + Math.abs(band.data[p + 1] - plain.data[p + 1]) + Math.abs(band.data[p + 2] - plain.data[p + 2]);
+      if (d > 6) changed++;
+      max = Math.max(max, d);
+    }
+    // The band moves real texels, it is not the whole map, and the difference is
+    // a tone the eye reads and not a rounding of the painter.
+    expect(changed).toBeGreaterThan(2000);
+    expect(changed).toBeLessThan(opaque * 0.2);
+    expect(max).toBeGreaterThan(20);
   });
 });
