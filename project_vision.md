@@ -7584,3 +7584,32 @@ constitution asks for an ecotone. Blending two biome grounds (or a continuous
 palette read from the climate fields, not the discrete biome label) is the next
 unit of this line, and it must be measured the same way: the step across the
 boundary before and after.
+
+## Session 106 — Home belongs to the population, not to the generation (2026-12-03)
+
+**Decision — the camera's Home is a question about the living, never a rewrite of
+the world's spawn.** The spawn is a `findSpawn` result: the generator searched the
+planet for dry, temperate, reachable ground, and every chunk, the band's home
+range and the first records derive from it. The people are free to leave it, and
+they do. The Home control therefore goes to the **most populated group of the
+current tick** — the first of `peopleAnchors()` — and only falls back to the
+spawn when nobody is alive, which is the truth on a fresh planet. Trade-off: Home
+no longer answers "where did the world begin"; it answers "where are the people
+now", which is what a player pressing it is asking. The place the world began is
+still there, and the minimap can always show it — but a marker is not a camera
+target.
+
+**Decision — an anchor is a view, not state, and the group is a documented
+radius.** The engine groups the positions the tick already carries: a grid of
+`PEOPLE_CLUSTER_TILES` (24) cells, occupied cells united 8-way, each group
+anchored on the body nearest its centroid. Nothing is stored, nothing is sent by
+the server, and no "main camp" record is invented: a camp is a fact the world may
+record on its own, but a camera anchor is not a cultural fact and must not
+pretend to be one. The grid (rather than "everyone within R of everyone") is what
+keeps a single-file walk across a continent from collapsing into one group; the
+24 tiles are what make a huddle one group and two bands a walk apart two. The
+radius is a parameter of the function and a row in README §4, because "how big is
+a group" is a product decision, not a physical constant. A split band is offered,
+not hidden: the second control exists only when there is more than one group and
+cycles them at the zoom the player chose. The order is total (population, then
+place), so the same bodies always give the same first anchor.

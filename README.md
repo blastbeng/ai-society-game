@@ -1139,7 +1139,29 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-03, session 105 — in CI and
+**The last time the tree was verified** (2026-12-03, session 106 — in CI and
+nowhere else): run **47108997021** on `main` (`bda266b`), green end to end in
+**6 min 53 s** — `typecheck`, the suite on four shards **122 test files, 0
+failed** (31 / 31 / 31 / 29; the new `people.test.ts` among them), `build`, and
+`images (linux/amd64)` with both images `sha-bda266b…` and `:latest` moved onto
+it. Then `./scripts/deploy.sh` checked the revision label before *and* after the
+restart (`running revision bda266b7960e`); `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` **11 416 events**, digest
+`ab627ac9735bc1f6`, `backup.lastError: null`, `snapshots: 5`. The deployed
+bundle carries the new logic — `assets/index-rlKCAwH5.js` holds the anchor sort
+(`count-h.count||h.x-f.x||h.y-f.y`) and `peopleAnchors` over
+`[...this.bodies.values()]`. In the browser harness the engine was given two
+groups (7 at `500,500`, 4 at `100,100`): Home put the camera at **(502, 500)**,
+the secondary control at **(101, 100)**, and with nobody alive Home returned to
+the **spawn (4032, 1152)**; the camera bar at 390×844 shows the cycle control
+only when there is more than one group
+(`docs/verification/s106-camera-bar-two-groups.png`, a crop of the bar alone).
+An **idle run** on the deployed world, nobody acting and the browser closed,
+moved tick **171 071.55 → 171 087.95** (+16.4 simulated minutes in 82 s wall)
+and grew the chronicle **11 440 → 11 443 events** (digest
+`7ef34c5a7c09e9f9 → bc742ac5ad43ec01`). Numbers in [`MEASURE.md`](./MEASURE.md).
+
+**The verification before it** (2026-12-03, session 105 — in CI and
 nowhere else): two runs, because the unit had a follow-up. `b42bfd6` — the
 camera default and the ground-debt verdict — is run **47084150573**, green in
 **7 min 0 s**; `0eec4a3` — the breakpoint made a single constant — is run

@@ -7,6 +7,71 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 106 — audits (2026-12-03)
+
+- **Unit of work.** The camera's Home control returned to the world's spawn while
+  the population had walked away from it: a control that answered a place the
+  world no longer lived in. It is small, observable and testable with the
+  engine's own hook, and it touches no simulation value.
+- **What was wrong.** `reset()` called `focus(this.spawn.x, this.spawn.y)`. The
+  spawn is a `findSpawn` result (a generation fact); the bodies are not tied to
+  it, and on the deployed world the two had separated.
+- **What it is now.** `apps/web/src/render/people.ts`: `PEOPLE_CLUSTER_TILES`
+  (24), `peopleAnchors(bodies, radius)` — occupied grid cells united 8-way, each
+  group anchored on the body nearest its centroid, sorted by count/x/y. Called
+  from `setBodies`; `reset()` goes to anchor 0 (spawn only when none),
+  `cyclePeople()` to the next at the same zoom, `FrameInfo.people` carries the
+  list to the camera bar and the minimap.
+- **The browser proof (not a still of a real world).** The dev screen
+  (`?preview=1`, dev `window.__ais`) was given two groups of bodies and asked:
+  | call | groups given | camera tile |
+  |---|---|---|
+  | `reset()` | 7 at (500,500) + 4 at (100,100) | **(502, 500)** |
+  | `cyclePeople()` | same | **(101, 100)** |
+  | `reset()` | none | **spawn (4032, 1152)** |
+  The control bar at 390×844 shows five buttons with two groups (the cycle one
+  titled `Next group of people (1/2)`) and four with one group; the screenshot
+  is a crop of the bar only (`docs/verification/s106-camera-bar-two-groups.png`),
+  taken at 75 % because the screen is a phone, and it contains no injected body.
+  The harness bodies exist only in the renderer for the duration of the check;
+  the world was not written.
+- **Tests.** `apps/web/test/people.test.ts`, 7 tests: empty/all-dead/no-position;
+  a group anchored on a member, not its centroid; two bands a walk apart, most
+  populated first; a chain of walkers does not merge across empty cells (the
+  grid rule); equal groups ordered by place and independent of input order; the
+  radius argument and its fallback for 0/NaN; corpses do not count or pull the
+  anchor.
+- **Cap audit** (`git diff -U0 56cb23a..HEAD | grep '^+'` for `cap`, `MAX_`,
+  `slice(`, `limit`): three hits, all documented and none a cap on the state —
+  the README's "Not a cap: it groups, it never hides a body", and two
+  `String.slice` calls that split a cell key. No `MAX_`, no array truncation.
+- **Sandbox audit** (the forbidden words over `people.ts`, `Minimap.tsx`,
+  `App.tsx`, `i18n.ts`): **0**. The new strings name a camera place
+  ("where the people are"), never a goal; nothing is graded or unlocked.
+- **2D isometric audit** (`three.js|babylon|PerspectiveCamera|OrbitControls|
+  WebGLRenderer|voxel|cube grid|blocky` over `apps/web/src` and
+  `apps/web/package.json`): **0**. No renderer, projection, elevation or sprite
+  scale touched.
+- **Scale audit.** The camera only moves; `HUMAN_HEIGHT_PX`, the zooms and the
+  follow dead zone are untouched. The one interface number changed is the phone
+  control's touch target, 40 → **44 px**, the floor of the interface rules.
+- **Idle run.** The deployed world, nobody acting, the browser closed: tick
+  **171 071.55 → 171 087.95** (+16.4 simulated minutes in 82 s wall), chronicle
+  **11 440 → 11 443 events**, digest `7ef34c5a7c09e9f9 → bc742ac5ad43ec01`.
+- **Verified in CI, deployed, read back.** Run **47108997021** on `main`
+  (`bda266b`): green in 6 min 53 s — typecheck, four shards **122 test files, 0
+  failed** (31 / 31 / 31 / 29), `build`, `images (linux/amd64)`. `deploy.sh`
+  checked `:latest` as `bda266b` on both images before and after the restart
+  (`running revision bda266b7960e`), `/api/health`
+  `{"ok":true,"db":"ok","worlds":1}`. The deployed bundle
+  `assets/index-rlKCAwH5.js` holds the anchor sort (`count-h.count||h.x-f.x||h.y-f.y`)
+  and `peopleAnchors` over `[...this.bodies.values()]`, so the running image is
+  the tree.
+- **Hosts.** No GPU host: the change is a camera target and one button, and the
+  browser check ran in headless Chromium (SwiftShader) against a `vite` dev
+  screen pointed at the live world's public hint. CI is the only place the tree
+  was built and tested.
+
 ### Session 105 — audits (2026-12-03)
 
 - **Unit of work.** `DEFAULT_ZOOM` is documented as 1× on the desk and 0.75× on a

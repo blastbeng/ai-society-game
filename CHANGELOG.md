@@ -11,6 +11,19 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-03, session 106): **Home goes where the people are.** The spawn
+  is a fact of the generation and the band walks away from it, so the Home
+  button returned the player to an empty meadow. The engine now groups the
+  living bodies of every tick into anchors — a 24-tile grid of cells united
+  8-way, each anchored on the body nearest the group's centroid, sorted by
+  population (`peopleAnchors`, pure and total) — and Home goes to the first
+  one, falling back to the spawn only when nobody is alive. When a band has
+  split, a second control in the camera bar cycles the groups, keeping the
+  player's zoom; with one group it is not drawn. The minimap marks the groups
+  (the crowd with the gold diamond the spawn used to wear) and the Home key is
+  the Home button. Nothing is stored: an anchor is a way of looking at
+  positions the tick already carries, never a "main camp" and never a change to
+  the world's spawn.
 - Fixed (2026-12-03, session 105): **a phone opens at the zoom the table
   promises.** `DEFAULT_ZOOM` was documented as *1× on the desk, 0.75× on a phone
   (390×844)*, but `WorldEngine` set `this.zoom = DEFAULT_ZOOM` — 1× — on every
@@ -773,6 +786,64 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-03, session 106 — Home goes where the people are, and a split band can be cycled
+
+**What was wrong.** `WorldEngine.reset()` — the Home button and the Home key —
+called `focus(this.spawn.x, this.spawn.y)`. The spawn is chosen once by the
+generator (`findSpawn`): dry, temperate, reachable ground. The population is not
+nailed to it. On this session's world the band had long walked away from the
+spawn, so a player who pressed Home was shown a meadow with nobody in it — and
+the minimap's gold diamond still marked that empty place.
+
+**What it is now.** `peopleAnchors()` in `apps/web/src/render/people.ts` groups
+the living bodies the tick already carries: a grid of `PEOPLE_CLUSTER_TILES`
+(24) cells, occupied cells united 8-way, each group anchored on the body nearest
+its centroid (so the camera lands on a person, not in the middle of an empty
+ring of huts), sorted by population with a total tie-break (count, then x, then
+y). It is pure and total: no state, no clock, no I/O; a corpse and a body
+without a position are not places. The engine recomputes the anchors in
+`setBodies` and `reset()` goes to the first; when there is more than one,
+`cyclePeople()` moves to the next and keeps the zoom, and the camera bar draws
+the secondary control only then ("Next group of people (2/3)"). The `Home` key
+is the Home button now, `F` with nobody selected goes home without touching the
+zoom, and the minimap marks every group — the crowd with the gold diamond the
+spawn used to wear, the others with soft dots.
+
+**Why not move the spawn.** The spawn is a generation parameter: `findSpawn`
+searched the planet, and every chunk, the band's home range and the world's
+first records derive from it. Rewriting it when people migrate would rewrite the
+world to suit the camera — the one thing the constitution forbids — and it
+would not even be right: a band can split into two groups, and one "main spawn"
+cannot be two places. The anchor list is a *view* of positions the tick already
+carries: recomputed, never stored, and never a "main camp" the world would have
+to keep.
+
+**Measured (browser harness).** The dev screen's `window.__ais` engine was given
+two groups — 7 bodies at (500, 500), 4 at (100, 100) — then: `reset()` put the
+camera at tile **(502, 500)**; `cyclePeople()` at **(101, 100)**; with no bodies
+at all, `reset()` put it back at the **spawn (4032, 1152)**. At 390×844 the
+camera bar shows the cycle control with two groups and only the four original
+buttons with one (`docs/verification/s106-camera-bar-two-groups.png`, a crop of
+the bar at 75 % zoom; no world body is faked in the image).
+
+**Files.** `apps/web/src/render/people.ts` (new), `apps/web/src/render/world.ts`
+(anchors, `reset`, `cyclePeople`, `Home`/`F`, `FrameInfo.people`), `App.tsx`
+(the secondary control), `Minimap.tsx` (group marks), `i18n.ts`, `styles.css`
+(44 px touch targets), `apps/web/test/people.test.ts` (7 tests), README §4/§6,
+MEASURE.md.
+
+**Verification.** CI (the only builder and tester): run **47108997021** on
+`main` (`bda266b`), green end to end in **6 min 53 s** — typecheck, four shards
+**122 test files, 0 failed** (31 / 31 / 31 / 29), `build`, both `linux/amd64`
+images. `./scripts/deploy.sh` inspected `:latest` as `bda266b` on both images,
+restarted the stack and read back `running revision bda266b7960e`; `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` **11 416 events**, digest
+`ab627ac9735bc1f6`, `backup.lastError: null`. The deployed bundle carries the
+logic (`count-h.count||h.x-f.x||h.y-f.y`, the anchor sort; `peopleAnchors` over
+`[...this.bodies.values()]`). An idle run on that world moved tick
+**171 071.55 → 171 087.95** (+16.4 simulated minutes in 82 s wall) and grew the
+chronicle **11 440 → 11 443 events**.
 
 ### 2026-12-03, session 105 — a phone opens at the zoom the table promises, and the ground debt was a phantom
 
