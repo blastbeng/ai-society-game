@@ -15,6 +15,7 @@ import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
 import { SCAR, charGround, faceTint, groundTint, scarDecals, type ScarTileInput } from './scar';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
 import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, defaultZoomFor, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
+import { PEOPLE_CLUSTER_TILES, peopleAnchors, type PeopleAnchor } from './people';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type SkyPhase, type SkyState } from './sky';
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
@@ -371,6 +372,14 @@ export interface FrameInfo {
   warp: number;
   zoom: number;
   humanPx: number;
+  /**
+   * Where the living are, most populated first — the places the home control
+   * goes and the secondary control cycles. Empty when nobody is alive (a fresh
+   * planet, a preview), which is when home falls back to the spawn.
+   */
+  people: PeopleAnchor[];
+  /** Which anchor the camera last went to (0 until the player cycles). */
+  peopleAt: number;
 }
 
 /** One inhabitant as the map needs it: a body on the ground, nothing more. */
@@ -515,6 +524,13 @@ export interface EngineOptions {
   seed: number;
   spawn: SpawnPoint;
   simMinutes: number;
+  /**
+   * Tiles across one grouping cell of the people anchors (`PEOPLE_CLUSTER_TILES`
+   * when absent). A parameter and not a constant inside the engine, because the
+   * size of a "group" is a product decision: a huddle around a fire is one cell,
+   * and two bands a walk apart must stay two.
+   */
+  peopleClusterTiles?: number;
   /**
    * Frames per second the map may draw, `Infinity` for as many as the machine
    * can. It defaults to `FPS_DEFAULT` (30): the cap is the player's setting, and
@@ -744,6 +760,17 @@ export class WorldEngine {
   private cacheLimit = MIN_CHUNK_CACHE;
   private pending = new Set<string>();
   private zoom: ZoomLevel = DEFAULT_ZOOM;
+  /**
+   * The living, grouped into the places the camera can go, recomputed from the
+   * bodies of every tick. They are not stored in the world and not sent by the
+   * server: the positions already travel with the tick, and an anchor is a way of
+   * looking at them, not a fact the world has to keep.
+   */
+  private anchors: PeopleAnchor[] = [];
+  /** Which anchor the camera last went to; 0 is the most populated group. */
+  private peopleAt = 0;
+  /** Tiles across one grouping cell (`PEOPLE_CLUSTER_TILES` unless the screen says otherwise). */
+  private readonly clusterTiles: number;
   private camX: number;
   private camY: number;
   private camLevel: number;
@@ -974,6 +1001,7 @@ export class WorldEngine {
     this.opts = opts;
     this.seed = opts.seed;
     this.spawn = opts.spawn;
+    this.clusterTiles = opts.peopleClusterTiles ?? PEOPLE_CLUSTER_TILES;
     this.simMinutes = opts.simMinutes;
     this.asset = buildTextures();
     this.art = new Art(this.asset);
@@ -2084,6 +2112,12 @@ export class WorldEngine {
     }
     if (this.followId && !this.bodies.has(this.followId)) this.followId = null;
     if (this.askedId && !this.bodies.has(this.askedId)) this.askedId = null;
+    // Where the living are, read off the bodies that just arrived: the home
+    // control has to follow a band that walked away from the spawn, and the
+    // secondary control has to offer the other groups. It is a grouping of
+    // positions the world already sent, never a place the screen invents.
+    this.anchors = peopleAnchors([...this.bodies.values()].map((item) => item.view), this.clusterTiles);
+    if (this.peopleAt >= this.anchors.length) this.peopleAt = 0;
     this.refreshMarkers();
     this.applyBodyLighting();
   }
@@ -3925,6 +3959,8 @@ export class WorldEngine {
       // clamped to `MIN_HUMAN_PX`, and the diagnostics panel must report what is
       // actually on screen.
       humanPx: bodyScreenPx(this.zoom),
+      people: this.anchors,
+      peopleAt: this.peopleAt,
     });
   }
 
@@ -4330,14 +4366,18 @@ export class WorldEngine {
       case '-': case '_':
         this.stepZoom(-1); break;
       // F toggles the follow camera on the selected body; with nobody selected
-      // it does what it always did and takes the camera home.
+      // it takes the camera where the people are, without touching the zoom.
       case 'f': case 'F':
         if (this.followId) this.followBody(null);
         else if (this.selectedId) this.followBody(this.selectedId);
-        else this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
+        else {
+          this.peopleAt = 0;
+          if (!this.goToPeople(0)) this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
+        }
         break;
+      // Home is the Home button: the people, at this screen's default zoom.
       case 'Home':
-        this.focus(this.spawn.x, this.spawn.y, this.camLevel, true); break;
+        this.reset(); break;
       default:
         handled = false;
     }
@@ -4437,14 +4477,54 @@ export class WorldEngine {
     this.zoomTo(ZOOM_LEVELS[Math.max(0, i - 1)], this.app.screen.width / 2, this.app.screen.height / 2);
   }
 
+  /**
+   * Home: where the people are, at the default zoom of this screen.
+   *
+   * The spawn is a fact of the generation, not of the population — the first
+   * band walks away from it, and a Home that always returned there would show an
+   * empty meadow the moment they did. Home therefore goes to the first anchor
+   * (the most populated group) and falls back to the spawn only when nobody is
+   * alive, which on a fresh planet is the truth.
+   */
   reset(): void {
     if (isOverviewZoom(this.zoom)) this.rebuildForBand();
     // Home returns to the default of *this screen*, the same function the first
     // frame reads: on a phone the home view is 0.75×, not the desktop's 1×.
     this.zoom = defaultZoomFor(this.app.screen.width);
-    this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
+    this.peopleAt = 0;
+    if (!this.goToPeople(0)) this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
     this.syncCameraFromLayer();
     this.emitStatus();
+  }
+
+  /**
+   * The next group of people, for the secondary control.
+   *
+   * It keeps the zoom the player chose — the point is to move between places,
+   * not to reset the view — and it does nothing when there is only one group: a
+   * control that cycles a list of one would lie about how many places there are.
+   */
+  cyclePeople(): void {
+    if (this.anchors.length < 2) return;
+    this.peopleAt = (this.peopleAt + 1) % this.anchors.length;
+    this.goToPeople(this.peopleAt);
+    this.syncCameraFromLayer();
+    this.emitStatus();
+  }
+
+  /** Go to one anchor; false when there is no such anchor. */
+  private goToPeople(index: number): boolean {
+    const anchor = this.anchors[index];
+    if (!anchor) return false;
+    // A camera moved by hand is a decision to look elsewhere: the lock breaks.
+    if (this.followId) this.followBody(null);
+    // The level comes from the generator, not from the loaded ring: a group two
+    // hundred tiles away is not in the chunks the camera is about to leave, and
+    // guessing the old camera's height would put the new place at the wrong
+    // elevation for the first frame.
+    const level = tileAt(this.seed, Math.round(anchor.x), Math.round(anchor.y), this.shifts).level;
+    this.focus(anchor.x, anchor.y, level, true);
+    return true;
   }
 
   /**

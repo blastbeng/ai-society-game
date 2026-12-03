@@ -668,6 +668,27 @@ Follow camera (`apps/web/src/render/follow.ts` and `setViewInset` in
 | `FOLLOW_TAU_MS` | `120` | time constant of the pursuit: 63 % of the remaining distance per 120 ms, whatever the frame rate |
 | `VIEW_INSET_MAX` | `65 %` of the viewport | the strip a bottom panel may reserve before the frame it describes would be swallowed |
 
+Camera home (`apps/web/src/render/people.ts`):
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `PEOPLE_CLUSTER_TILES` | `24` | the grid cell that groups the living into places; neighbouring cells merge (8-way), so a camp reads as one group and two bands a day's walk apart stay two. Not a cap: it groups, it never hides a body |
+
+**Home goes where the people are.** The spawn is a fact of the generation; the
+population walks away from it, and a Home button that always returned there
+showed an empty meadow the moment the first band moved. The engine groups the
+living bodies of the current tick (`peopleAnchors`, pure and total) into
+anchors — each anchored on the body nearest the group's centroid, so the camera
+lands on a person and not on the middle of an empty ring of huts — sorted by
+population. The Home button and the `Home` key go to the first anchor (falling
+back to the spawn only when nobody is alive, which is the truth on a fresh
+planet), and when there is more than one group a second control appears in the
+camera bar and cycles them, keeping the zoom the player chose. The minimap marks
+the groups, the most populated with the gold diamond the spawn used to wear.
+Nothing is stored: an anchor is a way of looking at positions the tick already
+carries, never a "main camp" the world would have to keep (and never a change to
+the world's spawn, which is a generation parameter).
+
 The open ontology (`ONTOLOGY` in `packages/world/src/params.ts`; the facts and
 outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 

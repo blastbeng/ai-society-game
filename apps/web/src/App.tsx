@@ -1048,13 +1048,13 @@ export default function App() {
 
           {layers.minimap && frame && spawnPoint && (
             <div className="map-bottom-left">
-              <Minimap seed={world!.seed} center={{ x: frame.camera.x, y: frame.camera.y }} zoom={frame.zoom} spawn={spawnPoint} />
+              <Minimap seed={world!.seed} center={{ x: frame.camera.x, y: frame.camera.y }} zoom={frame.zoom} spawn={spawnPoint} people={frame.people} />
             </div>
           )}
 
           <div className="help-line">{t.controls}</div>
 
-          <div className="map-controls" role="group" aria-label={t.zoom}>
+          <div className="map-controls" role="group" aria-label={t.mapControls}>
             <button onClick={() => engineRef.current?.zoomIn()} title={`${t.zoom} +`} aria-label={`${t.zoom} +`}><PlusIcon /></button>
             <span className="zoom-readout">{Math.round((frame?.zoom ?? 1) * 100)}%</span>
             <button onClick={() => engineRef.current?.zoomOut()} title={`${t.zoom} −`} aria-label={`${t.zoom} −`}><MinusIcon /></button>
@@ -1069,6 +1069,15 @@ export default function App() {
             >
               <TargetIcon />
             </button>
+            {((frame?.people.length ?? 0) > 1) && (
+              <button
+                onClick={() => engineRef.current?.cyclePeople()}
+                title={`${t.nextGroup} (${(frame?.peopleAt ?? 0) + 1}/${frame?.people.length ?? 0})`}
+                aria-label={`${t.nextGroup} (${(frame?.peopleAt ?? 0) + 1}/${frame?.people.length ?? 0})`}
+              >
+                <InhabitantsIcon />
+              </button>
+            )}
             <button onClick={() => engineRef.current?.reset()} title={t.recentre} aria-label={t.recentre}><TargetIcon /></button>
           </div>
 

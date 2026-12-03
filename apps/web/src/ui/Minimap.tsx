@@ -1,12 +1,21 @@
 import { useEffect, useRef } from 'react';
 import { BIOMES, classifyBiome, sampleTerrain, waterAt, type SpawnPoint } from '@ais/world';
 import { parseHex } from '../render/paint';
+import type { PeopleAnchor } from '../render/people';
 
 interface Props {
   seed: number;
   center: { x: number; y: number };
   zoom: number;
   spawn: SpawnPoint;
+  /**
+   * Where the living are, most populated first. The gold diamond used to mark
+   * the spawn; it marks the people now, because that is where Home goes and a
+   * spawn marker over an empty meadow is a marker of a place nobody lives in.
+   * Every other group gets a softer mark, so a split band is visible before the
+   * secondary control is pressed.
+   */
+  people?: PeopleAnchor[];
   size?: number;
 }
 
@@ -17,16 +26,19 @@ const N = 80;
  * screen-space u = x - y, v = x + y, so its top edge is north just like the
  * compass and the shadows.
  */
-export function Minimap({ seed, center, zoom, spawn, size = 178 }: Props) {
+export function Minimap({ seed, center, zoom, spawn, people, size = 178 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const last = useRef({ x: 1e9, y: 1e9, zoom: 0, time: 0 });
+  const last = useRef({ x: 1e9, y: 1e9, zoom: 0, time: 0, people: '' });
+  // A group that moves or merges must repaint the map even while the camera is
+  // still: the marks are read from this string, not from the camera.
+  const peopleKey = (people ?? []).map((a) => `${Math.round(a.x)},${Math.round(a.y)},${a.count}`).join('|');
 
   useEffect(() => {
     const now = performance.now();
-    const moved = Math.abs(center.x - last.current.x) + Math.abs(center.y - last.current.y) > 10 || last.current.zoom !== zoom;
+    const moved = Math.abs(center.x - last.current.x) + Math.abs(center.y - last.current.y) > 10 || last.current.zoom !== zoom || last.current.people !== peopleKey;
     if (!moved) return;
     if (now - last.current.time < 900) return;
-    last.current = { x: center.x, y: center.y, zoom, time: now };
+    last.current = { x: center.x, y: center.y, zoom, time: now, people: peopleKey };
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -108,9 +120,20 @@ export function Minimap({ seed, center, zoom, spawn, size = 178 }: Props) {
         ctx.stroke();
       }
     };
-    mark(spawn.x, spawn.y, 'rgba(240,196,112,.95)', true);
+    const groups = people ?? [];
+    // The crowd last, so the mark of the group Home goes to is on top.
+    for (let i = groups.length - 1; i >= 1; i--) {
+      mark(groups[i].x, groups[i].y, 'rgba(240,196,112,.55)', false);
+    }
+    if (groups.length) mark(groups[0].x, groups[0].y, 'rgba(240,196,112,.95)', true);
+    // Nobody alive (a fresh planet, a preview): the spawn is still the one place
+    // the screen can honestly point at.
+    else mark(spawn.x, spawn.y, 'rgba(240,196,112,.95)', true);
     mark(center.x, center.y, 'rgba(233,244,248,.92)', false);
-  }, [seed, center.x, center.y, zoom, spawn.x, spawn.y]);
+    // `peopleKey` is the identity of the group list; the array itself is a new
+    // object every tick and would run the effect for nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed, center.x, center.y, zoom, spawn.x, spawn.y, peopleKey]);
 
   return (
     <div className="minimap" style={{ width: size, height: size }}>
