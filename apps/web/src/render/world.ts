@@ -14,7 +14,7 @@ import { Art, buildTextures, isSnowyBiome, waterTint, GROUND_VARIANTS, SHADOW_RA
 import { FLAME_REPAINT_MS, SCAR_CHUNKS_PER_FRAME, burnPaintDue } from './burn';
 import { SCAR, charGround, faceTint, groundTint, scarDecals, type ScarTileInput } from './scar';
 import { groundWash, pickClearDue, pickPaintDue, visibleMarks } from './pick';
-import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
+import { DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, GROUND_ANCHOR_Y, HUMAN_HEIGHT_PX, TILE_W, TILE_H, LEVEL_PX, ZOOM_LEVELS, bodyScreenPx, clampZoom, defaultZoomFor, depthOf, groundRunToScreen, isOverviewZoom, isoX, isoY, screenToTileLevelled, type ZoomLevel } from './iso';
 import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type SkyPhase, type SkyState } from './sky';
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
@@ -967,6 +967,10 @@ export class WorldEngine {
 
   constructor(app: Application, opts: EngineOptions) {
     this.app = app;
+    // The first frame opens at the default the screen calls for (0.75× on a
+    // phone, 1× on the desk). The field's initialiser is the desktop number; the
+    // camera is chosen here because only now is the surface's width known.
+    this.zoom = defaultZoomFor(app.screen.width);
     this.opts = opts;
     this.seed = opts.seed;
     this.spawn = opts.spawn;
@@ -4435,7 +4439,9 @@ export class WorldEngine {
 
   reset(): void {
     if (isOverviewZoom(this.zoom)) this.rebuildForBand();
-    this.zoom = DEFAULT_ZOOM;
+    // Home returns to the default of *this screen*, the same function the first
+    // frame reads: on a phone the home view is 0.75×, not the desktop's 1×.
+    this.zoom = defaultZoomFor(this.app.screen.width);
     this.focus(this.spawn.x, this.spawn.y, this.camLevel, true);
     this.syncCameraFromLayer();
     this.emitStatus();

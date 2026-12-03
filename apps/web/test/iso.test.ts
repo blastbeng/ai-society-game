@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ZOOM, DEPTH_LAYERS, DEPTH_PER_TILE, HUMAN_HEIGHT_PX, LEVEL_PX, MAX_ZOOM_OUT,
-  MIN_HUMAN_PX, PLAY_ZOOM_MIN, TILE_CENTRE_Y, TILE_H, TILE_W, ZOOM_LEVELS, bodyScreenPx,
-  clampZoom, depthOf, isOverviewZoom, isoX, isoY, screenToTile, screenToTileCentre,
-  screenToTileLevelled,
+  MIN_HUMAN_PX, MOBILE_BREAKPOINT_PX, MOBILE_DEFAULT_ZOOM, PLAY_ZOOM_MIN, TILE_CENTRE_Y,
+  TILE_H, TILE_W, ZOOM_LEVELS, bodyScreenPx, clampZoom, defaultZoomFor, depthOf,
+  isOverviewZoom, isoX, isoY, screenToTile, screenToTileCentre, screenToTileLevelled,
 } from '../src/render/iso';
 
 describe('a person is a person at every zoom level', () => {
@@ -39,6 +39,28 @@ describe('a person is a person at every zoom level', () => {
     expect(isOverviewZoom(PLAY_ZOOM_MIN)).toBe(false);
     expect(clampZoom(0.02)).toBe(0.1);
     expect(clampZoom(9)).toBe(2);
+  });
+
+  it('opens at the default the screen calls for: 0.75x on a phone, 1x on the desk', () => {
+    // The documented pair (README §4, §"Scale, legibility and following an NPC"):
+    // a 390 x 844 phone opens at 0.75x, a desktop at 1x. The engine reads this
+    // function for its first frame and for Home; it is pure, so the pair is a test
+    // and not a screenshot somebody has to remember.
+    expect(MOBILE_BREAKPOINT_PX).toBe(620);
+    expect(MOBILE_DEFAULT_ZOOM).toBe(0.75);
+    expect(defaultZoomFor(390)).toBe(MOBILE_DEFAULT_ZOOM);
+    expect(defaultZoomFor(360)).toBe(MOBILE_DEFAULT_ZOOM);
+    expect(defaultZoomFor(620)).toBe(MOBILE_DEFAULT_ZOOM);
+    expect(defaultZoomFor(621)).toBe(DEFAULT_ZOOM);
+    expect(defaultZoomFor(1600)).toBe(DEFAULT_ZOOM);
+    // A width that is not a number is a desk, never a crash.
+    expect(defaultZoomFor(Number.NaN)).toBe(DEFAULT_ZOOM);
+    expect(defaultZoomFor(Number.POSITIVE_INFINITY)).toBe(DEFAULT_ZOOM);
+    // Both are shipped steps, and the phone's default keeps its own floor: a
+    // person is 48 px at 0.75x, above the 36 px default-zoom floor.
+    expect(ZOOM_LEVELS).toContain(MOBILE_DEFAULT_ZOOM);
+    expect(bodyScreenPx(MOBILE_DEFAULT_ZOOM)).toBe(48);
+    expect(bodyScreenPx(MOBILE_DEFAULT_ZOOM)).toBeGreaterThanOrEqual(36);
   });
 
   it('keeps integer and half-integer pixel scaling in the play band', () => {

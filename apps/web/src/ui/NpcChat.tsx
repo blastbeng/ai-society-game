@@ -8,6 +8,7 @@ import { actionLabel } from './BodySheet';
 import { CloseIcon, ColdIcon, DropIcon, FoodIcon, HeatIcon, InfoIcon, SendIcon, TargetIcon } from './Icons';
 import { refusalText } from './refusal';
 import { chatRows, clockLabel, warmthAt } from './chat';
+import { MOBILE_BREAKPOINT_PX } from '../render/iso';
 
 /**
  * The conversation with one body.
@@ -48,7 +49,8 @@ function toneOf(value: number): 'good' | 'warn' | 'bad' {
 
 /** The phone: the window covers the screen and the header is a handle. */
 function narrowScreen(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches;
+  return typeof window !== 'undefined' &&
+    window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`).matches;
 }
 
 /** How far a header must be pulled down before letting go closes the window. */

@@ -551,7 +551,9 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `ZOOM_LEVELS` | `0.1, 0.25, 0.5, 0.75, 1, 1.5, 2` | discrete steps; **10 % is the widest the camera goes** |
 | `PLAY_ZOOM_MIN` | `0.5` | below it the view is the *overview band* (painted map, see below) |
 | `MAX_ZOOM_OUT` | `0.1` | `ZOOM_LEVELS[0]`, bound by the product requirement (10 %) |
-| `DEFAULT_ZOOM` | `1` | `0.75` on mobile 390×844 |
+| `DEFAULT_ZOOM` | `1` | the desktop's first frame (`defaultZoomFor(> 620 px)`) |
+| `MOBILE_DEFAULT_ZOOM` | `0.75` | the phone's first frame and its Home: a person is 48 px, the view is 8.5 tiles wide |
+| `MOBILE_BREAKPOINT_PX` | `620` | the width at which the compact interface and the phone's camera default begin (one constant, read by the engine, `App.tsx` and `NpcChat`) |
 | `MAP_TEXEL_PX` | `8` / `4` | world px per overview texel: `8` at 10 %, `4` at 25 % (`mapTexelFor`) |
 | `MAP_SMOOTH` | `1` / `0.35` | blend of the tile colours in the overview: full at 10 % (no 45° coastline), light at 25 % (edges stay sharp) |
 | `BUILD_BUDGET_MS` | `6` | frame time allowed for turning generated chunks into sprites |
@@ -2462,18 +2464,26 @@ host itself.
   neighbours **p90 4.05 → 2.30 luma**, **p99 12.81 → 7.97**, tone spread 52.9 →
   34.1. `LEVEL_STEPS` was refused (it rewrites the elevation field of every saved
   world for a drawing bug) and the 2×1 dither was not needed.
-- **The per-tile ground canvas is still visible on a dry prairie** (declared
-  2026-12-02, session 104). Each tile's ground is baked on its own canvas and cut
-  by the organic diamond mask (`drawGround`, `textures.ts`), so the diamond edges
-  and the patterns inside them do not continue across a tile boundary: on a
-  prairie at 1× they read as faint diagonal stripes. Two controls located it and
-  both are worth keeping for whoever fixes it: with the whole lighting pass
-  switched off the stripes stay, and with every tile's tint forced to one value
-  they stay — so it is a **texture-blending** question (patches that cross tile
-  edges, or a blended ground), not a shading one and not the palette. Measured on
-  the prairie hillside (`s104-hill-after-1200.png`): **2.8 luma at p90**. The
-  *overview* band keeps its own texel shading (`farmap.ts`): at 10–25 % a tile is
-  one texel, where a per-tile value is a dither and not a band.
+- ~~**The per-tile ground canvas is still visible on a dry prairie.**~~ **Closed
+  2026-12-03, session 105 — it is not a texture defect; it is the sum of the three
+  fields that shade the ground.** Session 104's two controls each removed *one*
+  of the remaining sources, so each left the stripes and the verdict
+  over-attributed them to the bake (`drawGround`, `textures.ts`). Re-run as a
+  full decomposition (one-line edits, recorded in MEASURE.md): the bake flattened
+  to its base colour leaves the stripes (tint and light untouched); forcing every
+  tile's tint to one value leaves them (bake and light untouched);
+  `HILLSHADE_RANGE` and `GROUND_SLOPE_SHADE` at 0 leaves them (bake and tint
+  untouched); **all three at once makes the prairie one flat colour**, and at 2×
+  the same view shows no diamond edge (`s105-ground-2x-1200.png`). The 2.8 luma
+  at p90 on the hillside is the ordinary relief light, the slow `Tile.tone` field
+  and the bake's own detail — each legitimate and each wanted — so no
+  ground-blending rewrite is justified. The variant field does not paint a tone
+  either: the ten baked variants of a biome span only **1.2–3.1 luma** of mean
+  brightness. What is real and remains open is the **biome palette step at an
+  ecotone** (29 luma between a prairie and a steppe tile at the boundary), which
+  needs a blend between biomes and is a unit of its own. The *overview* band
+  keeps its own texel shading (`farmap.ts`): at 10–25 % a tile is one texel,
+  where a per-tile value is a dither and not a band.
 - **A tall fall's crest is a bright staircase against dark water.** At 2× (see
   `waterfall-2x-1200.png`) the 1:2 stepped silhouette of the face is visible as
   notches where the near-white crest meets the deep sea. The crest was moved one

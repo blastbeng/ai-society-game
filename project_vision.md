@@ -7535,3 +7535,39 @@ a per-tile value is a dither and not a band — and it now lights a slope from t
 same side as the play band. And the terraces remain what they always were: the
 drawn quantisation of a continuous field, which is the price of cliffs,
 waterfalls and the isometric elevation faces the projection needs.
+
+## Session 105 — the camera's default belongs to the screen, and a debt that was a phantom (2026-12-03)
+
+**Decision — the first frame's zoom is a function of the surface it opens on.**
+`DEFAULT_ZOOM` (1×) is the desktop's; a phone at or below `MOBILE_BREAKPOINT_PX`
+(620) opens at `MOBILE_DEFAULT_ZOOM` (0.75×), and Home returns to *that* screen's
+default, not to the desk's. The function is pure (`defaultZoomFor(width)` in
+`apps/web/src/render/iso.ts`), so the documented pair is a unit test and not a
+screenshot somebody has to remember, and the breakpoint is one constant read by
+the engine, `App.tsx` and `NpcChat` instead of three copies of `620`. The reason
+is the constitution's own: a 390 px screen at 1× shows six tiles across, and the
+answer to "show me more world" is widening the camera, never shrinking the people
+— 0.75× still draws an adult 48 px tall, above the 36 px floor. Trade-off: a phone
+in landscape (width > 620) opens at 1×, because the width is the surface; the
+player changes it with the wheel/pinch/± keys as before, and nothing is persisted
+yet, so a reload returns to the default (a remembered zoom is a separate unit and
+would need a documented storage key).
+
+**Decision — the "per-tile ground canvas" debt is closed as not a defect; the
+real next art unit is the ecotone palette step.** Session 104 declared the faint
+diagonal stripes on a dry prairie to be the per-tile bake, on the strength of two
+controls that each removed one of the remaining sources. A full decomposition
+(the bake flattened; the tint forced; the lighting pass at zero; then all three)
+shows the stripes are the **sum** of the relief light, the continuous `Tile.tone`
+field and the bake's own detail: each alone leaves them, the three together make
+the prairie one colour, and a 2× frame of the same view shows no diamond edge.
+The ten variants of a biome also carry no tone (1.2–3.1 luma of mean brightness
+between them). So no ground-blending rewrite is justified, and the rule the
+session writes down is the method, not the verdict: **a control must remove every
+candidate source, or it only moves the suspicion.** What the audit did find is
+the genuine defect the eye can name: adjacent tiles either side of a
+prairie/steppe boundary differ by **29 luma** — a palette step where the
+constitution asks for an ecotone. Blending two biome grounds (or a continuous
+palette read from the climate fields, not the discrete biome label) is the next
+unit of this line, and it must be measured the same way: the step across the
+boundary before and after.

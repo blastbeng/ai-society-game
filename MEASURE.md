@@ -7,6 +7,73 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 105 — audits (2026-12-03)
+
+- **Unit of work.** `DEFAULT_ZOOM` is documented as 1× on the desk and 0.75× on a
+  390×844 phone (README §4; the scale table of the constitution), and the engine
+  opened every surface at 1×. A one-line camera default is small, observable and
+  binding, so it is the unit; the ground debt of session 104 was re-tested in the
+  same session because the test cost minutes and the declaration was load-bearing
+  (it named the next art unit).
+- **What was wrong.** `WorldEngine.zoom` was initialised from `DEFAULT_ZOOM` and
+  `reset()` restored `DEFAULT_ZOOM`; `app.screen.width` was never consulted. The
+  mobile frame's readout said **100 %** (`s105-mobile-before-390.png`).
+- **What it is now.** `defaultZoomFor(width)` in `apps/web/src/render/iso.ts`:
+  ≤ `MOBILE_BREAKPOINT_PX` (620) → `MOBILE_DEFAULT_ZOOM` (0.75), else
+  `DEFAULT_ZOOM` (1); non-finite widths are the desk. Constructor + `reset()` use
+  it. `App.tsx`/`NpcChat` read the same constant instead of a second `620`.
+- **Measured.** Same preview, seed `2062088885`, camera `4130,1242`, frozen solar
+  minute, 390×844: readout **100 % → 75 %**, visible width **6 → 8.5 tiles**
+  (`s105-mobile-before-390.png` → `s105-mobile-after-390.png`); 1600×1000 opens
+  at **100 %** (`s105-desktop-after-1600.png`). `bodyScreenPx(0.75)` = **48 px**,
+  floor 28/36. No simulation value moved.
+- **The ground-residue controls (session 104's debt, re-run).** One-line edits,
+  same seed/camera/clock, 1200×800, ground region only; means over the frame:
+  1. bake flattened to its base colour, tint+light on → `mean |Δ|` vs the shipping
+     frame 3.0 luma, **stripes stay** (`/tmp` copy only: the control is a
+     temporary edit, not a shipped feature);
+  2. every tile's tint forced to one value, bake+light on → 4.4 luma, **stripes
+     stay**;
+  3. `HILLSHADE_RANGE = GROUND_SLOPE_SHADE = 0`, bake+tint on → 7.3 luma,
+     **stripes stay**;
+  4. **all three at once** → the prairie is one flat colour; at ×3 contrast the
+     frame shows no band, and a 2× frame of the same view
+     (`s105-ground-2x-1200.png`) shows no diamond edge.
+  The ten baked ground variants of one biome span **1.2–3.1 luma** of mean
+  brightness (atlas read directly from `art.textures`), so the variant field does
+  not paint a tone. The one real step found: adjacent tiles on opposite sides of a
+  prairie/steppe boundary differ by **29 luma at p90 44** — an ecotone with no
+  blend, declared in README §8 as the next art unit. **No ground code changed.**
+- **Cap audit** (`git diff -U0 | grep '^+'` for `cap`, `MAX_`, `slice(`, `limit`):
+  **zero added**. The tree has 444 occurrences, all unchanged and all documented
+  as budgets (attention `ATTENTION_MAX`, perception cache size, tool extents,
+  renderer section budgets, label lengths), never a cap on the simulated state.
+- **Sandbox audit** (`grep -rniE 'objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending'` over
+  `apps/web/src`, `apps/server/src`, `packages/world/src`): every hit legitimate —
+  `score` in `spawn.ts`/`types.ts`/`App.tsx` is the spawn-suitability number,
+  the rest are comments saying a memory/policy/death is *not* a score or a game
+  over (`Memories.tsx`, `sim.ts`, `app.ts`, `params.ts`, `extinct.ts`,
+  `Drawers.tsx`), plus `pending`/`sending`/`ending flat` (an anatomical note). No
+  UI asks the player for a goal, no state machine ends the world.
+- **Idle run.** The deployed world untouched: tick **168 878.95 → 168 938.25**
+  (+59.3 simulated minutes in 75 s of wall clock), chronicle **10 963 → 10 970
+  events**, digest `b28af10711450046 → d66c715fc68f164f`, backup `lastError:
+  null`, `history: 3`. The world grows with nobody playing.
+- **2D isometric audit** (`grep -rniE 'three\.js|babylon|PerspectiveCamera|
+  OrbitControls|WebGLRenderer|voxel|cube grid|blocky'` over `apps/web/src` and
+  `apps/web/package.json`): **0**. No renderer, projection, elevation or sprite
+  scale touched; the diff is a zoom default and two breakpoint readings.
+- **Scale audit.** The new test holds the floors at every `ZOOM_LEVELS` step
+  (unchanged) and the new default: 0.75× → 48 px ≥ 28, ≥ 36; the 2× follow floor
+  is still 128 px. Population does not enter the scale (unchanged). `Follow` is
+  untouched and the screenshots show a person-sized world.
+- **Hosts.** No GPU host was used: the unit is a camera default and the gate is a
+  still at two viewports. Screenshots came from the repository harness
+  (`scripts/capture.mjs`, Chromium 156 / SwiftShader) against a dev web pointed at
+  the live world's public hint; CI is the only place the tree was built and tested.
+  The CI run, both images and the deploy are recorded in README §6.
+
 ### Session 104 — audits (2026-12-02)
 
 - **Unit of work.** The oldest open art debt in the tree: *"the meadow still reads

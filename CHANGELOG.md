@@ -11,6 +11,22 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-03, session 105): **a phone opens at the zoom the table
+  promises.** `DEFAULT_ZOOM` was documented as *1× on the desk, 0.75× on a phone
+  (390×844)*, but `WorldEngine` set `this.zoom = DEFAULT_ZOOM` — 1× — on every
+  surface, so the first frame of a 390 px screen showed six tiles across and the
+  zoom readout said **100 %**. `defaultZoomFor(width)` (`iso.ts`) now answers the
+  documented pair from one constant (`MOBILE_BREAKPOINT_PX` 620, also read by the
+  compact layout in `App.tsx`/`NpcChat`), the constructor and Home both use it,
+  and `iso.test.ts` pins 390 → 0.75 / 620 → 0.75 / 621 → 1 / 1600 → 1 plus the
+  48 px body at 0.75×. Measured on the preview at the spawn, same seed, camera and
+  clock: the mobile frame's readout **100 % → 75 %**, eight and a half tiles
+  across instead of six, and the desktop frame still 100 %. In the same session
+  the oldest declared ground debt was re-tested and **closed as not a defect**
+  (README §8): the stripes are the sum of relief light, `Tile.tone` and texture,
+  none of which alone draws the diamond, so no texture rewrite was made. What the
+  audit did find is the real next art unit: a **29-luma palette step at a biome
+  boundary**, an ecotone with no blend.
 - Fixed (2026-12-02, session 104): **the meadow stopped reading as a hedge maze.**
   Four separate lines of code were all making the same mistake — reading the
   *step of a terrace* as the *slope of a hill*: the light was cast with each
@@ -757,6 +773,67 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-03, session 105 — a phone opens at the zoom the table promises, and the ground debt was a phantom
+
+**What was wrong.** The scale table is binding and says `DEFAULT_ZOOM` is **1× on
+the desk and 0.75× on a 390×844 phone** (README §4, §"Scale, legibility and
+following an NPC"). The engine had one number for every surface: `WorldEngine`'s
+field was `DEFAULT_ZOOM` and `reset()` restored `DEFAULT_ZOOM` again, so a phone's
+first frame was 1× and its zoom readout printed **100 %**. At 390 px that is six
+tiles across — a keyhole over a world whose whole point is that one can see it —
+while 0.75× shows eight and a half and still draws an adult **48 px** tall, well
+above the 28 px floor.
+
+**What it is now.** One pure, total function in `iso.ts`:
+`defaultZoomFor(screenWidth)` returns `MOBILE_DEFAULT_ZOOM` (0.75) at or below
+`MOBILE_BREAKPOINT_PX` (620) and `DEFAULT_ZOOM` (1) above it; a width that is not
+a number is a desk, never a crash. The engine's constructor uses it for the first
+frame and `reset()` (Home) uses it again, so the home view belongs to *this*
+screen rather than to the last one. The breakpoint is one constant now: `App.tsx`
+and `NpcChat` had `620` twice in `matchMedia` strings and read the constant
+instead, so the camera's default and the compact layout cannot drift apart.
+
+**Measured.** The preview page at the spawn, seed `2062088885`, camera
+`4130,1242`, frozen to the same solar minute, 390×844, before and after
+(`docs/verification/s105-mobile-before-390.png` → `s105-mobile-after-390.png`):
+the zoom readout goes **100 % → 75 %**, the visible width from **6 to 8.5
+tiles**, and no body or prop shrinks (the camera only widens). The same commit on
+1600×1000 still opens at **100 %** (`s105-desktop-after-1600.png`). The test
+`iso.test.ts` holds the pair, the breakpoint, the two non-finite widths and
+`bodyScreenPx(0.75) === 48`.
+
+**The ground debt was a phantom, and the correction is the second unit.** Session
+104 left a declared bug — *"the per-tile ground canvas is still visible on a dry
+prairie"* — with two controls. Both controls removed **one of two** remaining
+sources, so both left the stripes and the verdict blamed the bake. This session
+ran the full decomposition (the three fields one at a time and then together,
+same seed, camera and clock): the stripes survive a flattened bake, survive a
+single forced tint, survive the lighting pass at 0 — and **vanish only when all
+three are off**, at which point the prairie is one colour and the 2× frame shows
+no diamond edge. So the 2.8 luma at p90 is the ordinary relief light + `Tile.tone`
++ the bake's detail, all wanted; the ten variants of a biome span only 1.2–3.1
+luma of mean brightness, so the variant field does not paint a tone. No texture
+rewrite was made. The audit did locate the real remaining defect: a **29-luma
+palette step at a prairie/steppe boundary** — an ecotone with no blend — written
+down in README §8 as the next art unit.
+
+**Files.** `apps/web/src/render/iso.ts` (`MOBILE_BREAKPOINT_PX`,
+`MOBILE_DEFAULT_ZOOM`, `defaultZoomFor`), `apps/web/src/render/world.ts`
+(constructor and `reset()`), `apps/web/src/App.tsx` and
+`apps/web/src/ui/NpcChat.tsx` (the shared breakpoint), `apps/web/test/iso.test.ts`
+(one new test, 13 assertions), `README.md` §4/§8, `MEASURE.md`,
+`docs/verification/s105-*`.
+
+**Verification.** CI (the only builder and tester): typecheck, the four suite
+shards, both bundles and both `linux/amd64` images; the run number and the deploy
+that carried it are in README §6 and MEASURE.md. The screenshots are the
+repository's harness (`scripts/capture.mjs`) against a dev web pointed at the live
+world's *public hint* (`/api/public/world`), Chromium 156 with SwiftShader — no
+GPU host was needed for a camera default. The state digest is untouched by
+construction (nothing under `packages/world` changed): the session's idle probes
+read the deployed world's chronicle growing **10 963 → 10 970 events** in 59.3
+simulated minutes with nobody playing.
 
 ### 2026-12-02, session 104 — a meadow is a slope, not a staircase
 

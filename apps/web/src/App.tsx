@@ -27,6 +27,7 @@ import { Settings, type LayerSettings } from './ui/Settings';
 import {
   FPS_DEFAULT, FPS_STORAGE_KEY, fpsValue, parseFps, setGameFps, type FpsChoice,
 } from './render/framerate';
+import { MOBILE_BREAKPOINT_PX } from './render/iso';
 import { Tutorial } from './ui/Tutorial';
 import { Login } from './ui/Login';
 import {
@@ -376,7 +377,8 @@ export default function App() {
    * what a 390 px screen showed when both were open.
    */
   const narrowScreen = useCallback((): boolean => (
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches
+    typeof window !== 'undefined' &&
+    window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`).matches
   ), []);
 
   // On a phone the inhabitant sheet covers the lower part of the screen. The

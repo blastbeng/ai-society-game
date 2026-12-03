@@ -49,6 +49,34 @@ export const TILE_CENTRE_Y = TILE_H / 2;
 export const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2] as const;
 export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 export const DEFAULT_ZOOM: ZoomLevel = 1;
+/**
+ * The width at which the interface is the compact one (the header drops to its
+ * short form and the rail becomes a bottom bar). It is the same breakpoint the
+ * screen reads (`App.tsx`), kept here so the camera's default and the layout's
+ * cannot drift apart.
+ */
+export const MOBILE_BREAKPOINT_PX = 620;
+/**
+ * The zoom a phone opens at: 0.75×, the documented mobile default (README §4,
+ * §"Scale, legibility and following an NPC").
+ *
+ * A 390 px screen at 1× shows six tiles across — a keyhole — and at 0.75× it
+ * shows eight and a half, while a person is still 48 px tall (the 28 px floor is
+ * untouched). The desktop opens at `DEFAULT_ZOOM`; this is the *first frame*, not
+ * a lock: every ± key and pinch moves away from it as usual.
+ */
+export const MOBILE_DEFAULT_ZOOM: ZoomLevel = 0.75;
+
+/**
+ * The zoom a camera opens at, from the width it opens on. Pure and total, so the
+ * engine's first frame and its Home button ask one function and a test can hold
+ * the documented pair (390 → 0.75, 1600 → 1) without a browser.
+ */
+export function defaultZoomFor(screenWidth: number): ZoomLevel {
+  return Number.isFinite(screenWidth) && screenWidth <= MOBILE_BREAKPOINT_PX
+    ? MOBILE_DEFAULT_ZOOM
+    : DEFAULT_ZOOM;
+}
 /** Lowest zoom of the play band; below it the view is an overview. */
 export const PLAY_ZOOM_MIN: ZoomLevel = 0.5;
 /** 10 % of 1×: the widest the camera goes. */
