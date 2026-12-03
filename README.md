@@ -1139,7 +1139,9 @@ nobody acting and the browser closed moved tick **169 462.80 → 169 530.45**
 11 095 events** (digest `8e6c78ceb83d0ae9 → 512ba2ef66257943`). Numbers in
 [`MEASURE.md`](./MEASURE.md). The documentation commit that follows changes no
 runtime file, so the image the game host runs is still `0eec4a3`: a
-documentation change needs neither a rebuild nor a restart, declared.
+documentation change needs neither a rebuild nor a restart, declared. That
+documentation commit is green in its own run **47090747280** (typecheck, four
+shards, both images — nothing changed in the runtime).
 
 **The verification before it** (2026-12-03, session 104 — in CI and
 nowhere else): run **47005953753** on `main` (`c8d6e8c`), green end to end in
