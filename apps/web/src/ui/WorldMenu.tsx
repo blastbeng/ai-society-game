@@ -4,6 +4,7 @@ import type { GroundPreview } from '../render/world';
 import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld, SessionUser, ShiftView } from '../types';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
+import { MOBILE_BREAKPOINT_PX } from '../render/iso';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
 import { EruptForm, FireForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
@@ -103,7 +104,7 @@ export function WorldMenu({
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     let next: { left: number; top: number };
     if (step !== 'menu') {
-      const narrow = viewport.width <= 620;
+      const narrow = viewport.width <= MOBILE_BREAKPOINT_PX;
       const wanted = {
         left: narrow ? pad : viewport.width - r.width - 16,
         top: narrow ? viewport.height - r.height - pad : 88,

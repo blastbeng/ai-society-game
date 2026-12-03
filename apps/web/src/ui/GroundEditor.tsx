@@ -6,6 +6,7 @@ import {
 } from '@ais/world';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
+import { MOBILE_BREAKPOINT_PX } from '../render/iso';
 import type { GroundPreview } from '../render/world';
 import type { GroundView, PlayerView, ShiftView } from '../types';
 import { refusalText } from './refusal';
@@ -94,7 +95,7 @@ export function GroundEditor({
   /** The strokes of this session that can still be taken back, newest last. */
   const [undo, setUndo] = useState<Array<{ id: string; at: number; volumeM3: number }>>([]);
   const [help, setHelp] = useState<boolean>(
-    () => (typeof window === 'undefined' ? false : window.innerWidth >= 620),
+    () => (typeof window === 'undefined' ? false : window.innerWidth >= MOBILE_BREAKPOINT_PX),
   );
 
   // The tool is in the hand for as long as the editor is open, and the map goes

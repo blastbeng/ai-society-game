@@ -51,9 +51,10 @@ export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 export const DEFAULT_ZOOM: ZoomLevel = 1;
 /**
  * The width at which the interface is the compact one (the header drops to its
- * short form and the rail becomes a bottom bar). It is the same breakpoint the
- * screen reads (`App.tsx`), kept here so the camera's default and the layout's
- * cannot drift apart.
+ * short form and the rail becomes a bottom bar). Every place that asks the
+ * question reads this constant — `App.tsx`, `NpcChat`, the floating world menu
+ * and the ground editor's help default — so the camera's first frame and the
+ * layout's breakpoint cannot drift apart.
  */
 export const MOBILE_BREAKPOINT_PX = 620;
 /**
