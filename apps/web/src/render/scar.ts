@@ -154,10 +154,15 @@ export function charWarmth(kept: number): number {
  * slope and the sun) turned into a colour, warm in the light, cooler in shade,
  * and warmer still where the ground burnt.
  */
-export function groundTint(value: number, wet: boolean, kept: number): number {
+export function groundTint(value: number, wet: boolean, kept: number, dry = 0): number {
   const warm = charWarmth(kept);
-  const r = Math.min(255, Math.round(value * (wet ? 1 : 1.02) * (1 + warm)));
-  const b = Math.max(0, Math.round(value * (wet ? 1.05 : 0.97) * (1 - warm * 0.6)));
+  // Sun-dried ground is the same brightness turned to straw: the red gains what
+  // the blue gives up, continuously, so a patch that is a third dry is a third
+  // of the way there and no edge appears anywhere (`Tile.dry`, session 104 —
+  // the bake used to switch 14 % straw on at a variant boundary).
+  const d = Number.isFinite(dry) ? Math.max(0, Math.min(1, dry)) : 0;
+  const r = Math.min(255, Math.round(value * (wet ? 1 : 1.02) * (1 + warm) * (1 + 0.06 * d)));
+  const b = Math.max(0, Math.round(value * (wet ? 1.05 : 0.97) * (1 - warm * 0.6) * (1 - 0.12 * d)));
   return (r << 16) | (value << 8) | b;
 }
 

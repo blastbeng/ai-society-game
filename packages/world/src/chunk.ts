@@ -1,5 +1,5 @@
 import { BODY, WORLD } from './params';
-import { hash2, valueNoise } from './noise';
+import { hash2, smoothstep, valueNoise } from './noise';
 import { sampleTerrain, levelOfHeight, vegetationNoise } from './terrain';
 import { applyGround, type GroundShift } from './ground';
 import {
@@ -95,8 +95,18 @@ export interface Tile {
   /** Stable per-tile random in [0,1) for art variation. */
   seed: number;
   /** Ground decal variant, chosen from a low-frequency field so that patches
-   * of the same art cover many tiles instead of a per-tile mosaic. */
+   * of the same art cover many tiles instead of a per-tile mosaic. It is a
+   * *pattern* index only: the bake shifts no tone by it (a quantised tone is a
+   * contour map of the field, and a meadow of it is a hedge maze — fixed
+   * 2026-12-02, session 104). */
   paint: number;
+  /**
+   * How sun-dried the ground is, 0..1, from the same low-frequency field that
+   * picks `paint` but **not quantised**: continuous, so the renderer can warm the
+   * tile by a fraction instead of switching a whole variant to straw (a hard edge
+   * between a green tile and a straw one is a stripe across the field).
+   */
+  dry: number;
   /** Slow tonal field in [-1, 1] (one period of a few hundred tiles). The
    * renderer uses it to vary the ground brightness across a meadow or a plain;
    * being low frequency it can never read as a per-tile checkerboard. */
@@ -250,6 +260,11 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
     }
   }
 
+  // The ground's own slow field, read once for both the pattern variant and the
+  // dryness: the same noise, so a patch that is drawn with one variant is the
+  // patch that is drawn a little drier.
+  const pn = valueNoise(seed ^ 0x9a71, x * 0.035, y * 0.035);
+
   return {
     x, y, height, terrainHeight: t.height, level, biome, material, earth,
     temperature: t.temperature, moisture: t.moisture, slope: t.slope,
@@ -257,7 +272,8 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
     // Filled by the block pass at the end of `generateChunk`, over the halo.
     reliefX: t.gradX, reliefY: t.gradY,
     water, waterLevel, tree, rock, shrub, tuft, flower, reed, pebble,
-    seed: h, paint: Math.floor(valueNoise(seed ^ 0x9a71, x * 0.035, y * 0.035) * 10) % 10,
+    seed: h, paint: Math.min(9, Math.max(0, Math.floor(pn * 10))),
+    dry: smoothstep(0.6, 0.95, pn),
     tone: valueNoise(seed ^ 0x7a55, x * 0.0065, y * 0.0065) * 2 - 1,
     edgeRightLevel: level, edgeLeftLevel: level, waterNb: 0,
   };

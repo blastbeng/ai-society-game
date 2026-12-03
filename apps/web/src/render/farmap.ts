@@ -118,8 +118,11 @@ export interface MapLight {
 
 /** The same sun the ground is lit by, in the terms this painter needs. */
 export function mapLight(azimuthDeg: number, altitudeDeg: number, strength: number): MapLight {
+  // The direction *towards* the source, as in `hillshade.ts`: the strategic map
+  // and the play band must light a slope from the same side, or a hill is bright
+  // from above and dark when the camera pulls back.
   const alt = (Math.max(4, altitudeDeg) * Math.PI) / 180;
-  const az = ((azimuthDeg + 180) * Math.PI) / 180;
+  const az = (azimuthDeg * Math.PI) / 180;
   const run = Math.cos(alt) / Math.max(0.18, Math.sin(alt));
   return { lx: Math.sin(az) * run, ly: -Math.cos(az) * run, strength };
 }

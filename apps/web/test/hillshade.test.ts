@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HILLSHADE_MOON_SHARE, HILLSHADE_RANGE, HILLSHADE_SOFTNESS, hillshade, hillshadeRange, lightRun,
+  GROUND_SLOPE_SHADE, GROUND_SLOPE_SOFTNESS, HILLSHADE_MOON_SHARE, HILLSHADE_RANGE,
+  HILLSHADE_SOFTNESS, hillshade, hillshadeRange, lightRun, slopeShade,
 } from '../src/render/hillshade';
+import { shadowGeometry } from '../src/render/sky';
 
 /**
  * The light that gives the ground its shape, held to what it must never do.
@@ -82,6 +84,25 @@ describe('the hillshade of a slope', () => {
     expect(HILLSHADE_MOON_SHARE).toBeLessThan(1);
   });
 
+  it('points at the source, so the slope that faces the sun is the bright one', () => {
+    // The coherence rule of the map: one ephemeris. The ground's light and the
+    // shadow of a thing are the *same* vector with opposite signs — the shade
+    // falls away from the source, the lit slope turns to it — and until session
+    // 104 the ground carried the half-turn the shadows do not have, so a hill was
+    // drawn lit from the side it was not.
+    const noonish = lightRun(50, 180); // the sun in the south
+    expect(noonish.y).toBeGreaterThan(0); // and north is −y
+    expect(lightRun(50, 0).y).toBeLessThan(0);
+    const shadow = shadowGeometry(50, 180, 1, false);
+    const len = Math.hypot(noonish.x, noonish.y);
+    expect(noonish.x / len).toBeCloseTo(-shadow.dirX, 9);
+    expect(noonish.y / len).toBeCloseTo(-shadow.dirY, 9);
+    // A slope rising towards the north faces the southern sun (its surface turns
+    // south): it is the bright one. The same slope under a northern sun is shaded.
+    expect(hillshade(0, -3, noonish)).toBeGreaterThan(1 - HILLSHADE_RANGE / 2);
+    expect(hillshade(0, -3, lightRun(50, 0))).toBeLessThan(1 - HILLSHADE_RANGE / 2);
+  });
+
   it('rakes the ground harder when the light is low', () => {
     const low = lightRun(8, 180);
     const high = lightRun(80, 180);
@@ -95,5 +116,49 @@ describe('the hillshade of a slope', () => {
     const a = hillshade(1.25, -0.5, lightRun(33, 212));
     const b = hillshade(1.25, -0.5, lightRun(33, 212));
     expect(a).toBe(b);
+  });
+});
+
+/**
+ * The ground's *own* tone, before any sun: the same mistake as the light's — a
+ * terrace's step read as a hill's slope — made in a second place, and it is the
+ * one that survived with the whole lighting pass switched off.
+ */
+describe('what a slope takes off the ground', () => {
+  it('takes nothing on the flat and never more than its share', () => {
+    expect(slopeShade(0)).toBe(0);
+    expect(slopeShade(-3)).toBe(0); // a NaN or a nonsense slope is not a shadow
+    for (const m of [0.01, 0.5, 2, 8.33, 40, 400, Infinity]) {
+      expect(slopeShade(m)).toBeGreaterThanOrEqual(0);
+      expect(slopeShade(m)).toBeLessThan(GROUND_SLOPE_SHADE);
+    }
+  });
+
+  it('grows with the slope, without a plateau edge at the old clamp', () => {
+    // `min(0.1, slope · 0.012)` was flat from 8.33 m/tile on: its edge was a
+    // contour line, and the eye found it. The soft response keeps rising.
+    let prev = 0;
+    for (const m of [0, 1, 2, 4, 8.33, 12, 20, 40]) {
+      const v = slopeShade(m);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      prev = v;
+    }
+    expect(slopeShade(8.33 * 2)).toBeGreaterThan(slopeShade(8.33));
+    // At the old saturation point it is most of the way there, as it was.
+    expect(slopeShade(GROUND_SLOPE_SOFTNESS)).toBeGreaterThan(GROUND_SLOPE_SHADE * 0.7);
+  });
+
+  it('is continuous: a hundredth of a metre per tile is not a visible step', () => {
+    let worst = 0;
+    for (let m = 0; m < 40; m += 0.01) {
+      worst = Math.max(worst, Math.abs(slopeShade(m + 0.01) - slopeShade(m)));
+    }
+    expect(worst).toBeLessThan(GROUND_SLOPE_SHADE * 0.01);
+  });
+
+  it('is 1 for the ground of a flat field, once the light is applied too', () => {
+    // The two together are what the tile's tint is: neither may go negative.
+    const flat = 1 - slopeShade(0);
+    expect(flat * hillshade(0, 0, lightRun(45, 180))).toBeCloseTo(1 - HILLSHADE_RANGE / 2, 12);
   });
 });

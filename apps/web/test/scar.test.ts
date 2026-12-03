@@ -251,12 +251,36 @@ describe('the ground that burnt is the ground that is painted', () => {
     expect(charGround(0, 0.3)).toEqual({ keep: 1, ash: 0 });
   });
 
+  it('warms dry ground by a fraction, so a field can be a third dry', () => {
+    // The bake used to switch 14 % straw on at a variant boundary — a hard edge
+    // across the field. The warmth is a continuous multiplier now (`Tile.dry`),
+    // so two neighbours can differ by one per cent of it and no edge appears
+    // (session 104).
+    const r = (tint: number): number => (tint >> 16) & 0xff;
+    const b = (tint: number): number => tint & 0xff;
+    const wet = groundTint(200, false, 1, 0);
+    const half = groundTint(200, false, 1, 0.5);
+    const dry = groundTint(200, false, 1, 1);
+    expect(r(half)).toBeGreaterThan(r(wet));
+    expect(r(dry)).toBeGreaterThan(r(half));
+    expect(b(half)).toBeLessThan(b(wet));
+    expect(b(dry)).toBeLessThan(b(half));
+    // One hundredth of the way is less than a byte: continuous at the level the
+    // eye is served.
+    expect(Math.abs(groundTint(200, false, 1, 0.01) - wet)).toBeLessThan(0x000200);
+    // Nonsense is not a colour.
+    expect(groundTint(200, false, 1, Number.NaN)).toBe(wet);
+    expect(groundTint(200, false, 1, -3)).toBe(wet);
+  });
+
   it('keeps every channel inside a byte at the brightest ground', () => {
     for (const kept of [1, 0.7, groundChar(1)]) {
       for (const wet of [false, true]) {
-        const tint = groundTint(255, wet, kept);
-        expect(tint).toBeGreaterThanOrEqual(0);
-        expect(tint).toBeLessThanOrEqual(0xffffff);
+        for (const dry of [0, 0.5, 1]) {
+          const tint = groundTint(255, wet, kept, dry);
+          expect(tint).toBeGreaterThanOrEqual(0);
+          expect(tint).toBeLessThanOrEqual(0xffffff);
+        }
       }
     }
   });

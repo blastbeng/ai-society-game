@@ -7,6 +7,93 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 104 — audits (2026-12-02)
+
+- **Unit of work.** The oldest open art debt in the tree: *"the meadow still reads
+  as a hedge maze at 1× and 0.75×"* (README §8, open since session 4, with the
+  terracing question of `project_vision.md` behind it). It is a bug fix and a
+  graphical rework at once, which is admissible work by §"Refactoring, rework and
+  assuming nothing".
+- **What was actually wrong** — four places read a *terrace's step* as a *hill's
+  slope*, and a fifth drew a *quantised* field as a tone: the ground's light used
+  the tile's own gradient (non-zero only on the row where a terrace lands) and a
+  hard `clamp`; the light vector carried the shadows' half-turn; the base tint
+  used `Tile.slope` with the same clamp; the bake shifted the whole palette by a
+  ten-step variant tone and switched 14 % straw on at a variant boundary. Fixed in
+  `apps/web/src/render/hillshade.ts` (new `slopeShade`, `groundTint` dryness),
+  `apps/web/src/render/world.ts` (the tile's tint), `apps/web/src/render/scar.ts`
+  (`groundTint(value, wet, kept, dry)`), `apps/web/src/render/textures.ts` (the
+  bake carries pattern, not tone), `apps/web/src/render/farmap.ts` (`mapLight`
+  sign), `packages/world/src/chunk.ts` (`Tile.dry`, the same noise as `Tile.paint`
+  but continuous).
+- **How the numbers were taken.** The stored PNGs, no re-render: the ground's own
+  pixels of the meadow half of the frame (grass mask: green dominant, so canopy,
+  water, sand and HUD fall out), flat 8 × 8 blocks (within-block σ < 6 luma, which
+  drops sprite edges), then the **step between neighbouring blocks** — p50/p90/p99
+  — and the block-mean p5–p95 spread. Method and numbers reproduce from
+  `docs/verification/s104-meadow-before-1600.png` and
+  `s104-meadow-after-1600.png` with a twenty-line script over any image library.
+  | | before | after |
+  |---|---|---|
+  | block step p50 | 1.00 luma | **0.81** |
+  | block step p90 | 4.05 luma | **2.30** |
+  | block step p99 | 12.81 luma | **7.97** |
+  | block-mean p5 … p95 | 91.7 … 144.6 | 116.7 … 150.8 |
+  On the prairie hillside the same statistic reads **2.8 luma at p90** after the
+  change and **2.8** before it: that residue is not the drawing, and the two
+  controls below say what it is.
+- **The two controls that located the residue.** (1) With the whole lighting pass
+  switched off (`HILLSHADE_RANGE` → 0) the prairie's stripes stay. (2) With every
+  tile's tint forced to one value (`shade = 1`, `tone` skipped) they stay as well.
+  So the last visible structure on a dry field is the per-tile ground canvas — each
+  tile baked on its own canvas and cut by the organic diamond mask — i.e. a
+  texture-*blending* question. Declared in README §8 with both controls, so the
+  next session does not have to re-discover them.
+- **Cap audit** (`git diff -U0 | grep '^+'` for `cap`, `MAX_`, `slice(`, `limit`
+  in `packages/world`, `apps/server`, `apps/web`): **zero occurrences added**. The
+  change is drawing only; nothing touches the size of the state, the population,
+  the chronicle or the journal.
+- **Sandbox audit** (`grep -rniE 'objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending'` over
+  `apps/web/src`, `apps/server/src`, `packages/world/src`): every hit is legitimate
+  and unchanged by this session — `score` in `spawn.ts` and `types.ts` is the
+  spawn-suitability number, `Memories.tsx`/`Drawers.tsx`/`sim.ts`/`app.ts`/
+  `params.ts` are comments saying that a memory and a policy are *not* a score,
+  `extinct.ts` is a comment saying a dead band is not a game over, `scar.ts` and
+  `bodysprite.ts` are the prose word "ending". No UI element asks the player for a
+  goal and no state machine ends the world (drawn: nothing here can).
+- **Idle run.** The deployed world, untouched for the whole session: tick
+  **162 405.9** (≈ 112 simulated days), **9 859** events, journal 11 089, backup
+  `lastError: null`, `history: 3`. Two probes 75 s apart: tick 162 407.9 → 162 422.2
+  and events **9 859 → 9 866**. The chronicle grows with nobody playing, and this
+  session did not (and could not) touch that path.
+- **2D isometric audit.** `grep -rniE 'three\.js|babylon|PerspectiveCamera|
+  OrbitControls|WebGLRenderer|voxel'` over `apps/web/src` and
+  `apps/web/package.json`: **0**. The diff touches four 2D render modules
+  (`hillshade.ts`, `world.ts`'s tint loop, `textures.ts`'s canvas bake, `scar.ts`'s
+  tint) and no camera, no projection, no sprite scale. Elevation is still
+  `Tile.level` in the state; the change only reads `Tile.reliefX/Y`, `Tile.tone`
+  and the new `Tile.dry`, all derived.
+- **Scale audit.** Untouched: no `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `bodyScale` or
+  sprite frame changed. `apps/web/test/iso.test.ts` still holds every zoom against
+  `MIN_HUMAN_PX`; the 2× shot (`s104-meadow-2x-1600.png`) shows a person-sized
+  world, the 390 × 844 shot a 28 px-clear one.
+- **Art gate.** Reviewed against `docs/art/style-bible.md`: the spawn at 15:21 at
+  1× (`s104-meadow-after-1600.png`), at 2× (`s104-meadow-2x-1600.png`), a prairie
+  hillside (`s104-hill-after-1200.png`), 23:01 under the moon
+  (`s104-night-after-1200.png`) and 390 × 844 (`s104-mobile-after-390.png`). The
+  meadow now reads as one sunlit field with a drift across it; the prairie shows
+  the declared canvas residue and nothing else. No seams, holes, popping, floating
+  sprites or z-fighting appeared in any of them.
+- **Determinism.** No RNG, no state field, no digest input changed: `Tile.dry` and
+  `Tile.paint` are derived in `generateChunk` from the seed alone, `gradX/Y` are
+  untouched, and the world's digest for a seed does not move.
+- **Purity.** `hillshade.ts` is a pure module (its five new claims are in
+  `apps/web/test/hillshade.test.ts`, including the coherence one against
+  `shadowGeometry`); the derived fields are pure in
+  `packages/world/test/paint.test.ts`; `groundTint`'s dryness is covered in
+  `apps/web/test/scar.test.ts`.
+
 ### Session 103 — audits (2026-12-02)
 
 - **Unit of work.** A bug in the durable copy of the world: the cloud folder grew

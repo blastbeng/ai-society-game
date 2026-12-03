@@ -98,18 +98,20 @@ class AtlasBuilder {
 // Ground
 // ---------------------------------------------------------------------------
 
-function drawGround(ctx: CanvasRenderingContext2D, def: BiomeDef, variant: number, seed: number): void {
+function drawGround(ctx: CanvasRenderingContext2D, def: BiomeDef, seed: number): void {
   const rnd = mulberry32(seed);
-  const tone = (variant - 4.5) * 0.012;
-  // The last variants are sun-dried, and only where there is grass to dry: mixing
-  // a straw tone into a stand of grass stops a meadow reading as one flat hue,
-  // while straw on sand, rock or snow would only stain it. The mix climbs in
-  // small steps instead of switching on at one variant, because a hard edge
-  // between a green tile and a straw one is a stripe across the field.
-  const dry = def.cover === 'dry' ? 0 : variant >= 8 ? 0.14 : 0;
-  const straw = '#b9a86e';
-  const base = mix(shade(def.ground[0], tone), straw, dry);
-  const light = mix(shade(def.ground[1], tone), straw, dry * 0.6);
+  // The variant carries *pattern*, never *tone*. It used to shift the whole
+  // palette by `(variant − 4.5) · 0.012` and to mix 14 % straw into variants 8
+  // and 9, and the variant is a low-frequency field quantised to ten values: the
+  // result was a contour map of that field painted as a 10-step tone and a hard
+  // straw edge, i.e. a quilt of diamonds across every field (measured 2026-12-02,
+  // session 104: it survives with the whole lighting pass switched off). Warmth
+  // and dryness are a *continuous* multiplier on the sprite now (`Tile.dry`,
+  // read by `world.ts`), so two neighbouring tiles can differ by a fraction of a
+  // degree instead of by one of ten steps.
+  const tone = 0;
+  const base = shade(def.ground[0], tone);
+  const light = shade(def.ground[1], tone);
   const dark = shade(def.ground[2], tone);
   ctx.save();
   // The canvas is painted edge to edge and the diamond is cut by the organic
@@ -2570,7 +2572,7 @@ export function buildTextures(): TextureAsset {
   for (const def of BIOME_LIST) {
     for (let v = 0; v < groundVariants; v++) {
       atlas.add(`g:${def.id}:${v}`, SPRITE_W, SPRITE_H, (ctx) =>
-        drawGround(ctx, def, v, 0x51a7 + def.id.length * 977 + v * 2971));
+        drawGround(ctx, def, 0x51a7 + def.id.length * 977 + v * 2971));
     }
   }
   // The earth a hand moved. A biome's ground is painted from its climate; the

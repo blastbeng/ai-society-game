@@ -19,7 +19,7 @@ import { SHADOW_MIN_LENGTH, deckShadow, skyLight, skyState, skyWarpBlend, type S
 import { NIGHT_HAZE_RGB, nightHaze, nightVeil, stormVeil } from './grade';
 import { veilRect } from './veilrect';
 import { coverOf, coverTint, faceTone } from './face';
-import { hillshade, hillshadeRange, lightRun } from './hillshade';
+import { hillshade, hillshadeRange, lightRun, slopeShade } from './hillshade';
 import { CLOUD_LAYER, cloudSpots, cloudTint, wrapInTorus, type CloudSpot } from './clouds';
 import {
   DROPS_MAX, FLAKES_MAX, HAIL_FALL_PX_S, RAIN_ALPHA_MAX, RAIN_FALL_PX_S, SNOW_ALPHA_MAX,
@@ -212,6 +212,8 @@ interface GroundItem {
   reliefY: number;
   /** Base tint from the tile's own tone, before the sun is applied. */
   base: number;
+  /** How sun-dried the ground there is, 0..1: a continuous warm shift of the tint. */
+  dry: number;
   /**
    * The bed of a water tile. Its ground is normally under the water and never
    * seen; it shows only where the shore cut exposes it, and what the cut
@@ -2686,8 +2688,12 @@ export class WorldEngine {
       ground.position.set(sx, sy);
       ground.zIndex = depth + 0;
       // Shading is a continuous function of the terrain, never a per-tile
-      // random tint: a per-tile tint would read as a checkerboard.
-      let shade = 1 - Math.min(0.1, tile.slope * 0.012);
+      // random tint: a per-tile tint would read as a checkerboard. The lean is
+      // read from the *hill* — the low-passed relief the sun is read from too —
+      // and not from `tile.slope`, which is the step of one terrace: on stepped
+      // ground that step is non-zero only on the row where the terrace lands, and
+      // shading with it draws a band along every contour (session 104).
+      let shade = 1 - slopeShade(Math.hypot(tile.reliefX, tile.reliefY));
       if (tile.waterNb && !tile.water) shade *= 0.97;
       if (tile.biome === 'snow' || tile.biome === 'glacier') shade = Math.min(1, shade + 0.02);
       // A slow tonal field over the land: meadows and plains are never one flat
@@ -2695,23 +2701,25 @@ export class WorldEngine {
       // per-tile checkerboard.
       shade += tile.tone * 0.05;
       const g = Math.round(Math.max(0.84, Math.min(1, shade)) * 255);
-      ground.tint = tile.water
-        ? (Math.round(g * 0.82) << 16) | (Math.round(g * 0.82) << 8) | Math.round(g * 0.86)
-        : (g << 16) | (g << 8) | g;
-      add(ground, this.groundLayer);
       // A chunk built inside a scar starts charred: the scar pass only runs on
       // chunks whose signature moved, so ground that arrives burnt would
       // otherwise keep its lawn until the next front crossed it.
+      const kept = this.keptFor(tile.x, tile.y, this.simMinutes, tile);
+      ground.tint = tile.water
+        ? (Math.round(g * 0.82) << 16) | (Math.round(g * 0.82) << 8) | Math.round(g * 0.86)
+        : groundTint(g, false, kept, tile.dry);
+      add(ground, this.groundLayer);
       view.ground.push({
         sprite: ground,
         reliefX: tile.reliefX,
         reliefY: tile.reliefY,
         base: g,
         wet: !!tile.water,
+        dry: tile.dry,
         x: tile.x,
         y: tile.y,
         seed: tile.seed,
-        kept: this.keptFor(tile.x, tile.y, this.simMinutes, tile),
+        kept,
       });
 
       // Cliff faces toward the camera (south-east and south-west edges).
@@ -3284,7 +3292,7 @@ export class WorldEngine {
       // meadow it is raining on, which is half of what makes rain read as water
       // arriving instead of streaks drawn on the glass (s96).
       const v = Math.round(item.base * k * sheen * (item.wet ? 0.82 : 1) * item.kept);
-      item.sprite.tint = groundTint(v, item.wet, item.kept);
+      item.sprite.tint = groundTint(v, item.wet, item.kept, item.dry);
     }
   }
 

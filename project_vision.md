@@ -7461,56 +7461,77 @@ since** (§"Open questions": *"Terracing vs. continuous slopes"*, with option (c
 To be decided with screenshots at 0.5×, 0.75× and 1× before any of them is
 implemented."*). The session took that literally.
 
-**Decision — the light reads the hillside, and it saturates softly.** Three
-findings, in the order they were measured:
+**Decision — the drawing reads the hill, never the step of a terrace.** Five
+findings, in the order they were measured, and four of the five turned out to be
+one mistake in four places:
 
-1. **The terraces were never the defect; the light was.** With the ground's
+1. **The terraces were never the defect; the drawing was.** With the ground's
    lighting pass switched off the spawn view calmed down at once (mean |Δ| 8.3
    luma over the frame, and the banding nearly gone). Raising `LEVEL_STEPS`
    (option a) would have rewritten the elevation field — and with it the ground
    under every body of a saved world — to fix a *painting* bug, so it was
-   refused. The 2×1 dither (option b) was not needed once the light behaved.
+   refused. The 2×1 dither (option b) was not needed once the drawing behaved.
 2. **A per-tile light on terraced ground draws contour lines by construction.**
    The fine gradient of a tile is non-zero only on the row of tiles where a
    terrace steps, so lighting with it puts a one-tile band of shade along every
    contour — one every 4–8 tiles in the spawn meadow. The light now reads
    `Tile.reliefX/Y`: the same gradient low-passed over a **3×3 block**, computed
-   inside the chunk's halo so two chunks agree on the tiles they share (this is
-   the same rule the shore foam and the waterfall halo already follow). The
-   simulation's own `gradX/Y` — read by the walk's bearing and by the way a fire
-   climbs — are **not** smoothed and not moved: a drawing value must never enter
-   the state, and a simulation value must never be reshaped to flatter a picture.
+   inside the chunk's halo so two chunks agree on the tiles they share (the same
+   rule the shore foam and the waterfall halo already follow). The simulation's
+   own `gradX/Y` — read by the walk's bearing and by the way a fire climbs — are
+   **not** smoothed and not moved: a drawing value must never enter the state, and
+   a simulation value must never be reshaped to flatter a picture.
 3. **A clamp is a wall drawn in brightness.** `clamp(…, 0.74, 1)` turned every
    slope beyond a threshold into one flat value; the edge of that value is a
    contour line and the eye finds it instantly. The response is `tanh`
-   (`apps/web/src/render/hillshade.ts`): bounded, monotone, continuous, and with
-   a documented amplitude — `HILLSHADE_RANGE` 0.09 of the ground's own tone,
-   `HILLSHADE_SOFTNESS` 1.4 m of rise per tile, `HILLSHADE_MOON_SHARE` 0.35 — and
-   the light is the *same ephemeris* as the shadows (`lightRun` is cot(altitude)
-   times the raking direction, exactly the `run` the shadow pass uses). The
-   module is pure and is tested as such (`apps/web/test/hillshade.test.ts`): flat
-   ground at the middle of the range, the slope turned to the sun at 1, one
-   turned away at `1 − range`, no step larger than 2 % of the range over a
-   hundredth of a slope, no brightening as a slope leans away, and a NaN relief
-   that is 1 rather than black.
+   (`apps/web/src/render/hillshade.ts`): bounded, monotone, continuous, and with a
+   documented amplitude — `HILLSHADE_RANGE` 0.09 of the ground's own tone,
+   `HILLSHADE_SOFTNESS` 1.4 m of rise per tile, `HILLSHADE_MOON_SHARE` 0.35.
+4. **The same mistake sat *under* the sun and in the *texture*.** Two more
+   contour lines came from the same cause, and neither was the light: the base
+   tint read `Tile.slope` (a terrace's step) with the same kind of clamp, and the
+   bake shifted the whole ground palette by `(variant − 4.5) · 0.012` and switched
+   14 % straw on at variants 8–9 — a *ten-step* tone read off a low-frequency
+   field, i.e. a contour map of it. Both are soft and continuous now:
+   `slopeShade(relief)` with `GROUND_SLOPE_SHADE` 0.1 / `GROUND_SLOPE_SOFTNESS`
+   8.33 m/tile, and `Tile.dry` (0..1, the same noise as `Tile.paint`, **not**
+   quantised) warming the tint by a fraction in `groundTint(value, wet, kept,
+   dry)`. The rule this session writes down for good: **a drawn value read off a
+   field must be a continuous function of that field; a quantised field drawn as
+   a colour is a contour map.** The variant index stays quantised, because ten
+   patterns have to be ten integers — it selects *pattern*, never *tone*.
+5. **The light pointed away from the sun, and only a new test could see it.** The
+   vector carried the half-turn that belongs to the shadows (`azimuth + 180°`), so
+   every hill was lit from the side opposite its own shadow; `mapLight` did the
+   same in the strategic band. Found by a test that compares the ground's light
+   with `shadowGeometry` — one vector, two signs — and fixed in both bands.
 
 **Measured.** Seed `2062088885`, the spawn, 15:21, 1600 × 1000, before and after
 (`docs/verification/s104-meadow-before-1600.png` /
-`s104-meadow-after-1600.png`): spread of the ground brightness **17.11 → 14.11**,
-adjacent-block step **6.73 → 5.75**, grass-only patch 6.59 → 5.28. The rest of the
-gate: 0.75× and 2×, a prairie hillside (`s104-hill-after-1200.png` — the relief is
-a broad roll and one honest terrace line), 23:01 under the moon
-(`s104-night-after-1200.png`), 390 × 844 (`s104-mobile-after-390.png`). Nothing in
-the state moved: the digest of a seed is unchanged, and the three new
-`relief.test.ts` cases pin the smoothing, the chunk boundary and the untouched
-`gradX/Y`.
+`s104-meadow-after-1600.png`), over flat 8 × 8 blocks of ground only (the
+statistic that bites is the step between neighbours, not the slow drift of a
+field): **p90 step 4.05 → 2.30 luma** (−43 %), **p99 12.81 → 7.97**, median
+1.00 → 0.81, and the tone spread between the 5th and 95th percentile
+**52.9 → 34.1**. The rest of the gate: 0.75× and 2× (`s104-meadow-2x-1600.png`),
+a prairie hillside (`s104-hill-after-1200.png` — the relief is a broad roll and
+one honest terrace line), 23:01 under the moon (`s104-night-after-1200.png`),
+390 × 844 (`s104-mobile-after-390.png`). Nothing in the state moved: the digest of
+a seed is unchanged, and `relief.test.ts` (3 cases), `paint.test.ts` (4) and
+`hillshade.test.ts` (5 more) pin the smoothing, the chunk boundary, the untouched
+`gradX/Y`, the continuous dryness and the soft responses.
 
-**Still open, and named rather than hidden.** The residual diamond-scale quilt of
-a few luma units is the ground textures' own per-tile patches (it survives with
-the lighting switched off) — a texture-bake question for a later session. The
-*overview* band (`farmap.ts`) keeps its own texel shading: at 10–25 % a tile is
-one texel, where a per-tile value is a dither and not a band, and the strategic
-map's palette is its own; if it ever bands, it now has `reliefX/Y` to read. And
-the meadow's *terraces* remain what they always were — the drawn quantisation of
-a continuous field — which is the price of cliffs, waterfalls and the isometric
-elevation faces the projection needs.
+**Still open, and named rather than hidden — and now located.** What remains on a
+dry prairie is the **per-tile ground canvas**: each tile is baked on its own
+canvas and cut by the organic diamond mask (`drawGround`, `textures.ts`), so the
+patterns and the diamond edges do not continue across a tile boundary. Two
+controls bracket it, and they are the useful part of this finding: the stripes
+stay with the whole lighting pass switched off, and they stay with every tile's
+tint forced to one value — so it is a texture-*blending* question (patches that
+cross tile edges, or a blended ground), not shading and not palette. Measured on
+the hillside shot: 2.8 luma at p90. The meadow's *large* tonal spread is
+`Tile.tone` and is wanted (a field is never one flat colour). The *overview* band
+(`farmap.ts`) keeps its own texel shading — at 10–25 % a tile is one texel, where
+a per-tile value is a dither and not a band — and it now lights a slope from the
+same side as the play band. And the terraces remain what they always were: the
+drawn quantisation of a continuous field, which is the price of cliffs,
+waterfalls and the isometric elevation faces the projection needs.

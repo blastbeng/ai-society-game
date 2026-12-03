@@ -12,25 +12,28 @@ The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
 - Fixed (2026-12-02, session 104): **the meadow stopped reading as a hedge maze.**
-  The ground was lit from the sun's own azimuth, but with each *tile's* gradient
-  and a hard `clamp(0.94 + tilt · 0.055, 0.74, 1)`. On terraced ground the fine
-  gradient is non-zero only on the row of tiles along a contour, and the clamp
-  turns every slope past a threshold into one flat value whose edge is a contour
-  line drawn in brightness — one tile of shade every 4–8 tiles across the whole
-  spawn view. The light now reads `Tile.reliefX/Y`, the same gradient low-passed
-  over a **3×3 block** (computed in the chunk's own halo, so two chunks agree on
-  the tiles they share and no seam opens), and the response is a soft `tanh`
-  (`hillshade.ts`, `HILLSHADE_RANGE` 0.09, `HILLSHADE_SOFTNESS` 1.4 m/tile,
-  `HILLSHADE_MOON_SHARE` 0.35), continuous everywhere: a flat field sits at the
-  middle of the range, a slope turned to the sun goes to 1, one turned away to
-  0.91, and no slope crosses a cliff in brightness. Measured on the spawn view at
-  15:21 (same seed, camera and clock, `docs/verification/s104-meadow-before-1600.png`
-  → `s104-meadow-after-1600.png`): the spread of the ground's brightness falls
-  **17.11 → 14.11**, and the step between adjacent blocks **6.73 → 5.75**
-  (grass-only patches 6.59 → 5.28), with the relief now running *across* the
-  field instead of tracing its steps. Nothing of the simulation moved: `gradX/Y`
-  — which the walk and the fire read — are untouched, and the state digest of a
-  seed is unchanged.
+  Four separate lines of code were all making the same mistake — reading the
+  *step of a terrace* as the *slope of a hill*: the light was cast with each
+  tile's own gradient; it was hardened by a `clamp(…, 0.74, 1)` whose edge is a
+  contour line drawn in brightness; its vector carried the shadow's half-turn, so
+  every hill was lit from the side opposite its shadow; and the ground's base
+  tone, before any sun, read `Tile.slope` with the same clamp. A fifth line was
+  the bake: the ground texture shifted its palette by a *ten-step* variant tone
+  and switched 14 % straw on at a variant boundary — a contour map of a
+  quantised field. Now the light, the base shading and the dryness read the
+  low-passed relief (`Tile.reliefX/Y`, a 3×3 block computed in the chunk's halo
+  so no seam opens), the responses are soft (`tanh`) and the warmth of dry ground
+  is a continuous multiplier (`Tile.dry`): `HILLSHADE_RANGE` 0.09,
+  `HILLSHADE_SOFTNESS` 1.4 m/tile, `GROUND_SLOPE_SHADE` 0.1,
+  `GROUND_SLOPE_SOFTNESS` 8.33. Measured on the spawn view at 15:21 (same seed,
+  camera and clock, `docs/verification/s104-meadow-before-1600.png` →
+  `s104-meadow-after-1600.png`), on flat 8 × 8 blocks of ground: the step between
+  neighbours falls **p90 4.05 → 2.30 luma** and **p99 12.81 → 7.97**, the tone
+  spread falls 52.9 → 34.1, and the relief runs *across* the field instead of
+  tracing its steps. Nothing of the simulation moved: `gradX/Y` — which the walk
+  and the fire read — are untouched, and the state digest of a seed is unchanged.
+  What still shows on a dry prairie is the per-tile canvas itself, proven by two
+  controls to be the bake and not the light, and declared in README §8.
 - Fixed (2026-12-02, session 103): **the cloud keeps three copies, and its
   housekeeping is final.** The alias a cold boot reads first (`world.db.gz`) is
   deleted and copied again on every snapshot because Drive has no unique names —
@@ -773,8 +776,9 @@ terrace spacing. (2) The bank and the tile shading were then poked
 (magenta ramp, `shade = 1`, a marker in `buildChunk`) to prove which pixels were
 which: the ribbons were the **lighting**, thrown per tile.
 
-**What it is now.** Two changes, both of them in the drawn light and neither in
-the world:
+**What it is now.** Five changes, all of them in the *drawing* and none in the
+world. Four of the five were the same mistake in four places — reading the
+**step of a terrace** as the **slope of a hill**:
 
 - **`Tile.reliefX/reliefY`** (`chunk.ts`): the tile's gradient averaged over a
   3×3 block, computed over the chunk's existing one-tile halo, so the same world
@@ -790,21 +794,54 @@ the world:
   `HILLSHADE_SOFTNESS` 1.4 m/tile, `HILLSHADE_MOON_SHARE` 0.35 and the whole
   range scaled by the same `ambient` the veil reads. A NaN relief (a tile the
   hydrology could not differentiate) is exactly 1, never black.
+- **the light pointed away from the sun** (`lightRun`, `mapLight`). The vector
+  carried the half-turn that belongs to the *shadow*: `azimuth + 180°`. It was
+  caught by the new test that compares the ground's light with
+  `shadowGeometry` — the shade of a thing falls away from the source and the lit
+  slope turns to it, one vector, two signs — and fixed in both the play band and
+  the strategic map, because a hill that is bright from above must not be dark
+  when the camera pulls back.
+- **the base tone read `Tile.slope`** (`slopeShade`, same module). Before any sun
+  was applied, the ground lost up to 10 % of its tone with
+  `min(0.1, slope · 0.012)`, and a tile's `slope` is its step against its
+  neighbours: zero on the flat of a terrace, large on the row where it lands. That
+  alone drew a band along every contour — it survived with the whole lighting
+  pass switched off, which is what proved it a second defect and not the same one.
+  It reads the same low-passed relief the light does now, soft-saturated at the
+  old 8.33 m/tile (`GROUND_SLOPE_SHADE` 0.1, `GROUND_SLOPE_SOFTNESS` 8.33), so
+  the gradient that used to be a wall is a slope.
+- **the bake carried a ten-step tone and a hard straw edge** (`textures.ts`,
+  `Tile.dry`). The ground texture shifted its whole palette by
+  `(variant − 4.5) · 0.012` and mixed 14 % straw into variants 8 and 9; the
+  variant is a low-frequency field **quantised to ten values**, so that was a
+  contour map of the field painted as a 10-step tone and a hard straw boundary — a
+  quilt of diamonds, and the same defect as the other three in one more place.
+  The variant now carries *pattern only*, and sun-dried ground is a **continuous**
+  warm multiplier (`Tile.dry`, 0..1, same noise, not quantised) applied to the
+  tint: `groundTint(value, wet, kept, dry)` gains 6 % of red where it loses 12 % of
+  blue, by a fraction, so two neighbours can differ by a hundredth.
 
-**Numbers.** Same seed, camera and clock, 1600 × 1000 at the spawn: spread of the
-ground brightness **17.11 → 14.11**, adjacent-block step **6.73 → 5.75** (a
-grass-only patch 6.59 → 5.28). Shots at 0.75× and 2×, on a prairie hillside
-(relief visible as a broad roll and one honest terrace line), at 23:01 under the
-moon and at 390 × 844 all keep the read. The simulation is untouched: no tile
-field the walk, the fire or the water reads has changed, and the digest of a seed
-does not move.
+**Numbers.** Same seed, camera and clock, 1600 × 1000 at the spawn; the ground's
+own brightness over the meadow, read on flat 8 × 8 blocks (the statistic that
+bites: the step between one block and the next, not the slow drift of a field):
+**p90 step 4.05 → 2.30 luma** (−43 %), **p99 12.81 → 7.97**, median 1.00 → 0.81,
+and the tone spread between the 5th and 95th percentile of the ground
+**52.9 → 34.1 luma** — the meadow is one sunlit field with a drift across it, not
+a patchwork. Shots at 0.75× and 2×, on a prairie hillside, at 23:01 under the moon
+and at 390 × 844 keep the read. The simulation is untouched: no tile field the
+walk, the fire or the water reads has changed, and the digest of a seed does not
+move.
 
 **What was *not* done, and why.** `LEVEL_STEPS` was not raised: it moves the
 elevation field of every existing world, and the defect was never the terraces —
-it was the light that drew their steps as walls. The 2×1 dither was not needed
-once the light stopped banding. The residual per-tile quilt (a few luma of
-diamond-scale variation) is the ground textures' own patches, not the light:
-it survives with the lighting switched off and is declared in §8.
+it was the drawing that read their steps as walls. The 2×1 dither was not needed
+once the light stopped banding. **What still shows on a dry prairie is the bake
+itself**: two controls bracket it — with the lighting pass switched off the
+stripes stay, and with every tile's tint forced to one value they stay as well —
+so it is the per-tile canvas cut by the organic diamond mask, i.e. a
+texture-blending question and not a shading one. Measured the same way, it is
+**2.8 luma at p90** on that hillside, and it is declared in README §8 with the two
+controls that locate it.
 
 ### 2026-12-02, session 103 — the cloud keeps three copies, and its housekeeping is final
 
