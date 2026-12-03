@@ -1116,6 +1116,31 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**The last time the tree was verified** (2026-12-03, session 104 — in CI and
+nowhere else): run **47005953753** on `main` (`c8d6e8c`), green end to end in
+**6 min 17 s**: `typecheck`, the suite on four shards **1 266 tests, 0 failed**
+(324 / 320 / 291 / 331), `build`, and `images (linux/amd64)` with both images
+tagged `sha-c8d6e8c…` and `:latest` moved onto it. Then `./scripts/deploy.sh`
+pulled them, checked the revision label before *and* after the restart
+(`running revision c8d6e8c87f8a`), and the restored world came back alive:
+`/api/health` `{"ok":true,"db":"ok"}`, `/api/status` ticking **162 704.8 →
+162 717.1** in 60 s with `events 9 930 → 9 934`, `backup.history 3`,
+`lastError: null`, and the deployed bundle carrying the new ground shading
+(`8.33` of `GROUND_SLOPE_SOFTNESS` found in `assets/index-Bm9-uXAw.js`).
+
+**The baseline was red when this session opened**, and the first job was to
+restore it: `0c46922` and `3ebd89b` both failed CI, the second one on a hillshade
+monotonicity test that was telling the truth — the light carried the shadows'
+half-turn — and this session's first push (`5554256`) failed its own new test by
+one comparison (`tanh` saturates to exactly 1, so the steepest slope reaches the
+share bit for bit). The commit above is the green one.
+
+**The screenshots of this session were taken with the repository's own harness**
+(`scripts/capture.mjs` driving the system Chromium on the development machine
+against a `vite` dev server pointed at the live world), not with an MCP browser:
+no GPU host was used for this unit, because the change is a shading constant and
+the art gate is a still, not a frame-rate run.
+
 **The last time the tree was verified** (2026-12-02, session 103 — in CI and
 nowhere else): run **46964818839** on `main` (`3465b94`), green end to end in
 **7 min 30 s**: `typecheck` 40 s, the suite on four shards **1 243 tests, 0

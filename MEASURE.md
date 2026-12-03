@@ -88,6 +88,16 @@ holds the evidence and nothing else.
 - **Determinism.** No RNG, no state field, no digest input changed: `Tile.dry` and
   `Tile.paint` are derived in `generateChunk` from the seed alone, `gradX/Y` are
   untouched, and the world's digest for a seed does not move.
+- **Green, then deployed.** CI run **47005953753** on `main` (`c8d6e8c`):
+  typecheck, four shards **1 266 tests / 0 failed** (324 / 320 / 291 / 331),
+  build, `images (linux/amd64)` — 6 min 17 s. It was the third attempt: the
+  baseline arrived red (`3ebd89b`, `0c46922`, both on the light), and this
+  session's own first push (`5554256`) went red on one comparison of the new
+  `slopeShade` test (`tanh` saturates to exactly 1 in doubles). `./scripts/deploy.sh`
+  pulled `sha-c8d6e8c…`, checked the revision label before and after the restart,
+  and the world came back: `/api/health` ok, `/api/status` **162 704.8 → 162 717.1**
+  in 60 s with `events 9 930 → 9 934`, `backup.history 3`, `lastError: null`; the
+  served bundle contains the new `8.33` (`assets/index-Bm9-uXAw.js`).
 - **Purity.** `hillshade.ts` is a pure module (its five new claims are in
   `apps/web/test/hillshade.test.ts`, including the coherence one against
   `shadowGeometry`); the derived fields are pure in
