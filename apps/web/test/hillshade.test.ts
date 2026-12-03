@@ -127,11 +127,16 @@ describe('the hillshade of a slope', () => {
 describe('what a slope takes off the ground', () => {
   it('takes nothing on the flat and never more than its share', () => {
     expect(slopeShade(0)).toBe(0);
-    expect(slopeShade(-3)).toBe(0); // a NaN or a nonsense slope is not a shadow
+    expect(slopeShade(-3)).toBe(0); // a nonsense slope is not a shadow
+    expect(slopeShade(Number.NaN)).toBe(0); // and a tile with no slope is flat
     for (const m of [0.01, 0.5, 2, 8.33, 40, 400, Infinity]) {
       expect(slopeShade(m)).toBeGreaterThanOrEqual(0);
-      expect(slopeShade(m)).toBeLessThan(GROUND_SLOPE_SHADE);
+      // A wall may reach the share exactly (`tanh` of a huge number is 1 in
+      // doubles); it never goes past it.
+      expect(slopeShade(m)).toBeLessThanOrEqual(GROUND_SLOPE_SHADE);
     }
+    // The steepest ground is the darkest, never the brightest.
+    expect(slopeShade(Infinity)).toBe(GROUND_SLOPE_SHADE);
   });
 
   it('grows with the slope, without a plateau edge at the old clamp', () => {

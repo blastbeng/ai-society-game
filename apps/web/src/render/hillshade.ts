@@ -96,8 +96,11 @@ export const GROUND_SLOPE_SOFTNESS = 8.33;
  * terrace lands.
  */
 export function slopeShade(reliefM: number): number {
-  if (!Number.isFinite(reliefM) || reliefM <= 0) return 0;
-  return GROUND_SLOPE_SHADE * Math.tanh(reliefM / GROUND_SLOPE_SOFTNESS);
+  // Not a number, not a colour: a tile the hydrology could not differentiate is
+  // flat, never black. An *infinite* slope is the opposite nonsense and takes the
+  // full share, because that is what a wall looks like.
+  if (Number.isNaN(reliefM)) return 0;
+  return GROUND_SLOPE_SHADE * Math.tanh(Math.max(0, reliefM) / GROUND_SLOPE_SOFTNESS);
 }
 
 /**
