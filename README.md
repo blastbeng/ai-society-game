@@ -1159,7 +1159,29 @@ and the browser closed, moved tick
 **172 950.85 → 172 975.30** (+24.45 simulated minutes in 123 s wall) and grew
 the chronicle **11 769 → 11 774 events** (digest
 `23c0d4fc92b22ccd → ef262b785d9b9780`). Numbers in
-[`MEASURE.md`](./MEASURE.md).
+[`MEASURE.md`](./MEASURE.md). The gate is read on the dev screen of the same seed
+— the deployed instance answers a headless browser with the login screen — and no
+GPU host was reachable, so the harness ran here in headless Chromium with
+SwiftShader, as declared in every previous session. **Determinism:** the chunk
+digest the determinism tests build covers the fields the world *is* (height,
+level, biome, water, species, cover, paint, tone, terrace edges, shore mask) and
+not the derived drawing fields, so the digest of a seed did not move and the
+snapshot hash cannot move: the picture changed, the world did not.
+
+This documentation commit **`e2511cd`** is green in its own run **47150781631**
+(typecheck, four shards, both images) and is the commit the game host now runs:
+`deploy.sh` checked the label before *and* after the restart
+(`running revision e2511cd0c29b`), `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, the restored world alive at tick
+**173 449.40** with **11 817 events**, `backup.lastError: null`,
+`snapshots: 3`. The deployed bundle `assets/index-DD0NICbD.js` carries the
+mechanism end to end — the halo pass that fills the field
+(`_.ecotone=aP(_.biome,l)`), the overview mix
+(`t.ecotone&&!t.water&&!t.earth`), and the play band's blend with the
+`zIndex = depth + 1` the tests do not reach. Idle on the running image, nobody
+acting, 160 s wall: tick **173 520.80 → 173 551.30** (+30.5 simulated minutes),
+chronicle **11 828 → 11 829 events**, and the decision journal had reached
+**11 910** from the 11 866 it stood at before the deploy.
 
 **The verification before it** (2026-12-03, session 106 — in CI and
 nowhere else): run **47108997021** on `main` (`bda266b`), green end to end in

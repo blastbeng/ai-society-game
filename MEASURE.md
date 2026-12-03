@@ -82,12 +82,40 @@ holds the evidence and nothing else.
   the phone's 0.75×, ≥ 36 px at 1×, 120–144 px at 2× and the `MAX_ZOOM_OUT`
   floor. The mobile screenshot is 75 % with an intact layout; no sprite scale was
   read or written by the change.
-- **Idle run.** The deployed world, nobody acting, the browser closed:
-  15:53:19 → 15:55:22 UTC (123 s wall), tick **172 950.85 → 172 975.30**
-  (+24.45 simulated minutes), chronicle **11 769 → 11 774 events**, digest
-  `23c0d4fc92b22ccd → ef262b785d9b9780`, decision journal 11 868 → 11 870.
-- **Verified in CI, deployed, read back.** See README §6 for the run id, the
-  deploy and the bundle check.
+- **Determinism, and why the digest did not move.** `determinism.test.ts` builds
+  its chunk digest from the fields the world *is*: coordinates, height, level,
+  biome, water, species, rock, cover, paint, tone, terrace edges, shore mask. The
+  derived drawing fields — `reliefX/Y`, `shade` and now `ecotone` — are not in it,
+  so the digest of a seed is unchanged by this session and the state hash the
+  snapshot carries cannot move: the picture changed, the world did not. The
+  ecotone's own determinism is pinned from the other side: over a five-chunk union
+  the labels and the species are byte-identical between runs and the field is
+  reproducible, including across a chunk seam and for a shuffled ring.
+- **Idle run.** The deployed world (session 106's image `bda266b`), nobody acting,
+  the browser closed: 15:53:19 → 15:55:22 UTC (123 s wall), tick
+  **172 950.85 → 172 975.30** (+24.45 simulated minutes), chronicle
+  **11 769 → 11 774 events**, digest `23c0d4fc92b22ccd → ef262b785d9b9780`,
+  decision journal 11 868 → 11 870.
+- **Verified in CI, deployed, read back.** Run **47144584662** on `main`
+  (`838e990`): green in **6 min 53 s** — `typecheck`, four shards **123 test
+  files, 0 failed** (31 / 31 / 30 / 31), `build`, `images (linux/amd64)` with both
+  images tagged `sha-838e990…` and `:latest` moved onto them; the built web image
+  proxied `/api` and answered `/api/health` `{"ok":true,"path":"/api/health"}`.
+  `./scripts/deploy.sh` on `e2511cd` (the documentation commit, whose own run
+  **47150781631** is green in **7 min 42 s**) pulled `:latest` as `e2511cd0c29b`
+  on both images, checked the label before and after the restart
+  (`running revision e2511cd0c29b`), `/api/health` `{"ok":true,"db":"ok",
+  "worlds":1}`, the restored world alive at tick **173 449.40** with
+  **11 817 events**, `backup.lastError: null`, `snapshots: 3`. The deployed bundle
+  `assets/index-DD0NICbD.js` carries the mechanism end to end: the halo pass that
+  fills the field (`_.ecotone=aP(_.biome,l)`), the overview mix
+  (`t.ecotone&&!t.water&&!t.earth`), and the play band's blend with the
+  `zIndex = depth + 1` the tests do not reach. Idle on the new image, nobody
+  acting: 16:43:04 → 16:45:44 UTC (160 s wall), tick **173 520.80 → 173 551.30**
+  (+30.5 simulated minutes), chronicle **11 828 → 11 829 events**, digest
+  `d622cea8c46eacb8 → 994d8126676e4043`, and the decision journal had reached
+  **11 910** from the 11 866 it stood at before the deploy — the world kept asking
+  the chain while nobody was looking.
 
 ### Session 106 — audits (2026-12-03)
 
