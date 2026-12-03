@@ -357,6 +357,7 @@ World (`packages/world/src/params.ts`):
 | `LEVEL_PX` | `20` | screen height of one elevation terrace at 1× |
 | `LEVEL_STEPS` | 12/18/45/200/400 m | terrace spacing by altitude band |
 | `CHUNK_TILES` | `32` | streaming unit (never a world border) |
+| `ECOTONE.RADIUS_TILES` | `1` | the window a biome boundary is *drawn* over (`packages/world/src/ecotone.ts`): the 3 × 3 the chunk's halo carries, so a tile on a chunk edge is mixed over the same nine world positions its neighbour sees. Widening it costs a wider halo on every chunk; it bounds a smoothing window, never the state (session 107) |
 | `HYDRO_CELL_TILES` | `8` | one flow cell |
 | `HYDRO_BLOCK_TILES` | `512` | hydrology computation window |
 | `HYDRO_WINDOW_TILES` | `1536` | window incl. margin, so upstream area is not cut |
@@ -1139,7 +1140,28 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-03, session 106 — in CI and
+**The last time the tree was verified** (2026-12-03, session 107 — in CI and
+nowhere else): run **47144584662** on `main` (`838e990`), green end to end in
+**6 min 53 s** — `typecheck`, the suite on four shards **123 test files, 0
+failed** (31 / 31 / 30 / 31; the new `ecotone.test.ts` and the extended
+`farmap.test.ts` among them), `build`, and `images (linux/amd64)` with both
+images `sha-838e990…` and `:latest` moved onto them; the built web image proxies
+`/api` to `game-server:8080` and `/api/health` answered
+`{"ok":true,"path":"/api/health"}`. The art gate was taken at the boundary the
+tests pin — seed `hashSeed('society')`, camera tile `-3833,-721`, local 13:26
+(sun 49.3°), `?preview=1`, headless Chromium (SwiftShader, no GPU host
+reachable): `docs/verification/s107-ecotone-before-1x-1600.png` →
+`s107-ecotone-after-1x-1600.png`, plus `…-after-2x-1200.png`,
+`…-night-1x-1600.png` and `…-mobile-390.png`; pixels before → after mean
+|Δluma| **1.583**, 9.29 % of the ground above 5, max 92.2. An **idle run** on the
+world the host was running then (session 106's image `bda266b`), nobody acting
+and the browser closed, moved tick
+**172 950.85 → 172 975.30** (+24.45 simulated minutes in 123 s wall) and grew
+the chronicle **11 769 → 11 774 events** (digest
+`23c0d4fc92b22ccd → ef262b785d9b9780`). Numbers in
+[`MEASURE.md`](./MEASURE.md).
+
+**The verification before it** (2026-12-03, session 106 — in CI and
 nowhere else): run **47108997021** on `main` (`bda266b`), green end to end in
 **6 min 53 s** — `typecheck`, the suite on four shards **122 test files, 0
 failed** (31 / 31 / 31 / 29; the new `people.test.ts` among them), `build`, and
@@ -2595,3 +2617,16 @@ host itself.
   its labelled fields until a sentence is written for it — by design: the
   generic fallback is what keeps the chronicle readable for a kind nobody has
   taught it, and no sentence ever names a culture.
+- **A biome border is a band, and the band is still three tiles wide** (declared
+  2026-12-03, session 107). `Tile.ecotone` mixes the surrounding biome's ground
+  into a tile at the share of its 3 × 3 window, so the step the eye sees between
+  two tiles falls from 43.4 luma to 10.8 at the sharpest border the seed
+  generates — a gradient instead of a ruled line, and the labels untouched. What
+  it cannot do is fade *within* a tile: the weights are per tile
+  (1/2, 1/4, 1/8), so at the follow zoom the transition reads as three rows of
+  tile-shaped diamonds. The honest fix is a feathered ground atlas — the
+  neighbour's ground baked with an alpha ramp toward the neighbour side, four
+  directions, one per weight bucket — which is a change to the bake and to the
+  atlas budget (biomes × variants × 4) and so a unit of its own. The steps are a
+  softer order of the line they replaced, not a new defect; they are listed here
+  so no future session can call the ecotone finished without saying this.

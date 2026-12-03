@@ -105,17 +105,31 @@ Rules:
    and a slow tonal field (`tile.tone`, scale 0.0065): patches of tens of tiles,
    never a per-tile mosaic. Brightness may not jump more than 0.06 between
    neighbouring tiles (asserted by `terrain.test.ts`).
-5. Cliff faces are painted in **face coordinates** (`d` = depth below the top
+5. **A biome boundary is a band, not a rule** (2026-12-03, session 107).
+   Classification is a per-tile threshold cascade, so a boundary is one lattice
+   line wide; painting each tile from its own biome put the whole palette
+   difference — 43.4 luma at the sharpest border the seed generates — on that
+   line. `Tile.ecotone` (derived in the chunk's halo pass, `ECOTONE.RADIUS_TILES`
+   1) says which surrounding ground dominates the tile's 3 × 3 window and at what
+   share; the play band lays that ground as a second sprite, `zIndex = depth + 1`
+   (two sprites at one depth is an order the eye must guess), at that alpha and
+   the tile's own tint; the strategic band mixes the same two palette entries in
+   `shadeTile`. Labels untouched — this is the drawing's field, like the
+   low-passed relief. Water and shore never mix: a coast is an honest line and
+   the sea's colour is a depth. Declared debt: the band is three tiles, so the
+   per-tile weights read as diamonds at the follow zoom until the ground atlas
+   gains feathered edge variants (README §8).
+6. Cliff faces are painted in **face coordinates** (`d` = depth below the top
    edge). A vertical gradient in texture space is sampled at a different phase in
    each tile and turns every terrace joint into a dark wedge — that bug is why
    the wall painter looks the way it does.
-6. Faces come in two baked variants (normal and mirrored detail). Mirroring has
+7. Faces come in two baked variants (normal and mirrored detail). Mirroring has
    to be baked: flipping a sprite transform slides the face half a tile and
    tears the terrace.
-7. Water depth is a **ramp of 8 buckets** with a heavy curve, so the contour
+8. Water depth is a **ramp of 8 buckets** with a heavy curve, so the contour
    between two buckets cannot draw a diamond step across a lake. The bright
    shallows come from the shore band, not from the bucket colour.
-8. The shoreline follows the **elevation field**, not the tile border: the bed
+9. The shoreline follows the **elevation field**, not the tile border: the bed
    height and the local gradient give the distance to the waterline
    (`shoreRetreat`), the water retreats inside the tile by that much, and the
    mask cuts it on a noise line.

@@ -7613,3 +7613,48 @@ a group" is a product decision, not a physical constant. A split band is offered
 not hidden: the second control exists only when there is more than one group and
 cycles them at the zoom the player chose. The order is total (population, then
 place), so the same bodies always give the same first anchor.
+
+## Session 107 — a border is drawn as a band, never as a rule (2026-12-03)
+
+**Decision — the ecotone is a field of the drawing, derived from the labels, and
+it never rewrites one.** Biome classification is a cascade of thresholds on
+temperature, moisture, height and slope, so a boundary is a fact about where a
+field crossed a value between one lattice site and the next; the map had been
+painting the whole difference of two baked ground palettes on that one line. The
+fix could not be a lookup table of "blends" (that would be a cultural-content
+shape: a named transition per pair of biomes, §Rule Zero). It is a mechanism: the
+ground a tile is drawn with is its own, mixed with the ground of the biome that
+surrounds it most, by the share of the window around it — computed from the tiles'
+own labels, so it can never disagree with them, and stored as `Tile.ecotone`, a
+derived drawing field in the company of `Tile.reliefX/Y`. The labels the simulation
+reads — what grows, what a body forages, what a fire crosses — are exactly what
+they were: **the step the eye sees** fell 43.4 → 10.8 luma on the sharpest border
+the seed generates, and no foraging, no growth and no fire moved.
+
+**Decision — the window is the world's, not the chunk's.** The ecotone is filled
+in a third block pass over the chunk's existing one-tile halo, so a tile on a
+chunk edge is mixed over the same nine world positions its neighbour chunk sees
+and no band can restart at a seam. That is why `ECOTONE.RADIUS_TILES` is 1: the
+halo is exactly a 3 × 3, and widening the band would cost a wider halo on *every*
+chunk generated, for the sake of a transition that is already three tiles wide.
+Trade-off accepted: the band is three tiles, so at the follow zoom the per-tile
+weights (1/2, 1/4, 1/8) still read as tile-shaped diamonds. The honest next step
+is a feathered ground atlas (neighbour's ground baked with an alpha ramp in four
+directions, one per weight bucket); that changes the bake and the atlas budget and
+so is its own unit, declared in README §8.
+
+**Decision — the water does not blend, and neither does the shore.** `ocean`,
+`shallow` and `beach` are excluded on both sides of a mix. A coast is the one
+border in the world that is honestly a line — the sea reaches a height and the
+land above it begins — and it already has its own transition mechanism (the beach
+band, the foam, the wading shallows, `shoreRetreat`). A tile of sea blended into
+the land beside it would be a swamp nobody simulated, and the water's colour is a
+depth, not a biome.
+
+**Decision — the strategic band follows the play band, not the other way round.**
+`farmap.shadeTile` now mixes the same two palette colours by the same weight,
+through the single `overviewHex()` rule both calls share, so the two bands cannot
+drift apart: at 10 % a tile is one texel and the band is two, but a strategic map
+that drew a biome border as a ruled line while the play band drew a gradient would
+be the same world contradicted by its own picture (the same rule that already
+binds laid earth, canopy and snow in both bands).

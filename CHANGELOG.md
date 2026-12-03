@@ -11,6 +11,33 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-03, session 107): **a biome border is a band of ground, not a
+  ruled line.** Biome classification is a cascade of thresholds on temperature,
+  moisture, height and slope, so two neighbouring tiles a hundredth of a degree
+  apart can be two biomes, and the map painted the whole difference of their
+  ground palettes on the one lattice line between them — **43.4 luma** where the
+  meadow meets the rainforest on the seed a new world is given. The chunk's
+  block pass now derives `Tile.ecotone` (the surrounding biome that is most
+  numerous in the tile's 3 × 3 window, with its share of that window) over the
+  same one-tile halo the relief uses, so a chunk edge sees the same nine world
+  positions; the renderer lays that neighbour's ground sprite over the tile's own
+  at that share, under the same tint, and the strategic band mixes the same
+  colours into its texels. The *labels* are untouched — what grows, what a body
+  forages and what a fire crosses are the same tiles as before: the field is the
+  drawing's, like the low-passed relief. Measured on chunk `(-120,-23)` of that
+  seed: **47 boundary pairs, the worst step the eye sees 0.25 of the palette
+  difference (43.4 → 10.8 luma), 12 tiles now in the band**, the interior of
+  every biome identical to before (`900/900` tiles with no ecotone), and the
+  chunk-edge band continuous across the seam (60 tile pairs checked, 8 mixed on
+  both sides). The overview band moved with it (29 128 texels, 10.2 % of the
+  chunk's ground, max 77 summed RGB), because a strategic map that drew a ruled
+  line while the play band drew a gradient would be the same world contradicted
+  by its own picture. Screenshots at the boundary, 1× and 2×, night and 390×844:
+  `docs/verification/s107-ecotone-{before,after}-1x-1600.png`,
+  `s107-ecotone-after-2x-1200.png`, `s107-ecotone-night-1x-1600.png`,
+  `s107-ecotone-mobile-390.png`. Declared debt: at 2× the three-tile band still
+  shows its alpha steps as tile-shaped diamonds; the feathered atlas variant is
+  the next art unit (README §8).
 - Added (2026-12-03, session 106): **Home goes where the people are.** The spawn
   is a fact of the generation and the band walks away from it, so the Home
   button returned the player to an empty meadow. The engine now groups the
@@ -786,6 +813,66 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-03, session 107 — a biome border is a band of ground, not a ruled line
+
+**What was wrong.** `classifyBiome` is a cascade of thresholds on temperature,
+moisture, height and slope, evaluated per tile: nothing in it makes two
+neighbouring tiles agree, and nothing in the drawing made their *ground* agree
+either. A tile was painted from `BIOMES[biome].ground[…]` alone, so a boundary —
+a place where a climate field crossed a threshold between one lattice site and
+the next — was drawn with the whole difference of two baked palettes on the one
+diamond edge between them: up to 60 luma, **43.4** between the meadow and the
+rainforest on the seed a new world is given (`hashSeed('society')`,
+`INITIAL_WORLD_ID`). Session 105's audit named it as the real next art unit.
+
+**What it is now — a field of the drawing, derived from the labels.**
+`packages/world/src/ecotone.ts`: `Ecotone { biome, weight }`, `ECOTONE.RADIUS_TILES`
+(1) and `ecotoneOf(own, ring)` — the most numerous foreign ground in the ring
+around a tile and its share of that ring, ties broken by the smaller id so the
+answer is total and order-independent. `generateChunk` fills `Tile.ecotone` in a
+third block pass, over the same one-tile halo the relief and the shore pass use,
+so the window a tile is mixed over is the world's nine positions and never the
+chunk's: the band does not restart at a seam. The grounds of the water are
+excluded on both sides (`ocean`, `shallow`, `beach`): a coast is a real line,
+and the colour of the sea is a depth, not a biome. No label changes — what grows,
+what a body forages and what a fire crosses are exactly the tiles the simulation
+had before.
+
+**The drawing.** `apps/web/src/render/world.ts` draws the neighbour's ground
+sprite over the tile's own at `weight`, `zIndex = depth + 1` (two sprites at one
+depth is an order the eye has to guess), tinted by the lighting pass exactly like
+the tile under it (`GroundItem.blend`). `apps/web/src/render/farmap.ts` mixes the
+same two palette colours by the same weight in `shadeTile`, through the one
+`overviewHex()` rule both calls share.
+
+**The numbers** (`packages/world/test/ecotone.test.ts`, 7 tests; every value
+re-measured with a standalone run before being pinned). On chunk `(-120,-23)` of
+`hashSeed('society')`, the ground three chunks from the spawn the generator
+finds: **47 boundary pairs, worst drawn step 0.25 of the palette difference**
+(43.4 → 10.8 luma), **12 banded tiles**, and the pinned row across the line
+`-3833,-721 {rainforest, 0.5}`, `-3832,-721 {meadow, 0.25}`, `-3834,-721
+{rainforest, 0.125}`, `-3835,-721 null`. Interior tiles are untouched
+(`interior === (CHUNK−2)²`, 900/900 over a five-chunk union); the band is
+continuous across a chunk edge (60 tile pairs checked, 8 mixed on both sides);
+no bed or shore is ever mixed (`mixed > 10` over four chunks). The overview band
+was measured as a diff against the same chunk with `ecotone` nulled:
+**29 128 texels changed, 10.2 % of the chunk's opaque ground, max 77 summed
+RGB** (`apps/web/test/farmap.test.ts`).
+
+**The gate.** Screenshots at the boundary the row pins, seed, camera and clock
+identical, local 13:26 (sun 49.3°): `s107-ecotone-before-1x-1600.png` (hard
+diagonal line) → `s107-ecotone-after-1x-1600.png` (band), 2× (`…-after-2x-1200`),
+night 23:00 (`…-night-1x-1600`), phone 390×844 (`…-mobile-390`), all in
+`docs/verification/`. Pixels between before and after: mean |Δluma| 1.583,
+9.29 % of the ground differing by more than 5, max 92.2.
+
+**Declared debt.** The band is three tiles wide and its weights are per tile, so
+at 2× the alpha steps read as tile-shaped diamonds along the transition. The fix
+is a feathered variant of the ground atlas (the neighbour's ground baked with an
+alpha ramp toward the neighbour side, four directions), which is a change to the
+texture bake and the atlas budget — the next art unit, recorded in README §8 and
+in `project_vision.md`.
 
 ### 2026-12-03, session 106 — Home goes where the people are, and a split band can be cycled
 

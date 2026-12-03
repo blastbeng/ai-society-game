@@ -7,6 +7,88 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 107 — audits (2026-12-03)
+
+- **Unit of work.** The biome border was drawn as a ruled line: `classifyBiome`
+  is a threshold cascade evaluated per tile, and the ground sprite was painted
+  from the tile's own biome alone, so the whole palette difference between two
+  biomes landed on one diamond edge — **43.4 luma** between meadow and
+  rainforest on `hashSeed('society')`. Session 105's audit had already named it.
+  The unit is small, observable (screenshot + a luma measurement) and touches no
+  simulation label.
+- **What it is now.** `packages/world/src/ecotone.ts` (new): `Ecotone`,
+  `ECOTONE.RADIUS_TILES = 1`, `isEcotoneGround`, `ecotoneOf` — the most numerous
+  foreign ground of the ring and its share, deterministic and independent of the
+  ring's order. `Tile.ecotone` is filled by a third block pass of `generateChunk`
+  over the one-tile halo (the same window the relief and the shore pass read), so
+  a tile on a chunk edge is mixed over the same nine world positions its
+  neighbour sees. Water and shore (`ocean`, `shallow`, `beach`) never take part.
+  Renderer: `GroundItem.blend` in `render/world.ts` (a sprite of the neighbour's
+  ground at `weight`, `depth + 1`, same tint in the lighting pass);
+  `render/farmap.ts` mixes the two palette colours through the one
+  `overviewHex()` rule.
+- **Tests.** `packages/world/test/ecotone.test.ts`, 7 tests, every constant
+  measured before being pinned: ring share (1/8, 3/8, null inside a biome);
+  order-independence and the tie broken by the smaller id; water/shore never
+  mixed on either side; the real boundary of chunk `(-120,-23)` — **47 pairs,
+  worst drawn step 0.25 of the palette difference, 12 banded tiles** — with the
+  pinned row `-3833,-721 {rainforest, 0.5}`, `-3832,-721 {meadow, 0.25}`,
+  `-3834,-721 {rainforest, 0.125}`, `-3835,-721 null`; the band continuous across
+  a chunk edge (60 pairs, 8 mixed); the field exact over a five-chunk union
+  (interior 900/900 untouched, labels and species byte-identical); no bed or
+  shore mixed over four chunks. `apps/web/test/farmap.test.ts` gained the
+  overview check: against the same chunk with `ecotone` nulled, **29 128 texels
+  changed, 10.2 % of the opaque ground, max 77 summed RGB**.
+- **The art gate.** Screenshots at the pinned boundary, seed/camera/clock
+  identical (local 13:26, sun altitude 49.3°, camera tile `-3833,-721`):
+  `docs/verification/s107-ecotone-before-1x-1600.png` (the line) and
+  `…-after-1x-1600.png` (the band), `…-after-2x-1200.png`,
+  `…-night-1x-1600.png` (23:00, the band still legible under the night grade),
+  `…-mobile-390.png` (compact header, no broken layout, 75 % readout). Pixel
+  difference before → after: mean |Δluma| **1.583**, **9.29 %** of the ground
+  differing by more than 5, max 92.2. Checked against
+  `docs/art/style-bible.md` §3: interior patches still carry only the low
+  frequency `tile.paint`/`tile.tone` fields (no new per-tile mosaic); the new
+  visible pattern is the declared one below.
+- **Declared debt, and why it is not closed here.** The band is three tiles wide
+  with per-tile weights, so at 2× the alpha steps read as tile-shaped diamonds
+  along the transition. The honest fix is a feathered ground atlas (the
+  neighbour's ground baked with an alpha ramp toward the neighbour side, four
+  directions, per weight bucket): it changes the bake and the atlas budget
+  (biomes × variants × 4), which is a unit of its own. Recorded as debt in
+  README §8 and `project_vision.md`; the tile-shaped steps are a *softer* order
+  of the ruled line they replace, not a new defect.
+- **Cap audit** (`git diff -U0 | grep '^+'` for `cap`, `populationCap`, `MAX_`,
+  `.slice(`, `limit`): **0 hits** in the session's additions. No cap, no
+  truncation; `ECOTONE.RADIUS_TILES` bounds a smoothing window, not the state.
+- **Sandbox audit** (word-bounded `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level up|game over|campaign|chapter|ending` over
+  `packages/world/src`, `apps/web/src`, `apps/server/src`): **26 hits, all
+  annotated and all legitimate** — `spawn.ts` `score` is the generator's
+  ranking of candidate spawn sites (a search key, never a player score), and the
+  rest are prose that says what the game is *not* (`params.ts`: "No number here
+  is a goal, a score"; `ui/Memories.tsx`: "Nothing here is a score and nothing is
+  graded"; `ui/extinct.ts`: "not a game over"; `ui/Drawers.tsx`: "not a task or a
+  score"). Nothing in this session's files names a goal, a reward or an end.
+- **2D isometric audit** (`three.js|babylon|PerspectiveCamera|OrbitControls|
+  WebGLRenderer|voxel|cube grid|blocky` over `apps/web/src`,
+  `apps/web/package.json`, `packages/world/src`): **1 hit**, a comment in
+  `terrain.ts` ("cliffs and terraces without a blocky artist table"). The unit
+  adds a ground sprite (Pixi, same layer, y-sorted) and touches no projection,
+  camera, elevation or dimension. `Tile.ecotone` is a *drawing* field derived
+  from labels — the elevation levels and the y-sorting are unchanged.
+- **Scale audit.** `HUMAN_HEIGHT_PX`, `ZOOM_LEVELS`, `DEFAULT_ZOOM` and the
+  follow dead zone are untouched; `apps/web/test/iso.test.ts` still pins 48 px at
+  the phone's 0.75×, ≥ 36 px at 1×, 120–144 px at 2× and the `MAX_ZOOM_OUT`
+  floor. The mobile screenshot is 75 % with an intact layout; no sprite scale was
+  read or written by the change.
+- **Idle run.** The deployed world, nobody acting, the browser closed:
+  15:53:19 → 15:55:22 UTC (123 s wall), tick **172 950.85 → 172 975.30**
+  (+24.45 simulated minutes), chronicle **11 769 → 11 774 events**, digest
+  `23c0d4fc92b22ccd → ef262b785d9b9780`, decision journal 11 868 → 11 870.
+- **Verified in CI, deployed, read back.** See README §6 for the run id, the
+  deploy and the bundle check.
+
 ### Session 106 — audits (2026-12-03)
 
 - **Unit of work.** The camera's Home control returned to the world's spawn while
