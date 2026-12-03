@@ -1160,6 +1160,9 @@ An **idle run** on the deployed world, nobody acting and the browser closed,
 moved tick **171 071.55 → 171 087.95** (+16.4 simulated minutes in 82 s wall)
 and grew the chronicle **11 440 → 11 443 events** (digest
 `7ef34c5a7c09e9f9 → bc742ac5ad43ec01`). Numbers in [`MEASURE.md`](./MEASURE.md).
+The documentation commit that follows is green in its own run **47112012986**
+(typecheck, four shards, both images) and changes no runtime file, so the image
+the game host runs is still `bda266b`: no rebuild, no restart, declared.
 
 **The verification before it** (2026-12-03, session 105 — in CI and
 nowhere else): two runs, because the unit had a follow-up. `b42bfd6` — the
