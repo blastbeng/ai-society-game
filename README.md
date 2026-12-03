@@ -553,7 +553,7 @@ Rendering (`apps/web/src/render/iso.ts`):
 | `MAX_ZOOM_OUT` | `0.1` | `ZOOM_LEVELS[0]`, bound by the product requirement (10 %) |
 | `DEFAULT_ZOOM` | `1` | the desktop's first frame (`defaultZoomFor(> 620 px)`) |
 | `MOBILE_DEFAULT_ZOOM` | `0.75` | the phone's first frame and its Home: a person is 48 px, the view is 8.5 tiles wide |
-| `MOBILE_BREAKPOINT_PX` | `620` | the width at which the compact interface and the phone's camera default begin (one constant, read by the engine, `App.tsx` and `NpcChat`) |
+| `MOBILE_BREAKPOINT_PX` | `620` | the width at which the compact interface and the phone's camera default begin (one constant, read by the engine, `App.tsx`, `NpcChat`, the world menu and the ground editor — no other `620` compares a width in `apps/web/src`) |
 | `MAP_TEXEL_PX` | `8` / `4` | world px per overview texel: `8` at 10 %, `4` at 25 % (`mapTexelFor`) |
 | `MAP_SMOOTH` | `1` / `0.35` | blend of the tile colours in the overview: full at 10 % (no 45° coastline), light at 25 % (edges stay sharp) |
 | `BUILD_BUDGET_MS` | `6` | frame time allowed for turning generated chunks into sprites |
@@ -1118,7 +1118,30 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-03, session 104 — in CI and
+**The last time the tree was verified** (2026-12-03, session 105 — in CI and
+nowhere else): two runs, because the unit had a follow-up. `b42bfd6` — the
+camera default and the ground-debt verdict — is run **47084150573**, green in
+**7 min 0 s**; `0eec4a3` — the breakpoint made a single constant — is run
+**47086501574**, green in **6 min 54 s**: `typecheck`, the suite on four shards
+**121 test files, 0 failed** (31 / 31 / 31 / 28; slowest shard 4/4 at 4 min
+49 s, the reproduction suite), `build`, and `images (linux/amd64)` with both
+images tagged `sha-0eec4a3…` and `:latest` moved onto it. Then
+`./scripts/deploy.sh` pulled them, checked the revision label before *and*
+after the restart (`running revision 0eec4a383b94`); `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, `/api/status` **11 066 events**, digest
+`5f4d1f7d4fec0b72`, `backup.lastError: null`, `snapshots: 5`. The deployed
+bundle carries the change and its refactor: `assets/index-CKjSy_Hw.js` holds
+`Bc=620, gR=.75; function c_(t){return Number.isFinite(t)&&t<=Bc?gR:eT}` — the
+one breakpoint, the phone's 0.75× and `defaultZoomFor` — and **exactly two**
+occurrences of `620` in the whole bundle. An **idle run** on that world with
+nobody acting and the browser closed moved tick **169 462.80 → 169 530.45**
+(+67.65 simulated minutes in 5 min 41 s wall) and grew the chronicle **11 084 →
+11 095 events** (digest `8e6c78ceb83d0ae9 → 512ba2ef66257943`). Numbers in
+[`MEASURE.md`](./MEASURE.md). The documentation commit that follows changes no
+runtime file, so the image the game host runs is still `0eec4a3`: a
+documentation change needs neither a rebuild nor a restart, declared.
+
+**The verification before it** (2026-12-03, session 104 — in CI and
 nowhere else): run **47005953753** on `main` (`c8d6e8c`), green end to end in
 **6 min 17 s**: `typecheck`, the suite on four shards **1 266 tests, 0 failed**
 (324 / 320 / 291 / 331), `build`, and `images (linux/amd64)` with both images

@@ -17,8 +17,8 @@ in the README.
   surface, so the first frame of a 390 px screen showed six tiles across and the
   zoom readout said **100 %**. `defaultZoomFor(width)` (`iso.ts`) now answers the
   documented pair from one constant (`MOBILE_BREAKPOINT_PX` 620, also read by the
-  compact layout in `App.tsx`/`NpcChat`), the constructor and Home both use it,
-  and `iso.test.ts` pins 390 → 0.75 / 620 → 0.75 / 621 → 1 / 1600 → 1 plus the
+  compact layout in `App.tsx`/`NpcChat`, the world menu and the ground editor — all
+  of them, and `iso.test.ts` pins 390 → 0.75 / 620 → 0.75 / 621 → 1 / 1600 → 1 plus the
   48 px body at 0.75×. Measured on the preview at the spawn, same seed, camera and
   clock: the mobile frame's readout **100 % → 75 %**, eight and a half tiles
   across instead of six, and the desktop frame still 100 %. In the same session
@@ -794,6 +794,18 @@ screen rather than to the last one. The breakpoint is one constant now: `App.tsx
 and `NpcChat` had `620` twice in `matchMedia` strings and read the constant
 instead, so the camera's default and the compact layout cannot drift apart.
 
+**The "one constant" claim had a hole, and it was closed before the session
+ended.** Two more places still compared a literal: the floating world menu
+(`WorldMenu.tsx`, where the menu places itself) and the ground editor's help
+default (`GroundEditor.tsx`). The README said *one constant, read by everything
+that asks*; three copies is three chances to drift, and a number that is only
+documented is not a single source of truth. Both now import
+`MOBILE_BREAKPOINT_PX` (commit `0eec4a3`; 620 === 620, so nothing observable
+changes), and `grep -rn '\b620\b' apps/web/src` answers the constant's own
+definition and nothing else (one comment in `precip.ts` mentions a range
+unrelated to the layout). The deployed bundle proves it: the constant is defined
+once and read by the menu, and the whole bundle holds exactly **two** `620`.
+
 **Measured.** The preview page at the spawn, seed `2062088885`, camera
 `4130,1242`, frozen to the same solar minute, 390×844, before and after
 (`docs/verification/s105-mobile-before-390.png` → `s105-mobile-after-390.png`):
@@ -820,20 +832,24 @@ down in README §8 as the next art unit.
 
 **Files.** `apps/web/src/render/iso.ts` (`MOBILE_BREAKPOINT_PX`,
 `MOBILE_DEFAULT_ZOOM`, `defaultZoomFor`), `apps/web/src/render/world.ts`
-(constructor and `reset()`), `apps/web/src/App.tsx` and
-`apps/web/src/ui/NpcChat.tsx` (the shared breakpoint), `apps/web/test/iso.test.ts`
-(one new test, 13 assertions), `README.md` §4/§8, `MEASURE.md`,
-`docs/verification/s105-*`.
+(constructor and `reset()`), `apps/web/src/App.tsx`,
+`apps/web/src/ui/NpcChat.tsx`, `apps/web/src/ui/WorldMenu.tsx` and
+`apps/web/src/ui/GroundEditor.tsx` (the one breakpoint),
+`apps/web/test/iso.test.ts` (one new test, 13 assertions), `README.md` §4/§8,
+`MEASURE.md`, `docs/verification/s105-*`.
 
-**Verification.** CI (the only builder and tester): typecheck, the four suite
-shards, both bundles and both `linux/amd64` images; the run number and the deploy
-that carried it are in README §6 and MEASURE.md. The screenshots are the
+**Verification.** CI (the only builder and tester): `b42bfd6` is run
+**47084150573** (green, 6 min 22 s) and `0eec4a3` is run **47086501574**
+(green, 7 min 9 s) — typecheck, the four suite shards (**121 test files, 0
+failed**), both bundles and both `linux/amd64` images. `./scripts/deploy.sh`
+carried `0eec4a3`: `:latest` inspected as that commit on both images, the stack
+restarted, `/api/health` ok on the running revision. The screenshots are the
 repository's harness (`scripts/capture.mjs`) against a dev web pointed at the live
 world's *public hint* (`/api/public/world`), Chromium 156 with SwiftShader — no
 GPU host was needed for a camera default. The state digest is untouched by
-construction (nothing under `packages/world` changed): the session's idle probes
-read the deployed world's chronicle growing **10 963 → 10 970 events** in 59.3
-simulated minutes with nobody playing.
+construction (nothing under `packages/world` changed); the idle probes read the
+deployed world's chronicle growing **11 084 → 11 095 events** in 67.65 simulated
+minutes (5 min 41 s of wall clock) with nobody playing and the browser closed.
 
 ### 2026-12-02, session 104 — a meadow is a slope, not a staircase
 

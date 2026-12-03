@@ -7553,6 +7553,19 @@ player changes it with the wheel/pinch/± keys as before, and nothing is persist
 yet, so a reload returns to the default (a remembered zoom is a separate unit and
 would need a documented storage key).
 
+**Addendum (same day) — "one constant" is only true if every caller reads it.**
+The decision above named the engine, `App.tsx` and `NpcChat` as the readers of the breakpoint; the
+grep that followed the commit found `620` in two more places, `WorldMenu.tsx` (where the
+floating menu positions itself) and `GroundEditor.tsx` (the help panel's default),
+so the claim held only where it had been checked. Both now import
+`MOBILE_BREAKPOINT_PX` instead of comparing a literal, and `grep -rn '\b620\b'
+apps/web/src` answers the constant's definition and one unrelated comment in
+`precip.ts` (a luminance range), and no width comparison. No behaviour
+changes (620 === 620); the point is that a number which is only *documented* is
+not a single source of truth, and three copies are three chances to drift. A
+constant is one when the grep says so, not when the README says so — the same
+standard the audits apply to caps and to cultural content.
+
 **Decision — the "per-tile ground canvas" debt is closed as not a defect; the
 real next art unit is the ecotone palette step.** Session 104 declared the faint
 diagonal stripes on a dry prairie to be the per-tile bake, on the strength of two

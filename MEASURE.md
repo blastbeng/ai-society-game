@@ -22,6 +22,16 @@ holds the evidence and nothing else.
   ≤ `MOBILE_BREAKPOINT_PX` (620) → `MOBILE_DEFAULT_ZOOM` (0.75), else
   `DEFAULT_ZOOM` (1); non-finite widths are the desk. Constructor + `reset()` use
   it. `App.tsx`/`NpcChat` read the same constant instead of a second `620`.
+- **Follow-up inside the same unit.** The README claimed the breakpoint was *one*
+  constant read by everything that asks; `WorldMenu.tsx` (`viewport.width <=
+  620`, the floating menu's own position) and `GroundEditor.tsx`
+  (`innerWidth >= 620`, the help panel's default) still compared a literal, so
+  three copies could drift apart in a later edit. Both now import
+  `MOBILE_BREAKPOINT_PX` (commit `0eec4a3`; 620 === 620, no behaviour change),
+  and `grep -rn '\b620\b' apps/web/src` answers **one** line — the constant's
+  own definition — plus a comment in `precip.ts`. The deployed bundle proves the
+  refactor reached the game host: `Bc=620, gR=.75` defined once and read by the
+  menu, and exactly **two** `620` in `assets/index-CKjSy_Hw.js`.
 - **Measured.** Same preview, seed `2062088885`, camera `4130,1242`, frozen solar
   minute, 390×844: readout **100 % → 75 %**, visible width **6 → 8.5 tiles**
   (`s105-mobile-before-390.png` → `s105-mobile-after-390.png`); 1600×1000 opens
@@ -60,14 +70,32 @@ holds the evidence and nothing else.
   (+59.3 simulated minutes in 75 s of wall clock), chronicle **10 963 → 10 970
   events**, digest `b28af10711450046 → d66c715fc68f164f`, backup `lastError:
   null`, `history: 3`. The world grows with nobody playing.
+
+- **Idle run, after this unit's deploy.** Nobody acting, the browser closed: tick
+  **169 462.80 → 169 530.45** (+67.65 simulated minutes in 5 min 41 s of
+  wall clock), chronicle **11 084 → 11 095 events**, digest
+  `8e6c78ceb83d0ae9 → 512ba2ef66257943`, `snapshots` updated, and the
+  world carried on by itself.
 - **2D isometric audit** (`grep -rniE 'three\.js|babylon|PerspectiveCamera|
   OrbitControls|WebGLRenderer|voxel|cube grid|blocky'` over `apps/web/src` and
   `apps/web/package.json`): **0**. No renderer, projection, elevation or sprite
-  scale touched; the diff is a zoom default and two breakpoint readings.
+  scale touched; the session's whole diff is a zoom default and four breakpoint
+  readings (engine, `App.tsx`, `NpcChat`, `WorldMenu`/`GroundEditor`), re-checked
+  after the refactor: **0**.
 - **Scale audit.** The new test holds the floors at every `ZOOM_LEVELS` step
   (unchanged) and the new default: 0.75× → 48 px ≥ 28, ≥ 36; the 2× follow floor
   is still 128 px. Population does not enter the scale (unchanged). `Follow` is
   untouched and the screenshots show a person-sized world.
+- **Verified in CI, deployed, and read back from the running image.** `b42bfd6`
+  (the camera default) is run **47084150573**, green in 6 min 22 s; `0eec4a3`
+  (the one breakpoint) is run **47086501574**, green in 7 min 9 s — `typecheck`,
+  four shards **121 test files, 0 failed** (31 / 31 / 31 / 28), `build`, `images
+  (linux/amd64)`. `./scripts/deploy.sh` inspected `:latest` as `0eec4a3` on both
+  images, restarted the stack and read back `running revision 0eec4a383b94`;
+  `/api/health` `{"ok":true,"db":"ok","worlds":1}`. The deployed bundle
+  `assets/index-CKjSy_Hw.js` holds `Bc=620, gR=.75; function c_(t){…}` — the
+  constant, the phone's default and `defaultZoomFor` — with exactly **two** `620`
+  in the bundle, so the deployed artifact is the one the tree describes.
 - **Hosts.** No GPU host was used: the unit is a camera default and the gate is a
   still at two viewports. Screenshots came from the repository harness
   (`scripts/capture.mjs`, Chromium 156 / SwiftShader) against a dev web pointed at
