@@ -1150,7 +1150,11 @@ rewritten `persistence.test.ts` and `digest.test.ts` among them), `build`, and
 onto them. `./scripts/deploy.sh` carried it: both pulled manifests read
 `85960eb4150b` and `amd64`, the stack restarted, `/api/health` answered
 `{"ok":true,"db":"ok","worlds":1}` and the host reported `running revision
-85960eb4150b`.
+85960eb4150b`. The documentation entry that followed — `e6831f9`, green in its own
+run **47515229077** (4 min 45 s) — was deployed as well and rebooted the same deep
+journal (journal **12 996**, `anon` 208 134 144 B, `peak` 553 545 728 B,
+`RestartCount` 0): the host now runs `e6831f98878e`. The commit that records this
+sentence is **documentation-only** and needs neither a rebuild nor a restart.
 
 **The defect this run closes — a boot that read the whole journal.** The deployed
 `game-server` was in an OOM restart loop (259 restarts, `oom=true`, exit 137, a

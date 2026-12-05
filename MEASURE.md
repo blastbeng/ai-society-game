@@ -84,6 +84,12 @@ holds the evidence and nothing else.
   `RestartCount` **0**, `oom=false`, `health=healthy`; `/api/status`
   `writes.journalEntries` **12 988** (the whole record, not the 128-entry window)
   at tick 190 211.05, digest `0139412c353fb9f5`.
+- **Verification — a second boot from the same deep journal.** The documentation
+  commit `e6831f9` (run **47515229077**, green in 4 min 45 s) was deployed and
+  reopened the same world: unit `active`, `/api/health` ok, `running revision
+  e6831f98878e`, and at 38 s of uptime `anon` **208 134 144 B**, `memory.peak`
+  **553 545 728 B**, `RestartCount` 0, `oom=false`, journal **12 996**. A boot is
+  repeatable on a journal of ~13 000 entries; nothing had to be pruned.
 - **Verification — idle run.** Nobody acting, browser closed: tick
   **190 135.25 → 190 211.05** (+75.8 simulated minutes in ~7 min wall), chronicle
   **15 234 → 15 246 events** (+12), journal 12 979 → 12 988, digest
