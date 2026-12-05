@@ -134,6 +134,15 @@ const renameSchema = z.object({ name: z.string().trim().min(1).max(60) });
 // one is a new world the engine picks for itself.
 const resetSchema = z.object({ seed: z.union([z.number(), z.string().max(20)]).optional() });
 
+/**
+ * Rows of the chronicle one page answers. It bounds a *payload* — the same class
+ * of number as a chunk, an atlas or an LLM context — and never the record: the
+ * `events` table holds every row the world wrote and the reader reaches the rest
+ * with the cursor (`?before=`) this route answers. The ceiling is the store's own
+ * (`Math.min(500, …)`), so one page cannot be asked for the whole world at once.
+ */
+const CHRONICLE_PAGE_ROWS = 100;
+
 /** A seed is a 32-bit unsigned integer; `null` is a seed this build cannot take. */
 function parseSeed(raw: number | string | undefined): number | null {
   if (raw === undefined || raw === '') return randomInt(0, 2 ** 32);
@@ -1444,16 +1453,32 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   app.get('/api/chronicle', async (req, reply) => {
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
-    const q = req.query as { limit?: string };
-    const limit = q.limit ? Number(q.limit) : 100;
-    const events = store.listEvents(rt.row.id, Number.isFinite(limit) ? limit : 100).map((e) => ({
+    const q = req.query as { limit?: string; kind?: string; before?: string };
+    const limit = Number.isFinite(Number(q.limit)) && Number(q.limit) > 0 ? Number(q.limit) : CHRONICLE_PAGE_ROWS;
+    // The filter is part of the page, so it is asked of the record: a reader who
+    // filters by kind is asking the whole chronicle, not the page they were shown.
+    const kind = q.kind && q.kind !== 'all' ? String(q.kind) : null;
+    // The cursor is a row id, exclusive; a cursor that cannot be read is the first
+    // page, which is the same answer a missing cursor gives.
+    const before = Number.isFinite(Number(q.before)) ? Number(q.before) : null;
+    const rows = store.pageEvents(rt.row.id, { kind, before, limit });
+    const events = rows.map((e) => ({
       id: e.id,
       tick: e.tick,
       kind: e.kind,
       severity: e.severity,
       data: safeJson(e.data),
     }));
-    return { events };
+    const last = events[events.length - 1];
+    return {
+      events,
+      // The record's own length beside the page, so a reader knows how much of the
+      // world's history they are looking at, and the exact answer to "is there a
+      // further page" — a page the size asked is not proof that nothing is older.
+      total: store.countEvents(rt.row.id, kind),
+      hasMore: last ? store.countEventsOlder(rt.row.id, kind, last.id) > 0 : false,
+      filter: { kind: kind ?? 'all' },
+    };
   });
 
   app.get('/api/admin/will', async (req, reply) => {

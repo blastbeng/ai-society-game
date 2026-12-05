@@ -7704,3 +7704,43 @@ carries the window (`journal.inFile`) beside the record's length and hash
 (`journal.entries`, `journal.hash`), so a file of a deep world is an observation
 rather than a complete replay source; a replay of a deep world is read from the
 database, and the file says so in its own fields instead of pretending otherwise.
+
+## Session 109 — the chronicle is read backwards, and a filter is a question for the record (2026-12-05)
+
+**Decision (binding).** A chronicle *page* is a view of the record, never a cut of
+it. The record is the `events` table — append-only, never truncated, the same table
+the Codex and the archive are folded out of — and what is bounded is one response:
+`CHRONICLE_PAGE_ROWS` (100), the same class of number as a chunk, an atlas or an LLM
+context, clamped at the store's own 500. Everything past a page is reached by asking,
+through a keyset cursor on the record's own order (`?before=`, the oldest row shown,
+exclusive): the row a world wrote first stays the last one a reader reaches, and no
+page can reorder history. This is the shape §"No limit" asks for and the shape the
+stack line already promised ("explicit pagination where the payload is cut"): session
+108 wrote the same sentence about the journal and named it as the next S9 unit; this
+session applied it to the chronicle, which had been answering "the last screenful"
+since it existed.
+
+**Decision — a filter belongs to the page, so it is answered by the whole record.**
+The old behaviour was a filter of a coincidence: the drawer filtered the rows it had
+already loaded, so choosing a kind showed that kind *inside the last hundred rows*.
+The filter is now a parameter of the question (`?kind=`) and the answer comes from the
+store, including the count beside the list, which is the record's own length under the
+filter asked. `hasMore` is `countEventsOlder`, an exact answer: a page exactly the size
+asked is not proof that nothing is older. Trade-off accepted: the kinds listed in the
+drawer's select are the kinds the pages so far have carried, so a kind that lives only
+deeper joins the list when a page reaches it — a reader who already knows the name can
+ask for it, and nothing in the interface can promise a kind the record has not written.
+
+**Decision — a check reads identity, not prose.** Rows now carry `data-id`, the row's
+own identity from the record. A harness that walks the chronicle backwards needs to know
+which row is which, and it cannot read it out of a sentence that is translated: the same
+world in Italian and in English tells the same event in different words, and the day a
+label changes, a check that parsed it would fail on a correct world.
+
+**What it cost.** Two indexes — `events(world_id, id)` and `events(world_id, kind, id)`
+— so that answering "the next hundred, older than this one" reads an index range instead
+of sorting the whole world's history, and one pure module (`apps/web/src/ui/
+chroniclepages.ts`) that holds the rules a list the world keeps filling needs: a row shown
+once, the head's refresh keeps what the reader scrolled to, an appended page must be
+genuinely older. The route's row shape is unchanged, so every existing reader of
+`/api/chronicle` (the drawer, the two API tests) keeps working — verified, not assumed.

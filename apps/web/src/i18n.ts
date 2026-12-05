@@ -403,6 +403,10 @@ const EN: Dict = {
   emptyInhabitants: 'No inhabitant exists yet. When people appear they will be listed here with their needs, memories and history.',
   search: 'Search',
   filter: 'Filter',
+  /** The filter's own first choice, and the count a reader of a record needs. */
+  allLabel: 'all',
+  showing: '{shown} of {total}',
+  loadOlder: 'Load older',
   follow: 'Follow',
   centre: 'Centre on map',
   zoom: 'Zoom',
@@ -1146,6 +1150,10 @@ const IT: Dict = {
   emptyInhabitants: 'Non esiste ancora nessun abitante. Quando appariranno delle persone saranno elencate qui con bisogni, ricordi e storia.',
   search: 'Cerca',
   filter: 'Filtra',
+  /** The filter's own first choice, and the count a reader of a record needs. */
+  allLabel: 'tutti',
+  showing: '{shown} di {total}',
+  loadOlder: 'Carica più vecchi',
   follow: 'Segui',
   centre: 'Centra sulla mappa',
   zoom: 'Zoom',

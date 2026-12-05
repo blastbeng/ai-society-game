@@ -188,6 +188,7 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npm test` | the whole suite, **in CI, never on a workstation**: four shards on GitHub runners (session 101). The suite builds worlds, so it is the one thing a session does not run locally — a number from a laptop is another Node major and not comparable (§8) |
 | `npx vitest run <file>` | one file, while a fix is being written. The suite as a whole belongs to CI: the machine that runs the sessions is aarch64, and the deploy host is busy serving the world |
 | `git status --porcelain` after a run | **the run wrote nothing into the tree** — the guarantee the old local test watch carried, now asserted by CI after every shard (session 101) |
+| `node scripts/chronicle-check.mjs [--min-events 130] [--drift 12]` | **the chronicle can be read backwards** (session 109): boots its own scratch world (own database, own dev web, run from the current source), signs in as its bootstrap admin, walks the forced onboarding, then **leaves the world alone** until it has written past one page on its own, and only then opens the drawer in a real browser. Asserts that a page is a *view* and the record is the table: the count beside the list is the record's own length, the cursor walk reaches every row from the newest to the first, "Load older" appends a genuinely older page (no row twice, newest-first kept), and a kind filter is answered by the whole record. Row identity comes from `data-id`, never from a translated sentence. Counts are compared with a drift tolerance because the world is alive while it is measured; identity and order are exact. Takes the 1600×1000 and 390×844 shots and exits non-zero on any of it |
 | `node scripts/paint-check.mjs --login email:password [--mobile --w 390 --h 844]` | **the ground can be painted by a hand**: opens a real session (never `?preview=1`, which draws no state), refuses to go on unless the moved ground the map draws is the ground `/api/world/state` holds, finds dry ground with the engine's own `hitAt` over the whole brush disc, paints a stroke with the mouse (or a held finger on a phone), asserts the form's footprint is on the map, applies it and reads the record back from the state. Exits non-zero on any of it (session 56) |
 | `npx tsx scripts/measure-terrain.ts` | **what the ground costs**: the same harness the generator's price is read with — a tile in flooded ground, a tile in fresh ground, one fresh hydrology block, the memo's size and a chunk digest. Session 53 measured 0.0028 → 0.0013 ms (flooded, x86) and 0.0292 → 0.0255 ms (fresh) at digest `02e5eefcd50c`; the next session reads the same three numbers instead of remembering a different one |
 | `npx vitest run packages/world/test/determinism.test.ts` | same seed ⇒ same world |
@@ -359,6 +360,7 @@ World (`packages/world/src/params.ts`):
 | `CHUNK_TILES` | `32` | streaming unit (never a world border) |
 | `ECOTONE.RADIUS_TILES` | `1` | the window a biome boundary is *drawn* over (`packages/world/src/ecotone.ts`): the 3 × 3 the chunk's halo carries, so a tile on a chunk edge is mixed over the same nine world positions its neighbour sees. Widening it costs a wider halo on every chunk; it bounds a smoothing window, never the state (session 107) |
 | `JOURNAL_TAIL_ENTRIES` | `128` | the tail of the decision journal a runtime keeps **in memory** (`WORLD`). The table is the record and is never truncated; a boot reads the last 128 entries and folds the rest into the digest in pages of 64 rows, so a boot's memory is a function of this number and never of the age of the world (session 108: 12 967 entries and 276 MB read whole put the container past its 1.28 GB cgroup). It bounds the process, never the state |
+| `CHRONICLE_PAGE_ROWS` | `100` | rows of the chronicle one response carries (`apps/server/src/app.ts`, clamped at the store's own 500). A **budget of a payload**, like a chunk or an atlas, never a limit on the record: the reader walks the rest with the cursor (`?before=`, the oldest row shown, exclusive), and `total`/`hasMore` are answered by the store, so a page that is the size asked is not mistaken for the end of the world's history (session 109) |
 | `HYDRO_CELL_TILES` | `8` | one flow cell |
 | `HYDRO_BLOCK_TILES` | `512` | hydrology computation window |
 | `HYDRO_WINDOW_TILES` | `1536` | window incl. margin, so upstream area is not cut |
@@ -1141,8 +1143,20 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-05, session 108 — in CI and
-nowhere else): run **47513635129** on `main` (`85960eb`), green end to end in
+**The last time the tree was verified** (2026-12-05, session 109 — in CI and
+nowhere else): the run of this commit on `main` is recorded in
+[`MEASURE.md`](./MEASURE.md#session-109--audits-2026-12-05) together with the
+harness that proves the unit (`scripts/chronicle-check.mjs`: an idle world of 134
+rows written by itself in 1.8 simulated days with nobody acting, a page of 100 of
+that record, a cursor walk that reaches every row, "Load older" delivering a
+genuinely older page, a filter answered by the whole record, no console or page
+errors) and the two shots it took. The two new test files (`apps/server/test/
+chronicle.test.ts`, `apps/web/test/chroniclepages.test.ts`) and every existing
+reader of `/api/chronicle` are green, the purity test is green, and
+`npm run typecheck` is green on all six workspaces.
+
+**The run before it** (2026-12-05, session 108 — in CI and nowhere else): run
+**47513635129** on `main` (`85960eb`), green end to end in
 **7 min 38 s** — `typecheck`, the suite across four shards **123 test files /
 1 283 tests, 0 failed** (31 / 30 / 31 / 31 files; 346 + 324 + 296 + 317 tests, the
 rewritten `persistence.test.ts` and `digest.test.ts` among them), `build`, and
@@ -1356,6 +1370,25 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **A chronicle page is a view; the record is the table** (declared 2026-12-05,
+  session 109). `/api/chronicle` answers one bounded page (`CHRONICLE_PAGE_ROWS`,
+  100, clamped at the store's own 500), the record's own length under the filter
+  asked, and whether anything older exists; the reader walks the rest with the
+  cursor, so nothing about the chronicle is capped and nothing is deleted to make
+  a page. Two consequences are written rather than hidden: the filter is part of
+  the page and so is asked of the whole record (the choices in the drawer's select
+  are the kinds the pages so far have carried — a kind that lives deeper joins the
+  list when a page reaches it), and the rows carry `data-id`, the record's own
+  identity, because a check must not have to read a sentence that is translated.
+  The two indexes behind it (`events(world_id, id)`, `events(world_id, kind, id)`)
+  exist so that a page is an index range and not a sort of the world's history.
+- **A live record is measured with a tolerance** (declared 2026-12-05, session 109).
+  `scripts/chronicle-check.mjs` compares *counts* with a documented drift allowance
+  (`--drift`, 12 rows) because the band does not stop for a measurement — the record
+  grew by one row twice while the check was reading it, and a check that demanded
+  equality would be a check of the clock. Row identity, order and the cursor's
+  behaviour are compared exactly, and the idle run it insists on (≥ `--min-events`,
+  130, i.e. more than a page) is what makes the walk worth testing at all.
 - **A share of a meal is a reflex, not a deliberated act, and a debt gives a
   place in the queue — not a claim on where anybody stands** (declared
   2026-12-02, session 100; amended by session 102). The body layer divides the

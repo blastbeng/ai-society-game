@@ -228,6 +228,11 @@ export class Store {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS events_world_tick ON events(world_id, tick);
+      -- The two ways the chronicle is paged: the record in its own order, and one
+      -- kind of it. A page reads an index range; without these SQLite sorts the
+      -- whole world's history to answer "the next ten, older than this one".
+      CREATE INDEX IF NOT EXISTS events_world_id ON events(world_id, id);
+      CREATE INDEX IF NOT EXISTS events_world_kind_id ON events(world_id, kind, id);
       CREATE TABLE IF NOT EXISTS audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         world_id TEXT,
@@ -480,9 +485,34 @@ export class Store {
   }
 
   listEvents(worldId: string, limit = 100): EventRow[] {
+    return this.pageEvents(worldId, { limit });
+  }
+
+  /**
+   * One page of the chronicle, read backwards through the record.
+   *
+   * The record is the table and it is never cut: what is bounded here is a *view*
+   * (a page of a payload, like the chunk streamer's and the atlas's budgets), and
+   * a reader that wants more asks for the next page with the cursor this one
+   * answers (`before` = its oldest row). A page is a window of one question, so a
+   * filter is part of the page: the question is asked of the whole table, not of
+   * whatever the reader had already loaded.
+   *
+   * `before` is the row id the page walks back from (exclusive), never included.
+   * The order is the record's own (`id DESC`): the row a world wrote first is the
+   * last one a reader reaches, and no page can reorder history.
+   */
+  pageEvents(worldId: string, opts: { kind?: string | null; before?: number | null; limit?: number } = {}): EventRow[] {
+    const kind = opts.kind ?? null;
+    const before = Number.isFinite(opts.before) ? (opts.before as number) : null;
     return this.db.prepare(`
-      SELECT * FROM events WHERE world_id = ? ORDER BY id DESC LIMIT ?
-    `).all(worldId, Math.max(1, Math.min(500, limit))) as unknown as EventRow[];
+      SELECT * FROM events
+      WHERE world_id = ?
+        AND (? IS NULL OR kind = ?)
+        AND (? IS NULL OR id < ?)
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(worldId, kind, kind, before, before, Math.max(1, Math.min(500, Math.floor(opts.limit ?? 100)))) as unknown as EventRow[];
   }
 
   /**
@@ -595,8 +625,27 @@ export class Store {
     return row?.n ?? 0;
   }
 
-  countEvents(worldId: string): number {
-    const row = this.db.prepare('SELECT COUNT(*) AS n FROM events WHERE world_id = ?').get(worldId) as unknown as { n: number };
+  /**
+   * How many rows the record holds, with the same filter the page was asked with
+   * (`null` = the whole chronicle). It is the number beside the list, so it is the
+   * record's length and never the page's.
+   */
+  countEvents(worldId: string, kind: string | null = null): number {
+    const row = this.db.prepare(
+      'SELECT COUNT(*) AS n FROM events WHERE world_id = ? AND (? IS NULL OR kind = ?)',
+    ).get(worldId, kind, kind) as unknown as { n: number };
+    return row?.n ?? 0;
+  }
+
+  /**
+   * How many rows of the same filter are strictly older than `before`. It is the
+   * exact answer to "is there a further page", which a full page cannot answer by
+   * itself: a page that happens to be exactly the size asked is not the last one.
+   */
+  countEventsOlder(worldId: string, kind: string | null, before: number): number {
+    const row = this.db.prepare(
+      'SELECT COUNT(*) AS n FROM events WHERE world_id = ? AND (? IS NULL OR kind = ?) AND id < ?',
+    ).get(worldId, kind, kind, Math.floor(before)) as unknown as { n: number };
     return row?.n ?? 0;
   }
 

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
-  BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
+  BodyView, CampView, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
   PickMarkView, PublicWorld, Session, ShiftView, TalkView, WorldState,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { appendStrokeSample } from './ui/stroke';
+import { appendPage, flattenPages, hasMorePages, mergeHead, oldestId, type ChronPage } from './ui/chroniclepages';
 import { GroundEditor } from './ui/GroundEditor';
 import type { WorldEngine } from './render/world';
 import type { WorldHit } from './render/hit';
@@ -91,7 +92,14 @@ export default function App() {
     // where a body is a body and its action is not readable from the sprite.
     badges: true,
   });
-  const [chronicle, setChronicle] = useState<ChronicleEvent[]>([]);
+  // The chronicle is a record read page by page: the live head, refreshed by the
+  // poll, and the older pages the player asked for, each a page of the same
+  // question (`apps/web/src/ui/chroniclepages.ts`). The rows on screen are the
+  // pages, newest first, each one shown once.
+  const [chroniclePages, setChroniclePages] = useState<ChronPage[]>([]);
+  const [chronicleFilter, setChronicleFilter] = useState('all');
+  const [chronicleLoading, setChronicleLoading] = useState(false);
+  const chronicle = flattenPages(chroniclePages);
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(false);
   const [simMinutes, setSimMinutes] = useState(0);
@@ -275,7 +283,7 @@ export default function App() {
     setSpeed(w.speed);
     setPaused(w.paused);
     setBodies([]);
-    setChronicle([]);
+    setChroniclePages([]);
     setCodex([]);
     setPlaces([]);
     setPolicy(null);
@@ -555,18 +563,42 @@ export default function App() {
     return () => { alive = false; clearInterval(id); };
   }, [session, preview, stateSeq]);
 
+  /**
+   * The chronicle is a record, so the drawer opens on a *page* of it and the rest
+   * is asked for: the head page is refreshed on the same cadence the world writes
+   * on, and the older pages are appended by whoever is reading. A filter belongs to
+   * the question, so changing it starts a new list of pages — the old ones answered
+   * another question — and the count beside the list is the record's own length,
+   * not the number of rows on screen.
+   */
   useEffect(() => {
     if (drawer !== 'chronicle') return;
     let alive = true;
-    const load = (): void => {
-      api.chronicle(100)
-        .then((r) => { if (alive) setChronicle(r.events); })
-        .catch(() => { /* empty chronicle if the archive is unavailable */ });
+    const head = (reset: boolean): void => {
+      api.chronicle({ kind: chronicleFilter })
+        .then((page) => {
+          if (!alive) return;
+          setChroniclePages((pages) => (reset || !pages.length ? [page] : mergeHead(pages, page)));
+        })
+        .catch(() => { /* the drawer keeps the pages it already has */ });
     };
-    load();
-    const id = setInterval(load, 8000);
+    head(true);
+    const id = setInterval(() => head(false), 8000);
     return () => { alive = false; clearInterval(id); };
-  }, [drawer]);
+  }, [drawer, chronicleFilter]);
+
+  /** The next page of the same question, older than every row on screen. */
+  const loadChronicleOlder = useCallback((): void => {
+    const cursor = oldestId(chroniclePages);
+    if (cursor === null || chronicleLoading || !hasMorePages(chroniclePages)) return;
+    setChronicleLoading(true);
+    api.chronicle({ kind: chronicleFilter, before: cursor })
+      .then((page) => {
+        if (page.events.length) setChroniclePages((pages) => appendPage(pages, page));
+      })
+      .catch(() => { /* the reader stays where they are, the control is still there */ })
+      .finally(() => setChronicleLoading(false));
+  }, [chronicleLoading, chroniclePages, chronicleFilter]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -737,7 +769,7 @@ export default function App() {
     if (!session || preview) {
       setMapVersion((v) => v + 1);
       setSimMinutes(0);
-      setChronicle([]);
+      setChroniclePages([]);
       setToast(lang === 'it' ? 'Mondo rigenerato.' : 'World regenerated.');
       return;
     }
@@ -929,6 +961,11 @@ export default function App() {
               policy={policy}
               population={aliveCount}
               chronicle={chronicle}
+              chroniclePages={chroniclePages}
+              chronicleFilter={chronicleFilter}
+              chronicleLoading={chronicleLoading}
+              onChronicleFilter={setChronicleFilter}
+              onLoadChronicleOlder={loadChronicleOlder}
               bodies={bodies}
               codex={codex}
               collectives={collectives}

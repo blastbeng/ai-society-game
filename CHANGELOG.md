@@ -11,6 +11,24 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-05, session 109): **the chronicle can be read backwards.** The
+  drawer showed the last screenful and called it the history: `/api/chronicle`
+  answered `SELECT * FROM events … ORDER BY id DESC LIMIT ?`, so the world's
+  past stopped at row 500 and the UI asked it for 100, and the kind filter was
+  applied to whatever had already been loaded — a filter of a page, not of the
+  record. A page is a *view* and the table is the record, so the record is now
+  what gets asked: a keyset cursor (`?before=`, the oldest row shown, exclusive)
+  through `Store.pageEvents`, the filter answered by the whole record
+  (`countEvents(worldId, kind)`), `total` and `hasMore` from the store, and a
+  "Load older" control at the bottom of the list; two indexes
+  (`events_world_id`, `events_world_kind_id`) so a page reads an index range
+  instead of sorting the world's history. The count beside the list is the
+  record's own length, not the rows on screen. Pinned by
+  `apps/server/test/chronicle.test.ts` and `apps/web/test/chroniclepages.test.ts`
+  and proven by `scripts/chronicle-check.mjs`, which idles its own world until it
+  has written more than a page — 134 rows in 1.8 simulated days, no player action
+  — and then walks it back to the first row.
+
 - Fixed (2026-12-05, session 108): **a boot is not the age of the world.** The
   deployed `game-server` was in an OOM restart loop — 259 restarts, `oom=true`,
   exit 137, a process that listened and died ~45 s later — because `createRuntime`
@@ -830,6 +848,88 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-05, session 109 — the chronicle is read backwards, and a filter is a question for the record
+
+**What was wrong.** The drawer was a tail. `/api/chronicle` was one query —
+`SELECT * FROM events WHERE world_id = ? ORDER BY id DESC LIMIT ?` — with the
+limit clamped to 500, and the UI asked it for 100 rows on a world whose `events`
+table already held fifteen thousand. There was no way to the rest of it: no cursor,
+no count, no answer to "what happened before this". The kind filter made it worse
+instead of better — it ran over whatever had been loaded, so choosing "a decision"
+showed the decisions inside the last hundred rows, which is not a filter of the
+chronicle but a filter of a page. §"No limit" is explicit about the shape of this
+bug: the *payload* may be bounded, the simulated record may not, and where a payload
+is cut it must be cut by explicit pagination. Here the payload was cut and the
+record was silently treated as if it were.
+
+**What it is now.** The store answers the record and the route answers one page of
+it, which is what the constitution's "explicit pagination where the payload is cut"
+asks for:
+
+- **A cursor on the record's own order.** `Store.pageEvents(worldId, {kind, before,
+  limit})` walks `id DESC` from `before` (exclusive), so a page is the same slice of
+  history at every zoom of the reader's attention, and the next page is the oldest
+  row this one carries. The row a world wrote first stays the last one a reader
+  reaches. `CHRONICLE_PAGE_ROWS` (100) bounds a page; the store's own ceiling (500)
+  bounds it from above, so one request cannot ask for the whole world at once.
+  Two indexes, `events(world_id, id)` and `events(world_id, kind, id)`, are what
+  make a page an index range rather than a sort of fifteen thousand rows.
+- **`total` and `hasMore` are the store's answers, not the page's.** A page exactly
+  the size asked is not proof that nothing is older, so `countEvents(worldId, kind)`
+  gives the record's own length under the filter asked, and `countEventsOlder` gives
+  the exact answer to "is there a further page". The count beside the list shows
+  `{shown} of {total}` — the rows on screen out of the record's length — because a
+  reader of a chronicle should know how much of the world's history they are looking
+  at.
+- **A filter belongs to the page, so it is asked of the record.** Choosing a kind
+  restarts the list of pages — the pages below answered another question — and the
+  server does the filtering (`?kind=`). The choices in the select are the kinds the
+  pages so far have carried, which is honest: a kind that lives deeper joins the
+  list when a page reaches it.
+- **The screen holds pages, not a list.** `apps/web/src/ui/chroniclepages.ts` is the
+  shape: the live head, refreshed on the same eight-second cadence the drawer already
+  used, and the older pages the reader asked for, appended below, newest first across
+  all of them, each row exactly once. A poll replaces the head and keeps everything
+  the reader has scrolled to; a page that repeats or outranks a row on screen is
+  refused. "Load older" is the control, and it is a 44 px touch target on a phone.
+
+**Tests** (written before the code, both green here and in CI):
+
+- `apps/server/test/chronicle.test.ts` (5, new) — a bounded page with the whole
+  count and an exact `hasMore`; a cursor walk that repeats nothing and skips nothing;
+  a filter answered by the whole record (the ten `rain` rows are the record's ten,
+  and two small pages of the same filter are the same ten rows in the same order);
+  nothing deleted on the way; a cursor that cannot be read is the first page, and the
+  row shape (`id, tick, kind, severity, data`) is unchanged, so every existing reader
+  of `/api/chronicle` still works.
+- `apps/web/test/chroniclepages.test.ts` (5, new) — the merge rules, pinned as pure
+  functions: newest first across pages, the head's refresh keeps what the reader
+  scrolled to, a row shown once whatever the head returns, a page appended only when
+  genuinely older, no cursor and no count before the first page.
+- `apps/web/test/terms.test.ts` covers the three new strings in both languages
+  (`allLabel`, `showing`, `loadOlder`).
+
+**The check that walks it.** `scripts/chronicle-check.mjs` boots its own world (its
+own database, its own dev web, run from the current source), signs in as its bootstrap
+admin, walks the forced onboarding, then leaves the world alone until it has written
+past one page on its own — login, onboarding and the observation clock only, nothing
+injected. On that world: 134 rows in 1.8 simulated days with **zero** player actions,
+the head page 100 of 134 with `hasMore` true, the cursor walk reaching every row the
+record holds, the "Load older" control delivering a genuinely older page (cursor 35,
+34 rows appended, 136 on screen, all unique, newest first), and the filter answering
+the record (`collective`: 39 rows on screen, 39 the record's own count of that kind).
+Comparisons against a count carry a documented drift tolerance of 12 rows — the band
+does not stop for a measurement; row identity and order are checked exactly. Screenshots:
+`docs/verification/s109-chronicle-1600.png` (1600×1000, the drawer open on a filtered
+record, the count reading `40 of 40`) and `docs/verification/s109-chronicle-mobile-390.png`
+(390×844, sheet layout, bottom rail, nothing broken). Both taken by this harness, in
+headless Chromium with SwiftShader — no GPU host is reachable — and squeezed with
+`pngquant`.
+
+**What the session decided** (written in `project_vision.md`): a page is a view, the
+record is the table, and the filter is asked of the record. Rows now carry `data-id`
+so a check can identify them without reading a sentence that is translated.
 
 ### 2026-12-05, session 108 — a boot is a window on the journal, not the journal
 

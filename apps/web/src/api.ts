@@ -2,6 +2,7 @@ import type {
   ChronicleEvent, ClimateFieldView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue, LlmLogEntry, LlmPayload,
   LlmProbeResult, MemoryHit, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
+import type { ChronPage } from './ui/chroniclepages';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -39,8 +40,21 @@ export const api = {
     request('/api/auth/totp/activate', { method: 'POST', body: JSON.stringify({ code }) }),
   totpSkip: (): Promise<void> => request('/api/auth/totp/skip', { method: 'POST', body: '{}' }),
   state: (): Promise<WorldState> => request('/api/world/state'),
-  chronicle: (limit = 60): Promise<{ events: ChronicleEvent[] }> =>
-    request(`/api/chronicle?limit=${limit}`),
+  /**
+   * One page of the chronicle. The server answers a bounded page, the whole
+   * length of the question it was asked, and whether anything older exists: the
+   * cursor for the next page is the oldest row this one carries.
+   */
+  chronicle: (
+    opts: { limit?: number; kind?: string | null; before?: number | null } = {},
+  ): Promise<ChronPage & { filter: { kind: string }; events: ChronicleEvent[] }> => {
+    const q = new URLSearchParams();
+    if (opts.limit) q.set('limit', String(opts.limit));
+    if (opts.kind && opts.kind !== 'all') q.set('kind', opts.kind);
+    if (opts.before !== null && opts.before !== undefined) q.set('before', String(opts.before));
+    const query = q.toString();
+    return request(`/api/chronicle${query ? `?${query}` : ''}`);
+  },
   setSpeed: (speed: number, paused: boolean): Promise<PublicWorld> =>
     request('/api/world/speed', { method: 'POST', body: JSON.stringify({ speed, paused }) }),
   /** A reset is a new world: no seed means the engine picks one. */

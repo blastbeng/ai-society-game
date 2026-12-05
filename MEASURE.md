@@ -7,6 +7,82 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 109 — audits (2026-12-05)
+
+- **Unit of work.** The S9 opener named by session 108 — a paginated reader over a
+  record. Here it is the chronicle: the API answered the last screenful (≤ 500 rows,
+  the UI asked for 100) of a world whose `events` table already holds ~15 700 rows,
+  and the drawer's kind filter ran over what had been loaded. A payload may be
+  bounded; the record may not, and a cut payload must be paginated explicitly.
+- **The check** (`scripts/chronicle-check.mjs`, its own scratch world, its own
+  database, run from the current source; headless Chromium with SwiftShader, no GPU
+  host reachable — declared in every previous session):
+  - **idle run** (the sandbox clause, run as part of the check): 2 → **134** rows in
+    **1.8 simulated days**, **0** player actions, 79 s — the world wrote its own
+    history and the check only watched it;
+  - page 1: **100** rows of a record of **134**, `hasMore` true (the count beside the
+    list is the record's length, not the screen's);
+  - the cursor walk reaches **134** rows — every row the record holds, no row twice;
+  - "Load older": cursor **35**, **34** rows appended, **136** on screen, all unique,
+    newest-first kept;
+  - the filter answers the record: kind `collective`, **39** rows on screen, **39**
+    the record's own count of that kind;
+  - `httpIssues` none, `consoleErrors` none, `pageErrors` none, `ok: true`.
+  Counts are compared with a documented drift tolerance of 12 rows (`--drift`): the
+  world is alive while it is measured, so a count may only not *shrink*; row identity
+  and order are compared exactly.
+- **Cap audit** (`cap`, `MAX_`, `slice(`, `limit` on `packages/sim`→`packages/world`,
+  `apps/server`, `apps/web`, `packages/policy`): totals now **253 / 202 / 111 / 195**.
+  What this session added is three, and all three are a payload bound, which §"No
+  limit" allows: `CHRONICLE_PAGE_ROWS` 100 bounds one response (the store clamps at
+  500, as it already did), `pageEvents`'s `LIMIT` is its SQL form, and the
+  `Math.min(500, …)` in `listEvents`/`pageEvents` is the same ceiling moved where both
+  readers share it. The two new indexes change no semantics. Nothing on the simulated
+  path got a ceiling: no `slice(` on a record, no cap on `events`, no truncation of
+  what the world wrote — the table is still the record and the reader now reaches all
+  of it, which is the point of the unit.
+- **Sandbox audit** (same words over the same trees): `objective` **0**,
+  `mission` **0** (the 30 grep hits are *permission / transmission / measurement*),
+  `victory` **0**, `defeat` **0**, `achievement` **0**, `level up` **0**,
+  `campaign` **0**, `chapter` **0**, `ending` **69** (*pending / sending / pretending*),
+  `quest` **347** (*request / question / questo / FastifyRequest*), `unlock` **1** and
+  `game over` **1** — both comments saying the absence out loud, `score` **30** (the
+  spawn search's candidate ranking in `packages/world/src/spawn.ts`, the training
+  batch's ranking in `packages/policy/src/net.ts`, and the comments that say a number
+  is not a grade). The touched files add nothing to any of these lists except the
+  comments they already had. No state machine ends the world, no UI element asks the
+  player for a goal: the new control is "Load older", and it is the reader's, not the
+  world's. The **idle run** above is the sandbox proof.
+- **2D isometric audit.** Nothing on the drawing path changed — no renderer, no
+  camera, no sprite, no atlas, no tile, no lighting pass. The two screenshots show the
+  same 2D sprite world as before: north up, y-sorted sprites, per-object directional
+  shadows, people legible at the default zoom.
+- **Scale audit.** Unchanged and unaffected: the floors are pinned by
+  `apps/web/test/iso.test.ts`, `bodysprite.test.ts` and `follow.test.ts`, and no sprite
+  transform is on this session's path. The desktop shot shows readable people at 100 %;
+  the mobile shot is the 390×844 layout check (no broken layout, sheet layout, bottom
+  rail, the new control a touch target).
+- **Art gate.** Both shots reviewed against `docs/art/style-bible.md`: night theme,
+  consistent UI kit, no default-browser widgets, no truncated text, the count and the
+  control readable on both screens. No tiling test owed — no tile was touched.
+- **Purity / no in-tick I/O.** `packages/world/test/purity.test.ts` green (8). The
+  pager is read on the request path only; nothing was added inside `stepRuntime`, no
+  LLM/MCP call, no synchronous wait.
+- **Determinism.** Untouched by this unit and verified as unchanged: the pager is a
+  read of the same table in the same order, the digest is not affected by how a route
+  answers, and `api.test.ts` and `climate.test.ts` (which read `/api/chronicle`) stay
+  green on the row shape they pin.
+- **Tests** run here as single files while writing (the suite belongs to CI):
+  `apps/server/test/chronicle.test.ts` **5**, `apps/web/test/chroniclepages.test.ts`
+  **5** (the two new files, 10 tests), plus the existing readers
+  `apps/server/test/api.test.ts` **14**, `apps/server/test/climate.test.ts` **6**,
+  `apps/web/test/chronicle.test.ts` **16**, `apps/web/test/terms.test.ts` **2**,
+  `packages/world/test/purity.test.ts` **8** — 28 + 10 + 18, all green; `npm run
+  typecheck` green on all six workspaces. CI is the authority for the whole suite: see
+  README §6 for the run of this commit.
+- **Screenshots** (this harness, SwiftShader): `docs/verification/s109-chronicle-1600.png`,
+  `docs/verification/s109-chronicle-mobile-390.png`.
+
 ### Session 108 — audits (2026-12-05)
 
 - **Unit of work.** The deployed world could not be opened: `game-server` in an

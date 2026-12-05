@@ -15,6 +15,7 @@ import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
 import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon, TalkIcon } from './Icons';
 import { describeEvent, kindLabel, type NameOf } from './chronicle';
+import { hasMorePages, recordTotal, type ChronPage } from './chroniclepages';
 import { LinkedText, PlaceLink } from './links';
 import { SpeedMenu } from './SpeedMenu';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -38,12 +39,23 @@ interface Common {
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, policy, population, chronicle, bodies, codex, collectives, places, selectedId, followingId,
+  kind, onClose, lang, frame, world, user, policy, population, chronicle, chroniclePages, chronicleFilter, chronicleLoading, onChronicleFilter, onLoadChronicleOlder,
+  bodies, codex, collectives, places, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   onLocate,
 }: Common & {
   kind: Exclude<DrawerKind, null>;
+  /** The rows on screen, newest first — the pages below, flattened. */
   chronicle: ChronicleEvent[];
+  /** The pages the reader has asked for, the live head first (see `chroniclepages.ts`). */
+  chroniclePages: ChronPage[];
+  /** The kind the reader is asking about — a filter is part of the page, so it is a question for the record. */
+  chronicleFilter: string;
+  onChronicleFilter: (kind: string) => void;
+  /** The next page of the same question, older than everything on screen. */
+  onLoadChronicleOlder: () => void;
+  /** True while a page is on its way: the control that asks for one is busy. */
+  chronicleLoading: boolean;
   bodies: BodyView[];
   codex: ConceptView[];
   collectives: CollectiveView[];
@@ -106,6 +118,11 @@ export function Drawer({
           <ChronicleDrawer
             lang={lang}
             events={chronicle}
+            pages={chroniclePages}
+            filter={chronicleFilter}
+            onFilter={onChronicleFilter}
+            onLoadOlder={onLoadChronicleOlder}
+            loading={chronicleLoading}
             /* The chronicle says the names the world gave, not the ids the
                engine wrote: an event recorded before somebody was named shows
                `someone unnamed` and the sheet is where the name appears. */
@@ -280,28 +297,41 @@ function MindPanel({ lang, policy }: { lang: Lang; policy: WorldState['policy'] 
 
 
 function ChronicleDrawer({
-  lang, events, names, onSelect, onLocate,
+  lang, events, pages, filter, onFilter, onLoadOlder, loading, names, onSelect, onLocate,
 }: {
   lang: Lang;
   events: ChronicleEvent[];
+  pages: ChronPage[];
+  filter: string;
+  onFilter: (kind: string) => void;
+  onLoadOlder: () => void;
+  loading: boolean;
   names: NameOf;
   onSelect: (id: string | null) => void;
   onLocate: (place: { x: number; y: number }) => void;
 }) {
   const t = dict(lang);
-  const [filter, setFilter] = useState('all');
+  // The filter is a question for the record, not for what happens to be on
+  // screen: a reader who asks for the fires wants every fire the world wrote,
+  // page after page, back to the first one. The choices are the kinds the pages
+  // so far have carried — a kind that lives deeper joins the list when a page
+  // reaches it — and the count beside the list is the record's own length.
+  const kinds = [...new Set(pages.flatMap((p) => p.events.map((e) => e.kind)))];
+  if (filter !== 'all' && !kinds.includes(filter)) kinds.unshift(filter);
+  const total = recordTotal(pages);
+  const hasMore = hasMorePages(pages);
   const shown = events.filter((e) => filter === 'all' || e.kind === filter);
   return (
     <>
-      {events.length > 0 && (
+      {(events.length > 0 || filter !== 'all') && (
         <div className="filter-row">
-          <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t.filter}>
-            <option value="all">{t.filter}: all</option>
-            {[...new Set(events.map((e) => e.kind))].map((k) => (
+          <select value={filter} onChange={(e) => onFilter(e.target.value)} aria-label={t.filter}>
+            <option value="all">{t.filter}: {t.allLabel}</option>
+            {kinds.map((k) => (
               <option key={k} value={k}>{kindLabel(lang, k)}</option>
             ))}
           </select>
-          <span className="count-pill">{shown.length}</span>
+          <span className="count-pill">{t.showing.replace('{shown}', String(shown.length)).replace('{total}', String(total))}</span>
         </div>
       )}
       {shown.length === 0 ? (
@@ -322,7 +352,10 @@ function ChronicleDrawer({
             const sentences = [story.title, ...story.lines].join(' ');
             const onlyInFacts = story.cast.filter((p) => p.name && !sentences.includes(p.name));
             return (
-              <article className="event" key={e.id}>
+              // `data-id` is the row's own identity from the record: the check that
+              // walks the chronicle backwards needs to know which row is which, and
+              // it cannot read it out of a sentence that is translated.
+              <article className="event" key={e.id} data-id={e.id}>
                 <div className="event-dot" data-kind={e.kind} />
                 <div className="event-main">
                   <div className="event-kind">{kindLabel(lang, e.kind)}</div>
@@ -365,6 +398,11 @@ function ChronicleDrawer({
               </article>
             );
           })}
+        </div>
+      )}
+      {hasMore && (
+        <div className="chronicle-more">
+          <button className="chip" onClick={onLoadOlder} disabled={loading}>{t.loadOlder}</button>
         </div>
       )}
     </>
