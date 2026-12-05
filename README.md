@@ -1153,7 +1153,16 @@ genuinely older page, a filter answered by the whole record, no console or page
 errors) and the two shots it took. The two new test files (`apps/server/test/
 chronicle.test.ts`, `apps/web/test/chroniclepages.test.ts`) and every existing
 reader of `/api/chronicle` are green, the purity test is green, and
-`npm run typecheck` is green on all six workspaces.
+`npm run typecheck` is green on all six workspaces. Run
+**47550580226** on `main` (`9e695df`) is green end to end in **5 min 50 s** —
+`typecheck`, the suite across four shards **125 test files / 1 293 tests, 0 failed**
+(329 + 327 + 300 + 337; 32 / 32 / 32 / 29 files), `build`, and `images
+(linux/amd64)` with both images for `sha-9e695df…` and `:latest` moved onto them.
+`./scripts/deploy.sh` carried it: both pulled manifests read `9e695df1525f` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"db":"ok","worlds":1}` and the host reported `running revision
+9e695df1525f`, ticking with **15 943** events. The commit that records this sentence
+is **documentation-only** and needs neither a rebuild nor a restart.
 
 **The run before it** (2026-12-05, session 108 — in CI and nowhere else): run
 **47513635129** on `main` (`85960eb`), green end to end in
@@ -1433,10 +1442,11 @@ host itself.
   process), and `/api/world/snapshot` states `journal.inFile` (the window) beside
   `journal.entries` and `journal.hash` (the record), so a file of a deep world is
   an observation and **not** a complete replay source — a replay of a deep world
-  is read from the database. A journal reader with explicit pagination over the
-  table (an S9 unit) is the honest next step; until then the table and its hash
-  are the authority, and the digest is folded from it in pages so it covers all
-  12 967 entries and not 128.
+  is read from the database. The chronicle got its paginated reader in session 109
+  (the record, the cursor, the counts — see the two bullets above); the journal has
+  not yet, and a journal reader over the table (an S9 unit) is the honest next step;
+  until then the table and its hash are the authority, and the digest is folded from
+  it in pages so it covers all 12 967 entries and not 128.
 - **The snapshot restore is a single `JSON.parse`, and its peak grows with the
   world** (declared 2026-12-02, session 99). The server boots by parsing the
   `sim_state` column into JS objects; a lived world's 8.5 MB of JSON expands past

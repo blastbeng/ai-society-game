@@ -82,6 +82,26 @@ holds the evidence and nothing else.
   README §6 for the run of this commit.
 - **Screenshots** (this harness, SwiftShader): `docs/verification/s109-chronicle-1600.png`,
   `docs/verification/s109-chronicle-mobile-390.png`.
+- **Verification — CI (the only builder).** Run **47550580226** on `main`
+  (`9e695df`), green in **5 min 50 s**: `typecheck`; four shards —
+  **125 test files / 1 293 tests, 0 failed** (329 + 327 + 300 + 337; 32 / 32 / 32 /
+  29 files, the two new files among them); `build`; `images (linux/amd64)` with both
+  `sha-9e695df…` images and `:latest` moved onto them.
+- **Verification — the deploy and the host.** `./scripts/deploy.sh` pulled both
+  manifests as `9e695df1525f` / `amd64`, copied the compose file, restarted
+  `docker-compose@ai-society-game`, and the world answered `/api/health`
+  `{"ok":true,"db":"ok","worlds":1}`, `running revision 9e695df1525f`, `/api/status`
+  at tick **194 792.55** with **15 943** events and digest `e99cd40245634b69`. The
+  pager could not be walked on the host by a harness — signing in needs the owner's
+  password, which a session must not know — so the browser proof is the harness's own
+  world run from this source, and the host proof is this boot.
+- **Verification — idle run on the deployed world.** Nobody acted (two `GET
+  /api/status` and nothing else): in 170 s of wall clock the tick moved
+  **194 818.75 → 194 851.55**, the chronicle **15 944 → 15 946 events**, the journal
+  **13 345 → 13 347 entries**, the digest changed, and the will answered itself
+  (`asked` 1 → 3, `accepted` 1 → 2, `refused` 0). The world wrote its own history on
+  the host with no player action, and a second boot of the same journal was clean
+  (`RestartCount` 0, `backup.uploaded` 1, `history` 3).
 
 ### Session 108 — audits (2026-12-05)
 
