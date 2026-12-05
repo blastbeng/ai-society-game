@@ -186,14 +186,26 @@ export interface WorldRuntime {
    */
   digest: string;
   /**
-   * How many of `sim.journal`'s entries are already rows of `decision_journal`.
+   * How many entries of the journal are rows of `decision_journal` — the whole
+   * table's count, which is the world's committed journal.
    *
-   * It is the cursor of an append-only stream: a save writes `journal.slice(0, n)`
-   * once and moves it to the array's length. Zero for a runtime opened without a
-   * store (a test) and for a snapshot written before the split, which is what
-   * makes the first save the migration.
+   * It is **not** the length of `sim.journal`: a boot reads the tail
+   * (`WORLD.JOURNAL_TAIL_ENTRIES`), so the array is a window and this number is
+   * the stream. Zero for a runtime opened without a store (a test), and for a
+   * snapshot written before the split (its inline journal is the whole journal,
+   * and the first save is the migration).
    */
   journalSaved: number;
+  /**
+   * How many entries of `sim.journal` were rows of the table when the runtime
+   * was opened — the window's own cursor.
+   *
+   * A save appends `journal.slice(journalLoaded)` — the entries the world
+   * produced since boot — and never re-writes the window it was opened with.
+   * Equal to the array's length on a fresh runtime; a boot that reads a tail of
+   * 128 of 12 967 holds `journalLoaded` = 128 and `journalSaved` = 12 967.
+   */
+  journalLoaded: number;
   /** The digest of the entries already written, carried forward by each save. */
   journalHash: string;
 }
@@ -260,11 +272,23 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
   const bodyWorld = new BodyWorld(row.seed);
   /**
    * The journal is a table, not a member of the snapshot (see `worlds.sim_state`).
-   * A snapshot written before the split still carries it inline: it is read from
-   * there, and the next save appends it to the table (`journalSaved` starts at
-   * zero, so the first write is the migration).
+   *
+   * A boot reads only its **tail** (`WORLD.JOURNAL_TAIL_ENTRIES`), not the whole
+   * history: the table is the record and is never truncated, but a world that has
+   * lived for months must not cost its process the whole journal at start. The
+   * deployed journal was 12 967 entries and 276 MB on 2026-12-05, and reading it
+   * whole (then hashing it whole) put the container past its 1.28 GB ceiling on
+   * every boot. What a save appends is `journal.slice(journalLoaded)`, and the
+   * digest is folded from the table in pages — here, at the boot, so that a
+   * runtime is coherent whoever opened it.
+   *
+   * A snapshot written before the split still carries the journal inline: the
+   * table is empty and the inline array **is** the record. It is kept whole
+   * (`journalLoaded` = 0) so the first save migrates every entry — and that is
+   * the only case in which the runtime holds a journal larger than the tail.
    */
-  const storedJournal = store ? store.readJournal(row.id) : [];
+  const written = store ? store.countJournal(row.id) : 0;
+  const tail = store ? store.readJournalTail(row.id, WORLD.JOURNAL_TAIL_ENTRIES) : [];
   let sim: SimState;
   try {
     const parsed = JSON.parse(row.sim_state || '{}') as Partial<SimState>;
@@ -323,8 +347,8 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         talks: Array.isArray(parsed.talks)
           ? parsed.talks.filter((t) => !!t && typeof t.until === 'number' && t.until > row.tick)
           : [],
-        journal: storedJournal.length
-          ? (storedJournal as JournalEntry[])
+        journal: tail.length
+          ? (tail as JournalEntry[])
           : Array.isArray(parsed.journal) ? parsed.journal : [],
         // A snapshot written before the archive existed has one that starts
         // empty: the world does not invent a past of concepts it never saw.
@@ -361,14 +385,34 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
   // it can: the header must never advertise a fast-forward that the calendar
   // would have to run ahead of its people to keep (see `maxLiveSpeed`).
   row.speed = Math.min(row.speed, maxLiveSpeed());
-  // The digest of the row this runtime was opened from: the server fills it in
-  // (`openRuntime`), because the chronicle's length is part of the digest and a
-  // runtime does not know the store.
-  // What the runtime read from the table is what is already written: a world
-  // opened on a table of 100 entries appends only the 101st. A snapshot that
-  // carried its journal inline (a build before the split) has none on disk, so
-  // its first save is the migration.
-  return { row, spawn, sim, bodyWorld, digest: '', journalSaved: storedJournal.length, journalHash: '' };
+  /**
+   * The two cursors of the journal, and what each one means:
+   *
+   * - `journalLoaded` = how many entries of the array are already rows of the
+   *   table (a booted tail: all of them; a legacy inline journal: none, and the
+   *   first save is the migration);
+   * - `journalSaved` = how many rows the table held when the runtime was opened.
+   *
+   * A save appends `journal.slice(journalLoaded)` — the entries the world
+   * produced since the boot — and starts them at `seq = journalSaved`. The
+   * digest is the caller's to complete (`openRuntime`): the chronicle's length is
+   * part of it and a runtime does not count events.
+   */
+  const legacy = written === 0 && tail.length === 0
+    && Array.isArray((sim as { journal?: unknown[] }).journal) && (sim.journal as unknown[]).length > 0;
+  return {
+    row,
+    spawn,
+    sim,
+    bodyWorld,
+    digest: '',
+    journalSaved: written,
+    journalLoaded: legacy ? 0 : tail.length,
+    // The hash of the rows the boot did not read is folded from the table in
+    // pages: 276 MB of journal never sits in memory as one string, and the
+    // digest a save continues is the digest of the whole record.
+    journalHash: store && written > 0 ? store.foldJournal(row.id, 0, written, journalDigestOf) : '',
+  };
 }
 
 const RATE: Record<string, number> = {
@@ -1399,22 +1443,36 @@ export function publicWorld(row: WorldRow, spawn: SpawnPoint, sim?: SimState): R
  * (a test, an export): it splits the state the same way the save does.
  */
 export function journalDigest(prev: string, entries: ReadonlyArray<unknown>): string {
-  /**
-   * A fold, not a hash of a concatenation: `h := sha256(h | entry | '\n')`.
-   *
-   * The journal is written a few entries at a time, so the digest of the entries
-   * already on disk has to be a value a later save can *continue from*. A single
-   * hash of all the bytes cannot be continued — the bytes are not kept in memory
-   * — while a fold can: folding the tail onto the value the head folded to is
-   * the same fold, and the journal hash of a world does not depend on how many
-   * saves it took to write it. One small hash per entry (~1 µs measured) is the
-   * price of that property.
-   */
+  return foldJournal(prev, entries.map((entry) => JSON.stringify(entry)));
+}
+
+/**
+ * The same fold over the rows as they are written — one JSON string per entry —
+ * which is what a boot folds in pages straight from the table, without ever
+ * parsing it. The serializer is the only difference: the JSON of a parsed entry
+ * is the row.
+ */
+export function journalDigestOf(prev: string, entries: ReadonlyArray<string>): string {
+  return foldJournal(prev, entries);
+}
+
+/**
+ * A fold, not a hash of a concatenation: `h := sha256(h | entry | '\n')`.
+ *
+ * The journal is written a few entries at a time, so the digest of the entries
+ * already on disk has to be a value a later save can *continue from*. A single
+ * hash of all the bytes cannot be continued — the bytes are not kept in memory
+ * — while a fold can: folding the tail onto the value the head folded to is
+ * the same fold, and the journal hash of a world does not depend on how many
+ * saves it took to write it. One small hash per entry (~1 µs measured) is the
+ * price of that property.
+ */
+function foldJournal(prev: string, entries: ReadonlyArray<string>): string {
   let hash = prev;
   for (const entry of entries) {
     const step = createHash('sha256');
     step.update(hash);
-    step.update(JSON.stringify(entry));
+    step.update(entry);
     step.update('\n');
     hash = step.digest('hex');
   }
@@ -1424,6 +1482,50 @@ export function journalDigest(prev: string, entries: ReadonlyArray<unknown>): st
 /** The state a save writes every time: the state without its append-only journal. */
 export function hotState(sim: SimState): SimState {
   return { ...sim, journal: [] };
+}
+
+/**
+ * How many entries the world's journal has: the rows already written plus the
+ * ones this runtime produced since it was opened.
+ *
+ * The window in memory is not the journal — a boot holds only its tail — so a
+ * counter that means "the journal's length" (the will panel, a metric) reads
+ * this and never `rt.sim.journal.length`, which after a boot is 128 of 12 967.
+ */
+export function journalTotal(rt: WorldRuntime): number {
+  const written = rt.journalSaved ?? 0;
+  return written + Math.max(0, rt.sim.journal.length - (rt.journalLoaded ?? 0));
+}
+
+/**
+ * The journal bookkeeping of a world that is new.
+ *
+ * A reset deletes `decision_journal` for the world, so the stream the runtime is
+ * holding restarts at its first entry with no history behind it. A runtime that
+ * kept the old `journalSaved` would number the new journal from the dead world's
+ * count, and one that kept the old `journalHash` would hash the new world
+ * together with the record of the old one — a digest that changed the moment the
+ * process reopened. The counters are the table's, so they are reset with it.
+ */
+export function resetJournal(rt: WorldRuntime): void {
+  rt.sim.journal = [];
+  rt.journalSaved = 0;
+  rt.journalLoaded = 0;
+  rt.journalHash = '';
+}
+
+/**
+ * The journal hash of the *live* state: the table's hash continued by the
+ * entries the runtime produced and has not written yet.
+ *
+ * A save writes that hash (`applySavedWorld`); an export that hashes the state
+ * in hand needs the same value, and a boot's `journalHash` alone covers only
+ * what was on disk when the runtime was opened.
+ */
+export function liveJournalHash(rt: WorldRuntime): string {
+  const start = rt.journalLoaded ?? 0;
+  const fresh = start < rt.sim.journal.length ? rt.sim.journal.slice(start) : [];
+  return fresh.length ? journalDigest(rt.journalHash || '', fresh) : rt.journalHash || '';
 }
 
 export function digestOf(row: WorldRow, hotJson: string, journalHash: string, eventCount: number): string {
@@ -1439,11 +1541,19 @@ export function digestOf(row: WorldRow, hotJson: string, journalHash: string, ev
  *
  * A string is read as a *hot* state — the form the row holds — and carries no
  * journal: a caller that has the entries in hand passes the object.
+ *
+ * A runtime holds only the *tail* of the journal (`WORLD.JOURNAL_TAIL_ENTRIES`):
+ * the digest of that runtime is the one it carries (`journalHash`, folded from
+ * the whole table at boot and continued by every save), and a caller holding the
+ * runtime passes `liveJournalHash(rt)` for the live state or `rt.journalHash`
+ * for what was written. The four-argument form stays exact for whoever holds the
+ * whole journal in hand (a test, an export); folding the tail alone would hash a
+ * different world.
  */
-export function stateDigest(row: WorldRow, sim: SimState | string, eventCount: number): string {
-  if (typeof sim === 'string') return digestOf(row, sim, journalDigest('', []), eventCount);
+export function stateDigest(row: WorldRow, sim: SimState | string, eventCount: number, journalHash?: string): string {
+  if (typeof sim === 'string') return digestOf(row, sim, journalHash ?? journalDigest('', []), eventCount);
   const journal = Array.isArray(sim.journal) ? sim.journal : [];
-  return digestOf(row, JSON.stringify(hotState(sim)), journalDigest('', journal), eventCount);
+  return digestOf(row, JSON.stringify(hotState(sim)), journalHash ?? journalDigest('', journal), eventCount);
 }
 
 function round(v: number, digits: number): number {
@@ -1521,8 +1631,20 @@ export function prepareSave(rt: WorldRuntime): WorldRow {
  */
 export function applySavedWorld(store: Store, rt: WorldRuntime): void {
   const total = rt.sim.journal.length;
-  const from = Math.min(rt.journalSaved ?? 0, total);
-  const fresh = from < total ? rt.sim.journal.slice(from) : [];
+  /**
+   * The entries the world produced since the runtime was opened. The tail the
+   * boot read is already rows of the table, so the save writes
+   * `journal.slice(journalLoaded)` and starts them at the table's own count
+   * (`journalSaved`): no row is appended twice, and a tail of 128 on a table of
+   * 12 967 does not renumber the world from 128.
+   *
+   * Once the array grows past twice the tail, it is cut back to the last tail —
+   * the entries dropped are rows already, and `journalHash` has already folded
+   * them. What a runtime keeps in memory is thus bounded by
+   * `WORLD.JOURNAL_TAIL_ENTRIES`, and the table keeps every entry.
+   */
+  const start = rt.journalLoaded ?? 0;
+  const fresh = start < total ? rt.sim.journal.slice(start) : [];
   /**
    * The snapshot is the hot state: the journal is *not* in it. As a member of
    * this JSON it was 42 MB of 46.6 MB rewritten on every save — measured at 556
@@ -1533,9 +1655,16 @@ export function applySavedWorld(store: Store, rt: WorldRuntime): void {
   const saved = { ...rt.row, sim_state: JSON.stringify(hotState(rt.sim)) };
   store.saveWorld(saved);
   if (fresh.length) {
-    store.appendJournal(saved.id, from, fresh, Date.now());
+    store.appendJournal(saved.id, (rt.journalSaved ?? 0), fresh, Date.now());
     rt.journalHash = journalDigest(rt.journalHash || '', fresh);
-    rt.journalSaved = total;
+    rt.journalSaved = (rt.journalSaved ?? 0) + fresh.length;
+  }
+  if (total > WORLD.JOURNAL_TAIL_ENTRIES * 2) {
+    const keep = Math.min(WORLD.JOURNAL_TAIL_ENTRIES, total);
+    rt.sim.journal.splice(0, total - keep);
+    rt.journalLoaded = keep;
+  } else {
+    rt.journalLoaded = total;
   }
   rt.digest = digestOf(saved, saved.sim_state, rt.journalHash || '', store.countEvents(saved.id));
 }

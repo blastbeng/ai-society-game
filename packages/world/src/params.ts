@@ -235,6 +235,26 @@ export const WORLD = {
   SNAPSHOT_KEEP: 3,
 
   /**
+   * The tail of the decision journal a runtime keeps in memory, in entries.
+   *
+   * The journal is append-only and lives in its own table: it is **never
+   * truncated** (it is the record a replay reads, and every entry stays on
+   * disk). What no longer lives in memory is its *whole* history. Measured on
+   * the deployed world (2026-12-05, session 108): 12 967 entries, **276 MB** of
+   * JSON, the largest 231 661 bytes, and a boot that read the table whole died
+   * of OOM (exit 137) in a 1.28 GB cgroup after 245 restarts in six hours. The
+   * runtime holds the last `JOURNAL_TAIL_ENTRIES` — what the will panel and the
+   * deliberation draw from — and the boot folds the table in batches to
+   * continue the digest, so memory is a function of this number and not of the
+   * age of the world.
+   *
+   * 128 is a window, a day of decisions at the world's pace; the full journal
+   * is read on demand (`Store.readJournal`, a replay, an export). It bounds
+   * memory, never the state.
+   */
+  JOURNAL_TAIL_ENTRIES: 128,
+
+  /**
    * Snapshots kept in the cloud, in `history/`.
    *
    * A history is what makes a torn or poisoned "latest" recoverable: the newest

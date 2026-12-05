@@ -358,6 +358,7 @@ World (`packages/world/src/params.ts`):
 | `LEVEL_STEPS` | 12/18/45/200/400 m | terrace spacing by altitude band |
 | `CHUNK_TILES` | `32` | streaming unit (never a world border) |
 | `ECOTONE.RADIUS_TILES` | `1` | the window a biome boundary is *drawn* over (`packages/world/src/ecotone.ts`): the 3 × 3 the chunk's halo carries, so a tile on a chunk edge is mixed over the same nine world positions its neighbour sees. Widening it costs a wider halo on every chunk; it bounds a smoothing window, never the state (session 107) |
+| `JOURNAL_TAIL_ENTRIES` | `128` | the tail of the decision journal a runtime keeps **in memory** (`WORLD`). The table is the record and is never truncated; a boot reads the last 128 entries and folds the rest into the digest in pages of 64 rows, so a boot's memory is a function of this number and never of the age of the world (session 108: 12 967 entries and 276 MB read whole put the container past its 1.28 GB cgroup). It bounds the process, never the state |
 | `HYDRO_CELL_TILES` | `8` | one flow cell |
 | `HYDRO_BLOCK_TILES` | `512` | hydrology computation window |
 | `HYDRO_WINDOW_TILES` | `1536` | window incl. margin, so upstream area is not cut |
@@ -1353,6 +1354,22 @@ host itself.
   101). A green tree is now a property of the commit on `main` — CI, four shards —
   and a session that pushes without waiting for the run does not know whether it
   pushed green. `gh run watch` (or the deploy's wait) is the read.
+- **A runtime holds the journal's tail, and an export holds the window** (declared
+  2026-12-05, session 108). The `decision_journal` table is the record of every
+  deliberation the world has used and **no entry is ever deleted** (only a
+  `world.reset` empties it, because the world that wrote it is gone); what changed
+  is that a boot no longer reads it whole. `WORLD.JOURNAL_TAIL_ENTRIES` (128) is
+  what `rt.sim.journal` holds, `rt.journalSaved` counts the rows on disk and
+  `journalTotal(rt)` is the whole length the panels read. Two consequences are
+  declared rather than hidden: `/api/admin/will` paginates inside the tail (at
+  most 50 entries, newest first — older answers are in the table, not in the
+  process), and `/api/world/snapshot` states `journal.inFile` (the window) beside
+  `journal.entries` and `journal.hash` (the record), so a file of a deep world is
+  an observation and **not** a complete replay source — a replay of a deep world
+  is read from the database. A journal reader with explicit pagination over the
+  table (an S9 unit) is the honest next step; until then the table and its hash
+  are the authority, and the digest is folded from it in pages so it covers all
+  12 967 entries and not 128.
 - **The snapshot restore is a single `JSON.parse`, and its peak grows with the
   world** (declared 2026-12-02, session 99). The server boots by parsing the
   `sim_state` column into JS objects; a lived world's 8.5 MB of JSON expands past

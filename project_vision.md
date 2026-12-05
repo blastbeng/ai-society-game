@@ -7658,3 +7658,49 @@ drift apart: at 10 % a tile is one texel and the band is two, but a strategic ma
 that drew a biome border as a ruled line while the play band drew a gradient would
 be the same world contradicted by its own picture (the same rule that already
 binds laid earth, canopy and snow in both bands).
+
+## Session 108 — a boot is a window on the journal, and memory is not the age of the world (2026-12-05)
+
+**Decision — the runtime holds the journal's tail; the table is the record.** The
+decision journal is append-only state and stays in its own table, never truncated,
+because a replay reads it and the digest covers it (§"Determinism, LLM, replay").
+What was wrong was not where it lived but what a boot did with it: `createRuntime`
+read **12 967 entries, 276 MB, the largest 231 661 B** into JS objects and
+`openRuntime` hashed them as one string, on top of a 9.96 MB hot state, inside a
+1.28 GB cgroup (`memory.peak` 1.317 GB, anon 932 MB). The container died of OOM
+every forty-five seconds (259 restarts, exit 137) and the world could no longer be
+opened at all. A boot now reads the last `WORLD.JOURNAL_TAIL_ENTRIES` (128) and
+folds the rest straight from the table in pages of 64 rows, so **memory is a
+function of a documented window and never of the age of the world**. This is the
+shape §"No limit" demands: a bound on the process, never on the simulated state.
+The window also bounds what the will panel and the admin view paginate over —
+declared in README §8, with the whole table as the authority and a paginated
+journal reader over it named as the next S9 unit.
+
+**Decision — the digest is folded in pages, so a window can still hash the whole
+record.** Two runtimes of one world must produce one digest, and the digest must
+cover every entry, not the 128 in memory. The fold `h := sha256(h | entry | '\n')`
+was already continuable; what was missing was a way to *start* it without the
+history in hand. `Store.foldJournal` reads the rows as text, in `seq` order, page
+by page, and continues the same fold a save continues — so a save appends
+`journal.slice(journalLoaded)` at `seq = journalSaved` and the value it stores is
+the hash of all 12 967 entries. The page advances by the last `seq` read and not
+by a count of rows, because a count is a position only when there is no hole (a
+hole would re-read an entry and hash a different world). Two cursors were
+separated for the same reason: `journalLoaded` is the window's, `journalSaved` is
+the table's, and conflating them re-appends the tail and renumbers the world from
+128 — the test pins both.
+
+**Decision — a reset restarts the journal's bookkeeping with the table.** A
+pre-existing determinism bug, found while auditing this area: `/api/world/reset`
+emptied `decision_journal` and installed a fresh `SimState` but kept
+`journalSaved` and `journalHash`, so the running world numbered its new journal
+from the dead world's count and hashed the new world with the old record — its
+digest **changed the moment the process reopened**, which is exactly what the
+digest exists to forbid. `resetJournal(rt)` clears all three with the table, and
+the regression test compares a reset runtime's digest with the digest its own
+reboot computes. Trade-off accepted and declared: `/api/world/snapshot` now
+carries the window (`journal.inFile`) beside the record's length and hash
+(`journal.entries`, `journal.hash`), so a file of a deep world is an observation
+rather than a complete replay source; a replay of a deep world is read from the
+database, and the file says so in its own fields instead of pretending otherwise.

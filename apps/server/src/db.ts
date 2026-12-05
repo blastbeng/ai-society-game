@@ -537,6 +537,59 @@ export class Store {
     return rows.map((row) => safeParse(row.entry));
   }
 
+  /**
+   * The last `limit` entries of the journal, in the order they were written: the
+   * window a runtime keeps in memory.
+   *
+   * The table is the record and is never truncated; what a boot reads whole is
+   * the tail, so a world that has lived for months costs the same memory as one
+   * that has lived for a day. A subquery around `seq DESC` reads the end of the
+   * index backwards instead of sorting the whole table.
+   */
+  readJournalTail(worldId: string, limit: number): unknown[] {
+    const rows = this.db.prepare(`
+      SELECT entry FROM (
+        SELECT seq, entry FROM decision_journal WHERE world_id = ? ORDER BY seq DESC LIMIT ?
+      ) ORDER BY seq ASC
+    `).all(worldId, Math.max(1, Math.floor(limit))) as unknown as { entry: string }[];
+    return rows.map((row) => safeParse(row.entry));
+  }
+
+  /**
+   * The journal hash a boot continues from: the fold of `fold` over the rows in
+   * `[from, to)`, read in pages so the whole history never sits in memory at
+   * once.
+   *
+   * It is the same fold `journalDigest` performs in memory — one
+   * `sha256(prev | entry | '\n')` per row, in `seq` order — and a save that
+   * appends the entries the boot did not read continues it exactly
+   * (`journalDigest(rt.journalHash, fresh)`). Pages keep the statement's result
+   * small however long the journal is; the rows are folded as text and never
+   * parsed.
+   */
+  foldJournal(worldId: string, from: number, to: number, fold: (prev: string, entries: string[]) => string): string {
+    // A page of rows, not a window of the table: the largest entry measured on
+    // the deployed world is 231 KB, so even a page of pathological entries is
+    // ~15 MB and an ordinary one ~1 MB. The whole history is never materialised.
+    const page = 64;
+    const stmt = this.db.prepare(
+      'SELECT seq, entry FROM decision_journal WHERE world_id = ? AND seq >= ? AND seq < ? ORDER BY seq ASC LIMIT ?',
+    );
+    let hash = '';
+    let at = Math.max(0, Math.floor(from));
+    const end = Math.max(at, Math.floor(to));
+    while (at < end) {
+      const rows = stmt.all(worldId, at, end, page) as unknown as { seq: number; entry: string }[];
+      if (!rows.length) break;
+      hash = fold(hash, rows.map((r) => r.entry));
+      // The next page starts after the last `seq` read, never after a count of
+      // rows: a number of rows is only the position if there is no hole, and a
+      // fold that re-read an entry would hash a different world.
+      at = rows[rows.length - 1].seq + 1;
+    }
+    return hash;
+  }
+
   countJournal(worldId: string): number {
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM decision_journal WHERE world_id = ?').get(worldId) as unknown as { n: number };
     return row?.n ?? 0;

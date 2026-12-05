@@ -24,8 +24,9 @@ import {
   hashPassword, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
 } from './auth';
 import {
-  applySavedWorld, bodiesView, createRuntime, detectEvent, digestOf, freshSimState, hotState, journalDigest,
-  maxLiveSpeed, nextSaveIntervalMs, placeView, policySummary, publicWorld, spawnFor, stateDigest, stepRuntime, type SimEvent,
+  applySavedWorld, bodiesView, createRuntime, detectEvent, digestOf, freshSimState, hotState, journalTotal,
+  liveJournalHash, maxLiveSpeed, nextSaveIntervalMs, placeView, policySummary, publicWorld, resetJournal, spawnFor,
+  stateDigest, stepRuntime, type SimEvent,
   type SimState, type WorldRuntime,
 } from './sim';
 
@@ -375,12 +376,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    */
   const openRuntime = (row: WorldRow): WorldRuntime => {
     const rt = createRuntime(row, store);
-    // The journal is a table: what is already written is what the digest covers,
-    // and what a snapshot written before the split still carries inline is
-    // appended by the first save (`journalSaved` starts at the written count).
-    rt.journalSaved = store.countJournal(row.id);
-    const written = rt.sim.journal.slice(0, rt.journalSaved);
-    rt.journalHash = journalDigest('', written);
+    // The runtime opened with the journal's *tail* in memory and the hash of the
+    // whole table folded from it in pages (`createRuntime`): never a boot that
+    // reads 12 967 entries and 276 MB into memory and hashes them as one string
+    // — that is what put the deployed container past its 1.28 GB ceiling and
+    // into a restart loop on 2026-12-05. Only the chronicle's length is still
+    // the server's to count.
     rt.digest = digestOf(row, JSON.stringify(hotState(rt.sim)), rt.journalHash, store.countEvents(row.id));
     return rt;
   };
@@ -647,10 +648,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         cadenceSeconds: Math.round(intervalOf(rt.row.id) / 1000),
         measuredMbPerDay: Math.round((ledgerRate() * 86_400_000) / 1_000_000),
         lastSaveMb: Number(((savedAt.get(rt.row.id)?.cost ?? 0) / 1_000_000).toFixed(1)),
-        journalEntries: rt.journalSaved,
+        // The world's whole journal, not the window a boot holds in memory.
+        journalEntries: journalTotal(rt),
       },
       will: (() => {
-        const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
+        const status = deliberator.status(journalTotal(rt), rt.sim.policy);
         return { enabled: status.enabled, asked: status.asked, accepted: status.accepted, refused: status.refused, journal: status.journal };
       })(),
       /**
@@ -1010,6 +1012,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     rt.spawn = spawnFor(seed);
     rt.bodyWorld = new BodyWorld(seed);
     rt.sim = freshSimState(seed, rt.spawn, 0);
+    // The table the runtime was holding is gone with the world that wrote it:
+    // the journal restarts at its first entry, hashed from nothing.
+    resetJournal(rt);
     const first = detectEvent(seed, rt.spawn, rt.sim, 0);
     if (first) store.insertEvent(rt.row.id, 0, first.kind, first.severity, first.data);
     // The new world goes to disk now, not at the next cadence: the reset answers
@@ -1455,9 +1460,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const rt = requireWorldAccess(req, reply);
     if (!rt) return;
     if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
-    const status = deliberator.status(rt.sim.journal.length, rt.sim.policy);
-    // The last deliberations, newest first: the payload is paginated, the
-    // journal itself is state and is never truncated.
+    const status = deliberator.status(journalTotal(rt), rt.sim.policy);
+    // The last deliberations, newest first: the payload is paginated (at most
+    // 50, inside the tail the runtime holds), the journal itself is state and is
+    // never truncated — `status.journal` is its whole length, not the window's.
     const limit = Math.max(1, Math.min(50, Number((req.query as { limit?: string }).limit || 10) || 10));
     const entries = rt.sim.journal.slice(-limit).reverse();
     // The chain is the gateway's configuration, not a world's business: an
@@ -1657,10 +1663,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     const events = store.listEvents(rt.row.id, 500).map((e) => ({
       id: e.id, tick: e.tick, kind: e.kind, severity: e.severity, data: safeJson(e.data),
     }));
+    // The journal hash of the state in hand: the table's, continued by the
+    // entries this runtime produced and has not written. Folding the tail alone
+    // would hash a different world (see `stateDigest`).
+    const journal = liveJournalHash(rt);
     const snapshot = {
       format: 'ais-world-snapshot/1',
       world: { ...publicWorld(rt.row, rt.spawn, rt.sim), simState: rt.sim },
-      digest: stateDigest(rt.row, rt.sim, count),
+      digest: stateDigest(rt.row, rt.sim, count, journal),
+      /**
+       * What the journal is, so that a file is not mistaken for the record: the
+       * table is the record and holds every entry, the file carries the window
+       * this runtime holds (its tail), and the hash covers all of it. An export
+       * of a deep world is read from the database, not from the process.
+       */
+      journal: { entries: journalTotal(rt), inFile: rt.sim.journal.length, hash: journal },
       events,
       params: {
         tileMetres: WORLD.TILE_METRES,

@@ -7,6 +7,66 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 108 — audits (2026-12-05)
+
+- **Unit of work.** The deployed world could not be opened: `game-server` in an
+  OOM restart loop (`RestartCount` 259, `OOMKilled` true, exit 137, up ~45 s per
+  attempt), the unit `failed`, `192.0.2.10:18090` → 502. A bug fix outranks
+  features, and this one was a cap in the wrong place: memory at boot scaled with
+  the age of the world.
+- **The evidence, read on the host** (`sqlite3` on the live file, `/sys/fs/cgroup`
+  of the container's *current* incarnation — read from `/proc/<pid>/cgroup`, not
+  from a stale `docker inspect` id):
+  - `decision_journal`: `COUNT(*)` **12 967**, `SUM(LENGTH(entry))`
+    **275 985 434 B**, `MAX(LENGTH(entry))` **231 661 B**;
+  - `worlds.sim_state` (hot state): **9 960 243 B**; `events`: **15 185**;
+  - cgroup `memory.max` **1 342 177 280 B**, `memory.current` 1 096 691 712 B,
+    `memory.peak` **1 317 662 720 B**, `memory.stat.anon` 931 966 976 B;
+  - `RestartCount` 259, `State.OOMKilled` true, unit `failed` since 05:39:44.
+- **What it is now.** `WORLD.JOURNAL_TAIL_ENTRIES` 128 (`packages/world`),
+  `Store.readJournalTail` / `Store.foldJournal` (`apps/server/src/db.ts`),
+  `journalDigestOf` / `journalTotal` / `resetJournal` / `liveJournalHash` and the
+  two cursors `journalLoaded`/`journalSaved` (`apps/server/src/sim.ts`),
+  `journalTotal`/`liveJournalHash`/`resetJournal` wired into `/api/status`,
+  `/api/admin/will`, `/api/world/snapshot` and `/api/world/reset`
+  (`apps/server/src/app.ts`). The behaviour is described in
+  [CHANGELOG.md](./CHANGELOG.md#2026-12-05-session-108--a-boot-is-a-window-on-the-journal-not-the-journal).
+- **Determinism.** The digest still covers **every** entry: a boot folds the rows
+  it did not read in pages of 64 and the in-memory fold of the same entries gives
+  the same string — pinned by `persistence.test.ts` (`reopened.journalHash` ==
+  `journalDigest('', all)`) and `digest.test.ts` (the save's digest == the digest a
+  reboot recomputes). The two cursors make the append exact: a tail of 128 on a
+  table of 12 967 is written neither twice nor renumbered. A reset that emptied
+  the table but kept the dead counters was a **pre-existing** determinism bug, now
+  fixed and pinned (running digest == its own reboot's digest).
+- **Cap audit** (`cap`, `MAX_`, `slice(`, `limit` on `packages/sim`,
+  `apps/server`, `apps/web`): the new occurrences are memory windows, not caps on
+  state. `JOURNAL_TAIL_ENTRIES` bounds the array a runtime holds; `readJournalTail`
+  `LIMIT` is its SQL form; `foldJournal`'s page of 64 bounds one statement's
+  result; `journal.slice(journalLoaded)` is "what the world produced since boot",
+  not a cut of the record; `/api/admin/will`'s `limit` ≤ 50 is a paginated
+  payload. The table is never truncated, `readJournal` still reads all of it, and
+  `journalTotal` reports the whole length. No `MAX_ENTITIES`-shaped cap was
+  introduced, and none of these numbers appears in the simulation.
+- **Sandbox audit.** No goal, objective, mission, victory, defeat, score,
+  achievement, unlock, level-up, game-over, campaign, chapter or ending was added
+  or exists in the touched code (the changed files contain none of these words);
+  no state machine ends the world; no UI element asks the player for a goal. The
+  idle run of this session is the host check in README §6: the world was left
+  alone and the chronicle grew.
+- **2D isometric audit.** Nothing on the drawing path changed: no renderer, no
+  camera, no sprite, no atlas, no tile. The map is still the 2D sprite pipeline of
+  session 107, with elevation levels in the state and per-object shadows from the
+  ephemeris.
+- **Scale audit.** Unchanged this session, and unaffected by it: the human-height
+  floors per `ZOOM_LEVEL` are the ones pinned by `apps/web/test/iso.test.ts`,
+  `bodysprite.test.ts` and `follow.test.ts` (the population and the journal have no
+  path to a sprite transform). No art gate
+  screenshots were taken, because not a pixel of the drawn world moved — declared
+  as such rather than claimed.
+- **Purity / no in-tick I/O.** The journal is read at boot and written on the save
+  interval, never inside `stepRuntime`; no LLM/MCP call was added.
+
 ### Session 107 — audits (2026-12-03)
 
 - **Unit of work.** The biome border was drawn as a ruled line: `classifyBiome`

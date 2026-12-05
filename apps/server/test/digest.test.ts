@@ -7,8 +7,8 @@ import { WORLD, fedBy } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 import type { WorldRow } from '../src/db';
 import {
-  applySavedWorld, createRuntime, digestOf, hotState, journalDigest, prepareSave, stateDigest,
-  stepRuntime, type SimState, type WorldRuntime,
+  applySavedWorld, createRuntime, digestOf, hotState, journalDigest, journalTotal, liveJournalHash, prepareSave,
+  stateDigest, stepRuntime, type SimState, type WorldRuntime,
 } from '../src/sim';
 
 /**
@@ -172,12 +172,14 @@ describe('a poll reads the digest of what the world wrote', () => {
     // The write is what the digest follows, and it follows it to the character.
     const count = server.store.countEvents(rt.row.id);
     applySavedWorld(server.store, rt);
-    const written = digestOf(rt.row, JSON.stringify(hotState(rt.sim)), journalDigest('', rt.sim.journal), count);
+    const written = digestOf(rt.row, JSON.stringify(hotState(rt.sim)), liveJournalHash(rt), count);
     expect(rt.digest).toBe(written);
     // And the row on disk is the hot state: the journal is a table, not a member.
     const row = server.store.getWorld(rt.row.id)!;
     expect((safeParse(row.sim_state) as { journal?: unknown[] }).journal).toEqual([]);
-    expect(server.store.countJournal(rt.row.id)).toBe(rt.sim.journal.length);
+    // The table is the whole journal; the runtime holds its window (`journalTotal`
+    // counts the rows plus what this runtime has produced since it was opened).
+    expect(server.store.countJournal(rt.row.id)).toBe(journalTotal(rt));
     const after = await server.app.inject({ method: 'GET', url: '/api/world/state', cookies: { ais_session: cookie } });
     const second = (after.json() as { digest: string }).digest;
     expect(second).toMatch(/^[0-9a-f]{16}$/);
@@ -185,11 +187,14 @@ describe('a poll reads the digest of what the world wrote', () => {
     expect(second).not.toBe(first);
 
     // A runtime opened from that row reads the same state and the same journal
-    // back: the boot recomputes the digest the save wrote, to the character.
+    // back: the boot recomputes the digest the save wrote, to the character. It
+    // holds the journal's *tail* and hashes the whole table it folded in pages,
+    // so the digest does not depend on how much of the history is in memory.
     const reopened = createRuntime(server.store.getWorld(rt.row.id)!, server.store);
-    expect(reopened.sim.journal.length).toBe(rt.sim.journal.length);
+    expect(reopened.sim.journal.map((e) => e.tick)).toEqual(rt.sim.journal.map((e) => e.tick));
     expect(reopened.journalSaved).toBe(server.store.countJournal(rt.row.id));
-    expect(stateDigest(reopened.row, reopened.sim, count)).toBe(second);
+    expect(liveJournalHash(reopened)).toBe(reopened.journalHash);
+    expect(stateDigest(reopened.row, reopened.sim, count, reopened.journalHash)).toBe(second);
   });
 });
 

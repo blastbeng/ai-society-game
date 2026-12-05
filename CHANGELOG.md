@@ -11,6 +11,23 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-05, session 108): **a boot is not the age of the world.** The
+  deployed `game-server` was in an OOM restart loop — 259 restarts, `oom=true`,
+  exit 137, a process that listened and died ~45 s later — because `createRuntime`
+  read the **whole** decision journal into memory and hashed it again at every
+  boot: **12 967 entries, 276 MB of JSON, the largest entry 231 661 B**, on top of
+  a 9.96 MB hot state, inside a 1.28 GB cgroup (`memory.peak` 1.317 GB, anon
+  932 MB). A runtime now holds only the **tail** (`WORLD.JOURNAL_TAIL_ENTRIES`,
+  128), the hash of the rest is folded straight from the table in pages of 64
+  rows, and a save appends only what the world produced since it was opened and
+  cuts the array back to the tail — so memory is a function of the window and
+  never of the world's age. The table is the record and no entry is deleted: the
+  panels read `journalTotal(rt)` (12 967, not 128) and the digest still covers
+  every entry. While auditing, a **pre-existing determinism bug** fell out: a
+  `world.reset` emptied the table but not `journalSaved`/`journalHash`, so the
+  running world's digest changed the moment the process reopened — the reset now
+  restarts the journal bookkeeping with the table (`resetJournal`), with a test
+  that compares a reset runtime with its own reboot.
 - Fixed (2026-12-03, session 107): **a biome border is a band of ground, not a
   ruled line.** Biome classification is a cascade of thresholds on temperature,
   moisture, height and slope, so two neighbouring tiles a hundredth of a degree
@@ -813,6 +830,99 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-05, session 108 — a boot is a window on the journal, not the journal
+
+**What was wrong.** The world went down and stayed down: `192.0.2.10:18090`
+answered 502, the unit `docker-compose@ai-society-game` was `failed`, and
+`game-server` was in an OOM restart loop — `RestartCount` 259, `.State.OOMKilled`
+true, exit 137, logs in which the server listened and died forty-five seconds
+later. The cause was not the simulation: it was the **boot**. `createRuntime`
+called `store.readJournal(worldId)` and materialised the entire append-only
+journal as JS objects, then `openRuntime` hashed all of it as one string. Measured
+on the deployed database that day: `COUNT(*)` **12 967**, `SUM(LENGTH(entry))`
+**275 985 434 B** (276 MB), the largest entry **231 661 B**, next to a hot state
+of 9 960 243 B and 15 185 chronicle events — against a cgroup `memory.max` of
+1 342 177 280 B, with `memory.peak` **1 317 662 720 B** and `anon` 931 966 976 B.
+The journal had grown past the ceiling, so every restart died the same way: the
+world could no longer be opened at all. The defect is a **cap in the wrong
+place** — memory that scaled with how long the world had lived, exactly what
+§"No limit" forbids. The session's law: a boot's memory is a function of a
+documented window, never of the age of the world.
+
+**What it is now.** Four mechanisms, one of them a bug fixed on the way:
+
+- **A tail, not the history.** `WORLD.JOURNAL_TAIL_ENTRIES` (128, `packages/
+  world/src/params.ts`) is what a runtime keeps: `Store.readJournalTail` reads the
+  last rows through a `seq DESC … LIMIT` subquery re-sorted ascending, so it reads
+  the end of the index backwards and never sorts the table. The full journal stays
+  in `decision_journal` — append-only, never truncated, still the record a replay
+  reads.
+- **A fold in pages.** The digest must cover the whole record, not the window, or
+  two runtimes of one world would hash two different worlds. `Store.foldJournal`
+  folds the rows in pages of 64 through the same `sha256(prev | entry | '\n')`
+  the in-memory fold uses, advancing by the last `seq` read (not by a count of
+  rows: a number of rows is only a position when there is no hole). The largest
+  entry measured is 231 KB, so a page is ~15 MB in the worst case and ~1 MB
+  ordinarily — the 276 MB is never one string in memory. `journalDigestOf` is the
+  string-entry form of `journalDigest`, so a save that appends continues the exact
+  fold the boot performed (`journalDigest(rt.journalHash, fresh)`).
+- **Two cursors, correctly separated.** `journalLoaded` (how many array entries
+  are already rows) and `journalSaved` (how many rows the table holds) were the
+  same number when the array *was* the journal; they are not now. A save appends
+  `journal.slice(journalLoaded)` at `seq = journalSaved` — so a tail of 128 on a
+  table of 12 967 is not appended twice and is not renumbered from 128 — and once
+  the array passes twice the tail it is cut back to the tail (`journalLoaded` =
+  the kept count). Memory is bounded by `JOURNAL_TAIL_ENTRIES`; the table keeps
+  every entry. A snapshot written before the split still carries its journal
+  inline: the table is empty, so the inline array **is** the record and is kept
+  whole with `journalLoaded = 0`, which is what makes the first save the
+  migration.
+- **A reset restarts the journal** (pre-existing bug, found while auditing). The
+  reset endpoint emptied `decision_journal` and installed a fresh `SimState`, but
+  left `journalSaved` and `journalHash` pointing at the dead world: the running
+  runtime numbered the new journal from the old count and hashed the new world
+  together with the old record, so its digest **changed when the process
+  reopened** — a determinism bug of exactly the kind the digest exists to catch.
+  `resetJournal(rt)` clears all three with the table, and the regression test
+  compares the running digest with the digest its own reboot computes.
+
+**Where the truth is now.** `journalTotal(rt)` = rows + entries produced since the
+boot is what `/api/status` (`writes.journalEntries`), the will panel
+(`status.journal`) and the admin view read, so the header never says 128 for a
+world of 12 967. `/api/world/snapshot` carries `journal: { entries, inFile, hash }`
+— the record's length, the window's length and the hash of all of it — so a file
+is not mistaken for the record. `/api/admin/will` paginates inside the tail (≤ 50,
+newest first), declared in README §8 with the honest price: a complete journal
+export is read from the database, and a paginated reader over the table is the
+next S9 unit.
+
+**Tests** (`apps/server/test/persistence.test.ts`, `digest.test.ts`; no new
+file — the behaviour is the existing contract, rewritten where it was about the
+array):
+
+- 2 000 entries of 900 B of padding are saved: the row is the hot state, the
+  table holds `before + 2 000`, the runtime holds **≤ 2 × 128** and > 0;
+- the table's order is the world's (`readJournal` == `countJournal`), the last
+  `JOURNAL_TAIL_ENTRIES` rows are the runtime's window, a second save appends
+  nothing and rewrites nothing;
+- three entries pushed after a save are exactly three rows, `journalSaved` moves
+  by 3 and `journalLoaded` by 3 — the tail is not appended again;
+- a boot reads **exactly 128** of 2 003, `journalSaved` = the table, and
+  `journalHash` equals `journalDigest('', allEntries)` — **the hash folded in
+  pages from the table is byte-identical to the hash of the journal in memory**;
+- a legacy row with an inline journal migrates whole on the first save, and a
+  repeated save is not a second copy of the past;
+- a reset empties the table, restarts the cursors and produces the digest its own
+  reboot computes.
+
+**Verification.** CI (the only builder): the run of this commit on `main` — see
+README §6 for the run id, the four shards and the two `linux/amd64` images. Then
+`scripts/deploy-remote.sh` and, on the host: the unit `active`, `/api/health`
+`{"ok":true,"db":"ok","worlds":1}`, the container's `RestartCount` not moving,
+`/api/status` reporting `writes.journalEntries` in the **12 97x** range (the whole
+record, not the window) and the world ticking, plus an idle run with nobody
+acting and the browser closed.
 
 ### 2026-12-03, session 107 — a biome border is a band of ground, not a ruled line
 
