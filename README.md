@@ -1141,7 +1141,37 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-03, session 107 — in CI and
+**The last time the tree was verified** (2026-12-05, session 108 — in CI and
+nowhere else): run **47513635129** on `main` (`85960eb`), green end to end in
+**7 min 38 s** — `typecheck`, the suite across four shards **123 test files /
+1 283 tests, 0 failed** (31 / 30 / 31 / 31 files; 346 + 324 + 296 + 317 tests, the
+rewritten `persistence.test.ts` and `digest.test.ts` among them), `build`, and
+`images (linux/amd64)` with both images for `sha-85960eb…` and `:latest` moved
+onto them. `./scripts/deploy.sh` carried it: both pulled manifests read
+`85960eb4150b` and `amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"db":"ok","worlds":1}` and the host reported `running revision
+85960eb4150b`.
+
+**The defect this run closes — a boot that read the whole journal.** The deployed
+`game-server` was in an OOM restart loop (259 restarts, `oom=true`, exit 137, a
+process that listened and died ~45 s later) because every boot materialised the
+12 967-entry, 276 MB `decision_journal` and hashed it as one string: `memory.peak`
+**1 317 662 720 B** of a 1 342 177 280 B cgroup, `anon` **931 966 976 B**. After
+the fix, at 427 s of uptime on the same world: `memory.current` 359 235 584 B,
+`memory.peak` **607 608 832 B** (45 % of the ceiling), `anon` **243 310 592 B**
+(−74 %), `RestartCount` **0**, `oom=false`, and `/api/status` reporting
+`writes.journalEntries` **12 988** — the whole record, not the 128-entry window
+the process holds — at tick 190 211.05 with digest `0139412c353fb9f5`.
+**Idle run** (nobody acting, browser closed, gateway irrelevant): tick
+**190 135.25 → 190 211.05** (+75.8 simulated minutes in ~7 min wall), the
+chronicle **15 234 → 15 246 events** (+12), the journal 12 979 → 12 988, the
+digest `884d0ef1a55c6d95 → 0139412c353fb9f5` — the world produced its own events
+with no player action. **No art gate this session**:
+not a pixel of the drawn world changed (no renderer, atlas, camera or tile was
+touched), so no before/after screenshots are claimed; the 2D isometric and scale
+audits are recorded in [`MEASURE.md`](./MEASURE.md) with that declaration.
+
+**The run before it** (2026-12-03, session 107 — in CI and
 nowhere else): run **47144584662** on `main` (`838e990`), green end to end in
 **6 min 53 s** — `typecheck`, the suite on four shards **123 test files, 0
 failed** (31 / 31 / 30 / 31; the new `ecotone.test.ts` and the extended

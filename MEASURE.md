@@ -66,6 +66,29 @@ holds the evidence and nothing else.
   as such rather than claimed.
 - **Purity / no in-tick I/O.** The journal is read at boot and written on the save
   interval, never inside `stepRuntime`; no LLM/MCP call was added.
+- **Verification — CI (the only builder).** Run **47513635129** on `main`
+  (`85960eb`), green in **7 min 38 s**: `typecheck`; four shards —
+  **123 test files / 1 283 tests, 0 failed** (346 + 324 + 296 + 317; 31 / 30 / 31 /
+  31 files); `build`; `images (linux/amd64)` with both `sha-85960eb…` images and
+  `:latest` moved onto them.
+- **Verification — the deploy and the host.** `./scripts/deploy.sh` pulled both
+  manifests as `85960eb4150b` / `amd64`, copied the compose file, restarted
+  `docker-compose@ai-society-game` (now `active`), and the world answered
+  `/api/health` `{"ok":true,"db":"ok","worlds":1}`, `running revision
+  85960eb4150b`.
+- **Verification — memory, the same world, the same journal, before → after.**
+  Before: `memory.peak` **1 317 662 720 B** of a 1 342 177 280 B cgroup, `anon`
+  **931 966 976 B**, `RestartCount` 259, `oom=true`. After, at 427 s of uptime
+  (the old image died at ~45 s): `memory.current` 359 235 584 B, `memory.peak`
+  **607 608 832 B** (45 % of the ceiling), `anon` **243 310 592 B** (−74 %),
+  `RestartCount` **0**, `oom=false`, `health=healthy`; `/api/status`
+  `writes.journalEntries` **12 988** (the whole record, not the 128-entry window)
+  at tick 190 211.05, digest `0139412c353fb9f5`.
+- **Verification — idle run.** Nobody acting, browser closed: tick
+  **190 135.25 → 190 211.05** (+75.8 simulated minutes in ~7 min wall), chronicle
+  **15 234 → 15 246 events** (+12), journal 12 979 → 12 988, digest
+  `884d0ef1a55c6d95 → 0139412c353fb9f5`. The world grows its own history with no
+  player action.
 
 ### Session 107 — audits (2026-12-03)
 
