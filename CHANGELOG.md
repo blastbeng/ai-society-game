@@ -11,6 +11,31 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-06, session 111): **a leader is a body others followed, and it is
+  counted, never declared.** The fallback of an agreement with no language was a
+  majority — and a majority is nobody: it said what most of a group's own bodies
+  were about to do, not *who* the group was following. The carried order
+  (`carry.ts`) already hands a decision to the hands that see it happen; each hand
+  that falls in with a body's placed order now adds to **that body's standing**
+  (`lead.ts`), a count of the hands that took its lead and the minute of the last
+  one, forgotten in `LEADER.FORGET_DAYS` (30 simulated days) of silence exactly
+  like a practice. When a group convenes and **no mind answered**, its
+  highest-standing living member — at least `LEADER.MIN_FOLLOWS` (3), with a
+  *placed* answer that differs from the majority's — has **its own reflex carried
+  for everyone** instead of the majority's, and the chronicle records who was
+  followed (`ledBy`, `ledFollows`). No chief, no rank, no election, no title on a
+  body: it is a shape a decision grows and loses, never a role anybody is given,
+  and a model's answer still wins over any leader. Measured (20 days, gateway off,
+  Node 24): seed 1234 → **6 of 8 divided groups followed one of their own**
+  (`ledOfDivided` 0.75), 6 distinct bodies followed, mean standing 10.17; seeds 42
+  and 7 had no divided group to lead and correctly kept the majority. Pinned by
+  `packages/world/test/lead.test.ts` (14) and `apps/server/test/lead.test.ts` (3,
+  through the real deliberator: the leader's placed answer replaces the majority
+  and the event names it; no followership falls back to majority; the same state
+  twice follows the same body, so it is not a race). The standing proxy counts
+  adoptions, not distinct followers — a caveat written down in project_vision and
+  MEASURE, not hidden.
+
 - Added (2026-12-06, session 110): **the will is read from the record, not
   from the window.** The runtime keeps only the tail of `decision_journal`
   (`WORLD.JOURNAL_TAIL_ENTRIES`, 128), and `/api/admin/will` read that array: after

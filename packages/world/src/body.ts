@@ -2,6 +2,7 @@ import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, NORM, POLICY, TALK, WORLD } from
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
+import { fadeStanding, noteFollow, type Standing } from './lead';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
@@ -220,6 +221,16 @@ export interface Body {
    * else a body carries.
    */
   practices: Practice[];
+  /**
+   * How many hands have fallen in with this body's placed orders, and when the
+   * last one did (S4, `lead.ts`). It is not a title or a rank: it is a count of
+   * the people who actually walked where this body was going, and it fades in a
+   * month of silence like a practice. A body a group keeps following is
+   * *presumed* when that group convenes next — its own answer stands for the
+   * group instead of the majority — which is a shape a decision grows, never a
+   * role anybody is given.
+   */
+  standing?: Standing | null;
   /**
    * What this body has learned from living (S5). The policy itself is one and
    * shared by the world (`BodyWorld.policy`), because the architecture is shared
@@ -3129,6 +3140,14 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         }
       }
     }
+    // The body others fell in with is the one this group follows: a hand that
+    // took its lead is standing, and standing is what a group reads when it has
+    // to decide without a language (S4, `lead.ts`). Counted by the hands that
+    // actually moved, never declared; lost in silence like everything else.
+    const carrier = bodies.find((b) => b.id === told.by);
+    if (carrier && !carrier.cause) {
+      carrier.standing = noteFollow(carrier.standing, told.to.length, tick);
+    }
     events.push({
       kind: 'collective',
       bodyId: told.to[0],
@@ -3181,6 +3200,9 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         });
       }
     }
+    // A lead nobody has taken for a month is not a lead any more: standing is
+    // what is being followed now, never a title (S4, `lead.ts`).
+    body.standing = fadeStanding(body.standing ?? null, tick);
     // A body grows with the clock. Stature and mass are state, not a value
     // written once when the band was made: a child that never grew would keep
     // a newborn's surface per kilo and freeze in air an adult ignores.
@@ -3859,6 +3881,7 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     techniques: [],
     lexicon: [],
     practices: [],
+    standing: null,
     effects: [],
     baselines: {},
     // A mind that has lived nothing: no proposal pending, nothing measured. It
@@ -4156,6 +4179,7 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     techniques: [],
     lexicon: [],
     practices: [],
+    standing: null,
     effects: [],
     baselines: {},
     policy: newBodyPolicy(),

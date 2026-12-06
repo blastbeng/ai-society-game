@@ -1776,6 +1776,39 @@ export const NORM = {
 } as const;
 
 /**
+ * A leader: the body a group follows when nobody has convened it (S4).
+ *
+ * A decision taken together has one form with no language — what most of the
+ * group's own bodies were about to do (`collective.ts`). This is the other form,
+ * and the body layer grows it on its own: a body that others *fall in with*
+ * heading somewhere for a need they share (`carry.ts`) earns **standing**, and a
+ * body whose standing is high enough is presumed when its group convenes next —
+ * the group walks where that body was already going. Nothing is named and
+ * nothing is written down: standing is what is being done now, and it fades in a
+ * month of silence exactly like a practice. These are the two numbers that say
+ * how much following makes a lead and how long it lasts; neither caps how many
+ * leaders a world may have (a body is a leader only while a group is following
+ * it, and any number of bodies may be followed).
+ */
+export const LEADER = {
+  /**
+   * How many hands must fall in with one body's orders before its own answer can
+   * stand for the group. One is a coincidence, three is the band's own answer —
+   * the same reasoning as `NORM.REPEATS`, and the same floor: a body nobody has
+   * followed does not lead a group that would otherwise decide by majority.
+   */
+  MIN_FOLLOWS: 3,
+  /**
+   * How long standing is remembered without being renewed, in simulated days.
+   * It is the practice's own clock (`NORM.FORGET_DAYS`): a lead nobody takes for
+   * a month is a place people used to follow, and the group is its own again.
+   */
+  FORGET_DAYS: 30,
+  /** The same window in simulated minutes, read by `lead.ts`. */
+  FORGET_MINUTES: 30 * 1440,
+} as const;
+
+/**
  * The camp: the place a band holds (S6).
  *
  * A camp is not a settlement and not a building — it is the ground a group of

@@ -7784,3 +7784,76 @@ documented constants, one pure module and one test per side; no schema change, n
 migration, no change to the digest. The route's `entries` shape is unchanged
 except for the added `seq`, so the panel's rows keep rendering — verified by CI,
 not assumed.
+
+## Session 111 — a leader is a body others followed, and it is counted, never declared (2026-12-06)
+
+**Decision (binding).** The S4 fallback of an agreement with no language stops
+being only a **majority**. A majority is nobody: it says what most of a group's
+own bodies were about to do, but not *who* the group was following. The world now
+has a second shape a collective decision can take, and it is **capability, not
+content** (`packages/world/src/lead.ts`):
+
+- **Standing** is earned, not given. When a body acts on a shared decision, the
+  carrier layer (`carry.ts`) hands the order to the hands that see it happen and
+  have no plan of their own. Each hand that falls in with a body's placed order
+  adds to **that body's** standing — a count of the hands that took its lead, the
+  body it came from, the minute of the last one. Nothing is named, nothing is
+  written down, no role exists: standing is a property of *what is being done now*.
+- **It fades like a practice.** After `LEADER.FORGET_DAYS` (30 simulated days,
+  the same clock `NORM.FORGET_DAYS` keeps) with nobody renewing it, the standing
+  is gone. A lead not taken for a month is nobody's any more.
+- **It is presumed, not commanded.** When a group convenes and **no mind
+  answered** (model off, slow, refused, or the world on the deterministic path),
+  `leaderOf` returns the living member whose standing still counts and is at least
+  `LEADER.MIN_FOLLOWS` (3); `leadsWith` lets that member's **own placed reflex**
+  stand for the group *instead of the majority* — but only when the leader's answer
+  is placed (a body that would stand still cannot walk a group anywhere) and
+  differs from the majority's (otherwise nothing is distinguishable from the
+  crowd). A model's answer still wins over any leader: the will is the declared
+  mind, standing is only the fallback's own shape.
+- **The record says who was followed.** A led decision is chronicled (`ledBy`,
+  `ledFollows`) and the chronicle reads *"N people decided together — following X
+  (S)"*; `describeEvent` renders it in both languages. A decision the whole group
+  was going to take anyway is still not news, so it is not emitted; a led one
+  always is, because a world's own political form is changing hands.
+
+**Decision — the collective's decision is still one of the members' reflexes, never
+a fact about the world.** The leader does not *add* an action no body would take;
+it picks *whose* of the members' own answers the group adopts. This keeps Rule
+Zero: the world learns a **way of choosing**, not a piece of cultural or
+administrative content. There is no chief, no rank, no election, no title stored
+on a body — a body is a leader only while a group keeps following it, and any
+number of bodies may be followed at once (nothing caps leaders).
+
+**Honest measure, and a caveat this decision accepts.** Over 20 simulated days,
+gateway off, Node 24 (the reference host was offline):
+
+- seed 1234 → 77 groups convened, 8 became chronicle decisions of a **divided**
+  group, **6 of those 8 followed one of their own** (`ledOfDivided` **0.75**),
+  **6 distinct** bodies were followed, mean standing of the ones followed
+  **10.17**; the standing distribution `[175, 57, 55, 50, 32, …, 3, 1]`.
+- seed 42 → 66 groups, **no divided decision** (the band was cohesive): nothing
+  to lead, and the majority decided everything — the mechanism correctly does
+  nothing.
+- seed 7 → 79 groups, 1 divided decision, 0 led because the highest-standing body
+  agreed with the majority (cohesive again).
+
+The caveat, recorded rather than hidden: **17 of 18 adults in seed 1234 had
+earned some standing by day 20.** Standing counts *hands falling in over time*
+(the same body can take the same lead on several days), so it is a measure of
+**recent influence** — "whose directions most hands have taken lately" — not a
+headcount of distinct followers, and a socially active body crosses
+`MIN_FOLLOWS` easily. What actually discriminates is the **relative** order within
+a group: `leaderOf` picks the single highest, so a divided group follows its
+most-followed member. That is the behaviour the unit proves (`ledOfDivided` 0.75);
+the broad distribution is a property of the proxy, not a second mechanism, and a
+later unit that counts **distinct** followers instead of adoptions will re-measure
+this without changing the interface.
+
+**What it costs.** One pure module (`lead.ts`), two constants (`LEADER.MIN_FOLLOWS`,
+`LEADER.FORGET_DAYS`), one optional field on `Body` (`standing`, in the snapshot
+and the digest automatically because `Body` is hashed), one call in the carry loop
+to credit the carrier and one in the per-body forget loop to fade it, one override
+in `Deliberator.convene()` guarded by `via !== 'model'`, one chronicle line and its
+two translations. No schema change, no migration, no change to any existing
+decision's shape.

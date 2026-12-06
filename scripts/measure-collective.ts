@@ -12,9 +12,13 @@
 // decision bound, how many of those minds were about to do something else
 // (`diverged`), and how far the place the group agreed on was from where each
 // member's own legs would have taken it (`movedTiles`) — the size of the only
-// thing an agreement can change in a body that is already failing.
+// thing an agreement can change in a body that is already failing. It also
+// counts the **second form** a decision takes when no model answers: how often
+// the group followed a body it had been following (`ledDecisions`, `leadersFollowed`,
+// session 111's `lead.ts`) instead of voting, and how many bodies are followed
+// at the end of the run (`followedNow`).
 
-import { COLLECTIVE, WORLD } from '@ais/world';
+import { COLLECTIVE, LEADER, WORLD, standingOf } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -46,6 +50,12 @@ async function run(seed: number): Promise<void> {
   let maxHops = 0;
   const carriers = new Set<string>();
   const carriedNeed = new Map<string, number>();
+  // Leadership (S4, `lead.ts`): decisions a group took by following one of its
+  // own, and the bodies it followed — the second form a decision can take, grown
+  // by the hands that fell in, never written.
+  let led = 0;
+  let ledFollowsTotal = 0;
+  const leaders = new Set<string>();
   // What the world says happened, counted once per event. A convened decision is
   // emitted by the deliberator (outside the tick); an order that travelled is
   // emitted by the body layer (inside it) and comes back from `stepRuntime`.
@@ -53,7 +63,7 @@ async function run(seed: number): Promise<void> {
     if (event.kind !== 'collective') return;
     const data = event.data as {
       state?: string; size?: number; diverged?: number; need?: string;
-      to?: string[]; by?: string; hops?: number;
+      to?: string[]; by?: string; hops?: number; ledBy?: string | null; ledFollows?: number;
     };
     if (data.state === 'carried') {
       tells++;
@@ -67,6 +77,11 @@ async function run(seed: number): Promise<void> {
     minds += data.size ?? 0;
     diverged += data.diverged ?? 0;
     byNeed.set(String(data.need), (byNeed.get(String(data.need)) ?? 0) + 1);
+    if (data.ledBy) {
+      led++;
+      ledFollowsTotal += data.ledFollows ?? 0;
+      leaders.add(data.ledBy);
+    }
   };
   // Real time must not decide a run that steps the world as fast as the CPU
   // allows: the conventions are spaced by the world's own cadence, in minutes.
@@ -102,6 +117,22 @@ async function run(seed: number): Promise<void> {
     diverged,
     divergenceRate: minds ? Number((diverged / minds).toFixed(3)) : 0,
     meanWalkTiles: moved ? Number((movedTiles / moved).toFixed(2)) : 0,
+    // The second form a decision takes: how many were one body's answer carried
+    // by the rest, how many distinct bodies were followed, how much standing the
+    // leads had, and how many living bodies are followed at the end of the run.
+    ledDecisions: led,
+    // Two honest denominators: of *all* agreements, and of the ones the group was
+    // actually divided about. A cohesive band has nothing to lead and correctly
+    // decides by majority; a divided one is where a followership shows.
+    ledShare: status.convened ? Number((led / status.convened).toFixed(3)) : 0,
+    ledOfDivided: decisions ? Number((led / decisions).toFixed(3)) : 0,
+    leadersFollowed: leaders.size,
+    meanLedFollows: led ? Number((ledFollowsTotal / led).toFixed(2)) : 0,
+    followedNow: rt.sim.bodies.filter((b) => !b.cause && standingOf(b, rt.row.tick) >= LEADER.MIN_FOLLOWS).length,
+    leadFollowsNeeded: LEADER.MIN_FOLLOWS,
+    // The whole distribution, so the threshold and any margin can be chosen from
+    // the numbers instead of by taste.
+    standings: rt.sim.bodies.filter((b) => !b.cause).map((b) => standingOf(b, rt.row.tick)).sort((a, b) => b - a),
     byNeed: [...byNeed.entries()].sort((a, b) => b[1] - a[1]),
     carried: {
       tells,

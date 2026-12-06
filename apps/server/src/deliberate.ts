@@ -20,9 +20,9 @@
 
 import {
   BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate,
-  copyWord, curationInForce, factsOfBody, knows, labelWorldBatch, nameIdea, nameText, openTalk, poolCoverage,
-  proposeFromHistory, reflexChoices, ruleSignature, talkCandidate, wordFor, worldTime,
-  type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
+  copyWord, curationInForce, factsOfBody, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk, poolCoverage,
+  proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordFor, worldTime,
+  type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
 // The will lives behind its own entry point so that the browser bundle never
@@ -496,11 +496,20 @@ export class Deliberator {
   }
 
   private async convene(rt: WorldRuntime, cluster: CollectiveCluster, tick: number): Promise<void> {
-    // What each member's own body was about to do: the agreement that needs no
-    // language, and the yardstick a model's answer is measured against.
+    // What each member's own body was about to do, before the group said
+    // anything: the yardstick a model's answer is measured against.
     const choices: ReflexChoice[] = reflexChoices(rt.bodyWorld, cluster, tick, rt.sim.bodies);
-    const agreed = agreedDecision(choices, cluster);
+    // The agreement that needs no language: what most of the group's own bodies
+    // were about to do.
+    const majority = agreedDecision(choices, cluster);
+    let agreed = majority;
     let decision = agreed;
+    // A group that has been following one of its own follows it again (S4,
+    // `lead.ts`): the body with the most standing in the group has its own
+    // placed answer carried for everyone instead of the majority's. It is still
+    // one of the members' own reflexes — the world learns a *way of choosing*,
+    // never a fact — and it is only used when no mind answered.
+    let led: Body | null = null;
     let via: 'model' | 'outcome' = 'outcome';
     let journalVia: 'network' | 'cache' | 'outcome' = 'outcome';
     let model: string | null = null;
@@ -537,6 +546,24 @@ export class Deliberator {
         this.lastError = null;
       } catch (err) {
         this.lastError = said(err);
+      }
+    }
+
+    // When no mind answered, the group is its own: it follows the one it has
+    // been following, if it has one, and otherwise it decides by majority.
+    if (via !== 'model') {
+      const leader = leaderOf(cluster.members, tick);
+      const leaderChoice = leader ? choices.find((c) => c.id === leader.id) ?? null : null;
+      if (leader && leaderChoice && leadsWith(majority, leaderChoice)) {
+        agreed = {
+          action: leaderChoice.action,
+          x: leaderChoice.x,
+          y: leaderChoice.y,
+          minutes: COLLECTIVE.INTENT_MINUTES,
+          because: '',
+        };
+        decision = agreed;
+        led = leader;
       }
     }
 
@@ -596,12 +623,13 @@ export class Deliberator {
       });
     }
     // The chronicle says so only when it is news: a group that was all going to
-    // do the same thing anyway is not an event, and a decision taken with a
-    // model always is.
-    if (via === 'model' || diverged > 0) {
+    // do the same thing anyway is not an event, a decision taken with a model
+    // always is, and a group that followed one of its own is news too — it is
+    // the world's own political form being born and changing hands.
+    if (via === 'model' || diverged > 0 || led) {
       this.emit?.({
         kind: 'collective',
-        severity: 0.3,
+        severity: led ? 0.34 : 0.3,
         data: {
           state: 'decided',
           need: cluster.need.fact,
@@ -613,6 +641,11 @@ export class Deliberator {
           members: given,
           diverged,
           via,
+          // Who the group followed, and with how much standing: the record of a
+          // decision that was one person's answer carried by the rest, told so
+          // that leadership is visible in history and not just in a tally.
+          ledBy: led ? led.id : null,
+          ledFollows: led ? standingOf(led, tick) : 0,
           because: decision.because,
         },
       }, rt);

@@ -101,6 +101,7 @@ const T = {
     namedPeople: 'named the people who had no name',
     decided: 'people decided together',
     joinedCarried: 'fell in with a decision',
+    following: 'following',
     atSecondHand: 'the order had already changed hands',
     keptPractice: 'kept a practice',
     practiceGone: 'let a practice go',
@@ -211,6 +212,7 @@ const T = {
     namedPeople: 'ha dato un nome alle persone che non ne avevano',
     decided: 'persone hanno deciso insieme',
     joinedCarried: 'si sono uniti a una decisione',
+    following: 'seguendo',
     atSecondHand: 'l’ordine era già passato di mano',
     keptPractice: 'ha preso una consuetudine',
     practiceGone: 'ha lasciato andare una consuetudine',
@@ -787,8 +789,16 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const size = typeof d.size === 'number' ? d.size : 0;
       const action = typeof d.action === 'string' ? valueText(lang, 'action', d.action) : null;
       const need = typeof d.need === 'string' ? d.need : null;
+      const ledBy = typeof d.ledBy === 'string' ? who('ledBy') : null;
+      const ledFollows = typeof d.ledFollows === 'number' && d.ledFollows > 0 ? d.ledFollows : null;
       const diverged = typeof d.diverged === 'number' && d.diverged > 0 ? `${d.diverged} ${lang === 'it' ? 'non erano d’accordo' : 'disagreed'}` : null;
-      return story(`${size} ${t.decided}`, [action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null, need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+      return story(`${size} ${t.decided}`, [
+        // A decision that was one body's answer carried by the rest: the world's
+        // own political form, named only by who was followed and by how many.
+        ledBy ? `${t.following} ${ledBy}${ledFollows != null ? ` (${ledFollows})` : ''}` : null,
+        action ? `${lang === 'it' ? 'hanno scelto' : 'they chose'} ${action}` : null,
+        need, diverged, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null,
+      ]);
     }
     case 'share': {
       // Matter that changed hands between two adults: the handful was divided at

@@ -7,6 +7,74 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 111 — audits (2026-12-06)
+
+- **Unit of work.** The open S4 unit `leadership` (README §"still open"). The
+  collective's no-model fallback was a majority; a majority is nobody. This
+  session adds the *other* shape a collective decision can take — a group follows
+  the body it has been following (`packages/world/src/lead.ts`, `LEADER` in
+  `params.ts`, one optional `Body.standing`, one credit in the carry loop, one fade
+  in the forget loop, one override in `Deliberator.convene()` guarded by
+  `via !== 'model'`, one chronicle line). Capability, not content: no chief, rank,
+  title or election is stored; standing is a count of hands that took a body's
+  lead and fades in a month.
+- **The mechanism, in numbers** (`npx tsx scripts/measure-collective.ts --days 20
+  --seeds 1234,42,7`, gateway off, Node 24 — the reference host was offline):
+
+  | seed | groups | chronicle decisions | divided decisions | **led of divided** | distinct leaders | mean led standing | standings (top) |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | 77 | 8 | 8 | **6 (0.75)** | 6 | 10.17 | 175, 57, 55, 50, 32, … |
+  | 42 | 66 | 0 | 0 | — (cohesive) | 0 | — | 264, 114, 29, 28, … |
+  | 7 | 79 | 1 | 1 | 0 (agreed) | 0 | — | 457, 114, 105, … |
+
+  Reading: when a group is actually **divided**, it follows its most-followed
+  member three times in four; when a group is **cohesive** (seeds 42 and 7) there
+  is nothing to lead and the majority stands — the mechanism correctly does
+  nothing. No survival change is claimed or needed: this unit sets *whose* answer
+  is carried, not whether a decision is taken.
+- **The caveat, measured and declared.** `followedNow` (bodies with standing ≥
+  `MIN_FOLLOWS` at day 20) was **17 / 13 / 14** of 18 adults. Standing counts
+  *adoptions over time* (a body can take the same lead on several days), so it
+  measures **recent influence**, not distinct followers, and an active body crosses
+  the threshold easily. What discriminates behaviour is the **relative** order
+  within a group (`leaderOf` takes the single highest), which is what `ledOfDivided`
+  reports. Recorded in `project_vision.md` (session 111); a later unit that counts
+  **distinct** followers re-measures this without changing the interface.
+- **The tests** (single files run locally as README §"tests" permits; the whole
+  suite is CI's): `packages/world/test/lead.test.ts` (14 — null standing, a fade
+  boundary exactly at `FORGET_MINUTES`, a stale standing restarting from zero,
+  `leaderOf` skipping the dead and the lowest, ties settled by band order,
+  `leadsWith` refusing a stand-still or a majority-agreeing answer) and
+  `apps/server/test/lead.test.ts` (3 — the real `Deliberator` carries the leader's
+  placed answer instead of the majority and the `collective` event names it; no
+  followership → the majority, unchanged; the same state twice follows the same
+  body). `npm run typecheck` green on all six workspaces; the neighbouring
+  `collective`, `carry`, `norm` suites still green.
+- **Cap audit** (`cap`, `MAX_`, `slice(`, `limit` on `packages/world/src`,
+  `apps/server/src`, `apps/web/src`, `packages/policy/src`): no new occurrence in
+  the runtime files this session touched (`lead.ts`, `params.ts` LEADER block,
+  the carry/forget inserts). `leaderOf` iterates the whole member list with no
+  bound; `noteFollow`/`fadeStanding` are O(1). Nothing on the simulated state is
+  capped.
+- **Sandbox audit** (`objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter`, `ending` on `apps/web/src`, `apps/server/src`,
+  `packages/world/src`): no new occurrence. A `collective` event is history, not a
+  task; the chronicle line says *who was followed*, it does not ask the player for
+  a goal or grade them. Nothing ends the world.
+- **Idle run.** Unchanged in kind and re-asserted by the collective harness itself:
+  the 20-day runs above step the world with no player, no model and no gateway, and
+  the band convenes, divides and follows on its own — the chronicle grows from the
+  simulation alone.
+- **2D isometric / scale / art gates**: not touched — this unit changes bodies'
+  decisions and one chronicle line, no tile, sprite, camera, atlas or asset. The
+  map, the Follow camera and the human-height floors are as session 109/110 left
+  them; those audits stand.
+- **Determinism.** `standing` lives on `Body`, which the digest hashes, so the
+  weights of following enter the state hash with no separate bookkeeping. The
+  server test follows the same body twice from the same state (`leaderOf` is a
+  total order on a stable array; ties settle by band order), so it is not a race.
+
 ### Session 110 — audits (2026-12-06)
 
 - **Unit of work.** The S9 reader session 108 named: the decision journal is a
