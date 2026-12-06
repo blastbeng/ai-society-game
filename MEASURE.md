@@ -133,6 +133,14 @@ holds the evidence and nothing else.
   `energyKcal` and the two bonds, all already in the digest, and the new path
   fires only from an `intent` (which is state). Same seed + same journal ⇒ same
   intentions ⇒ same hash; the gateway-off fingerprint is the test above.
+- **Verified in CI, then carried** (run **47716061033** on `main` `d201f6f`,
+  green in **9 min 2 s**): `typecheck`, **131 test files / 1 343 tests, 0
+  failed** across four shards (326 + 346 + 355 + 316; 33 / 33 / 32 / 33 files),
+  `build`, `images (linux/amd64)`. `./scripts/deploy.sh` then pulled both
+  manifests at `d201f6f89ffd` / `amd64`, restarted the unit, and the host
+  answered `/api/health {"ok":true,...}` and `running revision d201f6f89ffd`
+  ticking at **215 071.6** with **19 343** events (digest `0d76c442d6a9db0d`) —
+  up from **214 124.3** / 19 141 at session 113's deploy, with nobody asking.
 
 ### Session 113 — audits (2026-12-06)
 
