@@ -1784,24 +1784,33 @@ export const NORM = {
  * heading somewhere for a need they share (`carry.ts`) earns **standing**, and a
  * body whose standing is high enough is presumed when its group convenes next —
  * the group walks where that body was already going. Nothing is named and
- * nothing is written down: standing is what is being done now, and it fades in a
- * month of silence exactly like a practice. These are the two numbers that say
- * how much following makes a lead and how long it lasts; neither caps how many
- * leaders a world may have (a body is a leader only while a group is following
- * it, and any number of bodies may be followed).
+ * nothing is written down: standing is the set of *distinct people* who took
+ * that body's lead within the last month — a person counts once however often
+ * they follow, because a leader everybody follows is nobody. A follower stops
+ * counting `FORGET_DAYS` after the last time it fell in, exactly like a practice.
+ * These are the two numbers that say how many people make a lead and how long a
+ * follower counts; neither caps how many leaders a world may have (a body is a
+ * leader only while people are following it, and any number of bodies may be
+ * followed).
  */
 export const LEADER = {
   /**
-   * How many hands must fall in with one body's orders before its own answer can
-   * stand for the group. One is a coincidence, three is the band's own answer —
-   * the same reasoning as `NORM.REPEATS`, and the same floor: a body nobody has
-   * followed does not lead a group that would otherwise decide by majority.
+   * How many **distinct people** must fall in with one body's orders before its
+   * own answer can stand for the group. One person is a coincidence, three
+   * different people is the band's own answer — the same reasoning as
+   * `NORM.REPEATS`, and the same floor: a body nobody has followed does not lead
+   * a group that would otherwise decide by majority. The number was re-measured
+   * when standing became a headcount of followers rather than a tally of events
+   * (session 112): it is a threshold of people, not of occurrences.
    */
   MIN_FOLLOWS: 3,
   /**
-   * How long standing is remembered without being renewed, in simulated days.
-   * It is the practice's own clock (`NORM.FORGET_DAYS`): a lead nobody takes for
-   * a month is a place people used to follow, and the group is its own again.
+   * How long a follower keeps counting after it last fell in, in simulated days.
+   * It is the practice's own clock (`NORM.FORGET_DAYS`): a person who has not
+   * taken this body's lead for a month is no longer following it, and a body
+   * nobody follows any more is nobody's lead. Each follower expires on its own
+   * clock, so a lead renewed by one person yesterday is not carried by somebody
+   * who stopped following a month ago.
    */
   FORGET_DAYS: 30,
   /** The same window in simulated minutes, read by `lead.ts`. */

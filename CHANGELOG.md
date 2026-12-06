@@ -11,6 +11,28 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-06, session 112): **standing is how many people followed, not how
+  many times.** Session 111 counted follow-*events* and credited a carrier the
+  moment an order was handed out, so 13–17 of 18 adults held standing by day 20
+  and "a leader everybody has" was nobody. `Standing` is now the **set of distinct
+  people** who took a body's lead (`lead.ts`), one entry per person with the minute
+  it last fell in, sorted by id so two runs hash the same record; a person who
+  follows ten times is one follower. A carrier is credited only after the band has
+  acted and only when the follower **actually adopted** the order's action and
+  place on its own step — being handed an order is not following it — and the
+  intent is marked so one person stays one follower. A dead follower is dropped at
+  the next pass instead of counting for a month. A snapshot with the old
+  `{ follows, lastAt }` is not turned into a headcount it never took: it starts
+  empty (`normalizeBody`). Measured (20 days, gateway off, Node 24, 3 seeds): day-20
+  distinct-follower count crosses `MIN_FOLLOWS` for **11 of 18** (seed 1234, 4 of 8
+  divided groups led, 2 leaders), **4 of 18** (seed 42) and **6 of 18** (seed 7),
+  against 13–17 before; the seed-1234 distribution is `[11, 8, 6, 5, 5, 5, 5, 5, 5,
+  4, 4, 2, 2, 2, 1, 1, 0, 0]`. Pinned by `packages/world/test/lead.test.ts` (17) and
+  `apps/server/test/lead.test.ts` (4, including "counts people, never events and
+  never the body itself" over four simulated days). The honest limit, written
+  rather than hidden: a small, tightly connected band still gives most adults
+  *some* standing; what discriminates is the relative order and the threshold.
+
 - Added (2026-12-06, session 111): **a leader is a body others followed, and it is
   counted, never declared.** The fallback of an agreement with no language was a
   majority — and a majority is nobody: it said what most of a group's own bodies
@@ -888,6 +910,71 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-06, session 112 — standing is how many people followed, not how many times
+
+**What was wrong.** Session 111 gave a body *standing* when its lead was taken,
+but the record it kept was a **counter of events** (`follows`) and it was credited
+the moment `carry.ts` handed the order out, before anybody had walked. Two defects
+followed. A single devoted follower could cross the threshold by following the same
+body repeatedly, and being handed an order counted as following it even when the
+body never adopted the place. At day 20, 13–17 of 18 adults held some standing and
+"a leader everybody has" was nobody. The session wrote the caveat down and promised
+a unit that counts **distinct followers** without changing the interface.
+
+**What it is now.** A follower is a **person who actually went**:
+
+- **`Standing` is a set of people.** `{ followers: { id, at }[] }`, one entry per
+  distinct body with the minute it last fell in, sorted by id so that the same band
+  in the same state hashes to the same record on every machine and every replay.
+  `noteFollow` renews the entry of a person already present instead of adding
+  another, so ten steps behind the same lead are one person. `standingOf` counts the
+  distinct people still inside `LEADER.FORGET_MINUTES`, each on its own clock. This
+  is the anti-degeneration property the tally lacked: it takes three different
+  people, not three occurrences.
+- **Credited on adoption, not on hearing.** `carry.ts` hands an order to every body
+  that sees it and holds no plan of its own, but the body layer only *adopts* the
+  shared place when its own reflex was about to take that action and the ground can
+  be walked to (`sharedSpot`). The credit now happens in a pass **after the whole
+  band has acted**, and only for a body whose own step took the order's action and
+  rounded place. The intent carries a `credited` flag, so a person walking behind
+  the same order for an hour is still one follower and only a new order counts that
+  person again. The module's own words — "the people who actually walked where this
+  body was going" — are now true.
+- **The dead do not follow.** The per-tick fade is handed the set of living bodies,
+  so a follower that dies is dropped at the next pass instead of counting for a
+  month. Standing is a headcount of the living.
+- **The past is not invented.** A snapshot carrying the old `{ follows, lastAt }`
+  shape starts empty under the new record (`normalizeBody`): the world is not given
+  a headcount it never took. A current record is kept, malformed entries dropped,
+  ids sorted. No schema change.
+
+**Measured, and what it says.** 20 simulated days, gateway off, Node 24 (the
+workstation), the band stepped as the server steps it (`scripts/measure-collective.ts`):
+
+- seed 1234 → 77 groups, 8 divided decisions, **4 led** (`ledOfDivided` 0.5), **2
+  distinct leaders**, mean 4.5 distinct followers; day-20 distribution `[11, 8, 6,
+  5, 5, 5, 5, 5, 5, 4, 4, 2, 2, 2, 1, 1, 0, 0]`, **11 of 18** crossing
+  `MIN_FOLLOWS` (the top body was followed by 11 distinct people in 20 days).
+- seed 42 → 66 groups, no divided decision (cohesive); **4 of 18** cross.
+- seed 7 → 79 groups, 1 decision where the leader agreed with the majority (no
+  override); **6 of 18** cross.
+
+Against 13–17 of 18, the threshold now excludes a large minority and only two
+bodies were actually followed by a group on seed 1234. The honest limit is written
+in project_vision and MEASURE: a small, tightly connected band still gives most
+adults *some* standing (16 of 18 on seed 1234 had at least one follower), so the
+mechanism turns on the relative order within a group and falls back to the majority
+when nobody has three actual followers.
+
+**Tests.** `packages/world/test/lead.test.ts` (17) pins the pure mechanism: one
+person counted once however often they follow, sorted ids, a stale follower not
+carried over, each follower fading on its own clock, a dead follower dropped, and
+the threshold read as people. `apps/server/test/lead.test.ts` (4) adds the
+end-to-end invariant over four simulated days: no body is its own follower, every
+recorded follower is a real body, ids are distinct, and the band credited something.
+The change is deterministic: the follower list is sorted and the credit pass reads
+the band's own order.
 
 ### 2026-12-06, session 110 — the journal is a record, and the will reads it in pages
 

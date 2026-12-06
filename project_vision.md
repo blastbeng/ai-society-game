@@ -7857,3 +7857,81 @@ to credit the carrier and one in the per-body forget loop to fade it, one overri
 in `Deliberator.convene()` guarded by `via !== 'model'`, one chronicle line and its
 two translations. No schema change, no migration, no change to any existing
 decision's shape.
+
+## Session 112 — standing is how many people followed, not how many times (2026-12-06)
+
+**Decision (binding).** Session 111 left a caveat it refused to hide: standing was
+a tally of **follow-events**, so 13–17 of 18 adults held some by day 20 and a
+threshold of three occurrences made almost everybody a leader — "a leader
+everybody has is nobody". The promised follow-up unit was to count **distinct
+followers** without changing the interface. This session does that, and it does
+one more thing the mechanism's own documentation already claimed but the code did
+not do: **it credits a follower only when the follower actually follows**.
+
+- **A person is one follower, however many times they follow.** `Standing` is now
+  `{ followers: { id, at }[] }`, kept sorted by id so that the same band in the
+  same state hashes to the same record on every machine and every replay.
+  `noteFollow` renews the entry of a person already present instead of adding
+  another, so ten steps behind the same lead are one person, not ten. `standingOf`
+  counts the distinct people still inside the window. This is the anti-degeneration
+  property the old count lacked: one devoted follower can no longer make a leader;
+  it takes three different people.
+- **Being handed an order is not following it.** `carry.ts` hands an order to every
+  body that sees it happen and holds no plan of its own, but the body layer only
+  *adopts* the shared place when its own reflex was about to take that action and
+  the ground can be walked to (`sharedSpot`). The old code credited the carrier at
+  hand-off, before knowing whether anybody went. Now the credit happens after the
+  whole band has acted, and only for a body whose own step took the order's action
+  and rounded place; the intent is marked `credited`, so a person walking behind
+  the same order for an hour is still one follower and only a new order can count
+  that person again. The world's own words — "the people who actually walked where
+  this body was going" — are now true.
+- **The dead do not follow.** Each follower expires on its own clock
+  (`LEADER.FORGET_MINUTES` after it last fell in), and the per-tick pass is handed
+  the set of living bodies, so a follower that dies is dropped at the next pass
+  instead of counting for a month. A lead is a headcount of the living.
+- **The past is not invented.** A snapshot written before this unit carries the old
+  `{ follows, lastAt }` shape. `normalizeBody` does not turn it into a headcount it
+  never took: such a record starts empty and is counted from now on. A current
+  record is kept, with malformed entries dropped and ids sorted. No schema
+  migration, no change to the snapshot's envelope.
+
+**Decision — the threshold stays a number of people.** `LEADER.MIN_FOLLOWS` is
+still `3`, now read as three **distinct people**, and it was re-measured rather
+than assumed. A threshold of two would make more bodies qualify and discriminate
+less; a threshold of three is the same "one is a coincidence, three is the band's
+answer" reasoning `NORM.REPEATS` uses, and the numbers below show it excludes a
+large minority of adults without silencing the mechanism. `LEADER.FORGET_DAYS`
+stays 30 days because the window itself was not the defect this session found:
+the defect was *what* was counted and *when* it was credited.
+
+**Honest measure.** 20 simulated days, gateway off, Node 24 (the workstation), the
+band stepped exactly as the server steps it (`scripts/measure-collective.ts`):
+
+- seed 1234 → 77 groups convened, 8 decisions of a divided group, **4 led**
+  (`ledOfDivided` 0.5), **2 distinct leaders** followed, mean 4.5 distinct
+  followers; the day-20 distribution `[11, 8, 6, 5, 5, 5, 5, 5, 5, 4, 4, 2, 2, 2,
+  1, 1, 0, 0]`, i.e. **11 of 18** adults cross `MIN_FOLLOWS`. The top body was
+  followed by 11 distinct people in 20 days.
+- seed 42 → 66 groups, no divided decision (cohesive, majority decides), standings
+  `[6, 4, 3, 3, 2, 1, …]` → **4 of 18** cross the threshold.
+- seed 7 → 79 groups, 1 decision (the leader agreed with the majority, correctly
+  no override), standings `[15, 11, 10, 4, 3, 3, …]` → **6 of 18** cross.
+
+Against session 111's 13–17 of 18, the threshold now excludes a large minority
+(7–14 of 18 depending on the seed) and, on seed 1234, only 2 bodies were actually
+followed by a group. What remains true, and is written rather than hidden: in a
+small, tightly connected band most adults earn *some* standing (16 of 18 had at
+least one follower), so the mechanism turns on the **relative** order within a
+group — the group follows its most-followed member and falls back to the majority
+when nobody has three actual followers. That is the intended behaviour, and it is
+now measured on a record that means what it says.
+
+**What it costs.** One shape (`Standing` = a sorted follower list, one `Follower`
+type), one helper (`fresh`), one runtime flag on `Intention` (`credited`, never a
+decision), one post-pass after the band has acted, the per-tick fade now given the
+living set, one migration branch in `normalizeBody`, the two lead test files
+rewritten for the new shape plus a new invariant test (4 tests on the server,
+17 on the world), one documented parameter table in the README. No new parameter,
+no schema change, no change to any decision's shape, nothing written on a body but
+people and the minute they last followed.

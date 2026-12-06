@@ -20,6 +20,11 @@ import { createRuntime, stepRuntime, type SimEvent, type WorldRuntime } from '..
 const GATE_OFF = { minRealMs: 0 } as const;
 const SEED = 1234;
 
+/** A standing of `n` distinct people, each having fallen in at `tick`. */
+function followedBy(n: number, tick: number) {
+  return { followers: Array.from({ length: n }, (_, i) => ({ id: `follower-${i}`, at: tick })) };
+}
+
 function runtime(tick = 0): WorldRuntime {
   return createRuntime({
     id: 'test', name: 'test', seed: SEED, owner_id: 'u', tick, speed: 1, paused: 0,
@@ -52,7 +57,7 @@ describe('a group follows the one it has been following (S4)', () => {
     // that is the answer a group can be led to.
     const candidate = cluster.members.find((member) => leadsWith(majority, choices.find((c) => c.id === member.id) ?? null));
     expect(candidate).toBeDefined();
-    candidate!.standing = { follows: LEADER.MIN_FOLLOWS, lastAt: tick };
+    candidate!.standing = followedBy(LEADER.MIN_FOLLOWS, tick);
     const choice = choices.find((c) => c.id === candidate!.id)!;
 
     const events: SimEvent[] = [];
@@ -95,12 +100,35 @@ describe('a group follows the one it has been following (S4)', () => {
     const b = runtime();
     expect(stepToGroup(a)).toBe(stepToGroup(b));
     for (const body of [...a.sim.bodies, ...b.sim.bodies]) body.standing = null;
-    a.sim.bodies[0].standing = { follows: LEADER.MIN_FOLLOWS, lastAt: a.row.tick };
-    b.sim.bodies[0].standing = { follows: LEADER.MIN_FOLLOWS, lastAt: b.row.tick };
+    a.sim.bodies[0].standing = followedBy(LEADER.MIN_FOLLOWS, a.row.tick);
+    b.sim.bodies[0].standing = followedBy(LEADER.MIN_FOLLOWS, b.row.tick);
     const first = new Deliberator({ ...GATE_OFF, client: null });
     const second = new Deliberator({ ...GATE_OFF, client: null });
     await Promise.all([first.maybeConvene(a), second.maybeConvene(b)]);
     expect(a.sim.bodies.map((body) => body.intent?.action ?? null))
       .toEqual(b.sim.bodies.map((body) => body.intent?.action ?? null));
+  });
+
+  it('counts people, never events and never the body itself', async () => {
+    const rt = runtime();
+    // Four days of the band living, with the group convening as it does in a
+    // world: orders travel, people fall in, and whatever standing was credited
+    // is a set of distinct people who actually followed.
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null });
+    for (let tick = 0; tick < 4 * WORLD.MINUTES_PER_DAY; tick += 8) {
+      rt.row.tick = tick;
+      stepRuntime(rt);
+      await deliberator.maybeConvene(rt);
+    }
+    let recorded = 0;
+    for (const body of rt.sim.bodies) {
+      const followers = body.standing?.followers ?? [];
+      recorded += followers.length;
+      const ids = followers.map((f) => f.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).not.toContain(body.id);
+      for (const id of ids) expect(rt.sim.bodies.some((b) => b.id === id)).toBe(true);
+    }
+    expect(recorded).toBeGreaterThan(0);
   });
 });

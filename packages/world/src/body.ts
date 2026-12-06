@@ -2,7 +2,7 @@ import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, NORM, POLICY, TALK, WORLD } from
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
-import { fadeStanding, noteFollow, type Standing } from './lead';
+import { fadeStanding, noteFollow, type Follower, type Standing } from './lead';
 import { clamp, hash2, hash4, hashId } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
@@ -222,13 +222,14 @@ export interface Body {
    */
   practices: Practice[];
   /**
-   * How many hands have fallen in with this body's placed orders, and when the
-   * last one did (S4, `lead.ts`). It is not a title or a rank: it is a count of
-   * the people who actually walked where this body was going, and it fades in a
-   * month of silence like a practice. A body a group keeps following is
-   * *presumed* when that group convenes next — its own answer stands for the
-   * group instead of the majority — which is a shape a decision grows, never a
-   * role anybody is given.
+   * The **distinct people** who have fallen in with this body's placed orders,
+   * each with the minute it last did (S4, `lead.ts`). It is not a title or a
+   * rank, and it is not a tally of events: one person following ten times is one
+   * follower, because a leader everybody follows is nobody. A follower who has
+   * not fallen in for a month stops counting, exactly like a practice. A body a
+   * group keeps following is *presumed* when that group convenes next — its own
+   * answer stands for the group instead of the majority — which is a shape a
+   * decision grows, never a role anybody is given.
    */
   standing?: Standing | null;
   /**
@@ -3140,14 +3141,10 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         }
       }
     }
-    // The body others fell in with is the one this group follows: a hand that
-    // took its lead is standing, and standing is what a group reads when it has
-    // to decide without a language (S4, `lead.ts`). Counted by the hands that
-    // actually moved, never declared; lost in silence like everything else.
-    const carrier = bodies.find((b) => b.id === told.by);
-    if (carrier && !carrier.cause) {
-      carrier.standing = noteFollow(carrier.standing, told.to.length, tick);
-    }
+    // Being handed an order is not following it: the standing a body earns is
+    // credited after the whole band has acted, and only for the bodies that
+    // actually went where the order pointed (see the pass at the end of this
+    // function). A hand that merely heard is still nobody's follower.
     events.push({
       kind: 'collective',
       bodyId: told.to[0],
@@ -3175,6 +3172,11 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
     const air = environmentFor(world, body, tick);
     body.decay = decayAfter(body.decay ?? 0, air, dtMinutes);
   }
+  // Who is still here to be counted as a follower. A person who died is not
+  // following anybody, whatever the clock says: the standing a body holds is a
+  // headcount of the living, and a dead follower is dropped at the next pass
+  // without waiting for the month to run out.
+  const living = new Set(bodies.filter((b) => !b.cause).map((b) => b.id));
   for (const body of bodies) {
     if (body.cause) continue;
     // What is no longer taken part in is forgotten, by the same clock that
@@ -3201,8 +3203,8 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       }
     }
     // A lead nobody has taken for a month is not a lead any more: standing is
-    // what is being followed now, never a title (S4, `lead.ts`).
-    body.standing = fadeStanding(body.standing ?? null, tick);
+    // the living people following this body now, never a title (S4, `lead.ts`).
+    body.standing = fadeStanding(body.standing ?? null, tick, living);
     // A body grows with the clock. Stature and mass are state, not a value
     // written once when the band was made: a child that never grew would keep
     // a newborn's surface per kilo and freeze in air an adult ignores.
@@ -3488,6 +3490,31 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         body.actionUntil = tick;
       }
     }
+  }
+  /**
+   * A follower is a person who actually went where the lead pointed (S4,
+   * `lead.ts`).
+   *
+   * `carry.ts` hands an order to every body that sees it happen and holds no
+   * plan of its own, but being handed an order is not following it: the body
+   * layer only *adopts* the shared place when its own reflex was about to take
+   * that action and the ground can be walked to (`sharedSpot`). So the standing a
+   * carrier earns is credited here, after the whole band has acted, and only for
+   * a body whose own step took the order's action and place. One person is one
+   * follower however many steps it walks behind the same order: the intent is
+   * marked, and only a new order can count that person again.
+   */
+  for (const body of bodies) {
+    if (body.cause || body.carriedBy) continue;
+    const order = body.intent;
+    if (!order || order.credited || !order.carriedBy || !order.sharedBy) continue;
+    if (order.x == null || order.y == null || tick > order.until) continue;
+    if (body.action !== order.action) continue;
+    if (body.goalX !== Math.round(order.x) || body.goalY !== Math.round(order.y)) continue;
+    const carrier = bodies.find((b) => b.id === order.carriedBy);
+    if (!carrier || carrier.cause) continue;
+    order.credited = true;
+    carrier.standing = noteFollow(carrier.standing, [body.id], tick);
   }
   /**
    * A death is answered by the people who knew the dead, and the chronicle says
@@ -4403,6 +4430,25 @@ export function normalizeBody(body: Body, tick: number): Body {
   // nothing: it remembers nothing, which is what a body with no agreement has
   // lived. The past is not invented, and the next agreement is noted normally.
   if (!Array.isArray(body.practices)) body.practices = [];
+  // A standing written before it counted *people* was a tally of follow-events
+  // (`{ follows, lastAt }`), and a metric is not the past to preserve: the world
+  // is not given a headcount it never took, so such a record starts empty and
+  // its followers are counted from now on. A current record is kept, with its
+  // malformed entries dropped and its ids in the one order every machine agrees
+  // on (a body is hashed, and two equal states must hash equal).
+  if (body.standing === undefined) {
+    body.standing = null;
+  } else if (body.standing) {
+    const record = body.standing as Standing & { followers?: unknown; follows?: unknown };
+    if (!Array.isArray(record.followers)) {
+      body.standing = null;
+    } else {
+      record.followers = (record.followers as Follower[])
+        .filter((f) => f && typeof f.id === 'string' && typeof f.at === 'number' && Number.isFinite(f.at))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      if (!record.followers.length) body.standing = null;
+    }
+  }
   // A snapshot written before people spoke to each other is a band in the middle
   // of no conversation and with nothing said: the past is not invented.
   if (body.talk === undefined) body.talk = null;

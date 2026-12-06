@@ -7,6 +7,65 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 112 — audits (2026-12-06)
+
+- **Unit of work.** The S4 follow-up session 111 declared: standing was a tally of
+  follow-*events*, credited at hand-off, so 13–17 of 18 adults were "leaders" and
+  "a leader everybody has" was nobody. Now `Standing` is the **set of distinct
+  people** who took a body's lead (`packages/world/src/lead.ts`), a carrier is
+  credited only when the follower **actually adopted** the order's action and place
+  on its own step (a post-pass after the band acted, `Intention.credited`), a dead
+  follower is dropped, and an old `{ follows, lastAt }` snapshot starts empty
+  (`normalizeBody`). Capability, not content: a person counts once, a dead person
+  counts never, and nothing is written on a body but people and the minute they
+  last followed.
+- **The mechanism, re-measured** (`npx tsx scripts/measure-collective.ts --days 20
+  --seeds 1234,42,7`, gateway off, Node 24 — the workstation, the reference host was
+  offline; the suite/build remain CI-only and the numbers are not compared across
+  Node majors):
+
+  | seed | groups | decisions | **led of divided** | distinct leaders | mean led followers | `MIN_FOLLOWS` crossed | day-20 standings |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | 77 | 8 | **4 (0.5)** | 2 | 4.5 | **11 / 18** | 11, 8, 6, 5, 5, 5, 5, 5, 5, 4, 4, 2, 2, 2, 1, 1, 0, 0 |
+  | 42 | 66 | 0 | — (cohesive) | 0 | — | **4 / 18** | 6, 4, 3, 3, 2, 1, 1, 1, 1, 1, 1, 0, … |
+  | 7 | 79 | 1 | 0 (leader agreed) | 0 | — | **6 / 18** | 15, 11, 10, 4, 3, 3, 2, 1, … |
+
+  Against session 111's `followedNow` 17 / 13 / 14, the threshold now excludes a
+  large minority. On seed 1234 only **2** bodies were actually followed by a group
+  and the top body had **11 distinct followers** in 20 days. The honest limit is
+  written, not hidden: a small, tightly connected band still gives most adults
+  *some* standing (16 of 18 on seed 1234 had at least one follower); what
+  discriminates is the relative order and the threshold, never a title.
+- **Cap audit** (`grep -nE "\bcap\b|MAX_|MAX\b|\.slice\(|\.limit\("` on `git diff
+  HEAD`): **zero**. Repo-wide occurrences are unchanged and were annotated in
+  session 4 and its re-runs (`cap` 90, `MAX_` 283, `.slice(` 147, `limit` 132): the
+  payload/cache/streaming budgets, never the simulated state. No cap was added or
+  moved; the follower record is itself unbounded in the number of people a body may
+  be followed by (a real social graph, pruned only by the clock).
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level ?up|game over|campaign|chapter|ending`): **zero** on the
+  diff; repo-wide the 11 occurrences are "ending in a wall" (`fault.ts`, `scar.ts`),
+  "instead of ending" (`bodysprite.ts`), "ending at" (`i18n.ts`) and the purity
+  test's own forbidden-regex documentation. `packages/world/test/purity.test.ts`
+  (8) is green. **Idle run**: the 20-day `measure-collective` run is a world with
+  no player and the gateway off — it produced 77 convened groups, 8 chronicled
+  decisions and 193 carried orders on seed 1234, so the chronicle grows from the
+  simulation alone.
+- **2D isometric audit.** No file under `apps/web` was touched; the runtime bundle
+  still imports PixiJS only (`three`/`babylon`/`OrbitControls`/`PerspectiveCamera`:
+  none), and the projection, y-sorting and per-object shadows are unchanged. The
+  unit changes a simulation state (`Body.standing`) that the renderer never reads.
+- **Scale audit.** No `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM`
+  touched: `bodyScreenPx` still clamps every level to `MIN_HUMAN_PX` (28) and the
+  default 1× draws 64 px. No visual surface, so the art gate is not re-run this
+  session (declared: nothing to compare).
+- **Verification run on the workstation** (targeted, as README §2 allows; the whole
+  suite and the build remain CI's): `npx tsc -p packages/world --noEmit` and `-p
+  apps/server --noEmit` green; `packages/world/test/lead.test.ts` (17),
+  `apps/server/test/lead.test.ts` (4), `determinism.test.ts` (11), `body.test.ts`
+  (22), `persistence.test.ts` (11), `digest.test.ts` (7) and `purity.test.ts` (8)
+  green. The authoritative green is the CI run of the pushed commit.
+
 ### Session 111 — audits (2026-12-06)
 
 - **Unit of work.** The open S4 unit `leadership` (README §"still open"). The

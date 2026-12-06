@@ -69,6 +69,14 @@ export interface Intention {
    * the body layer reads it to decide anything.
    */
   carriedBy?: string;
+  /**
+   * Whether this body has already been counted as *following* the order it
+   * carries (S4, `lead.ts`). A person is one follower, however many steps it
+   * walks behind the same order: the flag keeps the standing a headcount of
+   * people instead of a tally of steps. Runtime bookkeeping only — nothing here
+   * changes what a body decides.
+   */
+  credited?: boolean;
 }
 
 export const IntentionSchema = z.object({
