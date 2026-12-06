@@ -7,6 +7,91 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 113 — audits (2026-12-06)
+
+- **Unit of work.** The S4 follow-up session 102 left open: a debt was payable only
+  at the patch where the meal was picked, because a share divided a handful and
+  nothing ever left the patch. Now a picker that still owes somebody and is not
+  itself failing keeps part of the handful **in its hands** (`Body.handKcal`, a
+  store beside the stomach, in the snapshot and in the digest) and hands it over
+  where the two actually meet, through `exchange`. Capability, not content: the
+  hands hold food, never a title, a duty or a promise; what is kept is bounded by
+  the debt, by `HAND_KEEP_FRACTION` (0.5) and by `HAND_KCAL_MAX` (800), and the
+  dead carry nothing.
+- **The mechanism, re-measured** (`npx tsx scripts/measure-hand.ts --days 30
+  --seeds 1234,7`, then the same seeds with `--off`, gateway off, Node 24 — the
+  workstation; the suite and the build remain CI-only and the numbers are not
+  compared across Node majors):
+
+  | seed | carrying | meals from hands | kcal from hands | carriers | peak hands | debt standing | debtors | mean / min energy | deaths |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | **on** | **162** | **15 669** | **17** | **415** | **636** | **12** | 0.946 / 0.850 | 0 |
+  | 1234 | off | 0 | 0 | 0 | 0 | 5 574 | 16 | 0.950 / 0.866 | 0 |
+  | 7 | **on** | **4** | **338** | **3** | **124** | **0** | **0** | 0.965 / 0.812 | 0 |
+  | 7 | off | 0 | 0 | 0 | 0 | 47 | 1 | 0.978 / 0.930 | 0 |
+
+  Reading: on a well-fed seed the hands move 15.7 Mcal and the standing debt falls
+  from 5 574 to **636 kcal** (12 of 18 still owing a meal against 16); on a quiet
+  seed they close the ledger (4 meals, 338 kcal, 47 → 0). The demography does not
+  move (18 living, no deaths on either seed) and the mean energy is a hair lower
+  with carrying on, because the carrier eats a little less at the patch: this unit
+  buys a way to settle an account, not survival, and no survival gain is claimed.
+  A 2-day smoke run on seed 1234 produced 7 meals from hands (729 kcal, peak hands
+  178), so the mechanism is not a 30-day artefact. The count is of **chronicled**
+  handovers — `SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours —
+  so the meals and kcal above are a floor of what actually moved, not a total.
+- **Two rules the tests forced, and they are the unit's design.** (1) *One handful
+  is divided once*: when a share already left the patch at the pick, nothing is
+  kept for the hands, or the same handful paid the same debt twice — the first
+  version exceeded `SHARE_MAX_KCAL` by 10.7 kcal in `share.test.ts`. (2) *A crumb
+  is eaten, not carried*: the bond's own decay (τ = `BOND_TAU_DAYS`) can leave a
+  debt a fraction below the hands, so a residue under `SHARE_MIN_KCAL` is
+  swallowed into the store and a debt under the same threshold is not a claim at
+  all; without it a carrier walked for days holding 0.3 kcal it could never hand
+  over. A third, also forced: **a hands payment is the debtor's own food**, not a
+  share around a plant, so the creditor's hunger does not gate it (a hunger gate
+  was tried and reversed — it left a creditor at half a store unpaid and broke
+  three hand tests).
+- **Cap audit** (`git diff HEAD` grep of `cap`, `MAX_`, `.slice(`, `.limit(` on
+  `packages/world/src`, `apps/server/src`, `apps/web/src`): the only additions are
+  `HAND_KCAL_MAX` (800) and `SHARE_MAX_KCAL` (400), both **physical bounds of a
+  store and of a transfer**, not bounds of the simulated state: the hands of a
+  body are bounded by what it picked, the number of carriers and of debts is
+  unbounded, and `creditorOf` walks every bond a body holds with no truncation.
+  No `slice`/`limit`/`cap` was added on bodies, bonds or events.
+- **Sandbox audit** (diff grep for `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level ?up|game over|campaign|chapter|ending`): **zero** on the
+  diff. Repo-wide: `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `achievement`, `unlock`, `level up`, `campaign`, `chapter` = 0; `score` = 20 (the
+  spawn's suitability score and its sort key in `spawn.ts`, the matching sort
+  comparators in the web client, and the comment in `params.ts` that says no number
+  there is a goal or a score); `game over` = 1 (the comment in `ui/extinct.ts`
+  stating that a band dying out is **not** a game over — the world goes on);
+  `ending` = 4 (three comments about geometry edges — `scar.ts`, `bodysprite.ts`,
+  `fault.ts` — and one i18n hint). No state machine ends the world and no UI asks
+  the player for a goal; the new sheet row only *reports* the kcal in the hands.
+  **Idle run**: the four 30-day runs above are playerless worlds with the gateway
+  off, and they produced 162 / 4 meals handed over from hands and the whole share
+  traffic around them — the chronicle grows from the simulation alone.
+- **2D isometric audit.** `apps/web` was touched for three surfaces only: the
+  optional `handKcal` on `BodyView`, one stat row in `BodySheet.tsx`, one label in
+  `i18n.ts`. No renderer, projection, camera, y-sort, shadow or atlas file was
+  touched; the runtime bundle still imports PixiJS only (no `three`/`babylon`), and
+  the hands are simulation state the map never draws.
+- **Scale audit.** No `TILE_PX`/`HUMAN_HEIGHT_PX`/`ZOOM_LEVELS`/`DEFAULT_ZOOM`
+  changed: `bodyScreenPx` still clamps every level to `MIN_HUMAN_PX` (28) and the
+  default 1× draws 64 px. Nothing visual changes size; the Follow camera is
+  untouched.
+- **Art gate.** The only visual change is one stat row (`In hand` / `In mano`) in
+  the inhabitant sheet, using the existing stat-row layout, type and colour. No map
+  surface, so no screenshot comparison is re-run; declared: nothing on the map
+  changed to compare.
+- **Verification run on the workstation** (targeted, as README §2 allows; the whole
+  suite and the build remain CI's): `npx tsc -p packages/world --noEmit`, `-p
+  apps/server --noEmit` and `-p apps/web --noEmit` green;
+  `packages/world/test/hand.test.ts` (14) and `share.test.ts` (15) green, 29 tests
+  in 2 files. The authoritative green is the CI run of the pushed commit.
+
 ### Session 112 — audits (2026-12-06)
 
 - **Unit of work.** The S4 follow-up session 111 declared: standing was a tally of

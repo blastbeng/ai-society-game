@@ -7935,3 +7935,85 @@ rewritten for the new shape plus a new invariant test (4 tests on the server,
 17 on the world), one documented parameter table in the README. No new parameter,
 no schema change, no change to any decision's shape, nothing written on a body but
 people and the minute they last followed.
+
+## Session 113 — a meal can be carried, so a debt can be paid where the two meet (2026-12-06)
+
+**Decision (binding).** Exchange (session 100) divided a handful at the patch and
+nothing left the patch: a debt was real — it moved trust and the order of who gets
+fed — but it could be honoured **only in the instant the debtor picked food with
+the creditor beside it**. The band walks away from every patch, so the ledger could
+not follow it. This session gives a body a place to carry a picked meal: **the
+hands**. `Body.handKcal` is a store beside the stomach, in the snapshot and in the
+digest like every other store, and a body that owes somebody and is not itself
+going under keeps part of its handful there and hands it over wherever the two
+actually meet.
+
+- **The hands are not a second stomach.** `energyKcal` stays the only store
+  appetite and fatigue read; the hands feed nobody until they are either handed
+  over or eaten by their own carrier. The matter is conserved to the millicalorie
+  at every hop: out of the handful, into the hands, out of the hands, into a mouth.
+- **A debt is a claim on food to spare, never on a body going under.** Nothing is
+  kept by a picker under `SHARE_RECEIVER_BELOW`, and a carrier that falls under it
+  — or that owes no living body any more — eats what it carries before the step's
+  metabolism is paid. A carried meal can stand between a body and starvation; it
+  cannot be the reason it starves.
+- **What is kept is bounded by what is owed, not by greed.** `keepForDebt` takes
+  `min(handful × HAND_KEEP_FRACTION, room under HAND_KCAL_MAX, debt still
+  standing)`. A body that owes nobody keeps nothing, so carrying cannot become a
+  hoard without an account behind it; `HAND_KEEP_FRACTION` is 0.5 and
+  `HAND_KCAL_MAX` 800 kcal. Both are documented parameters of a physical store,
+  not caps on the state: the number of carriers and of debts is unbounded.
+- **A payment is the debtor's own food, not a share around a plant.** The payment
+  pass does **not** consult the creditor's hunger — the debtor is handing over
+  matter it already holds, and it already chose to eat less at the patch to hold
+  it. Only the debt, the creditor's room and `SHARE_MAX_KCAL` per step limit the
+  transfer. A hunger gate was implemented first and reverted: it left a creditor
+  at half a store unpaid and contradicted three hand tests. The patch share keeps
+  its own rule — there, hunger decides, because a handful is being divided among
+  people standing on the same plant.
+- **One handful is divided once.** When a share already went out at the pick,
+  nothing is kept for the hands. The first implementation did both, and the same
+  handful paid the same debt twice — `share.test.ts` caught the extra 10.7 kcal.
+  The meal is either divided where it was picked or carried, never both.
+- **A crumb is eaten, not carried.** The bond's own decay (τ = `BOND_TAU_DAYS`)
+  can leave the debt a fraction below the hands after a payment. A residue under
+  `SHARE_MIN_KCAL` is swallowed into the store and the hands are emptied, and a
+  debt under the same threshold is not a claim at all: otherwise a body walks for
+  days holding 0.3 kcal it can neither pay nor eat.
+- **The dead carry nothing.** Both death paths empty the hands, and `normalizeBody`
+  gives an old snapshot `handKcal: 0` rather than inventing a carried meal. No
+  schema change, no migration, no envelope change.
+
+**Measured, and what it does not prove.** 30 days, gateway off, Node 24 (the
+workstation), the band stepped as the server steps it, each seed read with
+carrying on and with `HAND_KEEP_FRACTION` set to 0:
+
+| seed | carried | kcal | carriers | peak hands | debt on / off | debtors on / off | mean energy on / off |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 162 | 15 669 | 17 | 415 | **636 / 5 574** | 12 / 16 | 0.946 / 0.950 |
+| 7 | 4 | 338 | 3 | 124 | **0 / 47** | 0 / 1 | 0.965 / 0.978 |
+
+18 living and no deaths on either seed. The account is not emptied — the band
+keeps trading meals in both directions — but carrying removes most of the standing
+debt on a well-fed seed and all of it on a quiet one. **No survival gain is
+claimed**: these seeds are well fed, the mechanism buys a way to settle an account,
+and the mean energy is a hair lower with carrying on because the carrier eats a
+little less where it picked. A 2-day smoke run (7 meals, 729 kcal) shows the
+mechanism is not a 30-day artefact, and the counts are of **chronicled** handovers
+(one line per pair per four hours), so they are a floor of the matter that moved.
+
+**What it costs.** One numeric field on `Body` and `BodyView`, two helpers
+(`creditorOf`, `storeMeal`) and two small functions (`keepForDebt`, `eatFromHand`)
+in `body.ts`, one pass after spacing, one branch in the pick, two death-path lines,
+one `normalizeBody` branch, two parameters, two labels and one stat row in the
+sheet, one measurement script, fourteen tests. Nothing changes a decision's shape,
+the ledger's rules, or what a decision may store.
+
+**What is deliberately not there yet.** The hands wait for a meeting; nothing makes
+a body *seek* its creditor, so a debt may still travel a long time. There is no
+obligation (a let-down is a feeling, not a duty), no property, no reciprocity of
+behaviour (nobody chooses companions by what they owe), and the will (S2) has no
+verb to order a share. Each is a mechanism and each must be measured before it is
+built — the world has already answered "the surplus at the meal does not exist"
+(session 100) and "the crowd of failing bodies around a picker does not exist"
+(session 102).

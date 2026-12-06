@@ -11,6 +11,29 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-06, session 113): **a meal can be carried, so a debt can be paid
+  away from the patch it grew on.** A body that owes somebody a meal could only
+  settle the account at the instant it happened to pick food within reach of the
+  creditor, because a share was a division of a handful and nothing left the
+  patch. Now a picker that owes somebody and is not itself failing keeps **part of
+  the handful in its hands** (`Body.handKcal`, a store beside the stomach, in the
+  snapshot and in the digest), and hands it over wherever the two actually meet:
+  at most what is still owed, at most `HAND_KEEP_FRACTION` of the handful, never
+  more than `HAND_KCAL_MAX`, `SHARE_MAX_KCAL` per step and never past the
+  creditor's room. The payment moves through `exchange`, so what cancels the
+  account is exactly the matter that reached the mouth; the hands are eaten when
+  a carrier falls under `SHARE_RECEIVER_BELOW` or owes nobody living, and death
+  empties them. Measured (30 days, gateway off, Node 24, carrying on vs off):
+  seed 1234 → **162 meals handed over from hands (15 669 kcal), 17 carriers (the
+  fullest hands 415 kcal), debt standing 636 kcal against 5 574 without
+  carrying** (12 of 18 bodies still owing a meal against 16); seed 7 → 4 carried
+  (338 kcal, 3 carriers), debt **0 against 47** (0 debtors against 1); demography
+  unchanged in kind (18 living and no deaths on either run; mean energy 0.946 on
+  / 0.950 off on seed 1234, 0.965 / 0.978 on seed 7). Pinned by
+  `packages/world/test/hand.test.ts` (14). **No survival gain is claimed**: on
+  these seeds the band is well fed, and the unit's value is that an account can
+  now be paid.
+
 - Added (2026-12-06, session 112): **standing is how many people followed, not how
   many times.** Session 111 counted follow-*events* and credited a carrier the
   moment an order was handed out, so 13–17 of 18 adults held standing by day 20
@@ -910,6 +933,91 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-06, session 113 — a debt can be paid away from the patch it grew on
+
+**What was wrong.** Exchange (sessions 100 and 102) settled an account only in the
+instant both bodies stood at the same patch: `exchange` was called from the pick
+that divided a handful, so a body that owed a meal could pay it back **only if its
+creditor happened to be within `SHARE_REACH_TILES` at the moment it picked food**.
+A debt was real — it moved trust and it moved the order of who gets fed — but it was
+a claim that could only be honoured on the one spot where food was gathered. The
+band walks away from every patch; the ledger therefore could not follow it. Session
+102 left the gap written in the README: "nothing carries food from one patch to
+another, so a debt can only be paid at a picking".
+
+**What it is now.** A picked meal can leave the patch in a pair of hands:
+
+- **`Body.handKcal` is a store beside the stomach.** It is state (snapshot, digest,
+  `BodyView`), conserved to the millicalorie: what leaves the handful enters the
+  hands, what enters a mouth leaves the hands, and the body layer's own metabolism
+  never reads it. It is not a second stomach and not a reserve — `energyKcal` is
+  the only store appetite and fatigue see.
+- **What is kept is bounded by the debt, not by greed.** `keepForDebt` keeps only
+  when the picker is not itself failing and has a living creditor, and takes
+  `min(handful × HAND_KEEP_FRACTION, room under HAND_KCAL_MAX, debt still standing)`.
+  A body that owes nobody keeps nothing, so carrying cannot become a hoard; the
+  cap is 800 kcal and half a handful.
+- **The hands are eaten before the body goes under.** `eatFromHand` runs every step
+  after the environment is read: a carrier under `SHARE_RECEIVER_BELOW`, or one who
+  owes no living body any more, eats what it carries (glycogen first, then fat at
+  `FAT_FROM_SURPLUS`). A carried meal is food, never a weight that starves its
+  carrier; a debt is a place in the queue, not a claim on a failing body.
+- **Payment where the two meet.** A pass after spacing walks the band: a body with
+  hands over `SHARE_MIN_KCAL`, a living creditor, and the creditor within
+  `SHARE_REACH_TILES` gives `min(hand, creditor's room, debt, SHARE_MAX_KCAL)`,
+  the creditor's store grows by exactly that, and the transfer goes through
+  `exchange` so the debt is cancelled by the same call that has always cancelled it.
+  The chronicle records the share with `fromHand` and, when it settles the account,
+  `repaid`.
+- **One handful is divided once.** When a share already left the patch at the
+  instant of the pick, nothing is kept for the hands (`handed ? 0`): otherwise the
+  same handful paid a debt twice — once at the patch, once when the two met — and a
+  test caught the extra 10.7 kcal. The meal is either divided where it was picked
+  or carried, never both.
+- **A hands payment is the debtor's own food, not a patch share.** The payment pass
+  does not consult the creditor's hunger: the debtor is handing over matter it
+  already holds, so it is not in competition with a hungrier body around a plant.
+  Only the debt, the creditor's room and `SHARE_MAX_KCAL` limit it. (A hunger gate
+  was tried first and reversed: it left a creditor at half a store unpaid and
+  contradicted three hand tests.)
+- **A crumb is eaten, not carried.** The bond's own decay (τ = `BOND_TAU_DAYS`) can
+  make the debt fall a fraction below the hands after a payment; a residue under
+  `SHARE_MIN_KCAL` is swallowed into the store and the hands are emptied, and a
+  debt under `SHARE_MIN_KCAL` is not a claim at all. Without this a carrier would
+  walk for days holding 0.3 kcal it could never hand over.
+- **The dead carry nothing.** Both death paths empty the hands; `normalizeBody`
+  gives an old snapshot `handKcal: 0` rather than inventing a carried meal.
+
+**Measured, and what it says.** 30 simulated days, gateway off, Node 24 (the
+workstation), the band stepped as the server steps it (`scripts/measure-hand.ts`),
+the same seed read with `HAND_KEEP_FRACTION` on and set to 0:
+
+| seed | meals from hands | kcal from hands | carriers | peak hands | debt standing on / off | debtors | mean energy on / off |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 162 | 15 669 | 17 | 415 | **636 / 5 574** | 12 / 16 | 0.946 / 0.950 |
+| 7 | 4 | 338 | 3 | 124 | **0 / 47** | 0 / 1 | 0.965 / 0.978 |
+
+18 living, no deaths, on either seed. The account is not emptied — the band keeps
+trading meals in both directions — but carrying removes most of the standing debt
+on a well-fed seed and all of it on a quiet one, and the demography does not move:
+this unit buys a way to settle an account, not survival. A 2-day smoke run on seed
+1234 produced 7 meals from hands (729 kcal), so the mechanism is not a 30-day
+artefact. The counts are of **chronicled** handovers (`SHARE_EVENT_GAP_MINUTES`
+allows one line per pair per four hours), so they are a floor of the matter that
+actually moved.
+
+**Tests.** `packages/world/test/hand.test.ts` (14) pins: a body keeps a share when
+its creditor is away and keeps none when the creditor is not owed or the body is
+failing; what is kept is never more than the debt, never more than
+`HAND_KCAL_MAX`, and never more than `HAND_KEEP_FRACTION`; a payment conserves to
+the millicalorie (hand lost = creditor received), is never more than the debt, the
+creditor's room or `SHARE_MAX_KCAL`; hands are eaten when there is no living
+creditor and when the carrier is failing; a corpse is paid nothing and a death
+empties the hands; two identical worlds produce the identical digest; and
+`normalizeBody` maps an old snapshot to 0, keeps a real value and rejects a
+negative one. The determinism test reads the new field through `hotState`, so the
+carried meal is in the state hash by construction.
 
 ### 2026-12-06, session 112 — standing is how many people followed, not how many times
 

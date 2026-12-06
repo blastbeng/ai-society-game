@@ -1127,6 +1127,35 @@ export const BODY = {
   /** The chronicle is told of a share once per pair per this many minutes. */
   SHARE_EVENT_GAP_MINUTES: 240,
 
+  /**
+   * A meal kept in the hands for a body this one owes (S4, session 113).
+   *
+   * Until now matter changed hands only at the patch it was picked on: a debt
+   * could be paid only where food happened to be gathered, by a picker that owed
+   * whoever stood next to it at that minute. A body that owes somebody and is
+   * not itself failing now keeps part of its handful **in its hands** — a state
+   * on the body, conserved like any store — and hands it over when the two are
+   * within `SHARE_REACH_TILES`, wherever that happens. Nothing is created: the
+   * kcal kept leave the meal the picker would have eaten, and they become the
+   * creditor's store only when they are actually handed over.
+   *
+   * The body keeps at most what it still owes (`debtKcal - handKcal`), at most
+   * `HAND_KEEP_FRACTION` of the handful and never more than `HAND_KCAL_MAX` in
+   * its hands: a handful is carried back, not a harvest. Food in the hands is
+   * **not** food in the stomach: when the body itself falls under
+   * `SHARE_RECEIVER_BELOW`, or when there is no living creditor left, it eats
+   * what it carries before the step's metabolism is paid. A debt is not a claim
+   * on a hungry body (session 102's rule), and a meal held for nobody is its own.
+   *
+   * The payment itself is `SHARE_MAX_KCAL` per step at most (a share, not a
+   * store), it never exceeds the debt or the creditor's room, and it goes through
+   * `exchange` like any other meal, so what settles the account is exactly the
+   * matter that moved and the chronicle tells it as a meal given back.
+   */
+  HAND_KCAL_MAX: 800,
+  /** The share of a picked meal a body may keep in its hands for a debt, 0..1. */
+  HAND_KEEP_FRACTION: 0.5,
+
   /** A body that has not moved this long is stuck, and breaks out by reflex. */
   STUCK_MINUTES: 12,
   /** A body stuck against a wall looks for a way round it (nodes explored). */

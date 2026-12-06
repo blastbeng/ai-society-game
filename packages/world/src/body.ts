@@ -143,6 +143,22 @@ export interface Body {
   energyKcal: number;
   /** Fat reserve, kcal. What starvation eats, over weeks. */
   fatKcal: number;
+  /**
+   * Food in the hands, kcal — a meal picked for a debt and not yet eaten (S4,
+   * session 113).
+   *
+   * Until this unit matter changed hands only at the patch it grew on: a debt
+   * could be settled only where a picker that owed somebody happened to gather
+   * food with that body beside it. A body that owes and is not itself going
+   * under now keeps part of its handful `in the hands`, and hands it over
+   * wherever the two meet. It is a store like any other — taken out of the
+   * meal that fed it, conserved to the calorie, and in the snapshot and the
+   * digest — but it is **not** in a stomach: a body that falls under
+   * `SHARE_RECEIVER_BELOW`, or that owes nobody any more, eats what it carries
+   * before the step's metabolism is paid. A debt is a claim on food to spare,
+   * never on a body that is going under.
+   */
+  handKcal: number;
   /** Body water, litres. */
   waterL: number;
   /** Core temperature, °C. */
@@ -392,6 +408,12 @@ export interface BodyView {
   /** 0..1 fractions of capacity, for the sheet and the bars. */
   energy: number;
   reserve: number;
+  /**
+   * Food in the hands, kcal: a meal kept for a body this one owes and not yet
+   * handed over (S4, session 113). It is a store beside the stomach and the
+   * reserve, not a fraction of one, so the sheet prints it in kcal.
+   */
+  handKcal: number;
   water: number;
   warmth: number;
   fatigue: number;
@@ -2804,6 +2826,96 @@ function handOver(
   };
 }
 
+/**
+ * The body this one still owes the most, among the living — or null (S4).
+ *
+ * The account is read off the bonds this body already holds and never creates
+ * one: a debt exists because matter moved, and a body that has never eaten from
+ * another owes it nothing. Ties are settled by id, so the choice does not depend
+ * on the order of the band, which a birth can change.
+ *
+ * A creditor is a body that can be handed something: a corpse is not owed, and
+ * an infant in the arms of somebody else is not standing on its own feet.
+ */
+function creditorOf(body: Body, bodies: Body[]): Body | null {
+  let best: Body | null = null;
+  let most = 0;
+  for (const id of Object.keys(body.bonds).sort()) {
+    const bond = body.bonds[id];
+    // A debt smaller than a mouthful is not a claim: the crumbs left by the
+    // bond's own decay must not turn a body into a carrier that never eats what
+    // it holds (S4, session 113).
+    if (!bond || bond.dead || !(bond.debtKcal >= BODY.SHARE_MIN_KCAL) || !(bond.debtKcal > most)) continue;
+    const other = bodies.find((b) => b.id === id);
+    if (!other || other.cause || other.carriedBy) continue;
+    most = bond.debtKcal;
+    best = other;
+  }
+  return best;
+}
+
+/**
+ * The part of a just-picked meal this body keeps in its hands for a debt (S4,
+ * session 113).
+ *
+ * It is `BODY.HAND_KEEP_FRACTION` of what is left of the handful after the
+ * share taken at the patch, never more than the unpaid debt, never more than
+ * the hands can hold, and never from a body that is itself going under: a hungry
+ * body eats its own meal first, whatever it owes. The kcal returned leave the
+ * meal that fed the body — nothing is created — and become the creditor's store
+ * only when they are actually handed over.
+ */
+function keepForDebt(body: Body, available: number, bodies: Body[]): number {
+  if (!(available > 0)) return 0;
+  if (energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) return 0;
+  const creditor = creditorOf(body, bodies);
+  if (!creditor) return 0;
+  const hand = Math.max(0, body.handKcal);
+  const owed = Math.max(0, body.bonds[creditor.id].debtKcal - hand);
+  const room = Math.max(0, BODY.HAND_KCAL_MAX - hand);
+  const kept = Math.min(available * BODY.HAND_KEEP_FRACTION, room, owed);
+  return kept >= BODY.SHARE_MIN_KCAL ? kept : 0;
+}
+
+/**
+ * The meal a body is carrying, eaten by the body itself (S4, session 113).
+ *
+ * Food in the hands is not food in the stomach, and it is only bread for the
+ * body carrying it when the debt has no claim on it any more: because the body
+ * is going under, or because there is no living creditor left to hand it to. It
+ * goes into the store exactly as a meal eaten at the patch does — glycogen
+ * first, the surplus laid down as fat — so nothing is lost on the way to the
+ * mouth. The step's metabolism is paid after this pass, which is what makes a
+ * carried meal able to stand between a body and starvation.
+ */
+function eatFromHand(body: Body, bodies: Body[]): void {
+  const hand = Math.max(0, body.handKcal);
+  if (!(hand > 0)) return;
+  const failing = energyFraction(body) < BODY.SHARE_RECEIVER_BELOW;
+  if (!failing && creditorOf(body, bodies)) return;
+  body.handKcal = 0;
+  storeMeal(body, hand);
+}
+
+/**
+ * Put a meal into the body's own stores: glycogen first, what does not fit laid
+ * down as fat at `BODY.FAT_FROM_SURPLUS` (S4, session 113).
+ *
+ * The one place a carried meal becomes the carrier's own, shared by the hands
+ * eaten before starvation and by the crumb left after a payment that was larger
+ * than the debt.
+ */
+function storeMeal(body: Body, kcal: number): void {
+  const room = Math.max(0, glycogenCapacity(body) - body.energyKcal);
+  const eaten = Math.min(kcal, room);
+  body.energyKcal += eaten;
+  const surplus = kcal - eaten;
+  if (surplus > 0) {
+    const spare = Math.max(0, fatCapacity(body) - body.fatKcal);
+    body.fatKcal += Math.min(spare, surplus * BODY.FAT_FROM_SURPLUS);
+  }
+}
+
 /** Finish an action that the body has been performing. */
 function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]): BodyEvent[] {
   const events: BodyEvent[] = [];
@@ -2842,7 +2954,19 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     // is `exchange`'s business: a debt paid first, a debt created after.
     const handed = handOver(body, gained, tick, band);
     if (handed?.event) events.push(handed.event);
-    const mine = gained - (handed ? handed.given : 0);
+    let mine = gained - (handed ? handed.given : 0);
+    // What is owed and cannot be handed over here is carried, not swallowed: a
+    // meal picked where the creditor is not standing travels in the hands, and
+    // the body eats the rest (S4, session 113). It leaves this meal exactly as a
+    // share does, so the handful is still conserved to the calorie — and it is
+    // only kept by a body that has enough of its own. When a share already went
+    // out at this patch, nothing is kept: the meal has been divided once, and a
+    // picker must not pay twice out of one handful.
+    const kept = handed ? 0 : keepForDebt(body, mine, band);
+    if (kept > 0) {
+      body.handKcal += kept;
+      mine -= kept;
+    }
     // A meal fills the store the body carries through the day; what does not fit
     // is not thrown away, it is laid down as fat, at the cost of turning it into
     // a reserve. This is the only way a reserve ever grows, and a reserve that
@@ -3221,6 +3345,9 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       body.decay = 0;
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
+      // What it had in its hands goes with it, as its own store does: a corpse
+      // is not a larder, and the world has no scavenging yet.
+      body.handKcal = 0;
       // The last act this body took still has an outcome, and it is the last one
       // it can teach: death closes the window it opened (S5).
       settleAct(world, body, tick, false);
@@ -3228,6 +3355,10 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       continue;
     }
     const env = environmentFor(world, body, tick);
+    // Bread in the hands before the day's metabolism is paid: a carried meal
+    // stands between the body and starvation when the debt no longer has a claim
+    // on it (S4, session 113).
+    eatFromHand(body, bodies);
     // The physiology answers with the heat the huddle actually delivered: that
     // number, split among the neighbours whose skin it came from, is the only
     // thing that makes one body trust another at this stage of the world.
@@ -3238,6 +3369,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       body.decay = 0;
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
+      body.handKcal = 0;
       settleAct(world, body, tick, false);
       events.push(deathEvent(body, tick, body.cause));
       continue;
@@ -3567,6 +3699,64 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
   // after everybody has moved, so a step never puts a body inside another one.
   resolveSpacing(world, bodies, tick);
   /**
+   * A meal carried for a debt is handed over where the two actually meet (S4,
+   * session 113).
+   *
+   * A debt used to be payable only at the patch it was picked on: the picker had
+   * to owe the body standing beside it at that minute. Now what is owed travels
+   * in the hands, so the account is settled wherever the two are — after the
+   * whole band has moved and been spaced, so a body pays from the ground it
+   * stands on and the two cannot disagree about where that is. It is a share
+   * and not a store: `SHARE_MAX_KCAL` per step at most, never more than is owed,
+   * never more than the creditor's store can hold, and `exchange` is what moves
+   * it, so what leaves the account is exactly the matter that reached the mouth.
+   * The meal is the debtor's own, not a handful divided at a patch, so it is not
+   * in competition with a hungrier body standing by: the only limits are what
+   * is owed, what the creditor's store can hold, and a share per step.
+   */
+  for (const body of bodies) {
+    if (body.cause || body.carriedBy) continue;
+    const hand = Math.max(0, body.handKcal);
+    if (hand < BODY.SHARE_MIN_KCAL) continue;
+    const creditor = creditorOf(body, bodies);
+    if (!creditor) continue;
+    if (Math.hypot(creditor.x - body.x, creditor.y - body.y) > BODY.SHARE_REACH_TILES) continue;
+    const room = Math.max(0, glycogenCapacity(creditor) - creditor.energyKcal);
+    const owed = Math.max(0, body.bonds[creditor.id].debtKcal);
+    const given = Math.min(hand, room, owed, BODY.SHARE_MAX_KCAL);
+    if (given < BODY.SHARE_MIN_KCAL) continue;
+    body.handKcal = hand - given;
+    // A payment cannot leave less than a mouthful in the hands: a crumb is
+    // eaten, not carried, or the carrier would hold food it can neither pay nor
+    // eat while a debt in the fractions of a kcal still stands.
+    if (body.handKcal < BODY.SHARE_MIN_KCAL) {
+      const crumb = body.handKcal;
+      body.handKcal = 0;
+      storeMeal(body, crumb);
+    }
+    creditor.energyKcal += given;
+    const settled = exchange(body, creditor, given, tick);
+    if (settled.occasion) {
+      events.push({
+        kind: 'share',
+        bodyId: body.id,
+        severity: 0.16,
+        data: {
+          otherId: creditor.id,
+          kcal: Math.round(given),
+          ...(settled.paid >= 1 ? { repaid: Math.round(settled.paid) } : {}),
+          // Where the meal came from: out of the hands, not out of a patch. The
+          // chronicle says the same sentence ("gave a meal back"), but a reader
+          // of the record can tell a debt settled on the way from a handful
+          // divided where it grew.
+          fromHand: 1,
+          x: round(body.x, 1),
+          y: round(body.y, 1),
+        },
+      });
+    }
+  }
+  /**
    * The policy takes its step once the whole band has acted, never in the middle
    * of a decision: a body proposes with the weights of the minute it decided, and
    * the step is a function of the outcomes of the minutes that ended. It is one
@@ -3872,6 +4062,8 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     nursingUntil: null,
     energyKcal: glycogenCapacityForMass(BODY.MASS_AT_BIRTH_KG),
     fatKcal: fatCapacityForMass(BODY.MASS_AT_BIRTH_KG) * 0.5,
+    // A newborn holds no food: nobody has picked anything for it yet.
+    handKcal: 0,
     waterL: waterCapacityForMass(BODY.MASS_AT_BIRTH_KG) * 0.9,
     coreC: BODY.TARGET_CORE_C,
     fatigue: 0,
@@ -4172,6 +4364,8 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     nursingUntil: null,
     energyKcal: glycogenCapacityForMass(massKg) * (0.55 + 0.4 * r(9)),
     fatKcal: fatCapacityForMass(massKg) * (0.6 + 0.4 * r(10)),
+    // Nobody in the band owes anybody yet, so nobody is carrying anything back.
+    handKcal: 0,
     waterL: waterCapacityForMass(massKg) * 0.85,
     coreC: BODY.TARGET_CORE_C,
     fatigue: r(11) * 0.5,
@@ -4292,6 +4486,8 @@ export function bodyView(body: Body, tick: number): BodyView {
     onGround: postureOf(body) === 'lying' || postureOf(body) === 'dead',
     energy: round(energyFraction(body), 3),
     reserve: round(reserveFraction(body), 3),
+    // What the body is carrying for somebody: a meal in the hands, in kcal.
+    handKcal: Math.round(Math.max(0, body.handKcal)),
     water: round(waterFraction(body), 3),
     warmth: round(warmthFraction(body), 3),
     fatigue: round(body.fatigue, 3),
@@ -4374,6 +4570,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A body saved before the dead decayed has not decayed: 0 is the honest
   // reading of "it was not recorded", and it starts going back to the ground now.
   if (typeof body.decay !== 'number') body.decay = 0;
+  // A snapshot written before food was carried has nothing in its hands: the
+  // past is not invented, and the next meal it owes somebody it will carry.
+  if (typeof body.handKcal !== 'number' || !Number.isFinite(body.handKcal) || body.handKcal < 0) body.handKcal = 0;
   if (typeof body.activity !== 'number') body.activity = 0.45;
   if (typeof body.walked !== 'number') body.walked = 0;
   if (typeof body.walkDay !== 'number') body.walkDay = dayOf(tick);

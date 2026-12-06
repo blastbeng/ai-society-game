@@ -443,6 +443,12 @@ export interface BodyView {
   onGround: boolean;
   energy: number;
   reserve: number;
+  /**
+   * Food in the hands, kcal: a meal kept for a body this one owes and not yet
+   * handed over (S4, session 113). It is a store beside the stomach, so the
+   * sheet prints it in kcal and only when there is something to carry.
+   */
+  handKcal?: number;
   water: number;
   warmth: number;
   fatigue: number;

@@ -234,6 +234,9 @@ export function BodySheet({
         </div>
         <div className="stat"><div className="stat-label">{t.coreTemp}</div><div className="stat-value">{body.coreC.toFixed(1)} °C</div></div>
         <div className="stat"><div className="stat-label">{t.livedFor}</div><div className="stat-value">{Math.floor(body.livedMinutes / 1440)} d</div></div>
+        {body.handKcal != null && body.handKcal >= 1 ? (
+          <div className="stat"><div className="stat-label">{t.inHand}</div><div className="stat-value">{Math.round(body.handKcal)} kcal</div></div>
+        ) : null}
         {body.pregnancyDays != null ? (
           <div className="stat"><div className="stat-label">{t.pregnancy}</div><div className="stat-value">{Math.round(body.pregnancyDays)} / {body.gestationDays} {t.days}</div></div>
         ) : null}
