@@ -74,6 +74,16 @@ holds the evidence and nothing else.
   weights of following enter the state hash with no separate bookkeeping. The
   server test follows the same body twice from the same state (`leaderOf` is a
   total order on a stable array; ties settle by band order), so it is not a race.
+- **The run** (CI, nothing on the workstation): run **47654920064** on `main`
+  (`6bdf2a8`), green end to end in **7 min 55 s** — `typecheck`, the suite across
+  four shards **129 test files / 1 317 tests, 0 failed** (343 + 324 + 310 + 340;
+  33 / 33 / 33 / 30 files), `build`, `images (linux/amd64)` for `sha-6bdf2a8…` and
+  `:latest`. **Deployed** with `./scripts/deploy.sh`: both pulled manifests read
+  `6bdf2a86e26c` and `amd64`, the stack restarted, `/api/health` answered
+  `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
+  `running revision 6bdf2a86e26c`, `/api/status` at tick **208 089.7**, **18 167**
+  events, digest `7a032cb31848e35b` — up from tick **190 211** / 15 246 events at
+  the session-110 deploy, so the chronicle grew with nobody acting.
 
 ### Session 110 — audits (2026-12-06)
 

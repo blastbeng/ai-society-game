@@ -1144,7 +1144,26 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-05, session 109 — in CI and
+**The last time the tree was verified** (2026-12-06, session 111 — in CI and
+nowhere else): run **47654920064** on `main` (`6bdf2a8`) is green end to end in
+**7 min 55 s** — `typecheck`, the suite across four shards **129 test files /
+1 317 tests, 0 failed** (343 + 324 + 310 + 340; 33 / 33 / 33 / 30 files), `build`,
+and `images (linux/amd64)` with both images for `sha-6bdf2a8…` and `:latest` moved
+onto them. The unit is the S4 `leadership` mechanism (`packages/world/src/lead.ts`,
+`LEADER`, one `Body.standing`, the `convene()` override, one chronicle line),
+pinned by `packages/world/test/lead.test.ts` (14) and `apps/server/test/lead.test.ts`
+(3 through the real deliberator); the numbers and the audits (cap, sandbox, idle,
+determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-111--audits-2026-12-06). `./scripts/deploy.sh`
+carried it: both pulled manifests read `6bdf2a86e26c` and `amd64`, the stack
+restarted, `/api/health` answered `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+the host reported `running revision 6bdf2a86e26c` ticking at **208 089.7** with
+**18 167** events (digest `7a032cb31848e35b`) — the world's chronicle kept growing
+from tick **190 211** / 15 246 events when session 110 deployed, with nobody
+asking it to. The commit that records this sentence is **documentation-only** and
+needs neither a rebuild nor a restart.
+
+**The run before it** (2026-12-05, session 109 — in CI and
 nowhere else): the run of this commit on `main` is recorded in
 [`MEASURE.md`](./MEASURE.md#session-109--audits-2026-12-05) together with the
 harness that proves the unit (`scripts/chronicle-check.mjs`: an idle world of 134
