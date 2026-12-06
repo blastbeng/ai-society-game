@@ -7744,3 +7744,43 @@ chroniclepages.ts`) that holds the rules a list the world keeps filling needs: a
 once, the head's refresh keeps what the reader scrolled to, an appended page must be
 genuinely older. The route's row shape is unchanged, so every existing reader of
 `/api/chronicle` (the drawer, the two API tests) keeps working — verified, not assumed.
+
+## Session 110 — a window decides what a process holds, never what a record can be read (2026-12-06)
+
+**Decision (binding).** The decision journal is a **record** and a reader must be
+able to reach all of it, exactly like the chronicle. `decision_journal` is
+append-only and never truncated (a replay reads it and the digest covers every
+entry), while `WORLD.JOURNAL_TAIL_ENTRIES` (128) is only what a runtime holds —
+a memory bound, not an epistemic one. `/api/admin/will` now answers one bounded
+page of the table (`WILL_PAGE_ROWS`, 25, asked for at most 100) through a keyset
+cursor on the record's own order (`?before=`, the oldest `seq` shown, exclusive),
+with the record's length and an exact `hasMore` from `countJournalOlder`; a page
+is a view of the table and never a cut of it. The rule this fixes is the same one
+§"No limit" states for chunks, atlases and LLM context: a payload may be bounded,
+the simulated state may not.
+
+**Decision — the live head is merged into the page, because a record is read by a
+living world.** Entries the world produced since its last save are not rows yet
+(`applySavedWorld` writes `journal.slice(journalLoaded)`), so a route that only
+read the table would present a journal up to a save interval old — the panel would
+lie by omission exactly where it matters (the newest decisions). `liveJournal(rt)`
+stamps them with the `seq` the record will give them and the page places them
+ahead of the table's rows, which are older by construction. `page.inMemory` is
+published beside `page.total` so an observer can see both numbers and never
+mistake one for the other: **the window is a fact about the process, the total is
+a fact about the world.**
+
+**Decision — identity is `seq`, not body or tick.** A person can deliberate twice
+in one tick and a body id repeats across a lifetime; the journal's own index is
+the only identity a page walk can dedupe on, and it is what the cursor carries.
+The screen's list (`apps/web/src/ui/willpages.ts`) therefore keeps rows by `seq`,
+keeps the reader's older pages across a refresh, and refuses a page that is not
+genuinely older than what it shows — the same three rules the chronicle's list
+follows, kept as their own module because the two drawers answer different routes
+and a shared abstraction would have to lie about one of them.
+
+**What it costs.** One store method and one `COUNT(*)` over the primary key, two
+documented constants, one pure module and one test per side; no schema change, no
+migration, no change to the digest. The route's `entries` shape is unchanged
+except for the added `seq`, so the panel's rows keep rendering — verified by CI,
+not assumed.

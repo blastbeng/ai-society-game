@@ -7,6 +7,49 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 110 — audits (2026-12-06)
+
+- **Unit of work.** The S9 reader session 108 named: the decision journal is a
+  record (`decision_journal`, never truncated) and `/api/admin/will` read only the
+  tail of 128 the runtime holds, so the first deliberations of a world were
+  unreachable. The route now answers a bounded page of the table with a keyset
+  cursor on `seq`, the record's length, an exact `hasMore`, the live head since
+  the last save, and `page.inMemory` beside `page.total`.
+- **The tests** (CI run
+  [47650365238](https://github.com/blastbeng/ai-society-game/actions/runs/47650365238),
+  `ubuntu-latest`, Node 22 — nothing was run locally):
+  - `apps/server/test/journal.test.ts`: 300 entries through `applySavedWorld`,
+    window cut to **128**, `page.total` **300**, 30 pages of 10, the walk reaches
+    **`seq` 0**, 300 unique rows, `hasMore` exact at the last page; live head of
+    **3** unsaved entries at `seq` 300–302 before and after the save.
+  - `apps/web/test/willpages.test.ts`: 5 rules of a list the record keeps filling
+    (newest-first, refresh keeps scroll, no duplicate, foreign cursor refused,
+    empty state).
+  - The new route payload was exercised through `app.inject` on a real SQLite
+    file, so the page, the count and the cursor are the store's and not a mock's.
+- **Cap audit** (`cap`, `MAX_`, `slice(`, `limit` on `packages/world/src`,
+  `apps/server/src`, `apps/web/src`, `packages/policy/src`): totals **241 / 149 /
+  228 / 15**. This session added two, and both are a payload bound that §"No
+  limit" allows: `WILL_PAGE_ROWS`/`WILL_PAGE_ROWS_MAX` (25/100, one response) and
+  the `LIMIT` of `pageJournal` (its SQL form, clamped at 200). `countJournalOlder`
+  is a `COUNT(*)` and bounds nothing. Nothing on the simulated state is touched:
+  no row is deleted, no entry shortened, and the table still holds every decision.
+- **Sandbox audit** (`objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`,
+  `chapter`, `ending` on `apps/web/src`, `apps/server/src`,
+  `packages/world/src`): no new occurrence. The hits the audit reports are the
+  annotated ones (a `question` in a comment, `requestAnimationFrame`, a comment
+  that says a memory is **not** a score); the new files contain none. The will
+  page is a log of primitive actions, not a task list; nothing ends the world and
+  nothing asks the player for a goal.
+- **2D isometric / scale / art gates**: not touched — this unit changes the
+  validation and reading of a table, no tile, sprite, camera or asset. The map and
+  the Follow camera are as session 109 left them, and the audits of that session
+  stand.
+- **Determinism**: no change to the state, to the digest or to the save path. A
+  page is read-only; the live head is the same array the digest already folds
+  (`liveJournalHash`), so replay is untouched.
+
 ### Session 109 — audits (2026-12-05)
 
 - **Unit of work.** The S9 opener named by session 108 — a paginated reader over a

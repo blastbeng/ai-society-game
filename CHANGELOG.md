@@ -11,6 +11,21 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-06, session 110): **the will is read from the record, not
+  from the window.** The runtime keeps only the tail of `decision_journal`
+  (`WORLD.JOURNAL_TAIL_ENTRIES`, 128), and `/api/admin/will` read that array: after
+  128 entries the first deliberations a world ever used were unreachable, and the
+  panel could not tell a window from the record. The route now answers one bounded
+  page (`WILL_PAGE_ROWS`, 25, max 100) of the table through a keyset cursor on
+  `seq` (`?before=`, exclusive), with the record's own length, an exact `hasMore`
+  and the in-memory window stated beside them, and it merges the live head (the
+  entries a save has not written yet) so the panel is never stale between saves.
+  The admin panel walks older pages with `apps/web/src/ui/willpages.ts`: rows
+  deduped by `seq`, a refresh keeps what the reader scrolled to. Pinned by
+  `apps/server/test/journal.test.ts` (300 entries saved, window cut to 128, the
+  walk reaches `seq` 0 in 30 pages and repeats nothing) and
+  `apps/web/test/willpages.test.ts`.
+
 - Added (2026-12-05, session 109): **the chronicle can be read backwards.** The
   drawer showed the last screenful and called it the history: `/api/chronicle`
   answered `SELECT * FROM events … ORDER BY id DESC LIMIT ?`, so the world's
@@ -848,6 +863,64 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-06, session 110 — the journal is a record, and the will reads it in pages
+
+**What was wrong.** Session 108 gave the runtime a window on the journal and left
+the reader behind. `decision_journal` is the append-only record of every
+deliberation the world has used (12 967 entries on the deployed world), but
+`/api/admin/will` answered `rt.sim.journal.slice(-limit).reverse()` — the tail of
+128 the process holds — so the first decisions of the world were unreachable from
+the interface, and the panel could not distinguish *the world has 12 967
+decisions* from *the process holds 128*. Session 109 had just closed the same
+shape on the chronicle; this session closes it on the journal, which session 108
+had named as the honest next S9 unit.
+
+**What it is now.** The record answers, and the route answers one page of it:
+
+- **A cursor on the record's own order.** `Store.pageJournal(worldId, {before,
+  limit})` walks `seq DESC` from `before` (exclusive) through the
+  `decision_journal` primary key, so a page is an index range and not a sort of
+  the history, and the next page is the oldest `seq` this one carries.
+  `countJournalOlder` is the exact answer to "is there a further page": a page the
+  size asked is not proof that nothing older exists.
+- **The live head is part of the page.** Entries the world produced since its
+  last save are not rows yet (`applySavedWorld` writes
+  `journal.slice(journalLoaded)`), so a reader that only read the table would be
+  stale for up to a save interval. `liveJournal(rt)` gives those entries the `seq`
+  the record will give them, and the route merges them **ahead** of the table page
+  — they are newer than any row. `page.inMemory` states the window side by side
+  with `page.total`, so the interface can show that a page is a view and the table
+  is the record.
+- **`WILL_PAGE_ROWS` (25, asked for at most 100)** bounds a payload, exactly as
+  `CHRONICLE_PAGE_ROWS` does; the store clamps at 200. Nothing is deleted,
+  nothing is shortened, and the digest continues to fold the whole table in
+  pages of 64.
+- **The screen holds pages.** `apps/web/src/ui/willpages.ts`: the head a refresh
+  brings (newest first, live entries included), the older pages the administrator
+  asked for, appended below, each entry exactly once by its `seq` — never by body
+  or tick, which can repeat. A refresh replaces the head and keeps every page
+  below it, trimmed only of the rows the new head now shows. "Load older" is the
+  control, disabled while a request is in flight.
+
+**Tests** (written before the code, green in CI run
+[47650365238](https://github.com/blastbeng/ai-society-game/actions/runs/47650365238)):
+
+- `apps/server/test/journal.test.ts` (2, new) — 300 entries pushed through the
+  real save path, the in-memory window cut to ≤ 128, then a cursor walk of 30
+  pages that reaches `seq` 0, repeats nothing and skips nothing while
+  `page.total` is 300 and `page.hasMore` is exact; and a live head of 3 unsaved
+  entries shown at `seq` 300–302 before the save, identical after it, with
+  `page.inMemory` still the window and `page.total` the record.
+- `apps/web/test/willpages.test.ts` (5, new) — newest-first across pages, a
+  refresh that keeps the reader's scroll, an entry never shown twice, a page from
+  another cursor refused, and the empty state.
+- The whole repository: typecheck, four test shards, both images `linux/amd64`,
+  build and push — CI run 47650365238, **success**.
+
+**What it cost.** One store method and one count (the route already had a
+`seq`-ordered table), two constants documented in README §4, one pure module and
+one test per side. No schema change, no migration, no change to the digest.
 
 ### 2026-12-05, session 109 — the chronicle is read backwards, and a filter is a question for the record
 
