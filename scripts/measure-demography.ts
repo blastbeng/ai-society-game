@@ -14,8 +14,14 @@
 // health, lactation), and how many of those stand near a fertile man. A band
 // that stops growing with nobody in a fertile window is a different bug from a
 // band that stops growing with everybody inside it and no conception.
+//
+// It also prints the ground the band holds: where the camp is, how many days it
+// has held it, how many grounds the run has used, and the share of the ground
+// already picked (`camp`). Growth and carrying capacity are one question — a
+// band that grows and never leaves is a band whose ground still feeds it — and
+// the eaten share of the ground is only readable beside the headcount.
 
-import { BODY, WORLD, ageYearsAt, energyFraction, fertileNow, inFertileWindow, reserveFraction, type Body } from '@ais/world';
+import { BODY, WORLD, activeCamp, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, type Body } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -137,6 +143,20 @@ async function run(seed: number): Promise<void> {
     if (pending) await pending;
     if (tick >= nextSample) {
       const row = sample(rt.sim.bodies, tick, win);
+      // The ground the band holds, and how eaten it is: the *carrying* half of
+      // the question. A band that grows and never leaves is a band whose ground
+      // still feeds it — that is the world being right, and it is only readable
+      // if the eaten share of the ground is in the same row as the headcount.
+      const camp = activeCamp(rt.sim.camps);
+      row.camp = camp
+        ? {
+          x: Math.round(camp.x),
+          y: Math.round(camp.y),
+          heldDays: Math.round((tick - camp.since) / WORLD.MINUTES_PER_DAY),
+          grounds: rt.sim.camps.length,
+          picked: round(heldGround(rt.bodyWorld, camp.x, camp.y).picked, 3),
+        }
+        : null;
       rows.push(row);
       // Streamed, one line per sample: a long run is watched while it happens
       // and stopped when the curve has already answered the question.

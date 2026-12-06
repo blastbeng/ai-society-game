@@ -175,7 +175,7 @@ const T = {
       carried: 'met by others',
       // What a body was doing, as the body layer names the verb.
       idle: 'wait', wander: 'walk', settle: 'settle', drink: 'drink', forage: 'look for food',
-      sleep: 'sleep', shelter: 'shelter', nurse: 'nurse', mourn: 'mourn',
+      sleep: 'sleep', shelter: 'shelter', nurse: 'nurse', mourn: 'mourn', share: 'take food to someone',
     } as Record<string, string>,
     yes: 'yes', no: 'no', unnamed: 'someone unnamed',
   },
@@ -279,7 +279,7 @@ const T = {
       kin: 'il proprio sangue', knowledge: 'quello che sa fare', company: 'solo la compagnia',
       carried: 'incontrata da altri',
       idle: 'aspettare', wander: 'camminare', settle: 'fermarsi', drink: 'bere', forage: 'cercare cibo',
-      sleep: 'dormire', shelter: 'ripararsi', nurse: 'allattare', mourn: 'vegliare',
+      sleep: 'dormire', shelter: 'ripararsi', nurse: 'allattare', mourn: 'vegliare', share: 'portare cibo a qualcuno',
     } as Record<string, string>,
     yes: 'sì', no: 'no', unnamed: 'qualcuno senza nome',
   },

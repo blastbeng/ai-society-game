@@ -30,7 +30,7 @@ import { dict, type Lang } from '../i18n';
 const BADGE_BUDGET = 60;
 
 /** Which states announce themselves, in the order a tie is broken. */
-const ORDER = ['talk', 'settle', 'mourn', 'nurse', 'shelter', 'sleep', 'drink', 'forage'] as const;
+const ORDER = ['talk', 'settle', 'mourn', 'nurse', 'share', 'shelter', 'sleep', 'drink', 'forage'] as const;
 type Badge = (typeof ORDER)[number];
 
 /**
@@ -48,7 +48,7 @@ function badgeOf(view: BodyView): Badge | null {
   if (
     action === 'mourn' || action === 'drink' || action === 'forage'
     || action === 'sleep' || action === 'shelter' || action === 'nurse'
-    || action === 'settle'
+    || action === 'settle' || action === 'share'
   ) {
     // `settle` is a walk with a purpose — a body carrying the band to another
     // ground — and it is worth announcing: it is the only time people move home.
@@ -151,6 +151,7 @@ function label(t: ReturnType<typeof dict>, badge: Badge): string {
     case 'talk': return t.actionTalk;
     case 'settle': return t.actionSettle;
     case 'mourn': return t.actionMourn;
+    case 'share': return t.actionShare;
     case 'drink': return t.actionDrink;
     case 'forage': return t.actionForage;
     case 'sleep': return t.actionSleep;
@@ -222,6 +223,18 @@ function Glyph({ badge }: { badge: Badge }) {
         <svg {...common}>
           <path d="M2.4 7.6 8 3l5.6 4.6" />
           <path d="M4.2 7.6v5h7.6v-5" />
+        </svg>
+      );
+    case 'share':
+      // One hand holding a morsel out to another: the shape of matter changing
+      // hands, not a symbol of generosity — the world measures the need of the
+      // one that eats, and never the virtue of the one that gives.
+      return (
+        <svg {...common}>
+          <path d="M3 9.4c0 2 2.2 3.4 5 3.4s5-1.4 5-3.4" />
+          <path d="M3 9.4h10" opacity=".5" />
+          <circle cx="6.2" cy="6.4" r="1.1" />
+          <circle cx="9.5" cy="6.1" r="1" opacity=".65" />
         </svg>
       );
     default:

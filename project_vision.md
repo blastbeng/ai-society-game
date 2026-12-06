@@ -8017,3 +8017,73 @@ verb to order a share. Each is a mechanism and each must be measured before it i
 built — the world has already answered "the surplus at the meal does not exist"
 (session 100) and "the crowd of failing bodies around a picker does not exist"
 (session 102).
+
+## Session 114 — the will can order a meal given, and a group is never asked for one (2026-12-06)
+
+**Decision (binding).** Every social act of matter this world had was a *reflex*:
+a share divided a handful at the patch it grew on (session 100), a debt was paid
+out of the hands where the two met (session 113), a mother answered a cry. The
+body could give, and **no mind could ask it to** — the one place at S4 where
+§"if a behaviour can be decided by the AI, it must be" was still unmet. The will's
+closed vocabulary now contains **`share`**: it names the *place of the person to be
+fed*, the body walks there, and part of its own store changes hands.
+
+- **The verb names a place, never a mouth and never an amount.** A mind can point at
+  where somebody is; the body layer chooses whom in reach to feed (the emptiest
+  store below `SHARE_RECEIVER_BELOW`, ties by the band's own order) and how much
+  (`SHARE_FRACTION` of what is above its own floor, at most `SHARE_MAX_KCAL`). A
+  mind that named a place can therefore never make the world feed the wrong mouth,
+  and cannot make it give more than a body would. The order is **spent at the
+  handover** (`intent = null`): one sentence is one meal, never a standing tap.
+- **The same three limits as the reflex, and they are the body's, not the mind's.**
+  The giver is not failing; the eater is (a gift is for a body going under, not a
+  transfer between two full ones); the giver keeps `SHARE_RECEIVER_BELOW` of its
+  own capacity. A willing mind cannot spend a body to the bone, because the floor
+  is the body's and not the sentence's.
+- **The account moves with the matter.** The transfer goes through `exchange`, so
+  what leaves the giver's store is exactly what arrives in the eater and the bonds
+  move as the kcal do — a gift settles a debt when the giver is the one who owed,
+  which is the same act that has been the ledger's rule since session 102.
+- **A group is never asked for this verb.** `COLLECTIVE_ACTIONS` is the same list
+  minus `share`; `parseIntention` refuses it with `group: true` as
+  `not-a-group-act`, because a group decision is a place everybody walks to and a
+  gift is one store to one mouth. The collective prompt now **reads that array**
+  instead of a hand-kept sentence, so the list a model is told and the list the
+  validator enforces cannot drift again — the drift was already there (`settle`
+  was accepted and never offered).
+- **With no mind answering, nothing changes.** The new path fires only from an
+  `intent`; with the gateway off no body ever holds one, and
+  `apps/server/test/will-share.test.ts` walks two simulated days to prove the
+  fingerprint (`share` with `fromStore`) never appears.
+
+**Measured.** 20 days, gateway off, Node 24 (the workstation; the suite and the
+build remain CI-only and numbers are not compared across Node majors), a harness
+that asked one body per simulated hour to carry a meal to the emptiest body it
+could see within `SIGHT_TILES`, each seed read against the same seed untouched:
+
+| seed | hours somebody failing in sight / 480 | meals given | kcal | debt on / off | mean energy on / off | spread on / off | alive |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 17 | **5** | 1 475 | 46 / 107 | 0.811 / 0.775 | 0.523 / 0.395 | 18 / 18 |
+| 42 | 0 | 0 | 0 | 0 / 0 | 0.973 / 0.973 | 0.096 / 0.096 | 18 / 18 |
+| 7 | 1 | 1 | 259 | 2 / 5 | 0.931 / 0.971 | 0.164 / 0.072 | 18 / 18 |
+
+Seed 42 is the negative control: a well-fed band never presents a body failing in
+sight, and the verb then does nothing at all. On seed 7 the mean energy *falls*
+and the spread *widens*, which is the honest shape of a gift — the giver eats
+less — and the debt falls because the givers were the ones who owed. **No survival
+gain is claimed**: nobody on these seeds was going under.
+
+**What it costs.** One verb in two lists (`INTENT_ACTIONS`, `COLLECTIVE_ACTIONS`),
+one branch in `parseIntention`, one branch in `pursueIntent`, one branch in the
+step, two functions (`hasSomethingToGive`, `giveFromStore`) and one prompt line in
+`will.ts`/`body.ts`; one badge, one sheet label and one chronicle verb in both
+languages; eight tests. No new parameter, no new state field, no migration: the
+store, the reach, the fraction and the bound are the ones exchange already had.
+
+**What is deliberately not there yet.** The will picks a *place*; it cannot read
+another body's condition, so a mind cannot tell hunger from distance and aims at
+whoever it already knows something about (its child, somebody it fears). A
+condition reading in the observation — the same class of fact as the `injury`,
+`pregnancy` and `cry` the perception already reports — is the next step and is
+declared in README §8. Obligation (a let-down is a feeling, not a duty), property
+and companion choice by what is owed remain unwritten, each one mechanism.

@@ -47,7 +47,7 @@ import {
  * does is derived from its needs, its senses and the world around it.
  */
 
-export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn';
+export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn' | 'share';
 
 /**
  * Standing by one of its own who has died — the body's answer to a death.
@@ -2205,6 +2205,17 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         if (!target) return false;
         return order('nurse', target.x, target.y, intent.minutes);
       }
+      case 'share': {
+        // A meal given away (S4, session 114). The will names where the person to
+        // be fed is; the body walks there and hands over what the rules below
+        // allow. Nothing here decides *whom*: the body layer feeds the emptiest
+        // store in reach, exactly as it does at a patch, so a mind that names a
+        // place cannot make the world feed the wrong mouth.
+        if (!pointed) return false;
+        if (!hasSomethingToGive(body)) return false;
+        world.setRoute(body.id, `${pointed.x},${pointed.y}`, null);
+        return order('share', pointed.x, pointed.y, intent.minutes);
+      }
       default:
         return false;
     }
@@ -2823,6 +2834,80 @@ function handOver(
         },
       }
       : null,
+  };
+}
+
+/**
+ * Whether a body has anything to give away (S4, session 114).
+ *
+ * A body that is itself failing eats first, whatever a mind said: the gift the
+ * will can order is matter out of a store that is not going under, exactly the
+ * rule the reflex at a patch already follows (`handOver`'s `selfFailing`). So
+ * the two layers cannot disagree about who is allowed to feed whom.
+ */
+function hasSomethingToGive(body: Body): boolean {
+  if (energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) return false;
+  return body.energyKcal >= BODY.SHARE_MIN_KCAL;
+}
+
+/**
+ * A meal handed over because a mind asked for it (S4, session 114).
+ *
+ * The reflex gives at the patch a handful was just picked from; this gives out
+ * of the store the body already carries, which is why it is the one social act
+ * that needed a will to exist: before it, matter could only ever move at the
+ * minute it was gathered. What leaves the giver is what arrives in the eater —
+ * `exchange` moves the account on both bonds, and the kcal are subtracted from
+ * one store and added to the other, so nothing is created and nothing lost.
+ *
+ * Three limits, all of them the body's own and none of them the mind's:
+ * the giver is not failing, the eater is (a gift is for a body that is going
+ * under, not a transfer between two full ones), and the giver keeps
+ * `SHARE_RECEIVER_BELOW` of its own store — it gives what it has above the
+ * floor, never the floor itself.
+ */
+function giveFromStore(giver: Body, tick: number, band: Body[]): BodyEvent | null {
+  if (!hasSomethingToGive(giver)) return null;
+  let eater: Body | null = null;
+  let room = 0;
+  let worst = Infinity;
+  for (const other of band) {
+    if (other === giver || other.cause || other.carriedBy) continue;
+    if (Math.hypot(other.x - giver.x, other.y - giver.y) > BODY.SHARE_REACH_TILES) continue;
+    const need = energyFraction(other);
+    if (need >= BODY.SHARE_RECEIVER_BELOW) continue;
+    const space = Math.max(0, glycogenCapacity(other) - other.energyKcal);
+    if (space < BODY.SHARE_MIN_KCAL) continue;
+    // The emptiest store in reach, ties broken by the band's own order.
+    if (need < worst) {
+      worst = need;
+      eater = other;
+      room = space;
+    }
+  }
+  if (!eater) return null;
+  const floor = glycogenCapacity(giver) * BODY.SHARE_RECEIVER_BELOW;
+  const spare = Math.max(0, giver.energyKcal - floor);
+  const given = Math.min(spare * BODY.SHARE_FRACTION, BODY.SHARE_MAX_KCAL, room);
+  if (given < BODY.SHARE_MIN_KCAL) return null;
+  giver.energyKcal -= given;
+  eater.energyKcal += given;
+  const settled = exchange(giver, eater, given, tick);
+  if (!settled.occasion) return null;
+  return {
+    kind: 'share',
+    bodyId: giver.id,
+    severity: 0.16,
+    data: {
+      otherId: eater.id,
+      kcal: Math.round(given),
+      ...(settled.paid >= 1 ? { repaid: Math.round(settled.paid) } : {}),
+      // Where the meal came from: out of a store a mind decided to open, not a
+      // handful divided where it grew and not a debt carried in the hands.
+      fromStore: 1,
+      x: round(giver.x, 1),
+      y: round(giver.y, 1),
+    },
   };
 }
 
@@ -3563,6 +3648,25 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         body.goalY = child.y;
         body.facing = facingToward(Math.atan2(child.y - body.y, child.x - body.x));
         if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
+      }
+    } else if (body.action === 'share') {
+      // The walk to the person the will named, and the handing over (S4,
+      // session 114). The order is spent the moment the body gets there: one
+      // mind asked for one meal, and a body that kept handing out food because
+      // a sentence had once named a place would be a rule nobody wrote.
+      const gx = body.goalX ?? body.x;
+      const gy = body.goalY ?? body.y;
+      if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
+        moveToward(world, body, tick, dtMinutes, events, true);
+        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+      } else {
+        body.engaged = true;
+        const gift = giveFromStore(body, tick, bodies);
+        if (gift) events.push(gift);
+        // Whether or not anybody there was failing, the errand is over: the body
+        // weighs its own needs again from where it stands.
+        body.intent = null;
+        decide(world, body, tick, bodies, grid);
       }
     } else if (body.action === 'mourn') {
       // Standing by one of its own dead: the walk, the wait and the release are

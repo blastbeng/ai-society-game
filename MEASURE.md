@@ -7,6 +7,133 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 114 — audits (2026-12-06)
+
+- **Unit of work.** The S4 gap session 113 left open: *the will's own verb to
+  order a share*. Every social act of matter was a reflex (a share at the patch
+  it was picked from, a debt paid out of the hands where two bodies met, a mother
+  answering a cry) — the body could give and **no mind could ask it to**, which
+  was the last place at S4 where "if a behaviour can be decided by the AI, it
+  must be" was unmet. The will's closed vocabulary now has `share`: it names the
+  **place of the person to be fed**, the body walks there, and part of its own
+  store changes hands. Capability, not content: the verb carries no amount, no
+  virtue and no obligation — the body layer picks the emptiest store in reach and
+  the size of the gift out of the same rules the reflex uses.
+- **The mechanism, re-measured** (`npx tsx` harness, 20 simulated days, gateway
+  off, Node 24 — the workstation; the suite and the build remain CI-only and the
+  numbers are not compared across Node majors). The harness asked one body per
+  simulated hour to carry a meal to the emptiest body it could see within
+  `SIGHT_TILES`, and each seed was read against the same seed untouched:
+
+  | seed | hours with somebody failing in sight / 480 | meals given | kcal | debt on / off | mean energy on / off | spread on / off | alive |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | 17 | **5** | 1 475 | 46 / 107 | 0.811 / 0.775 | 0.523 / 0.395 | 18 / 18 |
+  | 42 | 0 | 0 | 0 | 0 / 0 | 0.973 / 0.973 | 0.096 / 0.096 | 18 / 18 |
+  | 7 | 1 | **1** | 259 | 2 / 5 | 0.931 / 0.971 | 0.164 / 0.072 | 18 / 18 |
+
+  Reading: seed 42 is the negative control — a well-fed band never presents a
+  body failing within sight, and the verb then does nothing at all (0 gifts,
+  every column identical). On seed 1234 the debt falls 107 → 46 kcal and the mean
+  energy rises 0.775 → 0.811, but **no survival gain is claimed**: nobody on
+  these seeds was going under. On seed 7 the mean energy *falls* and the spread
+  *widens*, which is the honest shape of a gift — the giver eats less.
+- **Two rules the tests forced, and they are the unit's design.** (1) *The verb
+  names a place, not a mouth*: a mind points at where somebody is; the body layer
+  feeds the emptiest store below `SHARE_RECEIVER_BELOW` in reach, so a wrong
+  sentence cannot feed the wrong person and no sentence can give more than the
+  body would. (2) *One sentence is one meal*: the intention is spent at the
+  handover (`intent = null`) — a body that kept handing out food because a
+  sentence had once named a place would be a rule nobody wrote.
+- **Carrying capacity, and the declared debt closed with it** (README §8 declared
+  in session 89 that a three-year run was not measured; it is now). `npx tsx
+  scripts/measure-demography.ts --days 1095 --seeds 1234 --sample 90`, step
+  4 min, gateway off, **1 393 s of CPU**, the `camp` column added to the script
+  in this session so the ground is readable beside the headcount:
+
+  | day | alive | births in window | deaths | camp held (days) | grounds used | picked |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 0 | 18 | 0 | — | 0 | 1 | 0.000 |
+  | 180 | 18 | 0 | — | 180 | 1 | 0.362 |
+  | 360 | **23** | **5** | — | 360 | 1 | 0.370 |
+  | 450 | 23 | 0 | — | **59** | **2** | 0.411 |
+  | 720 | 23 | 0 | — | 329 | 2 | 0.468 |
+  | 810 | 22 | 0 | 1 hypothermia | 419 | 2 | 0.449 |
+  | 1080 | 22 | 0 | — | 689 | 2 | 0.427 |
+
+  Reading: the band grew by its first cohort (5 births, all between day 270 and
+  360 — the fertile window of a band that arrived already pregnant in 5 cases at
+  day 90), the camp held the **spawn ground for 391 days at `picked 0.34–0.37`**
+  — *under* `SPENT_PICKED` (0.55), so it was **not** the ground being spent that
+  moved it — and then moved once: **the quarter-hungry rule firing on 23 mouths,
+  8 of them children**. That is the first move in this world **caused by the
+  people and not by a test**, which is what session 89's declared debt asked for.
+  The second ground then held 689 days at `picked 0.35–0.47`. The death is cold,
+  not hunger (energy 0.36, water 0.999, 1.16 years old) and the run does not go
+  extinct (`extinctAtDay: null`, `everBorn 22`). **Not measured and declared:**
+  a second generation — the five children are one to two years old at day 1080,
+  and `WEAN_DAYS` 730 with lactational amenorrhoea paces the next cohort beyond
+  three years, so deeper time (S7 cohorts) is what reads it. Two checks on those
+  numbers: a run of the same seed **without** the new `camp` column gave the
+  identical trajectory (18 → 23 at day 360 → 22 at day 1080, 5 births, one
+  hypothermia death), so the sampled column changes nothing in the world; and a
+  second seed (42) ran the same three years with **no extinction** (`everBorn
+  23`, `extinctAtDay: null`, 1 524 s of CPU), so the result is not one lucky
+  seed.
+- **A third, and it is a repair rather than a rule: the prompt and the validator
+  were one list and are one array now.** `collectiveSystem()` said "idle, wander,
+  drink, forage, sleep, shelter, nurse" while the validator accepted `settle`
+  too — since session 27 a group could be told a narrower world than the one it
+  was judged in. The prompt now reads `COLLECTIVE_ACTIONS.join(', ')`, the same
+  array `parseIntention({ group: true })` enforces, and `share` is absent from it
+  (a gift is one store to one mouth, refused as `not-a-group-act`).
+- **Tests.** `apps/server/test/will-share.test.ts` (8, new): vocabulary
+  membership; `no-place`; `not-a-group-act` (and `forage` still accepted for a
+  group); acceptance through a fake client and a `Deliberator` (journal written,
+  intent on the body); **two simulated days with no client → no `share` action,
+  no `fromStore` event** (the deterministic world is unchanged); a gift
+  end-to-end (event's `otherId`/`fromStore`/kcal bounds, the eater gains what the
+  giver loses to within 1 kcal, the intent spent afterwards); no gift when nobody
+  is failing; no gift from a failing giver. Regression: `will.test.ts`,
+  `collective.test.ts` and `camp.test.ts` — 31 of 31 green.
+- **Cap audit** (`git diff HEAD` grep of `cap`, `MAX_`, `.slice(`, `.limit(` on
+  `packages/world/src`, `apps/server/src`, `apps/web/src`): **one** addition, and
+  it is `BODY.SHARE_MAX_KCAL` (400) — the physical bound of one transfer, the
+  same constant the patch-share already used. No new cap, no new state field, no
+  truncation: the number of bodies that can be fed per hour is unbounded, the
+  band is walked whole by `giveFromStore`.
+- **Sandbox audit** (grep of `objective`, `quest`, `mission`, `victory`,
+  `defeat`, `score`, `achievement`, `unlock`, `level up`, `game over`,
+  `campaign`, `chapter`, `ending` on `packages/world/src`, `apps/server/src`,
+  `apps/web/src`): the session's diff has **zero semantic hits**; the only match
+  is the file name `ActionBadges.tsx` (the word "Badge" is the chip that names
+  what a body is doing). Whole-tree: 25 hits, all legitimate and all previously
+  annotated — `score` in `spawn.ts` is the generator's **candidate ranking** for
+  the spawn search (a fitness of a spot, not of a player), the rest are comments
+  that say "this is not a score" and "ending" in a geometric sense. No new UI
+  element asks the player for anything: the badge only *says* what a body is
+  doing.
+- **2D isometric audit:** the diff touches no renderer, camera, projection,
+  y-sort or shadow code (0 hits for `three`, `babylon`, `Mesh`, `orbit`,
+  `camera.rotation|tilt`). The new glyph is a **DOM overlay chip**, not a sprite:
+  it lives in the same `ActionBadges` set, drawn at 14 px with 1.4 stroke in
+  `currentColor`, above the body it belongs to. The map is untouched and the
+  drawn world is still rebuilt from the seed.
+- **Scale audit:** untouched by design — no sprite, atlas or zoom parameter
+  changed, so the human-height floors at every `ZOOM_LEVEL` stand as measured in
+  session 108. The badge is a UI chip with `BADGE_BUDGET` 60, an interface
+  budget, not a world one.
+- **Art gate.** No new world asset and no new scene, so the screenshot set is
+  unchanged; the only visual addition is the icon above, checked against the UI
+  kit rules (same 14 px box, stroke and palette as the neighbouring badges).
+  **Honest limit:** a deployed screenshot cannot force this badge — it appears
+  only when a real mind orders a share at runtime — so its legibility is asserted
+  by the icon rules and by the type, not by a screenshot; the deterministic path
+  is the one the test pins (with no mind answering, the badge never appears).
+- **Determinism.** No RNG, no wall clock, no new state: the gift mutates only
+  `energyKcal` and the two bonds, all already in the digest, and the new path
+  fires only from an `intent` (which is state). Same seed + same journal ⇒ same
+  intentions ⇒ same hash; the gateway-off fingerprint is the test above.
+
 ### Session 113 — audits (2026-12-06)
 
 - **Unit of work.** The S4 follow-up session 102 left open: a debt was payable only

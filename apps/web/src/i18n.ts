@@ -64,6 +64,8 @@ const EN: Dict = {
   actionNurse: 'With her child',
   /** What a body is doing when it stands by one of its own who has died. */
   actionMourn: 'Standing by the dead',
+  /** Walking to somebody to hand over part of its own meal. */
+  actionShare: 'Taking food to someone',
   actionTalk: 'Speaking',
   actionSettle: 'Walking to another ground',
   aliveNow: 'Alive',
@@ -827,6 +829,8 @@ const IT: Dict = {
   actionNurse: 'Con il figlio',
   /** Che cosa fa una persona che resta accanto a una delle sue, morta. */
   actionMourn: 'Accanto a chi è morto',
+  /** In cammino verso qualcuno per dargli parte del proprio pasto. */
+  actionShare: 'Porta cibo a qualcuno',
   actionTalk: 'Parla',
   actionSettle: 'In cammino verso un’altra terra',
   aliveNow: 'Vivo',

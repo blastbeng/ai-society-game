@@ -11,6 +11,40 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-06, session 114): **a mind can ask for a meal to be given.**
+  Matter changed hands only when a reflex found somebody failing at the patch
+  somebody was picking (`handOver`) or when a debt travelled in the hands
+  (session 113): the body could give, and no mind could ask it to. That was the
+  last place at S4 where §"if a behaviour can be decided by the AI, it must be"
+  was unmet, and it is closed. The will's closed vocabulary has **`share`**, it
+  names the place of the person to be fed (a share with nowhere to go is refused
+  as `no-place`), and the body walks there and hands over part of its own store:
+  at most `SHARE_MAX_KCAL` per order, only what it holds above
+  `SHARE_RECEIVER_BELOW` of its own capacity, only to a body that is failing, and
+  through `exchange`, so the account moves on both bonds as the matter does —
+  what leaves one store is what arrives in the other, and a gift can settle a
+  debt because that is the same act. The order is spent at the handover
+  (`intent = null`): one sentence is one meal, never a standing tap. A group is
+  never asked for it (`COLLECTIVE_ACTIONS` is the same list minus `share`,
+  refused as `not-a-group-act`), and the collective prompt now **reads that
+  array** instead of a hand-kept list, so the prompt and the validator cannot
+  drift apart. On screen the act has a badge (a hand holding a morsel), a sheet
+  label and a chronicle verb, in both languages. Measured (20 days, gateway off,
+  Node 24, a harness asking one body per hour to carry a meal to the emptiest
+  body it could see, against the same seed untouched): seed 1234 → **17 of 480
+  hours with somebody failing within sight of a body with something to spare, 5
+  meals given from a store (1 475 kcal), the debt standing 107 → 46 kcal, mean
+  energy 0.775 → 0.811**; seed 42 → nobody ever failing in sight, **0 gifts**
+  (the negative control); seed 7 → 1 hour, 1 meal (259 kcal), the debt 5 → 2,
+  mean energy 0.971 → 0.931 and the spread 0.072 → 0.164 — the giver eats less,
+  which is the honest shape of a gift. **No survival gain is claimed**: on these
+  seeds nobody was going under. Pinned by `apps/server/test/will-share.test.ts`
+  (8, including the proof that with no mind answering this path never fires).
+  Still open: the will names a *place* and the body layer feeds the emptiest
+  mouth standing there; **reading another body's condition in the observation**,
+  so that a mind can recognise hunger at a distance instead of aiming at a place,
+  is the next step and is declared in README §8.
+
 - Added (2026-12-06, session 113): **a meal can be carried, so a debt can be paid
   away from the patch it grew on.** A body that owes somebody a meal could only
   settle the account at the instant it happened to pick food within reach of the

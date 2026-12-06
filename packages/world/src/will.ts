@@ -28,8 +28,26 @@ import { weatherCategory, windCompass } from './weather';
  * The verbs of the body layer. The will chooses among these and among nothing
  * else: an invention that needs a new verb must first be expressible as one of
  * the core operations of the ontology (S2's next unit).
+ *
+ * `share` is the body's oldest social act — matter handed from one store to
+ * another — and it was, until session 114, the one act a mind could not ask
+ * for: a meal changed hands only when a reflex found somebody failing at the
+ * patch somebody was picking. The verb names the *place of the person to be
+ * fed*, never the amount and never the virtue: the body walks there, and what
+ * leaves its store is what the body layer's own rules allow.
  */
-export const INTENT_ACTIONS = ['idle', 'wander', 'settle', 'drink', 'forage', 'sleep', 'shelter', 'nurse'] as const;
+export const INTENT_ACTIONS = ['idle', 'wander', 'settle', 'drink', 'forage', 'sleep', 'shelter', 'nurse', 'share'] as const;
+
+/**
+ * The verbs a *group* may be asked about: the same list minus `share`.
+ *
+ * A group decision is a place the whole group walks to for a need they have in
+ * common; a meal handed over is one store giving to one mouth, and a group that
+ * agreed to "share" would be a sentence about nothing. The collective prompt
+ * says this list, and the validator refuses the missing verb with a reason
+ * instead of silently accepting an order nothing acts on.
+ */
+export const COLLECTIVE_ACTIONS = ['idle', 'wander', 'settle', 'drink', 'forage', 'sleep', 'shelter', 'nurse'] as const;
 
 export interface Intention {
   action: BodyAction;
@@ -101,13 +119,24 @@ export interface IntentionVerdict {
  * further than a body can walk in the time an intention lives, is not an
  * intention — it is a sentence about nothing.
  */
-export function parseIntention(raw: unknown, ctx: { tick: number; x: number; y: number }): IntentionVerdict {
+export function parseIntention(
+  raw: unknown,
+  ctx: { tick: number; x: number; y: number; group?: boolean },
+): IntentionVerdict {
   const parsed = IntentionSchema.safeParse(raw);
   if (!parsed.success) return { intention: null, reason: 'schema' };
   const v = parsed.data;
   const x = v.x ?? null;
   const y = v.y ?? null;
   if ((x === null) !== (y === null)) return { intention: null, reason: 'half-a-place' };
+  // A group is asked about a place, never about a gift: the verb exists for one
+  // body handing matter to one mouth (`COLLECTIVE_ACTIONS`).
+  if (ctx.group && !(COLLECTIVE_ACTIONS as readonly string[]).includes(v.action)) {
+    return { intention: null, reason: 'not-a-group-act' };
+  }
+  // `share` names the person to be fed, so it is a verb with an object: a
+  // "share" with nowhere to go is a sentence about nobody.
+  if (v.action === 'share' && (x === null || y === null)) return { intention: null, reason: 'no-place' };
   // `settle` names a place to live on, and the whole point of it is that the
   // place is further away than a stroll: the radius that keeps an ordinary
   // intention honest does not apply. The body's own errand limit does
@@ -245,11 +274,12 @@ export function observe(world: BodyWorld, body: Body, tick: number): Observation
 const SYSTEM = [
   'You are the will of one human body in a simulated world. You are not a narrator and you do not speak to anyone.',
   'The body\'s reflexes already handle thirst, cold, a crying child and sleep debt: you choose what it does with a body that is not failing.',
-  'Choose exactly one action from this closed list: idle, wander, drink, forage, sleep, shelter, nurse.',
+  'Choose exactly one action from this closed list: idle, wander, drink, forage, sleep, shelter, nurse, share.',
   'Reply with one JSON object and nothing else, with exactly these keys:',
   '{"action":"<one of the list>","x":<tile coordinate or null>,"y":<tile coordinate or null>,"minutes":<1-20>,"because":"<a short physical reason>"}',
   'Rules: x and y are the place to walk to, if the action needs one; give both or neither; they are world tile coordinates, near the body you are given.',
   'wander needs a place; idle needs none; drink, forage, shelter and sleep find their own place unless you name one; nurse needs the place of the body to be nursed.',
+  'share needs the place of the person to be fed: the body walks there and hands over part of its own meal to whoever in reach is failing. The world refuses a gift from a body that is itself going under, and gives nothing to a body that is not hungry.',
   'Use only what the observation says. Do not invent food, water, people or places. Survival of the body is the first consideration, its comfort the last.',
 ].join('\n');
 
@@ -335,7 +365,11 @@ function collectiveSystem(): string {
   return [
     'You are the will of a group of human bodies standing together in a simulated world. You are not a narrator and you do not speak to anyone.',
     'Every member of the group has the same need failing (the group block says which one, and how far past its threshold it is). Their reflexes already handle a failing need on their own; you choose what the group does about it together.',
-    'Choose exactly one action from this closed list: idle, wander, drink, forage, sleep, shelter, nurse. The choice binds every member of the group.',
+    // The list is the same array the validator reads (`COLLECTIVE_ACTIONS`):
+    // a prompt that names a verb the validator refuses, or hides one it accepts,
+    // is a second world. `share` is absent because a gift is one store to one
+    // mouth, never a place a group walks to.
+    `Choose exactly one action from this closed list: ${COLLECTIVE_ACTIONS.join(', ')}. The choice binds every member of the group.`,
     'Reply with one JSON object and nothing else, with exactly these keys:',
     '{"action":"<one of the list>","x":<tile coordinate or null>,"y":<tile coordinate or null>,"minutes":<1-20>,"because":"<a short physical reason>"}',
     'Rules: x and y are the place to walk to, if the action needs one; give both or neither; they are world tile coordinates, near the group. A place you name is where the whole group goes, so name a place the group can actually reach from where it stands.',

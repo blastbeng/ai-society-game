@@ -529,7 +529,10 @@ export class Deliberator {
         answer = completion.content;
         latencyMs = completion.latencyMs;
         journalVia = completion.via;
-        const verdict = parseIntention(jsonFromText(completion.content), { tick, x: cluster.x, y: cluster.y });
+        // `group: true` refuses the verbs that are one body's own — a gift is
+        // matter from one store to one mouth, and a group cannot hand over what
+        // it does not have as a group.
+        const verdict = parseIntention(jsonFromText(completion.content), { tick, x: cluster.x, y: cluster.y, group: true });
         if (verdict.intention) {
           decision = {
             action: verdict.intention.action,
