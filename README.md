@@ -1157,7 +1157,29 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-06, session 111 — in CI and
+**The last time the tree was verified** (2026-12-06, session 113 — in CI and
+nowhere else): run **47707601665** on `main` (`74d841e`) is green end to end in
+**6 min 32 s** — `typecheck`, the suite across four shards **130 test files /
+1 335 tests, 0 failed** (346 + 328 + 312 + 349; 33 / 33 / 33 / 31 files), `build`,
+and `images (linux/amd64)` with both images for `sha-74d841e…` and `:latest` moved
+onto them. The unit is the S4 `carrying food` mechanism (`Body.handKcal` in
+`packages/world/src/body.ts`, `HAND_KCAL_MAX` / `HAND_KEEP_FRACTION` in
+`params.ts`, payment through the existing `exchange()`, one chronicle `share`
+line flagged `fromHand`): a body that owes another and is not failing keeps part
+of a picked meal in its hands and settles the debt when the two meet, away from
+the patch. Pinned by `packages/world/test/hand.test.ts` (14) with the existing
+`share.test.ts` (15) still green; the numbers and the audits (cap, sandbox,
+determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-113--audits-2026-12-06). `./scripts/deploy.sh`
+carried it: both pulled manifests read `74d841ed6842` and `amd64`, the stack
+restarted, `/api/health` answered `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
+the host reported `running revision 74d841ed6842` ticking at **214 124.3** with
+**19 141** events (digest `3138022997e834c2`) — the world's chronicle kept growing
+from tick **208 089.7** / 18 167 events when session 111 deployed, with nobody
+asking it to. The commit that records this sentence is **documentation-only** and
+needs neither a rebuild nor a restart.
+
+**The run before it** (2026-12-06, session 111 — in CI and
 nowhere else): run **47654920064** on `main` (`6bdf2a8`) is green end to end in
 **7 min 55 s** — `typecheck`, the suite across four shards **129 test files /
 1 317 tests, 0 failed** (343 + 324 + 310 + 340; 33 / 33 / 33 / 30 files), `build`,
