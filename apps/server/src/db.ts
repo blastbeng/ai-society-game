@@ -586,6 +586,46 @@ export class Store {
   }
 
   /**
+   * One page of the decision journal, read backwards through the record.
+   *
+   * The table is the record and is never cut: what is bounded here is a *view*
+   * (a page of a payload, like the chronicle's), and a reader that wants more
+   * asks for the next page with the cursor this one answers (`before` = its
+   * oldest `seq`, exclusive). The order is the record's own (`seq DESC`), so the
+   * first decision a world ever used is the last one a reader reaches, and no
+   * page can reorder history.
+   *
+   * The runtime holds only the tail of this table (`WORLD.JOURNAL_TAIL_ENTRIES`)
+   * and the entries it produced since the last save are not rows yet: a caller
+   * that shows a live world merges those itself (they are newer than any row),
+   * and this method answers only what the record holds.
+   */
+  pageJournal(worldId: string, opts: { before?: number | null; limit?: number } = {}): Array<{ seq: number; tick: number; kind: string; entry: unknown }> {
+    const before = Number.isFinite(opts.before) ? (opts.before as number) : null;
+    const rows = this.db.prepare(`
+      SELECT seq, tick, kind, entry FROM decision_journal
+      WHERE world_id = ? AND (? IS NULL OR seq < ?)
+      ORDER BY seq DESC
+      LIMIT ?
+    `).all(worldId, before, before, Math.max(1, Math.min(200, Math.floor(opts.limit ?? 25)))) as unknown as Array<{
+      seq: number; tick: number; kind: string; entry: string;
+    }>;
+    return rows.map((r) => ({ seq: r.seq, tick: r.tick, kind: r.kind, entry: safeParse(r.entry) }));
+  }
+
+  /**
+   * How many rows of the record are older than `before` (exclusive): the exact
+   * answer to "is there a further page", because a page the size asked is not
+   * proof that nothing older exists.
+   */
+  countJournalOlder(worldId: string, before: number): number {
+    const row = this.db.prepare(
+      'SELECT COUNT(*) AS n FROM decision_journal WHERE world_id = ? AND seq < ?',
+    ).get(worldId, Math.max(0, Math.floor(before))) as unknown as { n: number };
+    return row?.n ?? 0;
+  }
+
+  /**
    * The journal hash a boot continues from: the fold of `fold` over the rows in
    * `[from, to)`, read in pages so the whole history never sits in memory at
    * once.

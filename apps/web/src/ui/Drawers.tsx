@@ -16,6 +16,9 @@ import { WeatherIcon, weatherKey } from './WeatherIcon';
 import { ChevronIcon, CloseIcon, TalkIcon } from './Icons';
 import { describeEvent, kindLabel, type NameOf } from './chronicle';
 import { hasMorePages, recordTotal, type ChronPage } from './chroniclepages';
+import {
+  appendWillPage, flattenWill, hasMoreWillPages, mergeWillHead, oldestWillSeq, type WillPage,
+} from './willpages';
 import { LinkedText, PlaceLink } from './links';
 import { SpeedMenu } from './SpeedMenu';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -754,6 +757,8 @@ function TargetIconMini() {
 }
 
 interface WillEntry {
+  /** The entry's index in the world's journal: its identity in the record. */
+  seq: number;
   tick: number;
   bodyId: string;
   model: string;
@@ -775,6 +780,8 @@ interface WillPayload {
     llm: { chain: string[][]; calls: number; ok: number; failed: number; breaker: string; lastModel: string | null };
   };
   entries: WillEntry[];
+  /** The page this answer is: the record's length, the cursor, the live window. */
+  page: { total: number; hasMore: boolean; cursor: number | null; limit: number; inMemory: number };
 }
 
 /**
@@ -782,41 +789,66 @@ interface WillPayload {
  * allowed to ask, what it asked, what the bodies were ordered to do, and why an
  * answer was refused. No goal is written here — an order is a primitive action
  * of the body layer, never a task.
+ *
+ * The journal is a record, not a window: the panel walks it page by page with
+ * the cursor (see `willpages.ts`), so the first deliberations a world ever used
+ * stay reachable after thousands of entries — even though the runtime keeps only
+ * the tail of the table in memory (`WORLD.JOURNAL_TAIL_ENTRIES`).
  */
 function WillPanel({ lang }: { lang: Lang }) {
   const t = dict(lang);
-  const [state, setState] = useState<WillPayload | null>(null);
+  const [status, setStatus] = useState<WillPayload['status'] | null>(null);
+  const [pages, setPages] = useState<Array<WillPage<WillEntry>>>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const load = (): void => {
-    fetch('/api/admin/will?limit=5', { credentials: 'include' })
+  const [loading, setLoading] = useState(false);
+  const pageOf = (payload: WillPayload): WillPage<WillEntry> => ({
+    rows: payload.entries ?? [],
+    total: payload.page?.total ?? (payload.entries ?? []).length,
+    hasMore: payload.page?.hasMore ?? false,
+  });
+  const ask = (url: string, merge: (prev: Array<WillPage<WillEntry>>, page: WillPage<WillEntry>) => Array<WillPage<WillEntry>>): void => {
+    setLoading(true);
+    fetch(url, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data) => { setState(data as WillPayload); setProblem(null); })
-      .catch((err: Error) => setProblem(err.message));
+      .then((data: WillPayload) => {
+        setStatus(data.status ?? null);
+        setPages((prev) => merge(prev, pageOf(data)));
+        setProblem(null);
+      })
+      .catch((err: Error) => setProblem(err.message))
+      .finally(() => setLoading(false));
+  };
+  const load = (): void => ask('/api/admin/will', mergeWillHead);
+  const loadOlder = (): void => {
+    const before = oldestWillSeq(pages);
+    if (before === null) return;
+    ask(`/api/admin/will?before=${before}`, appendWillPage);
   };
   useEffect(() => { load(); }, []);
+  const entries = flattenWill(pages);
   return (
     <div className="panel-block">
       <div className="section-title">{t.will}</div>
-      {state ? (
+      {status ? (
         <>
-          <p className="sheet-hint">{state.status?.enabled ? t.willOn : t.willOff}</p>
+          <p className="sheet-hint">{status.enabled ? t.willOn : t.willOff}</p>
           <div className="stat-grid two mono">
-            <Stat label={t.willAsked} value={String(state.status?.asked ?? 0)} />
-            <Stat label={t.willAccepted} value={String(state.status?.accepted ?? 0)} />
-            <Stat label={t.willRefused} value={String(state.status?.refused ?? 0)} />
-            <Stat label={t.willJournal} value={String(state.status?.journal ?? 0)} />
+            <Stat label={t.willAsked} value={String(status.asked ?? 0)} />
+            <Stat label={t.willAccepted} value={String(status.accepted ?? 0)} />
+            <Stat label={t.willRefused} value={String(status.refused ?? 0)} />
+            <Stat label={t.willJournal} value={String(status.journal ?? 0)} />
           </div>
-          {(state.status?.llm?.chain ?? []).length ? (
-            <p className="sheet-hint mono">{t.willChain}: {(state.status?.llm?.chain ?? []).map((g) => g.join(' | ')).join(' → ')}</p>
+          {(status.llm?.chain ?? []).length ? (
+            <p className="sheet-hint mono">{t.willChain}: {(status.llm?.chain ?? []).map((g) => g.join(' | ')).join(' → ')}</p>
           ) : null}
-          {state.status?.lastError ? <p className="sheet-cause">{t.willLastError}: {state.status.lastError}</p> : null}
+          {status.lastError ? <p className="sheet-cause">{t.willLastError}: {status.lastError}</p> : null}
           <div className="section-title">{t.willLast}</div>
-          {(state.entries ?? []).length === 0 ? (
+          {entries.length === 0 ? (
             <p className="sheet-empty">{t.willEmpty}</p>
           ) : (
             <ul className="aware-list">
-              {(state.entries ?? []).map((entry) => (
-                <li key={`${entry.tick}-${entry.bodyId}`} className="aware-row">
+              {entries.map((entry) => (
+                <li key={entry.seq} className="aware-row">
                   <span className="mono">#{entry.bodyId}</span>
                   <span>{entry.intention ? actionLabel(lang, entry.intention.action) : entry.reason ?? '—'}</span>
                   <span className="mono aware-note">{entry.model}</span>
@@ -825,11 +857,16 @@ function WillPanel({ lang }: { lang: Lang }) {
               ))}
             </ul>
           )}
+          {hasMoreWillPages(pages) ? (
+            <div className="chronicle-more">
+              <button className="chip" onClick={loadOlder} disabled={loading}>{t.loadOlder}</button>
+            </div>
+          ) : null}
         </>
       ) : problem ? (
         <p className="sheet-cause">{problem}</p>
       ) : null}
-      <button className="chip" onClick={load}>{t.willRefresh}</button>
+      <button className="chip" onClick={load} disabled={loading}>{t.willRefresh}</button>
     </div>
   );
 }

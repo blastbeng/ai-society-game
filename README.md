@@ -361,6 +361,7 @@ World (`packages/world/src/params.ts`):
 | `ECOTONE.RADIUS_TILES` | `1` | the window a biome boundary is *drawn* over (`packages/world/src/ecotone.ts`): the 3 × 3 the chunk's halo carries, so a tile on a chunk edge is mixed over the same nine world positions its neighbour sees. Widening it costs a wider halo on every chunk; it bounds a smoothing window, never the state (session 107) |
 | `JOURNAL_TAIL_ENTRIES` | `128` | the tail of the decision journal a runtime keeps **in memory** (`WORLD`). The table is the record and is never truncated; a boot reads the last 128 entries and folds the rest into the digest in pages of 64 rows, so a boot's memory is a function of this number and never of the age of the world (session 108: 12 967 entries and 276 MB read whole put the container past its 1.28 GB cgroup). It bounds the process, never the state |
 | `CHRONICLE_PAGE_ROWS` | `100` | rows of the chronicle one response carries (`apps/server/src/app.ts`, clamped at the store's own 500). A **budget of a payload**, like a chunk or an atlas, never a limit on the record: the reader walks the rest with the cursor (`?before=`, the oldest row shown, exclusive), and `total`/`hasMore` are answered by the store, so a page that is the size asked is not mistaken for the end of the world's history (session 109) |
+| `WILL_PAGE_ROWS` | `25` (max `100`) | decisions one `/api/admin/will` page carries (`apps/server/src/app.ts`), the same budget class as the chronicle page: the record is `decision_journal` and is never cut, the cursor is `?before=` (the oldest `seq` shown, exclusive), `page.total` is the table's length and `page.inMemory` the tail the runtime holds. The live head (entries since the last save) is merged into the first page so the panel is never stale between saves (session 110) |
 | `HYDRO_CELL_TILES` | `8` | one flow cell |
 | `HYDRO_BLOCK_TILES` | `512` | hydrology computation window |
 | `HYDRO_WINDOW_TILES` | `1536` | window incl. margin, so upstream area is not cut |
@@ -1437,16 +1438,18 @@ host itself.
   is that a boot no longer reads it whole. `WORLD.JOURNAL_TAIL_ENTRIES` (128) is
   what `rt.sim.journal` holds, `rt.journalSaved` counts the rows on disk and
   `journalTotal(rt)` is the whole length the panels read. Two consequences are
-  declared rather than hidden: `/api/admin/will` paginates inside the tail (at
-  most 50 entries, newest first — older answers are in the table, not in the
-  process), and `/api/world/snapshot` states `journal.inFile` (the window) beside
-  `journal.entries` and `journal.hash` (the record), so a file of a deep world is
-  an observation and **not** a complete replay source — a replay of a deep world
-  is read from the database. The chronicle got its paginated reader in session 109
-  (the record, the cursor, the counts — see the two bullets above); the journal has
-  not yet, and a journal reader over the table (an S9 unit) is the honest next step;
-  until then the table and its hash are the authority, and the digest is folded from
-  it in pages so it covers all 12 967 entries and not 128.
+  declared rather than hidden: `/api/world/snapshot` states `journal.inFile` (the
+  window) beside `journal.entries` and `journal.hash` (the record), so a file of a
+  deep world is an observation and **not** a complete replay source — a replay of a
+  deep world is read from the database. Since session 110 the will panel reads the
+  record the way the chronicle does: `/api/admin/will` answers one bounded page
+  (`WILL_PAGE_ROWS`, 25, asked for at most 100) of the `decision_journal` table,
+  the record's own length (`status.journal`/`page.total`), an exact `hasMore` and
+  a cursor (`?before=`, the oldest `seq` shown, exclusive), merging the live head
+  a save has not written yet — so the first decision a world ever used stays
+  reachable however old the world is, while `page.inMemory` states the window the
+  process holds. The table and the digest folded from it in pages remain the
+  authority: 12 967 entries are hashed, not 128.
 - **The snapshot restore is a single `JSON.parse`, and its peak grows with the
   world** (declared 2026-12-02, session 99). The server boots by parsing the
   `sim_state` column into JS objects; a lived world's 8.5 MB of JSON expands past

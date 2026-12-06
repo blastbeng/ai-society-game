@@ -143,6 +143,32 @@ const resetSchema = z.object({ seed: z.union([z.number(), z.string().max(20)]).o
  */
 const CHRONICLE_PAGE_ROWS = 100;
 
+/**
+ * Rows of the decision journal the administrator's will view asks per page, and
+ * the ceiling a caller may ask for. The journal is the `decision_journal` table
+ * and is never cut; these bound one response, and the reader reaches the rest
+ * with the cursor (`?before=`, the oldest `seq` shown, exclusive). The runtime's
+ * window (`WORLD.JOURNAL_TAIL_ENTRIES`, 128) is only what the process holds, and
+ * a page must not stop where the window stops (session 110).
+ */
+const WILL_PAGE_ROWS = 25;
+const WILL_PAGE_ROWS_MAX = 100;
+
+/**
+ * The journal entries a runtime produced since its last save, with the `seq` the
+ * record will give them: the live head of the journal, oldest first.
+ *
+ * A save writes `sim.journal.slice(journalLoaded)` starting at `journalSaved`
+ * (`applySavedWorld`), so these are exactly the entries of the array that are
+ * not rows yet — newer than anything the table can answer.
+ */
+function liveJournal(rt: WorldRuntime): Array<{ seq: number; entry: unknown }> {
+  const start = rt.journalLoaded ?? 0;
+  const fresh = start < rt.sim.journal.length ? rt.sim.journal.slice(start) : [];
+  const base = rt.journalSaved ?? 0;
+  return fresh.map((entry, i) => ({ seq: base + i, entry }));
+}
+
 /** A seed is a 32-bit unsigned integer; `null` is a seed this build cannot take. */
 function parseSeed(raw: number | string | undefined): number | null {
   if (raw === undefined || raw === '') return randomInt(0, 2 ** 32);
@@ -1486,17 +1512,45 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (!rt) return;
     if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
     const status = deliberator.status(journalTotal(rt), rt.sim.policy);
-    // The last deliberations, newest first: the payload is paginated (at most
-    // 50, inside the tail the runtime holds), the journal itself is state and is
-    // never truncated — `status.journal` is its whole length, not the window's.
-    const limit = Math.max(1, Math.min(50, Number((req.query as { limit?: string }).limit || 10) || 10));
-    const entries = rt.sim.journal.slice(-limit).reverse();
+    const q = req.query as { limit?: string; before?: string };
+    const limit = Math.max(1, Math.min(WILL_PAGE_ROWS_MAX,
+      Number.isFinite(Number(q.limit)) && Number(q.limit) > 0 ? Number(q.limit) : WILL_PAGE_ROWS));
+    // The cursor is a `seq`, exclusive; a cursor that cannot be read is the first
+    // page, which is the same answer a missing cursor gives.
+    const before = Number.isFinite(Number(q.before)) ? Number(q.before) : null;
+    // The live head: what the world decided since the last save is newer than any
+    // row of the table and would otherwise be invisible until the next save.
+    const live = liveJournal(rt).filter((e) => before === null || e.seq < before).reverse();
+    const head = live.slice(0, limit);
+    // The table answers the rest, walking back from the oldest live entry: every
+    // row is older than the live head, and the cursor is the record's own order.
+    const tableBefore = head.length ? head[head.length - 1].seq : (before ?? rt.journalSaved ?? 0);
+    const rows = head.length >= limit ? [] : store.pageJournal(rt.row.id, { before: tableBefore, limit: limit - head.length });
+    const entries = [
+      ...head.map((e) => ({ seq: e.seq, ...(e.entry as Record<string, unknown>) })),
+      ...rows.map((r) => ({ seq: r.seq, ...(r.entry as Record<string, unknown>) })),
+    ];
+    const last = entries[entries.length - 1];
+    // A page the size asked is not proof that nothing older exists: the exact
+    // answer counts the record rows below the oldest one shown, plus the live
+    // entries the page cut away.
+    const hasMore = last
+      ? live.filter((e) => e.seq < last.seq).length + store.countJournalOlder(rt.row.id, last.seq) > 0
+      : false;
     // The chain is the gateway's configuration, not a world's business: an
     // administrator of a world sees whether the will speaks, not what it dials.
     const visible = masterOf(req.user)
       ? status
       : { ...status, llm: { ...status.llm, chain: [], fastChain: [], models: {} } };
-    return { status: visible, entries };
+    return {
+      status: visible,
+      entries,
+      // The record's own length beside the page (`status.journal` is the same
+      // number), whether anything older exists, the cursor for the next page and
+      // the window the process keeps in memory — a reader can see that the page
+      // is a view of the table and not of the tail.
+      page: { total: journalTotal(rt), hasMore, cursor: last ? last.seq : null, limit, inMemory: rt.sim.journal.length },
+    };
   });
 
   // -------------------------------------------------------------------------
