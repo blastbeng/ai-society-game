@@ -66,6 +66,8 @@ const EN: Dict = {
   actionMourn: 'Standing by the dead',
   /** Walking to somebody to hand over part of its own meal. */
   actionShare: 'Taking food to someone',
+  /** Carrying a meal it picked back to the one it owes the meal to. */
+  actionRepay: 'Bringing a meal back to someone it owes',
   actionTalk: 'Speaking',
   actionSettle: 'Walking to another ground',
   aliveNow: 'Alive',
@@ -832,6 +834,8 @@ const IT: Dict = {
   actionMourn: 'Accanto a chi è morto',
   /** In cammino verso qualcuno per dargli parte del proprio pasto. */
   actionShare: 'Porta cibo a qualcuno',
+  /** Riporta a chi gli deve un pasto quello che ha raccolto. */
+  actionRepay: 'Riporta un pasto a chi deve',
   actionTalk: 'Parla',
   actionSettle: 'In cammino verso un’altra terra',
   aliveNow: 'Vivo',

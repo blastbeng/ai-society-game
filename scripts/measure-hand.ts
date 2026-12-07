@@ -3,6 +3,7 @@
 //
 //   npx tsx scripts/measure-hand.ts --days 30 --seeds 1234,7
 //   npx tsx scripts/measure-hand.ts --days 30 --seeds 1234,7 --off
+//   npx tsx scripts/measure-hand.ts --days 30 --seeds 1234,7 --noseek
 //
 // The band is stepped exactly as the server steps it, the gateway is off (no
 // client is passed), and nothing here is authored: the script asks the world
@@ -19,9 +20,12 @@
 // - `debtors` / `totalDebtKcal`: living bodies ending the run owing a meal, and
 //   the debt the same run produced, so the carrying can be read against the
 //   account it serves;
+// - `seekers`: distinct bodies ever seen walking a carried meal to the one it
+//   owes (`BODY.HAND_SEEK_TILES`, session 116), the walk the carrying gained;
 // - `people` / `deaths` / `meanEnergy` / `minEnergy`: the demography the same
 //   run produced, so the mechanism's cost can be read against a run without it
-//   (`--off` sets `BODY.HAND_KEEP_FRACTION` to zero before the world is seeded).
+//   (`--off` sets `BODY.HAND_KEEP_FRACTION` to zero, `--noseek` sets
+//   `BODY.HAND_SEEK_TILES` to zero, both before the world is seeded).
 //
 // The gateway is off on purpose: the mechanism must be the bodies' own.
 
@@ -40,7 +44,10 @@ const SEEDS = arg('seeds', '1234').split(',').map((s) => Number(s.trim())).filte
 /** How much simulated time one step of this harness covers, in minutes. */
 const STEP_MINUTES = Number(arg('step', '4'));
 const OFF = flag('off');
+/** Whether the walk to the creditor is switched off, to measure it against itself. */
+const NOSEEK = flag('noseek');
 if (OFF) BODY.HAND_KEEP_FRACTION = 0;
+if (NOSEEK) BODY.HAND_SEEK_TILES = 0;
 
 async function run(seed: number): Promise<void> {
   const rt: WorldRuntime = createRuntime({
@@ -51,6 +58,7 @@ async function run(seed: number): Promise<void> {
   let carriedKcal = 0;
   let peakHandKcal = 0;
   const carriers = new Set<string>();
+  const seekers = new Set<string>();
   const deaths = new Map<string, number>();
   const count = (event: { kind: string; data: Record<string, unknown> }): void => {
     if (event.kind === 'death') {
@@ -69,6 +77,7 @@ async function run(seed: number): Promise<void> {
     for (const b of rt.sim.bodies) {
       const hand = Math.max(0, b.handKcal);
       if (hand > 0) carriers.add(b.id);
+      if (b.action === 'repay') seekers.add(b.id);
       if (hand > peakHandKcal) peakHandKcal = hand;
     }
   };
@@ -99,9 +108,11 @@ async function run(seed: number): Promise<void> {
     days: Number((rt.row.tick / WORLD.MINUTES_PER_DAY).toFixed(1)),
     cpuSeconds: Math.round((Date.now() - started) / 1000),
     carrying: OFF ? 'off' : 'on',
+    seeking: NOSEEK ? 'off' : 'on',
     carried,
     carriedKcal: Math.round(carriedKcal),
     carriers: carriers.size,
+    seekers: seekers.size,
     peakHandKcal: Math.round(peakHandKcal),
     handAtEnd: Math.round(handAtEnd),
     debtors: debtors.length,

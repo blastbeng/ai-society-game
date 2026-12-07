@@ -8170,3 +8170,94 @@ portion for a named person (a carried meal is still a debt reflex), cannot weigh
 whose hunger is worse than its own errand, and does not choose companions by what
 they owe. Obligation (a let-down is a feeling, not a duty), property and
 companion choice by debt remain unwritten, each one mechanism.
+
+## Session 116 — a carried meal is taken to the one it is owed (2026-12-07)
+
+**What was wrong.** Session 113 gave a debtor's hands a store (`Body.handKcal`) and
+paid it **wherever the two met**, which was the unit's own limit and was written
+down as such: the walk never turned toward the creditor, so an account with
+somebody standing across the band waited in the hands until a forage or the band's
+own drift happened to bring the two together. Measured before writing anything (the
+harness of session 113 with the seeking off), the debt did not empty: seed 1234
+ended 30 days with **636 kcal** owed and hands that had held up to **415 kcal** at
+once — food kept for a creditor who was never walked to.
+
+**Decision (binding).** *Paying a debt is a reflex of the body, and a reflex may
+change where a body walks — never what it decides or what it knows.* The
+constitution's corollary ("if a behaviour can be decided by the AI, it must be")
+is respected because nothing here is a decision a mind makes: the debt is already
+in the state, the matter is already in the hands, and the payment is already the
+post-step hand pass through `exchange` (session 113). What the world lacked was a
+**purpose for the walk** among the quiet hours, and that belongs to the body layer
+exactly as `'mourn'` does — a body standing by its dead, a body bringing back what
+it owes. It is placed *below every need and every social moment and above the idle
+hour*: a body that is hungry, thirsty, cold, hurt, nursing or mourning does not
+walk anywhere for a debt. A mind gains no verb here, and none is needed: the debt
+already exists in the world, and a body that is not failing is free to go.
+
+**What was built.**
+
+- **`'repay'`, a body verb.** `BodyAction` gains `'repay'`; `decide` sets it, with
+  the creditor's own position as the goal, when `energy > SHARE_RECEIVER_BELOW`,
+  `handKcal >= SHARE_MIN_KCAL` and a creditor chosen by `creditorOf` (the session-113
+  helper: the largest bond still worth a mouthful, the holder alive and in the
+  band, bond ids sorted so the choice is order-free) stands within the radius.
+- **The step re-reads the creditor.** `stepBodies` asks `creditorOf` again each
+  step, so a walking creditor is followed rather than a stale coordinate chased;
+  beyond `REACH_TILES` the body walks (`moveToward`), inside it the body stops
+  (`engaged`) and the existing hand pass pays up to a share a step. The errand
+  ends when the creditor is dead, gone or no longer owed, when the hands no longer
+  hold a mouthful, or when the carrier has itself fallen under the floor; a
+  travel that lasts longer than `TRAVEL_LIMIT_MINUTES` re-decides, like every other
+  travelling action.
+- **A radius, not a leash.** `HAND_SEEK_TILES` (**24** tiles) is the whole of the
+  new behaviour's extent: a creditor further than that is not chased and the meal
+  waits in the hands exactly as in session 113, because a bandmate who has walked
+  off is not a reason for a body to abandon the ground it lives on. **0 disables
+  the seeking**, which is how the mechanism is measured against itself — the same
+  discipline the hands were measured with in session 113 (`HAND_KEEP_FRACTION` 0).
+  It is a radius of behaviour, never a bound of the state: carriers, debts and
+  bonds stay unbounded.
+- **The walk is paid for like any other.** `metabolicW` already treats a
+  travelling action as walking, and the water exertion of `forage`/`wander` now
+  includes `'repay'`: a body that goes to its creditor eats and drinks for the
+  walk, and pays for it out of its own store.
+- **On screen** the walk announces itself — a badge (a morsel and an arrow turned
+  back toward a hand), a sheet label, an inhabitants-drawer verb and a chronicle
+  verb, EN and IT — derived from the action the body layer carries, never from a
+  new stored field.
+
+**Measured** (30 days, gateway off, Node 24 — the workstation; the suite and the
+build stay CI-only and numbers are not compared across Node majors),
+`scripts/measure-hand.ts --days 30 --seeds 1234,7` and the same seeds with the new
+`--noseek` flag:
+
+| seed | seeking | seekers | meals from hands | kcal from hands | peak hands | debt standing | debtors | mean / min energy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | **on** | **16 of 18** | 122 | 11 727 | **284** | **392** | 13 | 0.960 / 0.798 |
+| 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 0.946 / 0.850 |
+| 7 | **on** | **2 of 18** | 3 | 217 | 72 | 12 | 1 | 0.968 / 0.899 |
+| 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 0.965 / 0.812 |
+
+On a well-fed seed **16 of 18 bodies walk a carried meal to a creditor**, the hands
+never bulge (peak **284** against 415) and the debt still standing at the end of
+the run is **392 instead of 636 kcal**: the payments happen earlier, on the walk,
+instead of piling up in the hands until a chance meeting. Seed 7 is the quiet
+control and moves the other way on three meals (12 against 0 kcal) — the band is
+fed, the debts are crumbs, and the difference there is noise. **No survival gain is
+claimed**: the carrier's minimum energy is a little lower with the walk (0.798
+against 0.850 on seed 1234), because a body that goes to its creditor is not
+foraging; the mean energy does not move. Counts are of **chronicled** handovers
+(`SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours), so they are a
+floor of the matter that moved, not a total.
+
+**What it costs.** One verb in `BodyAction`, one block in `decide`, one branch in
+`stepBodies`, two metabolism list entries, one parameter, one `creditorOf` call
+(unchanged helper), four labels in both languages, one `--noseek` flag and a
+`seekers` counter in the harness, one test file (7 tests). No new store, no new
+field in the snapshot, no change to `exchange`, to the ledger or to the digest.
+
+**What is deliberately not there yet.** A mind cannot ask a body to keep a portion
+for a named person; nobody chooses companions by what they owe; obligation and
+property remain unwritten — one mechanism each, and each to be measured before it
+is built.

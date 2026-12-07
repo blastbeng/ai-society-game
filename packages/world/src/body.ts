@@ -47,7 +47,7 @@ import {
  * does is derived from its needs, its senses and the world around it.
  */
 
-export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn' | 'share';
+export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn' | 'share' | 'repay';
 
 /**
  * Standing by one of its own who has died — the body's answer to a death.
@@ -1215,7 +1215,7 @@ function metabolicW(body: Body): number {
   const bmrW = (BODY.BMR_KCAL_PER_KG_DAY * body.massKg * 4184) / 86400;
   // Travelling toward the place where an action happens is walking, whatever
   // the action will be: a body does not sleep its way to a windbreak.
-  const travelling = !body.engaged && (body.action === 'drink' || body.action === 'forage' || body.action === 'sleep' || body.action === 'shelter');
+  const travelling = !body.engaged && (body.action === 'drink' || body.action === 'forage' || body.action === 'sleep' || body.action === 'shelter' || body.action === 'repay');
   const kind = travelling ? 'wander' : body.action;
   const factor = kind === 'sleep' ? BODY.ACTIVITY.sleep
     : kind === 'wander' ? BODY.ACTIVITY.walk
@@ -1499,7 +1499,7 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   if (body.fatKcal < 0) body.fatKcal = 0;
 
   // Water: insensible loss plus sweat, higher in heat and on the move.
-  const exertion = body.action === 'forage' || body.action === 'wander' ? 1.35 : 1;
+  const exertion = body.action === 'forage' || body.action === 'wander' || body.action === 'repay' ? 1.35 : 1;
   const baseLoss = (BODY.WATER_LOSS_L_PER_KG_DAY * body.massKg * dtMinutes) / 1440;
   body.waterL -= baseLoss * exertion + (sweat * dtSeconds) / BODY.SWEAT_J_PER_L;
   if (body.waterL < 0) body.waterL = 0;
@@ -2480,6 +2480,36 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     // The other one died or walked off: the conversation is over for this body,
     // and it is over because the world moved, never because a minute expired.
     body.talk = null;
+  }
+
+  /**
+   * 6b. A carried meal, taken to the one it is owed to (S4, session 116).
+   *
+   * The hands already keep part of a picked meal for a debt and hand it over
+   * wherever the two meet (session 113), but nothing made the carrier *go* to the
+   * creditor: the account was settled only when a forage happened to bring them
+   * together, and a meal carried for somebody who was not standing by stayed in
+   * the hands until chance. A body that owes, is not itself failing and has
+   * nothing more urgent on it now turns its walk toward the one it owes — a
+   * purpose it holds, carried out when the needs are quiet: below every need and
+   * every social moment, above the idle hour.
+   *
+   * It invents nothing: the meal is still paid by the hand-over pass, from the
+   * hands, through `exchange`, and the only thing that changes is where the body
+   * walks. A creditor further than `HAND_SEEK_TILES` is not chased — the meal
+   * waits in the hands for a meeting, exactly as before — so a bandmate who has
+   * gone far is never a reason to abandon the ground a body lives on.
+   */
+  if (energy > BODY.SHARE_RECEIVER_BELOW && Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL) {
+    const creditor = creditorOf(body, band);
+    if (creditor && Math.hypot(creditor.x - body.x, creditor.y - body.y) <= BODY.HAND_SEEK_TILES) {
+      body.action = 'repay';
+      body.goalX = creditor.x;
+      body.goalY = creditor.y;
+      body.engaged = false;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+      return;
+    }
   }
 
   // 7. Nothing is wrong: stay near the home range, and let the sun move the body.
@@ -3730,6 +3760,30 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           body.shareOf = null;
           body.intent = null;
           decide(world, body, tick, bodies, grid);
+        }
+      }
+    } else if (body.action === 'repay') {
+      // The walk to the one it owes, and the wait while the hand-over pass pays
+      // (S4, session 116). The creditor can move, so the goal is read afresh each
+      // step from that body's own position. A creditor dead or gone, a body no
+      // longer carrying anything, or a body that has itself fallen under the
+      // floor all end the errand — nothing is chased and nothing is given from a
+      // store. When within reach the body stays put and the post-step hand pass
+      // (`exchange`) pays up to a share a step out of the hands; it leaves once
+      // the hands are empty.
+      const creditor = creditorOf(body, bodies);
+      const carrying = Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL;
+      if (!creditor || !carrying || energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) {
+        decide(world, body, tick, bodies, grid);
+      } else {
+        body.goalX = creditor.x;
+        body.goalY = creditor.y;
+        if (Math.hypot(creditor.x - body.x, creditor.y - body.y) > BODY.REACH_TILES) {
+          moveToward(world, body, tick, dtMinutes, events, true);
+          if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+        } else {
+          body.engaged = true;
+          if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
         }
       }
     } else if (body.action === 'mourn') {

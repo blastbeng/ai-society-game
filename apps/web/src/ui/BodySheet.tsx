@@ -25,6 +25,7 @@ export function actionLabel(lang: Lang, action: string): string {
     mourn: t.actionMourn,
     settle: t.actionSettle,
     share: t.actionShare,
+    repay: t.actionRepay,
   };
   return map[action] ?? action;
 }

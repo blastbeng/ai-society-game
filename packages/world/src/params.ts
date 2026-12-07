@@ -1155,6 +1155,22 @@ export const BODY = {
   HAND_KCAL_MAX: 800,
   /** The share of a picked meal a body may keep in its hands for a debt, 0..1. */
   HAND_KEEP_FRACTION: 0.5,
+  /**
+   * How far a carrier will walk to bring a carried meal to the one it owes, in
+   * tiles (S4, session 116).
+   *
+   * Until now a meal carried for a debt was paid only where a forage or a
+   * meeting happened to bring the two together: the walk never turned toward
+   * the creditor, so a debt owed to somebody who was not standing by stayed in
+   * the hands until chance. A body that owes, is not itself failing and has
+   * nothing more urgent on it now walks to the creditor — but only one within
+   * this radius. Beyond it the meal waits in the hands for a meeting, exactly as
+   * before: a creditor who has gone far is not a reason to abandon the ground a
+   * body lives on. A value of 0 disables the seeking (the carrying of session
+   * 113 is then unchanged), which is how the mechanism is measured against
+   * itself.
+   */
+  HAND_SEEK_TILES: 24,
 
   /** A body that has not moved this long is stuck, and breaks out by reflex. */
   STUCK_MINUTES: 12,

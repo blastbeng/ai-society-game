@@ -11,6 +11,26 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 116): **a carried meal is taken to the one it is
+  owed.** Session 113 gave a debtor's hands a store, but nothing made the carrier
+  *go* to the creditor: the meal was handed over only where a forage or a meeting
+  happened to bring the two together, so an account with somebody standing across
+  the band waited in the hands until chance. A body that owes, is not itself
+  failing and has nothing more urgent on it now turns its walk toward the one it
+  owes (`'repay'`, a body reflex like mourning — no mind needed, and no new store:
+  the payment is still the post-step hand pass through `exchange`), re-reading the
+  creditor's position each step. The radius is `HAND_SEEK_TILES` (24): beyond it
+  the meal waits in the hands exactly as before, because a bandmate who has gone
+  far is not a reason to abandon the ground a body lives on, and a creditor dead,
+  gone, no longer owed or a carrier under the floor all end the errand. On screen
+  the walk has a badge, a sheet label, an inhabitants verb and a chronicle verb in
+  both languages. Measured (30 days, gateway off, Node 24, the **same seeds with
+  `--noseek`**): seed 1234 → **16 of 18 bodies walked a meal to a creditor**, the
+  standing debt **636 → 392 kcal**, the fullest hands **415 → 284 kcal**; seed 7 →
+  2 of 18 walking, debt 0 → 12 kcal (noise on a quiet seed, 3 carried meals
+  against 4). **No survival gain is claimed** — the walk costs the carrier a
+  little (minimum energy 0.850 → 0.798 on seed 1234): what the unit buys is that
+  an account no longer waits for a coincidence.
 - Added (2026-12-07, session 115): **a mind names the person to feed, not the
   place they stand.** Session 114 gave the will a `share` verb, but it named a
   *place*: the observation reported distance, posture, kin and a cry and never the
@@ -991,6 +1011,77 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 116 — a carried meal is taken to the one it is owed
+
+**What was wrong.** Session 113 put a debt's worth of food in a body's hands
+(`Body.handKcal`) and paid it wherever the two met, but **nothing made the carrier
+go to the creditor**: the walk never turned toward the person owed. Measured on
+the shipped engine before writing anything, the gap is real — a meal was handed
+over only when a forage or a band's own drift happened to bring the two together,
+and the debt sat in the hands. The gap was written in README §8 as "nothing makes
+a body *seek* its creditor (the carried meal waits for a meeting, it does not
+change the walk)".
+
+**What it is now.**
+
+- **A reflex, not a new store.** `'repay'` joins the body verbs beside `'mourn'`:
+  a body that owes, is not itself failing (`SHARE_RECEIVER_BELOW`), still carries
+  at least `SHARE_MIN_KCAL` and has nothing more urgent on it sets the creditor's
+  own position as its goal. It is *below every need and every social moment and
+  above the idle hour*, which is exactly where a quiet purpose belongs — a body
+  that is hungry, thirsty, cold, hurt, nursing or mourning does not walk anywhere
+  for a debt.
+- **The step re-reads the creditor.** `stepBodies` asks `creditorOf` again every
+  step, so a creditor who walks is followed rather than a stale coordinate
+  chased; within `REACH_TILES` the body stops (`engaged`) and the post-step hand
+  pass pays up to a share a step through `exchange`. A creditor dead, absent,
+  no longer owed, a carrier whose hands emptied, or one that has fallen under the
+  floor all end the errand and hand the body back to `decide`.
+- **The radius is a parameter, the absence of one is honest.** `HAND_SEEK_TILES`
+  (24) bounds the walk: a creditor further away is not chased and the meal waits
+  in the hands exactly as in session 113. 0 disables the seeking, which is how
+  the mechanism is measured against itself. It is a radius of behaviour, not a
+  cap on carriers, debts or the simulated state.
+- **On screen** the walk is announced: a badge (a morsel and an arrow turned
+  back), a sheet label, an inhabitants-drawer verb and a chronicle verb, EN and
+  IT. The metabolism that already treats a travelling action as walking treats
+  `'repay'` the same way, and the water cost of exertion too, so the walk is paid
+  for like any other.
+
+**Measured.** 30 days, gateway off, Node 24, the same seeds and the same harness
+with the seeking **off** (`scripts/measure-hand.ts --noseek` sets
+`HAND_SEEK_TILES` to 0 before the world is seeded):
+
+| seed | seeking | seekers | meals from hands | kcal | peak hands | debt standing | debtors | mean / min energy | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | **on** | **16 of 18** | 122 | 11 727 | **284** | **392** | 13 | 0.960 / 0.798 | 0 |
+| 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 0.946 / 0.850 | 0 |
+| 7 | **on** | **2 of 18** | 3 | 217 | 72 | 12 | 1 | 0.968 / 0.899 | 0 |
+| 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 0.965 / 0.812 | 0 |
+
+Reading: on a well-fed seed **16 of 18 bodies carry a meal to a creditor**, the
+hands never bulge (peak 284 against 415) and the debt still standing at the end of
+the run is **392 instead of 636 kcal** — the payments happen earlier, on the walk,
+instead of piling up in the hands until a chance meeting. Seed 7 is the quiet
+negative control and it moves the other way on three meals (12 against 0 kcal):
+there the band is fed, the debts are crumbs and the difference is noise, not
+signal. **No survival gain is claimed**: the carrier's own minimum energy is a
+little lower with the walk (0.798 against 0.850 on seed 1234), because a body that
+goes to its creditor is not foraging. The counts are of **chronicled** handovers
+(`SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours), so they are a
+floor of the matter that moved, not a total.
+
+**What it costs.** One verb in `BodyAction`, one reflex block in `decide`, one
+branch in `stepBodies`, two `metabolicW`/`metabolize` list entries, one parameter,
+one `creditorOf` call (the helper of session 113, unchanged), four labels in both
+languages, one `--noseek` flag and a `seekers` counter in the harness, one test
+file (7 tests). No new store, no change to `exchange`, to the ledger, to the
+snapshot shape or to the digest.
+
+**What is deliberately not there yet.** A mind cannot ask a body to keep a portion
+for a named person, and nobody chooses companions by what they owe: obligation,
+property and reciprocity by debt remain unwritten, one mechanism each.
 
 ### 2026-12-07, session 115 — a mind names the person to feed, not the place they stand
 

@@ -7,6 +7,101 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 116 — audits (2026-12-07)
+
+- **Unit of work.** The S4 gap sessions 113–115 left open: **nothing made a body
+  seek its creditor** — a meal kept in the hands for a debt (`Body.handKcal`,
+  session 113) was paid only where a forage or a meeting happened to bring the two
+  together, so an account with somebody standing across the band waited until
+  chance. `'repay'` is now a body reflex beside `'mourn'`: a body that owes, is not
+  itself failing, still carries at least `SHARE_MIN_KCAL` and has nothing more
+  urgent on it walks to the creditor (`HAND_SEEK_TILES`, 24 tiles), re-reading the
+  creditor's position each step; within `REACH_TILES` it stops and the post-step
+  hand pass pays through `exchange` — the same store, the same transfer, the same
+  ledger. Capability, not content: no duty, no promise, no title is stored, and a
+  creditor beyond the radius is not chased.
+- **The mechanism, re-measured** (`npx tsx scripts/measure-hand.ts --days 30
+  --seeds 1234,7`, then the same seeds with `--noseek`, which sets
+  `BODY.HAND_SEEK_TILES` to 0 before the world is seeded; gateway off, Node 24 —
+  the workstation; the suite and the build remain CI-only and the numbers are not
+  compared across Node majors). `seekers` counts the distinct bodies ever seen in
+  the `'repay'` walk:
+
+  | seed | seeking | seekers | meals from hands | kcal from hands | peak hands | debt standing | debtors | mean / min energy | deaths |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | **on** | **16 of 18** | 122 | 11 727 | **284** | **392** | 13 | 0.960 / 0.798 | 0 |
+  | 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 0.946 / 0.850 | 0 |
+  | 7 | **on** | **2 of 18** | 3 | 217 | 72 | 12 | 1 | 0.968 / 0.899 | 0 |
+  | 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 0.965 / 0.812 | 0 |
+
+  Reading: on a well-fed seed **16 of 18 bodies walk a carried meal to a
+  creditor**, the hands never bulge (peak 284 against 415) and the debt still
+  standing at the end of the run is **392 instead of 636 kcal** — the payments
+  happen earlier, on the walk, instead of accumulating in the hands until a chance
+  meeting. Seed 7 is the quiet control and moves the other way on three meals (12
+  against 0 kcal): the band is fed, the debts are crumbs, and the difference there
+  is noise rather than signal. **No survival gain is claimed**: the carrier's own
+  minimum energy is lower with the walk (0.798 against 0.850 on seed 1234),
+  because a body that goes to its creditor is not foraging; the mean energy is
+  unaffected (0.960 against 0.946). The counts are of **chronicled** handovers —
+  `SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours — so they are a
+  floor of the matter that moved, not a total.
+- **Cap audit.** `grep -rnE "populationCap|MAX_ENTITIES"` over
+  `packages/world/src`, `apps/server/src`, `apps/web/src`: **no hits**. The diff's
+  additions contain no `cap`, `MAX_`, `.slice(` or `.limit(`
+  (`git diff HEAD` of those trees and `scripts/`). The unit adds exactly one
+  number, `HAND_SEEK_TILES` (24), and it is a **radius of behaviour**, not a bound
+  of the state: how far a carrier will walk for its debt. Carriers, debts, bonds
+  and events stay unbounded; `creditorOf` walks every bond a body holds, and
+  `stepBodies` calls it every step with no truncation. Verdict: **no cap
+  introduced.**
+- **Sandbox audit.** `grep -rnwiE "objective|quest|mission|victory|defeat|
+  achievement|unlock|campaign|cutscene"` over `packages/world/src`,
+  `apps/server/src`, `apps/web/src`: **zero hits**. `score|game over|level up` =
+  23, unchanged from session 115 and all legitimate (13 in `spawn.ts` = the spawn
+  candidate ranking, never shown as a player score; one each in `params.ts`,
+  `types.ts`, `App.tsx`, `sim.ts`, `Drawers.tsx`, `Memories.tsx`, `styles.css`,
+  `extinct.ts`, `ExtinctPrompt.tsx` = prose saying no number is a goal and that a
+  band dying out is **not** a game over). `\bending\b` = 4, all prose about a
+  shape or a sentence. `'repay'` is a body verb with a physical goal; no UI element
+  asks the player for a goal and the badge announces what a body is doing, never
+  what the player should do. No state machine ends the world. **Idle run, and it is
+  the production world:** from the session-115 reading (tick **215 694.8**, **19 439**
+  events) to this session's reading the chronicle grew to tick **216 152.2**,
+  **19 546** events — **+107 events over 457 simulated minutes** with nobody
+  asking. Verdict: **sandbox intact.**
+- **2D isometric audit.** No renderer path was touched: the change is a simulation
+  verb plus a badge glyph (an inline SVG in the existing badge set, no new asset),
+  a sheet label and a chronicle verb. `grep -rniE "three|babylon|orbit|tilt"` over
+  `apps/web/src/render apps/web/src/ui` returns the same 92 legitimate hits as
+  before (the hillshade's `−(relief · light)` tilt term and the word "three");
+  y-sorting, per-object shadows and north-up are pinned by `iso.test.ts`,
+  `follow.test.ts`, `farmap.test.ts` and run by CI unchanged. Verdict: **no runtime
+  3D introduced; 2D isometric contract unchanged.**
+- **Scale audit.** No sprite, zoom level, camera or draw path was touched. Human
+  height per `ZOOM_LEVEL` and the follow camera remain pinned by
+  `bodysprite.test.ts` and `follow.test.ts`. Verdict: **unchanged.**
+- **Art gate.** No asset, palette, layer or effect changed; the style bible and the
+  scale chart are current. The visible change is a badge (an existing glyph family,
+  stroke width and 16 px grid), a sheet label and a chronicle verb in both
+  languages. Verdict: **no art regression; screenshots not required for a
+  text/glyph change, and none is claimed.**
+- **Determinism / replay.** `'repay'` is a value of `Body.action`, which already
+  travels in the snapshot and the digest, and it carries no new field: `goalX`,
+  `goalY`, `engaged`, `actionUntil` and `lastDecision` are the existing fields, so
+  a world saved mid-walk reloads to the same bytes. `normalizeBody` validates no
+  action against a fixed set, so an old snapshot (and a `'repay'` one) both load.
+  `creditorOf` sorts the bond ids before choosing, so the choice is order-free; the
+  reflex reads no clock and no unseeded randomness, and the gateway-off run fires
+  it (no mind is needed). `packages/world/test/repay.test.ts` pins both the
+  reflex and its determinism (7 tests). Verdict: **no wall clock, no unseeded
+  randomness, no LLM/MCP call in the tick.**
+- **Purity.** The verb is `repay` — a physical act of a body, not a cultural noun;
+  nothing in the engine names a duty, a promise, a title or a person. The four UI
+  strings say what the body is doing ("bringing a meal back to someone it owes"),
+  which is the same class as `actionShare` and `actionMourn`. `git diff HEAD` of
+  `packages/world/src` introduces no cultural vocabulary.
+
 ### Session 115 — audits (2026-12-07)
 
 - **Unit of work.** The S4 gap session 114 declared: **a reading of another
