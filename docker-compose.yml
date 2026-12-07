@@ -89,6 +89,23 @@ services:
       BACKUP_RETRY_SECONDS: ${BACKUP_RETRY_SECONDS:-60}
       BACKUP_RETRY_MAX_SECONDS: ${BACKUP_RETRY_MAX_SECONDS:-900}
       BACKUP_BWLIMIT: ${BACKUP_BWLIMIT:-}
+      # The MCP gateway (packages/mcp): an optional exit, off unless enabled.
+      # With MCP_ENABLED=0 — the default, and what this deployment ships — the
+      # package is never constructed, the game is identical, and nothing in the
+      # world can tell the difference. An empty allowlist allows nothing even
+      # when the gateway is on: the tool set is a deployment decision.
+      MCP_ENABLED: ${MCP_ENABLED:-0}
+      MCP_GATEWAY_URL: ${MCP_GATEWAY_URL:-http://127.0.0.1:8813/mcp}
+      MCP_GATEWAY_TOKEN: ${MCP_GATEWAY_TOKEN:-}
+      MCP_ALLOWLIST: ${MCP_ALLOWLIST:-}
+      MCP_TIMEOUT_MS: ${MCP_TIMEOUT_MS:-5000}
+      MCP_RETRY: ${MCP_RETRY:-1}
+      MCP_BREAKER_FAILS: ${MCP_BREAKER_FAILS:-2}
+      MCP_BREAKER_BASE_MS: ${MCP_BREAKER_BASE_MS:-30000}
+      MCP_BREAKER_MAX_MS: ${MCP_BREAKER_MAX_MS:-300000}
+      MCP_CACHE_MS: ${MCP_CACHE_MS:-60000}
+      MCP_NOTIFY_TOOL: ${MCP_NOTIFY_TOOL:-send_message}
+      MCP_ALERT_COOLDOWN_MS: ${MCP_ALERT_COOLDOWN_MS:-21600000}
     volumes:
       # The world lives here: SQLite WAL database and the app secret. On the
       # hybrid deployment this is a `tmpfs` directory on the host, so the path is
@@ -140,9 +157,10 @@ services:
       - default
 
 # One network only. The models are reached by address (`LITELLM_BASE_URL`) and the
-# MCP gateway is not used by the deployed container, so joining the other stacks'
-# networks bought nothing and made this file depend on networks that exist on one
-# host out of two — a stack that refuses to start where the world now lives.
+# MCP gateway, when a deployment enables it, is reached the same way (`MCP_GATEWAY_URL`,
+# by published address): joining the other stacks' networks bought nothing and made
+# this file depend on networks that exist on one host out of two — a stack that
+# refuses to start where the world now lives.
 networks:
   default:
     name: ai-society-game_default

@@ -28,6 +28,9 @@ beforeAll(async () => {
     appSecret: 'test-secret-value-0123456789',
     seedFile: join(dir, 'no-seed-file.json'),
     logger: false,
+    // The default deployment: no gateway, so nothing in the suite can reach a
+    // network even on a machine whose environment enables one.
+    mcp: null,
   });
 });
 
@@ -47,6 +50,9 @@ describe('the naked planet is served', () => {
     expect(body.world.id).toBe('society');
     expect(typeof body.weather.category).toBe('string');
     expect(body.digest).toMatch(/^[0-9a-f]{16}$/);
+    // The optional exit is off, and says so: no client, no queue, no network.
+    expect(body.mcp.enabled).toBe(false);
+    expect(body.alerts).toBeNull();
   });
 
   it('publishes the spawn so the first frame can be drawn before login', async () => {

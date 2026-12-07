@@ -876,6 +876,84 @@ function WillPanel({ lang }: { lang: Lang }) {
   );
 }
 
+/**
+ * The optional exit, as a person reads it.
+ *
+ * It shows one thing the map cannot: whether the channel that would tell the
+ * keeper of this world that its durable copy is failing is **on**, whether the
+ * gateway is answering, and what became of the warnings already raised. It is
+ * a diagnostic, not a task: nothing here asks anything of the player.
+ */
+interface GatewayPayload {
+  mcp?: {
+    enabled?: boolean;
+    state?: string;
+    calls?: number;
+    answered?: number;
+    refused?: number;
+    cacheHits?: number;
+    lastError?: string | null;
+    url?: string;
+  };
+  alerts?: { queued?: number; sent?: number; failed?: number; lastError?: string | null } | null;
+}
+
+function GatewayPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [status, setStatus] = useState<GatewayPayload | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const load = (): void => {
+    setLoading(true);
+    fetch('/api/status', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((data: GatewayPayload) => {
+        setStatus(data);
+        setProblem(null);
+      })
+      .catch((err: Error) => setProblem(err.message))
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => { load(); }, []);
+  const mcp = status?.mcp;
+  const alerts = status?.alerts ?? null;
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.gateway}</div>
+      {mcp ? (
+        <>
+          <p className="sheet-hint">{mcp.enabled ? t.gatewayOn : t.gatewayOff}</p>
+          {mcp.enabled ? (
+            <>
+              {mcp.url ? <p className="sheet-hint mono">{mcp.url}</p> : null}
+              <div className="stat-grid two mono">
+                <Stat label={t.gatewayState} value={mcp.state ?? '—'} />
+                <Stat label={t.gatewayCalls} value={String(mcp.calls ?? 0)} />
+                <Stat label={t.gatewayAnswered} value={String(mcp.answered ?? 0)} />
+                <Stat label={t.gatewayRefused} value={String(mcp.refused ?? 0)} />
+                <Stat label={t.gatewayCache} value={String(mcp.cacheHits ?? 0)} />
+              </div>
+              {mcp.lastError ? <p className="sheet-cause">{t.willLastError}: {mcp.lastError}</p> : null}
+              <div className="section-title">{t.gatewayAlerts}</div>
+              {alerts ? (
+                <div className="stat-grid two mono">
+                  <Stat label={t.alertsSent} value={String(alerts.sent ?? 0)} />
+                  <Stat label={t.alertsFailed} value={String(alerts.failed ?? 0)} />
+                  <Stat label={t.alertsQueued} value={String(alerts.queued ?? 0)} />
+                </div>
+              ) : <p className="sheet-empty">{t.gatewayAlertsNone}</p>}
+              {alerts?.lastError ? <p className="sheet-cause">{t.willLastError}: {alerts.lastError}</p> : null}
+            </>
+          ) : null}
+        </>
+      ) : problem ? (
+        <p className="sheet-cause">{problem}</p>
+      ) : null}
+      <button className="chip" onClick={load} disabled={loading}>{t.willRefresh}</button>
+    </div>
+  );
+}
+
 
 function AdminDrawer({
   lang, frame, world, user, worldAdmin, onSpeed, onReset, onExport, onRename, onOpenLlm,
@@ -943,6 +1021,7 @@ function AdminDrawer({
       </div>
 
       <WillPanel lang={lang} />
+      <GatewayPanel lang={lang} />
         </>
       ) : null}
 

@@ -8348,3 +8348,50 @@ and no further (a person who has gone far is not a reason to abandon the ground 
 body lives on); nobody chooses companions by what they owe; obligation and
 property remain unwritten — one mechanism each, each to be measured before it is
 built.
+
+## Session 118 — the exit that is optional, and a boot that must fit where it lands (2026-12-07)
+
+**The MCP client exists, and its absence is still the default.** §"MCP gateway"
+asks for a client in `packages/mcp` that can be *off*: with `MCP_ENABLED=0` the
+game is identical, not degraded. That sentence is now code rather than an
+intention, and three decisions keep it true as the client grows. (1) **A fact may
+be retried and cached, an act never may.** `tools/list` and the handshake are
+reads — repeating one costs an answer and nothing else — so they earn
+`MCP_RETRY` and `MCP_CACHE_MS`. `tools/call` is sent **once**: a connection
+dropped after the bytes left may already have delivered the message, and a
+duplicate notification is a lie the world cannot see. A tool's own refusal
+(`isError`) is an *answer*, so it never benches a healthy gateway. (2) **Failures
+are values, never exceptions**: `McpResult` carries one of `disabled`,
+`not-allowed`, `breaker-open`, `timeout`, `network`, `http`, `protocol`,
+`tool-error`, and every caller keeps its deterministic fallback, which is what
+makes "the gateway off = identical game" checkable rather than promised. (3) **The
+allowlist is local and comes first**: the wire is not touched for a tool the
+deployment did not name, because a gateway is a capability and a capability this
+host cannot enumerate is not one it may exercise.
+
+**A warning is queued by the save clock and sent by a clock of its own.** The
+constitution forbids MCP calls in the tick, and the backup's warnings arrive from
+the save clock. `AdminAlerts.push()` is therefore synchronous and does nothing but
+a redaction, a cooldown check and an array push; a `setInterval(...).unref()`
+drains it. The queue is bounded because a *message budget* is not state (the
+world's own records are never truncated, a backlog of identical warnings is not a
+record). A line refused by the channel is dropped, not retried: it may have been
+delivered already, and a warning that repeats until it works is a warning that
+cries wolf. The text is redacted on the way in, so no URL credential, bearer
+token or `token=` pair leaves the machine even though this is the one path that
+goes *out*.
+
+**A restore is a stream, because the memory ceiling is part of the deployment.**
+Found the hard way: the unit failed at 05:39 on 2026-12-07 and the world spent six
+hours in a restart loop (`gunzipSync(readFileSync(gz))` held 47 MB + 432 MB + the
+database SQLite then opened, and `/data` is a tmpfs charged to the same cgroup as
+the heap). The decision that follows is architectural, not a patch: **the cost of
+a cold boot must be a function of the pipe, never of the size of the world**. The
+snapshot already streamed its gzip; the restore now streams its gunzip. Anything
+that opens a whole world in memory at boot — a `JSON.parse` of the snapshot, a
+fold of the entire journal, a full `readFileSync` — is wrong by this rule even
+when it works on a fast machine, and the debt that remains (382 MB of decision
+journal in a 432 MB world, ~1.2 GB of snapshot peak against a 1.28 GB ceiling) is
+written in README §8 with its numbers and its unit, not smoothed over: a cap is
+forbidden, so the answer is to stop paying for the journal's shape (lossless
+compression), not to buy more memory.

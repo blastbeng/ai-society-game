@@ -419,6 +419,42 @@ describe('the cloud keeps three generations, and housekeeping does not use the b
   });
 });
 
+describe('a failing durable copy is announced once per episode', () => {
+  it('says it failed once, however many retries follow, and says it recovered once', async () => {
+    const lines: string[] = [];
+    const s = make({ alert: (line) => lines.push(line), retrySeconds: 1, everySeconds: 1 });
+    s.remote.down = true;
+    await expect(s.backup.snapshotAndPush(1)).rejects.toThrow();
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain('failing');
+    const uploads = (): number => s.remote.calls.filter((args) => args.includes('copyto')).length;
+    // The uplink stays down for hours in production: that is one line, not one
+    // per retry.
+    await expect(s.backup.snapshotAndPush(2)).rejects.toThrow();
+    // And the retry of the *same* frozen image — the path a throttled cloud
+    // takes, from the save clock — is the same episode: it tries again and says
+    // nothing new.
+    const tried = uploads();
+    s.clock.now += 60_000;
+    s.backup.maybeSnapshot(2);
+    expect(await until(() => uploads() > tried, 5_000)).toBe(true);
+    expect(lines.length).toBe(1);
+    // Back: the crossing is said once too.
+    s.remote.down = false;
+    await s.backup.snapshotAndPush(3);
+    await s.backup.snapshotAndPush(4);
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toContain('back');
+  });
+
+  it('stays quiet when the copy never failed', async () => {
+    const lines: string[] = [];
+    const s = make({ alert: (line) => lines.push(line) });
+    await s.backup.snapshotAndPush(1);
+    expect(lines).toEqual([]);
+  });
+});
+
 describe('the parameters of the backup', () => {
   it('reads the environment, with the world\'s own defaults', () => {
     const plain = backupOptions('/data', {} as NodeJS.ProcessEnv);

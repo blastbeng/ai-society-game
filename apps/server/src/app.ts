@@ -13,8 +13,10 @@ import {
   type Camp,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
+import { McpClient, loadMcpConfig, type McpConfig } from '@ais/mcp';
 import { Store, freezeDatabase, loadAppSecret, type UserRow, type WorldRow } from './db';
 import { Backup, backupOptions } from './backup';
+import { AdminAlerts } from './alerts';
 import { Deliberator } from './deliberate';
 import { deathMemories } from './remember';
 import { PlayerActions, PlayerError } from './player';
@@ -72,6 +74,12 @@ export interface ServerOptions {
   appSecret?: string;
   logger?: boolean;
   seedFile?: string;
+  /**
+   * The MCP gateway this server may use. Omitted means "read the environment",
+   * which is what the deployment does; `null` is an explicit "off" for a test
+   * that must not be affected by whatever the machine happens to export.
+   */
+  mcp?: McpConfig | null;
 }
 
 /**
@@ -118,6 +126,10 @@ export interface ServerContext {
   runtimes: Map<string, WorldRuntime>;
   /** The durable copy outside this machine, or `null` when the disk is it. */
   backup: Backup | null;
+  /** The MCP gateway, or `null` when this deployment has none (the default). */
+  mcp: McpClient | null;
+  /** The queue that carries the world's warnings to the gateway, if there is one. */
+  alerts: AdminAlerts | null;
   startTicker: () => () => void;
   close: () => Promise<void>;
 }
@@ -382,6 +394,28 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    */
   const memory = openMemory(paths.memFile);
   /**
+   * The MCP gateway: an optional exit, and the only way the world can tell the
+   * person who keeps it that something is wrong while nobody is looking at it.
+   *
+   * It is created here, before the backup, because the backup is its first
+   * caller — but nothing in the tick may reach it: the alert the backup pushes
+   * is a line in a queue, and `AdminAlerts` sends it from a clock of its own
+   * (`alerts.ts`). With `MCP_ENABLED` unset — the default, and every test —
+   * `mcp` is `null`, the queue does not exist, and the world is identical.
+   */
+  const mcpConfig = opts.mcp === undefined ? loadMcpConfig(process.env) : opts.mcp;
+  const mcp = mcpConfig?.enabled
+    ? new McpClient({ config: mcpConfig, log: (line) => app.log.warn(line) })
+    : null;
+  const alerts = mcp
+    ? new AdminAlerts({
+      client: mcp,
+      cooldownMs: mcpConfig?.alertCooldownMs,
+      log: (line) => app.log.warn(line),
+    })
+    : null;
+  const stopAlerts = alerts ? alerts.start() : () => { /* no gateway, no clock */ };
+  /**
    * The durable copy of the world.
    *
    * On the hybrid deployment the live database is in RAM, so this is the only
@@ -398,6 +432,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       vacuumInto: (out) => store.snapshotTo(out),
       vacuumMemory: (out) => freezeDatabase(paths.memFile, out),
       log: (line) => app.log.info(line),
+      // A failing durable copy is the one warning this world cannot afford to
+      // keep to itself: it is queued here and sent off the tick.
+      alert: alerts ? (line) => alerts.push(line) : undefined,
     })
     : null;
   const runtimes = new Map<string, WorldRuntime>();
@@ -696,6 +733,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
        * far behind is the size of the hole a power cut would leave.
        */
       backup: backup ? backup.status() : { enabled: false },
+      /**
+       * The optional exit, and what it has done: a gateway that is on but never
+       * answers is visible here instead of being suspected from a silence.
+       */
+      mcp: mcp ? mcp.status() : { enabled: false },
+      alerts: alerts ? alerts.status() : null,
     };
   });
 
@@ -1895,6 +1938,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
 
   const close = async (): Promise<void> => {
     if (ticker) clearInterval(ticker);
+    stopAlerts();
     let tick = 0;
     for (const rt of runtimes.values()) {
       try { applySavedWorld(store, rt); } catch { /* best effort */ }
@@ -1904,6 +1948,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // is exactly the moment a snapshot taken minutes ago becomes the difference
     // between a world and an empty directory. Bounded inside `flush`.
     await backup?.flush(tick);
+    // What the shutdown itself discovered (a failed last upload) is offered to
+    // the channel once, with a ceiling: a shutdown must not wait on a phone.
+    if (alerts) {
+      await Promise.race([
+        alerts.flush(),
+        new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+      ]);
+    }
+    await mcp?.close();
     for (const socket of sockets) {
       try { socket.close(1001, 'server closing'); } catch { /* ignore */ }
     }
@@ -1913,7 +1966,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     store.close();
   };
 
-  return { app, store, memory, runtimes, backup, startTicker, close };
+  return { app, store, memory, runtimes, backup, mcp, alerts, startTicker, close };
 }
 
 function safeJson(value: string): unknown {

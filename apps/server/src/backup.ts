@@ -4,7 +4,7 @@ import {
 } from 'node:fs';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { basename, join } from 'node:path';
-import { createGzip, gunzipSync, gzipSync } from 'node:zlib';
+import { createGunzip, createGzip, gunzipSync, gzipSync } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { WORLD } from '@ais/world';
 import { integrityCheck } from './db';
@@ -82,6 +82,17 @@ export interface BackupOptions {
   retryMaxSeconds?: number;
   /** Runs `rclone`; injected so a test needs neither the binary nor a network. */
   run?: (args: string[]) => Promise<string>;
+  /**
+   * Told when the durable copy starts failing and when it comes back, **once
+   * per episode**.
+   *
+   * The call is synchronous and must stay so: it is reached from the save clock,
+   * and the world may not wait for a phone. The server hands this to
+   * `AdminAlerts`, which queues the line and sends it from a clock of its own
+   * (see `alerts.ts`). With no gateway the callback is absent and the same lines
+   * go to the process log.
+   */
+  alert?: (line: string) => void;
   /** The clock, injected for the same reason. */
   now?: () => number;
   log?: (line: string) => void;
@@ -201,6 +212,10 @@ export class Backup {
   private readonly run: (args: string[]) => Promise<string>;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
+  /** Where an episode is announced; absent when no channel is configured. */
+  private readonly alert: ((line: string) => void) | undefined;
+  /** Whether the durable copy is currently failing (one announcement an episode). */
+  private failing = false;
   private readonly snapshotsDir: string;
   private readonly dbFile: string;
   private readonly memoryFile: string;
@@ -249,6 +264,7 @@ export class Backup {
     this.fallbackDir = (opts.fallbackDir || '').trim();
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => { /* quiet by default: the caller has a logger */ });
+    this.alert = opts.alert;
     this.snapshotsDir = join(this.dir, 'snapshots');
     this.dbFile = join(this.dir, 'world.db');
     this.memoryFile = join(this.dir, 'memory.db');
@@ -272,6 +288,27 @@ export class Backup {
       history: this.historyCount,
       fallbackAt: this.fallbackAt,
     };
+  }
+
+  /**
+   * The durable copy started failing — said once, at the crossing.
+   *
+   * The channel is told when an episode *begins*, not on every retry: a cloud
+   * that is throttled for an hour produces one line, not ninety. The line is
+   * queued by `AdminAlerts` and leaves the machine from a clock of its own, so
+   * the save clock never waits for it.
+   */
+  private announceFailure(err: unknown): void {
+    if (this.failing) return;
+    this.failing = true;
+    this.alert?.(`[backup] the durable copy is failing: ${short(err)}`);
+  }
+
+  /** The next upload made it: the episode is closed, and said once. */
+  private announceRecovered(): void {
+    if (!this.failing) return;
+    this.failing = false;
+    this.alert?.(`[backup] the durable copy is back: uploads resume (${this.uploaded} since boot)`);
   }
 
   /**
@@ -314,6 +351,7 @@ export class Backup {
     } catch (err) {
       this.lastError = short(err);
       this.retryWaitMs = Math.min(this.retryWaitMs * 2, this.retryMaxMs);
+      this.announceFailure(err);
       throw err;
     } finally {
       this.busy = false;
@@ -335,6 +373,7 @@ export class Backup {
     } catch (err) {
       this.lastError = short(err);
       this.retryWaitMs = Math.min(this.retryWaitMs * 2, this.retryMaxMs);
+      this.announceFailure(err);
       // The snapshot exists and is consistent even when the upload failed: the
       // SSD keeps one of them, so a dead uplink costs the cloud copy and not
       // the world (the RAM would lose everything on a power cut).
@@ -427,6 +466,7 @@ export class Backup {
     this.uploaded += 1;
     this.lastPushAt = this.now();
     this.lastError = null;
+    this.announceRecovered();
     this.log(`[backup] ${name} (${(this.lastBytes / 1e6).toFixed(1)} MB gz) → ${this.remote}`);
     await this.pruneRemote();
   }
@@ -590,7 +630,7 @@ export class Backup {
     if (this.fallbackDir) {
       const local = join(this.fallbackDir, LATEST);
       if (existsSync(local)) {
-        const file = this.unpack(local);
+        const file = await this.unpack(local);
         this.restoreFallbackCompanions();
         this.log('[backup] restored the last-resort copy (the cloud is unreachable)');
         return { file, from: 'fallback' };
@@ -619,7 +659,9 @@ export class Backup {
     rmSync(gz, { force: true });
     try {
       await this.run(['copyto', `${this.remote}/${name}`, gz]);
-      return this.unpack(gz);
+      // Awaited before the `finally`: the archive is the input of a stream that
+      // is still being read, and deleting it early tears the restore.
+      return await this.unpack(gz);
     } finally {
       rmSync(gz, { force: true });
     }
@@ -628,13 +670,19 @@ export class Backup {
   /**
    * Unpack to a part file, prove it, and only then take the world's name.
    *
-   * Blocking on purpose: a restore runs at boot, before the server listens, and
-   * a synchronous unpack keeps the check and the rename in one readable step.
+   * Streamed, not buffered. `gunzipSync(readFileSync(gz))` needed the archive,
+   * its contents and the copy SQLite then opened, all at once: over half a
+   * gigabyte for a world of 432 MB, and on 2026-12-07 that peak was what pushed
+   * a cold boot past the container's memory ceiling — the process was killed
+   * during the unpack, the restarted process started the same unpack again, and
+   * the world stayed down for six hours in a restart loop. A stream costs
+   * 16 KB of working set whatever the size of the world, so a restore that fits
+   * on disk always fits in memory.
    */
-  private unpack(gz: string): string {
+  private async unpack(gz: string): Promise<string> {
     const part = join(this.dir, `.restore-${process.pid}.db`);
     rmSync(part, { force: true });
-    writeFileSync(part, gunzipSync(readFileSync(gz)));
+    await gunzipFile(gz, part);
     const check = integrityCheck(part);
     if (!check.ok) {
       rmSync(part, { force: true });
@@ -707,6 +755,20 @@ export class Backup {
     const shutUp = work.catch((err) => this.log(`[backup] shutdown upload failed: ${short(err)}`));
     await Promise.race([shutUp, new Promise((resolve) => setTimeout(resolve, 30_000))]);
   }
+}
+
+/**
+ * Gunzip a file into another without ever holding it.
+ *
+ * The stream is the point: `gunzipSync(readFileSync(...))` needs the compressed
+ * bytes and the whole expanded world in memory at the same time, and on the
+ * hybrid deployment the world is hundreds of megabytes. This writes through a
+ * 16 KB pipe whatever the size, which is why a cold boot fits beside the copy it
+ * is unpacking. Exported because it is the one part of a restore that can be
+ * measured instead of believed.
+ */
+export async function gunzipFile(gz: string, out: string): Promise<void> {
+  await pipeline(createReadStream(gz), createGunzip(), createWriteStream(out));
 }
 
 /** Unpack a gzipped database only if SQLite will agree it is one. */

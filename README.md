@@ -49,7 +49,7 @@ govern it, what is still open. It is not the journal of the sessions.
 | S6 — widening world | not started | migration, settlements, conflict |
 | S7 — deep time | not started | 1 000-year runs |
 | S8 — observability and beauty | not started | Codex/Atlas, follow camera, art gates |
-| S9 — persistence, scale, MCP | **in progress (sessions 108–110: the journal split, its two paginated readers)** | the decision journal lives in its own append-only table; a boot reads a documented window (`WORLD.JOURNAL_TAIL_ENTRIES`, 128) and folds the rest into the digest in pages, so memory is a function of the window and never of the world's age; the chronicle (`CHRONICLE_PAGE_ROWS`, session 109) and the will (`WILL_PAGE_ROWS`, session 110) are read page by page with a keyset cursor, the record's own length and an exact `hasMore`, so no payload cut is mistaken for the end of a record. Still open: a streaming/columnar restore (its single `JSON.parse` is declared in §8), cohorts, the MCP client and validated feeds |
+| S9 — persistence, scale, MCP | **in progress (sessions 108–110: the journal split, its two paginated readers)** | the decision journal lives in its own append-only table; a boot reads a documented window (`WORLD.JOURNAL_TAIL_ENTRIES`, 128) and folds the rest into the digest in pages, so memory is a function of the window and never of the world's age; the chronicle (`CHRONICLE_PAGE_ROWS`, session 109) and the will (`WILL_PAGE_ROWS`, session 110) are read page by page with a keyset cursor, the record's own length and an exact `hasMore`, so no payload cut is mistaken for the end of a record. From session 118 there is the **MCP client** (`packages/mcp`): the streamable-HTTP transport (JSON or `text/event-stream`, `Mcp-Session-Id`, `initialize` + `notifications/initialized`), a timeout, a read-only retry budget, a circuit breaker with half-open re-entry, a fact cache, a local allowlist checked before the wire, and failures **as values** so every caller keeps its deterministic fallback; the server reaches it outside the tick (the backup's warnings leave through `AdminAlerts`), `/api/status` publishes its health, Admin → Diagnostics shows it, and with `MCP_ENABLED=0` nothing is constructed. Still open: a streaming/columnar restore (its single `JSON.parse` is declared in §8), cohorts, and validated external feeds (the client exists, no feed is consumed yet) |
 | S10 — the player in the world | **in progress (session 43: the hand acts where the world is pointed at)** | `WorldAction` with provenance, audit and a reversible flag; one-to-one chat on the fast chain with a deterministic body-layer fallback and two guards (out-of-world, echo); matter handed to one body and metabolised by its own stores; a per-body cooldown, a daily kcal budget and a real-time rate, all in `PLAYER`. Session 39: **the air of a place can be pushed** — a parametric perturbation of temperature, humidity, precipitation or wind that is state (snapshot, digest, body layer), read by the one weather function everywhere, previewed on the map, journaled, audited, expirable and revocable. Session 40: **the ground itself moves** — a `GroundShift` record (a bowl that goes down, the same volume laid downhill, exactly conserved on the lattice, with no border) that the tiles, the water, the walk, the air, the chunk streamer, the body layer and the digest all derive their elevation from; journaled, audited, cooldowned, budgeted and revocable. Session 41: **the water walk reads the moved ground and stops where the feet can drink** — the step `stepTowards` offers is now judged on the records the flood walked, and `atWorkHere` is the one predicate the walk and the action layer read, so a body that reaches a bank on its way to a farther one drinks there instead of oscillating between two tiles until it dies (12/219 labelled places refused a step and 5/40 sampled bodies stranded before; 0 and 40/40 after). Session 42: **the ground itself can burn** — one spark, and the front moves at the rate the air and the ground allow (wind, humidity, rain, wetness, fuel), stops at water, dies in the rain, leaves a scar the body layer forages around for `FIRE.REGROWTH_DAYS` and burns a body that stands in it; state, digest, journal, chronicle, audit, cooldown, budget and take-back, and the map paints the scar per tile. Still open: catastrophes that *spread* further (a flood as a wave, an epidemic needing contagion), construction of what the society invented, and the rest of §"The player in the world" Session 43: **the hand acts where the world is pointed at** — the three means left the World drawer and became a **context menu** on the map (right button, held finger, menu key) that names what is under the pointer (a person, a place, a record to take back), shows an act it cannot take with the server's own reason, opens its form docked clear of the ground it will change, and never covers the thing it is about. Every label rewritten in both languages. Session 79: **the ground is made of something** — nine physical substances derived from the planet's own fields, stated by the act that takes them and laid as the earth it took, carried on the tiles, painted from the substance where an act laid it, named under the hand before the act, and read by the walk as the bearing of the surface (`material.ts`, `MATERIAL`, `Tile.material`/`Tile.earth`, `MATERIALS`). Still open, declared: the vertical faces of a moved terrace still wear the biome's wall art. |
 
 The sandbox rule is already enforced in CI: see the audits in MEASURE.md.
@@ -343,6 +343,16 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
 | `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway. A key is address-bound: the gateway's `LITELLM_API_KEY` is **only** sent to `LITELLM_BASE_URL`; another endpoint carries its own key or none. A provider key saved in the panel belongs to the endpoint, so every model behind it is addressed with it. An empty key (`""`) means *send no `Authorization` header* (session 38) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
+| `MCP_ENABLED` | `0` | the optional MCP gateway (`packages/mcp`). `0` = no client is constructed, no call is made and the game is **identical** (the documented "gateway off"). With `0` the backup's warnings stay in the process log |
+| `MCP_GATEWAY_URL` | `http://127.0.0.1:8813/mcp` | the streamable-HTTP endpoint, **path included**. The deployed gateway is reached by its published address, like LiteLLM. `/api/status` shows it with credentials and query stripped (`safeUrl`), never the token |
+| `MCP_GATEWAY_TOKEN` | *(empty)* | sent as `Authorization: Bearer …`. Never written to a snapshot, a log line or `/api/status` |
+| `MCP_ALLOWLIST` | *(empty)* | the tool set is a deployment decision: a name not here is refused **before** a request is made. `.env.example` ships `send_message`, which is what this deployment's gateway calls its notification tool |
+| `MCP_TIMEOUT_MS` | `5000` | one request, before it is aborted. The client schedules nothing: this bounds a call, it does not drive the world |
+| `MCP_RETRY` | `1` | extra attempts for a **read** (`tools/list`, the handshake). An **act** (`tools/call`) is sent once whatever this says: a dropped connection may already have delivered it and a duplicate is invisible to the world |
+| `MCP_BREAKER_FAILS` / `MCP_BREAKER_BASE_MS` / `MCP_BREAKER_MAX_MS` | `2` / `30000` / `300000` | consecutive transport failures that open the breaker, the first sentence and its ceiling (doubling per re-opening, with jitter). Half-open re-entry needs **two** answers to close it; a refusal by the gateway is counted, a refusal by the tool is not |
+| `MCP_CACHE_MS` | `60000` | how long a **fact** (`tools/list`) stays cached. An act is never cached |
+| `MCP_NOTIFY_TOOL` | `send_message` | the tool an admin alert goes through. An operator discovery path is `listTools()`; the allowlist still has the last word |
+| `MCP_ALERT_COOLDOWN_MS` | `21600000` (6 h) | the same warning stays quiet this long after it was sent once: a backup that retries for an hour is one line, not ninety |
 | `WORLD_SPEECH_LANG` | `it` | the language the people of the world are **heard** in, when they are heard at all: it is the language of the words a model writes for an exchange between two inhabitants and of the bodies' silent descriptions. `en` is the only other value. A conversation is stored **once** — it is a fact of the world, not a property of the viewer — so this is a deployment setting like the seed, not a UI preference. The world's own invented words are never translated |
 
 `data/` is owned by uid 1000 because the server container runs as `node`.
@@ -1663,11 +1673,45 @@ host itself.
   not ours to destroy; a poisoned `latest` now has two other generations behind
   it instead of twenty-three, and anything longer than that is a deliberate
   export, not a folder that grows by itself.
-- **A failing backup is visible, not announced** (declared 2026-11-27, session
-  95). `/api/status` carries the whole `backup` block (`lastPushAt`, `lastError`,
-  `uploaded`, `lastBytes`, `history`, `fallbackAt`) and every refusal is a log
-  line, but nobody is told: an admin alert through the MCP gateway (the one
-  already bound to this project) is the natural next step, and it is not built.
+- ~~**A failing backup is visible, not announced**~~ (declared 2026-11-27 session
+  95; **closed 2026-12-07, session 118**). `/api/status` still carries the whole
+  `backup` block, and now a crossing is also **said on a channel**: `Backup`
+  announces an episode once (`[backup] the durable copy is failing: …`) and its
+  recovery once, the server hands those lines to `AdminAlerts`, and the queue
+  sends them through the MCP gateway from a clock of its own — never from the
+  save clock, never from the tick. What is left is a deployment decision, and it
+  is declared rather than assumed: with `MCP_ENABLED=0` (the default) **no alert
+  leaves the machine** and the same lines stay in the process log, which is the
+  documented "gateway off = identical game". An operator who wants the phone to
+  buzz sets `MCP_ENABLED=1`, `MCP_GATEWAY_URL` and `MCP_ALLOWLIST=send_message`.
+  If the gateway itself is down, the alert is dropped, not retried (it may have
+  been delivered already) and the status says `failed: n`.
+- ~~**A cold boot could not fit in the container**~~ (found and closed 2026-12-07,
+  session 118). The deployed unit failed at 05:39 CET and the world was down for
+  **six hours**: `ai-society-game-game-server-1` restarted **1 419** times,
+  `/api/health` answered nginx's `502`, and nothing said so (the alert channel of
+  the bullet above did not exist yet, which is how the two halves of this session
+  met). The cause is a peak of memory, not a corrupt copy: `unpack()` did
+  `gunzipSync(readFileSync(gz))`, so a cold boot held the 47 MB archive, its
+  **432 MB** of contents and the database SQLite then opened, all at once, inside
+  `SERVER_MEM_LIMIT` (`1280m`) — and on this host `/data` is a tmpfs, whose pages
+  are charged to the same cgroup. The process was killed mid-unpack, the restart
+  began the same unpack, and it looped. Verdict: **rewritten**. `gunzipFile()`
+  streams (`createReadStream | createGunzip | createWriteStream`), a 16 KB
+  working set whatever the world weighs, and `apps/server/test/restore-memory.test.ts`
+  measures `VmHWM` in a child process that unpacks a **384 MB** world and asserts
+  the mark rose by less than **64 MB** (the buffered version rose by the size of
+  the world). Proven on the host, not only in CI: the stack was stopped, `/data`
+  emptied and the unit started again — the world came back from the cloud at
+  **tick 218 394** and the digest of the session-117 snapshot. What is still
+  declared, because it is the next unit and not this one: the world is **432 MB
+  of which 382 MB is the decision journal** (`decision_journal`: 15 086 rows,
+  24.6 kB average, 269 kB largest), and a snapshot's peak is the live database
+  plus the uncompressed `VACUUM INTO` image plus the gzip — **~1.2 GB** in the
+  same tmpfs against a 1.28 GB ceiling. A cold boot now fits; a snapshot at
+  twice this world will not, and the fix is to stop paying 382 MB for the
+  journal's shape (compressed payloads, lossless, replay unchanged), not to give
+  the container more memory.
 - **The durable copy depends on a personal Google Drive and an OAuth client**
   (declared 2026-11-27, session 95). The shared rclone client id is being retired
   during 2026, which is why the deployment carries its own; if that client, its

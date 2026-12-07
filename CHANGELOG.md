@@ -11,6 +11,27 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 118): **the world can tell its keeper that something
+  is wrong.** The durable copy of the world had been failing visibly and silently:
+  `/api/status` carried `lastError` and every refusal was a log line, but nobody
+  was told, and the constitution's one channel for it — an admin alert through the
+  MCP gateway — did not exist. `packages/mcp` is now the client the constitution
+  asked for (streamable HTTP over JSON-RPC 2.0: `initialize` +
+  `notifications/initialized`, `Mcp-Session-Id`, JSON **or** `text/event-stream`
+  answers, `tools/list`, `tools/call`), with the guards that make an optional exit
+  safe: a local **allowlist** checked *before* the wire, a timeout, a retry budget
+  that applies to **reads only** (an act is sent once — a dropped connection may
+  already have delivered it), a **circuit breaker** with half-open re-entry (two
+  answers to close), a cache for facts and never for acts, and failures returned
+  **as values** so every caller keeps its deterministic fallback. The server builds
+  it only when `MCP_ENABLED=1`, hands it the backup's warnings through
+  `AdminAlerts` (a queue pushed synchronously by the save clock and flushed by a
+  clock of its own — **no MCP call in the tick**), publishes its health in
+  `/api/status`, and Admin → Diagnostics shows it. With the gateway off the client
+  is never constructed and the game is identical. The backup now says an episode
+  **once** when the cloud starts refusing (`[backup] the durable copy is failing:
+  …`) and once when it comes back, and every line passes `redact` on the way in, so
+  no URL credential, bearer token or `token=…` pair can leave the machine.
 - Added (2026-12-07, session 117): **a mind can ask for a meal to be picked for
   the person it named.** Sessions 114–115 gave the will a `share` that names a
   person, but the gift could only come out of the giver's own store: an order to a
@@ -1032,6 +1053,93 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 118 — the world can tell its keeper that something is wrong
+
+**What was wrong.** Two things, one declared and one structural. The declared
+debt: the durable copy failed *visibly* (`/api/status`, the log) and never
+*announced*, so a cloud that had been refusing uploads for an hour was invisible
+to anybody not reading a panel. The structural one: the constitution's §"MCP
+gateway" — a first-class optional client in `packages/mcp`, used outside the tick,
+with `MCP_GATEWAY_URL`, `MCP_ENABLED`, timeout, allowlist, retry, circuit breaker
+and cache — had no code at all: `apps/server/package.json` did not depend on it
+because the package did not exist.
+
+**What was built.** `packages/mcp` (`@ais/mcp`): `config.ts` reads the environment
+(off by default, an empty allowlist allows nothing, `safeUrl` strips credentials
+and query from anything shown) and `client.ts` speaks the streamable-HTTP
+transport — one `POST` per JSON-RPC message, `Accept: application/json,
+text/event-stream`, an `initialize` handshake that is shared by concurrent first
+callers and retried as a read, `notifications/initialized`, a session id carried on
+every later request, and answers parsed from either a JSON body or the `data:`
+lines of an event stream. Failures are **values** (`disabled`, `not-allowed`,
+`breaker-open`, `timeout`, `network`, `http`, `protocol`, `tool-error`); the
+allowlist is checked before a byte leaves the process; `tools/call` is sent once
+and never cached, `tools/list` is cached (`MCP_CACHE_MS`) and retried
+(`MCP_RETRY`); the breaker opens after `MCP_BREAKER_FAILS` transport failures,
+doubles its sentence with jitter up to `MCP_BREAKER_MAX_MS`, and needs two answers
+in half-open to close. A refusal **by the tool** (`isError`) is answered by the
+gateway, so it scores a success and never benches a healthy gateway. On the server
+side `apps/server/src/alerts.ts` is the queue: `push()` is synchronous and dead
+cheap (called by the save clock), a `setInterval(...).unref()` drains it, a line
+whose text was sent within `MCP_ALERT_COOLDOWN_MS` is suppressed, the queue is
+bounded (a budget of *messages*, never of state), a refused line is dropped rather
+than re-sent, and `redact` removes URL credentials, bearer tokens, `token=`-style
+pairs and unlabelled long blobs. `Backup` announces a *crossing* once per episode
+(failure and recovery, no line per retry), the server wires it only when
+`MCP_ENABLED=1`, `/api/status` gained the `mcp` and `alerts` blocks, `close()` stops
+the alert clock and bounds the final flush at 10 s, and Admin → Diagnostics has a
+gateway panel (state, requests, answers, refusals, cache hits, alerts
+sent/failed/waiting) with its keys in both languages.
+
+**What the same session found, six hours late, and fixed.** While writing the
+above, the deploy host was in a restart loop: the unit had failed at 05:39 CET,
+the server container had restarted **1 419** times and the world had been down
+for six hours with `502` at the edge and nothing said on any channel. The cause
+was not a bad copy — a hand-run restore of the same object came back byte for
+byte — but the **memory peak of a cold boot**: `unpack()` called
+`gunzipSync(readFileSync(gz))`, so the archive (47 MB), its contents (432 MB) and
+the database SQLite then opened lived at the same time, and on this host the live
+database is a tmpfs whose pages are charged to the same `mem_limit` (1 280 m).
+The kill landed mid-unpack, the restart repeated it, forever. Verdict:
+**rewritten**. `gunzipFile(gz, out)` streams the expansion
+(`createReadStream | createGunzip | createWriteStream`), so the restore costs a
+16 KB pipe whatever the world weighs; the `finally` that deletes the download is
+now reached only after the stream ends (`return await this.unpack(gz)`), which the
+old synchronous body never had to think about. `apps/server/test/restore-memory.test.ts`
+proves it instead of asserting it: a child process (`VmHWM` is a high-water mark
+and a shared test process is already above the line) unpacks a **384 MB** world
+through the real module and reports the mark, which must rise by **less than
+64 MB**. On the host: stack stopped, `/data` emptied, unit started — the world
+came back from the cloud at tick **218 394** with the session-117 digest, which
+is also the first cold boot this deployment has survived since the world grew
+past ~300 MB.
+
+**What was deliberately not done.** No other capability was switched on: nothing
+outside the tick calls `tools/call` yet except the backup's warning, because the
+constitution also says a feed must be *validated and have provenance*, and that is
+its own unit. The default deployment stays `MCP_ENABLED=0` — the documented
+"gateway off = identical game". And the journal's 382 MB is **not** compressed
+here: it is measured, written into §8 as the next unit, and left lossless until
+that unit exists, because a replay must not change shape in the same commit that
+changes how a boot reads memory.
+
+**Verified in CI** (the only place anything is built or tested): typecheck of the
+new package (it is in `npm run typecheck`), `packages/mcp/test/client.test.ts`
+(18 cases against a stub gateway on `node:http`: config defaults, allowlist refusal
+before any request, one handshake and a reused session, an SSE answer, a tool's own
+refusal, the configured notification tool, read-only retry, an act sent once under
+a 500, timeouts that open the breaker with **zero requests** while it is open,
+half-open closing after two probes, fact-cache hits and bypass),
+`apps/server/test/alerts.test.ts` (queue without waiting, one line per cooldown,
+bounded backlog, a refused line neither retried nor silenced, the own-clock drain,
+redaction of four secret shapes, empty lines dropped), the two new cases in
+`apps/server/test/backup.test.ts` (one announcement per episode and one on
+recovery, silence when nothing failed) and `apps/server/test/mcp-wiring.test.ts`
+(a dead gateway at `127.0.0.1:1`: same world, same tick, same digest; the alert
+counted as failed; a non-allowlisted tool refused with `refused: 1`);
+`apps/server/test/api.test.ts` now pins the off-path (`mcp.enabled === false`,
+`alerts === null`).
 
 ### 2026-12-07, session 117 — a meal can be picked for the person a mind named
 
