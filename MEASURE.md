@@ -7,6 +7,56 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 121 — documentation only: the real-world programme, consolidated (2026-12-07)
+
+- **Unit of work.** None in code. The owner's three observations (the band does not
+  grow, nothing is built, there are no animals at all) plus the symptom sentence
+  ("just walking around looking for food, interacting, talking, nothing else") were
+  already audited in session 120; what was missing was **one plan** a reader could
+  follow: two overlapping roadmaps (session 119's and session 120's) numbered the
+  construction step second and third. This session adds
+  `project_vision.md` §"The real-world programme (canonical, 2026-12-07)" — the
+  five units in order, where each lives in the repo, the observable proof each one
+  owes, the milestone it belongs to and the anti-patterns that would falsify it —
+  and points the two older roadmaps and README §1 at it. **No implementation, no
+  run, no screenshot, no measurement is claimed here.**
+- **Cap audit (re-run today, exact command).**
+  `grep -rnE "cap|MAX_|slice\(|limit" packages/world/src apps/server/src apps/web/src --include='*.ts' --include='*.tsx' --exclude-dir=dist`
+  → **636** raw hits, all of the families annotated in sessions 119 and 120 (step
+  and speed granularity, explicit pagination, formatting slices, durable-copy
+  housekeeping, LLM context budgets). The only `populationCap|MAX_ENTITIES` hits
+  are the **two lines of the purity test that forbid them**
+  (`packages/world/test/purity.test.ts:129,132`). No truncation of the simulated
+  state. The raw number moves with the file filter — the code is unchanged since
+  session 120 (the commits between are documentation only, `git show --stat`
+  touches the four `.md` files), so the annotated families are the same ones.
+- **Sandbox audit (re-run today, same filter).** The twelve words
+  (objective/quest/mission/victory/defeat/score/achievement/unlock/level up/
+  game over/campaign/chapter/ending) → **473** raw hits, per word: `quest` 351
+  (all `question`/`request`), `ending` 69 (prose and `depending`), `mission` 30
+  (all `transmission`), `score` 20 (the **spawn-site score** in
+  `packages/world/src/spawn.ts`, a physical ranking of candidate spawns, and four
+  comments that explicitly say "not a score"), `defeat` 1 ("the order was defeated
+  by a reflex"), `unlock` 1 ("no rank that unlocks a conversation", a negation),
+  `game over` 1 (`apps/web/src/ui/extinct.ts`: "a band that dies out is not a game
+  over"), the rest 0. No authored objective, no win/lose, no ending, no UI asking
+  the player for a goal. This session added prose only, in which "goal" appears
+  only to forbid it.
+- **Faunal audit (re-run today).**
+  `grep -rniE "animal|herd|predator|prey|grazer|wolf|deer|bird|fish" packages apps scripts --include='*.ts' --include='*.tsx' --exclude-dir=dist --exclude-dir=node_modules`
+  → **8** hits, all legitimate and listed: a prompt example in
+  `packages/llm/src/config.ts:101` ("name an animal"), six lines of the memory
+  test that use "a wolf at the water" as a fixture
+  (`packages/memory/test/memory.test.ts:56–64`), a comment in
+  `packages/world/src/body.ts:982` ("what a thirsty animal does") and a comment in
+  `apps/web/src/render/bodysprite.ts:1844` (a garment). **No fauna model exists**;
+  the verdict of session 120 stands.
+- **Determinism, reload, isometric and scale audits.** Not applicable this
+  session: no code, no state, no renderer and no asset changed (documentation
+  only). Declared rather than skipped silently.
+- **Build / CI / deploy.** Documentation-only: no rebuild and no deploy are
+  requested. The commit is pushed and its CI run is recorded in the next block.
+
 ### Session 120 — documentation only: the audit behind the "real world" roadmap (2026-12-07)
 
 - **Unit of work.** None in code. The owner named three gaps in the running world

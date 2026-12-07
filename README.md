@@ -101,9 +101,12 @@ keeps Rule Zero — mechanisms, never content):
 
 **Next units, requested by the owner (2026-12-07) — a real world: people who grow,
 things that are built, animals that live.** Each session keeps Rule Zero —
-capability, never content. The dated roadmap, the audit behind it and the binding
-constraints are in
-[`project_vision.md`](./project_vision.md#open-question-and-roadmap-2026-12-07-after-session-119--building-the-world).
+capability, never content. The canonical programme — the five units in order, the
+files each one touches, the proof each one owes and the anti-patterns that would
+falsify it — is
+[`project_vision.md` §"The real-world programme (canonical, 2026-12-07)"](./project_vision.md#the-real-world-programme-canonical-2026-12-07);
+the audit behind it is the same file's §"Session 120", and the two roadmaps it
+consolidates keep their original wording for provenance.
 The owner watched the deployed world and named three things: the band **grows
 little**, it **builds nothing**, and there are **no animals at all — only flora**;
 the band, in his words, is "just walking around looking for food, interacting,

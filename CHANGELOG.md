@@ -11,6 +11,19 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Documented (2026-12-07, session 121): **one real-world programme instead of two
+  overlapping roadmaps.** Session 120's five steps and session 119's list numbered
+  the construction unit differently, so a reader had to reconcile them by hand.
+  `project_vision.md` §"The real-world programme (canonical, 2026-12-07)" now holds
+  the single ordered plan: five units (demography measurement → fauna → build verb
+  + `Structure` → visible and invented → growth as evidence), each with the files
+  it touches, the observable proof it owes, the milestone it belongs to and the
+  anti-pattern that would falsify it (fauna shipped as decoration, building shipped
+  as content, invention shipped as a cutscene, growth shipped as a dial), plus the
+  explicit prohibition on fertility dials and on objectives/scores. The two older
+  roadmaps and README §1 point at it. No code, no run, no measurement: the audits
+  re-run are cap 636, sandbox 473 and fauna 8 raw hits, all annotated in
+  `MEASURE.md`, and the demography verdict remains the next session's work.
 - Documented (2026-12-07, session 120): **the roadmap for a real world.** The
   owner named three things in the deployed world — the band does not grow, nothing
   is built, and there are no animals at all — and they were audited against the
@@ -1081,6 +1094,49 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 121 — the real-world programme is one plan, and it says what each unit owes
+
+**What was wrong.** The documents held the owner's observations and two roadmaps,
+but no single plan. Session 119 wrote a list of four steps (demography, then
+construction, then visibility/invention, then growth); session 120 inserted the
+fauna and re-numbered the cycle, noting in a blockquote that "the construction
+step is the *third* step of the cycle, not the second". A reader — or a future
+session — had to reconstruct the order from two texts that disagree on their
+numbering, and no document said *where in the repo* each step lives or *what
+falsifies* it. That is the difference between a wish list and a programme.
+
+**What was built.** Nothing in code. `project_vision.md` gains
+§"The real-world programme (canonical, 2026-12-07)": the owner's four sentences
+kept verbatim, the constitution's four clauses they map onto (a biosphere with
+producers and consumers, people who change because they lived, objects invented
+before built, growth as carrying capacity), the diagnosis in one paragraph, and a
+table of the five units with — for each — the capability, the files it lives in
+(`packages/world/src/fauna.ts`, `BodyWorld.setHerds`/`LocalSense.game`,
+`SimState.herds`, the render module; the interpreter and a new `structure.ts`; the
+demography harness), the observable proof it owes and the milestone it belongs to.
+It also states the measurement that opens the cycle (≥3 seeds × ≥1 000 days,
+`withMan`/`pregnant`/`nursing`/births/deaths by cause and age) with the two
+legitimate verdicts — **equilibrium** or **bug** — and the explicit prohibition on
+tuning a fertility constant to force a curve. The anti-patterns are written before
+the code: fauna as decoration, construction as content with named kinds,
+invention as a cutscene, growth as a dial, and — for all five — any objective,
+quest, score, unlock or win/lose condition.
+
+**What did not change.** No code, no state, no renderer, no asset, no run and no
+measurement. The demography verdict of unit 1 remains owed; the fauna's "done"
+clauses stay as §"Session 120" wrote them.
+
+**Audits (re-run, static).** Cap: 636 raw hits for `cap|MAX_|slice(|limit` in the
+three source trees, all of the annotated families, and the only
+`populationCap|MAX_ENTITIES` occurrences are the two purity-test lines that forbid
+them. Sandbox: 473 raw hits for the twelve words, all words of `question`,
+`transmission`, prose, the spawn-site `score` (a physical ranking, not a player
+score) or explicit negations ("is not a game over", "no rank that unlocks a
+conversation"). Fauna: 8 hits, all comments, a prompt example and a memory-test
+fixture. Full commands and annotations in `MEASURE.md` §"Session 121".
+
+**Documentation-only.** No rebuild and no restart are requested.
 
 ### 2026-12-07, session 120 — the three gaps are audited, and a real world has an order
 

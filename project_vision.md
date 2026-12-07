@@ -8487,6 +8487,11 @@ statement about carrying capacity, not about this mechanism.
 
 ## Open question and roadmap (2026-12-07, after session 119) — building the world
 
+> **Canonical plan:** the five units, their file-level notes, the proof each one
+> owes and the anti-patterns are consolidated at the end of this file,
+> §"The real-world programme (canonical, 2026-12-07)". This list keeps its
+> original wording for provenance only.
+>
 > **Order amended 2026-12-07 (session 120).** This roadmap was written before the
 > faunal gap was named. The binding order is now **measure → fauna → construction
 > → invention → growth as evidence**, set out in §"Session 120" below. The list
@@ -8558,6 +8563,9 @@ survival enough to be a learnable reward, or is a second hook (storage of matter
 needed first? Record the answers with numbers in `MEASURE.md` when they are known.
 
 ## Session 120 — a real world has consumers in it: the faunal gap, audited (2026-12-07)
+
+> **Canonical plan:** the programme this audit opens is consolidated at the end of
+> this file, §"The real-world programme (canonical, 2026-12-07)".
 
 **What the owner said.** Four sentences, watching the deployed world: *the band
 does not grow* (few children), *it builds nothing*, *there are no animals at all —
@@ -8729,3 +8737,104 @@ No code was written and no measurement was run: this unit is the audit and the
 roadmap, and `MEASURE.md` records it as such. The demography numbers of the
 opening step are still owed, and the fauna's "done" clauses are written down
 above so the session that builds it cannot choose easier ones.
+
+## The real-world programme (canonical, 2026-12-07)
+
+This section is the **single canonical plan** for the next phase. The two roadmaps
+above keep their original wording for provenance — §"Open question and roadmap
+(2026-12-07, after session 119)" (demography and construction) and §"Session 120"
+(the fauna and the audited order) — but a session that wants the programme reads
+*this* section. A future session that changes the order, a unit or a "done"
+clause changes it **here**, with a date and a number, and leaves the older text
+alone.
+
+**The observation (owner, 2026-12-07, watching the deployed world).** *The band
+does not grow* (few children). *It builds nothing.* *There are no animals at all
+— only flora.* And the sentence that names the symptom: *they are just walking
+around looking for food, interacting, talking, nothing else.* These are the
+owner's words, kept verbatim so no session can soften them into "the demography
+is being tuned".
+
+**What the request is, in the constitution's own words.** Not "add growth", not
+"add animals", not "add huts". Rule Zero asks for the **world that makes a
+civilisation possible**, and §"It is a sandbox" asks for **more systems, never
+more authored content**. The master prompt names four things that, read together,
+are the programme below: a biosphere with **producers and consumers** (§"Flora
+and Fauna"), **people who change because they lived** (§"Every inhabitant is an
+agent that learns for itself"), **objects invented before they are built** (§"Open
+ontology", §"The player in the world"), and **growth as a consequence of carrying
+capacity, never a cap** (§"No limit"). The Definition of done restates the same
+list: "a civilisation starts from zero and reaches a distant future … in a
+continuous run".
+
+**The diagnosis in one paragraph.** At t=0 the world is *supposed* to have no
+words, no tools, no huts, so the three observations are not by themselves a
+violation of the constitution. What they show is that the **machinery to acquire**
+those things is missing: nothing consumes the flora (a food chain with one link),
+no verb can make a thing (`create`/`bind` have no consumer), and nobody has ever
+measured whether the flat band is an equilibrium or a bug. The fourth sentence is
+the *symptom*: `BodyAction` is eleven need-driven verbs, so a body with nothing to
+hunt, nothing to make and no tool has no act left but the needs it was born with.
+The full audit table is in §"Session 120"; its verdicts are reproduction **kept**
+(uncapped and conservative, undecided until measured), construction **not built**,
+fauna **not built** (the S0 *minimal flora/fauna* clause is only half met and is
+declared debt), repertoire **kept as it is** — a verb with no measured outcome
+gives the policy noise, not a life.
+
+**The five units, in order.** One session each, one observable end-to-end
+behaviour each; the order is binding (D1, §"Session 120"). The README's §1 says
+*what each unit means* for the world; this table says *where it lives and what
+proves it*.
+
+| # | Unit | Capability | Lives in | The proof (observable "done") | Milestone |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **Demography diagnosis** | a measurement, not a change | `scripts/measure-demography.ts`, extended — never a second harness | a verdict **equilibrium** or **bug**, with numbers, on ≥3 seeds × ≥1 000 simulated days, recorded in `MEASURE.md` | S1 audit |
+| 2 | **Fauna: the biosphere has consumers** | a simulated population that grazes, is food and danger, and is perceived | a new `packages/world/src/fauna.ts`; `BodyWorld.setHerds` + `LocalSense.game`; `SimState.herds`; `apps/web/src/render/fauna.ts` | a herd thins a patch that a body then finds thinner; a take feeds the body and the herd regrows; no herd where the climate forbids it nor on water/ice; same seed ⇒ same herds at the same minute | §"Flora and Fauna", the S0 debt |
+| 3 | **The construction capability** | `create`/`bind` get their first consumer: a generic `work`/`make` verb, a `Structure` record (invented `kindId`), one physical effect hook | the interpreter (`packages/world/src/ontology.ts`), a new `structure.ts`, `packages/world/src/body.ts`, `SimState`, `apps/server/src/sim.ts` | a body with a validated rule erects a structure that **measurably** cuts what it feels (fewer cold deaths / energy lost), with no hand-written object | §"Open ontology", S2/S10 |
+| 4 | **Visible, and invented by the world** | the structure drawn as a true 2D isometric sprite, and the first construction **invented** from a failing need | `apps/web/src/render/structure.ts` (+ art in the style bible), the invention pipeline | the invention travels hypothesis → trial → measured adoption → transmission; the sprite passes the art, tiling and scale gates | S2/S8 |
+| 5 | **Growth becomes evidence** | carrying capacity rises through units 2–4; the population curve is the proof | the demography harness again | a curve that rises **because the world changed**, not because a constant moved, re-measured after every step | S6/S7 |
+
+**The measurement that opens it (unit 1 — the next session's work).** The harness
+exists and already prints most of it; it is *extended*, never duplicated. Per tick
+window: `withMan` (a fertile woman with a fertile man in reach), `pregnant`,
+`nursing`, births, infant and child deaths **by cause and age**, food and water
+reserve stress, and places held (`open`, from session 119). Run with the gateway
+off on ≥3 seeds × ≥1 000 simulated days. The verdict is one of two, and both are
+legitimate answers:
+
+- **equilibrium** — the band sits at the carrying capacity of its ground with
+  empty hands; then growth must come from units 2–4, never from a constant;
+- **bug** — `withMan` is ≈0, or conceptions never land, or children die of a cause
+  the world can see; then *that* fix is the unit and takes priority.
+
+**Forbidden**: raising `CONCEPTION_HAZARD_PER_H`, `FERTILE_FROM_YEARS`,
+`FERTILE_TO_YEARS` or any fertility parameter to "make them breed". Births stay a
+consequence of bodies, not a dial.
+
+**What would falsify each unit** (the anti-patterns, written before the code so a
+session cannot quietly ship them):
+
+- **Unit 2 shipped as decoration**: an animal that is drawn but not sensed, not
+  eaten, and that does not thin the ground a body forages. A sprite layer is as
+  forbidden as a 3D terrain pretending to be 2D (D3).
+- **Unit 3 shipped as content**: a `Structure` with a code enum of kinds, a
+  `hut`/`farm`/`wall`, a cost table with names, or a build that works without an
+  invented rule. `kindId` is an invented concept id; the recipe is a `Rule`
+  interpreted by the same interpreter.
+- **Unit 4 shipped as a cutscene**: an "invention" the code grants instead of one
+  the ontology derives from a failing need and adopts on a measured outcome.
+- **Unit 5 shipped as a dial**: any change that makes the population rise by
+  moving a constant instead of raising what the world can carry.
+- **All five**: an objective, a quest, a score, an unlock, a win/lose condition, a
+  "your village" to grow, or any UI that tells the player what to do. The
+  programme is a world, not a campaign (§"It is a sandbox").
+
+**What this programme is not.** It is not S0 re-opened as a milestone (D6: the
+fauna is the world's mechanism, not the planet's); it is not a technology tree, a
+species list with hand-written behaviours, or a building catalogue; and it does
+not reorder anything already closed.
+
+**Status (2026-12-07).** None of units 1–5 is implemented. This section is the
+audit turned into a plan; the demography measurement is the next unit, and the
+fauna's "done" clauses are already written down in §"Session 120" so the session
+that builds it cannot choose easier ones.
