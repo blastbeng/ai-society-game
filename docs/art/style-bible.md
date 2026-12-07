@@ -805,3 +805,40 @@ reads as a UI rule); identical grain for two substances.
 
 **Verification.** `apps/web/test/face.test.ts` asserts the split (body tones, distinct grains,
 cover precedence, tint). Captures: `docs/verification/face-substance-*.png`.
+## 20. Animals are drawn from their own bodies (2026-12-07, session 123)
+
+An animal is a **2D isometric sprite at the scale the simulation has**, painted by the same
+palette, the same ink and the same shadow rule as a person. Nothing is enlarged to be seen and
+nothing is shrunk to fit a herd into a frame.
+
+**Scale.** `HUMAN_HEIGHT_PX` / `BODY_REFERENCE_M` is the one conversion (`BODY_PX_PER_M`); an
+animal's shoulder height in metres is the only size input, and its in-band body scale (0.82–1.16)
+makes two animals of one herd two animals. A hare is ~12 px at the default zoom; a bison stands as
+tall as a person. The legibility floor of §"Scale" is for **people**; an animal is as big as it is.
+
+**Morphology, not a character sheet.** `ANIMAL_ART` (`apps/web/src/render/faunaart.ts`) holds, per
+species, coat/dark/light tones, torso length and depth, leg length and thickness, neck, head, ear,
+horn length and sweep (`none`/`short`/`antler`/`curved`), hump, tail and bushiness, mane and
+dapple — all as multiples of the shoulder height. It is a table of **bodies** (the same kind as
+`FAUNA_SPECIES`), never a name or a culture.
+
+**Three views, eight directions.** `animalView` uses the person's grammar (`facingOf`): east and
+west are profiles (west mirrored), the southern diagonals the front, the northern ones the back —
+an animal walking away is drawn from behind. The heading arrives in radians and is converted once
+(`facingToward`), so frame, view and mirror read one number.
+
+**The shadow is the animal's own plan view.** `paintAnimal(..., shadow=true)` paints the same body
+flattened (hump, neck, horns), tinted and laid along the light by `standingShadow` — the one
+transform a person's shade uses too. No generic ellipse, no fixed dark disc.
+
+**Walk cycle.** Four frames per stride from the herd's own phase; legs swing in antiphase and a
+knee bends. A standing animal has still legs (`moving` false), and no two animals of a herd are
+flush (per-animal step and depth jitter).
+
+**Forbidden.** A generic animal silhouette reused across species; a shadow ellipse under a bison;
+an animal scaled to fit a frame; an animal drawn without its biome's own coat tones; a herd drawn
+with legs marching in lockstep.
+
+**Verification.** `packages/world/test/fauna.test.ts` (species are biology, the ground founds a
+herd only where it can feed one) plus the capture pass of a herd in `docs/verification/`
+(session 123) against this page.

@@ -88,6 +88,7 @@ const T = {
     bornOf: 'to',
     died: 'died',
     wasHurt: 'was hurt',
+    wasBitten: 'was bitten',
     stoodBy: 'stood by',
     invented: 'worked something out:',
     rediscovered: 'brought back something the world had lost:',
@@ -167,6 +168,10 @@ const T = {
       hail: 'hail', drizzle: 'drizzle', dry: 'dry', frost: 'frost', heat: 'heat',
       dehydration: 'thirst', starvation: 'hunger', hypothermia: 'cold', hyperthermia: 'heat',
       cold: 'cold', fire: 'fire', injury: 'an injury', age: 'old age', illness: 'illness',
+      // A wound a disturbed animal laid on a body: the cause, in the body's own
+      // physical vocabulary. What the animal is called is a word the world has to
+      // invent (the lexicon), so the chronicle names only what happened.
+      animal: 'a wild animal',
       unknown: 'unknown', none: '—',
       // What two people had between them, in the body layer's own name for it.
       water: 'water', food: 'food', warmth: 'warmth', rest: 'rest', pain: 'pain',
@@ -200,6 +205,7 @@ const T = {
     bornOf: 'da',
     died: 'è morto',
     wasHurt: 'si è ferito',
+    wasBitten: 'è stato morso',
     stoodBy: 'è rimasto accanto a',
     invented: 'ha capito qualcosa:',
     rediscovered: 'ha ritrovato qualcosa che il mondo aveva perso:',
@@ -275,6 +281,7 @@ const T = {
       hail: 'grandine', drizzle: 'pioggerella', dry: 'asciutto', frost: 'gelo', heat: 'caldo',
       dehydration: 'sete', starvation: 'fame', hypothermia: 'freddo', hyperthermia: 'caldo',
       cold: 'freddo', fire: 'fuoco', injury: 'una ferita', age: 'vecchiaia', illness: 'malattia',
+      animal: 'un animale selvatico',
       unknown: 'sconosciuto', none: '—',
       water: 'l’acqua', food: 'il cibo', warmth: 'il calore', rest: 'il riposo', pain: 'il dolore',
       kin: 'il proprio sangue', knowledge: 'quello che sa fare', company: 'solo la compagnia',
@@ -699,8 +706,14 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       );
     }
     case 'injury': {
+      // A bite and a charge are both a wound from an animal, and they are not the
+      // same thing to read: the record says which (`data.bite`), because a body
+      // that was bitten by a predator and one charged by a grazer it disturbed
+      // are two different facts about the place.
+      const bite = d.bite === true;
       const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : (lang === 'it' ? 'una caduta' : 'a fall');
-      return story(`${who('bodyId')} ${t.wasHurt}`, [cause, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+      const verb = bite ? t.wasBitten : t.wasHurt;
+      return story(`${who('bodyId')} ${verb}`, [bite ? null : cause, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
     }
     case 'technique': {
       const word = typeof d.word === 'string' && d.word ? d.word : (typeof d.label === 'string' && d.label ? d.label : null);

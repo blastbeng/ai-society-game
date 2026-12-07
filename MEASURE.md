@@ -7,6 +7,99 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 123 — unit 2 of the real-world programme: the fauna (2026-12-07)
+
+- **Unit of work.** Unit 2 of `project_vision.md` §"The real-world programme
+  (canonical, 2026-12-07)": the biosphere gets **consumers**. Its "done" clauses
+  were written in §"Session 120" and are closed here. New module
+  `packages/world/src/fauna.ts`; wiring in `body.ts` (senses, forage take, fear,
+  bite, charge), `sim.ts` (`SimState.herds`), `app.ts` (`/api/world/state`),
+  `apps/web/src/render/faunaart.ts` + `render/world.ts` (the drawn layer),
+  `apps/web/src/App.tsx` / `types.ts`; tests `packages/world/test/fauna.test.ts`
+  (14 cases) and the `herds` case in `apps/server/test/sim.test.ts`.
+- **The model, in numbers.** 11 species (hare, gazelle, deer, reindeer, ibex,
+  boar, bison, camel; wolf, lion, bear) in two guilds over 7 body plans and 20
+  `HABITAT` biome entries; a species is a climate envelope (temperature, moisture,
+  productivity floor) that **filters** its biome's mix at the cell's own centre,
+  exactly as `SPECIES_CLIMATE` gates the flora. One herd cell is
+  `FAUNA.TERRITORY_TILES` 24 tiles; species and size from `herdLand`, position
+  from a `CIRCUIT_TILES` 7 Lissajous circuit over `CIRCUIT_HOURS` 9 (`herdAt`).
+  A hare ≈ 3.5 kg × `MEAT_SHARE` 0.6 × `KCAL_PER_KG_MEAT` 1500 ≈ **3 150 kcal**
+  and is the only catchable species; a bison (700 kg) is 630 000 kcal and is not,
+  which is the first real use of an invented tool and not a gap.
+- **The chain, measured end to end.** `LocalSense.graze/.game` →
+  `local()` = `food ×(1−picked)×(1−grazed)` → one `workable(here)` predicate
+  (reflex forage, will intent, group spot, `atWorkHere`) → `gameAt` in the sense
+  rank (`GAME_RANK_KCAL` 2000 / `GAME_RANK_MAX` 1.5) → in `completeAction`'s
+  forage a take on `hash4(<seed^0xf3ad, bodyId, tick, 5) < CATCH_CHANCE` 0.004,
+  the meal conserved to the calorie through `takeHerd`, then a possible charge;
+  `stepBodies` adds fear inside `THREAT_TILES` 14 and a bite inside `BITE_TILES`
+  1.3 every `BITE_MINUTES` 240 (`injury`, `cause: 'animal'`, `bite: true`). The
+  state keeps **only** `FaunaMark` (`SimState.herds`): a taken herd regrows
+  linearly over `HERD_REGROWTH_DAYS` 90. The map derives the same herd from the
+  same function per frame; `DRAWN_MAX` 6 poses per herd; the plants of a tile are
+  drawn down by the same `grazeLoss` the body forages.
+- **The audit found seven things, not none.** Six defects fixed: (1) `herdsNear`
+  enumerated the point's own cell and dropped a herd across a cell edge — it now
+  spans `r + CIRCUIT_TILES × 1.4`, the measured diagonal reach of the circuit
+  (`hypot(1.18, 0.72) ≈ 1.38`; the first correction, ×1.2, was still short) and
+  the test pins it against a brute force; (2) `gameAt` summed a whole herd and
+  divided by four — it is now one animal, distance-discounted; (3) `takeOf`
+  recorded 0.6 missing while taking the only animal — now `animals / count`; (4)
+  `createFaunaSprite` was called with a number in the `AnimalView` slot and no
+  `step` (typecheck-red by reading before CI); (5) `paintAnimal` never cleared its
+  canvas (ghosted poses); (6) the danger path and the rank used raw `herdsHere`
+  and the literals 2000/1.5 — now `threatHere`/`predatorHere` and the documented
+  parameters. Deleted: `FAUNA.STEP_MINUTES`, `SENSE_TILES`, `VIEW_TILES` (never
+  read) and an unused `SAMPLE` in `fire.test.ts`.
+- **The ripple, declared.** `workable` made small game count as workable ground,
+  so three suites that had assumed "workable == plants" were corrected to select
+  `game === 0` ground explicitly (`fire.test.ts`, `grazing.test.ts`,
+  `home.test.ts`), with the reason in a comment; `fire.test.ts` also now selects
+  its place at the same minute it reads it (the herd moves with the clock).
+- **Cap audit** (recorded command: `grep -rnE "cap|MAX_|slice\(|limit"` over
+  `packages/world/src apps/server/src apps/web/src`): **643** raw hits, all
+  annotated in earlier sessions as drawing budgets, cache sizes, phrase matches
+  (`capital`, `escape`, `cap` in prose) or test hooks; the ones this session adds
+  are 4 × `ctx.lineCap = 'round'` in `faunaart.ts` (a canvas property) and two
+  comments in `body.ts` that say "never a cap". `populationCap|MAX_ENTITIES`:
+  **0**. The only `MAX` of this unit, `FAUNA.DRAWN_MAX`, bounds poses, never
+  animals (`project_vision.md` D15).
+- **Sandbox audit** (recorded command, substring form as in every prior session):
+  **475** hits, unchanged in kind and **+0** from this session's code —
+  `objective` 0, `quest` 353 (all `question`/`request`), `mission` 30 (all
+  `transmission`), `victory` 0, `defeat` 1 (prose in `body.ts`), `score` 20 (the
+  spawn site's score and the policy batch's), `achievement` 0, `unlock` 1 (prose
+  in `app.ts`), `level up` 0, `game over` 1 (prose in `ui/extinct.ts`: a dead band
+  is explicitly not one), `campaign` 0, `chapter` 0, `ending` 69 (prose,
+  `depending`). No state machine ends the world; no UI element asks the player for
+  a goal; the idle-run test (`apps/server/test/sim.test.ts`, "grows on its own when
+  nobody is playing") is untouched and green in CI.
+- **2D-isometric audit.** No runtime 3D added: the animals are canvases drawn by
+  `faunaart.ts` into `Texture`s on the existing PixiJS sprite layers, y-sorted by
+  `depthOf(footprint)` a hair behind a body on the same tile, shadows from
+  `standingShadow` on the ephemeris (so the shape, the direction and the length
+  follow hour and season), `zIndex` per animal on its own step so no two are
+  flush. Elevation enters the drawing through the tile's `level` at the animal's
+  own tile (`isoY(..., level)`), never as a sprite offset only. `capture.mjs` now
+  reads `engine.faunaAudit()` (species, on-screen px, shadow) and
+  `engine.herdNear.length` so the scale gate is evidence, not a claim.
+- **Scale audit.** An animal's on-screen height is `shoulderM × size ×
+  BODY_PX_PER_M × zoom`, i.e. the same conversion as a human's: a hare is ~11 px
+  of body at 1× (it is 30 cm at the shoulder — a hare *is* small), a deer ~45 px,
+  a camel ~66 px, and none is ever shrunk to fit a herd: the herd is drawn
+  `DRAWN_MAX` 6 poses, never smaller animals. The human floors are unchanged
+  (`bodyPx` in the capture payload).
+- **What was not measured.** The art and visual gates need the deployed instance:
+  the screenshots of this session are taken after the CI run and the deploy, with
+  the MCP that produced them named in `README.md`. The demography was not re-run:
+  `CATCH_CHANCE` is sized so that game adds ≈ 12 kcal per gathering act beside
+  the ≈ 400 kcal of plants, and the next measurement must confirm it stays a
+  second source (declared in `project_vision.md` D13 and in README's known
+  limits). Nothing in this session was built or tested on a project host.
+- **Hosts / CI.** GitHub Actions only (`ubuntu-latest`), per the deployment rules;
+  the run of this commit is recorded in `README.md` §"Verifications".
+
 ### Session 122 — unit 1 of the real-world programme: the demography, measured (2026-12-07)
 
 - **Unit of work.** Unit 1 of `project_vision.md` §"The real-world programme

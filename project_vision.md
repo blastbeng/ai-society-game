@@ -8834,13 +8834,16 @@ fauna is the world's mechanism, not the planet's); it is not a technology tree, 
 species list with hand-written behaviours, or a building catalogue; and it does
 not reorder anything already closed.
 
-**Status (2026-12-07, session 122).** **Unit 1 is closed**: the demography was
-measured on CI (three seeds × 1 000 simulated days, gateway off) and the verdict is
-**equilibrium, not a bug** — see §"Session 122" for the numbers and for the finding
-the measurement produced (the brake is the pool of fertile women, not the ground).
-**Units 2–5 are open**, and unit 2 — the fauna — is the next session's work; its
-"done" clauses are already written down in §"Session 120" so the session that
-builds it cannot choose easier ones.
+**Status (2026-12-07, session 123).** **Units 1 and 2 are closed.** Unit 1: the
+demography was measured on CI (three seeds × 1 000 simulated days, gateway off) and
+the verdict is **equilibrium, not a bug** — see §"Session 122" for the numbers and
+for the finding the measurement produced (the brake is the pool of fertile women,
+not the ground). Unit 2: the biosphere has **consumers** — a derived, never stored
+animal population that grazes the flora a body eats, is food and danger to it, is
+perceived by it and is drawn at true scale in the 2D isometric world — see
+§"Session 123" for the model, the chain and the six defects the audit fixed.
+**Units 3–5 are open**, and unit 3 — the construction capability, `create`/`bind`
+getting their first consumer — is the next session's work.
 
 ## Session 122 — the demography verdict: equilibrium, and the brake is the pool (2026-12-07)
 
@@ -8926,3 +8929,183 @@ deaths. The label was replaced by facts (`startAlive`, `bornInRun`, `diedInRun`,
 clause of S0 (unit 2 does), does not build anything (unit 3), does not invent
 anything (unit 4) and does not claim growth (unit 5). The next unit is the fauna,
 and its "done" clauses are the ones §"Session 120" wrote down.
+
+## Session 123 — unit 2: the biosphere has consumers, and the population is derived (2026-12-07)
+
+**What this session is.** Unit 2 of §"The real-world programme (canonical,
+2026-12-07)", and only that: the fauna. The audit of session 120 found the food
+chain with one link — the tile grows plants and the band eats them, nothing grazes
+them, nothing is prey, nothing is a danger — and left the "done" clauses written
+down so this session could not choose easier ones. It closes them.
+
+**What the world gained.** `packages/world/src/fauna.ts` (a new model, one module
+like `pick.ts`) and the wiring that makes it *real*: a body's senses read it, its
+forage takes from it, a predator puts fear and a bite into it, a dangerous grazer
+charges the body working its ground, the map draws it at true scale with a shadow,
+and the only thing stored about it is what the band **took**.
+
+The model, in numbers: **11 species** in two guilds (9 grazers, 3 predators — a
+hare, gazelle, deer, reindeer, ibex, boar, bison and camel; a wolf, lion and bear)
+over **7 body plans** and **20 biome habitat entries**; a species is a climate
+envelope on temperature, moisture and a productivity floor, exactly as
+`SPECIES_CLIMATE` gates the flora, so the biome's mix is *filtered* by the cell's
+own climate and a bison on a hot desert cell is refused even where the biome lists
+one. One territory cell is `FAUNA.TERRITORY_TILES` 24 tiles; its species and size
+come from the ground at the cell's centre (`herdLand`), its position from a slow
+Lissajous circuit of `CIRCUIT_TILES` 7 over `CIRCUIT_HOURS` 9 (`herdAt`), and its
+animals from the same cell's dice. A hare weighs 3.5 kg and is worth
+3.5 × `MEAT_SHARE` 0.6 × `KCAL_PER_KG_MEAT` 1500 ≈ **3 150 kcal**; a bison is
+630 000 and is not catchable by empty hands, which is deliberately the *first real
+use of an invented tool* and not a gap.
+
+**The chain, end to end.** Simulation: `BodyWorld.setHerds` (reference comparison,
+like `setPicks`), `LocalSense.graze` and `.game`, `local()` multiplying the ground
+by `(1-picked)(1-grazed)`, one `workable(here)` predicate, `gameAt` in the sense
+rank, and inside `completeAction`'s forage branch a take on
+`hash4(...) < FAUNA.CATCH_CHANCE` 0.004 with the meal conserved to the calorie,
+then a possible charge; `stepBodies` adds fear from a predator's reach and a bite
+(`injury`, `cause: 'animal'`, `bite: true`) when one is close for
+`BITE_MINUTES`. Persistence: `SimState.herds: FaunaMark[]` — the *change* only —
+in `freshSimState`, in the normalize path (a snapshot written before it reads as
+`[]`, the `foraged` pattern) and in the digest. API: `/api/world/state` publishes
+`herds`. Renderer: `apps/web/src/render/faunaart.ts` (one painter per body plan,
+three views over eight octants, four-frame walk) and the fauna layer in
+`render/world.ts` (sorted into the object layer by footprint, `standingShadow` in
+the shadow pass, `BODY_PX_PER_M` scale, `DRAWN_MAX` 6 animals a herd, easing
+`1-exp(-dt/90)`, a 130 ms repaint budget), and the plants of a tile are drawn down
+by the same `grazeLoss` the body forages — one formula, two readers.
+
+### Verdicts of the audit (kept / fixed / deleted, with the reason)
+
+**Kept.** The species table as biology (`FaunaTraits`: mass, stature, pace,
+climate, food floor, group band, danger, catchable — no behaviour, no name of a
+culture); `HABITAT` as a *habitat* table, the same kind of fact as
+`BIOMES[biome].trees`; the herd as the population and the individual as its pose (a
+count every sense reads, no per-animal state invented for a world with no use for
+one); `takenAt` as the single regrowth formula the senses, the map and the state
+all read.
+
+**Fixed (six defects, each found by reading rather than by a red test).**
+1. `herdsNear` enumerated the cells of the point's own cell instead of the cells
+   whose *centre* could hold an animal inside the disc, so a herd standing just
+   across a cell edge was invisible to the eyes and to the hands. It now spans
+   `r + CIRCUIT_TILES × 1.4` on both axes — 1.4 because the circuit is an ellipse
+   with a second harmonic, so a herd can stand `CIRCUIT_TILES · hypot(1.18, 0.72)
+   ≈ 1.38 · CIRCUIT_TILES` from its centre on the diagonal (the first correction
+   used 1.2 and left a ring a tile and a half wide blind; the test's brute-force
+   comparison is what pins the bound) — and the test compares it with a brute
+   force over the whole neighbourhood.
+2. `gameAt` summed the whole herd and divided by four — a sense promising a whole
+   herd where a body with empty hands can take one animal, sending somebody to walk
+   for a meal never on offer. It is now **one animal**, discounted by distance.
+3. `takeOf` recorded `TAKE_MAX` (0.6) missing while taking the only animal of a
+   herd of one: the state disagreed with the animals. The share that leaves is now
+   `animals / count`, bounded by 1, so regrowth restores exactly what was lost.
+4. The renderer called `createFaunaSprite(look, octant, step)` where the signature
+   is `(look, view, octant, step)` — a number in an `AnimalView` slot and `step`
+   missing (typecheck red before CI ever saw it).
+5. `paintAnimal` never cleared its canvas, so a repaint ghosted the previous pose.
+6. The body's danger path and the sense rank used raw `herdsHere` + `threatAt` and
+   the literals 2000 / 1.5; they now go through `threatHere`/`predatorHere` and
+   `FAUNA.GAME_RANK_KCAL`/`GAME_RANK_MAX`. The chronicle also printed `animal` raw
+   and could not tell a bite from a charge: it has labels in both languages, a
+   `wasBitten` verb and a `data.bite` branch.
+
+**Fixed, and it rippled: `workable`.** One predicate —
+walkable **and** (`food > BODY.EDIBLE_FOOD` **or** `game > 0`) — is now the single
+answer the reflex forage, the will's forage intent, the group's spot and
+`atWorkHere` read, so they cannot disagree about whether a place is worth standing
+on. Three suites that had quietly assumed "workable == plants" were corrected
+instead of worked around: `fire.test.ts` and the `home`/`grazing` strip tests now
+select ground **explicitly free of game** (`game === 0`, or skip when `game > 0`),
+with the reason in a comment — a bare patch with a hare on it is not a barren
+patch. `fire.test.ts` also selects its place at the same minute it later reads.
+
+**Deleted.** `FAUNA.STEP_MINUTES`, `FAUNA.SENSE_TILES` and `FAUNA.VIEW_TILES` were
+never read by any module (each was superseded by `REFRESH_MINUTES`, the sensing
+grid and the drawing's own view) and an unused `SAMPLE` constant in
+`fire.test.ts`; dead parameters are a lie about what the code obeys.
+
+### Decisions (binding, dated 2026-12-07)
+
+**D10 — the animal population is derived, never stored; a `FaunaMark` is the whole
+state.** A herd is a pure function of the seed, its territory cell and the minute,
+on the server and in every browser, so an infinite world holds an infinite fauna at
+no cost in memory and a replay draws the same animals at the same minute. Only what
+the world **changed** is state: the mark of a take, exactly as a `PickMark` records
+a picked plant. A session that stores herds has broken §"No limit" and the
+determinism contract.
+
+**D11 — grazing is present tense; only a take is history.** `grazeLoss` says what
+the animals standing there now take from a tile, and nothing remembers that a herd
+was here an hour ago. A meadow a herd has left is the meadow it is. The alternative
+— the ground remembering grazing — was the open question of session 120 and is
+rejected for a measured reason: a band must not starve for a cause it cannot see
+(a mark would need its own regrowth, its own state and its own explanation in the
+chronicle, and the sward's own productivity already regenerates through the
+flora's season), while a **take** does regrow (`HERD_REGROWTH_DAYS` 90, linear) and
+must be recorded, because the meat that left is a fact about the world.
+
+**D12 — species are a physical classification in code, and the question of records
+is answered the same way for flora and fauna, later.** As with `TreeSpecies`, a
+species is biology: mass, stature, pace, envelope, group band, danger. What the
+world *names* it is a record of the lexicon and is not written here. The open
+question "table or record?" (asked for the flora in session 28 and repeated for the
+fauna in session 120) is deliberately **not** answered by two different answers in
+two modules: when the ontology holds species, it will hold them for both, in the
+unit that is about the ontology and not about the animals.
+
+**D13 — danger is reflex-only until a fauna policy exists, and is declared.**
+A wolf does not choose whom to stalk: it is felt at `THREAT_TILES` 14 (fear
+`0.015`/min), it bites within `BITE_TILES` 1.3 when a body has been near for
+`BITE_MINUTES` 240 (`BITE_INJURY` 0.22), and a dangerous grazer charges a body
+working its ground at `CHARGE_PER_MIN` 0.00002 per minute (`CHARGE_INJURY` 0.18).
+That is the same rule as the body's own reflexes: the deterministic layer is the
+body, the mind is a later layer. The day a fauna policy exists, the choice of prey
+moves there and this reflex becomes the fallback — not before.
+
+**D14 — one `workable` predicate, and tests must say which ground they mean.** A
+place is worth standing on if it is walkable and has either plants or game. The
+reflex, the will, the group and `atWorkHere` read that one function; a suite that
+needs plants-only ground selects it explicitly rather than assuming the predicate's
+meaning. (The three corrections above are the price of the old assumption.)
+
+**D15 — `DRAWN_MAX` is a drawing budget, never a population cap.** A herd of 22
+reindeer is 22 animals to every sense, every take and every count; the map draws at
+most 6 poses of it, and never a smaller animal (§"Scale, legibility and following
+an NPC"). The cap audit shows it as the only `MAX` in this unit and it limits
+sprites, not existence.
+
+### What this session does not do (declared, not hidden)
+
+- **No fauna policy.** A mind still orders "forage" and the body takes what the
+  ground under that act offers; nobody chooses to *hunt*. The verb is the next
+  unit's business (a tool is what makes a deer food at all).
+- **Fire takes the sward, not the herd**: a burn removes the plants a grazer would
+  eat, and no animal dies of it yet.
+- **The sensed herd is up to `REFRESH_MINUTES` 20 stale** (the block cache): the
+  animals move 0.35–0.6 m/min, so the error is a few tiles against a
+  `THREAT_TILES` of 14 — declared, not corrected, and the map itself is per-frame.
+- **`camp.ts` still counts plant productivity as "fed"**; game is a second source
+  and the camp's own accounting has not been taught about it.
+- **No predator population dynamics**: a wolf herd does not eat the deer herd it
+  shares a cell with. Predation is on bodies only, for now.
+
+**Verification.** `packages/world/test/fauna.test.ts` (new, 14 cases in six
+groups): same seed ⇒ same herd at the same minute and the same ground; a different
+seed founds a different world; `herdsNear` finds a herd across a cell edge and
+agrees with a brute force; no herd on water, ice or a bare summit, including the
+water the spawn guarantees within reach; a grazer thins the sward under it and
+nothing past its reach; a predator grazes nothing; thin ground with small game is
+workable; a take feeds the body to the calorie, the population falls, it regrows in
+a straight line on the documented days, and two takes compound instead of adding; a
+predator puts fear in a body from its own radius; a big dangerous grazer frightens
+more than it feeds; and the model imports nothing from `BODY` (nothing here is a
+mind). `apps/server/test/sim.test.ts` proves the marks survive a save and a reload
+with the same digest and that a snapshot written before `herds` reads as `[]`. The
+suite runs only in GitHub Actions CI and the run's id and counts are recorded in
+`README.md` and `MEASURE.md` once it is green; the art gate is style-bible §20 with
+the captures of the fauna layer.
+
+**The next unit is 3, the construction capability**, and `create`/`bind` finally get
+their consumer.

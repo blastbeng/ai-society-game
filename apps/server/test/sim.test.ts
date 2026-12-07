@@ -266,6 +266,30 @@ describe('the physical chronicle', () => {
     expect(createRuntime(legacy).sim.foraged).toEqual([]);
   });
 
+  it('keeps the herds the band has taken from: in the state, in the digest, across a save', () => {
+    const rt = createRuntime(worldRow(7));
+    // A take is a fact the world keeps, written where the body layer writes it
+    // (`takeHerd`), so the state carries one exactly as a day of hunting would.
+    const at = rt.row.tick;
+    rt.sim.herds.push({ cx: 2, cy: 3, at, taken: 0.25, kcal: 900 });
+    expect(rt.sim.herds).toHaveLength(1);
+
+    const saved = prepareSave(rt);
+    const reloaded = createRuntime(saved);
+    expect(reloaded.sim.herds).toEqual(rt.sim.herds);
+    // The meal is part of what the world is: the digest covers it, so a replay
+    // that lost the herd is a different world and says so.
+    expect(stateDigest(reloaded.row, reloaded.sim, 10)).toBe(stateDigest(rt.row, rt.sim, 10));
+
+    // A snapshot written before the band could take game is a world where it
+    // never had: an empty list, never an invented past.
+    const legacy = JSON.parse(JSON.stringify(saved)) as WorldRow;
+    const parsed = JSON.parse(legacy.sim_state) as SimState;
+    delete (parsed as unknown as Record<string, unknown>).herds;
+    legacy.sim_state = JSON.stringify(parsed);
+    expect(createRuntime(legacy).sim.herds).toEqual([]);
+  });
+
   it('has a spawn in the same green place at t=0', () => {
     const spawn = spawnFor(1);
     expect(['grassland', 'meadow', 'forest']).toContain(spawn.biome);
@@ -294,6 +318,9 @@ describe('the physical chronicle', () => {
     // first quiet hour any of them lives is what changes it.
     // `foraged` is the ground nobody has eaten yet: the biosphere at t=0 is the
     // one the seed grew, and a mark is the record of a meal, never of a plant.
+    // `herds` is the same for the animals: the population is derived from the
+    // seed, the cell and the minute (`herdAt`), so the state keeps no animal at
+    // all — only the herds the band has taken from, and at t=0 none.
     // `talks` is the conversations *in force*, and at t=0 nobody has opened one:
     // an empty list, which is the honest shape of a band that has not yet stood
     // still long enough to speak to anybody.
@@ -305,14 +332,15 @@ describe('the physical chronicle', () => {
     // not culture. A place is taken and left (session 89); it is never invented.
     expect(keys).toEqual([
       'bandSkipped', 'bodies', 'camps', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings',
-      'ground', 'groundSeq', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy', 'prevCategory',
-      'prevTemp', 'prevWind', 'soil', 'talks', 'wetRun',
+      'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy',
+      'prevCategory', 'prevTemp', 'prevWind', 'soil', 'talks', 'wetRun',
     ]);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
       ['id', 'regardedAt', 'sentAt', 'since', 'strainedSince', 'until', 'x', 'y'],
     );
     expect(rt.sim.foraged).toEqual([]);
+    expect(rt.sim.herds).toEqual([]);
     expect(rt.sim.fires).toEqual([]);
     expect(rt.sim.fireSeq).toBe(1);
     expect(rt.sim.ground).toEqual([]);

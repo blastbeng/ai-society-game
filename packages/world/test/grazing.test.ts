@@ -31,6 +31,10 @@ function richTile(world: BodyWorld, seed: number): { x: number; y: number; food:
       const ty = Math.round(spawn.y) + dy;
       const sense = world.local(tx, ty);
       if (!sense.walkable || sense.water || sense.food < 0.3) continue;
+      // A patch of *plants*, not a herd's ground: the animals are a different
+      // mechanism (they thin the sward through `grazeLoss`, and small game makes
+      // thin ground workable), and this suite is the picking formula alone.
+      if (sense.game > 0) continue;
       if (!best || sense.food > best.food) best = { x: tx, y: ty, food: sense.food };
     }
   }

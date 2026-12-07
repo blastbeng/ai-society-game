@@ -5,7 +5,7 @@ import {
   learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   keptCompany, releaseTalk, talkMinutes,
-  type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
+  type Body, type BodyEvent, type BodyView, type ClimateForcing, type FaunaMark, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
@@ -130,6 +130,17 @@ export interface SimState {
    * a body pays for is the visit the state records.
    */
   foraged: PickMark[];
+  /**
+   * The herds the band has taken from (unit 2 of the real-world programme).
+   *
+   * Like `foraged`, it is the **change** only: the population of the planet is a
+   * pure function of the seed, the territory cell and the minute (`herdAt`), so
+   * what the state keeps is where the band has eaten, and the animals themselves
+   * are derived — a world that is infinite cannot be stored as a list of its
+   * animals. In the snapshot, in the digest and handed to the body layer by
+   * reference, so a take inside the tick is a take the save keeps.
+   */
+  herds: FaunaMark[];
   /**
    * What the band has learned from living (S5): one network, shared by every
    * body, and the training pool its steps are drawn from.
@@ -263,6 +274,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     // Nobody has eaten yet, so no ground is thinner: the world at t=0 is the
     // biosphere the seed grew.
     foraged: [],
+    // And no herd has lost an animal: the animals at t=0 are the ones the ground
+    // founds (`herdAt`), and the first take is the first mark.
+    herds: [],
     // The band's policy at t=0: the seed's tabula rasa. Every body of the band
     // proposes from it, and the first quiet hour any of them lives changes it.
     policy: freshWorldPolicy(seed),
@@ -383,6 +397,10 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         // never eaten there: the past is not invented, and the first patch it
         // strips is its first mark.
         foraged: Array.isArray(parsed.foraged) ? parsed.foraged : [],
+        // A snapshot written before the band could take game is a world where it
+        // never had: the past is not invented, and the first herd it takes from
+        // is its first mark.
+        herds: Array.isArray(parsed.herds) ? parsed.herds : [],
         // A snapshot written before the band learned from its own life is a
         // band at its first weights: the past is not invented, and the next hour
         // it lives is its first experience.
@@ -949,6 +967,10 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // take inside the tick is written to the list the snapshot saves — the world
   // cannot eat a patch and forget that it did.
   rt.bodyWorld.setPicks(rt.sim.foraged);
+  // The herds the band has taken from, handed in the same way: the animals the
+  // senses read and the map draws are derived from the seed, and the only thing
+  // the world keeps about them is what was taken.
+  rt.bodyWorld.setHerds(rt.sim.herds);
   // The band decides from the policy the snapshot holds (S5): the same weights
   // the digest covers, so a replay decides the same lives. A training step taken
   // inside the tick mutates this very record, which is why it is handed in by

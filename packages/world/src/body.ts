@@ -1,4 +1,4 @@
-import { BODY, CAMP, DECAY, FIRE, FLORA, MOURN, NORM, POLICY, TALK, WORLD } from './params';
+import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
@@ -13,6 +13,11 @@ import { groundFood } from './biomes';
 import { bearingFactor } from './material';
 import { burntAt, fireHeatAt, type Fire } from './fire';
 import { lossAt, type PickMark } from './pick';
+import {
+  FAUNA_SPECIES, catchableWithin, chargerWithin, faunaIndex, gameAt, grazeLoss, herdLand, herdsNear,
+  predatorWithin, takeOf, threatAt, takenAt,
+  type FaunaMark, type FaunaSpecies, type Herd, type HerdLand,
+} from './fauna';
 import { WaterReach, type WaterKind } from './waterreach';
 import { BodyGrid, SENSE_RADIUS_TILES, perceive, type BodySignal, type PerceivedBody, type Posture } from './perception';
 import type { Intention } from './will';
@@ -586,6 +591,19 @@ export interface BodyEnvironment {
 export interface LocalSense {
   /** Flora productivity of this tile in [0, ~1.4]; food is what grows. */
   food: number;
+  /**
+   * The share of the ground cover the herds standing here have grazed, 0..1.
+   * It is already taken out of `food` — the meadow a herd is on is thinner for
+   * the body too, never thin on the screen and full under the feet — and it is
+   * kept so the map and the sheet can say why.
+   */
+  graze: number;
+  /**
+   * The meal one catchable animal within reach here is worth, kcal: 0 where
+   * there is no small game. It is a *potential*, read by the decision to rank a
+   * gathering place, never a promise the take has to honour.
+   */
+  game: number;
   canopy: number;
   shelter: number;
   water: boolean;
@@ -644,6 +662,22 @@ export class BodyWorld {
   private picks = new Map<string, PickMark>();
   /** The canonical list of the marks above: the same objects, for the state. */
   private pickList: PickMark[] = [];
+  /**
+   * The herds the world holds (unit 2 of the real-world programme), as the
+   * *change* only: a `FaunaMark` is a herd the band has taken from, exactly as a
+   * `PickMark` is ground it has eaten. The population itself is a pure function
+   * of the seed, the cell and the minute (`herdAt`), so it is never stored — the
+   * world is infinite and a snapshot keeps what the world changed, not the world.
+   *
+   * Handed in by reference, like the picks: a take inside the tick is written to
+   * the list the snapshot saves.
+   */
+  private herdMarks = new Map<string, FaunaMark>();
+  private herdMarkList: FaunaMark[] = [];
+  /** The ground each territory cell founds: a cache of `herdLand`, per cell. */
+  private herdLandCache = new Map<string, HerdLand>();
+  /** What stands around a block of ground, cached for `FAUNA.REFRESH_MINUTES`. */
+  private herdBlocks = new Map<string, { tick: number; herds: Herd[] }>();
   /** The simulated minute the senses are read at: a scar regrows with it. */
   now = 0;
   /**
@@ -764,6 +798,10 @@ export class BodyWorld {
     this.routes.clear();
     this.routeMiss.clear();
     this.losCache.clear();
+    // The herds stand on the ground: moved ground means moved animals, so the
+    // cells and the blocks that found them are read again.
+    this.herdLandCache.clear();
+    this.herdBlocks.clear();
     this.water = new WaterReach(this.seed, next);
   }
 
@@ -866,6 +904,153 @@ export class BodyWorld {
       this.pickList[write++] = m;
     }
     this.pickList.length = write;
+  }
+
+  /**
+   * Take the herds the band has taken from. Comparison by reference, like the
+   * picks: the state replaces the list and the body layer indexes it.
+   */
+  setHerds(marks: readonly FaunaMark[] | undefined): void {
+    const next = (marks ?? []) as FaunaMark[];
+    if (next === this.herdMarkList) return;
+    this.herdMarkList = next;
+    this.herdMarks = faunaIndex(next);
+    // A herd that lost an animal is a different herd: every cached reading of
+    // what stands where is dropped, so the next sense is the herd as it is.
+    this.herdBlocks.clear();
+  }
+
+  /** The herd marks the state carries, in the order they were made. */
+  herdsOf(): readonly FaunaMark[] {
+    return this.herdMarkList;
+  }
+
+  /** The ground one cell founds, memoised: a pure function of the seed. */
+  private landOf(cx: number, cy: number): HerdLand {
+    const key = `${cx},${cy}`;
+    let land = this.herdLandCache.get(key);
+    if (!land) {
+      land = herdLand(this.seed, cx, cy, this.shifts);
+      this.herdLandCache.set(key, land);
+      if (this.herdLandCache.size > FAUNA.BLOCK_CACHE) {
+        const oldest = this.herdLandCache.keys().next().value as string;
+        this.herdLandCache.delete(oldest);
+      }
+    }
+    return land;
+  }
+
+  /**
+   * What herds stand around a point now.
+   *
+   * One query shared by a body's senses, the map and the danger a body feels:
+   * the animals a viewer sees and the animals a body can take are the same
+   * animals, or the world would have two faunas. It is a cache of a pure
+   * function, keyed by a block of ground and rebuilt when `REFRESH_MINUTES` of
+   * simulated time have passed — the same pace at which a herd takes a step.
+   */
+  herdsHere(x: number, y: number): Herd[] {
+    const g = FAUNA.SENSE_GRID_TILES;
+    const gx = Math.floor(x / g);
+    const gy = Math.floor(y / g);
+    const key = `${gx},${gy}`;
+    const hit = this.herdBlocks.get(key);
+    if (hit && Math.abs(this.now - hit.tick) < FAUNA.REFRESH_MINUTES) return hit.herds;
+    const cx = gx * g + g / 2;
+    const cy = gy * g + g / 2;
+    // The radius a block must answer for is the half-diagonal of the block plus
+    // the farthest reach any reader has (a predator is felt at `THREAT_TILES`):
+    // a tile in the block's corner is `g/√2` from its centre, and a cache that
+    // answered only for `g/2` left the corners blind.
+    const herds = herdsNear(
+      this.seed, cx, cy, g * 0.7072 + FAUNA.THREAT_TILES, this.now, this.herdMarks, this.landOf,
+    );
+    this.herdBlocks.set(key, { tick: this.now, herds });
+    if (this.herdBlocks.size > FAUNA.BLOCK_CACHE) {
+      const oldest = this.herdBlocks.keys().next().value as string;
+      this.herdBlocks.delete(oldest);
+    }
+    return herds;
+  }
+
+  /** What the herds standing here have grazed of the ground cover, 0..1, now. */
+  grazedHere(x: number, y: number): number {
+    return grazeLoss(this.herdsHere(x, y), x, y);
+  }
+
+  /** The meal one catchable animal within reach here is worth, kcal. */
+  gameHere(x: number, y: number): number {
+    return gameAt(this.herdsHere(x, y), x, y);
+  }
+
+  /** How much of a threat a predator is here, 0..1 (fear, before a bite). */
+  threatHere(x: number, y: number): number {
+    return threatAt(this.herdsHere(x, y), x, y);
+  }
+
+  /** The herd a body with empty hands could take one animal from, if any. */
+  catchableHere(x: number, y: number, tiles: number): Herd | null {
+    return catchableWithin(this.herdsHere(x, y), x, y, tiles);
+  }
+
+  /** The predator close enough to bite a body here, if any. */
+  predatorHere(x: number, y: number, tiles: number): Herd | null {
+    return predatorWithin(this.herdsHere(x, y), x, y, tiles);
+  }
+
+  /** The dangerous grazer whose ground is being worked here, if any. */
+  chargerHere(x: number, y: number, tiles: number): Herd | null {
+    return chargerWithin(this.herdsHere(x, y), x, y, tiles);
+  }
+
+  /**
+   * Take small game from a herd.
+   *
+   * The matter leaves the herd and arrives, to the calorie, in the caller's
+   * hands; the mark records what is missing and grows back at the herd's own
+   * pace, exactly as a `PickMark` does for the ground. Grown-back marks are
+   * swept like picks — compaction, never a cap.
+   */
+  takeHerd(herd: Herd, tick: number): number {
+    const { taken, kcal } = takeOf(herd);
+    const key = `${herd.cx},${herd.cy}`;
+    const known = this.herdMarks.get(key);
+    const gone = known ? takenAt(known, tick) : 0;
+    // `taken` is a share of the herd as it stands now, which is what is left
+    // after what already left it: the missing share compounds, it does not add.
+    const missing = 1 - (1 - gone) * (1 - taken);
+    if (known) {
+      known.taken = missing;
+      known.at = tick;
+      known.kcal = kcal;
+      this.compactHerds(tick);
+    } else {
+      const mark: FaunaMark = { cx: herd.cx, cy: herd.cy, at: tick, taken: missing, kcal };
+      this.herdMarks.set(key, mark);
+      this.herdMarkList.push(mark);
+      this.compactHerds(tick);
+    }
+    // What stands there is smaller now: a reading taken before the take is a
+    // reading of a herd that no longer exists.
+    this.herdBlocks.clear();
+    return kcal;
+  }
+
+  private lastHerdSweep = -Infinity;
+
+  private compactHerds(tick: number): void {
+    if (!this.herdMarkList.length || tick - this.lastHerdSweep < BODY.PICK_SWEEP_MINUTES) return;
+    this.lastHerdSweep = tick;
+    const minutes = FAUNA.HERD_REGROWTH_DAYS * WORLD.MINUTES_PER_DAY;
+    let write = 0;
+    for (const m of this.herdMarkList) {
+      if (tick - m.at >= minutes) {
+        this.herdMarks.delete(`${m.cx},${m.cy}`);
+        continue;
+      }
+      this.herdMarkList[write++] = m;
+    }
+    this.herdMarkList.length = write;
   }
 
   routeFor(bodyId: string): { goal: string; path: Array<{ x: number; y: number }> } | null {
@@ -1132,9 +1317,13 @@ export class BodyWorld {
     // cached with it: the same tile grows back while a body stands there, so the
     // pure sense stays the pure sense and the meal is read at the minute it is
     // read. A tile nobody has eaten costs nothing.
-    if (!this.picks.size) return sense;
-    const picked = this.pickedHere(x, y);
-    return picked > 0 ? { ...sense, food: sense.food * (1 - picked) } : sense;
+    const picked = this.picks.size ? this.pickedHere(x, y) : 0;
+    // What the herds have grazed is applied for the same reason and read from
+    // the same present: a herd is where it stands now, never a history.
+    const grazed = this.grazedHere(x, y);
+    const game = this.gameHere(x, y);
+    if (picked <= 0 && grazed <= 0 && game <= 0) return sense;
+    return { ...sense, food: sense.food * (1 - picked) * (1 - grazed), graze: grazed, game };
   }
 }
 
@@ -1187,6 +1376,10 @@ function localSense(world: BodyWorld, x: number, y: number): LocalSense {
   const green = 1 - burnt;
   return {
     food: groundFood(t.biome, t.moisture, !!t.water) * green,
+    // The herds are read at the minute they are read, never cached with the
+    // ground (see `local`): the pure sense carries none of them.
+    graze: 0,
+    game: 0,
     canopy: canopy * green,
     shelter: clamp(canopy * 0.75 + relief + (t.shrub ? 0.1 : 0) + (t.rock ? 0.12 : 0), 0, 1),
     water: !!t.water,
@@ -1636,13 +1829,29 @@ function scan(
       const sense = world.local(x, y);
       if (!test(sense)) continue;
       // Prefer the nearest, then the richest ground; the tie-break is the
-      // body's own bearing, so two bodies choose differently.
-      const rank = radius - sense.food * 0.8;
+      // body's own bearing, so two bodies choose differently. A place where a
+      // herd stands is worth a few tiles more, in proportion to the meal one
+      // animal there is worth — never enough to send a body past better ground
+      // (both the scale and the cap are documented parameters).
+      const game = Math.min(FAUNA.GAME_RANK_MAX, sense.game / FAUNA.GAME_RANK_KCAL);
+      const rank = radius - sense.food * 0.8 - game;
       if (!best || rank < best.rank) best = { x, y, sense, rank };
     }
     if (best) return { x: best.x, y: best.y, sense: best.sense };
   }
   return null;
+}
+
+/**
+ * Whether ground can be worked for food here: plants worth picking **or** small
+ * game worth taking.
+ *
+ * One predicate for the reflex scan, the will's order, the group's choice and
+ * the walk's arrival (`atWorkHere`): a herd makes a patch a larder even where the
+ * sward is thin, and four copies of that rule would be four different worlds.
+ */
+function workable(here: { walkable: boolean; food: number; game: number }): boolean {
+  return here.walkable && (here.food > BODY.EDIBLE_FOOD || here.game > 0);
 }
 
 /**
@@ -1823,15 +2032,15 @@ function takeQuietVerb(
   body: Body,
   tick: number,
   verb: BodyAction,
-  here: { walkable: boolean; food: number; shelter: number; water: boolean },
+  here: { walkable: boolean; food: number; game: number; shelter: number; water: boolean },
 ): { action: BodyAction; goalX: number | null; goalY: number | null; minutes: number } | null {
   switch (verb) {
     case 'idle':
       return { action: 'idle', goalX: null, goalY: null, minutes: BODY.WANDER_MINUTES };
     case 'forage': {
-      const spot = here.walkable && here.food > BODY.EDIBLE_FOOD
+      const spot = workable(here)
         ? { x: Math.round(body.x), y: Math.round(body.y) }
-        : scan(world, body, (s) => s.walkable && s.food > BODY.EDIBLE_FOOD);
+        : scan(world, body, workable);
       if (!spot) return null;
       return { action: 'forage', goalX: spot.x, goalY: spot.y, minutes: BODY.DECISION_MINUTES };
     }
@@ -2201,9 +2410,12 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         return order('drink', aim.x, aim.y, BODY.TRAVEL_LIMIT_MINUTES);
       }
       case 'forage': {
-        const spot = pointed && pointed.sense.walkable && pointed.sense.food > 0.16
+        // The mind names a place, not a plant: a ground worth working is the
+        // body's own rule (`workable`), so an order to gather where a herd
+        // stands is as valid as an order to gather where the sward is thick.
+        const spot = pointed && workable(pointed.sense)
           ? { x: pointed.x, y: pointed.y }
-          : scan(world, body, (sense) => sense.walkable && sense.food > 0.16);
+          : scan(world, body, workable);
         if (!spot) return false;
         return order('forage', spot.x, spot.y, intent.minutes);
       }
@@ -2278,7 +2490,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
           // be a promise to nobody. It waits for hands that are free.
           if (body.handKcal >= BODY.SHARE_MIN_KCAL) return false;
           if (energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) return false;
-          const patch = scan(world, body, (sense) => sense.walkable && sense.food > 0.16);
+          const patch = scan(world, body, workable);
           if (!patch) return false;
           body.shareOf = named.id;
           body.handFor = named.id;
@@ -2425,7 +2637,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     // ground still has food on it — remembered by the practice when nobody is
     // agreeing any more.
     const agreed = sharedSpot('forage', 'body.energy');
-    if (agreed && world.local(agreed.x, agreed.y).food > BODY.EDIBLE_FOOD) {
+    if (agreed && atWorkHere(world, 'forage', agreed.x, agreed.y)) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = 'forage';
       body.goalX = agreed.x;
@@ -2433,7 +2645,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       body.actionUntil = tick + BODY.DECISION_MINUTES;
       return;
     }
-    const spot = scan(world, body, (s) => s.walkable && s.food > BODY.EDIBLE_FOOD);
+    const spot = scan(world, body, workable);
     if (spot) {
       body.action = 'forage';
       body.goalX = spot.x;
@@ -2680,7 +2892,11 @@ function stepDistance(body: Body, to: Tile, dtMinutes: number): number {
 export function atWorkHere(world: BodyWorld, action: BodyAction, x: number, y: number): boolean {
   const here = world.local(Math.round(x), Math.round(y));
   if (action === 'drink') return here.waterNear || (here.water && here.waterDepth <= BODY.DRINK_DEPTH_M);
-  if (action === 'forage') return here.walkable && here.food > BODY.EDIBLE_FOOD;
+  // Ground worth working is ground with plants on it *or* small game: a body
+  // with empty hands can hunt where the sward is thin, and that is what makes a
+  // herd a place to walk to instead of a thing to look at. One rule for the walk
+  // and the choice (`workable`), never a second copy that drifts.
+  if (action === 'forage') return workable(here);
   return false;
 }
 
@@ -3301,7 +3517,18 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     const factor = modifierFactor(body, 'forage.kcal', tick);
     // Digging, gathering and carrying it back is work: more than walking.
     noteEffort(body, tick, BODY.FORAGE_LOAD_TILES);
-    const gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
+    let gained = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY * factor;
+    // Small game standing on this ground (unit 2 of the real-world programme):
+    // the same act, the same handful, and a meal that is meat. A body with empty
+    // hands takes only what empty hands can take (`catchable`), the die is thrown
+    // once per act and per body so two bodies at one place are not the same
+    // hunter, and what leaves the herd arrives here to the calorie
+    // (`world.takeHerd`), never conjured beside it.
+    const prey = world.catchableHere(Math.round(body.x), Math.round(body.y), FAUNA.GRAZE_TILES);
+    if (prey) {
+      const roll = hash4(world.seed ^ 0xf3ad, hashId(body.id), Math.floor(tick), 5);
+      if (roll < FAUNA.CATCH_CHANCE) gained += world.takeHerd(prey, tick);
+    }
     // A body failing beside the picker eats first, out of the same handful: the
     // meal is divided at the patch it grew on, before it becomes anybody's store
     // (S4). What is left is the picker's, and what moved between the two bonds
@@ -3347,6 +3574,28 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     // gathering is judged on the meal. Sharing is therefore never free in the
     // measurement a body learns from.
     noteOutcome(body, 'forage.kcal', mine, tick);
+    // A disturbed animal on the ground a body is working may charge it: an
+    // injury with a physical cause, not a mood. The die is thrown per body and
+    // per act, scaled by the animal's own danger and by how many stand there, so
+    // a lone ibex is not a herd of bison. It is reflex only — no animal chooses
+    // whom to charge until a fauna policy exists, and that is declared, not
+    // hidden (see `project_vision.md`).
+    const charger = world.chargerHere(Math.round(body.x), Math.round(body.y), FAUNA.DANGER_RADIUS_TILES);
+    if (charger) {
+      const traits = FAUNA_SPECIES[charger.species];
+      const roll = hash4(world.seed ^ 0xc4a2, hashId(body.id), Math.floor(tick), 9);
+      if (roll < traits.danger * charger.count * FAUNA.CHARGE_PER_MIN * BODY.FORAGE_MINUTES) {
+        const harm = clamp(traits.danger * FAUNA.CHARGE_INJURY * (0.6 + roll * 12), 0, 1);
+        body.injury = clamp(body.injury + harm, 0, 1);
+        body.health = clamp(body.health - harm * 0.5, 0, 1);
+        events.push({
+          kind: 'injury',
+          bodyId: body.id,
+          severity: round(harm, 3),
+          data: { cause: 'animal', x: round(body.x, 1), y: round(body.y, 1) },
+        });
+      }
+    }
   }
   body.action = 'idle';
   body.engaged = false;
@@ -3740,6 +3989,36 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
         severity: round(body.injury, 3),
         data: { cause: 'fire', x: round(body.x, 1), y: round(body.y, 1) },
       });
+    }
+    // Predators (unit 2 of the real-world programme). What a predator does to a
+    // body is physical: it puts fear in it from a distance, and it bites what
+    // comes within reach. The bite is thrown once per body per `BITE_MINUTES`
+    // spent within reach — scaled by the animal's own danger and by how many
+    // stand there — so a body beside a wolf is not mauled on every tick. Reflex
+    // only: no predator chooses whom to stalk until a fauna policy exists, and
+    // that is declared here rather than hidden.
+    // One path for both readings: the methods wrap the same `herdsHere` the
+    // senses and the map use, so fear and a bite can never come from two
+    // different faunas.
+    const threat = world.threatHere(body.x, body.y);
+    if (threat > 0) body.fear = clamp(body.fear + threat * FAUNA.FEAR_PER_MIN * dtMinutes, 0, 1);
+    const hunter = world.predatorHere(body.x, body.y, FAUNA.BITE_TILES);
+    if (hunter) {
+      const traits = FAUNA_SPECIES[hunter.species];
+      const roll = hash4(world.seed ^ 0xb17e, hashId(body.id), Math.floor(tick * 60), 3);
+      const perMinute = (traits.danger * Math.min(1, hunter.count / 2)) / FAUNA.BITE_MINUTES;
+      if (roll < perMinute * dtMinutes) {
+        const harm = clamp(traits.danger * FAUNA.BITE_INJURY * (0.6 + roll * 12), 0, 1);
+        body.injury = clamp(body.injury + harm, 0, 1);
+        body.health = clamp(body.health - harm * 0.5, 0, 1);
+        body.fear = clamp(body.fear + 0.35, 0, 1);
+        events.push({
+          kind: 'injury',
+          bodyId: body.id,
+          severity: round(harm, 3),
+          data: { cause: 'animal', bite: true, x: round(body.x, 1), y: round(body.y, 1) },
+        });
+      }
     }
     const heatKcal = (huddleW * dtMinutes * 60) / 4184;
     if (heatKcal > 0) {

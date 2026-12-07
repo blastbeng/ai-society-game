@@ -315,6 +315,24 @@ export interface PickMarkView {
   picked: number;
 }
 
+/**
+ * One herd the band has taken from: the record of a meal, like a `PickMark`.
+ *
+ * The animals themselves are not sent: they are a pure function of the seed,
+ * the territory cell and the minute, so the browser derives the herd and the
+ * state carries only what the band changed about it.
+ */
+export interface FaunaMarkView {
+  cx: number;
+  cy: number;
+  /** The simulated minute of the last take. */
+  at: number;
+  /** What is missing from the herd, 0..1 of what the cell founds. */
+  taken: number;
+  /** What the take put in the body's hands, kcal. */
+  kcal?: number;
+}
+
 export interface FireView {
   id: string;
   x: number;
@@ -359,6 +377,8 @@ export interface WorldState {
   fires?: FireView[];
   /** The ground the band has eaten: what the map thins, and how far it has grown back. */
   foraged?: PickMarkView[];
+  /** The herds the band has taken from: the animals on the map derive from these. */
+  herds?: FaunaMarkView[];
   /**
    * The place the band holds, and the places it has left (S6). A place is the
    * ground a group keeps its life on: it is held from a minute to a minute, and

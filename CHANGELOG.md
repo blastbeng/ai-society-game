@@ -11,6 +11,33 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 123): **the food chain has its second link.** The
+  biosphere was half a biosphere — the flora grew and the band ate it, and nothing
+  else existed: no grazing, no prey, no predator, no animal on the map. Unit 2 of
+  the real-world programme gives it consumers: **11 species in two guilds** over
+  7 body plans, each with a climate and productivity envelope, founded per
+  territory cell (24 tiles) by that cell's own temperature, moisture and ground
+  cover — so no herd stands where its climate forbids it, and none on water, ice or
+  a bare summit. A herd **grazes** the ground cover a body also forages, and the
+  same `grazeLoss` draws the plants of a tile down, so the meadow a herd is on is
+  thinner for the eyes *and* for the hands; it is **small game** (a hare ≈ 3 150
+  kcal, taken at 0.004 per gathering act, the herd smaller by exactly the animals
+  that left and regrown in 90 days) and **danger** (fear within 14 tiles, a bite,
+  a charge from a disturbed boar or bison); and it is **perceived**, entering
+  `LocalSense`, the sense rank and the single `workable` predicate, so a body will
+  walk to thin ground that has small game on it. Nothing about the population is
+  stored: a herd is a pure function of the seed, its cell and the minute
+  (`herdAt`), and only what the band took is state (`FaunaMark`), so the world
+  stays infinite and a replay draws the same animals at the same minute. On screen:
+  a new painter per body plan, 8 directions, three views, a four-frame walk, the
+  animal's own plan-view shadow and `BODY_PX_PER_M` scale (`faunaart.ts` + the
+  fauna layer of `render/world.ts`), never a smaller animal, never a runtime 3D.
+  The audit fixed **six defects** found by reading: `herdsNear` missing the herd
+  across a cell edge, `gameAt` promising a whole herd where one animal is on offer,
+  `takeOf` recording 60 % missing while taking the last animal, a painter called
+  with a number where a view belonged, a canvas never cleared between poses, and a
+  danger path with magic numbers; `workable` is now one predicate and three test
+  suites say explicitly which ground they mean.
 - Measured (2026-12-07, session 122): **the band is not broken — it is small
   because the band is small.** Unit 1 of the real-world programme, run on CI:
   three seeds × 1 000 simulated days, gateway off. **No extinction**, **10
@@ -1108,6 +1135,101 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 123 — the biosphere gets consumers, and the population is derived
+
+**What was wrong.** The world had a food chain with one link. `groundFood` is
+plant productivity, the tile carried trees, rocks and grass, the band foraged
+them — and nothing else ate, nothing was eaten, and nothing was dangerous. The
+audit of session 120 called that half a biosphere and made it unit 2 of the
+programme; the "done" clauses were written down then, so this session could not
+choose easier ones.
+
+**What was built.** `packages/world/src/fauna.ts`, one model module, and the
+wiring that makes it real:
+
+- **The species are biology, not culture.** `FaunaTraits` is mass, stature, pace,
+  a climate envelope on temperature and moisture, a productivity floor, a herd
+  band, danger and whether empty hands can take one — 11 species (hare, gazelle,
+  deer, reindeer, ibex, boar, bison, camel; wolf, lion, bear), 2 guilds, 7 body
+  plans. `HABITAT` is a habitat table per biome, the same kind of fact as
+  `BIOMES[biome].trees`, and `faunaAllowed`/`pickBeast` filter it by the cell's own
+  climate exactly as `pickSpecies` filters the flora — a bison is refused on a hot
+  desert cell even where the biome lists one.
+- **A herd is derived, never stored.** `herdLand(seed, cx, cy)` founds a cell
+  (species from the mix and the climate, count from the productivity and a per-cell
+  draw, `null` on water, ice, ocean, shallow, glacier and snow); `herdAt(seed, cx,
+  cy, minute)` puts it on a slow Lissajous circuit (`CIRCUIT_TILES` 7,
+  `CIRCUIT_HOURS` 9) with its animals off the centre on their own bearings, their
+  own sizes, their own walk phase and the heading of the circuit's derivative.
+  Same seed and minute ⇒ the same herd in the same place, on the server and in
+  every browser.
+- **Grazing is present tense.** `grazeLoss` is what the grazers standing there now
+  take from a tile (`GRAZE_SHARE` 0.42 up to `GRAZE_TILES` 1.7, `GRAZE_MAX` 0.6,
+  read against `GRAZE_FULL` 8 animals), and it is read by three consumers: the
+  body's `local()` multiplies the ground by `(1-picked)(1-grazed)`, the map draws
+  the plants down, and fire finds less fuel. A wolf grazes nothing.
+- **The only state is what the band took.** `FaunaMark { cx, cy, at, taken, kcal }`
+  — the mirror of `PickMark` — regrown in a straight line over
+  `HERD_REGROWTH_DAYS` 90, compounded when a herd is taken twice.
+- **The body reads it.** `BodyWorld.setHerds` (reference comparison, cache dropped
+  on change), `herdsHere` (block cache on the sensing grid, radius
+  `g·0.7072 + THREAT_TILES`, refreshed every `REFRESH_MINUTES` 20), then
+  `grazedHere`, `gameHere`, `threatHere`, `catchableHere`, `predatorHere`,
+  `chargerHere` — and one `workable(here)` predicate (walkable **and** (plants
+  **or** game)) read by the reflex forage, the will's forage intent, the group's
+  spot and `atWorkHere`, so they cannot disagree. `LocalSense` carries `graze` and
+  `game`, the sense rank adds `min(GAME_RANK_MAX, game / GAME_RANK_KCAL)`, and
+  `completeAction`'s forage branch takes a catchable herd on
+  `hash4(...) < CATCH_CHANCE` 0.004 and is charged by a dangerous one;
+  `stepBodies` adds fear from a predator's reach and a bite after
+  `BITE_MINUTES` 240.
+- **State, API, UI.** `SimState.herds` in `freshSimState`, in the normalize path (a
+  snapshot written before it reads as `[]`) and in the digest; `/api/world/state`
+  publishes it; `apps/web` carries it into the engine.
+- **Drawn at true scale.** `apps/web/src/render/faunaart.ts` (one painter per body
+  plan; `animalView` over the eight octants as profile/front/back, mirrored
+  profiles; a four-frame walk) and the fauna layer in `render/world.ts`:
+  `BODY_PX_PER_M` scale, `standingShadow` in the shadow pass, sprites sorted by
+  footprint in the object layer, per-animal easing, at most `DRAWN_MAX` 6 poses of
+  a herd, a 130 ms repaint budget. Nothing 3D, nothing smaller with population.
+
+**The six defects the audit fixed.** (1) `herdsNear` enumerated the cells of the
+point's own cell, so a herd just across a cell edge was invisible to the eyes and
+to the hands — it now spans `r + CIRCUIT_TILES × 1.2`, and the test compares it
+with a brute force. (2) `gameAt` summed the whole herd and divided by four — a
+sense promising a larder where one animal is on offer; it is one animal now,
+discounted by distance. (3) `takeOf` recorded `TAKE_MAX` (0.6) missing while
+taking the last animal of a herd of one; the share is now `animals / count`
+bounded by 1, so regrowth restores exactly what left. (4) the renderer called
+`createFaunaSprite` with a number where an `AnimalView` belonged and without
+`step`. (5) `paintAnimal` never cleared its canvas, so a repaint ghosted the
+previous pose. (6) the danger path and the sense rank used raw lists and the
+literals 2000 / 1.5, now `threatHere`/`predatorHere` and
+`GAME_RANK_KCAL`/`GAME_RANK_MAX`; the chronicle also labelled an animal wound
+`animal` raw and could not tell a bite from a charge, and now does both in IT/EN.
+Deleted: `FAUNA.STEP_MINUTES`, `SENSE_TILES`, `VIEW_TILES` (never read) and an
+unused constant in `fire.test.ts`.
+
+**What did not change.** No species is named by the world's inhabitants (the word
+is a lexicon record, not code), no behaviour is scripted, no herd is stored, no
+population cap exists (`DRAWN_MAX` bounds sprites), no fertility constant was
+touched, and no objective, score or authored content was added.
+
+**Audits.** Cap: the same annotated families as sessions 119–122 plus
+`FAUNA.DRAWN_MAX` and the two render budgets, all declared as drawing limits;
+`populationCap|MAX_ENTITIES` 0. Sandbox: the twelve words, all annotated (the spawn
+score, the policy batch score, `question`/`request`, prose `ending`s, comments that
+say "not a score"). 2D isometric: the fauna are sprites in the sorted object layer
+with a per-object shadow from the ephemeris, no runtime 3D, no orbit/tilt; the art
+gate is style-bible §20. Scale: an animal is drawn from `shoulderM × BODY_PX_PER_M`
+(the same constant as a human), and `DRAWN_MAX` reduces detail, never size or
+existence. Commands and counts in `MEASURE.md` §"Session 123".
+
+**Build / CI.** See the run recorded in `MEASURE.md` and the badge in `README.md`;
+nothing was built or tested outside CI.
+
+**Next.** Unit 3: the construction capability — `create`/`bind` get their consumer.
 
 ### 2026-12-07, session 122 — the demography is measured, and the brake is the pool
 

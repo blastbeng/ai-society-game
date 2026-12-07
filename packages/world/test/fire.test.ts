@@ -133,14 +133,19 @@ describe('what burns is bare, and it comes back', () => {
   it('makes the ground barren for the body that forages on it', () => {
     const world = new BodyWorld(SEED);
     // Ground that carries food near the spawn: what a forager would walk to.
-    const SAMPLE = [0, 1, 2].map((i) => Math.round((FIRE.FLY_TILES * (i + 1)) / FIRE.ESCAPE_SAMPLES));
     let place: { x: number; y: number } | null = null;
+    // The place is chosen at the minute it will be read at, and as ground of
+    // *plants*: small game makes thin ground workable (`workable`), and a fire
+    // takes the sward, not the herd (a declared limit of this unit), so a place
+    // picked for its animals would prove nothing about the burn.
+    world.now = TICK;
     for (let r = 2; r <= 40 && !place; r++) {
       for (let a = 0; a < 24 && !place; a++) {
         const ang = (a / 24) * Math.PI * 2;
         const x = Math.round(spawn.x + Math.cos(ang) * r);
         const y = Math.round(spawn.y + Math.sin(ang) * r);
-        if (atWorkHere(world, 'forage', x, y)) place = { x, y };
+        const here = world.local(x, y);
+        if (here.game === 0 && atWorkHere(world, 'forage', x, y)) place = { x, y };
       }
     }
     expect(place).not.toBeNull();
@@ -148,7 +153,6 @@ describe('what burns is bare, and it comes back', () => {
     const before = world.local(x, y);
     expect(before.food).toBeGreaterThan(0.16);
     // The front passes over the place, and the ground it took is not a larder.
-    world.now = TICK;
     world.setFires([fireAt(x, y, { radii: round(3), dx: 1, dy: 0 })]);
     expect(world.local(x, y).food).toBe(0);
     expect(world.local(x, y).canopy).toBe(0);

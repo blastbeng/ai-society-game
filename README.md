@@ -107,9 +107,10 @@ falsify it — is
 [`project_vision.md` §"The real-world programme (canonical, 2026-12-07)"](./project_vision.md#the-real-world-programme-canonical-2026-12-07);
 the audit behind it is the same file's §"Session 120", and the two roadmaps it
 consolidates keep their original wording for provenance.
-**Status (2026-12-07, session 122):** unit 1 is closed — the verdict is
-**equilibrium** (item 1 below carries the numbers); units 2–5 are open and the
-**fauna** is the next session's work.
+**Status (2026-12-07, session 123):** units 1 and 2 are closed — unit 1's verdict
+is **equilibrium** and unit 2's fauna **exists, grazes, is eaten, is a danger and
+is drawn** (items 1 and 2 below carry both); units 3–5 are open and the
+**construction capability** is the next session's work.
 The owner watched the deployed world and named three things: the band **grows
 little**, it **builds nothing**, and there are **no animals at all — only flora**;
 the band, in his words, is "just walking around looking for food, interacting,
@@ -156,21 +157,31 @@ evidence.**
    conceptions in the next 100 days. **No fertility constant was touched**; the
    composition finding is recorded for the owner rather than acted on
    (`MEASURE.md` §"Session 122").
-2. **Fauna: the biosphere has consumers.** A population that is **simulated, never
-   a sprite layer**. Species are a *physical* classification with a climate and
-   biome envelope — the same rule as `TreeSpecies`: biology, not culture. Herds
-   exist only where the climate and the ground can feed them, they **graze** the
-   flora a body also eats (so a meadow a herd has passed is thinner), they are
-   **food and danger** to a body, and they are **perceived** by it. Deterministic
-   from the seed like flora and weather — the world is infinite, so a herd is
-   derived where the camera or the band reaches it, and only what the world
-   *changed* (a herd taken, a ground grazed) is state — and drawn in the 2D
-   isometric world at true scale, with a legibility floor, 8 directions, a walk
-   cycle and a per-object shadow; no runtime 3D, no cap, LOD on detail only. Done =
-   a herd grazes a patch that a body then measurably finds thinner; a body that
-   takes game is fed by it and the herd regrows; no herd stands where the climate
-   forbids it and none on water or ice; the same seed produces the same herds at
-   the same minute.
+2. **Fauna: the biosphere has consumers — done, session 123.** A population that is
+   **simulated, never a sprite layer**. Species are a *physical* classification
+   with a climate and productivity envelope — the same rule as `TreeSpecies`:
+   biology, not culture — over 11 species in two guilds and 7 body plans, gated per
+   territory cell by that cell's own temperature, moisture and ground cover
+   (`packages/world/src/fauna.ts`, `FAUNA` in `params.ts`). Herds exist only where
+   the climate and the ground can feed them and never on water, ice or a bare
+   summit; they **graze** the flora a body also eats (so a meadow a herd is on is
+   thinner *for the body*, one formula, `grazeLoss`), they are **food and danger**
+   (a take of small game, fear from a predator, a bite, a charge from a disturbed
+   grazer) and they are **perceived**: they enter `LocalSense`, the sense rank and
+   the single `workable` predicate, so the reflex, the will and the group all see
+   them. Deterministic from the seed and the minute like flora and weather — the
+   world is infinite, so a herd is *derived* where the camera or the band reaches it
+   and only what the band **took** is state (`FaunaMark`, regrown in 90 days) — and
+   drawn in the 2D isometric world at true scale from `BODY_PX_PER_M`, 8 directions,
+   three views, a four-frame walk and the animal's own plan-view shadow; no runtime
+   3D, no population cap (`DRAWN_MAX` bounds sprites, not animals), LOD on detail
+   only. The "done" clauses hold in `packages/world/test/fauna.test.ts` (14 cases)
+   and `apps/server/test/sim.test.ts` (the marks across a save and a reload, same
+   digest, a pre-`herds` snapshot reading as `[]`); the audit fixed six defects on
+   the way (§"Session 123" in `project_vision.md`). Declared limits: no fauna
+   policy yet (danger is reflex-only, nobody chooses to hunt), fire does not kill
+   animals, the sensed herd is up to `REFRESH_MINUTES` stale, and `camp.ts` still
+   counts only plant productivity as "fed".
 3. **The construction capability.** Give `create`/`bind` their first consumer: a
    generic `work`/`make` verb, a `Structure` state record (an invented `kindId`,
    never a code enum), matter taken from the tiles + body-minutes as cost, and one
@@ -556,6 +567,24 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | --- | --- | --- |
 | `TAKE_SHARE` | `0.35` | the share of what stands on a tile that one gathering act takes; applied to the part still there, so three passes leave a patch bare |
 | `REGROWTH_DAYS` | `6` | days for picked ground to come back to what its biome can hold. Tuned on measured runs (`scripts/measure-ground.ts`, table in `params.ts`): 6 keeps the first month survivable on every seed tried while the ground under the band still thins to 0.53 of capacity; 12 and 20 buy more walking and start to cost lives of exposure, which is the knob a later session turns when a body can pay for its exposure |
+
+**Fauna** (`packages/world/src/params.ts` → `FAUNA`, session 123). The consumers of the biosphere: no herd is stored, so these are the numbers of a *derived* population and of what it does to a body:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `TERRITORY_TILES` | `24` | tiles across one territory cell — the ground one herd lives on (≈ 96 m a side). The species and the herd size are read from the climate and productivity at the cell's **own centre**, filtered by the species' envelope, so two neighbouring cells can hold different animals and an ecotone shows in the fauna too |
+| `CIRCUIT_TILES` / `CIRCUIT_HOURS` | `7` / `9` | the herd walks a slow Lissajous circuit of this radius around its cell centre, one full turn in this many hours: the animals stand where the minute puts them, deterministically, and nothing about a position is stored |
+| `REFRESH_MINUTES` | `20` | how long the senses and the map keep the herd index they built before asking again — a cache of a pure function, refreshed at the pace a herd moves |
+| `SENSE_GRID_TILES` / `BLOCK_CACHE` | `16` / `2048` | the block of ground one cached herd query answers for, and how many such blocks are kept (a cache: eviction costs a computation, never an animal) |
+| `GRAZE_SHARE` / `GRAZE_TILES` / `GRAZE_FULL` / `GRAZE_MAX` | `0.42` / `1.7` / `8` / `0.6` | what a grazing herd takes from the ground cover at its feet (a herd of `GRAZE_FULL` takes `GRAZE_SHARE`), the radius it is felt within, and the most one herd can remove. Read by the body's forage, by the map that draws the plants down and by the fire that finds less fuel — one formula (`grazeLoss`), and it is the **present**: a meadow a herd has left is the meadow it is |
+| `TAKE_SHARE` / `TAKE_MAX` | `0.12` / `0.6` | the share of a herd one take removes, and the most a take can remove from a herd with an animal to spare (a herd of one is taken whole: animals are counted whole and the record must match them) |
+| `HERD_REGROWTH_DAYS` | `90` | days a taken herd takes to grow back, in a straight line — the same shape as a `PickMark`, and the mark is swept once it has grown |
+| `CATCH_CHANCE` | `0.004` | chance per gathering act that a body with empty hands takes small game within reach. A hare is ~3 000 kcal and an act is 20 minutes, so ≈ 12 kcal per act: a real second source beside the plants, never a replacement for them (sized against the demography of session 122) |
+| `MEAT_SHARE` / `KCAL_PER_KG_MEAT` | `0.6` / `1500` | what of an animal's mass is meat a body can use, and its energy: a take arrives in the hand to the calorie, never conjured |
+| `GAME_RANK_KCAL` / `GAME_RANK_MAX` | `2000` / `1.5` | how many kcal of small game beside a patch move it one tile closer in the choice of where to work, and the most tiles the game may ever buy (a documented weight of one decision, never a law about animals) |
+| `DANGER_RADIUS_TILES` / `CHARGE_PER_MIN` / `CHARGE_INJURY` | `1.8` / `0.00002` / `0.18` | within how far a disturbed grazer may charge, the hazard per body-minute per unit of its danger and per animal, and the injury a charge lays (an `injury` event, `cause: 'animal'`) |
+| `THREAT_TILES` / `BITE_TILES` / `BITE_MINUTES` / `BITE_INJURY` / `FEAR_PER_MIN` | `14` / `1.3` / `240` / `0.22` / `0.015` | how far a predator is felt as fear, how close its bite lands, the minutes between two bites of the same herd on the same body, the injury of a bite (`bite: true` in the event) and the fear a body inside the radius carries per minute. Reflex only until a fauna policy exists — declared, not hidden |
+| `DRAWN_MAX` | `6` | animals of one herd drawn at most. The **population** is the count every sense and every take reads and is never truncated; only the drawing is budgeted |
 
 **Perception** (`packages/world/src/perception.ts` → `BODY`, session 11). The eye and the ear, never a social rule:
 
@@ -1587,6 +1616,18 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **The animals are a biosphere, not yet a mind** (declared 2026-12-07, session
+  123). Unit 2 gave the flora consumers: a derived herd per territory cell that
+  grazes, is small game, is fear and a bite, is a charge from a disturbed grazer,
+  and is drawn at true scale. What it does **not** do, and says so in
+  `project_vision.md` §"Session 123" (D13): no fauna policy — a predator bites what
+  comes within reach and nothing chooses whom to stalk, and no mind yet orders a
+  **hunt** (a body's forage takes what the ground under that act offers, so a deer
+  is only food once a tool exists); fire takes the sward and kills no animal;
+  predation acts on bodies only, so wolf herds and deer herds do not regulate each
+  other; the sensed herd is up to `FAUNA.REFRESH_MINUTES` (20) stale while the map
+  is per-frame; and `camp.ts` still counts plant productivity alone as "fed", so
+  the camp does not yet know the band can eat game.
 - **The band's growth is bounded by the women it was drawn with, not yet by its
   ground** (declared 2026-12-07, session 122). Measured on three seeds over 1 000
   simulated days each: **2–5 adult women at t=0**, a fertility pool of **5 / 4 /

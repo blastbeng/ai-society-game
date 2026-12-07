@@ -2106,6 +2106,131 @@ export const FLORA = {
 } as const;
 
 /**
+ * The consumers of the biosphere (unit 2 of the real-world programme).
+ *
+ * Flora was a food chain with one link: nothing ate the grass, nothing ate the
+ * grass-eaters, and no ground a band lived on ever walked away from it. These
+ * are the *mechanisms* of a fauna, not its content: a species is a physical
+ * classification with a climate, moisture and productivity envelope (the same
+ * rule as `TreeSpecies` in `biomes.ts`), a herd is a population derived from the
+ * seed and the ground it stands on, and every number here is a rate of matter,
+ * energy, distance or time. No species is placed by hand, no herd is authored,
+ * and nothing here reads a wall clock.
+ *
+ * The scale is the world's own: a tile is 16 m², one unit of `groundFood` is the
+ * plant mass a grazer eats there, and `KCAL_PER_KG_MEAT` is what a body with
+ * empty hands gets out of an animal small enough to catch.
+ */
+export const FAUNA = {
+  /**
+   * Tiles across one territory cell: the ground one herd lives on. A cell is an
+   * area (24 tiles ≈ 96 m a side), never a region of a hand-drawn map; the
+   * species is chosen from the climate *at the cell's own centre*, filtered by
+   * the species' envelope exactly as a tree is, so a cell on a biome edge holds
+   * the mix of the ground it stands on and two neighbouring cells can hold
+   * different animals.
+   */
+  TERRITORY_TILES: 24,
+  /** Tiles a herd drifts from its cell centre: the radius of its circuit. */
+  CIRCUIT_TILES: 7,
+  /** Hours one full circuit takes. Slow enough that the herd seen now is near it. */
+  CIRCUIT_HOURS: 9,
+  /**
+   * Minutes a body's senses and the map keep the herd index they built before
+   * asking again. The index is a **cache of a pure function** — an evicted entry
+   * costs a computation and changes nothing — and it is refreshed at the pace a
+   * herd moves, so the grazing a body reads is the herd's ground within a few
+   * minutes of where the map draws it.
+   */
+  REFRESH_MINUTES: 20,
+  /**
+   * Tiles across one block of the herd cache the senses read. The cache is a
+   * **cache of a pure function** — a block that fell out costs a recomputation
+   * and changes nothing — and one block answers every tile question inside it
+   * for `REFRESH_MINUTES`, so a body scanning a hundred bearings does not pay a
+   * `herdLand` per bearing.
+   */
+  SENSE_GRID_TILES: 16,
+  /** Most blocks the sense cache holds at once (a cache, never a cap on herds). */
+  BLOCK_CACHE: 2048,
+  /**
+   * Share of the ground cover a grazing herd takes from the tile its animals
+   * stand on, at a herd of `GRAZE_FULL` animals, and the radius the grazing is
+   * felt within. Grazing is read **where the herd stands now**: it is a function
+   * of the present, not a history, so a meadow a herd has left is the meadow it
+   * is, and a band can never starve for a reason it cannot see (the dated
+   * decision in `project_vision.md`, session 123).
+   */
+  GRAZE_SHARE: 0.42,
+  GRAZE_TILES: 1.7,
+  GRAZE_FULL: 8,
+  /** Most of a tile's ground cover one herd can remove, 0..1. */
+  GRAZE_MAX: 0.6,
+  /**
+   * Share of a herd a take removes when it lands, and the days the herd takes to
+   * grow it back. A take is matter: what leaves the herd arrives, to the
+   * calorie, in the body that took it.
+   */
+  TAKE_SHARE: 0.12,
+  HERD_REGROWTH_DAYS: 90,
+  /**
+   * Most a take can remove from one herd, 0..1: no herd with an animal to spare
+   * is wiped by one act. A herd of a single animal is taken whole — animals are
+   * counted whole — and the mark then says the whole of it is missing.
+   */
+  TAKE_MAX: 0.6,
+  /**
+   * Chance per act of gathering that a body with empty hands takes *small* game
+   * from a herd within reach. A handful of grass is a meal; a hare is a day's
+   * food, so the act is rare — and it only ever works on a catchable species.
+   *
+   * An act is `BODY.FORAGE_MINUTES` (20) and a hare is ~3 000 kcal, so 0.4 % is
+   * an expected ~12 kcal per gathering act: a real second source beside a
+   * handful of plants (~400 kcal), never a replacement for it. Measured against
+   * the demography of session 122 (the unit that asked for consumers) so the
+   * fauna cannot become a dial that keeps a band alive on its own.
+   */
+  CATCH_CHANCE: 0.004,
+  /** Meat actually eaten of an animal's mass: hide, bone and offal are not a meal. */
+  MEAT_SHARE: 0.6,
+  /** kcal in a kilogram of meat, as a body with empty hands can use it. */
+  KCAL_PER_KG_MEAT: 1500,
+  /**
+   * How many kcal of small game beside a patch buy it one tile closer in the
+   * choice of where to work, and the most tiles the game may ever buy.
+   *
+   * A gathering place is ranked by distance against the food on it; a herd is
+   * worth walking a little further for, and the bonus is capped so a hare never
+   * sends somebody past better ground. Both are read by the reflex scan only —
+   * a documented weight of one decision, not a law about animals.
+   */
+  GAME_RANK_KCAL: 2000,
+  GAME_RANK_MAX: 1.5,
+  /** Tiles within which a disturbed animal may charge a body. */
+  DANGER_RADIUS_TILES: 1.8,
+  /** Charges per body-minute, per unit of the animal's danger and per animal. */
+  CHARGE_PER_MIN: 0.00002,
+  /** Injury a charge lays on the body it reaches, 0..1 of the animal's danger. */
+  CHARGE_INJURY: 0.18,
+  /** Tiles within which a predator is felt as a threat: fear, before a bite. */
+  THREAT_TILES: 14,
+  /** Tiles within which a predator's bite lands. */
+  BITE_TILES: 1.3,
+  /** Minutes between two bites of the same herd on the same body. */
+  BITE_MINUTES: 240,
+  /** Injury a bite lays on the body, 0..1. */
+  BITE_INJURY: 0.22,
+  /** Fear per minute a body inside a predator's threat radius carries. */
+  FEAR_PER_MIN: 0.015,
+  /**
+   * Animals of one herd drawn on the map at most. A crowd, not twenty sprites:
+   * the *population* is the count every sense and every take reads and it is
+   * never truncated — only the drawing is budgeted.
+   */
+  DRAWN_MAX: 6,
+} as const;
+
+/**
  * The material of the ground: what a place is made of, and how far a step
  * carries on it.
  *

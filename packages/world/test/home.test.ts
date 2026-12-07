@@ -42,6 +42,10 @@ function richTile(world: BodyWorld, seed: number): { x: number; y: number; food:
       const ty = Math.round(spawn.y) + dy;
       const sense = world.local(tx, ty);
       if (!sense.walkable || sense.water || sense.food < 0.3) continue;
+      // A patch of *plants*, not a herd's ground: a place where small game stands
+      // is workable even with the sward stripped (`workable`), and this suite is
+      // about the sward a band eats down.
+      if (sense.game > 0) continue;
       if (!best || sense.food > best.food) best = { x: tx, y: ty, food: sense.food };
     }
   }

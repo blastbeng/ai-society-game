@@ -2017,6 +2017,45 @@ export function paintBodyFootprint(
 }
 
 /**
+ * The one shadow transform of a standing silhouette.
+ *
+ * The sprite's standing axis is turned to the ground direction of the light
+ * (`angle`), flattened onto the grass and stretched as the source drops
+ * (`length`), and thinned as it lengthens so a dusk shade lies thin on the
+ * meadow. Bodies, animals and anything else that stands on the ground read it
+ * here: one light, one formula, and the shade of a hare and the shade of a
+ * person are the same physics with their own silhouettes.
+ *
+ * `texels` is the sprite's texels per world pixel (1/scale), because the shadow
+ * is painted at the same texel density as the figure it belongs to.
+ */
+export interface GroundShadow {
+  rotation: number;
+  sx: number;
+  sy: number;
+  alpha: number;
+  dx: number;
+  dy: number;
+}
+
+export function standingShadow(
+  g: { angle: number; length: number; strength: number },
+  texels: number,
+  heightM: number,
+): GroundShadow {
+  const stretch = 1 + Math.max(0, g.length - 0.5) * BODY_SHADOW_STRETCH;
+  const thin = 1 / (1 + Math.max(0, stretch - 1) * 0.2);
+  return {
+    rotation: g.angle + Math.PI / 2,
+    sx: texels,
+    sy: 0.3 * stretch * texels,
+    alpha: bodyShadowScale(heightM, g.length, g.strength).alpha * thin,
+    dx: 0,
+    dy: 0,
+  };
+}
+
+/**
  * The ground shadow of a body: its own shape thrown along the light. `length` is
  * the ephemeris' shadow length (1/tan altitude), so the shape stretches away
  * from the feet as the sun drops and shrinks at noon.

@@ -623,6 +623,11 @@ const readInfo = () => page.evaluate(() => {
     // the current zoom, so a screenshot run can be checked against the floors
     // (≥ 28 px always, ≥ 36 px at the default zoom, ~120–144 px at 2×).
     bodyPx: e.bodies ? [...e.bodies.values()].map((b) => Math.round(b.sprite.height * e.zoom)) : [],
+    // The faunal scale gate: the animals actually on screen, in the same unit as
+    // `bodyPx`, so a capture proves the fauna is drawn at its own shoulder height
+    // (an animal is never shrunk to fit) and each one casts its own shadow.
+    fauna: e.faunaAudit ? e.faunaAudit() : null,
+    herds: e.herdNear ? e.herdNear.length : null,
     // What the renderer believes the ground under the camera looks like: the
     // fire count it holds and the burn it would apply to the tiles around the
     // camera. The art gate reads it to tell "the ash is missing" from "the ash

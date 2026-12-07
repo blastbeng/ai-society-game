@@ -3,7 +3,7 @@ import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
   BodyView, CampView, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
-  PickMarkView, PublicWorld, Session, ShiftView, TalkView, WorldState,
+  FaunaMarkView, PickMarkView, PublicWorld, Session, ShiftView, TalkView, WorldState,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { appendStrokeSample } from './ui/stroke';
@@ -139,6 +139,8 @@ export default function App() {
   const [fires, setFires] = useState<FireView[]>([]);
   /** The ground the band has eaten: the map draws the cover it has taken. */
   const [foraged, setForaged] = useState<PickMarkView[]>([]);
+  /** The herds the band has taken from: the animals the map draws derive from these. */
+  const [herds, setHerds] = useState<FaunaMarkView[]>([]);
   /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
   const [stateSeq, setStateSeq] = useState(0);
   const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
@@ -524,6 +526,10 @@ export default function App() {
     engineRef.current?.setPicks(foraged);
   }, [foraged]);
 
+  useEffect(() => {
+    engineRef.current?.setHerds(herds);
+  }, [herds]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).
@@ -555,6 +561,9 @@ export default function App() {
           // The eaten ground is state too: the thinning on the map is the ground
           // the feet find, read from the same marks the body layer senses.
           if (Array.isArray(st.foraged)) setForaged(st.foraged);
+          // The herds the band has taken from are state too: the animals on the
+          // map are derived from the seed and these marks together.
+          if (Array.isArray(st.herds)) setHerds(st.herds);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };

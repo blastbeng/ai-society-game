@@ -987,6 +987,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // marks with the same regrowth the body layer senses, so a meadow on the
       // screen is a meadow the feet standing on it would find.
       foraged: rt.sim.foraged,
+      // The herds the band has taken from: the browser derives the animals from
+      // the seed and these marks, so the herd on the screen is the herd the feet
+      // standing there would find, and a meal is a fact the world keeps.
+      herds: rt.sim.herds,
       // The place the world reports as current and every place it holds or has
       // left (S6): the ground a group keeps its life on, each with the world's
       // own dates. Since session 119 a world can hold more than one at once, so

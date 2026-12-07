@@ -4,9 +4,11 @@ import {
 import {
   BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatingAt, fireShape,
   fireSignature, generateChunk,
-  groundShapeOf, groundSignature, heightAt, heightWith, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
+  FAUNA, FAUNA_SPECIES, faunaIndex, faunaSignature, facingToward, grazeLoss, groundShapeOf, groundSignature,
+  heightAt, heightWith, herdAt, herdLand, herdsNear, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
-  type Chunk, type ClimateForcing, type Fire, type GroundShift, type PickMark, type SpawnPoint, type Tile, type Weather,
+  type Chunk, type ClimateForcing, type FaunaMark, type FaunaSpecies, type Fire, type GroundShift, type Herd,
+  type HerdLand, type PickMark, type SpawnPoint, type Tile, type Weather,
   type WorldClock, type Ephemeris, type BiomeId,
   type TechniqueView,
 } from '@ais/world';
@@ -33,7 +35,9 @@ import { followStep } from './follow';
 import { FPS_DEFAULT, createFrameMeter, fpsValue, tickerMaxFPS } from './framerate';
 import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
-import { BODY_SHADOW_STRETCH, bodyFrame, bodyKey, bodyShadowScale, paintBody, paintBodyFootprint, poseFor, type BodyLook, type BodyPose } from './bodysprite';
+import { bodyFrame, bodyKey, paintBody, paintBodyFootprint, poseFor, standingShadow, type BodyLook, type BodyPose } from './bodysprite';
+import { animalFrame, animalView, paintAnimal, type AnimalLook, type AnimalView } from './faunaart';
+import type { FaunaMarkView } from '../types';
 import { mapLight, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -76,6 +80,17 @@ const WEATHER_SNAP_TILES = 8;
  * else does not wait for it (`snapWeather`).
  */
 const WEATHER_REFRESH_MS = 900;
+/**
+ * How often the plants on screen are re-read for the herd grazing them, in
+ * wall-clock milliseconds of the renderer.
+ *
+ * Grazing is a slow fact — a herd walks a few tiles an hour — but a pan asks for
+ * the herds of a new country eight times a second, and walking every plant of
+ * nine chunks that often is what makes a drag stutter. At 400 ms a herd that
+ * arrives under the camera reads within the same frame or the next, and a long
+ * pan costs two sweeps a second instead of sixty.
+ */
+const GRAZE_SWEEP_MS = 400;
 /**
  * How far the ground's wetness may drift before the visible tiles are re-lit.
  *
@@ -694,6 +709,38 @@ interface BodySprite {
   shadowDY: number;
 }
 
+/**
+ * One animal of a herd on the map.
+ *
+ * A herd is not stored by the world (it is a pure function of the seed, the
+ * territory cell and the minute), so this is only the *sprite* of an animal:
+ * its two canvases, the look and pose they hold, and where it is drawn. The
+ * count is never truncated by the drawing — `FAUNA.DRAWN_MAX` says how many of a
+ * herd are pictured, and the population every sense and every take reads is the
+ * herd's own number.
+ */
+interface FaunaSprite {
+  /** The species it draws: the capture script's audit reads it, nothing else. */
+  species: FaunaSpecies;
+  /** The look and pose the two canvases currently hold; '' forces a repaint. */
+  key: string;
+  sprite: Sprite;
+  shadow: Sprite;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  tex: Texture;
+  shadowCanvas: HTMLCanvasElement;
+  shadowCtx: CanvasRenderingContext2D;
+  shadowTex: Texture;
+  /** Where the simulation puts it, and where the ease is drawing it. */
+  targetX: number;
+  targetY: number;
+  renderX: number;
+  renderY: number;
+  /** Whether the animal moved since the last frame: a standing herd has still legs. */
+  moving: boolean;
+}
+
 export class WorldEngine {
   readonly app: Application;
   readonly seed: number;
@@ -1011,6 +1058,36 @@ export class WorldEngine {
   private pickPaintedZoom = 0;
   private pickPaintedReal = 0;
 
+  /**
+   * The herds the band has taken from, and the animals on the map around the
+   * camera (unit 2 of the real-world programme).
+   *
+   * None of the population is sent by the server and none of it is stored here:
+   * a herd is `herdAt(seed, cell, minute)` — the same function the body layer
+   * senses with — so the animals drawn are the animals a body standing there
+   * would find. What the state carries is only where the band has eaten
+   * (`FaunaMark`), and that is what tells the drawing how thin a herd is.
+   *
+   * The *set* of herds around the camera is queried every `REFRESH_MINUTES` of
+   * simulated time (or when the camera walks away from the block it asked for);
+   * the position of each animal is recomputed every frame from the minute, so a
+   * herd walks smoothly instead of stepping 20 minutes at a time.
+   */
+  private herdMarks: readonly FaunaMark[] = [];
+  private herdMarksSig = '';
+  private herdIdx = new Map<string, FaunaMark>();
+  private herdLandCache = new Map<string, HerdLand>();
+  /** The herds near the camera now: the animals drawn, and the grazing the plants read. */
+  private herdNear: readonly Herd[] = [];
+  private herdQueryMinute = -Infinity;
+  private herdQueryX = Number.NaN;
+  private herdQueryY = Number.NaN;
+  private fauna = new Map<string, FaunaSprite>();
+  /** Repaint budget of the animals, in real milliseconds: feet do not need 60 Hz. */
+  private faunaTimer = 0;
+  /** When the plants were last re-read for grazing, real ms: a sweep budget, not a cap. */
+  private grazeSweptReal = 0;
+
   constructor(app: Application, opts: EngineOptions) {
     this.app = app;
     // The first frame opens at the default the screen calls for (0.75× on a
@@ -1222,6 +1299,10 @@ export class WorldEngine {
     this.shifts = next;
     this.groundEpoch++;
     // The ground a preview read is not the ground any more.
+    // And a herd stands on the ground: moved ground is a moved herd, so the
+    // cells are read again (the animals are derived, never stored).
+    this.herdLandCache.clear();
+    this.herdQueryMinute = Number.NaN;
     this.previewLevels.clear();
     this.chunkCache.clear();
     this.boxes.clear();
@@ -1281,6 +1362,33 @@ export class WorldEngine {
     this.picks = next;
     this.pickIdx = pickIndex(next);
     this.pickDirty = true;
+  }
+
+  /**
+   * Take the herds the band has taken from.
+   *
+   * The population is neither sent nor stored: a herd is
+   * `herdAt(seed, cell, minute)` — the same pure function the body layer senses
+   * with — so the animals drawn are the animals a body standing there would
+   * find. What the state carries is only what the band took (`FaunaMark`), and
+   * that is what tells the drawing how thin a herd is.
+   */
+  setHerds(marks: readonly FaunaMarkView[] | undefined): void {
+    const next = marks ?? [];
+    // Compared by what the marks *are*: every poll hands a fresh array of the
+    // same records, and rebuilding the index per poll would re-ask the herds
+    // every four seconds for a world where nothing was taken.
+    const sig = faunaSignature(next);
+    if (sig === this.herdMarksSig) {
+      this.herdMarks = next;
+      return;
+    }
+    this.herdMarksSig = sig;
+    this.herdMarks = next;
+    this.herdIdx = faunaIndex(next);
+    // A herd that lost an animal is a different herd: the set around the camera
+    // is asked again on the next frame, not at the next refresh minute.
+    this.herdQueryMinute = Number.NaN;
   }
 
   /**
@@ -1687,10 +1795,15 @@ export class WorldEngine {
    */
   private charPlantsIn(view: ChunkView, tick: number): void {
     for (const v of view.vege) {
-      // What the ground has lost, from the two things that take it: a front
-      // that crossed it and a band that ate it. The heavier of the two, because
-      // a plant on burnt ground is not greener for a meal beside it.
-      const raw = Math.max(burntAt(this.fires, v.x, v.y, tick), pickedIn(this.pickIdx, v.x, v.y, tick));
+      // What the ground has lost, from the three things that take it: a front
+      // that crossed it, a band that ate it, and the herds grazing it now. The
+      // heaviest of them, because a plant on burnt ground is not greener for a
+      // meal beside it.
+      const raw = Math.max(
+        burntAt(this.fires, v.x, v.y, tick),
+        pickedIn(this.pickIdx, v.x, v.y, tick),
+        grazeLoss(this.herdNear, v.x, v.y),
+      );
       const b = Math.round(raw * 24) / 24;
       if (v.b === b) continue;
       v.b = b;
@@ -2284,17 +2397,16 @@ export class WorldEngine {
         item.shadowDY = g.dirY * 1;
         item.shadow.alpha = (v.alive ? 0.34 : 0.3) * (0.35 + g.strength * 0.65);
       } else {
-        const stretch = 1 + Math.max(0, g.length - 0.5) * BODY_SHADOW_STRETCH;
-        item.shadow.rotation = g.angle + Math.PI / 2;
         // Painted at `bodyScale` texels per world pixel, so the world-space shape
         // is that stretch divided back out. The plan view lies flat on the
-        // ground; how far it reaches is the ephemeris' shadow length.
-        item.shadow.scale.set(1 / this.bodyScale, (0.3 * stretch) / this.bodyScale);
-        item.shadowDX = 0;
-        item.shadowDY = 0;
-        // Long shades lie thinner on the grass, like the crowns' do.
-        const thin = 1 / (1 + Math.max(0, stretch - 1) * 0.2);
-        item.shadow.alpha = bodyShadowScale(v.heightM, g.length, g.strength).alpha * thin;
+        // ground; how far it reaches is the ephemeris' shadow length. One
+        // transform for everything that stands (`standingShadow`).
+        const sh = standingShadow(g, 1 / this.bodyScale, v.heightM);
+        item.shadow.rotation = sh.rotation;
+        item.shadow.scale.set(sh.sx, sh.sy);
+        item.shadowDX = sh.dx;
+        item.shadowDY = sh.dy;
+        item.shadow.alpha = sh.alpha;
       }
       this.placeBodyShadow(item);
     }
@@ -2304,6 +2416,252 @@ export class WorldEngine {
    * snapshot put them: the walk ease below carries both together. */
   private placeBodyShadow(item: BodySprite): void {
     item.shadow.position.set(item.renderX + item.shadowDX, item.renderY + item.shadowDY);
+  }
+
+  // -------------------------------------------------------------------------
+  // The herds: animals on the ground
+  // -------------------------------------------------------------------------
+
+  /** The ground one herd cell founds, memoised: a pure function of the seed. */
+  private landOfCell(cx: number, cy: number): HerdLand {
+    const key = `${cx},${cy}`;
+    let land = this.herdLandCache.get(key);
+    if (!land) {
+      land = herdLand(this.seed, cx, cy, this.shifts);
+      this.herdLandCache.set(key, land);
+      if (this.herdLandCache.size > FAUNA.BLOCK_CACHE) {
+        const oldest = this.herdLandCache.keys().next().value as string;
+        this.herdLandCache.delete(oldest);
+      }
+    }
+    return land;
+  }
+
+  /**
+   * Draw the herds around the camera, and keep what they graze readable.
+   *
+   * The *set* of herds is asked once per `REFRESH_MINUTES` of simulated time (or
+   * when the camera walks past half a sensing block), and it is the same
+   * `herdsNear` call the body layer makes: the animals a viewer sees are the
+   * animals a body standing there can take. The *position* of every animal is
+   * recomputed each frame from the minute, so a herd walks smoothly instead of
+   * stepping twenty minutes at a time.
+   *
+   * In the overview band an animal is below a pixel: the drawing stops and the
+   * set is dropped, so the play band asks again when it comes back. Nothing
+   * leaves the world — the herds exist whether or not anything is drawn.
+   */
+  private updateFauna(dt: number): void {
+    if (this.destroyed) return;
+    if (isOverviewZoom(this.zoom)) {
+      this.clearFauna();
+      this.herdNear = [];
+      this.herdQueryMinute = Number.NaN;
+      return;
+    }
+    const minute = this.simMinutes;
+    const box = this.viewBox(TILE_W);
+    // The tile-space radius that reaches a corner of the box. A tile `(a, b)`
+    // away lands at `((a−b)·TILE_W/2, (a+b)·TILE_H/2)`, so the corner `(rw, rh)`
+    // is reached by `a = (rw+rh)/2`, `b = (rh−rw)/2` — already in tiles.
+    const rw = (box.x1 - box.x0) / TILE_W;
+    const rh = (box.y1 - box.y0) / TILE_H;
+    const radius = Math.hypot((rw + rh) / 2, (rh - rw) / 2) + FAUNA.GRAZE_TILES + 2;
+
+    const walked = Math.abs(this.camX - this.herdQueryX) > FAUNA.SENSE_GRID_TILES / 2
+      || Math.abs(this.camY - this.herdQueryY) > FAUNA.SENSE_GRID_TILES / 2;
+    const late = !(Math.abs(minute - this.herdQueryMinute) < FAUNA.REFRESH_MINUTES);
+    if (walked || late) {
+      this.herdQueryX = this.camX;
+      this.herdQueryY = this.camY;
+      this.herdQueryMinute = minute;
+      this.herdNear = herdsNear(
+        this.seed, this.camX, this.camY, radius, minute, this.herdIdx, (cx, cy) => this.landOfCell(cx, cy),
+      );
+      // The sward under the camera has a different herd on it now: the plants
+      // are read again through the one formula of grazing (`grazeLoss`). The
+      // sweep is budgeted in real time, so a pan across a country does not walk
+      // every plant of nine chunks eight times a second — the plants that wait
+      // are read on the next frame that may, never dropped.
+      const now = performance.now();
+      if (now - this.grazeSweptReal > GRAZE_SWEEP_MS) {
+        this.grazeSweptReal = now;
+        this.charPlants(minute);
+      }
+    }
+
+    this.faunaTimer += dt;
+    const repaint = this.faunaTimer > 130;
+    if (repaint) this.faunaTimer = 0;
+    const cull = this.viewBox(TILE_W * 2);
+    const light = this.showShadows ? this.skyAt(this.camX, this.camY).shadow : null;
+    const seen = new Set<string>();
+    for (const near of this.herdNear) {
+      const land = this.landOfCell(near.cx, near.cy);
+      // The herds the query found, at *this* frame's minute: the population is
+      // the cell's, minus what the band has taken (the index holds the marks).
+      const herd = herdAt(this.seed, near.cx, near.cy, minute, this.herdIdx, land);
+      if (!herd) continue;
+      const traits = FAUNA_SPECIES[herd.species];
+      for (let i = 0; i < herd.animals.length; i++) {
+        const a = herd.animals[i];
+        const sx = isoX(a.x, a.y);
+        const tile = this.loadedTile(Math.round(a.x), Math.round(a.y));
+        const sy = isoY(a.x, a.y, tile ? tile.level : herd.level) + TILE_H / 2;
+        if (sx < cull.x0 || sx > cull.x1 || sy < cull.y0 - TILE_H || sy > cull.y1 + TILE_H) continue;
+        const key = `${herd.cx},${herd.cy}#${i}`;
+        seen.add(key);
+        const look: AnimalLook = { species: herd.species, size: a.size, shoulderM: traits.shoulderM };
+        // The animal's heading is a bearing in tiles (`HerdAnimal.facing`) and the
+        // painters take the same octant a body's sprite takes: converted once,
+        // here, so the frame, the view and the mirror all read one number.
+        const octant = facingToward(a.facing);
+        const view = animalView(octant);
+        let item = this.fauna.get(key);
+        if (!item) {
+          item = this.createFaunaSprite(look, view, octant, a.step);
+          this.fauna.set(key, item);
+        }
+        // The walk cycle is the herd's own phase (`HerdAnimal.step`), and it only
+        // turns while the animal really moves: a grazing herd has still legs.
+        item.moving = Math.abs(sx - item.targetX) + Math.abs(sy - item.targetY) > 0.02;
+        item.targetX = sx;
+        item.targetY = sy;
+        if (Math.hypot(sx - item.renderX, sy - item.renderY) > 240) {
+          item.renderX = sx;
+          item.renderY = sy;
+        }
+        const ease = 1 - Math.exp(-dt / 90);
+        item.renderX += (item.targetX - item.renderX) * ease;
+        item.renderY += (item.targetY - item.renderY) * ease;
+        item.sprite.position.set(item.renderX, item.renderY);
+        // The same painter order as everything that stands, a hair behind a body
+        // on the same tile (a person standing among the animals is the subject)
+        // and each animal of a herd on its own step, so two are never flush.
+        const depth = depthOf(a.x, a.y, DEPTH_LAYERS.body) - 0.06
+          + ((a.x + a.y) % 1) * 0.9 + (i % 8) * 0.01;
+        item.sprite.zIndex = depth;
+        item.shadow.zIndex = depth - 0.5;
+        const paintKey = `${view}|${Math.round(this.bodyScale * 4)}|${item.moving}|${Math.round(a.step * 4)}`;
+        if (repaint && paintKey !== item.key) {
+          item.key = paintKey;
+          this.paintFaunaInto(item, look, view, octant, a.step);
+        }
+        if (!light || !light.active) {
+          item.shadow.alpha = 0;
+        } else {
+          const sh = standingShadow(light, 1 / this.bodyScale, traits.shoulderM * a.size);
+          item.shadow.rotation = sh.rotation;
+          item.shadow.scale.set(sh.sx, sh.sy);
+          item.shadow.alpha = sh.alpha;
+          item.shadow.position.set(item.renderX + sh.dx, item.renderY + sh.dy);
+        }
+      }
+    }
+    // An animal that left the view leaves no sprite behind.
+    for (const [key, item] of this.fauna) {
+      if (seen.has(key)) continue;
+      this.destroyFaunaSprite(item);
+      this.fauna.delete(key);
+    }
+  }
+
+  private createFaunaSprite(look: AnimalLook, view: AnimalView, octant: number, step: number): FaunaSprite {
+    const frame = animalFrame(look, view, this.bodyScale);
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.w;
+    canvas.height = frame.h;
+    const ctx = canvas.getContext('2d')!;
+    paintAnimal(ctx, frame.w, frame.h, look, octant, step, false, false, this.bodyScale);
+    const tex = new Texture(new BaseTexture(canvas));
+    tex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = frame.w;
+    shadowCanvas.height = frame.h;
+    const shadowCtx = shadowCanvas.getContext('2d')!;
+    paintAnimal(shadowCtx, frame.w, frame.h, look, octant, step, false, true, this.bodyScale);
+    const shadowTex = new Texture(new BaseTexture(shadowCanvas));
+    shadowTex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+
+    const sprite = new Sprite(tex);
+    sprite.anchor.set(0.5, 1);
+    sprite.scale.set(1 / this.bodyScale);
+    sprite.eventMode = 'none';
+    this.objectLayer.addChild(sprite);
+    const shadow = new Sprite(shadowTex);
+    shadow.anchor.set(0.5, 1);
+    shadow.tint = 0x0a1824;
+    shadow.alpha = 0.3;
+    shadow.eventMode = 'none';
+    this.shadowLayer.addChild(shadow);
+    return {
+      species: look.species, key: '', sprite, shadow, canvas, ctx, tex,
+      shadowCanvas, shadowCtx, shadowTex,
+      targetX: 0, targetY: 0, renderX: 0, renderY: 0, moving: false,
+    };
+  }
+
+  /**
+   * What the map is drawing of the fauna, for the capture script's scale and art
+   * gates: the species, the height in screen pixels of each animal at the current
+   * zoom (the same unit the human floors are measured in) and whether it casts a
+   * shadow. An animal is drawn from its own shoulder height through
+   * `BODY_PX_PER_M`, so this is the number a floor can be asserted against.
+   */
+  faunaAudit(): { species: string; px: number; shadow: boolean }[] {
+    const out: { species: string; px: number; shadow: boolean }[] = [];
+    for (const f of this.fauna.values()) {
+      out.push({ species: f.species, px: Math.round(f.sprite.height * this.zoom), shadow: f.shadow.alpha > 0 });
+    }
+    return out;
+  }
+
+  /** Repaint one animal into its own two canvases, resizing only if the frame needs it. */
+  private paintFaunaInto(item: FaunaSprite, look: AnimalLook, view: AnimalView, octant: number, step: number): void {
+    const frame = animalFrame(look, view, this.bodyScale);
+    for (const part of [false, true] as const) {
+      const canvas = part ? item.shadowCanvas : item.canvas;
+      const ctx = part ? item.shadowCtx : item.ctx;
+      let tex = part ? item.shadowTex : item.tex;
+      if (canvas.width !== frame.w || canvas.height !== frame.h) {
+        canvas.width = frame.w;
+        canvas.height = frame.h;
+        // A resized canvas is a new texture as well (see `paintBodyInto`): the
+        // drawing comes after, so the old texture stays until the new picture is
+        // on the canvas.
+        const old = tex;
+        tex = new Texture(new BaseTexture(canvas));
+        tex.baseTexture.scaleMode = SCALE_MODES.NEAREST;
+        if (part) {
+          item.shadowTex = tex;
+          item.shadow.texture = tex;
+        } else {
+          item.tex = tex;
+          item.sprite.texture = tex;
+        }
+        old.destroy(true);
+      }
+      paintAnimal(ctx, frame.w, frame.h, look, octant, step, item.moving, part, this.bodyScale);
+      tex.baseTexture.update();
+    }
+  }
+
+  private destroyFaunaSprite(item: FaunaSprite): void {
+    item.sprite.destroy();
+    item.shadow.destroy();
+    item.tex.destroy(true);
+    item.shadowTex.destroy(true);
+    item.canvas.width = 0;
+    item.canvas.height = 0;
+    item.shadowCanvas.width = 0;
+    item.shadowCanvas.height = 0;
+  }
+
+  private clearFauna(): void {
+    if (this.fauna.size === 0) return;
+    for (const item of this.fauna.values()) this.destroyFaunaSprite(item);
+    this.fauna.clear();
   }
 
   /** Select a body (or nothing). Raises `onSelect`, never changes the world. */
@@ -3815,6 +4173,11 @@ export class WorldEngine {
         + ((performance.now() - this.clockAnchor.real) / 1000) * this.speed * WORLD.SIM_MINUTES_PER_REAL_SECOND;
       if (local > this.simMinutes) this.simMinutes = local;
     }
+
+    // The herds, before anything reads the ground cover: the plants a herd is
+    // standing on are thinner (`grazeLoss`), and the animals the feet find are
+    // the animals the screen draws (`herdAt`). One query for both.
+    this.updateFauna(dt);
 
     // The burnt ground. A sweep walks the chunks on screen and rebuilds only
     // the ones whose fires changed by a tile or whose ash grew back by a step
