@@ -154,6 +154,18 @@ holds the evidence and nothing else.
   limits). Nothing in this session was built or tested on a project host.
 - **Hosts / CI.** GitHub Actions only (`ubuntu-latest`), per the deployment rules;
   the run of this commit is recorded in `README.md` §"Verifications".
+- **The green run (2026-12-07, session 123).** Run **47919779585** on `main`
+  (`94819df`): `typecheck`, four shards **138 files / 1 427 tests, 0 failed**
+  (372 + 329 + 382 + 344), `build`, `images (linux/amd64)`, **11 min 23 s** end to
+  end. Per-job wall time: shard 1 2 m 10 s, shard 2 3 m 17 s, shard 3 1 m 58 s,
+  **shard 4 9 m 33 s** — the frozen demography and growth cases of
+  `reproduction.test.ts` (298.7 s) and `body.test.ts` (150.8 s), which now run the
+  band at the tick's two-minute slices because that is the world's own world. The
+  three new cases of D16 cost 22.6 s + 3.1 s + 4.4 s. **Declared cost, not hidden**:
+  the slowest shard grew from ~5 min to 9.5 min; assigning the heavy files to the
+  shards by weight is the named next step. Before this run the same unit was red
+  three times (**47904988188**, **47906699702**, **47907934584**, **47917670946**),
+  each red found by CI and fixed in the session — see the bullets above.
 
 ### Session 122 — unit 1 of the real-world programme: the demography, measured (2026-12-07)
 

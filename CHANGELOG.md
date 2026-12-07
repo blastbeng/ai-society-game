@@ -1256,8 +1256,9 @@ gate is style-bible §20. Scale: an animal is drawn from `shoulderM × BODY_PX_P
 (the same constant as a human), and `DRAWN_MAX` reduces detail, never size or
 existence. Commands and counts in `MEASURE.md` §"Session 123".
 
-**Build / CI.** See the run recorded in `MEASURE.md` and the badge in `README.md`;
-nothing was built or tested outside CI.
+**Build / CI.** Green in **47919779585** on `main` (`94819df`): `typecheck`, 138
+files / 1 427 tests over four shards, `build`, both `linux/amd64` images, 11 min
+23 s. Nothing was built or tested outside CI.
 
 **Next.** Unit 3: the construction capability — `create`/`bind` get their consumer.
 

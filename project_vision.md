@@ -9168,9 +9168,11 @@ with the same digest and that a snapshot written before `herds` reads as `[]`.
 and a coarse step leaves `world.now` where it was asked for), and
 `reproduction.test.ts` keeps its ten-minute caller with the comment that now tells
 the truth: the cut happens inside `stepBodies`, so the coarse caller drives the
-world the tick lives. The suite runs only in GitHub Actions CI and the run's id and
-counts are recorded in `README.md` and `MEASURE.md` once it is green; the art gate
-is style-bible §20 with the captures of the fauna layer.
+world the tick lives. The suite runs only in GitHub Actions CI: **47919779585** on
+`main` (`94819df`) is green — 138 files / 1 427 tests, `build`, both images, 11 min
+23 s — and the counts and the declared cost of the slowest shard are recorded in
+`README.md` and `MEASURE.md`; the art gate is style-bible §20 with the captures of
+the fauna layer.
 
 **The next unit is 3, the construction capability**, and `create`/`bind` finally get
 their consumer.

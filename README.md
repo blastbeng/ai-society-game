@@ -1301,7 +1301,30 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-07, session 117 — in CI and
+**The last time the tree was verified** (2026-12-07, session 123 — in CI and
+nowhere else): run **47919779585** on `main` (`94819df`) is green end to end in
+**11 min 23 s** — `typecheck`, the suite across four shards **138 test files /
+1 427 tests, 0 failed** (372 + 329 + 382 + 344; 35 / 35 / 35 / 33 files),
+`build`, and `images (linux/amd64)` with both images. The unit is the **slice cut
+of `stepBodies`** (the body layer's own `BODY.MAX_STEP_MINUTES`, now inside the
+function and not only in `stepBand`) plus the four defects CI found in the fauna
+unit before it: run **47904988188** was red on all four shards (the herd-land
+lookup handed over unbound), **47906699702** on `home.test.ts`, **47907934584**
+and **47917670946** on the growth and conception cases of
+`reproduction.test.ts`. Pinned by the three cases of
+`packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
+knob of the caller" (20 days at 10-minute and at 2-minute slices give the same
+body digest: 22.6 s; 2 days at 60 and at 2 likewise: 3.1 s; `world.now` lands on
+the minute asked for), with `fauna.test.ts` (15) and the demography and
+reproduction cases still green. The audits (cap **645**, sandbox **480**, 2D
+isometric, scale, purity, determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-123--audits-2026-12-07). **Declared cost**:
+the slowest shard is now 9 min 33 s (`test (shard 4/4)`), because the frozen
+demography cases run the band at the tick's two-minute slices; re-balancing the
+shards by weight rather than by file order is a named next step, not a hidden
+one. No deploy was made from this session.
+
+**The run before it** (2026-12-07, session 117 — in CI and
 nowhere else): run **47747597698** on `main` (`f8ee708`) is green end to end in
 **8 min 30 s** — `typecheck`, the suite across four shards **133 test files /
 1 372 tests, 0 failed** (368 + 328 + 327 + 349; 34 / 34 / 34 / 31 files), `build`,
