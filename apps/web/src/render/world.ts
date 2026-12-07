@@ -430,6 +430,11 @@ export interface BodyView {
    * name somebody the world has a name for.
    */
   mournsFor?: string | null;
+  /**
+   * Whom a `share` errand is for, or null (S4, session 115): the person the body
+   * is carrying the meal to. An id like `mournsFor`, so the sheet can name them.
+   */
+  shareOf?: string | null;
   alive: boolean;
   cause: string | null;
   /** What the air has taken back of a dead body, 0..1 (state of the world). */

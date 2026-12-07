@@ -8087,3 +8087,86 @@ condition reading in the observation — the same class of fact as the `injury`,
 `pregnancy` and `cry` the perception already reports — is the next step and is
 declared in README §8. Obligation (a let-down is a feeling, not a duty), property
 and companion choice by what is owed remain unwritten, each one mechanism.
+
+## Session 115 — a mind names the person to feed, not the place they stand (2026-12-07)
+
+**What was wrong.** Session 114 gave the will a `share` verb, and it named a
+**place**: a mind pointed at where a hungry person stood, and the body layer fed
+the emptiest store in reach there. That was safe (a sentence could never feed the
+wrong mouth) but it was not the capability the constitution asks for: the
+observation reported distance, posture, kin and a cry, never **the condition of a
+person**, so a mind could not tell hunger from a body standing close, and the
+choice of *whom* to feed belonged to a reflex rather than to the mind. The S4
+open item "a reading of another body's condition in the will's observation" was
+exactly this gap.
+
+**What was built.**
+
+- **The observation reads each visible person's body.** `Observation['others']`
+  now carries `condition: { energy, water, warmth, health, injury, failing } |
+  null`, read from the same `Body` the world steps (the band is handed in by
+  `observe(world, body, tick, band)`), never recomputed from a second source.
+  `failing` is the body layer's own floor (`energyFraction <
+  SHARE_RECEIVER_BELOW`), so a mind and the gift that follows it read one
+  threshold. A person only **heard** has `condition: null`: a cry carries, a body
+  does not, and the observation must not tell a mind more than the body
+  perceived. The system prompt documents the field and the id to name.
+- **A `share` intention can name the person.** `Intention.of` (validated as
+  `of?: string`) is the id the observation gave; `parseIntention` refuses one the
+  observation never carried (`unknown-person`) and still refuses a share with
+  neither a person nor a place (`no-place`). `of` is kept only on `share`: on any
+  other verb it is a sentence the body layer would ignore, so it is dropped.
+- **The body obeys the aim, never a nearer mouth.** `Body.shareOf` (runtime
+  state, snapshot and digest) is the object of the errand; the step re-reads that
+  person's position each step, so a walking target is followed, and
+  `giveFromStore(giver, tick, band, targetId)` considers only the named body. The
+  three limits are unchanged and still the body's: the giver is not failing, the
+  named person is failing, the giver keeps its own floor. A named person who is
+  already fed receives nothing (no reflex substitutes for the mind's aim), and a
+  named person who is gone ends the errand rather than becoming a gift to whoever
+  stands at the old place. The order is still spent at the handover.
+- **An agreement never overwrites a member's own live order.** Measured on seed
+  1234: a body walking to feed a person it had named had its intention silently
+  replaced by the group's answer written on the same turn (`applyCollective`), so
+  the meal never left its store. `applyCollective` now keeps any member whose own
+  intention is still in force (`tick <= intent.until`) and is not a carried one
+  (`!sharedBy`), which is the same rule `carry.ts` already obeyed for carried
+  orders. The place is still noted as the group's practice; the member keeps its
+  decision.
+- **On screen** the sheet and the inhabitants drawer say who a carried meal is
+  for (`willFor` / "per"), by the same door a mourned person is named by; `BodyView`
+  carries `shareOf` as an id and the engine never reads the view.
+
+**Measured.** 20 simulated days, gateway off, Node 24 (the workstation; the suite
+and the build remain CI-only, and numbers are not compared across Node majors),
+the same harness as session 114 (`scripts/measure-share-named.ts`) asking one body
+per simulated hour, each seed read against the same seed untouched. `namedFed`
+counts the shares whose eater was the person the mind named; `wrongMouth` counts a
+gift to anybody else and is **0 in every seed**.
+
+| seed | offers | busy | fed (kcal) | named fed | wrong mouth | expired | target recovered | debt named / off | min energy named / off |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | 7 | 2 | **4** (1 600) | 4 | 0 | 1 | 0 | 215 / 72 | 0.518 / 0.546 |
+| 42 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0.944 / 0.944 |
+| 7 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0.828 / 0.828 |
+| 99 | 3 | 1 | **1** (400) | 1 | 0 | 0 | 1 | 35 / 104 | 0.501 / 0.430 |
+
+12 offers, **5 meals handed to the person the mind named** (2 000 kcal), 5 offers
+the mind let pass because its own body was asleep, sheltering or thirsty, 1
+expired mid-walk, 1 named person recovered before the giver arrived. **No survival
+gain is claimed**: seed 1234's minimum energy is slightly *lower* with the
+mechanism, and seed 99's is 0.071 higher; what the unit buys is that the choice of
+whom is the mind's, and it is provably obeyed.
+
+**What it costs.** One optional field in the intention and its schema, one
+`Body.shareOf` (with `normalizeBody` and a default in `makeBody`/`makeChild`), one
+condition reader inside `observe` (no new perception), one branch each in
+`pursueIntent` and the step, one `targetId` argument in `giveFromStore`, one guard
+in `applyCollective`, one prompt paragraph, two labels, one `BodyView` field. No
+new parameter and no migration: every threshold is the one exchange already had.
+
+**What is deliberately not there yet.** A mind still cannot *ask* a body to keep a
+portion for a named person (a carried meal is still a debt reflex), cannot weigh
+whose hunger is worse than its own errand, and does not choose companions by what
+they owe. Obligation (a let-down is a feeling, not a duty), property and
+companion choice by debt remain unwritten, each one mechanism.

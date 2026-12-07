@@ -224,6 +224,21 @@ export function applyCollective(members: Body[], decision: CollectiveDecision, t
       member.practices = noted.practices;
       if (noted.born) born.push({ bodyId: member.id, practice: noted.practices.find((p) => p.need === need && p.action === decision.action)! });
     }
+    /**
+     * A body that already holds an order of its own keeps it (S4, session 115).
+     *
+     * An agreement is a *place its people walk to*; falling in with the band must
+     * never overwrite a decision that body itself made — the same rule a carried
+     * order already obeys (`carry.ts`: "a body with an order of its own keeps
+     * it"). Until this guard existed, a group's answer written the same turn as
+     * one of its members' own deliberation silently replaced that member's
+     * intention: measured on seed 1234, a body walking to feed a person it had
+     * named had its order swapped for the group's and handed nothing. The place
+     * is still remembered below as the group's practice — the member keeps its
+     * decision, not its memory of what the others chose.
+     */
+    const own = member.intent;
+    if (own && !own.sharedBy && tick <= own.until) continue;
     const intention: Intention = {
       action: decision.action,
       x: decision.x,

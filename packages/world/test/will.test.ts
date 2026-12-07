@@ -56,6 +56,20 @@ describe('an intention is validated before it can reach a body', () => {
     expect(parseIntention({ action: 'wander', x: Number.NaN, y: 0 }, { tick: 0, x: 0, y: 0 }).reason).toBe('schema');
   });
 
+  it('lets a share name a person it saw, and refuses one it never saw (S4, session 115)', () => {
+    const ctx = { tick: 0, x: 0, y: 0, visible: ['a', 'b'] };
+    const unseen = parseIntention({ action: 'share', of: 'c', minutes: 5 }, ctx);
+    expect(unseen.intention).toBeNull();
+    expect(unseen.reason).toBe('unknown-person');
+    const seen = parseIntention({ action: 'share', of: 'b', minutes: 5 }, ctx);
+    expect(seen.reason).toBeNull();
+    expect(seen.intention).toMatchObject({ action: 'share', of: 'b', x: null, y: null });
+    // With no person and no place the verb still has no object at all.
+    expect(parseIntention({ action: 'share', minutes: 5 }, ctx).reason).toBe('no-place');
+    // A named person belongs to `share`: on any other verb it is not kept.
+    expect(parseIntention({ action: 'idle', of: 'b' }, ctx).intention).not.toHaveProperty('of');
+  });
+
   it('clamps a long duration to the parameter, and refuses a duration that is not a duration', () => {
     const verdict = parseIntention({ action: 'idle', minutes: 600 }, { tick: 0, x: 0, y: 0 });
     expect(verdict.intention!.minutes).toBe(BODY.INTENT_MINUTES);
@@ -83,6 +97,28 @@ describe('the observation is the world\'s own state, compressed', () => {
     expect(typeof obs.air.temperatureC).toBe('number');
     expect(typeof obs.air.windMps).toBe('number');
     expect(obs.air.category).toMatch(/clear|rain|snow|storm|fog|hail/);
+  });
+
+  it('reads the condition of each person it can see, and only of those it can see (S4, session 115)', () => {
+    const { world, body } = band();
+    // A person in front of it, failing. Perception is state — the observation
+    // reads the look the body already had — so the look is set here rather than
+    // recomputed, exactly as the body layer leaves it after a decision.
+    const other = { ...body, id: `${body.id}~other` } as Body;
+    other.energyKcal = 0;
+    other.waterL = 0;
+    body.aware = [{ id: other.id, distance: 3, bearing: 0, posture: 'standing', cry: 0, kin: null, heard: false }];
+    const seen = observe(world, body, 0, [body, other]);
+    expect(seen.others).toHaveLength(1);
+    expect(seen.others[0].condition).not.toBeNull();
+    expect(seen.others[0].condition).toMatchObject({ energy: 0, water: 0, failing: true });
+    // Somebody only heard is somebody not seen: a cry carries, a body does not.
+    body.aware = [{ ...body.aware[0], heard: true }];
+    expect(observe(world, body, 0, [body, other]).others[0].condition).toBeNull();
+    // And a mind whose band was not handed in has nobody's condition to read:
+    // the observation never invents a store it was not given.
+    body.aware = [{ ...body.aware[0], heard: false }];
+    expect(observe(world, body, 0).others[0].condition).toBeNull();
   });
 });
 

@@ -11,6 +11,30 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 115): **a mind names the person to feed, not the
+  place they stand.** Session 114 gave the will a `share` verb, but it named a
+  *place*: the observation reported distance, posture, kin and a cry and never the
+  condition of a body, so a mind could not tell hunger from closeness and the
+  choice of *whom* belonged to a reflex. The observation now reads **every visible
+  person's condition** (`energy`, `water`, `warmth`, `health`, `injury`, `failing`)
+  from the same body the world steps — `null` for somebody only heard, because a
+  cry carries and a body does not — and a `share` may name one of them (`of`),
+  refused as `unknown-person` when the observation never carried that id. The body
+  follows that person (`Body.shareOf`, state and digest), re-reads their position
+  each step, and gives the meal **to them and to nobody else**: a named person
+  already fed receives nothing, and one who is gone ends the errand instead of
+  becoming a gift to whoever stands at the old place. The three limits stay the
+  body's (the giver not failing, the named one failing, the giver's own floor).
+  Measuring it found a second defect and closed it: an agreement written on the
+  same turn **replaced a member's own live order** (`applyCollective`), so a body
+  walking to feed a person it had named never handed anything over; the group now
+  keeps a member that already holds an order of its own, exactly as `carry.ts`
+  already did for carried orders. Measured (20 days, gateway off, Node 24, a
+  harness asking one body an hour): **12 offers, 5 meals handed to the person the
+  mind named (2 000 kcal), 0 wrong mouths**; seed 1234 → 4 meals to the named
+  person, seed 99 → 1, seeds 42 and 7 → none offered (nothing failing in sight).
+  **No survival gain is claimed** (seed 1234's minimum energy is slightly lower
+  with the mechanism, seed 99's 0.071 higher): what is proven is the aim.
 - Added (2026-12-06, session 114): **a mind can ask for a meal to be given.**
   Matter changed hands only when a reflex found somebody failing at the patch
   somebody was picking (`handOver`) or when a debt travelled in the hands
@@ -967,6 +991,107 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 115 — a mind names the person to feed, not the place they stand
+
+**What was wrong.** Session 114 gave the will a `share` verb and made it name a
+**place**: a mind pointed at where a hungry person stood and the body layer fed the
+emptiest store there. It was safe, and it was not the capability the constitution
+asks for — the observation reported distance, posture, kin and a cry, never the
+condition of a person, so a mind could not tell hunger from closeness and the
+choice of *whom* to feed belonged to a reflex. The gap was written in README §8 as
+"a reading of another body's condition in the will's observation".
+
+**What it is now.**
+
+- **The observation reads the body it is told about.** `Observation['others']`
+  carries `condition: { energy, water, warmth, health, injury, failing } | null`,
+  read from the same `Body` the world steps (`observe(world, body, tick, band)`);
+  `failing` is the body layer's own floor (`SHARE_RECEIVER_BELOW`), so a mind and
+  the gift that follows it read one threshold. A person only **heard** has `null`:
+  the observation must not tell a mind more than the body perceived. The system
+  prompt documents the field and the id to name.
+- **A `share` can name the person.** `Intention.of` is validated (`of?: string`),
+  refused as `unknown-person` when the observation never carried that id, and still
+  refused as `no-place` with neither a person nor a place. `of` is kept only on
+  `share`; on any other verb it is a sentence the body layer would ignore.
+- **The body obeys the aim.** `Body.shareOf` (state, snapshot, digest) is the
+  object of the errand: the step re-reads that person's position each step, so a
+  walking target is followed, and `giveFromStore(giver, tick, band, targetId)`
+  considers only that body. A named person already fed receives nothing (no reflex
+  substitutes for the mind's aim); one who is gone ends the errand rather than
+  becoming a gift at the old place; the three limits and the spent order are
+  unchanged.
+- **An agreement never overwrites a member's own live order.** The measurement
+  found it on seed 1234: `applyCollective` wrote the group's intention over a
+  member's intention issued the same turn, so a body walking to feed a person it
+  had named handed nothing. The group now keeps any member whose own order is in
+  force and not carried (`tick <= intent.until && !sharedBy`), the rule `carry.ts`
+  already had; the place is still noted as the group's practice.
+- **On screen** the sheet and the inhabitants drawer say who a carried meal is for,
+  by the same door a mourned person is named by, in both languages.
+
+**Measured.** 20 days, gateway off, Node 24, a harness asking one body per
+simulated hour, each seed against the same seed untouched (`--off`):
+**12 offers, 5 meals handed to the person the mind named (2 000 kcal), 0 wrong
+mouths.** Seed 1234 → 7 offers, 2 let pass (the body was asleep or sheltering), 4
+fed to the named person (1 600 kcal), 1 expired mid-walk; seed 42 → 0 offers
+(nothing failing in sight, the negative control); seed 7 → 2 offers, both let pass
+by reflexes; seed 99 → 3 offers, 1 fed (400 kcal), 1 named person recovered before
+the giver arrived. **No survival gain is claimed**: seed 1234's minimum energy is
+slightly lower with the mechanism (0.518 vs 0.546) and seed 99's is 0.071 higher
+(0.501 vs 0.430). What is proven is that the choice of whom is the mind's and it is
+obeyed.
+
+**What it costs.** One optional field in the intention and its schema, one
+`Body.shareOf` (with a default in `makeBody`/`makeChild` and in `normalizeBody`),
+one condition reader inside `observe`, one branch each in `pursueIntent` and the
+step, one `targetId` argument in `giveFromStore`, one guard in `applyCollective`,
+one prompt paragraph, two labels and one `BodyView` field. No new parameter and no
+migration: every threshold is exchange's.
+
+**What is deliberately not there yet.** A mind cannot ask a body to keep a portion
+for a named person (a carried meal is still a debt reflex), cannot weigh another's
+hunger against its own errand, and does not pick companions by what they owe.
+Obligation, property and companion choice by debt remain unwritten: one mechanism
+each.
+
+### 2026-12-06, session 114 — the will can order a meal given, and a group is never asked for one
+
+**What was wrong.** Every social act of matter was a reflex: a share at the patch
+it was picked from, a debt paid out of the hands where two bodies met, a mother
+answering a cry. The body could give and **no mind could ask it to**, which was the
+last place at S4 where "if a behaviour can be decided by the AI, it must be" was
+unmet.
+
+**What it is now.** `share` is in the will's closed vocabulary. It names the place
+of the person to be fed (a share with nowhere to go is refused as `no-place`), the
+body walks there and hands over part of its own store — at most `SHARE_MAX_KCAL`
+per order, only what it holds above its own `SHARE_RECEIVER_BELOW` floor, only to a
+body that is failing, through `exchange` so the account moves as the matter does.
+The order is spent at the handover (`intent = null`): one sentence is one meal.
+A group is never asked for it (`COLLECTIVE_ACTIONS` is the same list minus
+`share`, refused as `not-a-group-act`), and the collective prompt now **reads that
+array** instead of a hand-kept sentence, so the list a model is told and the list
+the validator enforces cannot drift. On screen: a badge, a sheet label and a
+chronicle verb, in both languages.
+
+**Measured.** 20 days, gateway off, Node 24, a harness asking one body per hour to
+carry a meal to the emptiest body it could see, each seed against the same seed
+untouched: seed 1234 → **17 of 480 hours with somebody failing in sight, 5 meals
+(1 475 kcal), debt 107 → 46 kcal, mean energy 0.775 → 0.811**; seed 42 → 0 gifts
+(nobody failing in sight, the negative control); seed 7 → 1 meal (259 kcal), debt
+5 → 2, mean energy 0.971 → 0.931 (the giver eats less). **No survival gain is
+claimed**: nobody on these seeds was going under.
+
+**What it costs.** One verb in two lists, one branch in `parseIntention`, one in
+`pursueIntent`, one in the step, two functions (`hasSomethingToGive`,
+`giveFromStore`) and one prompt line; eight tests. No new parameter, no new state
+field, no migration.
+
+**What is deliberately not there yet.** The will named a *place*: it could not read
+another body's condition, so the choice of whom was the body layer's. That was the
+next unit and session 115 closed it.
 
 ### 2026-12-06, session 113 — a debt can be paid away from the patch it grew on
 

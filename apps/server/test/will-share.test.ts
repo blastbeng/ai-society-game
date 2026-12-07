@@ -177,3 +177,74 @@ describe('a meal the world agreed can be given', () => {
     expect(events.filter((e) => e.kind === 'share')).toHaveLength(0);
   });
 });
+
+/**
+ * The mind is given the condition of the people it can see, and it can name the
+ * one to feed (S4, session 115). These tests are about the second half of that:
+ * the world obeys the aim, never a nearer or an emptier mouth — and it still
+ * refuses a person it never saw and a gift from a body that is itself going
+ * under.
+ */
+describe('a mind can name the person to feed', () => {
+  const named = (
+    giver: ReturnType<typeof band>['giver'],
+    id: string,
+  ): void => {
+    giver.shareOf = id;
+    giver.intent = {
+      action: 'share', x: giver.x, y: giver.y, of: id, minutes: 5, because: 'they are going under',
+      issuedAt: 10, until: 10 + 600,
+    };
+  };
+
+  it('feeds the named person even when a hungrier body stands nearer', () => {
+    const { rt, giver, eater } = band();
+    const bystander = rt.sim.bodies[2];
+    for (const b of [eater, bystander]) {
+      b.x = giver.x;
+      b.y = giver.y;
+      b.carriedBy = null;
+    }
+    // The named person fails; the bystander fails harder. The reflex would feed
+    // the emptiest — the mind chose the named one, and that is who eats.
+    eater.energyKcal = glycogenCapacity(eater) * 0.2;
+    bystander.energyKcal = glycogenCapacity(bystander) * 0.05;
+    named(giver, eater.id);
+    const events = stepRuntime(rt);
+    const share = events.find((e) => e.kind === 'share' && (e.data as { fromStore?: number }).fromStore);
+    expect(share).toBeDefined();
+    expect((share!.data as { otherId: string }).otherId).toBe(eater.id);
+    expect((share!.data as { otherId: string }).otherId).not.toBe(bystander.id);
+    expect(energyFraction(bystander)).toBeLessThan(BODY.SHARE_RECEIVER_BELOW);
+  });
+
+  it('gives nothing to the named person when they are fed, even if another is failing', () => {
+    const { rt, giver, eater } = band();
+    const bystander = rt.sim.bodies[2];
+    for (const b of [eater, bystander]) {
+      b.x = giver.x;
+      b.y = giver.y;
+      b.carriedBy = null;
+    }
+    eater.energyKcal = glycogenCapacity(eater) * 0.95; // the named person is fed
+    bystander.energyKcal = glycogenCapacity(bystander) * 0.05; // a failing bystander
+    named(giver, eater.id);
+    const events = stepRuntime(rt);
+    // No reflex substitutes for the mind's aim: a gift for somebody else is not
+    // a gift for the person who was named.
+    expect(events.filter((e) => e.kind === 'share' && (e.data as { fromStore?: number }).fromStore)).toHaveLength(0);
+    expect(energyFraction(bystander)).toBeLessThan(BODY.SHARE_RECEIVER_BELOW);
+    // One order, one meal, spent whether or not it could be handed over.
+    expect(giver.intent).toBeNull();
+  });
+
+  it('does not fall back to the place when the named person is gone', () => {
+    const { rt, giver, eater } = band();
+    eater.cause = 'age';
+    eater.diedAt = 10;
+    named(giver, eater.id);
+    const events = stepRuntime(rt);
+    expect(events.filter((e) => e.kind === 'share')).toHaveLength(0);
+    expect(giver.intent).toBeNull();
+  });
+});

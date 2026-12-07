@@ -214,6 +214,17 @@ export interface Body {
    */
   intent: Intention | null;
   /**
+   * The person a `share` errand is walking to, by id, or null (S4, session 115).
+   *
+   * It is the *object* of the action, kept beside the action exactly as
+   * `founding` and `mourn.of` are: a mind names a hungry person, and the body
+   * follows that person rather than the place they stood at when the order was
+   * given. Cleared the minute the errand is over or another decision takes the
+   * body somewhere else, so a stale name can never feed the wrong mouth. Runtime
+   * state — in the snapshot and in the digest, never a rank.
+   */
+  shareOf: string | null;
+  /**
    * What this body has worked out and holds (S2's open ontology): records of a
    * rule it can apply, each with its provenance, its trials and its evidence.
    * Knowledge is a property of a mind, not of the world: a record exists because
@@ -389,6 +400,14 @@ export interface BodyView {
    * for, and the state of the hold itself stays in the simulation.
    */
   mournsFor: string | null;
+  /**
+   * Whom a `share` errand is for, or null — the person, never the place (S4,
+   * session 115). A mind that saw somebody failing named that person, and the
+   * body is walking to *them*; the sheet can say who, by the same door a mourned
+   * person is named by. Nothing here is read by the engine: the simulation reads
+   * `Body.shareOf`, and this is the view of it.
+   */
+  shareOf: string | null;
   alive: boolean;
   cause: Body['cause'];
   /**
@@ -1823,6 +1842,10 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
   if (body.cause) return;
   body.lastDecision = tick;
   body.engaged = false;
+  // A share errand's object belongs to the decision that opened it: any other
+  // decision ends it here, and `pursueIntent` sets it again when the will's
+  // order is still in force. A stale name must never feed the wrong mouth.
+  body.shareOf = null;
   /**
    * First of all, look. Perception is not a detail of the decision: what a body
    * perceives *is* its world, and everything below is decided from what it saw
@@ -2206,15 +2229,27 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         return order('nurse', target.x, target.y, intent.minutes);
       }
       case 'share': {
-        // A meal given away (S4, session 114). The will names where the person to
-        // be fed is; the body walks there and hands over what the rules below
-        // allow. Nothing here decides *whom*: the body layer feeds the emptiest
-        // store in reach, exactly as it does at a patch, so a mind that names a
-        // place cannot make the world feed the wrong mouth.
-        if (!pointed) return false;
+        // A meal given away (S4, sessions 114–115). A mind names the person to be
+        // fed by their id (the observation has read every visible person's
+        // condition), or by the place they stand at. When a person is named the
+        // body walks to *that* person and hands the meal to them, never to a
+        // nearer empty store: the choice of whom is the mind's, and the body's
+        // rules (not failing itself, the other failing, matter conserved) are
+        // still the body's. A named person who is gone is a sentence about
+        // nobody, not an errand.
         if (!hasSomethingToGive(body)) return false;
-        world.setRoute(body.id, `${pointed.x},${pointed.y}`, null);
-        return order('share', pointed.x, pointed.y, intent.minutes);
+        const named = intent.of ? band.find((other) => other.id === intent.of && !other.cause) : null;
+        if (intent.of && !named) {
+          body.intent = null;
+          return false;
+        }
+        const place = named ? { x: named.x, y: named.y } : pointed;
+        if (!place) return false;
+        body.shareOf = named ? named.id : null;
+        // A route cached for a place is wrong for a person who moves; the walk
+        // reads the goal afresh each step (`moveToward`), so the cache is cleared.
+        world.setRoute(body.id, `${place.x},${place.y}`, null);
+        return order('share', place.x, place.y, intent.minutes);
       }
       default:
         return false;
@@ -2865,14 +2900,25 @@ function hasSomethingToGive(body: Body): boolean {
  * under, not a transfer between two full ones), and the giver keeps
  * `SHARE_RECEIVER_BELOW` of its own store — it gives what it has above the
  * floor, never the floor itself.
+ *
+ * `targetId` is the person the mind named (session 115): when it is present only
+ * that body is considered, so the world feeds whom the mind chose and never an
+ * emptier mouth that happens to stand nearer. The three limits still hold, so a
+ * named person who is no longer failing receives nothing.
  */
-function giveFromStore(giver: Body, tick: number, band: Body[]): BodyEvent | null {
+function giveFromStore(giver: Body, tick: number, band: Body[], targetId?: string): BodyEvent | null {
   if (!hasSomethingToGive(giver)) return null;
   let eater: Body | null = null;
   let room = 0;
   let worst = Infinity;
   for (const other of band) {
     if (other === giver || other.cause || other.carriedBy) continue;
+    // A mind that named a person is obeyed on that person and no other: the
+    // body does not silently feed a different mouth because it was emptier or
+    // nearer. If the named person is not failing (any more), the errand ends
+    // with nothing given — which is honest, and the `share` event says nothing
+    // happened because nothing moved.
+    if (targetId && other.id !== targetId) continue;
     if (Math.hypot(other.x - giver.x, other.y - giver.y) > BODY.SHARE_REACH_TILES) continue;
     const need = energyFraction(other);
     if (need >= BODY.SHARE_RECEIVER_BELOW) continue;
@@ -3651,22 +3697,40 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       }
     } else if (body.action === 'share') {
       // The walk to the person the will named, and the handing over (S4,
-      // session 114). The order is spent the moment the body gets there: one
-      // mind asked for one meal, and a body that kept handing out food because
-      // a sentence had once named a place would be a rule nobody wrote.
-      const gx = body.goalX ?? body.x;
-      const gy = body.goalY ?? body.y;
-      if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
-        moveToward(world, body, tick, dtMinutes, events, true);
-        if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
-      } else {
-        body.engaged = true;
-        const gift = giveFromStore(body, tick, bodies);
-        if (gift) events.push(gift);
-        // Whether or not anybody there was failing, the errand is over: the body
-        // weighs its own needs again from where it stands.
+      // sessions 114–115). A person can move after the order was given, so the
+      // goal is read afresh from that person's own position each step; a person
+      // who is gone ends the errand instead of turning it into a gift to whoever
+      // stands at the old place. The order is spent the moment the body gets
+      // there: one mind asked for one meal, and a body that kept handing out food
+      // because a sentence had once named somebody would be a rule nobody wrote.
+      const named = body.shareOf ? bodies.find((other) => other.id === body.shareOf && !other.cause) : null;
+      if (body.shareOf && !named) {
+        // The person it was walking to is dead or gone: nothing to hand over.
+        body.shareOf = null;
         body.intent = null;
         decide(world, body, tick, bodies, grid);
+      } else {
+        if (named) {
+          body.goalX = named.x;
+          body.goalY = named.y;
+        }
+        const gx = body.goalX ?? body.x;
+        const gy = body.goalY ?? body.y;
+        if (Math.hypot(gx - body.x, gy - body.y) > BODY.REACH_TILES) {
+          moveToward(world, body, tick, dtMinutes, events, true);
+          if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
+        } else {
+          body.engaged = true;
+          // A named person is obeyed on that person and no other; a place-only
+          // order keeps the older rule (the emptiest mouth in reach there).
+          const gift = giveFromStore(body, tick, bodies, body.shareOf ?? undefined);
+          if (gift) events.push(gift);
+          // Whether or not anybody there was failing, the errand is over: the
+          // body weighs its own needs again from where it stands.
+          body.shareOf = null;
+          body.intent = null;
+          decide(world, body, tick, bodies, grid);
+        }
       }
     } else if (body.action === 'mourn') {
       // Standing by one of its own dead: the walk, the wait and the release are
@@ -4199,6 +4263,8 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     distress: 0,
     fear: 0,
     intent: null,
+    // No share errand: a newborn has no mind's order to carry to anybody.
+    shareOf: null,
     // Nothing is inherited but a body: what a mind works out is not in the
     // blood, and this one has worked nothing out yet.
     techniques: [],
@@ -4498,6 +4564,9 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     distress: 0,
     fear: 0,
     intent: null,
+    // Nobody is walking to feed a particular person: there is no mind's order in
+    // the world yet, and a gift will be born from a reflex at a patch.
+    shareOf: null,
     // The open ontology is empty at t=0: nobody has worked anything out, no
     // rule is in force, and nothing has been measured yet — and nobody has a
     // word for anything.
@@ -4584,6 +4653,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     action: body.cause ? null : body.action,
     talkWith: !body.cause && body.talk && body.talk.until > tick ? body.talk.with : null,
     mournsFor: !body.cause && body.mourn && body.mourn.until > tick ? body.mourn.of : null,
+    shareOf: !body.cause ? body.shareOf ?? null : null,
     alive: !body.cause,
     cause: body.cause,
     decay: body.cause ? round(body.decay ?? 0, 3) : 0,
@@ -4729,6 +4799,9 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before the will existed has no order in force: the body
   // is given none, and its reflexes speak for it until a deliberation arrives.
   if (body.intent === undefined) body.intent = null;
+  // A snapshot written before a mind could name the person to feed has no such
+  // errand: the past is not invented, and the next order that names one sets it.
+  if (body.shareOf === undefined) body.shareOf = null;
   // A snapshot written before practices existed is a band that has agreed on
   // nothing: it remembers nothing, which is what a body with no agreement has
   // lived. The past is not invented, and the next agreement is noted normally.

@@ -3,6 +3,8 @@ import {
   BODY, BodyWorld, COLLECTIVE, WORLD, agreedDecision, applyCollective, collectiveCandidate, decide,
   factsOfBody, failingNeedOf, findSpawn, reflexChoices, spawnBand, stepBodies, type Body,
 } from '../src';
+// `Intention` lives behind its own entry point, exactly as the server reads it.
+import type { Intention } from '../src/will';
 
 /**
  * A decision taken together (S4).
@@ -159,6 +161,33 @@ describe('the decision reaches the bodies, and the body has the last word', () =
         until: 30 + COLLECTIVE.INTENT_MINUTES,
       });
     }
+  });
+
+  /**
+   * S4, session 115: an agreement is a place its people walk to, and it may not
+   * take away a decision a member made for itself. Until this guard existed a
+   * group's answer written on the same turn as one member's own deliberation
+   * silently replaced that member's order — it happened to a body walking to
+   * feed a person it had named, measured on seed 1234 of
+   * `scripts/measure-share-named.ts`, where the errand was swapped for the
+   * group's forage and never fed anybody.
+   */
+  it('keeps the order a member is already carrying, and binds the rest', () => {
+    const { world, bodies } = band();
+    settle(bodies);
+    for (const body of bodies.slice(0, 5)) thirsty(body);
+    const cluster = collectiveCandidate(world, bodies, 0)!;
+    const decision = agreedDecision(reflexChoices(world, cluster, 0, bodies), cluster)!;
+    const walker = cluster.members[0];
+    const own: Intention = {
+      action: 'forage', x: walker.x + 2, y: walker.y, minutes: 20,
+      because: 'it is going under', issuedAt: 0, until: 20,
+    };
+    walker.intent = own;
+    const { given } = applyCollective(cluster.members, decision, 0);
+    expect(given).not.toContain(walker.id);
+    expect(walker.intent).toBe(own);
+    expect(given).toHaveLength(cluster.members.length - 1);
   });
 
   it('sends a body doing the agreed action to the agreed place, and nobody else', () => {

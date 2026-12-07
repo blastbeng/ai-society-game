@@ -388,7 +388,7 @@ export class PlayerActions {
     this.inFlight.add(key);
     try {
       if (this.client) {
-        const prompt = speechPrompt(observe(rt.bodyWorld, body, tick), { words: said, heard, lang });
+        const prompt = speechPrompt(observe(rt.bodyWorld, body, tick, rt.sim.bodies), { words: said, heard, lang });
         // The lines this body already said, which it may not say again: a person
         // answers, a recording repeats. They are the body's own memory of the
         // conversation, not the world's history of it.

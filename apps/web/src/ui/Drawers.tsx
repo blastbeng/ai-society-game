@@ -694,7 +694,12 @@ function InhabitantsDrawer({
                           ? `${t.actionTalk} · ${nameOf(b.talkWith)}`
                           : b.mournsFor
                             ? `${t.actionMourn} · ${nameOf(b.mournsFor)}`
-                            : actionLabel(lang, b.action)}
+                            // A meal being carried has a person at the end of it
+                            // (S4, session 115): the row says who, if the world
+                            // has a name for them.
+                            : b.shareOf
+                              ? `${t.actionShare} · ${nameOf(b.shareOf)}`
+                              : actionLabel(lang, b.action)}
                       {' · '}
                       {b.water < 0.3 ? `${t.bodyWater} ${Math.round(b.water * 100)}%` : `${Math.round(b.energy * 100)}%`}
                     </span>

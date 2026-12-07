@@ -7,6 +7,100 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 115 — audits (2026-12-07)
+
+- **Unit of work.** The S4 gap session 114 declared: **a reading of another
+  body's condition in the will's observation**. A `share` named a place, so the
+  choice of *whom* to feed was the body layer's, and a mind could not tell hunger
+  from distance. The observation now reads every visible person's stores
+  (`energy`, `water`, `warmth`, `health`, `injury`, `failing`) from the same body
+  the world steps, the intention can name one of them (`of`, refused as
+  `unknown-person` when the observation never carried that id), and the step
+  follows that person and hands the meal to them — never to a nearer or emptier
+  mouth.
+- **A second defect the measurement found, and fixed.** On seed 1234 of the
+  harness a body walking to feed a person it had named had its intention silently
+  replaced by `applyCollective` when the group's answer was written the same turn;
+  the meal never left its store. `applyCollective` now keeps any member whose own
+  intention is still in force and not carried (`tick <= intent.until &&
+  !sharedBy`) — the rule `carry.ts` already had. Pinned by a new case in
+  `packages/world/test/collective.test.ts`.
+- **The mechanism, re-measured** (`node_modules/.bin/tsx
+  scripts/measure-share-named.ts --days 20 --seeds 1234,42,7,99`, gateway off,
+  Node 24 — the workstation; the suite and the build remain CI-only and the
+  numbers are not compared across Node majors; `--off` is the same seeds with the
+  harness silent). `namedFed` counts the meals whose eater was the person the
+  mind named; `wrongMouth` counts a meal to anybody else.
+
+  | seed | offers | busy (reflex had the body) | fed (kcal) | named fed | wrong mouth | expired | target recovered | debt named / off | min energy named / off |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | 7 | 2 | **4** (1 600) | 4 | 0 | 1 | 0 | 215 / 72 | 0.518 / 0.546 |
+  | 42 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0.944 / 0.944 |
+  | 7 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0.828 / 0.828 |
+  | 99 | 3 | 1 | **1** (400) | 1 | 0 | 0 | 1 | 35 / 104 | 0.501 / 0.430 |
+
+  Reading: **12 offers, 5 meals handed to the person the mind named (2 000 kcal),
+  0 wrong mouths.** Five offers were let pass because the body was asleep,
+  sheltering or thirsty — the reflex precedence is doctrine, and the harness now
+  records it instead of calling it a loss (`busy`). One expired mid-walk (the
+  world steps in sub-minute ticks, so an order whose `until` has passed is over);
+  one named person recovered before the giver arrived, which is why the world
+  refuses a gift to somebody no longer failing. Seed 42 is the negative control:
+  a well-fed band never offers. **No survival gain is claimed**: seed 1234's
+  minimum energy is slightly lower with the mechanism (0.518 vs 0.546) and seed
+  99's is 0.071 higher; what was proven is the aim, not the health.
+- **Cap audit.** `grep -rnE "populationCap|MAX_ENTITIES"` over `packages/world/src`,
+  `apps/server/src`, `apps/web/src`: **no hits**. `cap` hits are `pool.ts`'s pour
+  extent (`PLAYER.POUR_MAX_TILES`) and prose in `params.ts` that says each value
+  is not a cap on the state. `MAX_*` hits are physical bounds (`MAX_TILES`,
+  `MAX_KCAL`, `MAX_STEP_MINUTES`, `MAX_MPS`, `MAX_CHARS`, `MAX_TERMS`); `.slice(`/
+  `limit` hits are the documented pagination/windows (journal tail, chronicle
+  page, will page, LLM context, naming question). This unit adds **no** cap: the
+  named person is found with `band.find`, the ids are a membership check, and
+  nothing is truncated. Verdict: **no cap introduced; the audited occurrences are
+  unchanged and still legitimate.**
+- **Sandbox audit.** `grep -rniwE "objective|quest|mission|victory|defeat|score|
+  achievement|unlock|level.?up|game.?over|campaign|chapter|ending"` over
+  `packages/world/src`, `apps/server/src`, `apps/web/src`: the only hits are
+  legitimate — `spawn.ts`/`types.ts`/`App.tsx` `score` is the **spawn candidate
+  ranking** (a number used to pick the green hospitable spawn, never shown as a
+  player score), `fault.ts`/`scar.ts`/`bodysprite.ts`/`i18n.ts` "ending" is prose
+  about a shape or a sentence ending, `extinct.ts`/`ExtinctPrompt.tsx`/`styles.css`
+  say explicitly that a band dying out **is not a game over** and grade nobody,
+  and `params.ts`/`sim.ts`/`Memories.tsx`/`Drawers.tsx` state that no number is a
+  goal or a score. No objective, quest, mission, unlock, achievement, win/lose,
+  campaign, chapter or cutscene exists; no UI element asks the player for a goal;
+  no state machine ends the world. **Idle run, and it is the production world:**
+  from the session-114 deploy (tick **215 071.6**, **19 343** events) to this
+  session's first reading (tick **215 694.8**, **19 439** events) the chronicle
+  grew by **96 events over 623 simulated minutes with nobody asking it to**, while
+  the browser was closed. Verdict: **sandbox intact.**
+- **2D isometric audit.** `grep -rniE "three|babylon|orbit|tilt" apps/web/src/render
+  apps/web/src/ui` finds no 3D renderer and no camera rotation: every `tilt` hit
+  is the hillshade's `−(relief · light)` term, every "three" is the word (three
+  specimens, three things that were wrong). The elevation field stays in the
+  state and the renderer projects it; y-sorting, per-object shadows and north-up
+  are pinned by `apps/web/test/iso.test.ts`, `follow.test.ts` and
+  `farmap.test.ts`, unchanged. This unit touches no renderer path except a sheet
+  string and a drawer row. Verdict: **no runtime 3D introduced; 2D isometric
+  contract unchanged.**
+- **Scale audit.** No sprite, zoom level or draw path was touched: human height
+  per `ZOOM_LEVEL` and the follow camera are pinned by
+  `apps/web/test/bodysprite.test.ts` and `follow.test.ts`, which CI runs
+  unchanged. Verdict: **unchanged.**
+- **Art gate.** No asset was added and no palette, layer or effect changed; the
+  style bible and scale chart are current. The only visible change is a person's
+  name after a carried meal in the sheet and the drawer, in both languages.
+  Verdict: **no art regression; screenshots not required for a text-only change,
+  and none was claimed.**
+- **Determinism / replay.** `Body.shareOf` is runtime state in the snapshot and in
+  the digest, `normalizeBody` gives a snapshot from before it `null` (the past is
+  not invented), and `Intention.of` travels in the journal with the rest of the
+  intention, so the same seed + the same journal yields the same hash. The
+  gateway-off path fires nothing (no intention exists), which is the fingerprint
+  `apps/server/test/will-share.test.ts` walks. Verdict: **no wall clock, no
+  unseeded randomness, no LLM/MCP call in the tick.**
+
 ### Session 114 — audits (2026-12-06)
 
 - **Unit of work.** The S4 gap session 113 left open: *the will's own verb to

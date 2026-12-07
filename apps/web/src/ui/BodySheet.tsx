@@ -274,6 +274,20 @@ export function BodySheet({
       {body.intent ? (
         <p className="sheet-will">
           <span className="will-action">{actionLabel(lang, body.intent.action)}</span>
+          {/* A share is the one order with a person in it: a mind named somebody
+              failing, and the body is carrying the meal to that person (S4,
+              session 115). The name is a door to them, like a mourned person's. */}
+          {body.intent.action === 'share' && body.shareOf ? (
+            <span className="will-because">
+              {' — '}
+              {t.willFor}{' '}
+              {onPick && names?.(body.shareOf) ? (
+                <button className="person-link" onClick={() => onPick(body.shareOf!)}>{names(body.shareOf)}</button>
+              ) : (
+                names?.(body.shareOf) ?? <span className="unnamed">{t.unnamedPerson}</span>
+              )}
+            </span>
+          ) : null}
           {body.intent.because ? <span className="will-because"> — {t.willBecause} {body.intent.because}</span> : null}
           {body.intent.sharedBy > 1
             ? <span className="will-because"> — {t.willTakenWith} {body.intent.sharedBy}</span>

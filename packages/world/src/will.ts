@@ -54,6 +54,17 @@ export interface Intention {
   /** A place in the world, or null when the action itself finds the place. */
   x: number | null;
   y: number | null;
+  /**
+   * The person a `share` is for, by the id the observation gave it (S4,
+   * session 115). The will used to name only a place, so a mind that saw a
+   * hungry body could say *where* it stood and the body layer fed the emptiest
+   * mouth there — the choice of whom belonged to a reflex. The observation now
+   * reads every visible person's condition, and a mind that names one is obeyed
+   * on that person: the body walks to where they actually are and hands the meal
+   * to them, not to whoever else happens to be nearer. Absent for every other
+   * verb, and absent for a share that names a place instead.
+   */
+  of?: string;
   minutes: number;
   /** The model's own short reason, kept in the journal and in the sheet. Never read by the engine. */
   because: string;
@@ -101,6 +112,10 @@ export const IntentionSchema = z.object({
   action: z.enum(INTENT_ACTIONS),
   x: z.number().finite().min(-1e7).max(1e7).nullish(),
   y: z.number().finite().min(-1e7).max(1e7).nullish(),
+  // The id of the person a `share` is for (S4, session 115). It is checked
+  // against the ids the observation actually carried, so a claim about a person
+  // the mind never saw is refused rather than walked at.
+  of: z.string().min(1).max(64).nullish(),
   // A long duration is clamped by `parseIntention`, not refused: the model is
   // asking for "a while", and a while is the parameter's business.
   minutes: z.number().finite().min(1).max(600).optional(),
@@ -121,7 +136,7 @@ export interface IntentionVerdict {
  */
 export function parseIntention(
   raw: unknown,
-  ctx: { tick: number; x: number; y: number; group?: boolean },
+  ctx: { tick: number; x: number; y: number; group?: boolean; visible?: readonly string[] },
 ): IntentionVerdict {
   const parsed = IntentionSchema.safeParse(raw);
   if (!parsed.success) return { intention: null, reason: 'schema' };
@@ -134,9 +149,17 @@ export function parseIntention(
   if (ctx.group && !(COLLECTIVE_ACTIONS as readonly string[]).includes(v.action)) {
     return { intention: null, reason: 'not-a-group-act' };
   }
-  // `share` names the person to be fed, so it is a verb with an object: a
-  // "share" with nowhere to go is a sentence about nobody.
-  if (v.action === 'share' && (x === null || y === null)) return { intention: null, reason: 'no-place' };
+  // `share` names the person to be fed — by their id in the observation, or by
+  // the place they stood at. A "share" with neither is a sentence about nobody,
+  // and a person the mind never saw cannot be fed by name.
+  if (v.action === 'share') {
+    const of = v.of ?? null;
+    if (of != null) {
+      if (ctx.visible && !ctx.visible.includes(of)) return { intention: null, reason: 'unknown-person' };
+    } else if (x === null || y === null) {
+      return { intention: null, reason: 'no-place' };
+    }
+  }
   // `settle` names a place to live on, and the whole point of it is that the
   // place is further away than a stroll: the radius that keeps an ordinary
   // intention honest does not apply. The body's own errand limit does
@@ -152,6 +175,9 @@ export function parseIntention(
       action: v.action as BodyAction,
       x,
       y,
+      // The named person belongs to the `share` verb: another action carrying
+      // one would be a sentence the body layer ignores, so it is not kept.
+      ...(v.action === 'share' && v.of != null ? { of: v.of } : {}),
       minutes,
       because: v.because || '',
       issuedAt: ctx.tick,
@@ -188,7 +214,29 @@ export interface Observation {
     homeDistance: number;
   };
   ground: { biome: string; heightM: number; toWater: number | null; food: number; shelter: number; walkable: boolean };
-  others: Array<{ id: string; distance: number; posture: string; relation: string; trust: number; fear: number }>;
+  others: Array<{
+    id: string;
+    distance: number;
+    posture: string;
+    relation: string;
+    trust: number;
+    fear: number;
+    /**
+     * What the eyes can tell of that person's body (S4, session 115): the same
+     * physical stores the body layer reads, 0..1, plus `failing` — the world's
+     * own reading of a food store under `BODY.SHARE_RECEIVER_BELOW`. It is
+     * `null` for somebody only *heard* (a cry carries, a body does not), because
+     * the observation must not tell a mind more than the body perceived.
+     */
+    condition: {
+      energy: number;
+      water: number;
+      warmth: number;
+      health: number;
+      injury: number;
+      failing: boolean;
+    } | null;
+  }>;
 }
 
 const NONE = 0;
@@ -198,7 +246,7 @@ const NONE = 0;
  * it is read from the simulated state: no summary is written by hand, and the
  * same state always produces the same observation.
  */
-export function observe(world: BodyWorld, body: Body, tick: number): Observation {
+export function observe(world: BodyWorld, body: Body, tick: number, band?: readonly Body[]): Observation {
   const clock = worldTime(tick);
   // The same air the body layer feels, perturbations included: a deliberation
   // that described a sky nobody is under would be a second world.
@@ -210,8 +258,15 @@ export function observe(world: BodyWorld, body: Body, tick: number): Observation
   const daylight = daylightFactor(sun.altitude);
   // What the body had in mind at its last look. Perception is state; asking the
   // eyes again here would be a second, different world for the same minute.
+  //
+  // The band is handed in so that the condition of each perceived person can be
+  // read from the same body the world steps — a mind told that somebody is
+  // failing must be told it from their actual store, never from a second
+  // computation. A person only heard stays `null`: a cry carries, a body does not.
+  const byId = band && band.length ? new Map(band.map((b) => [b.id, b] as const)) : null;
   const others: Observation['others'] = body.aware.map((p) => {
     const bond = body.bonds[p.id];
+    const other = byId?.get(p.id);
     return {
       id: p.id,
       distance: round(p.distance, 2),
@@ -219,6 +274,18 @@ export function observe(world: BodyWorld, body: Body, tick: number): Observation
       relation: p.kin || 'none',
       trust: round(bond ? bond.trust : NONE, 3),
       fear: round(bond ? bond.fear : NONE, 3),
+      condition: !p.heard && other && !other.cause
+        ? {
+            energy: round(energyFraction(other), 3),
+            water: round(waterFraction(other), 3),
+            warmth: round(warmthFraction(other), 3),
+            health: round(other.health, 3),
+            injury: round(other.injury, 3),
+            // The body layer's own floor, read here as perception: a person
+            // under it is failing, and the world will accept a gift for them.
+            failing: energyFraction(other) < BODY.SHARE_RECEIVER_BELOW,
+          }
+        : null,
     };
   });
   return {
@@ -276,10 +343,11 @@ const SYSTEM = [
   'The body\'s reflexes already handle thirst, cold, a crying child and sleep debt: you choose what it does with a body that is not failing.',
   'Choose exactly one action from this closed list: idle, wander, drink, forage, sleep, shelter, nurse, share.',
   'Reply with one JSON object and nothing else, with exactly these keys:',
-  '{"action":"<one of the list>","x":<tile coordinate or null>,"y":<tile coordinate or null>,"minutes":<1-20>,"because":"<a short physical reason>"}',
+  '{"action":"<one of the list>","x":<tile coordinate or null>,"y":<tile coordinate or null>,"of":"<a person id or null>","minutes":<1-20>,"because":"<a short physical reason>"}',
   'Rules: x and y are the place to walk to, if the action needs one; give both or neither; they are world tile coordinates, near the body you are given.',
   'wander needs a place; idle needs none; drink, forage, shelter and sleep find their own place unless you name one; nurse needs the place of the body to be nursed.',
-  'share needs the place of the person to be fed: the body walks there and hands over part of its own meal to whoever in reach is failing. The world refuses a gift from a body that is itself going under, and gives nothing to a body that is not hungry.',
+  'others[] is what your eyes tell you of the people around you. `condition` is the physical state of a person you can see (0..1 stores: energy is the food in the body, water, warmth, health, injury) and `failing` is true when their food store is under the floor where the world calls a body failing. A person you only heard has no condition.',
+  'share feeds one person from your own store. Name that person by their id in `of`, or name the place they stand at in x and y; a person you named is the one fed, never another nearer mouth. The world refuses a gift from a body that is itself going under, and gives nothing to a body that is not failing.',
   'Use only what the observation says. Do not invent food, water, people or places. Survival of the body is the first consideration, its comfort the last.',
 ].join('\n');
 
@@ -331,7 +399,10 @@ export interface CollectiveObservation extends Observation {
 }
 
 export function observeCollective(world: BodyWorld, cluster: CollectiveCluster, tick: number): CollectiveObservation {
-  const base = observe(world, cluster.seed, tick);
+  // The band is the group itself: a group question describes its members'
+  // condition already, and the seed body's `others` reads the same bodies so the
+  // two views of one person cannot disagree.
+  const base = observe(world, cluster.seed, tick, cluster.members);
   const members = cluster.members.slice(0, COLLECTIVE.QUESTION_MEMBERS).map((body) => ({
     id: body.id,
     ageYears: round(ageYearsAt(body, tick), 1),

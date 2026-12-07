@@ -835,13 +835,18 @@ export class Deliberator {
     if (!body || body.cause) return;
     this.asked++;
     try {
-      const input = observe(rt.bodyWorld, body, tick);
+      // The band is handed in so the observation reads each perceived person's
+      // condition from the body the world steps (S4, session 115), and the ids
+      // the observation carried are the only people a `share` may name.
+      const input = observe(rt.bodyWorld, body, tick, rt.sim.bodies);
       const prompt = willPrompt(input);
       const completion = await this.client!.complete(
         [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
         { json: true },
       );
-      const verdict = parseIntention(jsonFromText(completion.content), { tick, x: body.x, y: body.y });
+      const verdict = parseIntention(jsonFromText(completion.content), {
+        tick, x: body.x, y: body.y, visible: input.others.map((o) => o.id),
+      });
       const entry: JournalEntry = {
         tick,
         bodyId,
