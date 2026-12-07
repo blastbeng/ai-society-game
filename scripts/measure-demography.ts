@@ -191,12 +191,21 @@ async function run(seed: number): Promise<void> {
   const end = DAYS * WORLD.MINUTES_PER_DAY;
   let nextSample = 0;
   let extinctAt: number | null = null;
+  // The window counters are reset at every sample, so the run's own totals are
+  // kept apart: a birth in the last window before the run ends would otherwise
+  // be counted in no row at all. And `bodies` is not a census of the run — a
+  // dead body leaves it at `DECAY.GONE_AT` — so the band's size at the end and
+  // the people the run ever had are two different numbers, reported as two.
+  const startAlive = rt.sim.bodies.filter((b) => !b.cause).length;
+  let bornInRun = 0;
+  let diedInRun = 0;
   for (let tick = 0; tick < end; tick += STEP_MINUTES) {
     rt.row.tick = tick;
     const events = stepRuntime(rt);
     for (const e of events) {
-      if (e.kind === 'birth') win.births++;
+      if (e.kind === 'birth') { win.births++; bornInRun++; }
       if (e.kind === 'death') {
+        diedInRun++;
         const data = e.data as { cause?: string; ageYears?: number; water?: number; energy?: number };
         const cause = String(data.cause ?? 'unknown');
         win.deaths.set(cause, (win.deaths.get(cause) ?? 0) + 1);
@@ -240,7 +249,11 @@ async function run(seed: number): Promise<void> {
     seed,
     days: Number((rt.row.tick / WORLD.MINUTES_PER_DAY).toFixed(1)),
     extinctAtDay: extinctAt == null ? null : Number((extinctAt / WORLD.MINUTES_PER_DAY).toFixed(1)),
-    everBorn: rt.sim.bodies.length,
+    startAlive,
+    bornInRun,
+    diedInRun,
+    bodiesHeld: rt.sim.bodies.length,
+    everLived: startAlive + bornInRun,
     cpuSeconds: Math.round((Date.now() - started) / 1000),
     stepMinutes: STEP_MINUTES,
     sampleDays: SAMPLE_DAYS,
