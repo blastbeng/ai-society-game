@@ -1157,7 +1157,31 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-07, session 116 — in CI and
+**The last time the tree was verified** (2026-12-07, session 117 — in CI and
+nowhere else): run **47747597698** on `main` (`f8ee708`) is green end to end in
+**8 min 30 s** — `typecheck`, the suite across four shards **133 test files /
+1 372 tests, 0 failed** (368 + 328 + 327 + 349; 34 / 34 / 34 / 31 files), `build`,
+and `images (linux/amd64)` with both images for `sha-f8ee708…` and `:latest`
+moved onto them. The unit is **a meal picked for the person a mind named**
+(`packages/world/src/will.ts`: `Intention.pick` and `parseIntention`'s
+`no-person`; `body.ts`: `Body.handFor` — state, digest and view —, the gather in
+`pursueIntent`, `gatheringFor`, the rewritten `keepFor`, `payFromHand`, the seek
+in `decide` and the arrival branch in `stepBodies`), with the `keptFor` marker
+telling a picked meal from a debt settled. Pinned by
+`packages/world/test/share-kept.test.ts` (15) with `repay.test.ts` (8) and
+`share.test.ts` (15) still green; the numbers and the audits (cap, sandbox with
+the production idle run, 2D isometric, scale, art, determinism, purity) are in
+[`MEASURE.md`](./MEASURE.md#session-117--audits-2026-12-07).
+`./scripts/deploy.sh` carried it: both pulled manifests read `f8ee708c1b05` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
+`running revision f8ee708c1b05` ticking at **218 394.4** with **19 981** events
+(digest `05005af9c1498fc2`) — the world's chronicle kept growing from tick
+**216 336.2** / 19 572 events when session 116 was read, with nobody asking it to.
+The commit that records this sentence is **documentation-only** and needs neither
+a rebuild nor a restart.
+
+**The run before it** (2026-12-07, session 116 — in CI and
 nowhere else): run **47727891503** on `main` (`b19f569`) is green end to end in
 **6 min 24 s** — `typecheck`, the suite across four shards **132 test files /
 1 357 tests, 0 failed** (349 + 321 + 321 + 366; 33 / 33 / 33 / 33 files), `build`,
@@ -1180,23 +1204,6 @@ scale, art, determinism, purity) are in
 **215 694.8** / 19 439 events when session 115 was read, with nobody asking it to.
 The commit that records this sentence is **documentation-only** and needs neither
 a rebuild nor a restart.
-
-**The run before it** (2026-12-07, session 115 — in CI and nowhere else): run
-**47723094354** on `main` (`8031829`) is green end to end in **5 min 47 s** —
-`typecheck`, the suite across four shards **131 test files / 1 349 tests, 0
-failed** (319 + 349 + 326 + 355; 33 / 33 / 33 / 32 files), `build`, and
-`images (linux/amd64)` with both images for `sha-8031829…` and `:latest` moved
-onto them. The unit is **the mind's reading of another body's condition and the
-person it names** (`packages/world/src/will.ts`: `Intention.of`, the condition in
-`Observation['others']`, `parseIntention`'s `unknown-person`; `body.ts`:
-`Body.shareOf`, the named target in `pursueIntent` and the step, `targetId` in
-`giveFromStore`; `collective.ts`: an agreement keeps a member's own live order),
-with the sheet and drawer naming the person a meal is carried to in both
-languages. Pinned by `apps/server/test/will-share.test.ts` (11) with
-`will.test.ts` (22) and `collective.test.ts` still green; the numbers and the
-audits are in
-[`MEASURE.md`](./MEASURE.md#session-115--audits-2026-12-07). Its deploy reported
-`running revision 803182999b03` at tick **215 815.1** with **19 466** events.
 
 **The run before it** (2026-12-06, session 114 — in CI and
 nowhere else): run **47716061033** on `main` (`d201f6f`) is green end to end in

@@ -7,6 +7,106 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 117 — audits (2026-12-07)
+
+- **Verified in CI, then carried** (run **47747597698** on `main` `f8ee708`,
+  green in **8 min 30 s**): `typecheck`, **133 test files / 1 372 tests, 0
+  failed** across four shards (368 + 328 + 327 + 349; 34 / 34 / 34 / 31 files),
+  `build`, `images (linux/amd64)`. `./scripts/deploy.sh` then pulled the
+  manifests at `f8ee708c1b05` / `amd64`, restarted the unit, and the host
+  answered `/api/health {"ok":true,"version":"0.1.0","db":"ok","worlds":1}` and
+  `running revision f8ee708c1b05` ticking at **218 394.4** with **19 981**
+  events (digest `05005af9c1498fc2`) — up from **216 336.2** / 19 572 at this
+  session's first reading, with nobody asking.
+- **Unit of work.** The S4 gap sessions 113–115 left open: the will could name
+  the person to feed but the gift could only leave the giver's **own store**, so
+  an order to a body at its own floor died at `hasSomethingToGive` and every gift
+  cost the giver its reserve. A `share` now carries `"pick": true`: the body
+  gathers (`pursueIntent`), keeps part of the handful in its hands for that
+  person (`Body.handFor` — runtime state, in the snapshot and the digest), walks
+  to them (`HAND_SEEK_TILES` 24) and hands it over through `exchange`
+  (`payFromHand`, the event marked `keptFor`) — the store is never opened.
+- **The mechanism, re-measured** (`npx tsx scripts/measure-share-named.ts --days
+  60 --seeds 1234,42,7,99 --pick`, then the same four seeds in the session-115
+  store mode as the control; gateway off, Node 24 — the workstation; the suite
+  and the build remain CI-only and numbers are not compared across Node majors):
+
+  | seed | mode | offers | picked | picked kcal | to the named | wrong mouth | alive | mean / min energy | deaths |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | **pick** | 35 | **2** | **173** | **2** | **0** | 17 | 0.414 / 0.169 | 1 hypothermia |
+  | 1234 | store | 32 | — | — | 7 gifts (2 413 kcal) | 0 | 18 | 0.515 / 0.265 | 0 |
+  | 42 | pick | 4 | 0 | 0 | 0 | 0 | 18 | 0.981 / 0.958 | 0 |
+  | 7 | pick | 4 | 0 | 0 | 0 | 0 | 18 | 0.984 / 0.963 | 0 |
+  | 99 | pick | 4 | 0 | 0 | 0 | 0 | 18 | 0.979 / 0.884 | 0 |
+
+  The errands on seed 1234 close `fed-gathered 2, target-recovered 4, expired 3,
+  still-walking 1`: the pick is slower by nature (a `FORAGE_MINUTES` gather plus
+  the walk), so the person often eats on their own first, which is the rule.
+  Seeds 42, 7 and 99 offer almost nothing (4 failing-in-sight hours in 60 days).
+  **No survival gain is claimed** (17 living and one hypothermia death against 18
+  and none on seed 1234): what the unit buys is that a gift no longer costs the
+  giver its reserve.
+- **Two defects found by measuring, and fixed** (the verdict for both is
+  *rewritten*). (1) The first run delivered **0 of 3 errands**: the post-step
+  hand pass read "no meal in the hands" as "no name on them" and cleared
+  `handFor` on the very first step, while a gathering body's hands are rightly
+  empty until the patch is picked — `gatheringFor()` is the witness and the pass
+  keeps the name while the meal is being gathered. (2) On seed 7 a reflex that
+  divides the handful at the patch (`handOver`) set `handed != null` and the old
+  `kept = handed ? 0 : keepForDebt(...)` left **nothing** for the person the mind
+  had named, so an order was defeated by a reflex; `keepFor(body, available,
+  bodies, sharedAtPatch)` keeps the named claim out of what the reflex left and
+  applies "never twice out of one handful" to a **debt** only.
+- **Cap audit** (re-run this session): `populationCap` / `MAX_ENTITIES` **0**
+  occurrences outside `purity.test.ts`, which is the guard that forbids them;
+  `MAX_` **170** occurrences in `packages/world` + `apps/server`, all documented
+  stores, radii, event gaps and page sizes (`HAND_KCAL_MAX`, `SHARE_MAX_KCAL`,
+  `SHARE_EVENT_GAP_MINUTES`, `CHRONICLE_PAGE_ROWS`…); `slice(`/`limit(` **65**
+  occurrences, all in payload pagination, LLM context windows, render budgets or
+  text trimming. Nothing in this unit bounds a population, a band, a debt, a
+  carrier or a record; `handFor` is one id per body.
+- **Sandbox audit** (re-run): the word-boundary grep of `objective`, `quest`,
+  `mission`, `victory`, `defeat`, `score`, `achievement`, `unlock`, `level up`,
+  `game over`, `campaign`, `chapter`, `ending` over `apps/web/src`,
+  `apps/server/src`, `packages/world/src` returns only `Memories.tsx`/`Drawers.tsx`
+  ("nothing here is a score"), `extinct.ts` ("a band that dies out is not a game
+  over: the world goes on"), the spawn generator's suitability `score` (a ranking
+  of candidate tiles, never a player's), and prose ("ending in a wall of ground").
+  No state machine ends the world and no UI element asks the player for a goal.
+  **Idle run** on the production world: the chronicle grew from **19 572** to
+  **19 981** events (tick **216 336.2 → 218 394.4**) with nobody acting, and the
+  60-day harness runs above are themselves idle runs — no player action, and the
+  world produced picked meals, store gifts, deaths and errands on its own.
+- **2D isometric audit** (re-run): the runtime bundle depends on `pixi.js`
+  7.4.2; `WebGLRenderer`, `PerspectiveCamera`, `OrbitControls` **0** occurrences
+  in `apps/web/src`; no mesh terrain, no runtime 3D, no orbit/tilt. The unit adds
+  no rendering and no asset: the picked meal reuses the `share` action and its
+  badge, sheet label and chronicle verb, so y-sorting, shadows, the ephemeris and
+  north-up are the ones session 116 verified.
+- **Scale audit** (re-run): `apps/web/test/iso.test.ts` still asserts the floors —
+  a human ≥ `MIN_HUMAN_PX` at every shipped zoom, ≥ 36 px at `DEFAULT_ZOOM`, 120–144
+  px at 2×; population growth touches no sprite transform, and a picked meal changes
+  a body's `action` to `'forage'` then `'share'`, both existing animations.
+- **Art gate**: no asset, atlas, palette, lighting or layout was touched by this
+  unit, so the style-bible check stands as of session 116's screenshots; the
+  chronicle line for a picked meal uses the existing `share` verb in EN and IT.
+- **Determinism / purity**: `handFor` is in the body state and therefore in the
+  digest (the deployed digest `05005af9c1498fc2` is over the live world), the
+  decision journal and the replay tests in the suite cover the layer, and the
+  purity tests are part of the green run above.
+- **Tests.** `packages/world/test/share-kept.test.ts`, 15 cases (the file is the
+  +1 file and +15 tests of this run): `pick` refused without a person and for an
+  unseen id; the picked order sends the body to gather with the name on its hands
+  and leaves the store untouched; a plain `share` still leaves from the store; a
+  body going under gathers for nobody; the handful keeps the named part and
+  nothing reaches the mouth yet; the carrier walks to the named person and not
+  beyond `HAND_SEEK_TILES`; the meal reaches the named person only (the two
+  stores agreeing to the kcal); a recovered person is not a claim on the carrier's
+  food; one person's meal never feeds another failing mouth; the name survives an
+  empty hand **while the meal is being gathered**; the handful is kept from the
+  order to the end; a second order waits while the hands carry the first person's
+  meal.
+
 ### Session 116 — audits (2026-12-07)
 
 - **Verified in CI, then carried** (run **47727891503** on `main` `b19f569`,
