@@ -368,10 +368,15 @@ describe('the physical chronicle', () => {
     // `camps` is the ground the band stands on, and at t=0 it is exactly one
     // place with no name and nobody but the people it was born with: geography,
     // not culture. A place is taken and left (session 89); it is never invented.
+    // `structures` is the matter a body has lifted off the ground (session 124):
+    // an empty list at t=0, because nothing has been raised. A heap is a physical
+    // act recorded against the ground it came from, never a known object — its
+    // kind is the label of the concept that raised it, and that concept does not
+    // exist yet either.
     expect(keys).toEqual([
       'bandSkipped', 'bodies', 'camps', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings',
       'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy',
-      'prevCategory', 'prevTemp', 'prevWind', 'soil', 'talks', 'wetRun',
+      'prevCategory', 'prevTemp', 'prevWind', 'soil', 'structures', 'talks', 'wetRun',
     ]);
     expect(rt.sim.camps).toHaveLength(1);
     expect(Object.keys(rt.sim.camps[0]!).sort()).toEqual(
