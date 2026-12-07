@@ -20,7 +20,10 @@
 // infant lost before weaning is a different answer from an elder lost to the
 // cold — and it needs the stores read as stress, not only as a mean: how many
 // living bodies are below the thirst, hunger and reserve floors while the
-// window runs.
+// window runs. It also needs the pool a birth can come from at all (a woman of
+// adult age, in the fertile years, neither pregnant nor nursing), because a
+// band that stays small with a pool of one was drawn that way, and a band that
+// stays small with a pool of ten is answering its ground.
 //
 // It also prints the ground the band holds: where the camp is, how many days it
 // has held it, how many grounds the run has used, and the share of the ground
@@ -111,6 +114,17 @@ function sample(bodies: Body[], tick: number, win: Window): Record<string, unkno
   const nursing = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil).length;
   const inWindow = women.filter((b) => inFertileWindow(b, tick));
   const canConceive = inWindow.filter((b) => fertileNow(b, tick));
+  // The pool a birth can come from at all: a woman of adult age, inside the
+  // fertile years, neither pregnant nor still nursing. A band that stays small
+  // with a pool of one is not a band stopped by its ground — it is a band that
+  // was drawn with one woman in it, and the two answers call for different work.
+  const adultWomen = women.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS).length;
+  const fertileWomen = women.filter((b) => {
+    const age = ageYearsAt(b, tick);
+    if (age < BODY.FERTILE_FROM_YEARS || age > BODY.FERTILE_TO_YEARS) return false;
+    if (b.pregnant) return false;
+    return !(b.nursingUntil != null && tick < b.nursingUntil);
+  }).length;
   // A fertile woman is with a man when a fertile man stands within the mating
   // distance: the only thing the conception pass needs besides her own body.
   const withMan = canConceive.filter((w) => men.some((m) => fertileNow(m, tick) && Math.hypot(m.x - w.x, m.y - w.y) <= BODY.MATING_DISTANCE_TILES));
@@ -150,6 +164,8 @@ function sample(bodies: Body[], tick: number, win: Window): Record<string, unkno
     inWindow: inWindow.length,
     canConceive: canConceive.length,
     withMan: withMan.length,
+    adultWomen,
+    fertileWomen,
     conceived,
     meanReserve: round(mean(reserves), 3),
     meanEnergy: round(mean(energies), 3),
