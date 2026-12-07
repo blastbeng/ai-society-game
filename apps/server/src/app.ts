@@ -437,6 +437,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       alert: alerts ? (line) => alerts.push(line) : undefined,
     })
     : null;
+  // An image a previous version froze into the RAM directory is dead weight in
+  // the same ceiling the world lives under (see `Backup.reapScratch`).
+  backup?.reapScratch();
   const runtimes = new Map<string, WorldRuntime>();
   /**
    * Open a world, and know the digest of the row it was opened from.

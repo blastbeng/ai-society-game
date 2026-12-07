@@ -410,6 +410,31 @@ export class Backup {
   }
 
   /**
+   * Throw away scratch a previous process left in the world's own directory.
+   *
+   * Moving the image to the disk does not move the one already written: on
+   * 2026-12-07, the deploy that made this change found a 422 MB `.snapshot.db`
+   * from the version before it sitting in the tmpfs, and a leftover is not state
+   * — it is the scratch of a save that ended. A restore that was interrupted
+   * leaves the same kind of thing (`.restore-<pid>.db`), and a process that
+   * starts in an empty directory never sees either, so this is cheap insurance
+   * on the one boot where the directory is not empty. Nothing here can be a
+   * world: the world is `world.db` plus its `-wal` and `-shm`.
+   */
+  reapScratch(): void {
+    if (this.scratchDir() !== this.dir) rmSync(join(this.dir, '.snapshot.db'), { force: true });
+    let names: string[];
+    try {
+      names = readdirSync(this.dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name.startsWith('.restore-') && name.endsWith('.db')) rmSync(join(this.dir, name), { force: true });
+    }
+  }
+
+  /**
    * The consistent image itself: `VACUUM INTO`, then gzip, then prune the RAM.
    *
    * The name carries the wall-clock instant first and the tick second, so the

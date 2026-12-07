@@ -8410,4 +8410,10 @@ falls back) rather than stopping the backup, because the durable copy is the one
 thing that must not depend on a second thing working. The general form, binding
 from today: **nothing that copies the world may put the copy in the same memory
 the world already occupies**; scratch space is disk, and a deployment without a
-disk scratch path is a deployment that has declared its ceiling.
+disk scratch path is a deployment that has declared its ceiling. And moving the
+scratch does not move what a previous process already wrote: the deploy that
+carried this change found a leftover 422 MB image in the tmpfs, so `reapScratch()`
+clears `.snapshot.db` and unfinished `.restore-*.db` from the world's directory
+at boot. Scratch is derived data and may be deleted by the next process; state
+never may, which is why `world.db`, its `-wal` and its `-shm` are named and left
+alone.

@@ -384,6 +384,25 @@ describe('the world has a copy outside this machine', () => {
     }
   });
 
+  it('throws away the scratch an earlier version froze into the world directory', () => {
+    // The image moved to the disk in session 118; the one written before the
+    // move did not move with it, and a 422 MB leftover in a tmpfs the world also
+    // lives in is the ceiling this whole change was about.
+    const disk = mkdtempSync(join(tmpdir(), 'ais-backup-disk-'));
+    try {
+      const s = make({ fallbackDir: disk });
+      writeFileSync(join(s.dir, '.snapshot.db'), 'an image from the version before the move');
+      writeFileSync(join(s.dir, '.restore-4242.db'), 'an unpack that never finished');
+      s.backup.reapScratch();
+      expect(existsSync(join(s.dir, '.snapshot.db'))).toBe(false);
+      expect(existsSync(join(s.dir, '.restore-4242.db'))).toBe(false);
+      // Nothing that is a world is touched: only scratch has these names.
+      expect(existsSync(join(s.dir, 'world.db'))).toBe(true);
+    } finally {
+      rmSync(disk, { recursive: true, force: true });
+    }
+  });
+
   it('is off, not degraded, when no remote is named', async () => {
     const s = make({ remote: '' });
     await s.backup.snapshotAndPush(1);

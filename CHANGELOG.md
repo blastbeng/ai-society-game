@@ -1125,7 +1125,12 @@ points — the SSD the deployment already mounts for the last-resort copy — an
 keeps the tmpfs for the 47 MB gzip, so the peak no longer carries the world
 twice. With no fallback configured the image goes beside the world exactly as
 before, and a disk that cannot be written is not a reason to stop backing up
-(the world's own directory is the fallback for the fallback).
+(the world's own directory is the fallback for the fallback). Moving the image
+does not move the one already written: the deploy that carried this change found
+a 422 MB `.snapshot.db` from the previous version still sitting in the tmpfs, so
+`Backup.reapScratch()` now clears `.snapshot.db` and any unfinished
+`.restore-<pid>.db` from the world's directory at boot — scratch is not state,
+and `world.db` and its `-wal`/`-shm` are never touched.
 
 **What was deliberately not done.** No other capability was switched on: nothing
 outside the tick calls `tools/call` yet except the backup's warning, because the
