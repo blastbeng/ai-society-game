@@ -7,6 +7,124 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 122 — unit 1 of the real-world programme: the demography, measured (2026-12-07)
+
+- **Unit of work.** Unit 1 of `project_vision.md` §"The real-world programme
+  (canonical, 2026-12-07)": a measurement, not a change. `scripts/measure-demography.ts`
+  was **extended, never duplicated**, and the run was dispatched on CI. No line of
+  the simulation was touched, no fertility constant was moved, no content was
+  added — the session asks the world more questions and writes down the answer.
+- **What the window now says** (the harness, `scripts/measure-demography.ts`):
+  beside `withMan`/`inWindow`/`canConceive`/`pregnant`/`nursing` it now reports
+  **`adultWomen`** and **`fertileWomen`** (adult age, fertile years, neither
+  pregnant nor nursing — the pool a birth can come from at all), **`conceived`**
+  (a pregnancy that was not there at the previous sample, not the stock), the
+  **dead by cause and by band** (infant before weaning / child / adult, with the
+  mean age), and the stores as **stress** beside the means (`thirsty`,
+  `emergencyWater`, `hungry`, `thin` against `THIRST_BELOW` 0.7, `EMERGENCY_WATER_BELOW`
+  0.32, `HUNGER_BELOW` 0.45, `CONCEPTION_MIN_RESERVE` 0.22). `everBorn` was
+  wrong — it printed `sim.bodies.length`, and a dead body leaves that array at
+  `DECAY.GONE_AT`: the first dispatch reported `everBorn 20` for a band of 18 with
+  five births and three deaths. The run now keeps its own totals (`startAlive`,
+  `bornInRun`, `diedInRun`) and calls the end of the array `bodiesHeld`, with
+  `everLived` beside it.
+- **The run.** New workflow `.github/workflows/measure-demography.yml` (dispatch
+  only — this is thousands of simulated days, not a gate), one runner per seed,
+  Node 22, **gateway off** (no client is passed to the `Deliberator`):
+  `gh workflow run measure-demography.yml -f days=1000 -f sample=100 -f step=4`.
+  CI run **47867095927** green in 11 min; seeds **1234, 7, 20260101** × **1 000
+  simulated days** (360 steps a day of 4 simulated minutes), CPU **500 s / 324 s /
+  373 s**; logs kept 30 days as artifacts `demography-seed-*`. Nothing was run on
+  a project host.
+- **The numbers** (a sample every 100 days; `pool` = `fertileWomen`):
+
+  | seed | alive d0 → d900 | adult women t=0 | pool t=0 → last sample | conceptions | births | deaths |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | 18 → **20** | 5 | 5 → 0 | 5 | 5 | 3 (all hypothermia: 29.66 y energy 0.406, 15.27 y 0.497, 27.73 y 0.425) |
+  | 7 | 18 → **22** | 4 | 4 → 0 | 4 | 4 | 0 |
+  | 20260101 | 18 → **19** | 2 | 1 → 0 | 1 | 1 | 0 |
+
+  Stores and ground, same runs: mean energy **0.604–0.986**, mean water
+  **0.766–0.954**, `emergencyWater` **0 at every sample**, the thirst count never
+  above **3 of ~20**, the hunger count peaks at **9** (seed 1234, day 500, the window after the band opened its second camp at
+  day 400) and **5** (seed 7, day 900, the
+  ground half picked), `thin` 0 throughout, the eaten share of the held ground
+  **0.21–0.51**, one camp everywhere except seed 1234, which **split into two open
+  camps at day 400** (session 119's mechanism, seen in a run of this length).
+- **The verdict: equilibrium, not a bug.** The mechanism is sound and uncapped:
+  **10 conceptions over 3 000 band-days, and all 10 became births**; no seed went
+  extinct; no death is starvation or thirst — the three dead of seed 1234 were all
+  hypothermia with a fat reserve of 0.41–0.50 and water of 0.71–0.80 in them; no
+  living body ever stood under the emergency-water floor, and the hungriest
+  window was followed by a split, not by a death. Growth is real and slow:
+  **+2 / +4 / +1** people by day 900 (the last sample) over 1 000 simulated
+  days, a birth every **300 band-days** on average (10 births in 3 000).
+- **And the brake is the pool, not the ground — the number the owner's sentence
+  needs.** At t=0 the band holds **2–5 adult women** on these seeds, and the
+  fertility pool is **5 / 4 / 1**: a woman who conceives leaves the pool for
+  **280 days of gestation + 730 days of lactational amenorrhoea ≈ 2.8 years**
+  (`BODY.GESTATION_DAYS`, `WEAN_DAYS`, `fertileNow`), so after the first births
+  the pool is **0 at every later sample on all three seeds**. `withMan ≈ 0` is
+  therefore not a mating defect, it is what a 1.5-day ovulation window sampled
+  once per 100 days looks like over a pool that is empty: at the one sample where
+  the pool was open, t=0 of seed 1234, `withMan` was **1** — and the first 100
+  days of that seed produced **4 conceptions**. The ground is not yet the binding
+  constraint on these seeds (0.21–0.51 picked, reserves near full); the band's
+  arithmetic is.
+- **What this does not license.** No fertility parameter was touched and none may
+  be (`CONCEPTION_HAZARD_PER_H`, `FERTILE_FROM_YEARS`, `FERTILE_TO_YEARS`: the
+  programme's forbidden list). The next unit is fauna — a second calorie source
+  and a consumer for the flora — not a dial. The composition finding is recorded
+  for the owner rather than acted on: changing a band's draw or the length of
+  lactational amenorrhoea is a world decision that needs its own unit and its own
+  measurement.
+- **Determinism.** The measurement was dispatched twice to completion — run
+  **47862852636** on the harness before `adultWomen`/`fertileWomen` were added
+  and run **47867095927** on the final one (a third dispatch, 47866432771, was
+  cancelled after 2 min while the columns were being added and produced no
+  artifact). Compared field for field on the columns the two runs share, the
+  sample rows are **identical on all three seeds** (`identical(sharing fields):
+  true`, 10 rows each); only the CPU seconds differ with the runner's load. Same
+  seed ⇒ same band, on the Node major (22) the server runs.
+- **Cap audit (re-run today, exact command).**
+  `grep -rnE "cap|MAX_|slice\(|limit" packages/world/src apps/server/src apps/web/src --include='*.ts' --include='*.tsx' --exclude-dir=dist`
+  → **636** raw hits, the same families annotated in sessions 119–121 (step and
+  speed granularity, explicit pagination, formatting slices, durable-copy
+  housekeeping, LLM context budgets). `populationCap|MAX_ENTITIES` in those trees:
+  **0**; the only occurrences in the repository are the purity test that forbids
+  them. No truncation of the simulated state; this session added one script.
+- **Sandbox audit (re-run today, same filter).** The twelve words → **473** raw
+  hits, per word: `quest` 351 (all `question`/`request`), `ending` 69 (prose and
+  `depending`), `mission` 30 (all `transmission`), `score` 20 (the spawn-site score
+  in `spawn.ts` and four comments that say "not a score"), `defeat` 1 (“the order
+  was defeated by a reflex”), `unlock` 1 (“no rank that unlocks a conversation”),
+  `game over` 1 (`ui/extinct.ts`: “a band that dies out is not a game over”),
+  `objective`/`victory`/`achievement`/`level up`/`campaign`/`chapter` **0**. No
+  objective, no win/lose, no UI asking the player for a goal — this session wrote
+  a harness and no UI at all. **Idle run:** the suite's own `apps/server/test/sim.test.ts`
+  “grows on its own when nobody is playing” (365 simulated days, >30 events, ≥3
+  kinds; six seeds ≥5 kinds) is green in this commit's CI run **47867093996**;
+  and the measurement itself is an idle run — three bands, 3 000 days, no player
+  and no LLM, producing births, deaths and a camp split on their own.
+- **Faunal audit (re-run today).**
+  `grep -rniE "animal|herd|predator|prey|grazer|wolf|deer|bird|fish" packages apps scripts --include='*.ts' --include='*.tsx' --exclude-dir=dist --exclude-dir=node_modules`
+  → **14** raw hits: the 8 listed in session 121 (two prompt examples in
+  `packages/llm/src/config.ts`, five lines of the memory fixture
+  `packages/memory/test/memory.test.ts:56–64`, the “thirsty animal” comment in
+  `packages/world/src/body.ts:982`, the garment comment in
+  `apps/web/src/render/bodysprite.ts:1844`) and **6 false positives** that are the
+  substring `herd` inside `weatherD…` (`weatherDone`/`weatherDuration`, four
+  strings in `apps/web/src/i18n.ts` and two uses in `apps/web/src/ui/ActPanels.tsx`).
+  **No fauna model exists**: unit 2 is the next session's work.
+- **Isometric, scale and art audits.** Not applicable this session: no renderer,
+  no state, no asset and no UI changed (a measurement script and a dispatch
+  workflow only). Declared rather than skipped silently.
+- **Purity and build.** This commit's CI run **47867093996 is green** in 8 min 9 s
+  (typecheck, the four test shards including the purity guards, both bundles, both
+  `linux/amd64` images and their boot check). Nothing was built or tested outside
+  CI and the deploy host was not touched: the world the owner watches is unchanged
+  by this session, which changes no engine line.
+
 ### Session 121 — documentation only: the real-world programme, consolidated (2026-12-07)
 
 - **Unit of work.** None in code. The owner's three observations (the band does not

@@ -107,6 +107,9 @@ falsify it — is
 [`project_vision.md` §"The real-world programme (canonical, 2026-12-07)"](./project_vision.md#the-real-world-programme-canonical-2026-12-07);
 the audit behind it is the same file's §"Session 120", and the two roadmaps it
 consolidates keep their original wording for provenance.
+**Status (2026-12-07, session 122):** unit 1 is closed — the verdict is
+**equilibrium** (item 1 below carries the numbers); units 2–5 are open and the
+**fauna** is the next session's work.
 The owner watched the deployed world and named three things: the band **grows
 little**, it **builds nothing**, and there are **no animals at all — only flora**;
 the band, in his words, is "just walking around looking for food, interacting,
@@ -138,11 +141,21 @@ The order below is binding until a session writes down why it should change:
 **measure first, then the biosphere, then building, then invention, then growth as
 evidence.**
 
-1. **Demography diagnosis (first).** Measure conceptions, births, infant/child
-   deaths by cause and `withMan`/`pregnant` over 1 000+ days on several seeds, and
-   decide whether the flat band is a legitimate carrying-capacity equilibrium or a
-   bug. Do **not** raise a fertility constant to force growth — births must stay a
-   consequence of bodies, not a dial.
+1. **Demography diagnosis (first) — done, session 122: the verdict is
+   equilibrium.** `scripts/measure-demography.ts` now reports deaths by cause *and
+   band*, the stores as stress, the exact `conceived` count and the pool a birth
+   can come from (`adultWomen`/`fertileWomen`), and the run is a dispatch-only CI
+   workflow (three seeds × 1 000 days, gateway off, Node 22). The numbers: **no
+   extinction, 10 conceptions and 10 births, 3 deaths all hypothermia, no
+   starvation and no thirst**, the band 18 → 20 / 22 / 19 by day 900 (a 1 000-day run). What keeps it small is
+   arithmetic, not a defect: **2–5 adult women at t=0**, and each birth takes a
+   woman out of the pool for 280 days of gestation + 730 days of lactational
+   amenorrhoea ≈ 2.8 years, so after the first births the pool is 0 at every
+   sample and `withMan ≈ 0` is a 1.5-day window sampled once per 100 days over an
+   empty pool — the one sample with an open pool had `withMan` 1 and produced 4
+   conceptions in the next 100 days. **No fertility constant was touched**; the
+   composition finding is recorded for the owner rather than acted on
+   (`MEASURE.md` §"Session 122").
 2. **Fauna: the biosphere has consumers.** A population that is **simulated, never
    a sprite layer**. Species are a *physical* classification with a climate and
    biome envelope — the same rule as `TreeSpecies`: biology, not culture. Herds
@@ -277,7 +290,7 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npx tsx scripts/measure-shore.ts --seed 1234 --radius 160` | **what a coast is shaped like**: a 320 × 320 square of a seed, every wet tile with a dry neighbour walked offshore (always to the deepest wet neighbour) while the water's depth is read tile by tile. Prints the share of shores whose first step is wadeable, the share with a step of more than a metre, the median rise per tile and the depth profile per tile out, sea / lake / river apart, plus the square's digest so a change of numbers cannot hide behind a change of shape. Session 82: sea, seed 1234 — wadeable 91.7 % → **100 %**, a > 1 m step on 40.5 % → **0 %**, 0.84 → **0.27** m/tile, digest `e53b6da1b072` → `ba2dfcd6063d` |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
-| `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29). Since session 114 it also prints `camp`: where the band holds its ground, how many days it has held it, how many grounds the run has used and the share of the ground already picked — growth and carrying capacity read as one line |
+| `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29). Since session 114 it also prints `camp`: where the band holds its ground, how many days it has held it, how many grounds the run has used and the share of the ground already picked. **Since session 122** it prints the dead by cause *and band* (infant/child/adult, mean age), the exact `conceived` count, the pool a birth can come from (`adultWomen`, `fertileWomen`), the stores as stress (`thirsty`, `emergencyWater`, `hungry`, `thin`) and the run's own totals (`startAlive`, `bornInRun`, `diedInRun`, `bodiesHeld`, `everLived`). The heavy runs are dispatched on CI, never locally: `gh workflow run measure-demography.yml -f days=1000 -f sample=100 -f step=4` (one runner per seed, artifact kept 30 days) |
 | `npx tsx scripts/measure-share.ts --days 30 --seeds 1234,7 [--off|--nopay]` | **what a share of a meal does, and what it costs**: steps the band as the server does, gateway off, and prints per seed the shares, the kcal that moved, givers/fed, distinct pairs, the bodies ending the run owing a meal (`debtKcal`) and **owed by somebody** (`creditors`), the total debt standing, the meals that **paid a debt** and the kcal of debt they cancelled, deaths, and the energy distribution (mean, min, spread). `--off` sets `BODY.SHARE_FRACTION` to 0 before the world is seeded; `--nopay` removes the claim of a debt (`SHARE_CREDITOR_BELOW` → `SHARE_RECEIVER_BELOW`), so the same seed is read with and without the account's two sides (session 100: seed 1234 → 166 shares / 18 327 kcal on, 0 off; session 102: 168 shares / 11 935 kcal of debt standing without the claim, 192 shares / 5 487 kcal with it) |
 | `npx tsx scripts/measure-hand.ts --days 30 --seeds 1234,7 [--off] [--noseek]` | **what carrying a meal for a debt does**: steps the band as the server does, gateway off, and prints per seed the meals **handed over from a body's hands** (`fromHand`) and the kcal that reached a mouth that way, how many bodies ever carried, how many ever **walked a carried meal to the one it owes** (`seekers`), the fullest hands the run produced, the kcal still carried at the end, the bodies ending the run owing a meal and the total debt standing, plus the demography. `--off` sets `BODY.HAND_KEEP_FRACTION` to 0 and `--noseek` sets `BODY.HAND_SEEK_TILES` to 0, both before the world is seeded. Session 113: seed 1234 → 162 carried / 15 669 kcal, 17 carriers (peak hands 415 kcal), debt standing **636 on / 5 574 off**; seed 7 → 4 / 338 kcal, 3 carriers, debt 0 on / 47 off; demography unchanged. Session 116 (`--noseek`): seed 1234 → **17 seekers**, debt **353 on / 636 off**, peak hands **373 / 415**, 17 living on / 18 off (one hypothermia death); seed 7 → 2 seekers, 6 carried / 480 kcal on against 4 / 338 off |
 | `npx tsx scripts/measure-collective.ts --days 20 --seeds 1234,42,7` | **what a group decides together, and who it follows**: steps the band as the server does, gateway off (the no-model fallback), and prints per seed the groups convened, the decisions chronicled, the minds bound and how far each was diverted, the orders that **travelled** (tells, bodies reached, carriers, hops), and the second form a decision takes — **led decisions**, the distinct leaders followed, the mean number of distinct followers of a led body, how many living bodies cross `MIN_FOLLOWS`, and the whole standing distribution. Session 111: seed 1234 → 6 of 8 divided groups led, 6 leaders, mean 10.17, `followedNow` 17/18. Session 112 (distinct followers, credited on adoption): 4 of 8 led, 2 leaders, mean 4.5, `MIN_FOLLOWS` crossed by **11 / 4 / 6** of 18 on seeds 1234 / 42 / 7, distribution `[11, 8, 6, 5, 5, 5, 5, 5, 5, 4, 4, 2, 2, 2, 1, 1, 0, 0]` on seed 1234 |
@@ -1574,6 +1587,20 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **The band's growth is bounded by the women it was drawn with, not yet by its
+  ground** (declared 2026-12-07, session 122). Measured on three seeds over 1 000
+  simulated days each: **2–5 adult women at t=0**, a fertility pool of **5 / 4 /
+  1**, and **0 at every sample after the first births**, because a birth removes
+  its mother from the pool for 280 days of gestation + 730 days of lactational
+  amenorrhoea (≈ 2.8 years). The ground is not the binding constraint on these
+  seeds — 0.21–0.51 of the held ground picked, mean reserves 0.8–1.0, no
+  starvation and no thirst death, the three dead all hypothermia — so units 2–5
+  can raise what the ground *carries* but do not by themselves raise the number of
+  births: a band with one fertile woman has an arithmetic ceiling of about one
+  child every 2.8 years. The numbers are in `MEASURE.md` §"Session 122". The
+  starting band's composition and the length of lactational amenorrhoea are world
+  decisions that need their own unit and their own measurement; **no fertility
+  constant may be moved to make a curve**.
 - **A small band gives most adults some standing** (declared 2026-12-06, session
   112). Standing now counts **distinct people** who actually adopted a body's
   placed order, not follow-events and not hand-offs, so one devoted follower can

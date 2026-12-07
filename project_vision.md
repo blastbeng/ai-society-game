@@ -8834,7 +8834,95 @@ fauna is the world's mechanism, not the planet's); it is not a technology tree, 
 species list with hand-written behaviours, or a building catalogue; and it does
 not reorder anything already closed.
 
-**Status (2026-12-07).** None of units 1–5 is implemented. This section is the
-audit turned into a plan; the demography measurement is the next unit, and the
-fauna's "done" clauses are already written down in §"Session 120" so the session
-that builds it cannot choose easier ones.
+**Status (2026-12-07, session 122).** **Unit 1 is closed**: the demography was
+measured on CI (three seeds × 1 000 simulated days, gateway off) and the verdict is
+**equilibrium, not a bug** — see §"Session 122" for the numbers and for the finding
+the measurement produced (the brake is the pool of fertile women, not the ground).
+**Units 2–5 are open**, and unit 2 — the fauna — is the next session's work; its
+"done" clauses are already written down in §"Session 120" so the session that
+builds it cannot choose easier ones.
+
+## Session 122 — the demography verdict: equilibrium, and the brake is the pool (2026-12-07)
+
+**What this session is.** Unit 1 of §"The real-world programme (canonical,
+2026-12-07)", and nothing else: the measurement that opens the cycle. No engine
+line, no state field, no renderer, no asset, no UI and no content changed. The
+instrument is `scripts/measure-demography.ts`, extended rather than duplicated, and
+the run is a **dispatch-only CI workflow** (`.github/workflows/measure-demography.yml`,
+one runner per seed) because it is thousands of simulated days and it is not a gate.
+
+**What the instrument now says.** A window reports the dead by cause **and band**
+(infant before weaning, child, adult, with the mean age), the stores as **stress**
+beside the means (`thirsty`, `emergencyWater`, `hungry`, `thin` against their
+documented floors), the exact **`conceived`** count (a pregnancy that was not there
+at the previous sample — the stock cannot tell a conception from a pregnancy
+carried since before the window), and **`adultWomen` / `fertileWomen`**: the pool a
+birth can come from at all. The run's own totals (`startAlive`, `bornInRun`,
+`diedInRun`) are kept apart from the array that holds the bodies (`bodiesHeld`,
+`everLived`), because a dead body leaves that array at `DECAY.GONE_AT`.
+
+**The run and the numbers.** Seeds **1234, 7, 20260101**, **1 000 simulated days**
+each, Node 22, **gateway off** (no client is passed), CI run 47867095927, CPU 500 /
+324 / 373 s. No seed extinct. The band grew **18 → 20 / 22 / 19** by day 900 (the
+last sample of a 1 000-day run). **10
+conceptions over 3 000 band-days and all 10 became births.** **3 deaths, all
+hypothermia** — a 29.66-year-old with energy 0.406, a 15.27-year-old with 0.497 and
+a 27.73-year-old with 0.425, water 0.71–0.80 — exposure, not hunger and not thirst.
+`emergencyWater` 0 at every sample, the thirst count never above 3 of ~20, the
+hunger count peaking at 9 in the window after seed 1234 **opened its second camp at day
+400** (session 119's split, seen in a run of this length), the held ground
+0.21–0.51 picked.
+
+**The verdict: equilibrium, not a bug.** The conception and mating machinery is
+sound and uncapped: every conception landed, and the one sample where the pool was
+open (t=0 of seed 1234, `withMan` 1) was followed by **4 conceptions in the next
+100 days**. `withMan ≈ 0` at the other samples is what a **1.5-day ovulation
+window sampled once per 100 days** looks like over a pool that is empty — not a
+mating defect.
+
+**The finding the verdict comes with, which matters more than the label.** The
+brake is **arithmetic, not the ground**. The band holds **2–5 adult women at t=0**
+and a fertility pool of **5 / 4 / 1**; a birth removes its mother from the pool for
+**280 days of gestation + 730 days of lactational amenorrhoea ≈ 2.8 years**, so the
+pool is **0 at every later sample on all three seeds**. The ground is nowhere near
+its limit on these seeds (0.21–0.51 picked, reserves 0.8–1.0). A second calorie
+source (unit 2) and a shelter (units 3–4) raise what the ground *carries*, but they
+do not by themselves raise the number of births: a band with one fertile woman has
+a ceiling of about one child every 2.8 years. That is a fact of the world, not a
+defect of a function.
+
+### Decisions (binding, dated 2026-12-07)
+
+**D7 — the demography verdict is equilibrium, and no fertility constant may be
+moved to change it.** `CONCEPTION_HAZARD_PER_H`, `FERTILE_FROM_YEARS`,
+`FERTILE_TO_YEARS`, `CONCEPTION_MIN_RESERVE`, `CONCEPTION_MIN_HEALTH` and the
+lactational rule stay as they are. A future session that wants the band to grow
+raises what the world can carry (units 2–5) and re-measures; it does not touch a
+dial. This is a restatement of the programme's forbidden list, kept here with a
+number behind it so it is a measurement and not a slogan.
+
+**D8 — the instrument is the harness, and growth is re-measured with it.** Unit 5's
+proof (a curve that rises because the world changed) is read with the same script
+and the same workflow, on the same seeds, so two sessions' numbers are comparable.
+A new harness is not a second opinion; it is a second instrument. The dispatch-only
+workflow is the way it runs: **CI, never a project host**.
+
+**D9 — the pool is an open world question, and it needs its own unit.** The
+starting band's composition (`BAND_SIZE` 18, ages 2.5–56, a drawn sex ratio) and
+the length of lactational amenorrhoea are the two numbers that decide how many
+births a band can produce; both are *biology and initial state*, not culture, and
+neither is to be tuned to make a curve. A session that wants to open this question
+writes down the mechanism it changes, why it is physical rather than authored, and
+the measurement that shows the effect — it does not quietly raise a rate. Until
+then the composition finding stands in README §8 as declared debt.
+
+**A metric that lies is a bug, and this session found one.** `everBorn` printed
+`sim.bodies.length`, and a dead body leaves that array at `DECAY.GONE_AT`: the
+first dispatch reported `everBorn 20` for a band of 18 with five births and three
+deaths. The label was replaced by facts (`startAlive`, `bornInRun`, `diedInRun`,
+`bodiesHeld`, `everLived`). No verdict above rests on the old number.
+
+**What this session does not do.** It does not close the *minimal flora/fauna*
+clause of S0 (unit 2 does), does not build anything (unit 3), does not invent
+anything (unit 4) and does not claim growth (unit 5). The next unit is the fauna,
+and its "done" clauses are the ones §"Session 120" wrote down.

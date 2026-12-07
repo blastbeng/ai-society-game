@@ -11,6 +11,20 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Measured (2026-12-07, session 122): **the band is not broken — it is small
+  because the band is small.** Unit 1 of the real-world programme, run on CI:
+  three seeds × 1 000 simulated days, gateway off. **No extinction**, **10
+  conceptions and 10 births**, **3 deaths, all hypothermia** (reserves 0.41–0.50,
+  no starvation, no thirst), the band growing **+2 / +4 / +1** people. The brake
+  is the **pool**: the band holds 2–5 adult women at t=0, a birth costs a woman
+  280 days of gestation + 730 days of lactational amenorrhoea ≈ 2.8 years, and the
+  pool is empty at every sample after the first births — so `withMan ≈ 0` is a
+  sampling of a 1.5-day window over an empty pool, not a mating defect (the one
+  sample with an open pool had `withMan` 1, and that seed's first 100 days
+  produced 4 conceptions). **Verdict: equilibrium, not a bug.** No fertility
+  constant was touched. The harness was extended (age bands on deaths, store
+  stress, `conceived`, `adultWomen`/`fertileWomen`) and its lying `everBorn`
+  label fixed; the run is a dispatch-only CI workflow, never a local one.
 - Documented (2026-12-07, session 121): **one real-world programme instead of two
   overlapping roadmaps.** Session 120's five steps and session 119's list numbered
   the construction unit differently, so a reader had to reconcile them by hand.
@@ -1094,6 +1108,75 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 122 — the demography is measured, and the brake is the pool
+
+**What was wrong.** Two things, and neither was the simulation. First, the harness
+could not answer the question the programme asks: it printed deaths by cause but
+not by the age they died at, it had no water stress column, it counted the stock
+of pregnancies instead of the conceptions a window produced, and it said nothing
+about the pool a birth can come from at all. Second, `everBorn` was a lie — it
+printed `sim.bodies.length`, and a dead body leaves that array at
+`DECAY.GONE_AT`, so the first dispatch reported `everBorn 20` for a band of 18
+that had five births and three deaths. A metric that lies is a bug
+(§"Refactoring, rework and assuming nothing"), and a measurement built on it is
+worse than none.
+
+**What was built.** `scripts/measure-demography.ts`, **extended and never
+duplicated**: a window now reports the dead by cause *and band* (infant before
+weaning, child, adult, with the mean age), the stores as **stress** beside the
+means (`thirsty`, `emergencyWater`, `hungry`, `thin` against their documented
+floors), the exact **`conceived`** count (a pregnancy that was not there at the
+previous sample; the starting band's is not counted), and **`adultWomen` /
+`fertileWomen`** — the pool a birth can come from, which is the number that turns
+the verdict from an opinion into a reading. The run's own totals (`startAlive`,
+`bornInRun`, `diedInRun`) are kept apart from the array (`bodiesHeld`,
+`everLived`). A dispatch-only workflow,
+`.github/workflows/measure-demography.yml`, runs it **on CI, one runner per seed,
+never on a project host**: this is thousands of simulated days and it is not a
+gate, so it never runs on a push.
+
+**The numbers** (`gh workflow run measure-demography.yml -f days=1000 -f sample=100
+-f step=4`, seeds 1234 / 7 / 20260101, Node 22, **gateway off**, CI run
+47867095927): no seed went extinct; **10 conceptions, 10 births**; **3 deaths, all
+hypothermia** (a 29.66-year-old with energy 0.406, a 15.27-year-old with 0.497 and
+a 27.73-year-old with 0.425 — exposure, not hunger); `emergencyWater` 0 at every
+sample; the thirst count never above 3 of ~20; the hunger count peaking at 9 in
+the window after seed 1234 **opened its second camp at day 400**; the held ground
+0.21–0.51 picked; the band 18 → **20 / 22 / 19** by day 900, the last sample of a 1 000-day run.
+
+**The verdict: equilibrium, not a bug.** The mating and conception machinery is
+sound and uncapped: every conception that landed became a birth, and the one
+sample where the pool was open (t=0 of seed 1234, `withMan` 1) was followed by
+**4 conceptions in the first 100 days**. What keeps the band small is arithmetic,
+and the harness now names it: **2–5 adult women at t=0**, and a woman leaves the
+pool for **280 days of gestation + 730 days of lactational amenorrhoea ≈ 2.8
+years** per child, so the pool is **0 at every later sample on all three seeds**.
+`withMan ≈ 0` is what a 1.5-day ovulation window sampled once per 100 days looks
+like over an empty pool. **No fertility constant was touched and none may be** —
+the next unit is fauna (a second calorie source and a consumer for the flora), and
+the composition finding is recorded for the owner, not acted on.
+
+**What did not change.** No engine line, no state field, no renderer, no asset, no
+UI, no fertility parameter, no content. The world the owner watches is identical
+this session.
+
+**Audits.** Cap: 636 raw hits, the same annotated families as sessions 119–121,
+`populationCap|MAX_ENTITIES` 0 in the source trees. Sandbox: 473 raw hits for the
+twelve words, all annotated (351 `quest` are `question`/`request`, 69 `ending` are
+prose, 30 `mission` are `transmission`, 20 `score` are the spawn-site score and
+comments saying "not a score", the rest explicit negations); the idle run is the
+suite's own `sim.test.ts` case (365 days, >30 events) plus this session's three
+bands living 3 000 days with no player and no LLM. Fauna: 14 raw hits, the 8
+known ones and 6 `weatherD…` false positives. Isometric, scale and art: not
+applicable, declared. Full commands in `MEASURE.md` §"Session 122".
+
+**Build / CI.** Run **47867093996** is green (8 min 9 s: typecheck, four test
+shards, bundles, both `linux/amd64` images, boot check), and the measurement run
+**47867095927** is green in 11 min. Nothing was built or tested outside CI; this
+is a tooling-and-documentation change, so no deploy is requested.
+
+**Next.** Unit 2 of the programme: the fauna.
 
 ### 2026-12-07, session 121 — the real-world programme is one plan, and it says what each unit owes
 
