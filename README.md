@@ -1157,7 +1157,32 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-06, session 114 — in CI and
+**The last time the tree was verified** (2026-12-07, session 115 — in CI and
+nowhere else): run **47723094354** on `main` (`8031829`) is green end to end in
+**5 min 47 s** — `typecheck`, the suite across four shards **131 test files /
+1 349 tests, 0 failed** (319 + 349 + 326 + 355; 33 / 33 / 33 / 32 files), `build`,
+and `images (linux/amd64)` with both images for `sha-8031829…` and `:latest`
+moved onto them. The unit is **the mind's reading of another body's condition and
+the person it names** (`packages/world/src/will.ts`: `Intention.of`, the condition
+in `Observation['others']`, `parseIntention`'s `unknown-person`; `body.ts`:
+`Body.shareOf`, the named target in `pursueIntent` and the step, `targetId` in
+`giveFromStore`; `collective.ts`: an agreement keeps a member's own live order),
+with the sheet and drawer naming the person a meal is carried to in both
+languages. Pinned by `apps/server/test/will-share.test.ts` (11) with
+`will.test.ts` (22) and `collective.test.ts` still green; the numbers and the
+audits (cap, sandbox with the production idle run, 2D isometric, scale, art,
+determinism) are in
+[`MEASURE.md`](./MEASURE.md#session-115--audits-2026-12-07).
+`./scripts/deploy.sh` carried it: both pulled manifests read `803182999b03` and
+`amd64`, the stack restarted, `/api/health` answered
+`{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
+`running revision 803182999b03` ticking at **215 815.1** with **19 466** events
+(digest `7ddd8b7e31a7d84f`) — the world's chronicle kept growing from tick
+**215 071.6** / 19 343 events when session 114 deployed, with nobody asking it to.
+The commit that records this sentence is **documentation-only** and needs neither
+a rebuild nor a restart.
+
+**The run before it** (2026-12-06, session 114 — in CI and
 nowhere else): run **47716061033** on `main` (`d201f6f`) is green end to end in
 **9 min 2 s** — `typecheck`, the suite across four shards **131 test files /
 1 343 tests, 0 failed** (326 + 346 + 355 + 316; 33 / 33 / 32 / 33 files), `build`,
