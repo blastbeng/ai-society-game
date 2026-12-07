@@ -61,9 +61,11 @@ holds the evidence and nothing else.
   world, and the plural-place list is drawn by the existing place list in the
   World drawer, which already carries each place's lifetime (`untilYear: null`
   for the open ones).
-- **CI:** the baseline and the new tests (world camp ×17, server camp ×5, purity
-  ×8) are validated by the GitHub Actions run of this session's push; the run id
-  and result are recorded here on the green run.
+- **CI (green):** run **47841667840** on `main` `63e2061` — `typecheck` (45 s),
+  **4 test shards green** (2m13s / 5m59s / 1m54s / 1m44s, including the new world
+  camp ×17, server camp ×5 and purity ×8), `build` (31 s), `images (linux/amd64)`
+  (1m27s) — all passed. Baseline before this session (run 47794487685 on `359b285`)
+  was green, so the change is green before and after.
 
 ### Session 117 — audits (2026-12-07)
 
