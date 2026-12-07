@@ -7,6 +7,56 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 120 — documentation only: the audit behind the "real world" roadmap (2026-12-07)
+
+- **Unit of work.** None in code. The owner named three gaps in the running world
+  (the band does not grow, nothing is built, there are no animals), and this
+  session wrote them down as a dated, ordered roadmap in `project_vision.md`
+  (§"Session 120") and in README §1, with binding decisions and "done" clauses.
+  **No implementation, no run, no screenshot and no build is claimed here.**
+- **The faunal audit (static, `grep`).** `grep -rn "fauna"` over `packages`,
+  `apps`, `scripts` → **0** identifiers. `grep -rn -i "animal|herd|predator|prey|
+  grazer|wolf|deer|bird|fish"` over the same tree → the only hits are
+  `packages/memory/test/memory.test.ts:56` (`'a wolf at the water'`, a memory
+  fixture), `packages/world/src/body.ts:982` (a comment: "what a thirsty animal
+  does") and `apps/web/src/render/bodysprite.ts:1844` (a comment about a garment).
+  The tile carries plants and stones only (`Tile.tree/rock/shrub/tuft/flower/reed/
+  pebble`), `groundFood` is plant productivity, `localSense` reads no animal, and
+  `INTENT_ACTIONS` (11 verbs) has none that touches one. **Verdict: not built.**
+- **The construction audit (static).** No `Structure` record, no `work`/`make`/
+  `build` verb; `create`/`bind` are refused by the interpreter until a consumer
+  exists (`ontology.ts`), and the consumer was never written. **Verdict: not
+  built**, and the reason is a missing consumer, not a missing table.
+- **The reproduction audit (static).** Mechanism present and uncapped: fertile
+  window 13–45 years, a 29.53-day cycle with 1.5 viable days, `CONCEPTION_HAZARD_
+  PER_H` 0.006, `MATING_DISTANCE_TILES` 2.2, reserve/health gates, 280-day
+  gestation, 730-day lactational amenorrhoea; `populationCap`/`MAX_ENTITIES` do not
+  exist outside the purity guard that forbids them (2 hits, both in
+  `packages/world/test/purity.test.ts`). **Verdict: kept**, and whether the flat
+  band is an equilibrium or a bug is the measurement still owed (below).
+- **Cap audit** (`packages/world/src`, `apps/server/src`, `apps/web/src`): 420 raw
+  hits for `cap|MAX_|slice(|limit`, all of the same families already annotated in
+  session 119 (step and speed granularity, explicit pagination, formatting slices,
+  durable-copy housekeeping, LLM context budgets). No `populationCap`, no
+  `MAX_ENTITIES`, no truncation of the simulated state.
+- **Sandbox audit** (`packages/world/src`, `apps/server/src`, `apps/web/src`): 428
+  raw hits for objective/quest/mission/victory/defeat/score/achievement/unlock/
+  level up/game over/campaign/chapter/ending; every one is a word of `question`,
+  `transmission`, `request`, `pending` or `descending` (filtered list re-read by
+  hand). No authored objective, no win/lose, no ending, and this session added
+  none (it added prose only, in which "goal" appears only to forbid it).
+- **Owed (not measured this session).** The demography verdict that opens the roadmap,
+  on at least three seeds and 1 000+ days: `withMan`, `pregnant`, `nursing`,
+  births, and infant/child deaths by cause and age, plus food/water stress —
+  `scripts/measure-demography.ts` already prints most of it and must be extended
+  rather than duplicated. The fauna "done" clauses (grazing a body can measure, a
+  take that feeds and regrows, no herd where the climate forbids it, same seed ⇒
+  same herds at the same minute) are written down in `project_vision.md` so the
+  session that builds them cannot choose easier ones.
+- **Build / CI / deploy.** Documentation-only: no rebuild, no deploy, declared.
+  The commit is pushed to `origin/main` and the CI run of that commit is the
+  baseline the next session starts from.
+
 ### Session 119 — audits (2026-12-07)
 
 - **Unit of work.** A place could only move whole, so a world could hold only one

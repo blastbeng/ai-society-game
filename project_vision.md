@@ -3767,6 +3767,11 @@ the moved ground that the flora, the water and the walk can read), never content
 
 ## 3. Open questions
 
+**The open questions of the "real world" cycle (2026-12-07) are collected in one
+place**: the dated roadmap at the end of this file, §"Open question and roadmap
+(2026-12-07, after session 119)" and the session 120 audit that follows it. Read
+those before opening a unit that touches growth, construction or fauna.
+
 - **The band dies out between day 3 000 and day 20 000 (opened 2026-11-13,
   answered 2026-11-13 in session 29).** The cause was measured, not guessed: the
   fat reserve could only fall (no body gained a gram in 8 200 days, so every
@@ -8479,3 +8484,248 @@ ground actually fails part of a band (proven on the real runtime: 18 holders →
 moved / 8 stayed / 2 places open, surviving the save), and the next unit that makes
 a band grow past its ground is what would exercise it in a run. Flat here is a
 statement about carrying capacity, not about this mechanism.
+
+## Open question and roadmap (2026-12-07, after session 119) — building the world
+
+> **Order amended 2026-12-07 (session 120).** This roadmap was written before the
+> faunal gap was named. The binding order is now **measure → fauna → construction
+> → invention → growth as evidence**, set out in §"Session 120" below. The list
+> here keeps its original wording and numbering — the construction step is the
+> *third* step of the cycle, not the second, and the fauna is the second.
+
+**The observation (owner, 2026-12-07).** The band walks, forages, interacts and
+talks, but it **does not grow** (few children) and **builds nothing**. Read against
+the code, this is not a behaviour defect — it is a **capability gap**:
+
+- **Reproduction exists and is uncapped** (fertility window, pregnancy, birth,
+  nursing; no `populationCap` anywhere). It is *conservative*: a fertile window is
+  ~3 of 29.5 days, the conception hazard is `0.006/h` and only rolls when a fertile
+  man stands within `MATING_DISTANCE_TILES` (2.2), a nursing mother does not
+  conceive (lactational amenorrhoea), and health/reserve gates apply. Births are a
+  handful per year and roughly offset by deaths → a flat band at ~17. Whether that
+  is a *legitimate carrying-capacity equilibrium* or a *bug* (e.g. `withMan` never
+  > 0) is a question to **measure**, not to assume.
+- **Construction does not exist at all.** There is no `Structure` record, no
+  `build`/`make`/`work` verb (`shelter` only seeks *natural* cover; `wall` is
+  terrain palette). The interpreter's `create`/`bind` effects are refused *until
+  they have a consumer*, and the consumer — a build verb — was never written. So
+  even an invented rule has no way to make anything.
+
+**Binding constraints for this roadmap (Rule Zero, §"It is a sandbox").** Do **not**
+raise a fertility constant to "make them breed", do **not** add a `Structure` named
+hut/wall/farm, do **not** add a technology tree or any named building, do **not** add
+a population cap or a growth target. Build the **machinery**; let the world invent
+the objects, and let population be a consequence of carrying capacity, never a dial.
+
+**Roadmap, in order (one session each, each an observable end-to-end unit).**
+
+1. **Demography diagnosis.** A harness that reports, over 1 000+ days on several
+   seeds: `withMan` (a fertile woman with a fertile man in reach), `pregnant`,
+   `nursing`, births, and infant/child deaths by cause and age; plus food/water
+   stress. Done = a number and a verdict: *equilibrium* (then growth must come from
+   raising carrying capacity → the fauna and construction steps) or *bug* (then the fix is the session's
+   unit and takes priority). `scripts/measure-demography.ts` already prints most of
+   this; extend it rather than write a second one.
+2. **The construction capability.** (a) Give `create`/`bind` their consumer: a
+   generic `work`/`make` intention whose target is a rule record (a *recipe*),
+   validated by the same interpreter. (b) A generic `Structure` state record:
+   `{ id, kindId (an invented concept id, never a code enum), x, y, footprintTiles,
+   z, material: {substance → qty}, builderIds, builtAt, condition, effects }`, in
+   the snapshot and the digest. (c) Cost is real: matter taken from the tiles /
+   matter store (conserved) and body-minutes of labour (fatigue). (d) **One
+   measurable physical effect hook** at the footprint — exposure/insulation that
+   cuts wind/heat loss — so a body that uses it measurably loses less warmth, and
+   that outcome is the reward that drives adoption. (e) Placement validated on the
+   isometric world: footprint, slope, elevation, water, matter conservation. Done =
+   a body with a validated rule erects a structure that **measurably** changes what
+   it feels (fewer cold deaths / energy lost), no hand-written object.
+3. **Visible, and invented by the world.** Render the structure as a true 2D
+   isometric sprite (footprint, elevation, depth-sort, per-object shadow; style
+   bible; no runtime 3D), and let the ontology **invent the first construction on
+   its own** from a failing need (cold → "a thing that cuts the wind"): hypothesis →
+   trial → measured adoption → transmission. Then re-measure demography; growth now
+   arrives because the world raised its carrying capacity. The player's
+   "build only what the society invented" action (§"The player in the world")
+   becomes live once structures exist.
+4. **Then, and only then,** does "growth" become a thing to watch rather than a
+   thing to ask for: carrying capacity rises through invented shelter/storage, and
+   the population curve is the evidence.
+
+**Open questions left for those sessions.** What is the actual dominant child-death
+cause on the deployed seed (cold, thirst, or hunger)? Is `withMan` non-zero across a
+year (i.e. do fertile adults actually co-locate)? Does a single exposure hook move
+survival enough to be a learnable reward, or is a second hook (storage of matter)
+needed first? Record the answers with numbers in `MEASURE.md` when they are known.
+
+## Session 120 — a real world has consumers in it: the faunal gap, audited (2026-12-07)
+
+**What the owner said.** Four sentences, watching the deployed world: *the band
+does not grow* (few children), *it builds nothing*, *there are no animals at all —
+only flora*, and — the one that describes the symptom best — *they are just walking
+around looking for food, interacting, talking, nothing else*. Session 119 had
+already written down the first two as capability gaps. This session adds the third
+to the same roadmap and audits all of them against the code instead of the memory,
+because a roadmap built on an assumption is a roadmap that will be wrong.
+
+The fourth sentence is not a fourth gap: it is what those gaps look like from
+outside. A band with nothing to make, nothing to hunt and no tool has no act left
+but the needs it was born with — `BodyAction` is eleven verbs, all of them
+need-driven (`idle`, `wander`, `settle`, `drink`, `forage`, `sleep`, `shelter`,
+`nurse`, `mourn`, `share`, `repay`), and the mind's closed list is nine of them.
+**No verb may be added for its own sake**: a new verb is capability only when it
+has a new measurable outcome to learn from (S5 learns from outcomes, not from
+motions), which is exactly why the build verb and the game verb come with a
+physical effect hook and not with an animation.
+
+### The audit (2026-12-07, static: read, not run)
+
+| Area | What exists | Verdict |
+| --- | --- | --- |
+| **Reproduction** | `BODY.FERTILE_FROM_YEARS` 13 / `FERTILE_TO_YEARS` 45, a 29.53-day cycle with 1.5 viable days, `CONCEPTION_HAZARD_PER_H` 0.006 (the measured fecundability of a healthy couple), `MATING_DISTANCE_TILES` 2.2, `CONCEPTION_MIN_RESERVE` 0.22, `CONCEPTION_MIN_HEALTH` 0.6, 280-day gestation, 730-day lactation that suppresses conception; no `populationCap` anywhere. | **kept.** The mechanism is uncapped and conservative. Whether the flat band is an equilibrium or a bug is *not* decided here: it is the demography measurement that opens the whole roadmap. |
+| **Construction** | nothing. No `Structure` record, no `work`/`make`/`build` verb in `INTENT_ACTIONS`, `shelter` only seeks natural cover, `wall` is a terrain palette. The interpreter refuses `create`/`bind` **until they have a consumer** — and the consumer was never written. | **not built.** A capability gap, not a tuning miss: even a validated, invented rule has no operation that makes a thing. |
+| **Fauna** | nothing. `Tile` carries `tree/rock/shrub/tuft/flower/reed/pebble`; `groundFood` is plant productivity; `localSense` reads food, canopy, shelter, water and walkability; the renderer paints no animal; the only wolf in the repository is a fixture in `packages/memory/test`. | **not built.** The S0 gate's *minimal flora/fauna* clause is only half met, and stays a **declared** debt until the fauna unit closes it. |
+| **Repertoire** | `BodyAction` is eleven verbs and `INTENT_ACTIONS` nine, all need-driven; every one has a physical outcome the policy can learn from. There is no verb for making, taking game or practising, because there is no object and no outcome for them. | **kept as it is.** "Nothing else to do" is the *symptom* of the three rows above, not a gap of its own: a verb without a measured outcome would give the policy noise to learn from, not a life. |
+
+The verdict is written here rather than left implicit because §"Refactoring, rework
+and assuming nothing" forbids both a silent rewrite and a silent preservation of a
+known gap.
+
+### What "a real world" means, in the constitution's own terms
+
+The master prompt asks for a **world**, not a planet with a band standing on it:
+a biosphere with **producers and consumers** (§"Flora and Fauna": flora and fauna
+realistic, varied, consistent with the biome), **people who change because they
+lived** (§"Every inhabitant is an agent that learns for itself"), **objects that
+are invented before they are built** (§"Open ontology", §"The player in the
+world"), and **growth as a consequence of carrying capacity** (§"No limit": the
+population grows by capacity, not by a cap). Read together, those four clauses
+give the cycle its order:
+
+1. **a biosphere with a consumer** — otherwise carrying capacity has one source
+   (plants) and one failure mode (a meadow picked bare);
+2. **a body that can build** — otherwise a need can only be answered by walking;
+3. **an ontology that invents the thing** — otherwise the build verb is content;
+4. **growth as evidence** — the population curve is the proof that 1–3 worked,
+   never a constant raised to make the curve look alive.
+
+### Decisions (binding, dated 2026-12-07)
+
+**D1 — the order is measure → biosphere → construction → invention → growth.**
+Not because a plan is comfortable, but because each step supplies the *measurement*
+the next one is judged on: the demography number says whether growth is broken; the
+fauna gives a second calorie source and a consumer for the flora; the construction
+verb gives `create`/`bind` a consumer; the ontology gives the verb a thing to make;
+and only then is a rising population evidence rather than a dial. A future session
+that wants a different order writes down why here, with a number.
+
+**D2 — fauna is biology, not culture.** A species is a *physical* classification
+with a climate and biome envelope — the same rule as `TreeSpecies`
+(`SPECIES_CLIMATE`): temperature and moisture decide where it can live, never a
+label. This is not hand-written culture: it is the same kind of fact as "a pine
+does not stand on arctic sand". What **is** the world's is the **word**: a body
+names an animal through the lexicon, invents a use for it, teaches it, loses it.
+No animal name may reach a body from the code, and no behaviour may be scripted
+("when a wolf appears, the band flees" is content and is forbidden).
+
+**D3 — fauna is simulated, never decoration.** An animal that is only a sprite is
+a bug of the same family as a 3D terrain pretending to be 2D: the map would claim a
+biosphere that has no consequences. The unit is done only when an animal *acts on
+the same state everything else reads* — it grazes the flora whose productivity a
+body forages, it is matter a body can take (conserved: what leaves the herd arrives
+in a store), it is a danger a body's physiology feels, and a body's senses and
+decision read it. The measurable clauses are the fauna step of README §1 (item 2).
+
+**D4 — the population is derived; only what the world changed is state.** The
+world is infinite (Rule Zero and §"World map"): a herd is a function of the seed,
+the ground and the minute, computed where the camera or the band reaches it, exactly
+as flora and weather are. What the snapshot holds is the **change** — a herd the
+band has taken from, a ground it has grazed — in the same spirit as `PickMark` and
+`PickMark`'s one regrowth formula. Consequences: no cap on herds, no stored world
+to stream, and the same seed plus the same journal draws the same animals at the
+same minute.
+
+**D5 — fauna is drawn in the true 2D isometric world, at true scale.** Metres in
+the state, pixels on the screen through the one `PIXELS_PER_METRE` rule; 8
+directions, a walk cycle, a per-object shadow from the same ephemeris as every
+other shadow, the same painter's order (`depthOf`) as the trees and the bodies, and
+a documented legibility floor per species (a hare may be small; it may not be a
+pixel). LOD reduces frames and secondary detail, never the size of an animal and
+never the existence of a herd. The bake is measured, not assumed: the atlas is
+1 184 frames and 8.6 s on the Pi today, so the fauna art is budgeted and counted
+before it is merged.
+
+**D6 — the S0 fauna clause is debt, declared.** S0 is closed on the audits of
+session 4 and the art debts of §"Known limits"; the *minimal flora/fauna* clause is
+not. It is not re-opened as a milestone (the mechanism belongs to the world, not to
+the planet), and it is not pretended: it is this roadmap's second unit and the
+README's known limits say so.
+
+### The design sketch (a sketch, not built — no code this session)
+
+So the next session does not re-derive it from scratch:
+
+- **`packages/world/src/fauna.ts`** — the model, one module like `pick.ts`:
+  - a physical species list with a climate envelope (`temp`, `moisture`, a
+    productivity floor) and a biome mix, read exactly as `BIOMES[biome].trees` is;
+  - a **territory grid** (`FAUNA.TERRITORY_TILES`): a cell is a herd's ground; its
+    species is drawn from the mix at the cell's own terrain and climate, its size
+    from the cell's productivity, and `null` where no mix fits (open water, ice, a
+    bare summit);
+  - `herdAt(seed, cx, cy, minute)` → the herd and the pose of each animal now,
+    from the seed and the minute (a slow circuit, continuous in time, so a viewer
+    and a body's senses never see a jump);
+  - `herdsNear(seed, x, y, radiusTiles, minute)` — the one query a body's senses
+    and the renderer share;
+  - the grazing share of a tile, read by `groundFood`'s consumer so the meadow a
+    herd has passed is thinner **for the body too**;
+  - `FaunaMark { cx, cy, at, taken }` — what the band has taken, with one regrowth
+    formula, mirroring `PickMark`.
+- **`BodyWorld`** — `setHerds(marks)` with the same reference-comparison contract
+  as `setPicks`, `LocalSense.game`, and one take inside `completeAction`'s forage
+  branch (conserved kcal, `noteOutcome`), which is the reflex; the *choice* of
+  going to the animals is a verb of the will when the model is there.
+- **State** — `SimState.herds` in the snapshot and the digest, handed to the body
+  layer on every tick, published with the other marks; a snapshot written before
+  it reads as an empty list (the same backward-compatible pattern as `foraged`).
+- **Renderer** — `apps/web/src/render/fauna.ts` (placement and pose, camera-local,
+  from the seed and `simMinutes`) + `faunaart.ts` (one painter per body plan, in
+  the palette and the light of the style bible), sprites in the sorted object
+  layer, shadows in the shadow pass; nothing 3D.
+- **Tests to write first** (the "done" criterion, observable): same seed ⇒ same
+  herds and the same positions at the same minute; no herd where the climate
+  forbids it and none on water, ice or a bare summit; a herd's ground yields less
+  to a body than the same ground without it; a take feeds the body and the herd
+  regrows; a reload keeps both; a herd does not exist in a world where it never
+  was (determinism), and the number of herds is bounded by nothing but the map.
+
+### Open questions this session leaves open (with the number each needs)
+
+- **The unit of an animal: a herd or an individual?** A herd is cheap and honest
+  for the biosphere, but "an animal that is perceived" needs an individual near the
+  body. The proposal is a herd as the population and an individual as the *pose*
+  (identity inside the herd, no per-animal state), and the question to answer with
+  a measurement is how many individuals a screen and a body's attention can carry.
+- **Do predators need a decision layer?** A grazing herd can be a pure function;
+  a wolf that chooses whom to stalk is a mind. Until a fauna policy exists, a
+  predator must be reflex-only (the same rule as the body's fallback) and must be
+  declared as such.
+- **Species as records or as tables?** Flora's own open question (2026-11-13,
+  session 28) is the same one: a table is a physical classification, a record is
+  something the ontology can hold, name and diffuse. Answer it once, for both.
+- **What the bake costs.** The atlas is 1 184 frames / 8.6 s on the Pi; the fauna
+  budget must be stated in frames and seconds before the art is written, not after.
+- **How grazing is remembered.** A pure function of the present (animals eat where
+  they stand) is cheap and cannot starve a band for a reason it cannot see; a mark
+  (the ground remembers) is a history and must regrow. Decide with a measurement of
+  the band's calories, not with taste.
+- **What a body does with an animal it cannot catch.** Empty hands take small game
+  at most; a deer is not caught by a naked body. That is not a gap in the fauna, it
+  is the *first real use* of an invented tool — and it is why the fauna unit comes
+  before the construction unit and not after it.
+
+### What this session did not do
+
+No code was written and no measurement was run: this unit is the audit and the
+roadmap, and `MEASURE.md` records it as such. The demography numbers of the
+opening step are still owed, and the fauna's "done" clauses are written down
+above so the session that builds it cannot choose easier ones.

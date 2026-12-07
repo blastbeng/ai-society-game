@@ -99,6 +99,81 @@ keeps Rule Zero — mechanisms, never content):
    the sea now has the shelf its own deposit lays (session 82), and a lake's is
    declared in §8.
 
+**Next units, requested by the owner (2026-12-07) — a real world: people who grow,
+things that are built, animals that live.** Each session keeps Rule Zero —
+capability, never content. The dated roadmap, the audit behind it and the binding
+constraints are in
+[`project_vision.md`](./project_vision.md#open-question-and-roadmap-2026-12-07-after-session-119--building-the-world).
+The owner watched the deployed world and named three things: the band **grows
+little**, it **builds nothing**, and there are **no animals at all — only flora**;
+the band, in his words, is "just walking around looking for food, interacting,
+talking, nothing else". Those are not three tuning misses but three *capability
+gaps* — the last sentence is their symptom — and the difference between a planet
+with a band standing on it and the real world the constitution asks for
+(`project_vision.md`, §"Flora and Fauna", S0's *minimal flora/fauna*, the
+Definition of done). Read against the code:
+
+- **Fauna does not exist.** The tile carries `tree/rock/shrub/tuft/flower/reed/
+  pebble` and `groundFood` is plant productivity (`packages/world/src/biomes.ts`);
+  `INTENT_ACTIONS` has no verb that touches an animal (`will.ts`); `BodyWorld`
+  senses no animal (`localSense`); the renderer paints none; and the only wolf in
+  the repository is a line of a memory test (`packages/memory/test`). A biosphere
+  with no consumer is half a biosphere: nothing grazes the grass the band eats,
+  nothing is prey, nothing is a danger, and the food chain has one link.
+- **Reproduction exists and is uncapped** but conservative (a fertility window, a
+  conception hazard that needs a fertile man in reach, lactational amenorrhoea,
+  health/reserve gates), and births roughly offset deaths → a flat band at ~17.
+  That is either a legitimate carrying-capacity equilibrium or a bug, and the
+  difference is a **measurement**, not an opinion.
+- **Construction does not exist at all.** There is no `Structure` record and no
+  `build`/`make`/`work` verb; `shelter` seeks *natural* cover and `wall` is a
+  terrain palette. The interpreter refuses `create`/`bind` **until they have a
+  consumer**, and the consumer — the build verb — was never written, so even an
+  invented rule has no way to make anything.
+
+The order below is binding until a session writes down why it should change:
+**measure first, then the biosphere, then building, then invention, then growth as
+evidence.**
+
+1. **Demography diagnosis (first).** Measure conceptions, births, infant/child
+   deaths by cause and `withMan`/`pregnant` over 1 000+ days on several seeds, and
+   decide whether the flat band is a legitimate carrying-capacity equilibrium or a
+   bug. Do **not** raise a fertility constant to force growth — births must stay a
+   consequence of bodies, not a dial.
+2. **Fauna: the biosphere has consumers.** A population that is **simulated, never
+   a sprite layer**. Species are a *physical* classification with a climate and
+   biome envelope — the same rule as `TreeSpecies`: biology, not culture. Herds
+   exist only where the climate and the ground can feed them, they **graze** the
+   flora a body also eats (so a meadow a herd has passed is thinner), they are
+   **food and danger** to a body, and they are **perceived** by it. Deterministic
+   from the seed like flora and weather — the world is infinite, so a herd is
+   derived where the camera or the band reaches it, and only what the world
+   *changed* (a herd taken, a ground grazed) is state — and drawn in the 2D
+   isometric world at true scale, with a legibility floor, 8 directions, a walk
+   cycle and a per-object shadow; no runtime 3D, no cap, LOD on detail only. Done =
+   a herd grazes a patch that a body then measurably finds thinner; a body that
+   takes game is fed by it and the herd regrows; no herd stands where the climate
+   forbids it and none on water or ice; the same seed produces the same herds at
+   the same minute.
+3. **The construction capability.** Give `create`/`bind` their first consumer: a
+   generic `work`/`make` verb, a `Structure` state record (an invented `kindId`,
+   never a code enum), matter taken from the tiles + body-minutes as cost, and one
+   **measurable physical effect hook** at its footprint (e.g. exposure/insulation
+   that cuts heat loss). Placement is validated on the isometric world (footprint,
+   slope, elevation, water, matter conservation). Done = a body with a validated
+   rule erects a structure that **measurably** changes what it feels (fewer cold
+   deaths / energy lost), with no hand-written object.
+4. **Make it visible and let the world invent it.** Render the structure as a true
+   2D isometric sprite (footprint, elevation, depth-sort, per-object shadow; no
+   runtime 3D), and let the ontology invent the first construction on its own from
+   a failing need (cold → "a thing that cuts the wind"): hypothesis → trial →
+   measured adoption → transmission.
+5. **Then, and only then, growth becomes evidence.** Carrying capacity rises
+   through invented shelter/storage and through a biosphere that can be eaten, and
+   the population curve — not a constant — is the proof. Re-measure demography
+   after every step: growth must arrive because the *world* raised its capacity,
+   the honest way.
+
 ## 2. Run it
 
 ```bash
@@ -2415,12 +2490,16 @@ host itself.
   login preview renders the ambient map at spawn and cannot be walked to a desert,
   so a screenshot of a desert floor and a savanna *in the game* is still owed
   (same blocker as the Codex drawer below).
-- **No animal exists yet (declared 2026-11-13, session 28).** The world has
-  climate, hydrology, terrain, flora and people; it has no fauna at all — no
-  grazer, no pollinator, no predator, no bird. The constitution asks for fauna
-  consistent with the biome, and that is a milestone of its own (a body that is
-  not a human, with its own needs and perception). Nothing in this session's
-  unit pretends otherwise.
+- **No animal exists yet (declared 2026-11-13, session 28; audited again
+  2026-12-07, session 120).** The world has climate, hydrology, terrain, flora and
+  people; it has no fauna at all — no grazer, no pollinator, no predator, no bird.
+  The audit is in `MEASURE.md` and the gap is now the **second unit** of the
+  "real world" roadmap in §1 (after the demography measurement): a species with a
+  climate and biome envelope, a herd that grazes the flora a body eats, an animal
+  that is food and danger and is perceived, drawn at true scale in the 2D
+  isometric world. It stays a *declared* debt, not a hidden one: the S0 gate's
+  *minimal flora/fauna* clause is only half met, and `project_vision.md` records
+  the verdict.
 - **The atlas is 1 184 baked frames and takes 8.6 s to build on the Pi
   (measured 2026-11-13, session 28, headless Chromium with the software canvas).**
   The bake is offline from the tick's point of view — it happens once at load,

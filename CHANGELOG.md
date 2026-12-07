@@ -11,6 +11,21 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Documented (2026-12-07, session 120): **the roadmap for a real world.** The
+  owner named three things in the deployed world — the band does not grow, nothing
+  is built, and there are no animals at all — and they were audited against the
+  code and written down as one ordered cycle instead of three wishes: **measure**
+  the demography, then give the biosphere a **consumer** (fauna: a physical species
+  with a climate envelope, a herd that grazes the flora a body eats and is food and
+  danger, derived from the seed with only its change in the state, drawn at true
+  scale in the 2D isometric world), then give `create`/`bind` a **build** verb and
+  a `Structure` record, then let the ontology **invent** the thing, then read
+  growth as **evidence**. Binding decisions: fauna is biology, not culture (the
+  *word* is the world's); fauna is simulated, never decoration; the animal
+  population is derived and only what the world changed is state; no cap; the S0
+  *minimal flora/fauna* clause stays a **declared** debt until the fauna unit
+  closes it. No code, no run and no measurement this session — `MEASURE.md` records
+  the static audit and the numbers still owed.
 - Added (2026-12-07, session 119): **a place can split, so the world can hold
   more than one.** Until now a ground that failed moved the whole place, so a
   world could only ever hold one place at a time — a band too big for its ground
@@ -1066,6 +1081,63 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 120 — the three gaps are audited, and a real world has an order
+
+**What was wrong.** Session 119 left three observations of the owner in the
+documents as three separate notes: the band does not grow, nothing is built, there
+are no animals. Each was true and none was *audited*, ordered or given a "done"
+clause. A future session could therefore have opened the construction unit before
+the demography number existed (and tuned a constant to make a curve), or written a
+fauna that was a sprite layer with no consequence, and no document would have said
+no. The epistemology of this project is "the repository wins over memory" — and the
+repository said less than the owner did.
+
+**What was built.** Nothing in code. An audit and a dated, binding roadmap:
+
+- **The audit** (`MEASURE.md`, "Session 120"): `grep -rn "fauna"` over `packages`,
+  `apps`, `scripts` → **0** identifiers; the only wolf in the repository is a line
+  of a memory fixture (`packages/memory/test/memory.test.ts:56`). The tile carries
+  plants and stones only, `groundFood` is plant productivity, `localSense` reads no
+  animal, `INTENT_ACTIONS` has no verb that touches one, and the renderer paints
+  none. Construction: no `Structure` record, no `work`/`make` verb, and
+  `create`/`bind` are refused by the interpreter *until they have a consumer* —
+  the consumer was never written. Reproduction: the mechanism is present, uncapped
+  and conservative (fertile window 13–45 years, 1.5 viable days of a 29.53-day
+  cycle, `CONCEPTION_HAZARD_PER_H` 0.006, `MATING_DISTANCE_TILES` 2.2, reserve and
+  health gates, 280-day gestation, 730-day lactational amenorrhoea), so the flat
+  band is a question for a measurement, not for a constant.
+- **The order** (binding, `project_vision.md` §"Session 120", D1): **measure →
+  biosphere → construction → invention → growth as evidence.** Each step supplies
+  the number the next is judged on: the demography verdict, a second calorie source
+  and a consumer for the flora, the first consumer of `create`/`bind`, a thing for
+  the verb to make, and only then a population curve that proves something.
+- **The decisions** (D2–D6): fauna is **biology, not culture** (a species is a
+  physical classification with a climate envelope, like `TreeSpecies`; the *word*
+  is the world's, through the lexicon, and no behaviour is scripted); fauna is
+  **simulated, never decoration** (it grazes the flora a body forages, it is matter
+  a body can take with conservation, it is a danger the physiology feels, it is
+  perceived); the animal population is **derived from the seed and the minute** and
+  only the world's *change* is state (a herd taken, a ground grazed), so the
+  infinite world stays infinite and a replay draws the same animals; it is drawn in
+  the **true 2D isometric world at true scale**, 8 directions, a walk cycle, a
+  per-object shadow from the same ephemeris, LOD on detail only, no runtime 3D; and
+  the S0 gate's *minimal flora/fauna* clause is **declared debt**, not silently
+  absorbed.
+- **The design sketch** (for the next session, not built): `fauna.ts` with a
+  species envelope and a biome mix, a territory grid, `herdAt`/`herdsNear` as the
+  one query the senses and the renderer share, a grazing share read by the food
+  formula, `FaunaMark` as the state, `BodyWorld.setHerds` with the same
+  reference-comparison contract as `setPicks`, `LocalSense.game`, one take in the
+  forage branch, `SimState.herds` in the snapshot and the digest, a camera-local
+  `render/fauna.ts` + `faunaart.ts`. The "done" clauses and the tests are written
+  down before the code, as the constitution asks.
+
+**What is still owed.** The demography verdict (three or more seeds, 1 000+ days,
+`withMan`/`pregnant`/`nursing`/births/deaths by cause and age, food and water
+stress), and every fauna clause above. No claim of a working world is made by this
+session: it claims only that the gaps are now written where a session cannot lose
+them.
 
 ### 2026-12-07, session 119 — a place can split, so the world can hold more than one
 
