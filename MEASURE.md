@@ -66,6 +66,15 @@ holds the evidence and nothing else.
   `normalizeBody` now defaults it and rejects a corrupt errand (non-numeric place,
   hours `<= 0`). One pre-ship design error was caught in session 123: a flat slab
   could never stand higher than the depth it was scratched from, hence the cone.
+- **What CI found, and reading had not: one defect, fixed.** Run **47944202918**
+  (`ee0de6e`) was red on **shard 3 only**:
+  `apps/server/test/sim.test.ts` "keeps the ontology empty at t=0" pins the exact
+  key list of `freshSimState`, and the new `structures` key was not in it
+  (`expected [ …(23) ] to deeply equal [ …(22) ]`). Fixed by naming the key with
+  the reason it is physical state and not knowledge — an empty list at t=0, a heap
+  recorded against the ground it came from and never a known object — and the
+  green run follows (`2a7ffa3`). The other three shards, `typecheck`, `build` and
+  the images were already green in that run, so the fix is the only change.
 - **Cap audit** (recorded command: `grep -rnE "cap|MAX_|slice\(|limit"` over
   `packages/world/src apps/server/src apps/web/src`): **676** raw hits — **650**
   at the commit this session opened on (session 123's block recorded **645**
@@ -114,11 +123,26 @@ holds the evidence and nothing else.
   save/reload case of `sim.test.ts` (digest equal across `prepareSave` /
   `createRuntime`, and a legacy snapshot without `structures` restores to `[]`).
   Nothing in this unit reads a wall clock, calls a model, or touches the gateway.
-- **What was not measured.** No build, typecheck or test ran on any host: the
-  baseline and the verification of this unit are the CI run of the commit, recorded
-  in `README.md` §"Verifications" when it is green. No screenshot: there is nothing
-  new to see until the heap is drawn.
-- **Hosts / CI.** GitHub Actions only (`ubuntu-latest`), per the deployment rules.
+- **The green run (2026-12-07, session 124).** Run **47945497890** on `main`
+  (`2a7ffa3`): `typecheck`, four shards **139 files / 1 442 tests, 0 failed**
+  (377 + 341 + 341 + 383; 35 / 35 / 35 / 34 files), `build`, `images
+  (linux/amd64)`, **6 min 51 s** end to end. Per-job wall time: shard 1 2 m 44 s,
+  shard 2 2 m 3 s, shard 3 2 m 19 s, shard 4 4 m 55 s — the frozen demography and
+  reserve cases are still the heavy ones, and the 14 new cases of
+  `structure.test.ts` cost seconds. Against the previous green run (11 min 23 s,
+  1 427 tests) the suite grew by **15 tests** and the wall time fell because the
+  last fix commit was small; the slowest shard fell from 9 m 33 s to 4 m 55 s,
+  which is the shard balance moving rather than this unit being cheaper
+  (declared, not claimed as an improvement).
+- **What was not measured.** No screenshot and no art gate: there is nothing new
+  to look at until the heap is drawn, and the two audits that need the map (2D
+  isometric, scale) were run as *absence* checks — the renderer and the sprite
+  pipeline are untouched, so session 123's evidence stands. No demography run:
+  construction costs body-minutes, and whether a band that raises heaps feeds
+  itself as well as one that does not is a question for the unit that gives the
+  reflex a reason to raise one.
+- **Hosts / CI.** GitHub Actions only (`ubuntu-latest`), per the deployment rules;
+  nothing was built or tested on any project host this session.
 
 ### Session 123 — unit 2 of the real-world programme: the fauna (2026-12-07)
 

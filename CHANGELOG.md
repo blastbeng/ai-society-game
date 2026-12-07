@@ -47,7 +47,11 @@ in the README.
   (a type error that would have refused to compile), the Codex card assumed every
   effect was a `consume` (a `create` would have rendered `undefined`), and a
   snapshot written before this unit had no `raising` key on its bodies
-  (`normalizeBody` now defaults it and rejects a corrupt errand). **Declared**
+  (`normalizeBody` now defaults it and rejects a corrupt errand). CI found a
+  fourth, which reading had not: the t=0 key list of `sim.test.ts` pins the shape
+  of the state, and `structures` is now named there with the reason it is physical
+  state — run 47944202918 was red on shard 3 for exactly that, run 47945497890 is
+  the green one (**139 files / 1 442 tests**, 6 min 51 s). **Declared**
   (README §8): the take is a ledger and the elevation field is not lowered yet;
   the heap is not drawn as a sprite yet; a `create` rule proves the ground
   accepted the heap, not that its lee is worth the hours; the deterministic

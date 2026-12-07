@@ -1328,7 +1328,29 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-07, session 123 — in CI and
+**The last time the tree was verified** (2026-12-07, session 124 — in CI and
+nowhere else): run **47945497890** on `main` (`2a7ffa3`) is green end to end in
+**6 min 51 s** — `typecheck`, the suite across four shards **139 test files /
+1 442 tests, 0 failed** (377 + 341 + 341 + 383; 35 / 35 / 35 / 34 files), `build`,
+and `images (linux/amd64)` with both images. The unit is the **construction
+capability**: `create` gets its first consumer, a body raises matter off a
+per-tile ledger, the heap's height is a cone capped by the repose and its lee is
+`height / FULL_SHELTER_M` read through `LocalSense.shelter`, so `metabolize` cuts
+the wind without knowing a structure exists. Pinned by
+`packages/world/test/structure.test.ts` (**8 groups, 14 cases**: the interpreter
+accepts and refuses, the ledger per material, the cone, the lee as a maximum,
+the four ground refusals, the **> 0.1 °C** core the lee keeps over 60 minutes,
+one `'structure'` event end to end, `normalizeStructure` re-derivation) and by
+`apps/server/test/sim.test.ts` (the heap across a save and a reload with the same
+digest; a legacy snapshot reads as `[]`; the `t=0` key list names `structures`).
+The red run before it, **47944202918**, failed shard 3 on exactly that last test
+— the empty-ontology case pins the key list, so a new state key is red until it is
+named with the reason it is physical state and not knowledge — and the fix is
+`2a7ffa3`. Audits this session: cap **676**, sandbox **480** (unchanged), 2D
+isometric and scale (no renderer and no sprite touched; the heap is not drawn
+yet, declared in §8). No deploy was made from this session.
+
+**The run before it** (2026-12-07, session 123 — in CI and
 nowhere else): run **47919779585** on `main` (`94819df`) is green end to end in
 **11 min 23 s** — `typecheck`, the suite across four shards **138 test files /
 1 427 tests, 0 failed** (372 + 329 + 382 + 344; 35 / 35 / 35 / 33 files),

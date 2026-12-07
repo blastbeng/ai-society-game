@@ -9282,9 +9282,13 @@ minutes (`metabolize`); `decide` → `startRaising` → `stepBodies` completes a
 emits **exactly one** `'structure'` event; a body with no rule abstains; and the
 same seed re-derives the same heap through `normalizeStructure`.
 `apps/server/test/sim.test.ts` proves a heap survives a save and a reload with the
-same digest and that a snapshot written before `structures` reads as `[]`. The
-suite runs only in GitHub Actions CI; the run of this commit is recorded in
-`README.md` §"Verifications" once green.
+same digest and that a snapshot written before `structures` reads as `[]`, and
+that the `t=0` key list names `structures` with its reason. The suite runs only in
+GitHub Actions CI: run **47944202918** was red on shard 3 for that last assertion
+(the list pins the shape of the state, which is the test doing its job), and run
+**47945497890** on `main` (`2a7ffa3`) is green — **139 files / 1 442 tests, 0
+failed**, `typecheck`, `build` and both images, 6 min 51 s — recorded in
+`README.md` §"Verifications" and `MEASURE.md`.
 
 **The next unit is 4**, and it is the other half of this one: drawing the heap in
 the 2D isometric map (a footprint, a height in pixels from `heightM`, a shadow from
