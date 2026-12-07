@@ -15,13 +15,20 @@
 // that stops growing with nobody in a fertile window is a different bug from a
 // band that stops growing with everybody inside it and no conception.
 //
+// The programme's verdict (project_vision.md, §"The real-world programme",
+// unit 1) needs the same window to say *who died and how old they were* — an
+// infant lost before weaning is a different answer from an elder lost to the
+// cold — and it needs the stores read as stress, not only as a mean: how many
+// living bodies are below the thirst, hunger and reserve floors while the
+// window runs.
+//
 // It also prints the ground the band holds: where the camp is, how many days it
 // has held it, how many grounds the run has used, and the share of the ground
 // already picked (`camp`). Growth and carrying capacity are one question — a
 // band that grows and never leaves is a band whose ground still feeds it — and
 // the eaten share of the ground is only readable beside the headcount.
 
-import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, type Body } from '@ais/world';
+import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, waterFraction, type Body } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -50,6 +57,43 @@ interface Window {
   dead: Array<Record<string, unknown>>;
   /** Fat reserve of every body at the last sample, to read its direction. */
   reserve: Map<string, number>;
+  /**
+   * Who was already pregnant at the last sample, so a new pregnancy is counted
+   * once: the stock (`pregnant`) cannot tell a conception from a body that has
+   * carried the pregnancy since before the window opened, and the conception
+   * itself is the mechanism the verdict is about.
+   */
+  pregnantIds: Set<string>;
+}
+
+/** The age bands a death is reported in: before weaning, before adulthood, after. */
+type Band = 'infant' | 'child' | 'adult';
+
+function bandOf(ageYears: number | undefined): Band {
+  const age = ageYears ?? 0;
+  if (age * 365.25 < BODY.WEAN_DAYS) return 'infant';
+  if (age < BODY.ADULT_AGE_YEARS) return 'child';
+  return 'adult';
+}
+
+/**
+ * The window's dead, by cause and by the band they died in — the number the
+ * programme's verdict needs. A cause that takes infants is a cause the band
+ * cannot outlive; the same count of adults is a band that is merely ageing.
+ */
+function deathsByCauseAndAge(dead: Array<Record<string, unknown>>): Record<string, { n: number; infant: number; child: number; adult: number; meanAge: number }> {
+  const out: Record<string, { n: number; infant: number; child: number; adult: number; meanAge: number }> = {};
+  const ages: Record<string, number[]> = {};
+  for (const entry of dead) {
+    const cause = String(entry.cause ?? 'unknown');
+    const age = typeof entry.age === 'number' ? entry.age : 0;
+    const cell = (out[cause] ??= { n: 0, infant: 0, child: 0, adult: 0, meanAge: 0 });
+    cell.n++;
+    cell[bandOf(age)]++;
+    (ages[cause] ??= []).push(age);
+  }
+  for (const cause of Object.keys(out)) out[cause].meanAge = round(mean(ages[cause]), 1);
+  return Object.fromEntries(Object.entries(out).sort());
 }
 
 function mean(values: number[]): number {
@@ -72,6 +116,13 @@ function sample(bodies: Body[], tick: number, win: Window): Record<string, unkno
   const withMan = canConceive.filter((w) => men.some((m) => fertileNow(m, tick) && Math.hypot(m.x - w.x, m.y - w.y) <= BODY.MATING_DISTANCE_TILES));
   const ages = living.map((b) => ageYearsAt(b, tick));
   const reserves = women.map((b) => reserveFraction(b));
+  const energies = living.map((b) => energyFraction(b));
+  const waters = living.map((b) => waterFraction(b));
+  // A conception is a pregnancy that was not there at the previous sample: the
+  // stock alone cannot tell it from one carried since before the window.
+  const carrying = new Set(women.filter((b) => b.pregnant).map((b) => b.id));
+  const conceived = [...carrying].filter((id) => !win.pregnantIds.has(id)).length;
+  win.pregnantIds = carrying;
   // Which way the fat reserve of a *body* is moving. A store that can only
   // fall is a store that empties over a life, however well the band eats:
   // this is the number that says whether a body can lay down what it gathers.
@@ -99,12 +150,21 @@ function sample(bodies: Body[], tick: number, win: Window): Record<string, unkno
     inWindow: inWindow.length,
     canConceive: canConceive.length,
     withMan: withMan.length,
+    conceived,
     meanReserve: round(mean(reserves), 3),
-    meanEnergy: round(mean(living.map((b) => energyFraction(b))), 3),
+    meanEnergy: round(mean(energies), 3),
+    meanWater: round(mean(waters), 3),
+    // The stores as stress, not only as a mean: a band can average 0.5 of a
+    // store while a third of it stands under the floor that interrupts work.
+    thirsty: waters.filter((w) => w < BODY.THIRST_BELOW).length,
+    emergencyWater: waters.filter((w) => w < BODY.EMERGENCY_WATER_BELOW).length,
+    hungry: energies.filter((e) => e < BODY.HUNGER_BELOW).length,
+    thin: reserves.filter((r) => r < BODY.CONCEPTION_MIN_RESERVE).length,
     reserveUp: rising,
     reserveDown: falling,
     births: win.births,
     deaths: Object.fromEntries([...win.deaths.entries()].sort()),
+    died: deathsByCauseAndAge(win.dead),
     dead: win.dead.length ? win.dead : undefined,
   };
 }
@@ -121,7 +181,11 @@ async function run(seed: number): Promise<void> {
   // this. What spaces the questions here is the world's own cadence, in its own
   // minutes, so the same seed gives the same run on any host.
   const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
-  const win: Window = { births: 0, deaths: new Map(), dead: [], reserve: new Map() };
+  const win: Window = { births: 0, deaths: new Map(), dead: [], reserve: new Map(), pregnantIds: new Set() };
+  // A body already carrying a child at t=0 was not conceived in the first
+  // window: the stock is the starting band's, not the world's, and counting it
+  // would report a conception the run never made.
+  win.pregnantIds = new Set(rt.sim.bodies.filter((b) => b.pregnant).map((b) => b.id));
   const rows: Array<Record<string, unknown>> = [];
   const started = Date.now();
   const end = DAYS * WORLD.MINUTES_PER_DAY;
@@ -185,6 +249,12 @@ async function run(seed: number): Promise<void> {
       weanDays: BODY.WEAN_DAYS,
       gestationDays: BODY.GESTATION_DAYS,
       fertileYears: [BODY.FERTILE_FROM_YEARS, BODY.FERTILE_TO_YEARS],
+      // The floors the stress columns are counted against, so a reader of the
+      // numbers does not have to open `params.ts` to know what "thirsty" means.
+      thirstBelow: BODY.THIRST_BELOW,
+      hungerBelow: BODY.HUNGER_BELOW,
+      emergencyWaterBelow: BODY.EMERGENCY_WATER_BELOW,
+      adultAgeYears: BODY.ADULT_AGE_YEARS,
     },
     rows,
   }, null, 1));

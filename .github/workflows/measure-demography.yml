@@ -1,0 +1,75 @@
+name: Measure demography
+
+# The demography verdict of the real-world programme (project_vision.md,
+# §"The real-world programme (canonical, 2026-12-07)", unit 1) is a measurement,
+# not a test: it steps a band for thousands of simulated days with the gateway
+# off and prints what happened. It is heavy and it is not a gate, so it does not
+# run on a push; it is dispatched by hand, on CI (never on a project host), one
+# runner per seed, and the output is kept as an artifact beside the job log.
+#
+#   gh workflow run measure-demography.yml -f days=1000 -f sample=100
+#
+# The seeds are the engine's own: 1234 is the seed every roadmap number in
+# MEASURE.md was taken on, 7 is its quiet counterpart, and 20260101 is the
+# reproduction suite's seed, so the three answer three different grounds.
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated days per seed'
+        required: true
+        default: '1000'
+      sample:
+        description: 'Days between two samples of the band'
+        required: true
+        default: '100'
+      step:
+        description: 'Simulated minutes per step'
+        required: true
+        default: '4'
+
+permissions:
+  contents: read
+
+jobs:
+  demography:
+    name: demography (seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1234, 7, 20260101]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # The script writes no file of its own: the log is the artifact, and the
+      # checkout must be as clean after the run as before it.
+      - name: measure
+        run: |
+          set -euo pipefail
+          npx tsx scripts/measure-demography.ts \
+            --days "${{ inputs.days }}" \
+            --seeds "${{ matrix.seed }}" \
+            --sample "${{ inputs.sample }}" \
+            --step "${{ inputs.step }}" \
+            | tee "demography-${{ matrix.seed }}.log"
+      - name: the run wrote nothing into the tree
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$dirty" ]; then
+            printf '%s\n' "$dirty"
+            echo 'the measurement wrote into the checkout — it must not'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demography-seed-${{ matrix.seed }}
+          path: demography-${{ matrix.seed }}.log
+          retention-days: 30
