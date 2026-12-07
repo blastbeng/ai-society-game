@@ -54,8 +54,12 @@ holds the evidence and nothing else.
   same herds at the same minute) are written down in `project_vision.md` so the
   session that builds them cannot choose easier ones.
 - **Build / CI / deploy.** Documentation-only: no rebuild, no deploy, declared.
-  The commit is pushed to `origin/main` and the CI run of that commit is the
-  baseline the next session starts from.
+  The commit `dde7352` was pushed to `origin/main` and its CI run
+  **47852002528 is green** (typecheck, the four test shards, both bundles, the
+  `linux/amd64` images and their boot check; the only annotations are the
+  Node 20 → 24 deprecation notices of `actions/checkout`/`setup-node`). Nothing
+  was built or tested locally, and the deploy host was not touched: a docs-only
+  change needs neither.
 
 ### Session 119 — audits (2026-12-07)
 
