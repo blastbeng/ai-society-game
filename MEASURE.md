@@ -9,6 +9,15 @@ holds the evidence and nothing else.
 
 ### Session 116 — audits (2026-12-07)
 
+- **Verified in CI, then carried** (run **47727891503** on `main` `b19f569`,
+  green in **6 min 24 s**): `typecheck`, **132 test files / 1 357 tests, 0
+  failed** across four shards (349 + 321 + 321 + 366; 33 / 33 / 33 / 33 files),
+  `build`, `images (linux/amd64)`. `./scripts/deploy.sh` then pulled the manifests
+  at `b19f56948638` / `amd64`, restarted the unit, and the host answered
+  `/api/health {"ok":true,"version":"0.1.0","db":"ok","worlds":1}` and
+  `running revision b19f56948638` ticking at **216 336.2** with **19 572**
+  events (digest `8bae432627b59529`) — up from **215 694.8** / 19 439 at this
+  session's first reading, with nobody asking.
 - **Unit of work.** The S4 gap sessions 113–115 left open: **nothing made a body
   seek its creditor** — a meal kept in the hands for a debt (`Body.handKcal`,
   session 113) was paid only where a forage or a meeting happened to bring the two
