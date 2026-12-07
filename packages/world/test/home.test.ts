@@ -129,6 +129,20 @@ describe('a hungry body with nothing worth eating in reach goes home', () => {
           }
         }
       }
+      // The world has consumers as well as producers now (session 123): a herd of
+      // small game inside the eyes is a meal worth walking to, so "nothing worth
+      // eating in reach" has to mean the animals too. The herds the eyes could
+      // see are taken until none stands near enough to be seen; what the test
+      // then proves is the same claim as before — with the ground bare *and* no
+      // game in sight, the reflex abstains.
+      world.now = 0;
+      for (let guard = 0; guard < 400; guard++) {
+        const herds = world.herdsHere(body.x, body.y);
+        if (!herds.length) break;
+        for (const herd of herds) world.takeHerd(herd, 0);
+      }
+      expect(world.gameHere(body.x, body.y)).toBe(0);
+
       world.now = 2;
       expect(atWorkHere(world, 'forage', body.x, body.y)).toBe(false);
       body.energyKcal = 200;
