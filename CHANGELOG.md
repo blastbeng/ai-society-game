@@ -37,7 +37,15 @@ in the README.
   `takeOf` recording 60 % missing while taking the last animal, a painter called
   with a number where a view belonged, a canvas never cleared between poses, and a
   danger path with magic numbers; `workable` is now one predicate and three test
-  suites say explicitly which ground they mean.
+  suites say explicitly which ground they mean. CI then found **four more**
+  (the herd-land lookup handed bare, `home.test.ts` blind to the game, a rank
+  weighing meat and grass in two currencies — now one, `WORTH_HUNT_KCAL` — and a
+  `reproduction.test.ts` that conceived at day 110), and the fourth exposed a real
+  defect: **`stepBodies` stepped a slice of any length as one step**, so a caller
+  handing it ten minutes got one decision and one movement per ten minutes. The
+  cut now lives in `stepBodies` (any slice longer than `BODY.MAX_STEP_MINUTES` is
+  walked in pieces), so a slice is a length of simulated time and never a knob of
+  the caller — the day-110 band is now the day-21–25 one of the tick.
 - Measured (2026-12-07, session 122): **the band is not broken — it is small
   because the band is small.** Unit 1 of the real-world programme, run on CI:
   three seeds × 1 000 simulated days, gateway off. **No extinction**, **10
@@ -1179,7 +1187,9 @@ wiring that makes it real:
   `chargerHere` — and one `workable(here)` predicate (walkable **and** (plants
   **or** game)) read by the reflex forage, the will's forage intent, the group's
   spot and `atWorkHere`, so they cannot disagree. `LocalSense` carries `graze` and
-  `game`, the sense rank adds `min(GAME_RANK_MAX, game / GAME_RANK_KCAL)`, and
+  `game`, and the sense rank weighs the two foods in the **one currency they are
+  both worth** — an animal counts by `WORTH_HUNT_KCAL` 1000, so a catchable one is
+  what a long walk to a good plant is worth, not four times it — and
   `completeAction`'s forage branch takes a catchable herd on
   `hash4(...) < CATCH_CHANCE` 0.004 and is charged by a dangerous one;
   `stepBodies` adds fear from a predator's reach and a bite after
@@ -1196,7 +1206,7 @@ wiring that makes it real:
 
 **The six defects the audit fixed.** (1) `herdsNear` enumerated the cells of the
 point's own cell, so a herd just across a cell edge was invisible to the eyes and
-to the hands — it now spans `r + CIRCUIT_TILES × 1.2`, and the test compares it
+to the hands — it now spans `r + CIRCUIT_TILES × 1.4`, and the test compares it
 with a brute force. (2) `gameAt` summed the whole herd and divided by four — a
 sense promising a larder where one animal is on offer; it is one animal now,
 discounted by distance. (3) `takeOf` recorded `TAKE_MAX` (0.6) missing while
@@ -1205,11 +1215,31 @@ bounded by 1, so regrowth restores exactly what left. (4) the renderer called
 `createFaunaSprite` with a number where an `AnimalView` belonged and without
 `step`. (5) `paintAnimal` never cleared its canvas, so a repaint ghosted the
 previous pose. (6) the danger path and the sense rank used raw lists and the
-literals 2000 / 1.5, now `threatHere`/`predatorHere` and
-`GAME_RANK_KCAL`/`GAME_RANK_MAX`; the chronicle also labelled an animal wound
-`animal` raw and could not tell a bite from a charge, and now does both in IT/EN.
-Deleted: `FAUNA.STEP_MINUTES`, `SENSE_TILES`, `VIEW_TILES` (never read) and an
-unused constant in `fire.test.ts`.
+literals 2000 / 1.5, now `threatHere`/`predatorHere`; the chronicle also labelled
+an animal wound `animal` raw and could not tell a bite from a charge, and now does
+both in IT/EN. Deleted: `FAUNA.STEP_MINUTES`, `SENSE_TILES`, `VIEW_TILES` (never
+read) and an unused constant in `fire.test.ts`.
+
+**What CI found after the push, and reading had not.** Four defects, four fixes.
+(1) All four shards red on `cf3ad57`: `herdLandCache` read on `undefined` —
+`herdsHere` passed `this.landOf` **unbound**, so `this` was lost. (2) `534568b`:
+`home.test.ts` "walks back to the range it has eaten" got `forage`, because the
+test stripped the plants but not the small game that now makes the ground
+workable — it takes the herds first. (3) `81dd7cc`, shard 4: `reproduction.test.ts`
+`expected 158410 to be less than or equal to 86400`. The sense rank weighed meat
+and grass in two units (1.5 against 2000/1) and let a huntable body outbid a larder
+of plants; rewritten to the one currency of `WORTH_HUNT_KCAL` 1000 /
+`SCAN_KCAL_PER_TILE` 1750 (`GAME_RANK_KCAL`/`GAME_RANK_MAX` deleted) — and it
+changed nothing (158 340), which proved the rank was not the cause. (4) The cause, measured: the test drove the band in **10-minute
+slices**, and `stepBodies` stepped each as a single step (one decision, one
+movement per ten minutes), while `stepBand` cuts at `BODY.MAX_STEP_MINUTES` 2 — a
+demography dispatch on the same seed through `stepRuntime` conceives at day 21–25,
+the 10-minute caller at day 110. **Fixed in `stepBodies`**: it cuts any slice
+longer than `MAX_STEP_MINUTES` into pieces and returns their events, so the
+invariant belongs to the function and not to its callers; three cases in
+`packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
+knob of the caller" pin it (2-minute and 10-minute callers land on the same body
+digest, and `world.now` is the minute handed in). Production was unaffected.
 
 **What did not change.** No species is named by the world's inhabitants (the word
 is a lexicon record, not code), no behaviour is scripted, no herd is stored, no

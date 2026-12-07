@@ -820,9 +820,12 @@ export const BODY = {
    *
    * The band is stepped by exactly the time the tick advanced, so at 1x a body
    * moves a third of a metre per step and walks instead of teleporting. Only a
-   * legacy snapshot, a stall or a fast-forward can produce a longer slice, and
-   * then it is cut into pieces of this length: a body never crosses ground it
-   * did not walk on.
+   * legacy snapshot, a stall, a fast-forward, a script or a test can produce a
+   * longer slice, and then `stepBodies` cuts it into pieces of this length
+   * (session 123: the cut used to live only in `stepBand`, so a caller that
+   * stepped ten minutes at a time simulated a different world — the same seed
+   * conceived at day 110 instead of day 21–25). A body never crosses ground it
+   * did not walk on, and the length of a slice is never a choice of the caller.
    */
   MAX_STEP_MINUTES: 2,
   /** A body that cannot reach a goal in this long gives it up and looks again. */

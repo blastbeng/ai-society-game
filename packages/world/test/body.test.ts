@@ -655,3 +655,45 @@ describe('the shape of a body is what its life made of it', () => {
 
 });
 
+/**
+ * The slice a caller steps the band by is not part of the world (session 123).
+ *
+ * The body layer is honest at `BODY.MAX_STEP_MINUTES` — a body walks instead of
+ * teleporting, and a decision fits inside the slice — so `stepBodies` cuts
+ * anything longer into pieces of that length before a single body is stepped.
+ * Ten minutes at a time and two at a time are then the same twenty days of the
+ * same seed. This is the invariant `reproduction.test.ts` relies on when it
+ * drives a band in ten-minute slices, and the defect it pins: until the cut
+ * lived in `stepBodies`, the same seed conceived at day 110 driven coarsely and
+ * at day 21–25 driven as the tick drives it.
+ */
+describe('a slice is a length of simulated time, not a knob of the caller', () => {
+  const lived = (seed: number, minutes: number, slice: number): string => {
+    const spawn = findSpawn(seed);
+    const world = new BodyWorld(seed);
+    const bodies = spawnBand(seed, spawn, 0, world);
+    for (let t = 0; t < minutes; t += slice) stepBodies(world, bodies, t + slice, slice);
+    return digest(bodies);
+  };
+
+  it('lives the same twenty days stepped ten minutes at a time and two at a time', () => {
+    const fine = lived(11, 20 * WORLD.MINUTES_PER_DAY, BODY.MAX_STEP_MINUTES);
+    const coarse = lived(11, 20 * WORLD.MINUTES_PER_DAY, 10);
+    expect(coarse).toBe(fine);
+  }, 300_000);
+
+  it('lives the same two days stepped an hour at a time and two minutes at a time', () => {
+    const fine = lived(7, 2 * WORLD.MINUTES_PER_DAY, BODY.MAX_STEP_MINUTES);
+    const coarse = lived(7, 2 * WORLD.MINUTES_PER_DAY, 60);
+    expect(coarse).toBe(fine);
+  }, 300_000);
+
+  it('leaves the clock on the minute it was asked for, whatever the slice', () => {
+    // The senses read `world.now`: a coarse step must end on the same minute a
+    // fine one would, or a body would look at a herd where it stood an hour ago.
+    const world = new BodyWorld(3);
+    const bodies = spawnBand(3, findSpawn(3), 0, world);
+    stepBodies(world, bodies, 60, 60);
+    expect(world.now).toBe(60);
+  });
+});

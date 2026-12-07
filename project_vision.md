@@ -9007,9 +9007,10 @@ all read.
 5. `paintAnimal` never cleared its canvas, so a repaint ghosted the previous pose.
 6. The body's danger path and the sense rank used raw `herdsHere` + `threatAt` and
    the literals 2000 / 1.5; they now go through `threatHere`/`predatorHere` and
-   `FAUNA.GAME_RANK_KCAL`/`GAME_RANK_MAX`. The chronicle also printed `animal` raw
-   and could not tell a bite from a charge: it has labels in both languages, a
-   `wasBitten` verb and a `data.bite` branch.
+   documented parameters (the rank's two constants were replaced later in the same
+   session by the one-currency rule of D16 — see "What CI found"). The chronicle
+   also printed `animal` raw and could not tell a bite from a charge: it has labels
+   in both languages, a `wasBitten` verb and a `data.bite` branch.
 
 **Fixed, and it rippled: `workable`.** One predicate —
 walkable **and** (`food > BODY.EDIBLE_FOOD` **or** `game > 0`) — is now the single
@@ -9025,6 +9026,45 @@ patch. `fire.test.ts` also selects its place at the same minute it later reads.
 never read by any module (each was superseded by `REFRESH_MINUTES`, the sensing
 grid and the drawing's own view) and an unused `SAMPLE` constant in
 `fire.test.ts`; dead parameters are a lie about what the code obeys.
+`FAUNA.GAME_RANK_KCAL` / `GAME_RANK_MAX` were deleted later in the same session,
+when the rank was rewritten in one currency (D16): a weight in a unit of its own
+was the wrong shape, not the wrong number.
+
+### What CI found (the same session, after the first push)
+
+The reading audit found six defects; the first push found **four more**, and the
+lesson is recorded because it is about how the project verifies itself, not about
+this unit. Reading found what reading can see; a suite run in CI found the rest,
+which is why the baseline rule is "green in CI" and never "typecheck passed here".
+
+1. **All four shards red** (run **47904988188**): `TypeError: Cannot read
+   properties of undefined (reading 'herdLandCache')` — `herdsHere` handed the
+   bound function to `herdsNear` as a bare method (`this.landOf`), the query called
+   it without a receiver, and **every sense of every body threw**. Fixed by
+   passing the arrow `(a, b) => this.landOf(a, b)`.
+2. **`home.test.ts`** (run **47906699702**, shard 3): the "walks back to the range
+   it has eaten" case got `forage` where it expected `abstain`. The test stripped
+   the plants and not the animals, and since D14 small game makes ground workable —
+   the behaviour asked for, a test that had not caught up. It now takes the herds
+   inside the eyes' reach before asserting.
+3. **`reproduction.test.ts`** (run **47907934584**, shard 4): "conceives within the
+   first weeks" failed at **day 110** against a 60-day window on seed 20260101.
+   First suspect: the sense rank weighed game in a unit of its own — a bonus up to
+   1.5 where **all** the plant productivity of a patch bought 0.8 — so ground with
+   a hare on it could outbid a meadow. It was a real defect and was fixed as a
+   **model** (one currency, D16), but the failure did not move (day 110 → day 110):
+   the rank was not the cause, and that is why it is recorded as a model correction
+   and not as the fix.
+4. **The cause was the slice.** A dispatch-only demography run
+   (**47913728680**) drove the same seed through `stepRuntime`, which cuts a tick
+   into `BODY.MAX_STEP_MINUTES` slices, and the first pregnancy fell at **day
+   21–25** with the reserves full and nobody dead. The red test drove the same band
+   in **ten-minute** slices, and `stepBodies` stepped each as *one* step: one
+   decision (`DECISION_MINUTES` 2) and one movement per ten minutes, so a third of
+   the working life went to the boundaries and the walk overshot. The
+   `MAX_STEP_MINUTES` docstring already promised a longer slice is cut, but the cut
+   lived **only in `stepBand`**, so a caller could silently simulate a different
+   world. The cut now lives in `stepBodies` itself.
 
 ### Decisions (binding, dated 2026-12-07)
 
@@ -9076,6 +9116,26 @@ most 6 poses of it, and never a smaller animal (§"Scale, legibility and followi
 an NPC"). The cap audit shows it as the only `MAX` in this unit and it limits
 sprites, not existence.
 
+**D16 — a slice of time is the world's, never the caller's; and two foods are
+weighed in one currency.** Two rules, both learned from a red test in this session.
+(a) `stepBodies` cuts any slice longer than `BODY.MAX_STEP_MINUTES` (2) into
+slices of that length before a single body is stepped, exactly as `stepBand`
+already cut a tick. The body layer is honest at that length — a body walks instead
+of teleporting, a decision fits inside the slice — so a caller that hands it ten
+minutes must not thereby simulate a different world; a test, a script and a future
+warp all get the same band the tick gets. Pinned by
+`packages/world/test/body.test.ts`: 20 days at 10-minute slices and at 2-minute
+slices give the **same body digest**, 2 days at 60 and at 2 likewise, and a coarse
+step leaves `world.now` on the minute it was asked for. (b) The reflex that chooses
+where to work weighs plants and game in **one** currency — the meal an act is
+expected to put in the mouth, `meal = food × FORAGE_KCAL_PER_PRODUCTIVITY + game ×
+CATCH_CHANCE` — and `SCAN_KCAL_PER_TILE` (1750) is what one tile of extra walking
+costs in it. A game-only bonus in a unit of its own (the deleted `GAME_RANK_MAX`
+1.5 against 0.8 for all the grass in reach) let a hare outrank a meadow five to
+one — a real defect, though not the cause of the day-110 conception (that was
+(a)). One currency, one number for the cost of a step: no session may reintroduce
+a second scale for a second food.
+
 ### What this session does not do (declared, not hidden)
 
 - **No fauna policy.** A mind still orders "forage" and the body takes what the
@@ -9091,7 +9151,7 @@ sprites, not existence.
 - **No predator population dynamics**: a wolf herd does not eat the deer herd it
   shares a cell with. Predation is on bodies only, for now.
 
-**Verification.** `packages/world/test/fauna.test.ts` (new, 14 cases in six
+**Verification.** `packages/world/test/fauna.test.ts` (new, **15** cases in six
 groups): same seed ⇒ same herd at the same minute and the same ground; a different
 seed founds a different world; `herdsNear` finds a herd across a cell edge and
 agrees with a brute force; no herd on water, ice or a bare summit, including the
@@ -9102,10 +9162,15 @@ a straight line on the documented days, and two takes compound instead of adding
 predator puts fear in a body from its own radius; a big dangerous grazer frightens
 more than it feeds; and the model imports nothing from `BODY` (nothing here is a
 mind). `apps/server/test/sim.test.ts` proves the marks survive a save and a reload
-with the same digest and that a snapshot written before `herds` reads as `[]`. The
-suite runs only in GitHub Actions CI and the run's id and counts are recorded in
-`README.md` and `MEASURE.md` once it is green; the art gate is style-bible §20 with
-the captures of the fauna layer.
+with the same digest and that a snapshot written before `herds` reads as `[]`.
+`packages/world/test/body.test.ts` carries the three cases of D16 (10-minute and
+2-minute slices over 20 days give the same digest, 60 and 2 over 2 days likewise,
+and a coarse step leaves `world.now` where it was asked for), and
+`reproduction.test.ts` keeps its ten-minute caller with the comment that now tells
+the truth: the cut happens inside `stepBodies`, so the coarse caller drives the
+world the tick lives. The suite runs only in GitHub Actions CI and the run's id and
+counts are recorded in `README.md` and `MEASURE.md` once it is green; the art gate
+is style-bible §20 with the captures of the fauna layer.
 
 **The next unit is 3, the construction capability**, and `create`/`bind` finally get
 their consumer.

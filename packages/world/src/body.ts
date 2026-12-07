@@ -3761,8 +3761,35 @@ export function applyPractices(world: BodyWorld, bodies: Body[], tick: number): 
 /**
  * One step of a whole band: physiology, action progress and movement. Returns
  * the physical events a person standing there would notice — a death, an injury.
+ *
+ * A slice is a length of **simulated time**, never a knob of the caller. The
+ * body layer is honest at `BODY.MAX_STEP_MINUTES` — a body walks instead of
+ * teleporting, and a decision fits inside the slice — so a longer slice is cut
+ * into pieces of that length, in order, exactly as `stepBand` cuts a tick.
+ * Without the cut the same seed lived a different life depending on how a
+ * caller chose to chop the clock: a band stepped ten minutes at a time
+ * conceived at day 110 on seed 20260101 where the world's own two-minute
+ * slices conceive at day 21–25, so a test measured its own slicing and not the
+ * people (session 123, the red `reproduction.test.ts`).
  */
 export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
+  if (dtMinutes > BODY.MAX_STEP_MINUTES) {
+    const events: BodyEvent[] = [];
+    // The world's clock starts at minute zero: a slice that reaches past it is
+    // walked from the first minute that exists, not from a negative one.
+    let at = Math.max(tick - dtMinutes, 0);
+    while (tick - at > 1e-9) {
+      const slice = Math.min(BODY.MAX_STEP_MINUTES, tick - at);
+      at += slice;
+      for (const e of stepSlice(world, bodies, at, slice)) events.push(e);
+    }
+    return events;
+  }
+  return stepSlice(world, bodies, tick, dtMinutes);
+}
+
+/** One slice of a band's life, at most `BODY.MAX_STEP_MINUTES` long. */
+function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: number): BodyEvent[] {
   // The minute the senses are read at. A scar regrows with it, so a body that
   // forages on ground that burnt a month ago finds it green again.
   world.now = tick;

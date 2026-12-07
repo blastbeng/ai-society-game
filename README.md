@@ -110,7 +110,18 @@ consolidates keep their original wording for provenance.
 **Status (2026-12-07, session 123):** units 1 and 2 are closed — unit 1's verdict
 is **equilibrium** and unit 2's fauna **exists, grazes, is eaten, is a danger and
 is drawn** (items 1 and 2 below carry both); units 3–5 are open and the
-**construction capability** is the next session's work.
+**construction capability** is the next session's work. The fauna did not close on
+the first commit: CI found four defects that reading had not, and they are fixed
+in this session — a herd lookup handed over **unbound** (every sense threw), a
+home test that had assumed "workable" meant plants, a sense rank that weighed game
+in a unit of its own (a hare outranked a meadow five to one; now
+`BODY.SCAN_KCAL_PER_TILE` 1750, one currency for both foods — and, re-measured, it
+had **not** moved the conception date), and a body layer that could be **stepped by a slice
+longer than its own** — `stepBodies` now cuts anything over
+`BODY.MAX_STEP_MINUTES` (2) into slices of that length, so the same seed is the
+same life however a caller chops the clock (pinned by
+`packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
+knob of the caller").
 The owner watched the deployed world and named three things: the band **grows
 little**, it **builds nothing**, and there are **no animals at all — only flora**;
 the band, in his words, is "just walking around looking for food, interacting,
@@ -175,10 +186,11 @@ evidence.**
    drawn in the 2D isometric world at true scale from `BODY_PX_PER_M`, 8 directions,
    three views, a four-frame walk and the animal's own plan-view shadow; no runtime
    3D, no population cap (`DRAWN_MAX` bounds sprites, not animals), LOD on detail
-   only. The "done" clauses hold in `packages/world/test/fauna.test.ts` (14 cases)
+   only. The "done" clauses hold in `packages/world/test/fauna.test.ts` (15 cases)
    and `apps/server/test/sim.test.ts` (the marks across a save and a reload, same
    digest, a pre-`herds` snapshot reading as `[]`); the audit fixed six defects on
-   the way (§"Session 123" in `project_vision.md`). Declared limits: no fauna
+   the way and CI found four more afterwards (§"Session 123" in
+   `project_vision.md`, and the status note above). Declared limits: no fauna
    policy yet (danger is reflex-only, nobody chooses to hunt), fire does not kill
    animals, the sensed herd is up to `REFRESH_MINUTES` stale, and `camp.ts` still
    counts only plant productivity as "fed".
@@ -528,6 +540,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `SLOPE_SLOWDOWN` / `SLOPE_MIN_SPEED` | `0.55` / `0.25` | snowballing cost of a climb |
 | `STUMBLE_SLOPE` / `STUMBLE_CHANCE_PER_MIN` / `STUMBLE_INJURY` | `1.15` / `0.0016` / `0.22` | a steep walk can hurt |
 | `FORAGE_KCAL_PER_PRODUCTIVITY` / `FORAGE_WATER_L` | `1400` / `0.08` | what an hour of gathering yields on this ground |
+| `SCAN_KCAL_PER_TILE` | `1750` | how much expected meal buys one tile of extra walking when the reflex chooses where to work: the single currency in which plants (`productivity × FORAGE_KCAL_PER_PRODUCTIVITY`) and game (`world's game × CATCH_CHANCE`) are weighed. One currency, one number for what a step of walking costs — the replacement for a game-only bonus measured wrong in session 123 (it reached 1.5 where all plant productivity bought 0.8, so a hare outranked a meadow five to one; re-measured after the rewrite, the conception date did not move, so the rank was a defect of its own and not the cause of the day-110 one) |
 | `MASS_AT_BIRTH_KG` / `MASS_HEIGHT_EXPONENT` | `3.3` / `2.2` | mass at birth, and the allometric curve that carries it to the adult mass |
 | `FERTILE_FROM_YEARS` / `FERTILE_TO_YEARS` | `13` / `45` | the fertile span of a body's own clock (a range, drawn per body) |
 | `CYCLE_DAYS` / `OVULATION_DAY` / `OVULUM_VIABLE_DAYS` | `29.53` / `14.5` / `1.5` | the cycle is counted from the body's own `bornAt`, never from a global calendar |
@@ -581,7 +594,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `HERD_REGROWTH_DAYS` | `90` | days a taken herd takes to grow back, in a straight line — the same shape as a `PickMark`, and the mark is swept once it has grown |
 | `CATCH_CHANCE` | `0.004` | chance per gathering act that a body with empty hands takes small game within reach. A hare is ~3 000 kcal and an act is 20 minutes, so ≈ 12 kcal per act: a real second source beside the plants, never a replacement for them (sized against the demography of session 122) |
 | `MEAT_SHARE` / `KCAL_PER_KG_MEAT` | `0.6` / `1500` | what of an animal's mass is meat a body can use, and its energy: a take arrives in the hand to the calorie, never conjured |
-| `GAME_RANK_KCAL` / `GAME_RANK_MAX` | `2000` / `1.5` | how many kcal of small game beside a patch move it one tile closer in the choice of where to work, and the most tiles the game may ever buy (a documented weight of one decision, never a law about animals) |
+| `WORTH_HUNT_KCAL` | `1000` | the standing game at which ground with no plants on it is still worth working: a body with empty hands will forage where a hare stands within a stride (a hare is ~3 150 kcal, so the floor is a little under a third of one animal). It is a **floor of the same sense** as `EDIBLE_FOOD`, not a bonus: without it the band stood beside a hare on picked ground and foraged nothing at all |
 | `DANGER_RADIUS_TILES` / `CHARGE_PER_MIN` / `CHARGE_INJURY` | `1.8` / `0.00002` / `0.18` | within how far a disturbed grazer may charge, the hazard per body-minute per unit of its danger and per animal, and the injury a charge lays (an `injury` event, `cause: 'animal'`) |
 | `THREAT_TILES` / `BITE_TILES` / `BITE_MINUTES` / `BITE_INJURY` / `FEAR_PER_MIN` | `14` / `1.3` / `240` / `0.22` / `0.015` | how far a predator is felt as fear, how close its bite lands, the minutes between two bites of the same herd on the same body, the injury of a bite (`bite: true` in the event) and the fear a body inside the radius carries per minute. Reflex only until a fauna policy exists — declared, not hidden |
 | `DRAWN_MAX` | `6` | animals of one herd drawn at most. The **population** is the count every sense and every take reads and is never truncated; only the drawing is budgeted |

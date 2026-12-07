@@ -272,8 +272,13 @@ describe('the band renews itself, deterministically', () => {
     let born: number | null = null;
     const end = conceptionDue + BODY.GESTATION_DAYS * DAY + 2 * DAY;
     while (tick < end && born == null) {
-      // Ten-minute slices: the body model is stepped in them here only to keep
-      // the test short; reproduction reads the clock, not the slice.
+      // Ten-minute slices, on purpose: reproduction reads the clock, not the
+      // slice, and `stepBodies` cuts anything longer than `BODY.MAX_STEP_MINUTES`
+      // into slices of its own before the bodies are stepped. So this is the
+      // same world the tick lives, only driven by a coarser caller — before the
+      // cut (session 123) a band stepped ten minutes at a time conceived at day
+      // 110 on this seed and at day 21–25 at the slices the tick uses, which was
+      // a property of the harness and not of the people.
       const dt = 10;
       tick += dt;
       stepBodies(world, bodies, tick, dt);

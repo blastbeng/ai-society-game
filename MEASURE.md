@@ -30,7 +30,9 @@ holds the evidence and nothing else.
 - **The chain, measured end to end.** `LocalSense.graze/.game` →
   `local()` = `food ×(1−picked)×(1−grazed)` → one `workable(here)` predicate
   (reflex forage, will intent, group spot, `atWorkHere`) → `gameAt` in the sense
-  rank (`GAME_RANK_KCAL` 2000 / `GAME_RANK_MAX` 1.5) → in `completeAction`'s
+  rank as **one currency with the plants**: `meal = food × FORAGE_KCAL_PER_PRODUCTIVITY
+  + game × CATCH_CHANCE`, `rank = radius − meal / SCAN_KCAL_PER_TILE` (1750) →
+  in `completeAction`'s
   forage a take on `hash4(<seed^0xf3ad, bodyId, tick, 5) < CATCH_CHANCE` 0.004,
   the meal conserved to the calorie through `takeHerd`, then a possible charge;
   `stepBodies` adds fear inside `THREAT_TILES` 14 and a bite inside `BITE_TILES`
@@ -57,21 +59,74 @@ holds the evidence and nothing else.
   `game === 0` ground explicitly (`fire.test.ts`, `grazing.test.ts`,
   `home.test.ts`), with the reason in a comment; `fire.test.ts` also now selects
   its place at the same minute it reads it (the herd moves with the clock).
+- **What CI then found, and reading had not: four defects, three more fixes.**
+  (1) Run **47904988188** (`cf3ad57`), **all four shards red**:
+  `TypeError: Cannot read properties of undefined (reading 'herdLandCache')` at
+  `body.ts:931` — `herdsHere` handed `this.landOf` to `herdsNear` as a bare
+  method, the query called it without a receiver, and every sense threw. Fixed by
+  handing it over as an arrow, `(a, b) => this.landOf(a, b)` (`534568b`).
+  (2) Run **47906699702** (`534568b`), shard 3: `home.test.ts` "walks back to the
+  range it has eaten" got `forage` instead of `abstain` — the test stripped the
+  plants and not the animals, and small game makes ground workable now, which is
+  the behaviour asked for. Fixed by taking the herds inside the eyes' reach before
+  asserting (`81dd7cc`). (3) Run **47907934584** (`81dd7cc`), shard 4:
+  `reproduction.test.ts` "conceives within the first weeks" failed with
+  **158 410 > 86 400** (day 110 against a 60-day window on seed 20260101). The
+  first suspect was the sense rank, which weighed game in a unit of its own (a
+  bonus up to 1.5 where **all** the plant productivity of the ground bought 0.8,
+  so a hare outranked a meadow five to one): it was rewritten to one currency —
+  `meal = food × FORAGE_KCAL_PER_PRODUCTIVITY + game × CATCH_CHANCE`,
+  `rank = radius − meal / SCAN_KCAL_PER_TILE` (1750) — and `GAME_RANK_KCAL` /
+  `GAME_RANK_MAX` were **deleted** in favour of `FAUNA.WORTH_HUNT_KCAL` (1000, the
+  standing game at which plant-less ground is still worth stopping on)
+  (`7498ce9`). The failure did not move (**158 340**), so the rank was not the
+  cause, and the fix was not kept as a fix: it was kept because one currency for
+  two foods is the correct model.
+- (4) **The actual cause, measured.** A dispatch-only demography run
+  (**47913728680**, `measure-demography.yml`, seed 20260101 among the three) drove
+  the same seed through `stepRuntime` — which cuts every tick into slices of
+  `BODY.MAX_STEP_MINUTES` 2 — and the first pregnancy fell at **day 21–25** with
+  `meanReserve` ≈ 1.0 and no death, i.e. the world conceives in the first weeks
+  exactly as the test asks. The red test drove the same band in **ten-minute
+  slices**, and `stepBodies` stepped each of them as one step: one decision
+  (`DECISION_MINUTES` 2) and one movement per ten minutes, so a third of the
+  working life went to the boundaries between slices and the walk overshot what it
+  aimed at. The `MAX_STEP_MINUTES` docstring already promised that a longer slice
+  is cut into pieces of that length, but the cut lived **only in `stepBand`**: a
+  caller could silently simulate a different world. The cut now lives in
+  `stepBodies` itself (session 123, `packages/world/src/body.ts`), so a slice is a
+  length of simulated time and never a knob: production is untouched (`stepBand`
+  already passed 2), and `packages/world/test/body.test.ts` pins the invariant —
+  20 days stepped 10 minutes at a time and 2 at a time give the **same body
+  digest**, so do 2 days at 60 and at 2, and a coarse step leaves `world.now` on
+  the minute it was asked for.
 - **Cap audit** (recorded command: `grep -rnE "cap|MAX_|slice\(|limit"` over
-  `packages/world/src apps/server/src apps/web/src`): **643** raw hits, all
-  annotated in earlier sessions as drawing budgets, cache sizes, phrase matches
-  (`capital`, `escape`, `cap` in prose) or test hooks; the ones this session adds
-  are 4 × `ctx.lineCap = 'round'` in `faunaart.ts` (a canvas property) and two
-  comments in `body.ts` that say "never a cap". `populationCap|MAX_ENTITIES`:
-  **0**. The only `MAX` of this unit, `FAUNA.DRAWN_MAX`, bounds poses, never
-  animals (`project_vision.md` D15).
+  `packages/world/src apps/server/src apps/web/src`): **645** raw hits (**643** at
+  the first commit of the session, **−2** for the deleted `GAME_RANK_MAX` whose
+  name matched `MAX_` and whose concept is gone, **+4** for
+  `BODY.MAX_STEP_MINUTES` read by the new slice cut), all annotated in earlier
+  sessions as drawing budgets, cache sizes, phrase matches (`capital`, `escape`,
+  `cap` in prose) or test hooks; the ones this session adds are 4 ×
+  `ctx.lineCap = 'round'` in `faunaart.ts` (a canvas property), two comments in
+  `body.ts` that say "never a cap", and the four `MAX_STEP_MINUTES` of the slice
+  cut (the bound of **one slice of time**, never a quantity of the world).
+  `populationCap|MAX_ENTITIES`: **0**. The only `MAX` of this unit,
+  `FAUNA.DRAWN_MAX`, bounds poses, never animals (`project_vision.md` D15); and
+  the new cut loops over the number of slices a slice is worth, so no population,
+  herd, concept or event is ever truncated (`project_vision.md`, the dated
+  decision of 2026-12-07 on the slice).
 - **Sandbox audit** (recorded command, substring form as in every prior session):
-  **475** hits, unchanged in kind and **+0** from this session's code —
-  `objective` 0, `quest` 353 (all `question`/`request`), `mission` 30 (all
+  **480** hits — **479** on the last commit before this fix, **+1** from it, the
+  word `depending` inside the new `stepBodies` docstring (the rest of the drift
+  from 475 at the session's start is prose added by the unit's own comments, all
+  re-read here). Counts:
+  `objective` 0, `quest` 356 (all `question`/`request` and Italian
+  `questo`/`questa`; every hit was re-checked with
+  `grep -iE "quest" … | grep -viE "question|request|conquest"`), `mission` 30 (all
   `transmission`), `victory` 0, `defeat` 1 (prose in `body.ts`), `score` 20 (the
   spawn site's score and the policy batch's), `achievement` 0, `unlock` 1 (prose
   in `app.ts`), `level up` 0, `game over` 1 (prose in `ui/extinct.ts`: a dead band
-  is explicitly not one), `campaign` 0, `chapter` 0, `ending` 69 (prose,
+  is explicitly not one), `campaign` 0, `chapter` 0, `ending` 71 (prose,
   `depending`). No state machine ends the world; no UI element asks the player for
   a goal; the idle-run test (`apps/server/test/sim.test.ts`, "grows on its own when
   nobody is playing") is untouched and green in CI.
