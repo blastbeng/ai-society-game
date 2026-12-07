@@ -1025,6 +1025,22 @@ export const BODY = {
   /** Search radii of a need scan, in tiles, widened while nothing is found. */
   SCAN_RADII: [2, 4, 7, 11, 16, 23, 34, 50, 72],
   SCAN_BEARINGS: 12,
+  /**
+   * Kcal of expected meal that buy a body one tile of extra walking in the
+   * choice of where to work. A gathering place is ranked by its distance less
+   * what an act there is expected to put in the mouth, so the two foods are
+   * compared in **one currency** — plants by `FORAGE_KCAL_PER_PRODUCTIVITY`,
+   * game by its animal's meal times `FAUNA.CATCH_CHANCE` — and a body walks a
+   * little further for a fuller hand.
+   *
+   * It replaces a bonus written for game alone, in a unit of its own (session
+   * 123). That bonus could reach 1.5 where the whole range of plant productivity
+   * bought 0.8, so a hare beside a patch outranked a meadow five to one, the band
+   * hunted all day for an expected 12 kcal an act, and the first conception on
+   * the reproduction seed moved from day 22 to day 110. One currency has no such
+   * edge: game is preferred exactly when the sward is poorer.
+   */
+  SCAN_KCAL_PER_TILE: 1750,
   /** Injury from moving over broken ground: chance per simulated minute. */
   STUMBLE_SLOPE: 1.15,
   STUMBLE_CHANCE_PER_MIN: 0.0016,
@@ -2196,16 +2212,18 @@ export const FAUNA = {
   /** kcal in a kilogram of meat, as a body with empty hands can use it. */
   KCAL_PER_KG_MEAT: 1500,
   /**
-   * How many kcal of small game beside a patch buy it one tile closer in the
-   * choice of where to work, and the most tiles the game may ever buy.
+   * The meal small game must put on a tile for the ground to be worth working
+   * for it, kcal.
    *
-   * A gathering place is ranked by distance against the food on it; a herd is
-   * worth walking a little further for, and the bonus is capped so a hare never
-   * sends somebody past better ground. Both are read by the reflex scan only —
-   * a documented weight of one decision, not a law about animals.
+   * A hare stands ~3 150 kcal of usable meat at its feet and this floor is a
+   * little under a third of that: an animal within about a stride of the body.
+   * Past it the ground holds only the trace of a herd at the edge of its reach,
+   * and a body on its way to a meadow does not stop for a trace — without the
+   * floor the band stopped at picked ground beside a hare, foraged nothing, and
+   * the first conception of the reproduction seed moved from day 22 to day 110
+   * (measured this session).
    */
-  GAME_RANK_KCAL: 2000,
-  GAME_RANK_MAX: 1.5,
+  WORTH_HUNT_KCAL: 1000,
   /** Tiles within which a disturbed animal may charge a body. */
   DANGER_RADIUS_TILES: 1.8,
   /** Charges per body-minute, per unit of the animal's danger and per animal. */

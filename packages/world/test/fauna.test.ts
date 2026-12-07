@@ -181,6 +181,17 @@ describe('a herd eats the ground it stands on, and is a larder on it', () => {
     expect(near).toBeGreaterThan(far);
   });
 
+  it('is worth stopping for only where the animal stands within a stride', () => {
+    const land = landWith(SEED, smallGame);
+    const herd = herdAt(SEED, land.cx, land.cy, 240)!;
+    // The floor separates "an animal at the feet" from "the trace of a herd at
+    // the edge of its reach": a body on its way to a meadow stops for the first
+    // and not for the second (session 123 — with no floor the band stopped at
+    // picked ground beside a hare, foraged nothing and stopped conceiving).
+    expect(gameAt([herd], herd.x, herd.y)).toBeGreaterThan(FAUNA.WORTH_HUNT_KCAL);
+    expect(gameAt([herd], herd.x + FAUNA.GRAZE_TILES * 0.9, herd.y)).toBeLessThan(FAUNA.WORTH_HUNT_KCAL);
+  });
+
   it('grazes nothing where a predator stands: a wolf does not eat grass', () => {
     const land = landWith(SEED, hunter);
     const herd = herdAt(SEED, land.cx, land.cy, 120)!;

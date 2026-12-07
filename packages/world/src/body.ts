@@ -1832,12 +1832,14 @@ function scan(
       const sense = world.local(x, y);
       if (!test(sense)) continue;
       // Prefer the nearest, then the richest ground; the tie-break is the
-      // body's own bearing, so two bodies choose differently. A place where a
-      // herd stands is worth a few tiles more, in proportion to the meal one
-      // animal there is worth — never enough to send a body past better ground
-      // (both the scale and the cap are documented parameters).
-      const game = Math.min(FAUNA.GAME_RANK_MAX, sense.game / FAUNA.GAME_RANK_KCAL);
-      const rank = radius - sense.food * 0.8 - game;
+      // body's own bearing, so two bodies choose differently. The two foods are
+      // weighed in one currency — the meal an act is expected to put in the
+      // mouth: plants by `FORAGE_KCAL_PER_PRODUCTIVITY`, game by the animal's
+      // meal times the chance an act takes it. A separate bonus for game, in a
+      // unit of its own, let a hare outrank a meadow five to one and the band
+      // hunted itself thin (session 123; see `BODY.SCAN_KCAL_PER_TILE`).
+      const meal = sense.food * BODY.FORAGE_KCAL_PER_PRODUCTIVITY + sense.game * FAUNA.CATCH_CHANCE;
+      const rank = radius - meal / BODY.SCAN_KCAL_PER_TILE;
       if (!best || rank < best.rank) best = { x, y, sense, rank };
     }
     if (best) return { x: best.x, y: best.y, sense: best.sense };
@@ -1852,9 +1854,12 @@ function scan(
  * One predicate for the reflex scan, the will's order, the group's choice and
  * the walk's arrival (`atWorkHere`): a herd makes a patch a larder even where the
  * sward is thin, and four copies of that rule would be four different worlds.
+ * Each food has its own floor — `BODY.EDIBLE_FOOD` of standing productivity,
+ * `FAUNA.WORTH_HUNT_KCAL` of meat on the ground — because they are not the same
+ * quantity: a picked patch beside a hare is not a place to stop for grass.
  */
 function workable(here: { walkable: boolean; food: number; game: number }): boolean {
-  return here.walkable && (here.food > BODY.EDIBLE_FOOD || here.game > 0);
+  return here.walkable && (here.food > BODY.EDIBLE_FOOD || here.game >= FAUNA.WORTH_HUNT_KCAL);
 }
 
 /**
