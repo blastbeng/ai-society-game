@@ -439,10 +439,17 @@ describe('a failing durable copy is announced once per episode', () => {
     s.backup.maybeSnapshot(2);
     expect(await until(() => uploads() > tried, 5_000)).toBe(true);
     expect(lines.length).toBe(1);
-    // Back: the crossing is said once too.
+    // Back: the crossing is said once too. Which of the two lands first — the
+    // retry of the frozen image the throttled cloud is still holding, or the
+    // next freeze — is a race, so the loop waits for the word instead of
+    // assuming that the first call after "the uplink is up" is the one that
+    // gets through (`snapshotAndPush` answers early while the retry is in
+    // flight, which is correct and must not be mistaken for a lost recovery).
     s.remote.down = false;
-    await s.backup.snapshotAndPush(3);
-    await s.backup.snapshotAndPush(4);
+    for (let i = 0; i < 50 && lines.length < 2; i += 1) {
+      await s.backup.snapshotAndPush(3);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     expect(lines.length).toBe(2);
     expect(lines[1]).toContain('back');
   });

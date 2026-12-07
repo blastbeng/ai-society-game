@@ -153,8 +153,11 @@ export function stableKey(tool: string, args: unknown): string {
 function textOf(result: z.infer<typeof callResult>): string {
   const lines: string[] = [];
   for (const item of result.content ?? []) {
-    if (item.type === 'text' && typeof (item as { text?: unknown }).text === 'string') {
-      lines.push((item as { text: string }).text);
+    // The schema pins `type` and leaves the rest of a content block open: a text
+    // block carries `text`, an image one `data`, and a gateway may add its own.
+    const block = item as unknown as { type?: unknown; text?: unknown };
+    if (block.type === 'text' && typeof block.text === 'string') {
+      lines.push(block.text);
     }
   }
   if (!lines.length && result.structuredContent !== undefined) {

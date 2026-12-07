@@ -216,11 +216,18 @@ describe('the protocol', () => {
 
 describe('failure, retry and the breaker', () => {
   it('retries a read that the server failed, and never an act', async () => {
+    // Counted per method, not by position on the wire: the handshake occupies
+    // the first two requests, so "the second tools/list" is index 3 only until
+    // the handshake changes shape.
+    let lists = 0;
     open = await startGateway({
-      result: (method, body, index) => {
+      result: (method) => {
         // The first tools/list is a 500; the retry answers normally.
-        if (method === 'tools/list' && index <= 3) return { status: 500, json: { error: 'boom' } };
-        if (method === 'tools/call' && index >= 0) return { status: 500, json: { error: 'nope' } };
+        if (method === 'tools/list') {
+          lists += 1;
+          return lists === 1 ? { status: 500, json: { error: 'boom' } } : undefined;
+        }
+        if (method === 'tools/call') return { status: 500, json: { error: 'nope' } };
         return undefined;
       },
     });
