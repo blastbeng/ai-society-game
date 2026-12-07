@@ -962,8 +962,11 @@ export class BodyWorld {
     // the farthest reach any reader has (a predator is felt at `THREAT_TILES`):
     // a tile in the block's corner is `g/√2` from its centre, and a cache that
     // answered only for `g/2` left the corners blind.
+    // `landOf` is handed over as an arrow, never as a bare method: the query
+    // calls it without a receiver, and `this.landOf` would arrive unbound (the
+    // herd that could not be founded threw inside every sense — CI, session 123).
     const herds = herdsNear(
-      this.seed, cx, cy, g * 0.7072 + FAUNA.THREAT_TILES, this.now, this.herdMarks, this.landOf,
+      this.seed, cx, cy, g * 0.7072 + FAUNA.THREAT_TILES, this.now, this.herdMarks, (a, b) => this.landOf(a, b),
     );
     this.herdBlocks.set(key, { tick: this.now, herds });
     if (this.herdBlocks.size > FAUNA.BLOCK_CACHE) {
