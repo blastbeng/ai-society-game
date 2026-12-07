@@ -55,7 +55,12 @@ holds the evidence and nothing else.
   session: no code, no state, no renderer and no asset changed (documentation
   only). Declared rather than skipped silently.
 - **Build / CI / deploy.** Documentation-only: no rebuild and no deploy are
-  requested. The commit is pushed and its CI run is recorded in the next block.
+  requested. Commit `61fd419` was pushed to `origin/main` and its CI run
+  **47856949440 is green** (typecheck, the four test shards, both bundles, the
+  `linux/amd64` images and their boot check; the only annotations are the
+  Node 20 → 24 deprecation notices of `actions/checkout`/`setup-node`). Nothing
+  was built or tested locally, and the deploy host was not touched: a docs-only
+  change needs neither.
 
 ### Session 120 — documentation only: the audit behind the "real world" roadmap (2026-12-07)
 
