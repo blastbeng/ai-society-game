@@ -1971,6 +1971,18 @@ export const CAMP = {
    * sample of the field, so that a band does not walk for a rounding error.
    */
   BETTER_MARGIN: 0.05,
+  /**
+   * How many people it takes to make a new place (S6, session 119).
+   *
+   * A place whose ground is failing on *hunger* sends only the mouths it is
+   * failing — the hungry holders, the body that walked the errand and the
+   * children of those who go — and the rest keep the old ground, so the world
+   * comes to hold more than one place. A handful is not a band: when fewer than
+   * this many people would go, the place moves whole, exactly as it did before.
+   * This is a floor on a *founding*, never on the state: no place is closed,
+   * nobody is dropped, and a world with three places holds all three.
+   */
+  SPLIT_MIN_HOLDERS: 4,
 } as const;
 
 /**

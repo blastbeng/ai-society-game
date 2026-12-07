@@ -21,7 +21,7 @@
 // band that grows and never leaves is a band whose ground still feeds it — and
 // the eaten share of the ground is only readable beside the headcount.
 
-import { BODY, WORLD, activeCamp, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, type Body } from '@ais/world';
+import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, type Body } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -147,13 +147,14 @@ async function run(seed: number): Promise<void> {
       // the question. A band that grows and never leaves is a band whose ground
       // still feeds it — that is the world being right, and it is only readable
       // if the eaten share of the ground is in the same row as the headcount.
-      const camp = activeCamp(rt.sim.camps);
+      const camp = currentCamp(rt.sim.camps, rt.sim.bodies);
       row.camp = camp
         ? {
           x: Math.round(camp.x),
           y: Math.round(camp.y),
           heldDays: Math.round((tick - camp.since) / WORLD.MINUTES_PER_DAY),
           grounds: rt.sim.camps.length,
+          open: openCamps(rt.sim.camps).length,
           picked: round(heldGround(rt.bodyWorld, camp.x, camp.y).picked, 3),
         }
         : null;

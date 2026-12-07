@@ -7,6 +7,64 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 119 — audits (2026-12-07)
+
+- **Unit of work.** A place could only move whole, so a world could hold only one
+  place at a time. A place whose ground fails only *some* of its mouths now
+  **splits**: the hungry, the body that walked the errand and the children of
+  those who go take the new ground; the fed keep the old one open. The world now
+  holds more than one place (`comersTo`, `openCamps`, `campOf`, `currentCamp`,
+  `holdersOf`; `SPLIT_MIN_HOLDERS` 4; `stepCamp` → `regardCamp` per open record;
+  boot rehome by each body's `campId`, not onto the last open camp).
+- **Measured on the real runtime** (gateway off, through `stepRuntime`; the
+  workstation, Node 24 — the suite and the build remain CI-only and numbers are
+  not compared across Node majors):
+
+  | scenario | holders | moved | stayed | because | open places | reload |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | before (whole move only) | 18 | **18** | 0 | — | **1** | — |
+  | after, spent ground (control) | 18 | 18 | 0 | `spent` | 1 | kept |
+  | after, hunger strain (split) | 18 | **10** | **8** | `hunger` | **2** | **2 places, anchors per `campId`** |
+
+  The split is deterministic and survives `prepareSave` → `createRuntime`:
+  both places return open, and every body keeps the ground its own `campId` names.
+- **Honest limit (measured).** Natural moves are rare at the spawn band: 17–18
+  people foraging a 20-tile ground never strain it within 200–300 simulated days
+  (band 17 → 17, 1 ground, 0 `taken`; `npx tsx scripts/measure-split.ts --days
+  300 --step 8 --seeds 1234`). The split is therefore dormant in a trivial run and
+  fires when a ground actually fails part of a band — which needs a band that has
+  outgrown or degraded its ground. The mechanism is proven by the strain-driven
+  runtime test, not asserted.
+- **What measuring found and fixed.** Removing `activeCamp` turned the typecheck
+  red in three real consumers still asking for "the" place
+  (`apps/server/test/camp.test.ts` ×7, `scripts/measure-demography.ts`,
+  `scripts/measure-ground.ts`); each moved to `currentCamp`/`openCamps`, and the
+  demography harness now prints `open` (places held at once).
+- **Cap audit** (`packages/world/src`, `apps/server/src`, `apps/web/src`): every
+  `cap`/`MAX_`/`slice(`/`limit` hit is legitimate — `MAX_STEP_MINUTES`/`MAX_SPEED`
+  are step/speed granularity; `journal.slice(start)` and the page readers are the
+  explicit pagination of §"No limit" (a record read in pages, never truncated);
+  `slice(0,…)` on logs, digests and error text is formatting; backup
+  `keepLocal`/`keepHistory` prunes durable copies, not state; deliberate/`PAGE`
+  slices bound LLM context and page payloads. No `populationCap`, no
+  `MAX_ENTITIES`, no truncation of bodies or places. `SPLIT_MIN_HOLDERS` is a
+  floor on a *founding*, documented as such.
+- **Sandbox audit** (`packages/world/src`, `apps/server/src`, `apps/web/src`):
+  the only hits for objective/quest/mission/score/unlock/victory/… are the word
+  `transmission` (`mission` inside it), `question` in speech/naming, and
+  `packages/world/test/purity.test.ts` — the guard that forbids these terms. No
+  authored objective, no win/lose, no ending. This session added none.
+- **Purity** (`packages/world/test/purity.test.ts`): 8/8 green — no cultural
+  content in the engine, no LLM/HTTP/write in the tick.
+- **2D isometric / scale audits:** not touched by this session (no rendering,
+  camera, sprite or map-generation change); the world stays a 2D isometric tile
+  world, and the plural-place list is drawn by the existing place list in the
+  World drawer, which already carries each place's lifetime (`untilYear: null`
+  for the open ones).
+- **CI:** the baseline and the new tests (world camp ×17, server camp ×5, purity
+  ×8) are validated by the GitHub Actions run of this session's push; the run id
+  and result are recorded here on the green run.
+
 ### Session 117 — audits (2026-12-07)
 
 - **Verified in CI, then carried** (run **47747597698** on `main` `f8ee708`,

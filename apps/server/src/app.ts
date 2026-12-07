@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { openMemory, type MemoryStore } from '@ais/memory';
 import {
-  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, activeCamp, codexOf, heightWith, latitudeAt, moonEphemeris,
+  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, codexOf, currentCamp, heightWith, latitudeAt, moonEphemeris,
   moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
   type Camp,
 } from '@ais/world';
@@ -987,11 +987,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // marks with the same regrowth the body layer senses, so a meadow on the
       // screen is a meadow the feet standing on it would find.
       foraged: rt.sim.foraged,
-      // The place the band holds and the places it has left (S6): the ground a
-      // group keeps its life on, each with the world's own dates. This is a
-      // record of geography and people, never a settlement with a name written
-      // in the code — the Codex shows what the world has, and nothing else.
-      place: placeView(activeCamp(rt.sim.camps)),
+      // The place the world reports as current and every place it holds or has
+      // left (S6): the ground a group keeps its life on, each with the world's
+      // own dates. Since session 119 a world can hold more than one at once, so
+      // `place` is the held one with the most living people under it — a fact
+      // derived from the bodies, never a stored "capital". This is a record of
+      // geography and people, never a settlement with a name written in the
+      // code — the Codex shows what the world has, and nothing else.
+      place: placeView(currentCamp(rt.sim.camps, rt.sim.bodies)),
       places: rt.sim.camps.map(placeView),
       // What the band has learned from living (S5): the state of the shared
       // policy and, per body, whether its own outcomes prove it has changed.

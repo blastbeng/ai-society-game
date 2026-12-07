@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, CAMP, WORLD, activeCamp, heldGround } from '@ais/world';
+import { BODY, CAMP, WORLD, ageYearsAt, currentCamp, heldGround, openCamps } from '@ais/world';
 import {
   createRuntime, placeView, prepareSave, stateDigest, stepRuntime,
   type SimEvent, type WorldRow,
@@ -54,7 +54,7 @@ describe('a world nobody has touched is already somebody\'s place', () => {
   it('is born on one place, and every body holds it', () => {
     const rt = createRuntime(row(1234));
     expect(rt.sim.camps).toHaveLength(1);
-    const camp = activeCamp(rt.sim.camps)!;
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
     expect(camp.until).toBeNull();
     expect(camp.x).toBe(Math.round(camp.x));
     expect(camp.y).toBe(Math.round(camp.y));
@@ -69,7 +69,7 @@ describe('a world nobody has touched is already somebody\'s place', () => {
 
   it('dates the place on the world calendar, not on a counter', () => {
     const rt = createRuntime(row(1234));
-    const view = placeView(activeCamp(rt.sim.camps)!)!;
+    const view = placeView(currentCamp(rt.sim.camps, rt.sim.bodies)!)!;
     expect(Number.isFinite(view.sinceYear)).toBe(true);
     expect(view.sinceDay).toBeGreaterThanOrEqual(1);
     expect(view.untilYear).toBeNull();
@@ -80,11 +80,11 @@ describe('a place survives the save', () => {
   it('comes back with the same ground, the same age and the same digest', () => {
     const rt = createRuntime(row(1234));
     stepDay(rt, 0);
-    const before = activeCamp(rt.sim.camps)!;
+    const before = currentCamp(rt.sim.camps, rt.sim.bodies)!;
     const digest = stateDigest(rt.row, rt.sim, 0);
 
     const restored = createRuntime(prepareSave(rt));
-    const after = activeCamp(restored.sim.camps)!;
+    const after = currentCamp(restored.sim.camps, restored.sim.bodies)!;
     expect(after).toEqual(before);
     expect(restored.sim.camps).toEqual(rt.sim.camps);
     expect(stateDigest(restored.row, restored.sim, 0)).toBe(digest);
@@ -94,7 +94,7 @@ describe('a place survives the save', () => {
 describe('a spent ground moves the band, and the band moves together', () => {
   it('sends one body, takes the new ground when it stands on it, and rehomes every holder', () => {
     const rt = createRuntime(row(1234));
-    const camp = activeCamp(rt.sim.camps)!;
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
     const holders = rt.sim.bodies.filter((b) => b.campId === camp.id);
     expect(holders.length).toBeGreaterThan(0);
 
@@ -121,11 +121,11 @@ describe('a spent ground moves the band, and the band moves together', () => {
     // One place closed, one place open, and nobody left behind on the old one.
     expect(rt.sim.camps).toHaveLength(2);
     const left = rt.sim.camps[0]!;
-    const next = activeCamp(rt.sim.camps)!;
+    const next = currentCamp(rt.sim.camps, rt.sim.bodies)!;
     expect(left.until).not.toBeNull();
     expect(next.id).not.toBe(left.id);
     expect(Math.hypot(next.x - camp.x, next.y - camp.y)).toBeGreaterThan(CAMP.SEARCH_RINGS_TILES[0]! - 2);
-    expect(activeCamp(rt.sim.camps)!.until).toBeNull();
+    expect(currentCamp(rt.sim.camps, rt.sim.bodies)!.until).toBeNull();
 
     for (const body of rt.sim.bodies) {
       expect(body.campId).toBe(next.id);
@@ -147,5 +147,84 @@ describe('a spent ground moves the band, and the band moves together', () => {
     expect(data.from).toEqual({ x: camp.x, y: camp.y });
     expect(rt.sim.bodies.some((b) => b.id === data.by)).toBe(true);
     expect(rt.sim.bodies.find((b) => b.id === data.by)!.cause).toBeNull();
+  });
+});
+
+/**
+ * A place that fails only *some* of its mouths splits, and the world holds two
+ * grounds at once (session 119).
+ *
+ * The rules of who goes live in `packages/world/test/camp.test.ts` (`comersTo`);
+ * what is proved here is the wiring the world cannot prove alone: that a hunger
+ * strain carried to a taken ground really leaves the old one open, that only the
+ * comers are rehomed, and — the reason the boot changed — that a reload keeps
+ * both places and gives every body back the ground its own `campId` names,
+ * instead of walking half the world's people onto the last open camp.
+ */
+describe('a place that fails only some of its mouths leaves the rest on the old ground', () => {
+  /** Force a hunger strain: half the adults empty, the ground still fresh. */
+  function starveHalf(rt: ReturnType<typeof createRuntime>): { camp: ReturnType<typeof currentCamp>; holders: number } {
+    const camp = currentCamp(rt.sim.camps, rt.sim.bodies)!;
+    const tick = rt.sim.lastBodyTick;
+    const holders = rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause);
+    const adults = holders.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS);
+    const hungry = Math.max(CAMP.SPLIT_MIN_HOLDERS, Math.ceil(holders.length * 0.5));
+    for (let i = 0; i < adults.length; i += 1) adults[i]!.energyKcal = i < hungry ? 0 : 2_000;
+    // Let the place believe it has gone hungry long enough to act on the minute,
+    // and forget any errand it already sent: the strain is real and its patience
+    // is spent, which is what a season of thin ground looks like to the record.
+    camp.strainedSince = tick - CAMP.PATIENCE_MINUTES - 1;
+    camp.sentAt = null;
+    camp.regardedAt = -10_000;
+    return { camp, holders: holders.length };
+  }
+
+  it('splits on a hunger strain, keeps the old ground open, and reloads both places', () => {
+    const rt = createRuntime(row(1234));
+    stepDay(rt, 0);
+    const { holders } = starveHalf(rt);
+    expect(holders).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS + 1);
+
+    let taken: SimEvent | undefined;
+    for (let day = 1; day <= 8 && !taken; day += 1) {
+      for (const event of stepDay(rt, day)) {
+        if (event.kind === 'camp' && (event.data as { phase?: string }).phase === 'taken') { taken = event; break; }
+      }
+    }
+    expect(taken).toBeDefined();
+    const data = taken!.data as {
+      split?: boolean; because?: string; moved?: number; stayed?: number; holders?: number; fromId?: string;
+    };
+    expect(data.split).toBe(true);
+    expect(data.because).toBe('hunger');
+    expect(data.moved).toBeGreaterThanOrEqual(CAMP.SPLIT_MIN_HOLDERS);
+    expect(data.stayed).toBeGreaterThan(0);
+
+    // Two places, both open: the fed did not lose the ground that is still
+    // feeding them, and nobody was left out of the record.
+    expect(openCamps(rt.sim.camps)).toHaveLength(2);
+    const from = rt.sim.camps.find((c) => c.id === data.fromId)!;
+    const into = openCamps(rt.sim.camps).find((c) => c.id !== from.id)!;
+    expect(from.until).toBeNull();
+    expect(into.until).toBeNull();
+    expect(Math.hypot(into.x - from.x, into.y - from.y)).toBeGreaterThan(CAMP.SEARCH_RINGS_TILES[0]! - 2);
+
+    const movers = rt.sim.bodies.filter((b) => !b.cause && b.campId === into.id);
+    const stayers = rt.sim.bodies.filter((b) => !b.cause && b.campId === from.id);
+    expect(movers).toHaveLength(data.moved);
+    expect(stayers).toHaveLength(data.stayed);
+    for (const body of movers) { expect(body.homeX).toBe(into.x); expect(body.homeY).toBe(into.y); }
+    for (const body of stayers) { expect(body.homeX).toBe(from.x); expect(body.homeY).toBe(from.y); }
+
+    // The reload is the reason the boot changed: both places come back, and each
+    // body keeps the ground its own place names — no collapsing onto one camp.
+    const restored = createRuntime(prepareSave(rt));
+    expect(openCamps(restored.sim.camps)).toHaveLength(2);
+    for (const body of restored.sim.bodies.filter((b) => !b.cause)) {
+      const before = rt.sim.bodies.find((b) => b.id === body.id)!;
+      expect(body.campId).toBe(before.campId);
+      expect(body.homeX).toBe(before.homeX);
+      expect(body.homeY).toBe(before.homeY);
+    }
   });
 });

@@ -10,15 +10,23 @@
  * (which session 53 delivered with the terrain cache).
  *
  * So a place is a record with a lifetime — taken at a minute, left at a minute —
- * and every body that holds it carries the same anchor. When the place moves,
+ * and every body that holds it carries its anchor. When the place moves as one,
  * *all* of them move, and the leash that used to pin the band now walks it to
- * the new place. Cohesion is not enforced by a script: there is one anchor, and
- * everybody is on it.
+ * the new place. Cohesion is not enforced by a script: there is one anchor per
+ * place, and everybody on that place is on it.
+ *
+ * **A world holds more than one place** (session 119). A place whose ground is
+ * spending everybody at once — a spent ground — still moves whole; but a place
+ * that is failing only *some* of its mouths sends those and stays open for the
+ * rest (`comersTo`). What a body follows is its own belly, not a flag: the
+ * hungry go, the fed keep the ground they are fed on, and a child goes with the
+ * one who carried it. That is the whole of the split — no capacity model, no
+ * vote, no seat at the fire — and it is how a second place can exist at all.
  *
  * Nothing here knows what a village, a territory or a nation is. A place is
  * geography plus people; what they build on it is theirs to invent.
  */
-import { type Body, type BodyWorld, energyFraction } from './body';
+import { type Body, type BodyWorld, ageYearsAt, energyFraction } from './body';
 import { BODY, CAMP } from './params';
 
 /**
@@ -89,16 +97,53 @@ export function foundedCamp(x: number, y: number, tick: number): Camp {
 }
 
 /**
- * The place the band holds. Camps are appended in the order they are taken, so
- * the held one is the last that nobody has left — no flag to trust, no index to
- * keep in step with the array.
+ * Every place somebody still holds, in the order they were taken.
+ *
+ * Camps are appended in the order they are founded, and `until` is the only
+ * flag: a place is held while it is null. Since session 119 a world can hold
+ * more than one — a place that split keeps its ground while the new one opens —
+ * so "the place the band holds" is no longer one record and nothing may assume
+ * it is. Use `campOf` for a body's own place, and `currentCamp` for the one the
+ * world reports when a screen asks.
  */
-export function activeCamp(camps: readonly Camp[]): Camp | null {
-  for (let i = camps.length - 1; i >= 0; i -= 1) {
-    const camp = camps[i];
-    if (camp && camp.until === null) return camp;
-  }
+export function openCamps(camps: readonly Camp[]): Camp[] {
+  return camps.filter((camp) => camp.until === null);
+}
+
+/** The place a body's `campId` names, or null when the world never held it. */
+export function campOf(camps: readonly Camp[], id: string | null): Camp | null {
+  if (!id) return null;
+  for (const camp of camps) if (camp.id === id) return camp;
   return null;
+}
+
+/**
+ * The place the world reports as *current*: the held one with the most living
+ * holders, ties to the one held longest, then to the smaller id.
+ *
+ * It exists for the one question a single number has to answer — where the
+ * camera and the World drawer start — and it is derived from the bodies every
+ * time it is asked, never stored: a place cannot disagree with the people
+ * standing on it. A world with no living holder has no current place.
+ */
+export function currentCamp(camps: readonly Camp[], bodies: readonly Body[]): Camp | null {
+  const living = bodies.filter((body) => !body.cause);
+  let best: Camp | null = null;
+  let bestHolders = -1;
+  for (const camp of camps) {
+    if (camp.until !== null) continue;
+    const holders = living.filter((body) => body.campId === camp.id).length;
+    if (holders > bestHolders
+      || (holders === bestHolders && best !== null && (camp.since < best.since
+        || (camp.since === best.since && camp.id < best.id)))) {
+      best = camp;
+      bestHolders = holders;
+    }
+  }
+  // A place nobody stands on is not "the" place: the screen has nothing to
+  // centre on. (An open record with no holder is transient — `regardCamp`
+  // closes it on its next pass — but the answer is still "none".)
+  return bestHolders > 0 ? best : null;
 }
 
 /** What a stretch of ground can still give, sampled on the ground itself. */
@@ -285,22 +330,100 @@ export function nextPlace(world: BodyWorld, camp: Camp): { x: number; y: number 
 }
 
 /**
- * Take the place: the held one is closed at `tick` and a new one opens. Handing
- * it to the band is `rehome`, kept apart because the two are different facts —
- * the ground was taken, and the people are on it.
+ * Take the place: the place the comers came *from* is closed at `tick` and the
+ * new ground opens. Handing it to people is `rehome`, kept apart because the
+ * two are different facts — the ground was taken, and the people are on it.
+ *
+ * `from` is named and not looked up: a world can hold more than one place, so
+ * "the current one" is a question that has three answers. A split does not come
+ * through here at all — it opens the new ground with `foundedCamp` and leaves
+ * the old one open, because the people who stayed still live on it.
  */
-export function foundCamp(camps: Camp[], x: number, y: number, tick: number): Camp {
-  const current = activeCamp(camps);
-  if (current) current.until = tick;
+export function foundCamp(camps: Camp[], from: Camp | null, x: number, y: number, tick: number): Camp {
+  if (from && from.until === null) from.until = tick;
   const camp = foundedCamp(x, y, tick);
   camps.push(camp);
   return camp;
 }
 
+/** The bodies of a place: the living holders of `camp`, in the band's order. */
+export function holdersOf(camp: Camp | null, bodies: readonly Body[]): Body[] {
+  if (!camp) return [];
+  return bodies.filter((body) => !body.cause && body.campId === camp.id);
+}
+
+/** Who goes when a place's ground is taken elsewhere, and whether that is a split. */
+export interface Comers {
+  /** The living bodies that take the new ground, the body that walked it included. */
+  goers: Body[];
+  /** True when the place keeps somebody: the old ground stays open. */
+  split: boolean;
+  /** The ground the place came from is spent for everybody, so everybody goes. */
+  spent: boolean;
+  /** Why this set: the whole place, its hunger, its spent ground, or too few to divide. */
+  because: 'whole' | 'hunger' | 'spent' | 'small';
+}
+
 /**
- * Move the band onto the place: every holder's anchor becomes the place, which
- * is the whole of "the band moves together". Nobody is teleported — the bodies
- * walk, and they walk because the home they share has moved.
+ * Who takes a new ground, when the place it was looked for has failed.
+ *
+ * A place does not decide this as a group and nothing is voted on. Two facts do:
+ *
+ * - **A spent ground is spent for everybody** (`SPENT_PICKED`): there is nothing
+ *   left on it for anyone, so the place moves whole, exactly as before.
+ * - **A hunger is per body**: the holders under `HUNGRY_RESERVE` are the mouths
+ *   the ground is failing, so those are the ones who go — with the body that
+ *   walked the errand, and with any child whose mother goes, because a child
+ *   does not walk off alone. The fed holders keep a ground that is still feeding
+ *   them, and the place stays open for them.
+ *
+ * A comers' set smaller than `SPLIT_MIN_HOLDERS` is not a place: the whole camp
+ * moves instead. That is a floor on a founding, never on the state — no place is
+ * closed and nobody is left out of the record.
+ */
+export function comersTo(
+  world: BodyWorld,
+  from: Camp | null,
+  mover: Body,
+  bodies: readonly Body[],
+  tick: number,
+): Comers {
+  const holders = holdersOf(from, bodies);
+  if (!from) return { goers: [mover], split: false, spent: false, because: 'whole' };
+  if (holders.length === 0) return { goers: [mover], split: false, spent: false, because: 'whole' };
+  const spent = heldGround(world, from.x, from.y).picked >= CAMP.SPENT_PICKED;
+  if (spent) return { goers: holders, split: false, spent: true, because: 'spent' };
+  const named = new Set<string>([mover.id]);
+  for (const body of holders) {
+    // Only a grown body is a mouth that can walk off on its own. A hungry child
+    // goes with the one who carried it, never alone — so hunger names the
+    // adults, and the fixpoint below names the children of those who go.
+    if (ageYearsAt(body, tick) < BODY.ADULT_AGE_YEARS) continue;
+    if (energyFraction(body) < CAMP.HUNGRY_RESERVE) named.add(body.id);
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const body of holders) {
+      if (named.has(body.id)) continue;
+      if (body.motherId && named.has(body.motherId)) {
+        named.add(body.id);
+        grew = true;
+      }
+    }
+  }
+  const goers = holders.filter((body) => named.has(body.id));
+  if (goers.length >= holders.length) return { goers: holders, split: false, spent: false, because: 'whole' };
+  if (goers.length < CAMP.SPLIT_MIN_HOLDERS) return { goers: holders, split: false, spent: false, because: 'small' };
+  return { goers, split: true, spent: false, because: 'hunger' };
+}
+
+/**
+ * Hand the place to bodies: the anchor of every body named becomes the place.
+ *
+ * The caller names who — every living holder when a place moves whole, only the
+ * comers when it splits. Nobody is teleported: the bodies walk, and they walk
+ * because the home they hold has moved.
  */
 export function rehome(bodies: readonly Body[], camp: Camp): void {
   for (const body of bodies) {

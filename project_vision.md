@@ -8417,3 +8417,65 @@ clears `.snapshot.db` and unfinished `.restore-*.db` from the world's directory
 at boot. Scratch is derived data and may be deleted by the next process; state
 never may, which is why `world.db`, its `-wal` and its `-shm` are named and left
 alone.
+
+## Session 119 — a place is plural, and who moves is a fact about bodies (2026-12-07)
+
+**A place was singular in the code and can no longer be.** The S6 primitive — the
+ground a group keeps its life on, a record with a lifetime — was written as *the*
+place: `activeCamp` returned the last record nobody had left, `stepCamp` regarded
+one record, `foundCamp` closed "the current one", `rehome` moved everybody onto
+the new ground, a boot rehomed the whole band onto the last open camp. That made a
+second place impossible by construction: a ground that failed could only move the
+*whole* place, so a band too large for its ground had nowhere to send the mouths
+it was failing. The dated decision is that **the held places are a set derived from
+the bodies, never a single stored record**: `openCamps(camps)` is every place
+somebody still holds, `campOf(camps, id)` is the place a body's own `campId` names,
+`currentCamp(camps, bodies)` is only the one number a screen reports (the held one
+with the most living holders, ties to the oldest, then the smaller id), and
+`stepCamp` regards **every** open place on its own clock. A place cannot disagree
+with the people standing on it, because it is not stored separately from them.
+
+**Who takes a new ground is decided by bodies and by the ground, not by a vote.**
+`comersTo(world, from, mover, bodies, tick)` reads two facts and nothing else. (1)
+**A spent ground is spent for everybody** (`SPENT_PICKED`): nothing on it feeds
+anyone, so the place moves whole, exactly as before — a split is for a ground that
+still feeds *someone*. (2) **A hunger is per body**: the adults under
+`HUNGRY_RESERVE` are the mouths the ground is failing, so those go, together with
+the body that walked the errand and any child whose mother goes (a fixpoint over
+`motherId` — a child does not walk off alone). The fed keep a ground still feeding
+them, and the old record stays open. A goers' set smaller than `SPLIT_MIN_HOLDERS`
+(4) is not a place, so the whole camp moves as it always did. That threshold is a
+**floor on a founding, never on the state**: no place is closed and nobody is
+dropped, and a world with three places holds all three. There is no capacity model,
+no seat at the fire, no group decision — the same Rule Zero that keeps the policy
+from writing culture keeps the split from deciding one.
+
+**A reload must not collapse the plural world.** The boot used to rehome the whole
+band onto "the" last open camp; with two places that would walk half the world's
+people across the country on every restart. A boot now gives each body back the
+ground its own `campId` names (`campOf`), so a plural world reloads plural — and a
+body whose place is not in the record keeps the anchor it was saved with.
+
+**Audit verdicts of this session.** `packages/world/src/camp.ts` — **rewritten**
+(`activeCamp`/`foundCamp`/`rehome` generalized to plural, new `openCamps`,
+`campOf`, `currentCamp`, `holdersOf`, `comersTo`, `Comers`), reason: a singular
+place makes coexistence impossible. `apps/server/src/sim.ts` — **fixed**
+(`stepCamp` split into a per-place loop + `regardCamp`, `takePlace` uses
+`comersTo` and reports `moved`/`stayed`/`split`/`because`/`fromId`, boot rehomes by
+`campId`), reason: the accessor and the record change had to reach the runtime.
+`apps/server/test/camp.test.ts`, `scripts/measure-demography.ts`,
+`scripts/measure-ground.ts` — **fixed**: they asked for `activeCamp`, which no
+longer exists; moved to `currentCamp`/`openCamps`, and the demography harness now
+prints `open` (places held at once), the number this unit makes possible. The
+temporary `scripts/probe-split.ts` — **deleted**, replaced by the committed
+`scripts/measure-split.ts`, which reads the `camp` events the world emits instead
+of recomputing the rule. The web is **kept**: it already draws the places as a list
+with each record's lifetime, so simultaneous open places surface without a change.
+
+**Honest limit, measured.** At the spawn band (17–18 people) a 20-tile ground is
+never strained within 200–300 simulated days, so no move — and therefore no split —
+happens naturally in that window. The split is a capability that fires when a
+ground actually fails part of a band (proven on the real runtime: 18 holders → 10
+moved / 8 stayed / 2 places open, surviving the save), and the next unit that makes
+a band grow past its ground is what would exercise it in a run. Flat here is a
+statement about carrying capacity, not about this mechanism.

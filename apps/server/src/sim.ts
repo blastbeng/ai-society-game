@@ -8,7 +8,7 @@ import {
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
- CAMP, activeCamp, foundedCamp, foundCamp, nextPlace, noteStrain, rehome,
+ CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  ageYearsAt, energyFraction,
  type Camp,
 } from '@ais/world';
@@ -67,8 +67,10 @@ export interface SimState {
    * A place is a record with a lifetime — the ground, the minute it was taken,
    * the minute it was left — and it is state: a snapshot keeps it, the digest
    * covers it, and a reload continues the same place instead of founding a new
-   * one from a body's anchor. The last one nobody has left is the place the band
-   * holds now (`activeCamp`); the others are history the Codex can show.
+   * one from a body's anchor. Every place still held is open (`openCamps`); a
+   * body follows its own (`campOf`), and the one a screen reports is
+   * `currentCamp`. Since a world can hold more than one at once (session 119),
+   * the closed ones are history the Codex can show beside the open grounds.
    *
    * A place is not a settlement, a territory or a name: those are the world's to
    * invent. It is the ground a group of people keeps its life on.
@@ -323,8 +325,19 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         const home = bodies[0];
         camps = [foundedCamp(home ? home.homeX : spawn.x, home ? home.homeY : spawn.y, row.tick)];
       }
-      const held = activeCamp(camps);
-      if (held) rehome(bodies, held);
+      /**
+       * Every body keeps the ground its own place names — the place it holds,
+       * not "the" place: since a world can hold more than one (session 119), a
+       * boot that rehomed everybody onto the last open camp would walk half a
+       * world's people across the country on every restart. A body whose place
+       * is not in the record keeps the anchor it was saved with.
+       */
+      for (const body of bodies) {
+        const home = campOf(camps, body.campId);
+        if (!home) continue;
+        body.homeX = home.x;
+        body.homeY = home.y;
+      }
       sim = {
         prevCategory: parsed.prevCategory,
         prevTemp: parsed.prevTemp,
@@ -1027,9 +1040,9 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // the body layer and the browser both compare by identity.
   const gone = rt.sim.bodies.filter((b) => b.cause && (b.decay ?? 0) >= DECAY.GONE_AT);
   if (gone.length) rt.sim.bodies = rt.sim.bodies.filter((b) => !(b.cause && (b.decay ?? 0) >= DECAY.GONE_AT));
-  // The place the band holds, read once per tick after the band has lived it: a
-  // strain is a duration and not an instant, and another ground is looked for at
-  // most every `CAMP.RECONSIDER_MINUTES`. A place nobody holds is left.
+  // Every place the world holds, read once per tick after the band has lived it:
+  // a strain is a duration and not an instant, and another ground is looked for
+  // at most every `CAMP.RECONSIDER_MINUTES`. A place nobody holds is left.
   stepCamp(rt, out);
   return out;
 }
@@ -1047,11 +1060,20 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
  *
  * Nothing here is forced: the body walks, the place moves when it arrives, and
  * everybody else follows because the ground they call home has moved under them.
+ *
+ * **Every open place is regarded on its own clock** (session 119). A world can
+ * hold more than one place, and each has its own ground, its own strain and its
+ * own patience; one place failing says nothing about another, and a single
+ * record would have made the second place invisible to the mechanism that keeps
+ * the first alive.
  */
 function stepCamp(rt: WorldRuntime, out: SimEvent[]): void {
-  const camp = activeCamp(rt.sim.camps);
-  if (!camp) return;
   const tick = rt.sim.lastBodyTick;
+  for (const camp of openCamps(rt.sim.camps)) regardCamp(rt, camp, tick, out);
+}
+
+/** One place, read on its own clock: the strain, the patience, the errand. */
+function regardCamp(rt: WorldRuntime, camp: Camp, tick: number, out: SimEvent[]): void {
   // An hour is enough resolution for a strain that lasts days, and the ground is
   // sampled on the same field the bodies forage from: looking every tick would
   // spend the tick on an answer that cannot have changed. The interval is kept in
@@ -1121,27 +1143,52 @@ function stepCamp(rt: WorldRuntime, out: SimEvent[]): void {
 }
 
 /**
- * A body has arrived where it was sent: the ground is taken, and the band is
- * handed it on the same minute.
+ * A body has arrived where it was sent: the ground is taken, and the people who
+ * take it are handed it on the same minute.
  *
- * The old place is closed in the record (it has a lifetime, and this is its end)
- * and the new one opens at the ground the body reached. Everybody's anchor moves
- * — that is the whole of the band moving together — and nobody is teleported:
- * they walk, over the days it takes, because the ground they call home is now
- * there.
+ * **Who takes it is not "everybody"** (session 119, `comersTo`). A ground that
+ * was spent is taken by the whole place — nothing on it feeds anyone any more —
+ * and the old ground closes at this minute. A ground looked for because the
+ * place was failing *some* of its mouths is taken by those mouths, by the body
+ * that walked the errand and by the children of those who go: the fed holders
+ * keep the old ground, which stays open in the record, and that is a split. In
+ * both cases nobody is teleported — they walk, over the days it takes, because
+ * the ground their home names is now there.
  */
 function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEvent[]): void {
   const x = Number(event.data.x);
   const y = Number(event.data.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  const from = activeCamp(rt.sim.camps);
+  const mover = rt.sim.bodies.find((body) => body.id === event.bodyId) ?? null;
+  const from = campOf(rt.sim.camps, mover ? mover.campId : null);
   if (from && Math.round(from.x) === Math.round(x) && Math.round(from.y) === Math.round(y)) {
-    // The body walked to the ground the band already holds: nothing moves, and
-    // the chronicle is not told about a change that did not happen.
+    // The body walked to the ground its own place already holds: nothing moves,
+    // and the chronicle is not told about a change that did not happen.
     return;
   }
-  const camp = foundCamp(rt.sim.camps, x, y, tick);
-  rehome(rt.sim.bodies, camp);
+  // A ground another place already holds is not taken twice: the body that
+  // walked there moves onto that place and nothing is founded. Two records on
+  // one tile would be two places for one ground.
+  const held = rt.sim.camps.find((camp) => camp.until === null
+    && Math.round(camp.x) === Math.round(x) && Math.round(camp.y) === Math.round(y));
+  if (held) {
+    if (mover) rehome([mover], held);
+    return;
+  }
+  const living = rt.sim.bodies.filter((body) => !body.cause);
+  const came = mover
+    ? comersTo(rt.bodyWorld, from, mover, rt.sim.bodies, tick)
+    : { goers: living, split: false, spent: false, because: 'whole' as const };
+  let camp: Camp;
+  if (came.split) {
+    // The old ground stays open for the people it is still feeding: the new one
+    // is opened beside it, never over it.
+    camp = foundedCamp(x, y, tick);
+    rt.sim.camps.push(camp);
+  } else {
+    camp = foundCamp(rt.sim.camps, from, x, y, tick);
+  }
+  rehome(came.goers, camp);
   out.push({
     kind: 'camp',
     severity: 0.6,
@@ -1150,8 +1197,13 @@ function takePlace(rt: WorldRuntime, event: BodyEvent, tick: number, out: SimEve
       x: camp.x,
       y: camp.y,
       from: from ? { x: from.x, y: from.y } : null,
+      fromId: from ? from.id : null,
       distance: from ? Math.round(Math.hypot(x - from.x, y - from.y)) : 0,
-      holders: rt.sim.bodies.filter((b) => b.campId === camp.id && !b.cause).length,
+      holders: holdersOf(camp, rt.sim.bodies).length,
+      moved: came.goers.length,
+      stayed: came.split ? holdersOf(from, rt.sim.bodies).length : 0,
+      split: came.split,
+      because: came.because,
       by: event.bodyId ?? null,
       clock: worldTime(tick),
     },

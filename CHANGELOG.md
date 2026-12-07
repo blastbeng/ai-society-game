@@ -11,6 +11,19 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 119): **a place can split, so the world can hold
+  more than one.** Until now a ground that failed moved the whole place, so a
+  world could only ever hold one place at a time — a band too big for its ground
+  had nowhere to send its hungry, only to walk all of itself elsewhere. A place
+  whose ground is failing only *some* of its mouths now sends those and keeps the
+  old ground open: the hungry holders, the body that walked the errand and the
+  children of those who go take the new ground (`comersTo`), the fed stay on the
+  ground still feeding them, and the world holds two places at once (`openCamps`,
+  `currentCamp`, `campOf`; every open place regarded on its own clock). A spent
+  ground still moves everybody. A reload gives each body back the ground its own
+  `campId` names instead of collapsing the world onto the last open camp. A
+  hunger strain over 18 holders measured on the real runtime: **10 moved, 8
+  stayed, 2 places open** — and the split survives the save.
 - Added (2026-12-07, session 118): **the world can tell its keeper that something
   is wrong.** The durable copy of the world had been failing visibly and silently:
   `/api/status` carried `lastError` and every refusal was a log line, but nobody
@@ -1053,6 +1066,69 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 119 — a place can split, so the world can hold more than one
+
+**What was wrong.** The place was singular in the code even where it was plural in
+the world. `activeCamp` returned *the* held place (the last record nobody had
+left), `stepCamp` regarded that one record, `foundCamp` closed "the current one",
+`rehome` moved everybody onto the new ground, and a boot rehomed the whole band
+onto the last open camp. So a ground that failed could only move the *whole*
+place: a band too large for its ground had nowhere to send the mouths it was
+failing, only to walk all of itself to a fresher patch. A world could therefore
+never hold two places at once, and the S6 primitive could not grow into
+settlements that coexist.
+
+**What was built** (`packages/world/src/camp.ts`, `apps/server/src/sim.ts`,
+`CAMP.SPLIT_MIN_HOLDERS`). The place is now plural, derived from the bodies:
+
+- `openCamps(camps)` — every place somebody still holds; `campOf(camps, id)` — the
+  place a body's own `campId` names; `currentCamp(camps, bodies)` — the held one
+  with the most living holders, for the single number a screen reports (camera,
+  World drawer); `holdersOf(camp, bodies)` — the living holders of one place.
+- `comersTo(world, from, mover, bodies, tick)` — **who takes a new ground**, decided
+  by two facts and nothing else. A **spent** ground (`SPENT_PICKED`) is spent for
+  everybody, so the place moves whole. A **hunger** is per body: the adults under
+  `HUNGRY_RESERVE` are the mouths the ground is failing, so those go, with the
+  body that walked the errand and with any child whose mother goes (a fixpoint over
+  `motherId` — a child does not walk off alone). The fed keep a ground still
+  feeding them. A goers' set smaller than `SPLIT_MIN_HOLDERS` (4) is not a place:
+  the whole camp moves, exactly as before. A floor on a *founding*, never on the
+  state.
+- `stepCamp` regards **every** open place on its own clock (`regardCamp` per
+  record): each has its own ground, strain and patience, and one place failing
+  says nothing about another.
+- `takePlace` uses `comersTo`: a split opens the new ground beside the old one
+  (`foundedCamp`) and leaves the old open for the stayers; a whole move closes it
+  (`foundCamp`). Only the comers are rehomed. The `camp` `taken` event now carries
+  `moved`, `stayed`, `split`, `because` (`whole`/`hunger`/`spent`/`small`) and
+  `fromId`. A ground another place already holds is not founded twice: the walker
+  joins it.
+- A boot no longer rehomes everybody onto one camp: each body keeps the ground its
+  own `campId` names (`campOf`), so a plural world reloads plural.
+
+**What measuring found and fixed.** Removing `activeCamp` broke three real
+consumers that still asked for "the" place — `apps/server/test/camp.test.ts`
+(seven call sites), `scripts/measure-demography.ts` and `scripts/measure-ground.ts`
+— and the typecheck went red until each was moved to `currentCamp`/`openCamps`.
+The demography harness now also prints `open` (how many places are held at once),
+which is the number this unit makes possible. The temporary probe that asked
+whether a split *could* fire was replaced by a committed harness,
+`scripts/measure-split.ts`, which reads the `camp` events the world emits.
+
+**Measured** (`packages/world/test/camp.test.ts` + `apps/server/test/camp.test.ts`,
+gateway off, the real runtime through `stepRuntime`). Deterministic hunger strain
+over an 18-holder place: **10 moved, 8 stayed, `because: 'hunger'`, 2 places
+open**, the old ground `until === null`, movers and stayers each anchored to their
+own place, and after `prepareSave` → `createRuntime` **both places come back and
+every body keeps its own `campId` and anchor** (the split survives the reload).
+Spent ground still moves the whole place (control). **Honest limit:** a natural
+run at the spawn band (17–18 people) does **not** strain its ground within 200–300
+simulated days (band 17 → 17, 1 ground, 0 moves; `scripts/measure-split.ts`), so
+the split is dormant in a trivial run — it fires when a ground actually fails only
+part of its band, which takes a band that has outgrown or degraded its ground.
+Natural moves that far outlive this session's window; the mechanism is proven by
+the strain-driven runtime test and fires under strain, not asserted.
 
 ### 2026-12-07, session 118 — the world can tell its keeper that something is wrong
 

@@ -20,7 +20,7 @@
 // scarcity can change in a band that is already eating.
 
 import {
-  BODY, CAMP, FLORA, WORLD, activeCamp, energyFraction, fatCapacity, glycogenCapacity, heldGround, lossAt,
+  BODY, CAMP, FLORA, WORLD, currentCamp, energyFraction, fatCapacity, glycogenCapacity, heldGround, lossAt,
   reserveFraction,
 } from '@ais/world';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
@@ -118,7 +118,7 @@ function run(seed: number): void {
   // how far that is from the ground it was born on, and how many of its people
   // are hungry at the last minute. A place that never moves is a band that never
   // ran out of ground — these three numbers are what tells the two apart.
-  const held = activeCamp(rt.sim.camps);
+  const held = currentCamp(rt.sim.camps, rt.sim.bodies);
   // The ground the band was born on, not a body's birth spot: the band is not born
   // in one place (the spawn scatters them), the place is.
   const origin = rt.sim.camps[0];

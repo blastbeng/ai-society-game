@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, CAMP, BodyWorld, activeCamp, campId, decide, energyFraction, findSpawn, foundedCamp,
-  foundCamp, heldGround, nextPlace, noteStrain, rehome, spawnBand, stepBodies,
+  BODY, CAMP, BodyWorld, campId, campOf, comersTo, currentCamp, decide, energyFraction, findSpawn,
+  foundedCamp, foundCamp, heldGround, holdersOf, nextPlace, noteStrain, openCamps, rehome,
+  spawnBand, stepBodies,
 } from '../src/index';
 
 /**
@@ -45,7 +46,7 @@ describe('a place is a record with a lifetime', () => {
     expect(camp.x).toBe(Math.round(at.x));
     expect(camp.y).toBe(Math.round(at.y));
     expect(camp.until).toBeNull();
-    expect(activeCamp([camp])?.id).toBe(camp.id);
+    expect(openCamps([camp]).map((c) => c.id)).toEqual([camp.id]);
     for (const body of bodies) {
       expect(body.campId).toBe(camp.id);
       expect(body.homeX).toBe(camp.x);
@@ -61,14 +62,113 @@ describe('a place is a record with a lifetime', () => {
     expect(foundedCamp(12.4, -7.6, 901).id).not.toBe(foundedCamp(12.4, -7.6, 900).id);
   });
 
-  it('is closed when the band takes another ground, and only then', () => {
+  it('is closed when the place moves whole, and only then', () => {
     const { camp } = bandOnItsGround();
     const camps = [camp];
-    const next = foundCamp(camps, camp.x + 40, camp.y + 3, 1_000);
+    const next = foundCamp(camps, camp, camp.x + 40, camp.y + 3, 1_000);
     expect(camps[0]!.until).toBe(1_000);
     expect(next.until).toBeNull();
-    expect(activeCamp(camps)?.id).toBe(next.id);
+    expect(openCamps(camps).map((c) => c.id)).toEqual([next.id]);
     expect(camps).toHaveLength(2);
+  });
+});
+
+describe('a world can hold more than one place (session 119)', () => {
+  it('keeps every place somebody still holds, and names each body its own', () => {
+    const { bodies, camp } = bandOnItsGround();
+    const camps = [camp];
+    // A second place opened beside the first, as a split opens it: the old one
+    // is not closed and stays in the record.
+    const second = foundedCamp(camp.x + 60, camp.y - 40, 2_000);
+    camps.push(second);
+    expect(openCamps(camps)).toHaveLength(2);
+    expect(camp.until).toBeNull();
+    // Each body keeps the ground its own place names — a reload rehomes nobody
+    // onto "the last one".
+    const movers = bodies.slice(0, 3);
+    rehome(movers, second);
+    for (const body of bodies) {
+      const home = campOf(camps, body.campId)!;
+      expect(home.id).toBe(movers.includes(body) ? second.id : camp.id);
+      expect(body.homeX).toBe(home.x);
+    }
+    expect(holdersOf(camp, bodies)).toHaveLength(bodies.length - 3);
+    expect(holdersOf(second, bodies)).toHaveLength(3);
+    // The place the world reports is the one with the most living people.
+    expect(currentCamp(camps, bodies)?.id).toBe(camp.id);
+  });
+
+  it('reports no place when nobody holds one any more', () => {
+    const { camp } = bandOnItsGround();
+    camp.until = 500;
+    expect(currentCamp([camp], [])).toBeNull();
+    expect(campOf([camp], camp.id)?.id).toBe(camp.id);
+    expect(campOf([camp], null)).toBeNull();
+  });
+});
+
+describe('who takes a new ground is measured on the bodies and the ground', () => {
+  it('sends the whole place when the ground is spent for everybody', () => {
+    const { world, bodies, camp } = bandOnItsGround();
+    for (let round = 0; round < 6; round += 1) {
+      for (let dy = -CAMP.GROUND_RADIUS_TILES; dy <= CAMP.GROUND_RADIUS_TILES; dy += CAMP.SAMPLE_STEP_TILES) {
+        for (let dx = -CAMP.GROUND_RADIUS_TILES; dx <= CAMP.GROUND_RADIUS_TILES; dx += CAMP.SAMPLE_STEP_TILES) {
+          if (Math.hypot(dx, dy) > CAMP.GROUND_RADIUS_TILES) continue;
+          world.takeFrom(camp.x + dx, camp.y + dy, 10);
+        }
+      }
+    }
+    const came = comersTo(world, camp, bodies[0]!, bodies, 600);
+    expect(came.spent).toBe(true);
+    expect(came.split).toBe(false);
+    expect(came.because).toBe('spent');
+    expect(came.goers).toHaveLength(bodies.length);
+  });
+
+  it('sends only the mouths the ground is failing, and the children of those who go', () => {
+    const { world, bodies, camp } = bandOnItsGround();
+    // Every adult fed, a set of them hungry: the ground is failing those and
+    // feeding the rest. A child of a goer goes with the one who carried it.
+    for (const body of bodies) body.energyKcal = 2_000;
+    const adults = bodies.filter((b) => b.motherId === null);
+    const hungry = adults.slice(0, Math.max(CAMP.SPLIT_MIN_HOLDERS, 4));
+    for (const body of hungry) body.energyKcal = 0;
+    const child = bodies.find((b) => b.motherId === hungry[0]!.id && !b.cause);
+    if (child) child.energyKcal = 2_000;
+
+    const came = comersTo(world, camp, hungry[0]!, bodies, 600);
+    expect(came.spent).toBe(false);
+    expect(came.split).toBe(true);
+    expect(came.because).toBe('hunger');
+    for (const body of hungry) expect(came.goers).toContain(body);
+    if (child) expect(came.goers).toContain(child);
+    // A fed adult with no hungry mother does not walk off the ground feeding it.
+    const settled = bodies.find((b) => !came.goers.includes(b) && b.motherId === null);
+    expect(settled).toBeDefined();
+    expect(came.goers.length).toBeLessThan(bodies.length);
+  });
+
+  it('moves whole when too few would go to make a place', () => {
+    const { world, bodies, camp } = bandOnItsGround();
+    for (const body of bodies) body.energyKcal = 2_000;
+    // One hungry body, and it is not enough to found anything: a handful is not
+    // a band, and the place moves as it always did.
+    const hungry = bodies[0]!;
+    hungry.energyKcal = 0;
+    const came = comersTo(world, camp, hungry, bodies, 600);
+    expect(came.split).toBe(false);
+    expect(came.because).toBe('small');
+    expect(came.goers).toHaveLength(bodies.length);
+  });
+
+  it('is not a vote: the mover goes wherever it stands, even well fed', () => {
+    const { world, bodies, camp } = bandOnItsGround();
+    for (const body of bodies) body.energyKcal = 2_000;
+    const others = bodies.filter((b) => b !== bodies[0]);
+    for (const body of others.slice(0, CAMP.SPLIT_MIN_HOLDERS + 1)) body.energyKcal = 0;
+    const came = comersTo(world, camp, bodies[0]!, bodies, 600);
+    expect(came.goers).toContain(bodies[0]!);
+    expect(came.split).toBe(true);
   });
 });
 
@@ -174,7 +274,7 @@ describe('the band moves together, because the place moves', () => {
   it('hands the new ground to every holder, and nobody keeps the old anchor', () => {
     const { bodies, camp } = bandOnItsGround();
     const camps = [camp];
-    const next = foundCamp(camps, camp.x + 44, camp.y - 30, 2_000);
+    const next = foundCamp(camps, camp, camp.x + 44, camp.y - 30, 2_000);
     rehome(bodies, next);
     for (const body of bodies) {
       expect(body.campId).toBe(next.id);
