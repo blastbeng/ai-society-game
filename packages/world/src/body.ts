@@ -225,6 +225,21 @@ export interface Body {
    */
   shareOf: string | null;
   /**
+   * The person a meal now in the hands was picked for, by id, or null (S4,
+   * session 117).
+   *
+   * `handKcal` was born for a debt (session 113) and a creditor is chosen by the
+   * account, not by a mind. A mind that named somebody to feed could only hand
+   * out of the store it already carried, so an order given to a body with nothing
+   * above its own floor died at `hasSomethingToGive`. When such an order is
+   * accepted, the body gathers a meal and keeps part of the handful **for that
+   * person**: this field is the name on the hands, and it is cleared the moment
+   * the person is gone, is no longer failing, or the hands are empty, so a name
+   * can never hold a meal hostage. Runtime state — in the snapshot and the
+   * digest, never a rank and never a record of its own.
+   */
+  handFor: string | null;
+  /**
    * What this body has worked out and holds (S2's open ontology): records of a
    * rule it can apply, each with its provenance, its trials and its evidence.
    * Knowledge is a property of a mind, not of the world: a record exists because
@@ -408,6 +423,12 @@ export interface BodyView {
    * `Body.shareOf`, and this is the view of it.
    */
   shareOf: string | null;
+  /**
+   * Whom the meal in the hands was picked for, or null (S4, session 117): the
+   * person a mind named, when the order had to be carried out by gathering
+   * first. A view of `Body.handFor`, read by nothing in the engine.
+   */
+  handFor: string | null;
   alive: boolean;
   cause: Body['cause'];
   /**
@@ -2237,12 +2258,34 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         // rules (not failing itself, the other failing, matter conserved) are
         // still the body's. A named person who is gone is a sentence about
         // nobody, not an errand.
-        if (!hasSomethingToGive(body)) return false;
         const named = intent.of ? band.find((other) => other.id === intent.of && !other.cause) : null;
         if (intent.of && !named) {
           body.intent = null;
           return false;
         }
+        // A mind may ask for the meal to be *gathered* for the person it named
+        // (S4, session 117) instead of taken out of the giver's own store: the
+        // body walks to a patch, keeps part of the handful in its hands for that
+        // person and carries it to them. The gift is the same act and the choice
+        // of whom is still the mind's; what changes is that the giver's reserve
+        // is not opened to feed somebody else. The limits stay the body's: a
+        // giver that is itself failing gathers for nobody, one pair of hands
+        // carries one person's meal, and a person who is gone is not an errand.
+        const handsForNamed = named != null && body.handFor === named.id && body.handKcal >= BODY.SHARE_MIN_KCAL;
+        if (named && intent.pick && !handsForNamed) {
+          // The hands already belong to somebody else's meal: this order cannot
+          // be carried out now, and mixing two names in one pair of hands would
+          // be a promise to nobody. It waits for hands that are free.
+          if (body.handKcal >= BODY.SHARE_MIN_KCAL) return false;
+          if (energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) return false;
+          const patch = scan(world, body, (sense) => sense.walkable && sense.food > 0.16);
+          if (!patch) return false;
+          body.shareOf = named.id;
+          body.handFor = named.id;
+          world.setRoute(body.id, `${patch.x},${patch.y}`, null);
+          return order('forage', patch.x, patch.y, intent.minutes);
+        }
+        if (!hasSomethingToGive(body) && !handsForNamed) return false;
         const place = named ? { x: named.x, y: named.y } : pointed;
         if (!place) return false;
         body.shareOf = named ? named.id : null;
@@ -2504,6 +2547,32 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    * store kept its room (the hand-over pass would refuse every step).
    */
   if (energy > BODY.SHARE_RECEIVER_BELOW && Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL) {
+    // The person a mind named is walked to first (S4, session 117): the meal in
+    // the hands was picked for them, and it is taken to them before any account
+    // is served. The same three limits as the debt walk: only while that person
+    // is a living body going under with room for a mouthful, and only within
+    // `HAND_SEEK_TILES`, because a person who has gone far is not a reason to
+    // abandon the ground a body lives on. A name that no longer means one is
+    // dropped, and the hands are a debt's or the body's own again.
+    if (body.handFor) {
+      const named = band.find((other) => other.id === body.handFor && !other.cause && !other.carriedBy);
+      const namedRoom = named ? glycogenCapacity(named) - named.energyKcal : 0;
+      const needsIt = named != null && energyFraction(named) < BODY.SHARE_RECEIVER_BELOW;
+      // A name that no longer means a living body going under is dropped. One
+      // who has gone far or has no room is not: the meal waits in the hands for
+      // the meeting, exactly as a debt's does — it is not thrown away because the
+      // person walked off or is full for now.
+      if (!needsIt) body.handFor = null;
+      else if (namedRoom >= BODY.SHARE_MIN_KCAL && Math.hypot(named!.x - body.x, named!.y - body.y) <= BODY.HAND_SEEK_TILES) {
+        body.action = 'share';
+        body.shareOf = named!.id;
+        body.goalX = named!.x;
+        body.goalY = named!.y;
+        body.engaged = false;
+        body.actionUntil = tick + BODY.DECISION_MINUTES;
+        return;
+      }
+    }
     const creditor = creditorOf(body, band);
     const room = creditor ? glycogenCapacity(creditor) - creditor.energyKcal : 0;
     if (
@@ -2995,6 +3064,62 @@ function giveFromStore(giver: Body, tick: number, band: Body[], targetId?: strin
 }
 
 /**
+ * Hand part of what the body carries to somebody standing within reach (S4,
+ * session 117).
+ *
+ * The one place a meal leaves the hands: a debt being paid, or a meal picked for
+ * the person a mind named. What leaves one store is what arrives in the other
+ * through `exchange`, at most `SHARE_MAX_KCAL` a step, never more than `owed`
+ * (a debt's remainder; without limit for a named person) and never more than the
+ * eater's store can hold. A payment cannot leave less than a mouthful in the
+ * hands: a crumb is eaten, not carried. `keptFor` marks the event as a meal
+ * picked for that person rather than a debt settled, so the record — and a
+ * measurement reading it — can tell the two apart.
+ */
+function payFromHand(body: Body, tick: number, eater: Body, owed: number): BodyEvent | null {
+  const hand = Math.max(0, body.handKcal);
+  const room = Math.max(0, glycogenCapacity(eater) - eater.energyKcal);
+  const given = Math.min(hand, room, owed, BODY.SHARE_MAX_KCAL);
+  if (given < BODY.SHARE_MIN_KCAL) return null;
+  const keptFor = body.handFor === eater.id ? 1 : 0;
+  // A meal picked for a person is a gift, and a gift is for a body that is
+  // going under: the debt's rule (pay at most what is owed, to a creditor that
+  // may be fed) is not inherited by a name.
+  if (keptFor && energyFraction(eater) >= BODY.SHARE_RECEIVER_BELOW) return null;
+  body.handKcal = hand - given;
+  if (body.handKcal < BODY.SHARE_MIN_KCAL) {
+    const crumb = body.handKcal;
+    body.handKcal = 0;
+    // Nothing is kept for anybody any more: the hands are empty, and a name on
+    // empty hands would only be a claim.
+    if (keptFor) body.handFor = null;
+    storeMeal(body, crumb);
+  }
+  eater.energyKcal += given;
+  const settled = exchange(body, eater, given, tick);
+  if (!settled.occasion) return null;
+  return {
+    kind: 'share',
+    bodyId: body.id,
+    severity: 0.16,
+    data: {
+      otherId: eater.id,
+      kcal: Math.round(given),
+      ...(settled.paid >= 1 ? { repaid: Math.round(settled.paid) } : {}),
+      // Where the meal came from: out of the hands, not out of a patch. The
+      // chronicle says the same sentence ("gave a meal back"), but a reader of
+      // the record can tell a debt settled on the way from a handful divided
+      // where it grew — and, since this session, a meal picked for a person a
+      // mind named (`keptFor`) from a debt paid.
+      fromHand: 1,
+      ...(keptFor ? { keptFor: 1 } : {}),
+      x: round(body.x, 1),
+      y: round(body.y, 1),
+    },
+  };
+}
+
+/**
  * The body this one still owes the most, among the living — or null (S4).
  *
  * The account is read off the bonds this body already holds and never creates
@@ -3023,24 +3148,73 @@ function creditorOf(body: Body, bodies: Body[]): Body | null {
 }
 
 /**
- * The part of a just-picked meal this body keeps in its hands for a debt (S4,
- * session 113).
+ * Whether this body is, at this minute, gathering the meal its hands are kept
+ * for (S4, session 117).
+ *
+ * A name is put on the hands the moment the order for a gathered meal is taken
+ * (`pursueIntent`), and the hands stay empty until the patch is actually picked.
+ * "Empty hands carry no name" is true of a body walking to a person with
+ * nothing to give; it is not true of a body standing on the ground, gathering
+ * the meal, whose hands will hold what it picks at the end of the work. Without
+ * this distinction the name was dropped on the very first step of every pick, so
+ * the handful was kept for nobody and the errand ended with nothing gathered
+ * (measured 2026-12-07: 0 meals delivered out of 3 named picks).
+ *
+ * The witness is the state the pick itself leaves: the name on the hands, the
+ * same name on the errand, and the work in hand. Any of the three gone means the
+ * gathering is over, and an empty hand is a claim no more.
+ */
+function gatheringFor(body: Body): boolean {
+  return body.handFor != null && body.handFor === body.shareOf && body.action === 'forage';
+}
+
+/**
+ * The part of a just-picked meal this body keeps in its hands: for the person a
+ * mind named (S4, session 117), else for a debt (S4, session 113).
  *
  * It is `BODY.HAND_KEEP_FRACTION` of what is left of the handful after the
- * share taken at the patch, never more than the unpaid debt, never more than
- * the hands can hold, and never from a body that is itself going under: a hungry
+ * share taken at the patch, never more than the hands can hold, never more than
+ * the unpaid debt, and never from a body that is itself going under: a hungry
  * body eats its own meal first, whatever it owes. The kcal returned leave the
- * meal that fed the body — nothing is created — and become the creditor's store
+ * meal that fed the body — nothing is created — and become the other's store
  * only when they are actually handed over.
+ *
+ * `sharedAtPatch` is whether the reflex already divided this handful with a
+ * failing body standing on the patch. That matters for an account and not for a
+ * name (S4, session 117): a debt is kept once and never twice out of one
+ * handful, while a meal the mind asked to be *gathered for somebody* is that
+ * person's claim on what the reflex left, and the half the picker gave away was
+ * the picker's own generosity. Measured 2026-12-07 (seed 7, day 14): the name
+ * survived the gather, but a neighbour took half the handful at the patch and
+ * the named person got nothing at all — the order was defeated by a reflex.
  */
-function keepForDebt(body: Body, available: number, bodies: Body[]): number {
+function keepFor(body: Body, available: number, bodies: Body[], sharedAtPatch: boolean): number {
   if (!(available > 0)) return 0;
   if (energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) return 0;
+  const hand = Math.max(0, body.handKcal);
+  const room = Math.max(0, BODY.HAND_KCAL_MAX - hand);
+  if (room < BODY.SHARE_MIN_KCAL) return 0;
+  // The person a mind named comes before any account (S4, session 117): the
+  // hands were filled for them, and a debt is served with what is not already
+  // spoken for. A name that no longer means a living body going under is not a
+  // claim on the hands, so it is dropped here and the meal goes where it would
+  // have gone without it.
+  if (body.handFor) {
+    const named = bodies.find((other) => other.id === body.handFor && !other.cause && !other.carriedBy);
+    const failing = named != null && energyFraction(named) < BODY.SHARE_RECEIVER_BELOW;
+    if (!named || !failing) body.handFor = null;
+    else {
+      const kept = Math.min(available * BODY.HAND_KEEP_FRACTION, room);
+      return kept >= BODY.SHARE_MIN_KCAL ? kept : 0;
+    }
+  }
+  // A debt is matter owed on top of a handful already divided: it is kept once,
+  // never twice, so a picking that has already fed somebody standing on the
+  // patch owes nothing more out of the same meal.
+  if (sharedAtPatch) return 0;
   const creditor = creditorOf(body, bodies);
   if (!creditor) return 0;
-  const hand = Math.max(0, body.handKcal);
   const owed = Math.max(0, body.bonds[creditor.id].debtKcal - hand);
-  const room = Math.max(0, BODY.HAND_KCAL_MAX - hand);
   const kept = Math.min(available * BODY.HAND_KEEP_FRACTION, room, owed);
   return kept >= BODY.SHARE_MIN_KCAL ? kept : 0;
 }
@@ -3060,7 +3234,19 @@ function eatFromHand(body: Body, bodies: Body[]): void {
   const hand = Math.max(0, body.handKcal);
   if (!(hand > 0)) return;
   const failing = energyFraction(body) < BODY.SHARE_RECEIVER_BELOW;
-  if (!failing && creditorOf(body, bodies)) return;
+  if (!failing) {
+    // A meal picked for somebody stays spoken for while that person is still a
+    // living body going under (S4, session 117). A name that no longer means one
+    // is not a claim on the carrier's food: it is dropped, and the hands are
+    // then a debt's or the body's own, exactly as before.
+    const named = body.handFor
+      ? bodies.find((other) => other.id === body.handFor && !other.cause && !other.carriedBy)
+      : null;
+    if (named && energyFraction(named) < BODY.SHARE_RECEIVER_BELOW) return;
+    body.handFor = null;
+    if (creditorOf(body, bodies)) return;
+  }
+  body.handFor = null;
   body.handKcal = 0;
   storeMeal(body, hand);
 }
@@ -3127,10 +3313,11 @@ function completeAction(world: BodyWorld, body: Body, tick: number, band: Body[]
     // meal picked where the creditor is not standing travels in the hands, and
     // the body eats the rest (S4, session 113). It leaves this meal exactly as a
     // share does, so the handful is still conserved to the calorie — and it is
-    // only kept by a body that has enough of its own. When a share already went
-    // out at this patch, nothing is kept: the meal has been divided once, and a
-    // picker must not pay twice out of one handful.
-    const kept = handed ? 0 : keepForDebt(body, mine, band);
+    // only kept by a body that has enough of its own. What is kept is the
+    // named person's share of the handful first, then a creditor's — and a debt
+    // is not paid twice out of a meal that already fed somebody at the patch
+    // (S4, session 117; see `keepFor`).
+    const kept = keepFor(body, mine, band, handed != null);
     if (kept > 0) {
       body.handKcal += kept;
       mine -= kept;
@@ -3516,6 +3703,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       // What it had in its hands goes with it, as its own store does: a corpse
       // is not a larder, and the world has no scavenging yet.
       body.handKcal = 0;
+      body.handFor = null;
       // The last act this body took still has an outcome, and it is the last one
       // it can teach: death closes the window it opened (S5).
       settleAct(world, body, tick, false);
@@ -3538,6 +3726,7 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       // A pregnancy does not outlive its mother.
       body.pregnant = null;
       body.handKcal = 0;
+      body.handFor = null;
       settleAct(world, body, tick, false);
       events.push(deathEvent(body, tick, body.cause));
       continue;
@@ -3758,10 +3947,23 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
           if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) decide(world, body, tick, bodies, grid);
         } else {
           body.engaged = true;
+          // A meal that was picked for this person is handed over first (S4,
+          // session 117): the walk was made for the hands, and the store is not
+          // opened for work it has already been done. A name that no longer
+          // means a body going under receives nothing, which is the gift rule.
+          const fromHand = named && body.handFor === named.id
+            ? payFromHand(body, tick, named, Number.POSITIVE_INFINITY)
+            : null;
+          if (fromHand) events.push(fromHand);
           // A named person is obeyed on that person and no other; a place-only
           // order keeps the older rule (the emptiest mouth in reach there).
-          const gift = giveFromStore(body, tick, bodies, body.shareOf ?? undefined);
+          const gift = fromHand ? null : giveFromStore(body, tick, bodies, body.shareOf ?? undefined);
           if (gift) events.push(gift);
+          // Nothing is kept for a name that has recovered, and empty hands carry
+          // no name: either way the hands are the body's own again.
+          if (body.handFor === body.shareOf && (body.handKcal < BODY.SHARE_MIN_KCAL || !named || energyFraction(named) >= BODY.SHARE_RECEIVER_BELOW)) {
+            body.handFor = null;
+          }
           // Whether or not anybody there was failing, the errand is over: the
           // body weighs its own needs again from where it stands.
           body.shareOf = null;
@@ -3949,45 +4151,32 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
    */
   for (const body of bodies) {
     if (body.cause || body.carriedBy) continue;
+    // Empty hands carry no name: a meal that was picked for somebody and is
+    // gone (eaten, handed over at the patch) leaves nothing to be kept for them.
+    // The exception is the hands that are still gathering it: the name is put on
+    // them before the handful exists, and dropping it there would make the pick
+    // a promise to nobody (`gatheringFor`).
+    if (body.handFor && body.handKcal < BODY.SHARE_MIN_KCAL && !gatheringFor(body)) body.handFor = null;
     const hand = Math.max(0, body.handKcal);
     if (hand < BODY.SHARE_MIN_KCAL) continue;
-    const creditor = creditorOf(body, bodies);
-    if (!creditor) continue;
-    if (Math.hypot(creditor.x - body.x, creditor.y - body.y) > BODY.SHARE_REACH_TILES) continue;
-    const room = Math.max(0, glycogenCapacity(creditor) - creditor.energyKcal);
-    const owed = Math.max(0, body.bonds[creditor.id].debtKcal);
-    const given = Math.min(hand, room, owed, BODY.SHARE_MAX_KCAL);
-    if (given < BODY.SHARE_MIN_KCAL) continue;
-    body.handKcal = hand - given;
-    // A payment cannot leave less than a mouthful in the hands: a crumb is
-    // eaten, not carried, or the carrier would hold food it can neither pay nor
-    // eat while a debt in the fractions of a kcal still stands.
-    if (body.handKcal < BODY.SHARE_MIN_KCAL) {
-      const crumb = body.handKcal;
-      body.handKcal = 0;
-      storeMeal(body, crumb);
+    // The person a meal was picked for comes first (S4, session 117); a name
+    // that no longer means a living body going under is not a claim on the
+    // hands, so it is dropped and the account is served as before.
+    let named: Body | null = null;
+    if (body.handFor) {
+      named = bodies.find((other) => other.id === body.handFor && !other.cause && !other.carriedBy) ?? null;
+      if (!named || energyFraction(named) >= BODY.SHARE_RECEIVER_BELOW) {
+        body.handFor = null;
+        named = null;
+      }
     }
-    creditor.energyKcal += given;
-    const settled = exchange(body, creditor, given, tick);
-    if (settled.occasion) {
-      events.push({
-        kind: 'share',
-        bodyId: body.id,
-        severity: 0.16,
-        data: {
-          otherId: creditor.id,
-          kcal: Math.round(given),
-          ...(settled.paid >= 1 ? { repaid: Math.round(settled.paid) } : {}),
-          // Where the meal came from: out of the hands, not out of a patch. The
-          // chronicle says the same sentence ("gave a meal back"), but a reader
-          // of the record can tell a debt settled on the way from a handful
-          // divided where it grew.
-          fromHand: 1,
-          x: round(body.x, 1),
-          y: round(body.y, 1),
-        },
-      });
-    }
+    const creditor = named ? null : creditorOf(body, bodies);
+    const eater = named ?? creditor;
+    if (!eater) continue;
+    if (Math.hypot(eater.x - body.x, eater.y - body.y) > BODY.SHARE_REACH_TILES) continue;
+    const owed = named ? Number.POSITIVE_INFINITY : Math.max(0, body.bonds[eater.id].debtKcal);
+    const event = payFromHand(body, tick, eater, owed);
+    if (event) events.push(event);
   }
   /**
    * The policy takes its step once the whole band has acted, never in the middle
@@ -4330,6 +4519,8 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     intent: null,
     // No share errand: a newborn has no mind's order to carry to anybody.
     shareOf: null,
+    // And nothing picked for anybody: its hands are empty.
+    handFor: null,
     // Nothing is inherited but a body: what a mind works out is not in the
     // blood, and this one has worked nothing out yet.
     techniques: [],
@@ -4632,6 +4823,8 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     // Nobody is walking to feed a particular person: there is no mind's order in
     // the world yet, and a gift will be born from a reflex at a patch.
     shareOf: null,
+    // Nothing is being kept for anybody: nobody has picked a meal for a person.
+    handFor: null,
     // The open ontology is empty at t=0: nobody has worked anything out, no
     // rule is in force, and nothing has been measured yet — and nobody has a
     // word for anything.
@@ -4719,6 +4912,7 @@ export function bodyView(body: Body, tick: number): BodyView {
     talkWith: !body.cause && body.talk && body.talk.until > tick ? body.talk.with : null,
     mournsFor: !body.cause && body.mourn && body.mourn.until > tick ? body.mourn.of : null,
     shareOf: !body.cause ? body.shareOf ?? null : null,
+    handFor: !body.cause ? body.handFor ?? null : null,
     alive: !body.cause,
     cause: body.cause,
     decay: body.cause ? round(body.decay ?? 0, 3) : 0,
@@ -4867,6 +5061,10 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before a mind could name the person to feed has no such
   // errand: the past is not invented, and the next order that names one sets it.
   if (body.shareOf === undefined) body.shareOf = null;
+  // A snapshot written before a meal could be picked *for* somebody has no such
+  // name on its hands: the past is not invented, and the next order that needs
+  // one sets it.
+  if (body.handFor === undefined) body.handFor = null;
   // A snapshot written before practices existed is a band that has agreed on
   // nothing: it remembers nothing, which is what a body with no agreement has
   // lived. The past is not invented, and the next agreement is noted normally.

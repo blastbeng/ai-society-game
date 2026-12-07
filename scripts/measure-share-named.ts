@@ -3,6 +3,12 @@
 //
 //   npx tsx scripts/measure-share-named.ts --days 20 --seeds 1234,42,7
 //   npx tsx scripts/measure-share-named.ts --days 20 --seeds 1234,42,7 --off
+//   npx tsx scripts/measure-share-named.ts --days 20 --seeds 1234,42,7 --pick
+//
+// `--pick` asks for a *gathered* meal (session 117): the order names the person
+// and sets `pick`, so the body picks a meal and keeps part of the handful for
+// them instead of opening its own store. The default ask is the store gift of
+// sessions 114–115, so the same band asked the old way is the control.
 //
 // The band is stepped exactly as the server steps it and the gateway is off (no
 // client is passed). Once per simulated hour the harness stands in for a mind:
@@ -27,13 +33,16 @@
 //   The observation carries every one of those numbers, so a mind that spends
 //   the hour ordering a meal it will not carry is deciding badly, not being
 //   refused;
-// - `outcomes`: why each named errand did or did not end with a meal — `fed`;
-//   `never-walked` (the body never took the meal towards the person); `expired`
-//   (the order outlived `BODY.INTENT_MINUTES` mid-walk); `target-recovered` (the
-//   person ate on their own before the giver arrived, so the world gave nothing,
-//   which is the rule); `replaced:verb:source` (something took the order away —
-//   `group`, `carried`, or the band's own scout). An offer with no gift is only
-//   honest if it is explained, so this column is the point of the harness;
+// - `outcomes`: why each named errand did or did not end with a meal — `fed`
+//   (a gift out of a store reached the person named); `fed-gathered` (a meal
+//   picked for them reached their mouth, `--pick` only); `never-walked` (the
+//   body never took the meal towards the person); `expired` (the order outlived
+//   `BODY.INTENT_MINUTES` mid-walk; with `--trace` the last steps of each are
+//   printed); `target-recovered` (the person ate on their own before the giver
+//   arrived, so the world gave nothing, which is the rule); `replaced:verb:source`
+//   (something took the order away — `group`, `carried`, or the band's own
+//   scout). An offer with no gift is only honest if it is explained, so this
+//   column is the point of the harness;
 // - `namedTiles`: the mean straight-line distance a mind named a person at;
 // - the ledger and the demography on vs off.
 
@@ -55,6 +64,8 @@ const STEP_MINUTES = Number(arg('step', '4'));
 /** One question per simulated hour, like a mind that looks up every so often. */
 const ASK_MINUTES = Number(arg('ask', '60'));
 const OFF = flag('off');
+/** Ask for a gathered meal instead of a gift out of the giver's own store. */
+const PICK = flag('pick');
 /** `--trace` prints the first `--trace-n` steps of every named errand. */
 const TRACE = flag('trace');
 const TRACE_N = Number(arg('trace-n', '20'));
@@ -83,6 +94,14 @@ async function run(seed: number): Promise<void> {
   let kcal = 0;
   let namedFed = 0;
   let wrongMouth = 0;
+  // A gathered meal (S4, session 117): what reached the named mouth out of a
+  // handful picked for them, and what reached somebody else.
+  let picked = 0;
+  let pickedKcal = 0;
+  let pickedNamed = 0;
+  let pickedOther = 0;
+  /** The last person each giver was asked to feed, so a delivery can be named. */
+  const lastAsk = new Map<string, { of: string; tick: number }>();
   const refused = new Map<string, number>();
   const busy = new Map<string, number>();
   const outcomes = new Map<string, number>();
@@ -102,7 +121,18 @@ async function run(seed: number): Promise<void> {
       return;
     }
     if (event.kind !== 'share') return;
-    const data = event.data as { bodyId?: string; otherId?: string; kcal?: number; fromStore?: number };
+    const data = event.data as { bodyId?: string; otherId?: string; kcal?: number; fromStore?: number; keptFor?: number };
+    if (data.keptFor) {
+      picked++;
+      pickedKcal += Number(data.kcal ?? 0);
+      const asked = data.bodyId ? lastAsk.get(data.bodyId) : undefined;
+      if (asked && data.otherId === asked.of) pickedNamed++;
+      else pickedOther++;
+      // The errand that asked for this meal ends here: matter picked for the
+      // person named reached that person's mouth.
+      if (errand && data.bodyId === errand.giver.id && data.otherId === errand.of.id) close('fed-gathered');
+      return;
+    }
     if (!data.fromStore) return;
     gifts++;
     kcal += Number(data.kcal ?? 0);
@@ -165,7 +195,7 @@ async function run(seed: number): Promise<void> {
             // The mind names *the person*, never a place: the observation gave it
             // an id and a condition, and the body follows that person from there.
             const verdict = parseIntention(
-              { action: 'share', of: seen.id, minutes: 5, because: 'it is going under' },
+              { action: 'share', of: seen.id, ...(PICK ? { pick: true } : {}), minutes: 5, because: 'it is going under' },
               { tick, x: giver.x, y: giver.y, visible: obs.others.map((o) => o.id) },
             );
             const target = rt.sim.bodies.find((b) => b.id === seen.id);
@@ -173,6 +203,7 @@ async function run(seed: number): Promise<void> {
               // A previous errand replaced by this one is closed as such.
               if (errand && errand.giver === giver) close('replaced');
               giver.intent = verdict.intention;
+              lastAsk.set(giver.id, { of: seen.id, tick });
               errand = {
                 giver, of: target, intent: verdict.intention, startTick: tick, distance: seen.distance,
                 walked: false, recent: [],
@@ -198,6 +229,19 @@ async function run(seed: number): Promise<void> {
           giverE: Number(energyFraction(errand.giver).toFixed(2)),
           ofE: Number(energyFraction(errand.of).toFixed(2)),
           tiles: Number(Math.hypot(errand.of.x - errand.giver.x, errand.of.y - errand.giver.y).toFixed(1)),
+          // Where the body actually is, what it holds and whether it has
+          // stopped to work: an errand that never delivers is explained by
+          // these fields, not by the verb alone.
+          at: [Number(errand.giver.x.toFixed(1)), Number(errand.giver.y.toFixed(1))],
+          goal: [errand.giver.goalX, errand.giver.goalY],
+          engaged: errand.giver.engaged,
+          hand: Math.round(errand.giver.handKcal),
+          handFor: errand.giver.handFor,
+          // A person in somebody's arms cannot take a meal from a pair of
+          // hands: an errand naming them can never be carried out, and the
+          // trace has to say so instead of leaving it to be guessed.
+          ofCarried: errand.of.carriedBy,
+          ofCause: errand.of.cause,
         }));
       }
     }
@@ -218,13 +262,31 @@ async function run(seed: number): Promise<void> {
     // An errand ends when the order is no longer on the body (the walk is over,
     // the order expired, or another decision took the body elsewhere) or when
     // the person it was for is dead. Why it ended is the honest column.
-    if (errand && errand.giver.intent !== errand.intent) {
+    // A gathered meal outlives the sentence that asked for it: the order lives
+    // `INTENT_MINUTES`, the pick and the walk may take longer, and the errand
+    // then lives in the hands (`handFor`) or in the walk (`shareOf`). Closing it
+    // when the sentence ends would charge the mechanism for its own patience.
+    const carried = PICK && errand != null
+      && (errand.giver.handFor === errand.of.id || errand.giver.shareOf === errand.of.id);
+    if (errand && errand.giver.intent !== errand.intent && !carried) {
       // Past its own life the order is over whatever is standing where it was:
       // a group that agrees afterwards is not taking anything away.
       // The harness asks on a four-minute grid; the world steps in sub-minute
       // increments (`issuedAt` 5960.05 measured), so an order that ran out at the
       // very minute the grid reads is already over: `>=`, not `>`.
-      if (tick >= errand.intent.until) close('expired');
+      // A person who ate on their own before the meal was ready is not a lost
+      // errand: the order named somebody who was going under, and by the time
+      // the handful existed they were not. That is the world, and the column
+      // says so instead of charging the mechanism for it (measured 2026-12-07:
+      // seeds 7 and 99, both recovered at the patch before the pick).
+      if (energyFraction(errand.of) >= BODY.SHARE_RECEIVER_BELOW) close('target-recovered');
+      else if (tick >= errand.intent.until) {
+        // An order that ran out with the person still failing: the last steps
+        // say whether the body was walking, gathering or carrying when the
+        // sentence ended, so the column is explained and not merely counted.
+        if (TRACE) console.log(JSON.stringify({ seed, expired: errand.recent }));
+        close('expired');
+      }
       else if (errand.giver.intent !== null) {
         // What took the body's errand away from it, so the column is not a guess:
         // the verb, and whether it came from a group (`sharedBy`) or from another
@@ -270,7 +332,7 @@ async function run(seed: number): Promise<void> {
     seed,
     days: Number((rt.row.tick / WORLD.MINUTES_PER_DAY).toFixed(1)),
     cpuSeconds: Math.round((Date.now() - started) / 1000),
-    sharing: OFF ? 'off' : 'named',
+    sharing: OFF ? 'off' : PICK ? 'named-pick' : 'named-store',
     asks,
     offers,
     refused: Object.fromEntries([...refused.entries()].sort()),
@@ -280,6 +342,10 @@ async function run(seed: number): Promise<void> {
     kcal: Math.round(kcal),
     namedFed,
     wrongMouth,
+    picked,
+    pickedKcal: Math.round(pickedKcal),
+    pickedNamed,
+    pickedOther,
     outcomes: Object.fromEntries([...outcomes.entries()].sort()),
     namedTiles: Number(meanTiles.toFixed(1)),
     totalDebtKcal: Math.round(totalDebt),

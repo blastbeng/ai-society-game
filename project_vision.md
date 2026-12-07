@@ -8270,3 +8270,81 @@ field in the snapshot, no change to `exchange`, to the ledger or to the digest.
 for a named person; nobody chooses companions by what they owe; obligation and
 property remain unwritten — one mechanism each, and each to be measured before it
 is built.
+
+## Session 117 — a gift can be gathered for a person, and a name is not a rank (2026-12-07)
+
+**The decision.** The will may now order a `share` to be **gathered** for the
+person it names (`Intention.pick`), not only handed out of the giver's own store.
+The reason is the same one sessions 113–116 followed: the *choices* belong to the
+mind and the *limits* to the body, and until this unit the mind could choose whom
+to feed but not how the meal was paid for — a gift to a body whose store was at
+its floor was impossible (`hasSomethingToGive`), and every gift cost the giver its
+reserve. A capability, not knowledge: nothing is stored about *why* a person is
+fed, no duty, no promise, no debt is created by a picked meal, and the person is
+a bare id the observation carried.
+
+**`Body.handFor` is runtime state, never a record.** The name on the hands is one
+nullable id beside `handKcal` and `shareOf`, in the snapshot and in the digest,
+and it is dropped the moment it stops meaning a living body going under
+(`eatFromHand`, the post-step pass, `keepFor`, `decide`) and by both death paths.
+A name is a claim on *this* handful, never a relationship: it does not enter
+`bonds`, is not chronicled as a rank, and cannot survive the hands being empty
+except while the meal is being gathered (`gatheringFor` — the one witness that
+distinguishes "walking to somebody with nothing to give" from "standing on the
+ground gathering their meal").
+
+**Precedence, stated once.** A named person comes before a creditor: `keepFor`
+keeps the named claim out of what the reflex left at the patch and only then
+considers a debt; the carrier walks to the named person (section 6b of `decide`)
+before the `'repay'` walk; the hand pass pays the named person first. The
+"never twice out of one handful" rule stays a rule about **debts** — a meal the
+reflex already divided at the patch is not owed again — and does not apply to a
+name, because a name is not a debt but the claim the order itself created.
+
+**What the measurement found, and what was rewritten.** The first run of the new
+path delivered **0 meals out of 3 errands, all `expired`**. The post-step hand
+pass treats empty hands as no name on them, which is right for a body walking to
+somebody with nothing and wrong for a body that has been sent to *gather*: the
+name was cleared on the very first step, the handful was kept for nobody, and the
+gift was never paid. `gatheringFor()` is the fix and it reads only state the pick
+itself leaves (the name on the hands, the same name on the errand, the work in
+hand). A second defect was found by the same trace on seed 7: the reflex that
+divides a handful at the patch (`handOver`) set `handed != null`, and the old
+`kept = handed ? 0 : keepForDebt(...)` left **nothing** for the person the mind
+had named — an order defeated by a reflex. `keepFor` now takes `sharedAtPatch`
+and applies it to the creditor branch only.
+
+**Measured** (60 days, gateway off, Node 24 — the workstation; the suite and the
+build stay CI-only and numbers are not compared across Node majors),
+`npx tsx scripts/measure-share-named.ts --days 60 --seeds 1234,42,7,99 --pick`,
+against the same four seeds in the session-115 store mode:
+
+| seed | mode | offers | picked | picked kcal | to the named | wrong mouth | alive | mean / min energy | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | **pick** | 35 | **2** | **173** | **2** | **0** | 17 | 0.414 / 0.169 | 1 hypothermia |
+| 1234 | store | 32 | — | — | 7 gifts (2 413 kcal) | 0 | 18 | 0.515 / 0.265 | 0 |
+| 42 | pick | 4 | 0 | 0 | 0 | 0 | 18 | 0.981 / 0.958 | 0 |
+| 7 | pick | 4 | 0 | 0 | 0 | 0 | 18 | 0.984 / 0.963 | 0 |
+| 99 | pick | 4 | 0 | 0 | 0 | 0 | 18 | 0.979 / 0.884 | 0 |
+
+The errands on seed 1234 close `fed-gathered 2, target-recovered 4, expired 3,
+still-walking 1`. **No survival gain is claimed**: the picked run keeps the band
+hungrier and loses one body to cold (17 living, one hypothermia death against 18
+and none), because gathering for somebody keeps a body on the patch and on the
+road instead of on its own needs. What the unit buys is that a gift no longer has
+to cost the giver its reserve, and that the choice of whom stays the mind's.
+
+**What it costs.** One field in the body (state + digest + view + both death
+paths + `normalizeBody` and the two constructors), one optional field in the
+intention and its schema plus one refusal reason (`no-person`), one branch in
+`pursueIntent`, one witness function, a rewritten `keepFor`, one helper that is
+the single place a meal leaves the hands (`payFromHand`), one seek block in
+`decide`, one arrival branch in `stepBodies`, one line in the SYSTEM prompt, one
+test file (15 cases) and one harness mode. No new parameter, no new store, no new
+record, no change to `exchange` or to the ledger.
+
+**What is deliberately not there yet.** A picked meal still waits `HAND_SEEK_TILES`
+and no further (a person who has gone far is not a reason to abandon the ground a
+body lives on); nobody chooses companions by what they owe; obligation and
+property remain unwritten — one mechanism each, each to be measured before it is
+built.

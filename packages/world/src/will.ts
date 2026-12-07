@@ -65,6 +65,19 @@ export interface Intention {
    * verb, and absent for a share that names a place instead.
    */
   of?: string;
+  /**
+   * Whether a `share` should be *gathered* for the person it names instead of
+   * handed out of the giver's own store (S4, session 117).
+   *
+   * A gift used to be one thing only: matter leaving the store the giver happens
+   * to carry, which costs the giver its own reserve. A mind may instead ask for a
+   * meal to be picked *for* that person: the body walks to a patch, keeps part of
+   * the handful in its hands and takes it to them, so what reaches the mouth is
+   * fresh matter and the giver's store is not opened. The verb is the same and the
+   * choice of whom stays the mind's; only where the meal comes from changes. Absent
+   * for every other verb, and absent when the meal is to come out of the store.
+   */
+  pick?: boolean;
   minutes: number;
   /** The model's own short reason, kept in the journal and in the sheet. Never read by the engine. */
   because: string;
@@ -116,6 +129,10 @@ export const IntentionSchema = z.object({
   // against the ids the observation actually carried, so a claim about a person
   // the mind never saw is refused rather than walked at.
   of: z.string().min(1).max(64).nullish(),
+  // Whether a `share` is a meal *picked* for the named person rather than matter
+  // taken out of the giver's own store (S4, session 117). It means nothing for
+  // another verb, so it is kept only where it can act.
+  pick: z.boolean().nullish(),
   // A long duration is clamped by `parseIntention`, not refused: the model is
   // asking for "a while", and a while is the parameter's business.
   minutes: z.number().finite().min(1).max(600).optional(),
@@ -159,6 +176,9 @@ export function parseIntention(
     } else if (x === null || y === null) {
       return { intention: null, reason: 'no-place' };
     }
+    // A meal gathered *for* somebody needs somebody to gather it for: `pick`
+    // with only a place names no person whose meal it would be.
+    if (v.pick && of == null) return { intention: null, reason: 'no-person' };
   }
   // `settle` names a place to live on, and the whole point of it is that the
   // place is further away than a stroll: the radius that keeps an ordinary
@@ -178,6 +198,7 @@ export function parseIntention(
       // The named person belongs to the `share` verb: another action carrying
       // one would be a sentence the body layer ignores, so it is not kept.
       ...(v.action === 'share' && v.of != null ? { of: v.of } : {}),
+      ...(v.action === 'share' && v.of != null && v.pick ? { pick: true } : {}),
       minutes,
       because: v.because || '',
       issuedAt: ctx.tick,
@@ -347,7 +368,7 @@ const SYSTEM = [
   'Rules: x and y are the place to walk to, if the action needs one; give both or neither; they are world tile coordinates, near the body you are given.',
   'wander needs a place; idle needs none; drink, forage, shelter and sleep find their own place unless you name one; nurse needs the place of the body to be nursed.',
   'others[] is what your eyes tell you of the people around you. `condition` is the physical state of a person you can see (0..1 stores: energy is the food in the body, water, warmth, health, injury) and `failing` is true when their food store is under the floor where the world calls a body failing. A person you only heard has no condition.',
-  'share feeds one person from your own store. Name that person by their id in `of`, or name the place they stand at in x and y; a person you named is the one fed, never another nearer mouth. The world refuses a gift from a body that is itself going under, and gives nothing to a body that is not failing.',
+  'share feeds one person. Name that person by their id in `of`, or name the place they stand at in x and y; a person you named is the one fed, never another nearer mouth. Set \"pick\": true to have a meal gathered for that person out of the ground instead of taken out of your own store: the body picks, keeps part of the handful in its hands and carries it to them. The world refuses a gift from a body that is itself going under, and gives nothing to a body that is not failing.',
   'Use only what the observation says. Do not invent food, water, people or places. Survival of the body is the first consideration, its comfort the last.',
 ].join('\n');
 

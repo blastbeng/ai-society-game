@@ -11,8 +11,29 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 117): **a mind can ask for a meal to be picked for
+  the person it named.** Sessions 114–115 gave the will a `share` that names a
+  person, but the gift could only come out of the giver's own store: an order to a
+  body with nothing above its own floor died at `hasSomethingToGive`, and a gift
+  always cost the giver its reserve. A `share` may now carry `"pick": true`: the
+  body walks to a patch, keeps part of the handful in its hands for that person
+  (`Body.handFor` — the name on the hands, runtime state in the snapshot and the
+  digest), carries it to them and hands it over, so what reaches the mouth is
+  fresh matter and the store is never opened. The named person is walked to first
+  (within `HAND_SEEK_TILES`) and paid before any creditor's account; the name is
+  dropped the moment the person is dead, recovered or the hands are empty, so a
+  name can never hold a meal hostage, and one pair of hands carries one person's
+  meal. Measuring it found and closed two defects: the post-step hand pass cleared
+  the name on the first step (the hands are still empty while the body gathers, so
+  the handful was kept for nobody — 3 of 3 errands delivered nothing) and a reflex
+  dividing the handful at the patch left nothing for the person the mind had named.
+  Measured (60 days, gateway off, Node 24, harness asking one body an hour):
+  seed 1234 → **35 offers, 2 meals picked (173 kcal), both to the named person, 0
+  to a wrong mouth**; the store control on the same seed → 7 gifts (2 413 kcal), 7
+  named mouths. **No survival gain is claimed**: 17 living and one hypothermia
+  death against 18 and none for the store run.
 - Added (2026-12-07, session 116): **a carried meal is taken to the one it is
-  owed.** Session 113 gave a debtor's hands a store, but nothing made the carrier
+  owed. Session 113 gave a debtor's hands a store, but nothing made the carrier
   *go* to the creditor: the meal was handed over only where a forage or a meeting
   happened to bring the two together, so an account with somebody standing across
   the band waited in the hands until chance. A body that owes, is not itself
@@ -1011,6 +1032,92 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-07, session 117 — a meal can be picked for the person a mind named
+
+**What was wrong.** The will could name the person to feed (session 115), but the
+gift was one thing only: matter leaving the store the giver happens to carry. An
+order given to a body whose store was at its own floor died at
+`hasSomethingToGive`, and a gift always cost the giver its reserve. Measured on
+the shipped engine before writing anything, the gap was the whole unit: with the
+old store path, the pick did not exist at all, and the harness's `--pick` mode had
+nothing to ask for.
+
+**What was built.** `Intention.pick` (`zod`, `nullish`, kept only for a `share`
+that names a person; `pick` with a place and no person is refused as
+`no-person`). When the order is taken and the hands are free, the body is sent to
+gather (`pursueIntent`, `'share'` case): it scans for a walkable patch with food,
+puts the person's id on `Body.handFor` and on `shareOf`, and orders `forage`. At
+the end of the gather, `keepFor` keeps the named person's part of the handful
+**before** any creditor's, out of what the reflex left at the patch — a debt is
+kept once and never twice, a name is the claim the order created. The carrier
+walks to the person (`decide` section 6b, `HAND_SEEK_TILES` 24, room and
+failing checks), and on arrival the meal leaves the hands through `payFromHand`
+(`exchange`, at most `SHARE_MAX_KCAL` a step, the event marked `keptFor`), never
+from the store. A name that no longer means a living body going under is dropped
+in every place it is read (`eatFromHand`, the post-step pass, `keepFor`,
+`decide`), and both death paths clear it. Conserved to the calorie, and the
+`keptFor` marker is what the chronicle and the harness read to tell a picked meal
+from a debt settled.
+
+**The defect the measurement found.** The first run of the new path delivered
+**0 meals out of 3 errands, all `expired`**. Tracing the errand step by step
+(`at`, `goal`, `engaged`, `hand`, `hand`-for) showed the name dropped on the very
+first step: the post-step hand pass treats "no meal in the hands" as "no name on
+them", and while a body is gathering the hands are legitimately empty until the
+patch is picked. `gatheringFor()` is the witness (name on the hands, same name on
+the errand, the work in hand), and the pass now keeps the name while the meal is
+being gathered. A second defect surfaced on seed 7: a reflex dividing the handful
+at the patch (`handOver`) set `handed != null`, and the old `kept = handed ? 0 :
+keepForDebt(...)` left **nothing** for the person the mind had named — the order
+was defeated by a reflex. `keepFor(body, available, bodies, sharedAtPatch)` now
+keeps the named claim out of what the reflex left, and applies the
+"never twice out of one handful" rule to a **debt** only.
+
+**The numbers.** `npx tsx scripts/measure-share-named.ts --days 60 --seeds
+1234,42,7,99 --pick`, gateway off, Node 24 (the workstation; the suite and the
+build remain CI-only, and numbers are not compared across Node majors), and the
+same four seeds in the session-115 store mode as the control:
+
+| seed | mode | offers | picked | picked kcal | to the named | wrong mouth | outcomes | alive | mean / min energy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | **pick** | 35 | **2** | **173** | **2** | **0** | fed-gathered 2, target-recovered 4, expired 3, still-walking 1 | 17 | 0.414 / 0.169 |
+| 1234 | store | 32 | — | — | 7 gifts (2 413 kcal) | 0 | fed 7, target-recovered 6, expired 1, replaced 1 | 18 | 0.515 / 0.265 |
+| 42 | pick | 4 | 0 | 0 | 0 | 0 | — | 18 | 0.981 / 0.958 |
+| 42 | store | 4 | — | — | 0 | 0 | — | 18 | 0.981 / 0.958 |
+| 7 | pick | 4 | 0 | 0 | 0 | 0 | target-recovered 2 | 18 | 0.984 / 0.963 |
+| 7 | store | 3 | — | — | 1 (367 kcal) | 0 | fed 1 | 18 | 0.964 / 0.874 |
+| 99 | pick | 4 | 0 | 0 | 0 | 0 | target-recovered 1 | 18 | 0.979 / 0.884 |
+| 99 | store | 7 | — | — | 1 (93 kcal) | 0 | fed 1, target-recovered 2 | 18 | 0.980 / 0.961 |
+
+Reading: on the one seed where the band is hungry enough for the mechanism to
+fire, **both harvested meals reached the person the mind named and neither went to
+a wrong mouth**, and the store was never opened for them. The pick is slower by
+nature — a `FORAGE_MINUTES` gather plus the walk — so the person often eats on
+their own first (`target-recovered` is the largest closing column), and three of
+four seeds offer almost nothing (4 failing-in-sight hours in 60 days). The one
+store gift on the pick run fed a mouth other than the named one: the older path
+still pays the emptiest mouth in reach at the handover, which is why the unit is
+about the hands, not about replacing the store gift.
+
+**Honest limit, recorded.** **No survival gain is claimed.** The picked run on
+seed 1234 ends with **17 living and one hypothermia death** against 18 and none
+for the store run, with a lower mean energy (0.414 against 0.515): gathering for
+somebody keeps a body on the patch and on the road instead of on its own needs.
+What the unit buys is that a gift no longer has to cost the giver its reserve, and
+that the choice of whom stays the mind's.
+
+**Tests.** `packages/world/test/share-kept.test.ts` (15 cases): `pick` refused
+without a person and for an id the observation never carried; a picked order sends
+the body to gather with the name on its hands and leaves the store untouched; a
+superset order still leaves from the store; a body going under gathers for nobody;
+the handful keeps the named person's part and nothing reaches their mouth yet; the
+carrier walks to the named person and not beyond `HAND_SEEK_TILES`; the meal goes
+to the named person only, the two stores agreeing to the kcal; a recovered person
+is not a claim on the carrier's food; one person's meal never feeds another
+failing mouth; **the name survives an empty hand while the meal is being
+gathered** (the defect, pinned); **the handful is kept from the order to the end**;
+and a second order waits while the hands carry the first person's meal.
 
 ### 2026-12-07, session 116 — a carried meal is taken to the one it is owed
 
