@@ -991,6 +991,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // the seed and these marks, so the herd on the screen is the herd the feet
       // standing there would find, and a meal is a fact the world keeps.
       herds: rt.sim.herds,
+      // The heaps the band has raised: the map draws what stands on the ground
+      // from these records, so the shelter a body walks into on the screen is
+      // the shelter the body layer reads on the tick. No kind is written in the
+      // code — `kindId` is the id of the concept the world invented.
+      structures: rt.sim.structures,
       // The place the world reports as current and every place it holds or has
       // left (S6): the ground a group keeps its life on, each with the world's
       // own dates. Since session 119 a world can hold more than one at once, so

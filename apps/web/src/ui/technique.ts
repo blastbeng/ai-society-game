@@ -16,7 +16,7 @@
  * never a number.
  */
 
-import { worldTime, type ConceptView, type Origin, type TechniqueView } from '@ais/world';
+import { worldTime, type ConceptView, type Effect, type Origin, type TechniqueView } from '@ais/world';
 import { dict, type Lang } from '../i18n';
 import type { PersonRef } from './chronicle';
 
@@ -156,10 +156,22 @@ export function describeConcept(
   const when = view.conditions.length > 0
     ? view.conditions.map((c) => conditionText(lang, c)).join(' · ')
     : t.conceptAlways;
+  // What the record does, in the record's own quantities. A `create` raises a
+  // mass of matter over a footprint, and the card says exactly that — how many
+  // kilograms, how wide — because what the heap is *called* is a word the world
+  // invented and the Codex shows it as the record's own name, never supplies one.
+  const effectText = (e: Effect): string => {
+    if (e.op === 'modifier') {
+      return `${outcomeLabel(t, e.outcome)} ${t.conceptYields} ×${e.factor} ${t.conceptFor} ${Math.round(e.minutes)} min`;
+    }
+    if (e.op === 'create') {
+      const unit = e.spanTiles === 1 ? t.conceptTile : t.conceptTiles;
+      return `${t.conceptRaises} ${e.matterKg} kg ${t.conceptOver} ${e.spanTiles} ${unit}`;
+    }
+    return `${t.conceptUsesUp} ${e.amount}${STORE_UNIT[e.target] ?? ''}`;
+  };
   const then = view.effects.length > 0
-    ? view.effects.map((e) => (e.op === 'modifier'
-      ? `${outcomeLabel(t, e.outcome)} ${t.conceptYields} ×${e.factor} ${t.conceptFor} ${Math.round(e.minutes)} min`
-      : `${t.conceptUsesUp} ${e.amount}${STORE_UNIT[e.target] ?? ''}`)).join(lang === 'it' ? ' e ' : ' and ')
+    ? view.effects.map(effectText).join(lang === 'it' ? ' e ' : ' and ')
     : t.conceptNoEffect;
   const cost = view.cost.length > 0
     ? view.cost.map((c) => `${c.amount}${STORE_UNIT[c.target] ?? ''}`).join(' · ')

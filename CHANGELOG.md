@@ -11,6 +11,49 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-07, session 124): **matter can be raised.** Unit 3 of the
+  real-world programme gives `create` — the interpreter's third operation — its
+  first consumer: a rule whose effect is `{ op: 'create', record: 'structure',
+  matterKg, spanTiles }` is now a thing a body can **do**. A body that holds such
+  a record takes the errand on (`Body.raising`, state, in the snapshot and the
+  digest), walks to the ground it can raise on and lifts the earth for the hours
+  the mass costs (`KG_PER_MINUTE` 20, so 600 kg is half an hour and the 9 600 kg
+  ceiling is a day); when the hours are paid the heap is in the world
+  (`SimState.structures`, handed to the body layer by reference like the picks and
+  the herds) and the chronicle records the act. Nothing is authored: there is no
+  `hut`, no `wall`, no cost table. The **mass is taken, not conjured** — a ledger
+  per tile, bounded by that tile's own `MaterialDef.massKgPerM3` (rock 1 800, peat
+  600, snow 400 kg/m³) and by `TAKE_DEPTH_M` 0.3, so rock raises a heavier heap
+  than peat and a heap of snow holds nothing; the **height is a heap's**, a cone
+  on its own base (`3·V/A`) capped by the 35° angle of repose, so a narrow heavy
+  heap stands higher than a broad one of the same mass; and the **lee is derived,
+  not written** — `shelter = height / FULL_SHELTER_M` (2.2 m) falling off linearly
+  over `REACH_TILES` (2), the *maximum* over the heaps standing there and never a
+  sum, read through the same `LocalSense.shelter` a wood and a lee slope feed, so
+  `metabolize` cuts the wind with it without knowing a structure exists. The
+  ground refuses what physics refuses (`water`, `steep`, `no-matter`, `occupied`);
+  a refused site is recorded as a **realisation of the rule** (`noteRaising` →
+  `settleAdoption`, the same arithmetic a modifier window uses), so an idea that
+  asks for a heap the planet cannot supply is rejected by the world and a body
+  that never tries collects no evidence either way. The will gains the verb
+  `build`, gated by the same `canRaise` the reflex layer uses (`no-rule`), and the
+  prompt's closed list is now built from `INTENT_ACTIONS` so a verb cannot exist in
+  one place and not the other. On screen: the World drawer's matter block (heaps,
+  earth moved, tallest — quantities, never a name), a `build` badge with its own
+  glyph, the chronicle kind *Matter raised* with a story in kilograms, metres and
+  tiles, and the Codex card of a `create` record read as *raises N kg over M
+  tiles*; both languages. The audit found and fixed **three defects by reading**:
+  `startRaising` was called with the firing's kilogram count where a site belonged
+  (a type error that would have refused to compile), the Codex card assumed every
+  effect was a `consume` (a `create` would have rendered `undefined`), and a
+  snapshot written before this unit had no `raising` key on its bodies
+  (`normalizeBody` now defaults it and rejects a corrupt errand). **Declared**
+  (README §8): the take is a ledger and the elevation field is not lowered yet;
+  the heap is not drawn as a sprite yet; a `create` rule proves the ground
+  accepted the heap, not that its lee is worth the hours; the deterministic
+  proposer does not yet propose a `create`. Pinned by
+  `packages/world/test/structure.test.ts` (**8 groups, 14 cases**) and the
+  save/reload case of `apps/server/test/sim.test.ts`.
 - Added (2026-12-07, session 123): **the food chain has its second link.** The
   biosphere was half a biosphere — the flora grew and the band ate it, and nothing
   else existed: no grazing, no prey, no predator, no animal on the map. Unit 2 of

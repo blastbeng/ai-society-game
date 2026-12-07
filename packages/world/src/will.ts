@@ -35,8 +35,15 @@ import { weatherCategory, windCompass } from './weather';
  * patch somebody was picking. The verb names the *place of the person to be
  * fed*, never the amount and never the virtue: the body walks there, and what
  * leaves its store is what the body layer's own rules allow.
+ *
+ * `build` is the construction capability (session 124): the body raises matter
+ * on the ground it names. The verb is *capability*, empty on its own — a body
+ * that holds no rule whose effect is `create` cannot build anything, and the
+ * validator refuses the verb with `no-rule` instead of letting a mind ask for
+ * something the world has no way to make. What is raised, how heavy and over
+ * what footprint is on the record, not on the verb: the verb only says *here*.
  */
-export const INTENT_ACTIONS = ['idle', 'wander', 'settle', 'drink', 'forage', 'sleep', 'shelter', 'nurse', 'share'] as const;
+export const INTENT_ACTIONS = ['idle', 'wander', 'settle', 'drink', 'forage', 'sleep', 'shelter', 'nurse', 'share', 'build'] as const;
 
 /**
  * The verbs a *group* may be asked about: the same list minus `share`.
@@ -153,7 +160,19 @@ export interface IntentionVerdict {
  */
 export function parseIntention(
   raw: unknown,
-  ctx: { tick: number; x: number; y: number; group?: boolean; visible?: readonly string[] },
+  ctx: {
+    tick: number;
+    x: number;
+    y: number;
+    group?: boolean;
+    visible?: readonly string[];
+    /**
+     * Whether this body holds a rule that raises matter (`canRaise`). A `build`
+     * without one is not a valid intention but a sentence about an ability the
+     * body does not have, and it is refused with `no-rule`.
+     */
+    canRaise?: boolean;
+  },
 ): IntentionVerdict {
   const parsed = IntentionSchema.safeParse(raw);
   if (!parsed.success) return { intention: null, reason: 'schema' };
@@ -179,6 +198,12 @@ export function parseIntention(
     // A meal gathered *for* somebody needs somebody to gather it for: `pick`
     // with only a place names no person whose meal it would be.
     if (v.pick && of == null) return { intention: null, reason: 'no-person' };
+  }
+  // `build` needs a place — matter is raised somewhere — and a body that holds
+  // no raising record has no way to raise anything at all.
+  if (v.action === 'build') {
+    if (x === null || y === null) return { intention: null, reason: 'no-place' };
+    if (!ctx.canRaise) return { intention: null, reason: 'no-rule' };
   }
   // `settle` names a place to live on, and the whole point of it is that the
   // place is further away than a stroll: the radius that keeps an ordinary
@@ -362,11 +387,15 @@ export function observe(world: BodyWorld, body: Body, tick: number, band?: reado
 const SYSTEM = [
   'You are the will of one human body in a simulated world. You are not a narrator and you do not speak to anyone.',
   'The body\'s reflexes already handle thirst, cold, a crying child and sleep debt: you choose what it does with a body that is not failing.',
-  'Choose exactly one action from this closed list: idle, wander, drink, forage, sleep, shelter, nurse, share.',
+  // The list is the code's own: a verb added to `INTENT_ACTIONS` appears in the
+  // prompt without a second place to keep in step, and a verb the validator
+  // refuses is never asked for.
+  `Choose exactly one action from this closed list: ${INTENT_ACTIONS.join(', ')}.`,
   'Reply with one JSON object and nothing else, with exactly these keys:',
   '{"action":"<one of the list>","x":<tile coordinate or null>,"y":<tile coordinate or null>,"of":"<a person id or null>","minutes":<1-20>,"because":"<a short physical reason>"}',
   'Rules: x and y are the place to walk to, if the action needs one; give both or neither; they are world tile coordinates, near the body you are given.',
   'wander needs a place; idle needs none; drink, forage, shelter and sleep find their own place unless you name one; nurse needs the place of the body to be nursed.',
+  'build needs a place, and it works only if this body holds a record whose effect raises matter: the body walks there and lifts the earth into a heap, which takes hours of its own labour and gives it a lee from the wind. Asking to build without such a record is refused.',
   'others[] is what your eyes tell you of the people around you. `condition` is the physical state of a person you can see (0..1 stores: energy is the food in the body, water, warmth, health, injury) and `failing` is true when their food store is under the floor where the world calls a body failing. A person you only heard has no condition.',
   'share feeds one person. Name that person by their id in `of`, or name the place they stand at in x and y; a person you named is the one fed, never another nearer mouth. Set \"pick\": true to have a meal gathered for that person out of the ground instead of taken out of your own store: the body picks, keeps part of the handful in its hands and carries it to them. The world refuses a gift from a body that is itself going under, and gives nothing to a body that is not failing.',
   'Use only what the observation says. Do not invent food, water, people or places. Survival of the body is the first consideration, its comfort the last.',

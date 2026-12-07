@@ -9176,3 +9176,117 @@ the fauna layer.
 
 **The next unit is 3, the construction capability**, and `create`/`bind` finally get
 their consumer.
+
+## Session 124 — unit 3: the construction capability, and a heap whose lee is derived (2026-12-07)
+
+**What this session is.** Unit 3 of §"The real-world programme (canonical,
+2026-12-07)": the interpreter's `create`/`bind` operations get their first
+consumer. The audit of session 120 found the ontology's third operation with no
+reader — a world could *say* a rule creates a record and nothing in the body layer
+would ever do it — and wrote the "done" clauses down so this session could not
+choose easier ones. It closes them: a body holding such a rule **raises matter**,
+the world stores the heap, and the heap changes the body's physiology without
+anybody knowing a structure exists.
+
+**What the world gained.** `packages/world/src/structure.ts` (a new module, one
+concern like `pick.ts`): the `Structure` record, the matter ledger, the cone
+height, the shelter falloff and the ground's refusals. Wiring: an `Effect`
+variant `{ op: 'create', record: 'structure', matterKg, spanTiles }` that the
+interpreter parses and accepts alongside the modifiers; `Firing.creates` so
+`fireTechniques` can tell a rule that *does* from a rule that *modifies*; a
+`Body.raising` errand that is state (in the snapshot and in the digest); the
+`build` verb in the will, gated by the same `canRaise` the reflex uses; and the
+heap on the map's *state* (`SimState.structures`), in the API, in the World
+drawer and in the chronicle.
+
+**D17 — a `create` effect names one record kind, and no noun.** `record` may only
+be `'structure'`; `matterKg` and `spanTiles` are bounded by `STRUCTURE`. There is
+no `hut`, no `wall`, no enum of things, no table of costs by kind, and a
+structure's `kindId` is the label of the concept that raised it — the world's own
+word or nothing. Anything richer (what a heap is *for*) is a property the world
+will invent later as another effect on the same record, never a branch here. A
+rule that asks for a record kind the engine does not carry is refused with a
+`schema` realisation, not coerced.
+
+**D18 — matter is taken, not conjured; the ledger is per tile and the height is a
+heap's.** A raise is paid out of the ground it stands on and the ring around it:
+`MaterialDef.massKgPerM3` × `TAKE_DEPTH_M` 0.3 over the footprint grown by
+`GATHER_REACH_TILES` 2, so rock raises a heavier heap than peat and snow raises
+almost nothing. The height is a **cone on its own base** (`3·V/A`) capped by the
+35° angle of repose and by `MAX_HEIGHT_M` — a narrow heavy heap stands higher
+than a broad one of the same mass, and a broad light one is a mound. The first
+design (a flat slab of `TAKE_DEPTH_M` over the footprint) could never stand higher
+than the depth it was scratched from: a heap of one tile of soil was 30 cm of mud,
+which is why the cone and the gather ring exist. The take is recorded as a ledger
+(`taken[]`) and **the elevation field is not lowered yet** — declared debt, README
+§8: the next unit either lowers the ground or the ledger stays a bill.
+
+**D19 — the lee is derived, never written, and it is a *maximum*, never a sum.**
+`shelter = height / FULL_SHELTER_M` (2.2 m) falling off linearly over
+`REACH_TILES` 2, read through `LocalSense.shelter` — the same field a wood and a
+lee slope feed — so `metabolize` cuts the wind with it and does not know a
+structure exists. Two heaps side by side give the taller one's lee, not the sum:
+shelter is a fact about the air at a point, and adding walls does not add wind
+that is not there. This is the *one* physical hook of the unit; every future
+effect of a structure must enter through a sense field the same way, or it is
+content.
+
+**D20 — the trial of a `create` rule is the interpreter's own arithmetic.** A site
+the ground refuses (`water`, `steep`, `no-matter`, `occupied`) is recorded through
+`noteRaising` → `settleAdoption`, the function a modifier window already uses, with
+the reasons `'effect'` / `'no-effect'` / `'schema'`: asking for a heap the planet
+cannot supply is a rule rejected **by the world**, and a body that never tries
+collects no evidence either way. `fireTechniques` charges a create rule the work
+it costs as its cooldown (`tick + work`), so a rule is not re-fired every two
+minutes to pile up heaps.
+
+**Verdicts of the audit (kept / fixed / rewritten / deleted, with the reason).**
+- **Kept**: `ontology.ts`'s interpreter — `create` fitted as one more `Effect`
+  with no new machinery, and the modifier path is untouched.
+- **Fixed (three defects, found by reading, before CI)**: `startRaising` was
+  called with a kilogram count in the `site` slot (a type error that would have
+  refused to compile); the Codex card in `apps/web/src/ui/technique.ts` assumed
+  every effect was a `consume` and would have rendered `create` as `undefined`;
+  `normalizeBody` had no story for a snapshot body without `raising`, so a legacy
+  save would have carried `undefined` into the errand logic.
+- **Rewritten**: nothing wholesale. The heap physics was rewritten **before** it
+  shipped (slab → cone, session 123's pre-ship audit), which is the same verdict
+  recorded here because it is the shape of the module that landed.
+- **Deleted**: no module. `STRUCTURE.STEP_*`-style numbers that nothing read were
+  avoided at authoring time rather than deleted afterwards.
+
+**What this session does not do (declared, not hidden).**
+- **The heap is not drawn on the map yet.** It exists in the state, the drawer and
+  the chronicle; `StructureView` already carries `x`, `y`, `spanTiles`, `heightM`,
+  `since` for the sprite. A world a player looks at shows no heap — declared in
+  README §8 as debt, and the first item of the next unit.
+- **The ground is not lowered by the ledger.** A tile that has given 3 240 kg of
+  rock still reports its old elevation. Physically this is a bill unpaid; the
+  ledger is the state that makes paying it possible.
+- **A `create` rule proves the ground accepted the heap, not that its lee was
+  worth the hours.** The trial measures the act, never its utility: utility is
+  what made a body survive, and that arrives with the policy (S5).
+- **The deterministic proposer does not yet propose a `create`.** A body can only
+  *do* a rule it already holds; the invention of one is unit 4's business, and the
+  reflex learns quickly that the verb exists (`INTENT_ACTIONS`) and otherwise does
+  not use it.
+
+**Verification.** `packages/world/test/structure.test.ts` (new, **8 groups, 14
+cases**): the interpreter accepts a well-formed `create` and refuses a missing or
+out-of-bounds one; the matter ledger gives a different mass per material; the cone
+stands higher on a narrower base and never past the repose; two heaps give the
+maximum lee and the lee falls off with distance; water, steep ground, an islet of
+too little matter and an occupied tile are refused with their own reason; a heap
+warmed by a lee keeps the core > 0.1 °C above the same body in the open over 60
+minutes (`metabolize`); `decide` → `startRaising` → `stepBodies` completes and
+emits **exactly one** `'structure'` event; a body with no rule abstains; and the
+same seed re-derives the same heap through `normalizeStructure`.
+`apps/server/test/sim.test.ts` proves a heap survives a save and a reload with the
+same digest and that a snapshot written before `structures` reads as `[]`. The
+suite runs only in GitHub Actions CI; the run of this commit is recorded in
+`README.md` §"Verifications" once green.
+
+**The next unit is 4**, and it is the other half of this one: drawing the heap in
+the 2D isometric map (a footprint, a height in pixels from `heightM`, a shadow from
+the ephemeris, y-sorted) and lowering the elevation field by the `taken` ledger, so
+the matter a body raised is the matter the ground no longer has.

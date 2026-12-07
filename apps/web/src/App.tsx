@@ -3,7 +3,7 @@ import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
   BodyView, CampView, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
-  FaunaMarkView, PickMarkView, PublicWorld, Session, ShiftView, TalkView, WorldState,
+  FaunaMarkView, PickMarkView, PublicWorld, Session, ShiftView, StructureView, TalkView, WorldState,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { appendStrokeSample } from './ui/stroke';
@@ -141,6 +141,8 @@ export default function App() {
   const [foraged, setForaged] = useState<PickMarkView[]>([]);
   /** The herds the band has taken from: the animals the map draws derive from these. */
   const [herds, setHerds] = useState<FaunaMarkView[]>([]);
+  /** The masses of matter the band has raised, from the authoritative state. */
+  const [structures, setStructures] = useState<StructureView[]>([]);
   /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
   const [stateSeq, setStateSeq] = useState(0);
   const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
@@ -564,6 +566,10 @@ export default function App() {
           // The herds the band has taken from are state too: the animals on the
           // map are derived from the seed and these marks together.
           if (Array.isArray(st.herds)) setHerds(st.herds);
+          // The heaps the band has raised are state in the full sense: matter
+          // taken off the ground and piled where a body put it. The drawer reads
+          // them as the world's own quantities, never as a named object.
+          if (Array.isArray(st.structures)) setStructures(st.structures);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };
@@ -969,6 +975,7 @@ export default function App() {
               user={user}
               policy={policy}
               population={aliveCount}
+              structures={structures}
               chronicle={chronicle}
               chroniclePages={chroniclePages}
               chronicleFilter={chronicleFilter}

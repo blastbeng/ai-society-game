@@ -2,11 +2,11 @@ import {
   BODY, BodyWorld, DECAY, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
-  learningOf, normalizeBody, normalizeFire, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
+  learningOf, normalizeBody, normalizeFire, normalizeStructure, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   keptCompany, releaseTalk, talkMinutes,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type FaunaMark, type Fire, type GroundShift, type PickMark,
-  type SpawnPoint, type Talk, type Technique, type Weather, type WeatherCategory,
+  type SpawnPoint, type Structure, type Talk, type Technique, type Weather, type WeatherCategory,
  eruptionInBucket, eruptionSeverity, ventFires, ventFieldOf, ventHits, ventShift, ventSiteOf,
  CAMP, campOf, comersTo, currentCamp, foundedCamp, foundCamp, holdersOf, nextPlace, noteStrain, openCamps, rehome,
  ageYearsAt, energyFraction,
@@ -151,6 +151,21 @@ export interface SimState {
    * policy at its first weights (`steps: 0`), which is a policy, not a gap.
    */
   policy: PolicyRecord;
+  /**
+   * The heaps the band has raised (unit 3 of the real-world programme).
+   *
+   * Unlike `foraged` and `herds`, this is not the change of a derived field: a
+   * structure is matter the world has *moved* — taken from the tiles around it
+   * and piled where a body put it — so what was raised is state in the full
+   * sense. It is in the snapshot, in the digest and handed to the body layer by
+   * reference, so a heap finished inside the tick is a heap the save keeps, the
+   * shelter it gives is read on the next look, and the reload stands it exactly
+   * where the hands left it.
+   *
+   * There is no `kind` in the engine's sense here: `kindId` is the id of the
+   * concept the world invented, which is all a `create` effect can carry.
+   */
+  structures: Structure[];
 }
 
 /** One idea the world has produced, whether or not anybody holds it now. */
@@ -280,6 +295,9 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     // The band's policy at t=0: the seed's tabula rasa. Every body of the band
     // proposes from it, and the first quiet hour any of them lives changes it.
     policy: freshWorldPolicy(seed),
+    // Nobody has raised anything yet: a heap is matter a body moved, and at t=0
+    // no hand has moved any. The first one is a concept's first consequence.
+    structures: [],
   };
 }
 
@@ -405,6 +423,14 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         // band at its first weights: the past is not invented, and the next hour
         // it lives is its first experience.
         policy: normalizeWorldPolicy(parsed.policy, row.seed),
+        // A snapshot written before a hand could raise a heap is a band that
+        // never did: the past is not invented, and the first heap it raises is
+        // its first record. A heap written by an older record is re-derived, so
+        // its height is the matter it holds, not a number a save happened to
+        // write.
+        structures: Array.isArray(parsed.structures)
+          ? (parsed.structures.map((s) => normalizeStructure(s)).filter((s): s is Structure => s != null))
+          : [],
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -976,6 +1002,11 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // inside the tick mutates this very record, which is why it is handed in by
   // reference and saved with the world.
   rt.bodyWorld.setPolicy(rt.sim.policy);
+  // The heaps the band has raised, handed in by reference like the picks and the
+  // herds: the shelter a body reads on its next look is the shelter of the heap
+  // a body finished this tick, and what a finish writes goes into the very list
+  // the snapshot saves.
+  rt.bodyWorld.setStructures(rt.sim.structures);
   rt.bodyWorld.now = rt.row.tick;
   out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch

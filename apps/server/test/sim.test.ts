@@ -290,6 +290,44 @@ describe('the physical chronicle', () => {
     expect(createRuntime(legacy).sim.herds).toEqual([]);
   });
 
+  it('keeps the heaps the band has raised: in the state, in the digest, across a save', () => {
+    const rt = createRuntime(worldRow(7));
+    // A heap written where the body layer writes one (`addStructure`), so the
+    // state carries it exactly as a finished errand would. It is matter the world
+    // has moved, not the change of a derived field: the record is the fact.
+    const body = rt.sim.bodies[0];
+    const x = Math.round(body.x);
+    const y = Math.round(body.y);
+    const heap = {
+      id: 'st1', kindId: 'concept-1', ruleId: 'rule-1', builderId: body.id,
+      x, y, spanTiles: 1, heightM: 1.1, matterKg: 1_200, densityKgM3: 1300,
+      taken: [{ x: x + 1, y, kg: 1_200 }], since: rt.row.tick,
+    };
+    rt.sim.structures.push(heap);
+    expect(rt.sim.structures).toHaveLength(1);
+
+    const saved = prepareSave(rt);
+    const reloaded = createRuntime(saved);
+    expect(reloaded.sim.structures).toHaveLength(1);
+    expect(reloaded.sim.structures[0]).toEqual(heap);
+    // The heap is part of what the world is: the digest covers it, so a replay
+    // that lost it is a different world and says so.
+    expect(stateDigest(reloaded.row, reloaded.sim, 10)).toBe(stateDigest(rt.row, rt.sim, 10));
+    // The lee the snapshot kept is the lee the body layer reads: the heap is
+    // handed in on the tick, not rebuilt from nothing.
+    stepRuntime(reloaded);
+    expect(reloaded.bodyWorld.structuresOf()).toEqual(reloaded.sim.structures);
+    expect(reloaded.bodyWorld.builtShelterAt(x, y)).toBeGreaterThan(0);
+
+    // A snapshot written before a hand could raise a heap is a band that never
+    // did: an empty list, never an invented past.
+    const legacy = JSON.parse(JSON.stringify(saved)) as WorldRow;
+    const parsed = JSON.parse(legacy.sim_state) as SimState;
+    delete (parsed as unknown as Record<string, unknown>).structures;
+    legacy.sim_state = JSON.stringify(parsed);
+    expect(createRuntime(legacy).sim.structures).toEqual([]);
+  });
+
   it('has a spawn in the same green place at t=0', () => {
     const spawn = spawnFor(1);
     expect(['grassland', 'meadow', 'forest']).toContain(spawn.biome);

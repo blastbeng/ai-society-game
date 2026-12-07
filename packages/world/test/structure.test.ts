@@ -1,0 +1,400 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BODY, BodyWorld, MATERIALS, STRUCTURE, canRaise, decide, environmentFor, energyFraction, fatCapacity, findSpawn,
+  fireTechniques, glycogenCapacity, interpretClaim, matterAvailableKg, metabolize, normalizeStructure, planStructure,
+  shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
+  type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
+} from '../src';
+
+/**
+ * The construction capability (unit 3 of the real-world programme).
+ *
+ * What is proven here, in the order the world does it:
+ *
+ *  1. a rule that raises matter is a rule the interpreter accepts — and one that
+ *     asks for a heap the planet cannot carry, or names a record the body layer
+ *     does not know, is refused;
+ *  2. the matter is *taken*, tile by tile, in the amount that tile's own earth
+ *     can give, and never conjured;
+ *  3. the height is a heap's — a cone on its own base, capped by the angle of
+ *     repose — so a narrow heap stands higher than a broad one of the same mass;
+ *  4. the lee is the best windbreak standing there and never a sum, and it falls
+ *     off with distance, so a body two steps downwind is still covered and one
+ *     across the meadow is not;
+ *  5. the ground refuses what physics refuses: water, a face too steep to hold a
+ *     heap, an islet with nothing to take, ground already built on;
+ *  6. the raised heap really warms a body: `local().shelter` reads it,
+ *     `environmentFor` passes it on, and `metabolize` loses measurably less heat
+ *     in its lee than in the same air without it;
+ *  7. a body that holds such a rule takes the errand on, spends its own hours on
+ *     it, and the heap is in the world when the hours are done;
+ *  8. it is state: the same seed and the same act raise the same heap, and a
+ *     record from an older build is re-derived rather than invented.
+ *
+ * Nothing here names a hut, a wall, a house or a granary: the tests hold one
+ * physical act and the consequences the earth gives it.
+ */
+
+const SEED = 1234;
+const spawn = findSpawn(SEED);
+/** Mid-morning of the world's first day: a body is not asleep and not cold. */
+const TICK = 600;
+
+function claim(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    kind: 'raising',
+    label: '',
+    when: { fact: 'air.temperature', op: 'lt', value: 60 },
+    then: [{ op: 'create', record: 'structure', matterKg: 600, spanTiles: 1 }],
+    cost: [{ target: 'energyKcal', amount: 40 }],
+    ...over,
+  };
+}
+
+function ctx(over: Partial<ClaimContext> = {}): ClaimContext {
+  return { id: 'claim-1', agent: 'b-1', tick: TICK, place: { x: 10, y: 10 }, via: 'model', known: [], ...over };
+}
+
+/** A technique that raises a heap, built the way the world builds one. */
+function raiser(over: Record<string, unknown> = {}, id = 'claim-1'): Technique {
+  const verdict = interpretClaim(claim(over), ctx({ id }));
+  expect(verdict.reason).toBeNull();
+  return verdict.technique!;
+}
+
+/** The ground as `planStructure` reads it: the one `world.tile`. */
+function groundOf(world: BodyWorld): { tile(x: number, y: number): Tile } {
+  return { tile: (x, y) => world.tile(x, y) };
+}
+
+/**
+ * A dry, gentle tile near the spawn: ground a heap can really stand on.
+ *
+ * It is the *most open* such tile the scan finds, so the lee the tests measure is
+ * the heap's and not a wood's: the scan is deterministic (rings from the spawn,
+ * ties to the first found), so every run stands on the same ground.
+ */
+function flatDry(world: BodyWorld): { x: number; y: number } {
+  let best: { x: number; y: number; shelter: number } | null = null;
+  for (let dy = -12; dy <= 12; dy++) {
+    for (let dx = -12; dx <= 12; dx++) {
+      const x = Math.round(spawn.x) + dx;
+      const y = Math.round(spawn.y) + dy;
+      const t = world.tile(x, y);
+      if (t.water || t.slope > STRUCTURE.MAX_SLOPE) continue;
+      const shelter = world.local(x, y).shelter;
+      if (!best || shelter < best.shelter - 1e-9) best = { x, y, shelter };
+    }
+  }
+  if (!best) throw new Error('no dry gentle ground near the spawn');
+  return { x: best.x, y: best.y };
+}
+
+/** A body of the band standing on a tile, with the stores a living body has. */
+function standing(world: BodyWorld, x: number, y: number) {
+  const body = spawnBand(SEED, spawn, TICK, world)[0];
+  body.x = x;
+  body.y = y;
+  body.waterL = waterCapacity(body);
+  body.energyKcal = glycogenCapacity(body);
+  body.fatKcal = fatCapacity(body);
+  body.fatigue = 0;
+  body.coreC = BODY.TARGET_CORE_C;
+  body.action = 'idle';
+  body.actionUntil = TICK;
+  body.engaged = false;
+  body.crowding = 0;
+  return body;
+}
+
+describe('a rule that raises matter is data, and the interpreter is its only meaning', () => {
+  it('accepts a heap in the closed vocabulary and keeps its provenance', () => {
+    const verdict = interpretClaim(claim(), ctx());
+    expect(verdict.reason).toBeNull();
+    const technique = verdict.technique!;
+    expect(technique.rule.then).toEqual([{ op: 'create', record: 'structure', matterKg: 600, spanTiles: 1 }]);
+    expect(technique.rule.origin).toEqual({ agent: 'b-1', tick: TICK, place: { x: 10, y: 10 }, via: 'model' });
+    expect(canRaise([technique])).toBe(true);
+  });
+
+  it('refuses a heap the planet could not carry or a record nothing can raise', () => {
+    // More matter than a pair of hands moves in a day: the bounds are physical.
+    expect(interpretClaim(claim({ then: [{ op: 'create', record: 'structure', matterKg: 50_000, spanTiles: 1 }] }), ctx()).reason)
+      .toBe('effect');
+    // A footprint no heap has.
+    expect(interpretClaim(claim({ then: [{ op: 'create', record: 'structure', matterKg: 600, spanTiles: 9 }] }), ctx()).reason)
+      .toBe('effect');
+    // No cultural noun reaches the engine: `hut` is not a record the body layer
+    // knows, and a claim that creates one would do nothing.
+    expect(interpretClaim(claim({ then: [{ op: 'create', record: 'hut', matterKg: 600, spanTiles: 1 }] }), ctx()).reason)
+      .toBe('effect');
+    // A rule that only spends is a sentence, not an act.
+    expect(interpretClaim(
+      claim({ then: [{ op: 'consume', target: 'energyKcal', amount: 40 }] }), ctx(),
+    ).reason).toBe('no-effect');
+  });
+});
+
+describe('the matter is taken from the ground, never conjured', () => {
+  it('gives what each material really gives: rock more than soil, peat far less', () => {
+    const world = new BodyWorld(SEED);
+    const base = world.tile(Math.round(spawn.x), Math.round(spawn.y));
+    const gives = (material: Tile['material']): number => matterAvailableKg({ ...base, material });
+    expect(gives('rock')).toBeGreaterThan(gives('soil'));
+    expect(gives('soil')).toBeGreaterThan(gives('peat'));
+    expect(gives('snow')).toBeLessThan(gives('soil'));
+    // The depth is the parameter, the area is the tile's, the density is the
+    // earth's: no other number enters.
+    expect(gives('rock')).toBeCloseTo(MATERIALS.rock.massKgPerM3 * 16 * STRUCTURE.TAKE_DEPTH_M, 6);
+  });
+
+  it('writes a ledger of what each tile gave, summing to exactly the mass it holds', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 1_500, spanTiles: 1 }] });
+    const plan = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK);
+    expect(plan.refusal).toBeNull();
+    const structure = plan.structure!;
+    expect(structure.matterKg).toBe(1_500);
+    expect(structure.taken.length).toBeGreaterThan(0);
+    const taken = structure.taken.reduce((sum, p) => sum + p.kg, 0);
+    expect(taken).toBeCloseTo(1_500, 6);
+    // No tile gives more than its own earth could: the ledger is bounded by the
+    // ground, tile by tile.
+    for (const part of structure.taken) {
+      expect(part.kg).toBeLessThanOrEqual(matterAvailableKg(world.tile(part.x, part.y)) + 1e-9);
+    }
+    // It stands where it was ordered, and it belongs to the idea that ordered it.
+    expect(structure.x).toBe(at.x);
+    expect(structure.y).toBe(at.y);
+    expect(structure.kindId).toBe(technique.concept.id);
+    expect(structure.ruleId).toBe(technique.rule.id);
+    expect(structure.builderId).toBe('b-1');
+  });
+});
+
+describe('a heap stands in a cone on its own base', () => {
+  it('is taller when narrow than when broad, at the same mass', () => {
+    const narrow = structureHeightM(3_000, 1, MATERIALS.soil.massKgPerM3);
+    const broad = structureHeightM(3_000, 3, MATERIALS.soil.massKgPerM3);
+    expect(narrow).toBeGreaterThan(broad);
+    // Three times the area, three times the mass spread: the cone is nine times
+    // wider and a third as tall, and that is the trade-off the idea chooses.
+    expect(narrow / broad).toBeGreaterThan(2);
+  });
+
+  it('grows with the mass and is capped by the angle of repose and by the ceiling', () => {
+    const density = MATERIALS.soil.massKgPerM3;
+    expect(structureHeightM(600, 1, density)).toBeGreaterThan(0);
+    expect(structureHeightM(1_200, 1, density)).toBeGreaterThan(structureHeightM(600, 1, density));
+    // A broad base cannot stand as steep as a narrow one: the repose caps it.
+    expect(structureHeightM(9_600, 3, density)).toBeLessThanOrEqual(structureHeightM(9_600, 1, density));
+    for (const kg of [400, 4_000, 9_600]) {
+      for (const span of [1, 2, 3]) {
+        const h = structureHeightM(kg, span, density);
+        expect(h).toBeGreaterThanOrEqual(0);
+        expect(h).toBeLessThanOrEqual(STRUCTURE.MAX_HEIGHT_M);
+      }
+    }
+    // A heap of snow holds almost nothing: the same mass stands far lower than
+    // soil would, because the bulk it fills is not the bulk it weighs.
+    expect(structureHeightM(2_000, 1, MATERIALS.snow.massKgPerM3))
+      .toBeGreaterThan(structureHeightM(2_000, 1, MATERIALS.soil.massKgPerM3));
+  });
+});
+
+describe('the lee is the best windbreak there, and never a sum', () => {
+  const heap = (over: Partial<Structure> = {}): Structure => ({
+    id: 's1', kindId: 'k', ruleId: 'r', builderId: 'b-1', x: 0, y: 0, spanTiles: 1,
+    heightM: 1.4, matterKg: 9_600, densityKgM3: MATERIALS.soil.massKgPerM3, taken: [], since: TICK,
+    ...over,
+  });
+
+  it('breaks the full cover of its height inside the footprint and nothing far away', () => {
+    const tall = heap({ heightM: STRUCTURE.FULL_SHELTER_M });
+    expect(shelterOf(tall, 0, 0)).toBeCloseTo(1, 6);
+    // Two low mounds do not add up to a wall.
+    const low = heap({ heightM: STRUCTURE.FULL_SHELTER_M / 2 });
+    expect(structureShelterAt([low, low], 0, 0)).toBeCloseTo(0.5, 6);
+    expect(structureShelterAt([low, low], 0, 0)).toBeCloseTo(structureShelterAt([low], 0, 0), 9);
+  });
+
+  it('falls off with distance and is gone beyond its reach', () => {
+    const tall = heap({ heightM: STRUCTURE.FULL_SHELTER_M });
+    const near = shelterOf(tall, 1, 0);
+    const far = shelterOf(tall, 2, 0);
+    expect(near).toBeGreaterThan(far);
+    expect(far).toBeGreaterThan(0);
+    expect(shelterOf(tall, STRUCTURE.REACH_TILES + 2, 0)).toBe(0);
+    // Downwind is the same as upwind: a heap breaks the wind on both sides.
+    expect(shelterOf(tall, -1, 0)).toBeCloseTo(near, 9);
+  });
+});
+
+describe('the ground refuses what physics refuses', () => {
+  it('will not stand a heap in water, on a face, on an islet or on itself', () => {
+    const world = new BodyWorld(SEED);
+    const technique = raiser();
+    const at = flatDry(world);
+    const dry = world.tile(at.x, at.y);
+    const under = (over: Partial<Tile>): { tile(x: number, y: number): Tile } => ({
+      tile: () => ({ ...dry, ...over }),
+    });
+
+    // Standing water holds no heap.
+    expect(planStructure(under({ water: { kind: 'lake', surface: dry.height, depth: 0.4 } }), [], technique, 'b-1', at.x, at.y, TICK).refusal)
+      .toBe('water');
+    // A face steeper than loose earth can lie on sheds it.
+    expect(planStructure(under({ slope: STRUCTURE.MAX_SLOPE + 0.2 }), [], technique, 'b-1', at.x, at.y, TICK).refusal)
+      .toBe('steep');
+    // An islet: the footprint is dry, the ring around it is water, and the mass
+    // is more than the one tile under the hands can give, whatever it is made of.
+    const islet: { tile(x: number, y: number): Tile } = {
+      tile: (x, y) => (x === at.x && y === at.y ? dry : { ...dry, x, y, water: { kind: 'sea', surface: dry.height, depth: 1 } }),
+    };
+    const heavy = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] }, 'claim-heavy');
+    expect(matterAvailableKg(dry)).toBeLessThan(STRUCTURE.MATTER_MAX_KG);
+    expect(planStructure(islet, [], heavy, 'b-1', at.x, at.y, TICK).refusal).toBe('no-matter');
+    // Two heaps do not stand on one ground.
+    const first = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK).structure!;
+    expect(planStructure(groundOf(world), [first], technique, 'b-2', at.x, at.y, TICK).refusal).toBe('occupied');
+    // A step away there is room.
+    expect(planStructure(groundOf(world), [first], technique, 'b-2', at.x + 3, at.y, TICK).refusal).not.toBe('occupied');
+  });
+});
+
+describe('a raised heap is a windbreak the body layer reads', () => {
+  it('warms a body standing in its lee: the same air, less heat lost', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    // The ground's own lee, before any hand has raised anything.
+    const groundLee = world.local(at.x, at.y).shelter;
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] });
+    const plan = planStructure(groundOf(world), [], technique, body.id, at.x, at.y, TICK);
+    expect(plan.refusal).toBeNull();
+    world.addStructure(plan.structure!);
+
+    // The senses read the heap: the lee is at least the heap's own cover.
+    expect(world.local(at.x, at.y).shelter).toBeGreaterThan(groundLee);
+    expect(world.builtShelterAt(at.x, at.y)).toBeGreaterThan(0);
+
+    const air = environmentFor(world, body, TICK);
+    const sheltered = { ...air, windSpeed: 12, airC: 2, wetness: 0.3 };
+    // The same minute, the same body, the same air: only the lee differs.
+    const open = { ...sheltered, shelter: groundLee };
+    const inLee = { ...sheltered };
+
+    const a = JSON.parse(JSON.stringify(body));
+    const b = JSON.parse(JSON.stringify(body));
+    metabolize(a, open, 60);
+    metabolize(b, inLee, 60);
+    // The heap is not decoration: a body that stood in its lee holds more of its
+    // heat than one that stood in the same wind without it.
+    expect(b.coreC).toBeGreaterThan(a.coreC + 0.1);
+  });
+});
+
+describe('a body that holds such a rule raises the heap, and its own hours finish it', () => {
+  it('takes the errand on when the rule fires, and the matter is standing when the hours are done', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 600, spanTiles: 1 }] });
+    body.techniques.push(technique);
+    expect(energyFraction(body)).toBeGreaterThan(0.7);
+
+    // The rule fires on a world-fact and pays its price; what it *would* raise is
+    // in the firing, read by the errand builder. A second copy of the record is
+    // used here so the cooldown it pays does not muzzle the body's own decision.
+    const probe = raiser({}, 'claim-probe');
+    const probeHost = standing(world, at.x, at.y);
+    probeHost.techniques.push(probe);
+    const fired = fireTechniques(probeHost, {
+      'body.water': 0.9, 'body.energy': 0.95, 'body.fatigue': 0, 'body.warmth': 0.7, 'body.coreC': 37,
+      'body.injury': 0, 'body.health': 1, 'body.distress': 0, 'body.fear': 0,
+      'air.temperature': 12, 'air.precipitation': 0, 'air.windSpeed': 3, 'air.daylight': 0.8,
+      'ground.food': 0.5, 'ground.shelter': 0.1, 'ground.water': 1, 'self.others': 0,
+    } as FactSheet, TICK);
+    expect(fired.find((f) => f.creates > 0)?.creates).toBe(600);
+    expect(workMinutesFor(600)).toBeGreaterThan(0);
+
+    decide(world, body, TICK, [body]);
+    expect(body.raising).not.toBeNull();
+    const errand = body.raising!;
+    expect(errand.minutes).toBeCloseTo(workMinutesFor(600), 6);
+    expect(body.action).toBe('build');
+
+    // The body works the errand at its own pace until the minutes are paid.
+    const events: BodyEvent[] = [];
+    let tick = TICK;
+    for (let i = 0; i < 20 && world.structuresOf().length === 0; i++) {
+      tick += 10;
+      events.push(...stepBodies(world, [body], tick, 10));
+    }
+    const built = events.filter((e) => e.kind === 'structure');
+    expect(built).toHaveLength(1);
+    const data = built[0].data as Record<string, unknown>;
+    expect(data.matterKg).toBe(600);
+    expect(data.spanTiles).toBe(1);
+    expect(typeof data.heightM).toBe('number');
+    expect(typeof data.kindId).toBe('string');
+    expect(data.kindId).toBe(technique.concept.id);
+    expect(data.ruleId).toBe(technique.rule.id);
+    // The heap is in the world, on the ground the body chose, and only once.
+    expect(world.structuresOf()).toHaveLength(1);
+    const heap = world.structuresOf()[0];
+    expect(heap.matterKg).toBe(600);
+    expect(heap.builderId).toBe(body.id);
+    expect(world.local(heap.x, heap.y).shelter).toBeGreaterThan(0);
+    // The errand is over: the body is not still carrying it.
+    expect(body.raising).toBeNull();
+  });
+
+  it('does not start a heap for a body that holds no such rule', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    expect(canRaise(body.techniques)).toBe(false);
+    decide(world, body, TICK, [body]);
+    expect(body.raising).toBeNull();
+    expect(world.structuresOf()).toHaveLength(0);
+  });
+});
+
+describe('a heap is state: the same seed raises the same one', () => {
+  it('plans the same mass from the same tiles, with the same id, twice', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 2_400, spanTiles: 2 }] });
+    const a = planStructure(groundOf(world), [], technique, 'b-7', at.x, at.y, TICK).structure!;
+    const b = planStructure(groundOf(world), [], technique, 'b-7', at.x, at.y, TICK).structure!;
+    expect(b).toEqual(a);
+    // And a world that has not done it yet plans it the same way: the heap is a
+    // function of the idea, the hands, the place and the ground.
+    const other = new BodyWorld(SEED);
+    expect(planStructure(groundOf(other), [], technique, 'b-7', at.x, at.y, TICK).structure).toEqual(a);
+  });
+
+  it('re-derives a record from an older build instead of inventing its height', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 1_200, spanTiles: 1 }] });
+    const made = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK).structure!;
+
+    // A snapshot that wrote a height will keep it, but one that wrote none gets
+    // the height its own mass and bulk give, not a made-up number.
+    const legacy = JSON.parse(JSON.stringify(made)) as Record<string, unknown>;
+    delete legacy.heightM;
+    delete legacy.taken;
+    const back = normalizeStructure(legacy)!;
+    expect(back.heightM).toBeCloseTo(structureHeightM(back.matterKg, back.spanTiles, back.densityKgM3), 6);
+    expect(back.taken).toEqual([]);
+    expect(back.x).toBe(made.x);
+    expect(back.kindId).toBe(made.kindId);
+
+    // Nonsense is not a heap.
+    expect(normalizeStructure(null)).toBeNull();
+    expect(normalizeStructure({ x: 1 })).toBeNull();
+  });
+});

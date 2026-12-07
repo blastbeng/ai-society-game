@@ -19,7 +19,7 @@
  */
 
 import {
-  BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, collectiveCandidate,
+  BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, canRaise, collectiveCandidate,
   copyWord, curationInForce, factsOfBody, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk, poolCoverage,
   proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordFor, worldTime,
   type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
@@ -846,6 +846,10 @@ export class Deliberator {
       );
       const verdict = parseIntention(jsonFromText(completion.content), {
         tick, x: body.x, y: body.y, visible: input.others.map((o) => o.id),
+        // A `build` is only a thing a body can want if a technique it holds says
+        // what to raise: the same gate the reflex layer uses, so an intention the
+        // tick cannot honour is refused here, where the journal can say why.
+        canRaise: canRaise(body.techniques),
       });
       const entry: JournalEntry = {
         tick,

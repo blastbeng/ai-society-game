@@ -7,6 +7,119 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 124 — unit 3 of the real-world programme: the construction (2026-12-07)
+
+- **Unit of work.** Unit 3 of `project_vision.md` §"The real-world programme
+  (canonical, 2026-12-07)": the interpreter's third operation, `create`, gets its
+  first consumer. New module `packages/world/src/structure.ts` (**331 lines**);
+  wiring in `params.ts` (`STRUCTURE`), `material.ts` (`MaterialDef.massKgPerM3`),
+  `ontology.ts` (`Effect` create variant, `parseEffect`, `interpretClaim`,
+  `Firing.creates`, `effectKey`, `noteRaising` → `settleAdoption`), `body.ts`
+  (**+346 lines**: `Body.raising`, `setStructures`, `builtShelterAt`, `local()`
+  shelter, `chooseRaising`, `startRaising`, `completeBuild`, the `decide` trigger,
+  `pursueIntent 'build'`, `pursueRaising`, the `stepSlice` work loop,
+  `normalizeBody`), `will.ts` (`build` in `INTENT_ACTIONS`, gated by `canRaise`),
+  `sim.ts` (`SimState.structures`, restore, tick wiring), `app.ts`
+  (`/api/world/state` → `structures`), `deliberate.ts` (`canRaise`). Web:
+  `types.ts`, `App.tsx`, `ui/Drawers.tsx`, `ui/technique.ts`, `ui/ActionBadges.tsx`,
+  `ui/chronicle.ts`, `i18n.ts`. Tests: `packages/world/test/structure.test.ts`
+  (**8 groups, 14 cases**) and a new save/reload case in
+  `apps/server/test/sim.test.ts`.
+- **The model, in numbers.** A `create` effect is
+  `{ op: 'create', record: 'structure', matterKg, spanTiles }` — one record kind,
+  no noun: there is no `hut`, no `wall`, no cost table, and a structure's
+  `kindId` is whatever the concept that raised it is called. The **mass is
+  taken, not conjured**: a ledger per tile bounded by that tile's own
+  `MaterialDef.massKgPerM3` (rock 1 800, gravel 1 700, sand 1 600, clay 1 500,
+  silt 1 400, soil 1 300, ice 900, peat 600, snow 400 kg/m³) ×
+  `TAKE_DEPTH_M` 0.3 over the footprint grown by `GATHER_REACH_TILES` 2, so a
+  rock tile supplies 6 m² × 0.3 m × 1 800 ≈ **3 240 kg** and a snow tile ≈ 720.
+  `MATTER_MIN_KG` 400 is a bucket of earth, `MATTER_MAX_KG` 9 600 is
+  `KG_PER_MINUTE` 20 × `MAX_WORK_MINUTES` 480 — one pair of hands' day. The
+  **height is a heap's**: a cone on its own base, `3·V/A`, capped by the
+  `ANGLE_OF_REPOSE_DEG` 35 (§ tan 35° × half-side) and by `MAX_HEIGHT_M` 3.5, so
+  a narrow heavy heap stands higher than a broad one of the same mass and a heap
+  of snow holds nothing. The **lee is derived**: `shelter = height /
+  FULL_SHELTER_M` (2.2 m) falling off linearly over `REACH_TILES` 2, the
+  *maximum* over the heaps standing there and never a sum, handed to the same
+  `LocalSense.shelter` a wood and a lee slope feed, so `windEff` in `metabolize`
+  cuts the wind with it without knowing a structure exists. Ground refusals are
+  physical: `water`, `steep` (`MAX_SLOPE` 0.35), `no-matter`, `occupied`.
+- **The trial is the interpreter's own arithmetic.** A refused site is recorded as
+  a **realisation of the rule** (`noteRaising(host, ruleId, raised, tick)` →
+  `settleAdoption`, the same function a modifier window uses), with the reasons
+  `'effect'` / `'no-effect'` that `settleTechniques` already carries: an idea that
+  asks for a heap the planet cannot supply is rejected by the world, and a body
+  that never tries collects no evidence either way.
+- **The physiological proof, measured.** `structure.test.ts` builds two flat, dry,
+  identical tiles, raises a heap on one, runs `metabolize` over 60 simulated
+  minutes on both and asserts `b.coreC > a.coreC + 0.1`: the shelter is worth
+  **more than a tenth of a degree of core temperature an hour** in cold wind, and
+  it is the only place the heap enters the body at all.
+- **Three defects the audit found by reading, all fixed.** (1) the `decide`
+  trigger called `startRaising(world, body, tick, technique, firing.creates)` —
+  a kilogram count in the `site: {x,y} | null` slot, red by reading before CI;
+  (2) the Codex card in `apps/web/src/ui/technique.ts` assumed every effect was a
+  `consume` and would have rendered a `create` as `undefined` — now an
+  `effectText` that handles `modifier` / `create` / `consume`; (3) a snapshot
+  written before this unit has no `raising` key on its bodies (`undefined`), so
+  `normalizeBody` now defaults it and rejects a corrupt errand (non-numeric place,
+  hours `<= 0`). One pre-ship design error was caught in session 123: a flat slab
+  could never stand higher than the depth it was scratched from, hence the cone.
+- **Cap audit** (recorded command: `grep -rnE "cap|MAX_|slice\(|limit"` over
+  `packages/world/src apps/server/src apps/web/src`): **676** raw hits — **650**
+  at the commit this session opened on (session 123's block recorded **645**
+  before its last three fix commits), **+26** from this unit, every one
+  enumerated: **12** in the new `structure.ts` (the `MAX_`/`MIN_` bounds of *one
+  heap* — `MATTER_MAX_KG`, `SPAN_MAX_TILES`, `MAX_HEIGHT_M`, `MAX_WORK_MINUTES`,
+  `MAX_SLOPE` — plus two prose lines that say "capability"), **14** in
+  `ontology.ts` (+2 `STRUCTURE.*` bounds read by `parseEffect`), `will.ts` (+2,
+  prose "capability"), `body.ts` (+1, prose) and `params.ts` (+9: the `STRUCTURE`
+  block's five `MAX_` plus four lines of prose "capability").
+  `populationCap|MAX_ENTITIES|MAX_POPULATION`: **0**. No heap, structure, concept
+  or event is truncated anywhere; the `structures` array is the snapshot's own and
+  is handed to the body layer by reference like the picks and the herds
+  (`project_vision.md`, dated decision of this session).
+- **Sandbox audit** (recorded command, substring form as in every prior session):
+  **480** hits, **unchanged** from session 123 — this unit added none (its prose
+  avoids every audited word). Counts: `objective` 0, `quest` 356 (all
+  `question`/`request` and Italian `questo`/`questa`), `mission` 30 (all
+  `transmission`), `victory` 0, `defeat` 1 (prose in `body.ts`), `score` 20 (the
+  spawn site's geometric search score and the policy batch's), `achievement` 0,
+  `unlock` 1 (prose in `app.ts`), `level up` 0, `game over` 1 (prose in
+  `ui/extinct.ts`: a dead band is explicitly not one), `campaign` 0, `chapter` 0,
+  `ending` 71 (prose, `depending`). No state machine ends the world; no UI element
+  asks the player for a goal (the World drawer's matter block is three quantities
+  — heaps, kilograms, tallest metres — and never a name, a cost or a task); the
+  idle-run case of `apps/server/test/sim.test.ts` is untouched and green in CI.
+- **2D-isometric audit.** No runtime 3D added and none removed: this unit touches
+  no renderer. A raised heap exists in the state (`SimState.structures`), in the
+  World drawer and in the chronicle, and **is not drawn on the map yet** — declared
+  debt in `README.md` §8, not a silent omission. `StructureView` in
+  `apps/web/src/types.ts` carries the fields the sprite will need (`x`, `y`,
+  `spanTiles`, `heightM`, `since`) and its doc comment says so. The terrain is
+  untouched, so y-sorting, elevation levels, north-up and the ephemeris are
+  exactly as audited in session 123.
+- **Scale audit.** No sprite of a heap exists yet, so nothing to measure; the human
+  floors are unchanged and untested-against this session (`HUMAN_HEIGHT_PX`,
+  `ZOOM_LEVELS` and the capture payload's `bodyPx` are as they were). The declared
+  debt is the honest state: a heap has a height in metres and no drawn height in
+  pixels until the sprite lands, and the next unit owns it.
+- **Purity / determinism.** `STRUCTURE` joins `SimState`, so `hotState(sim)` and
+  therefore `stateDigest` cover it with no new hashing code; `planStructure` and
+  `chooseRaising` read only the terrain cache and the body's own bearing, so the
+  same seed and the same journal raise the same heap in the same place at the same
+  minute — pinned by the determinism group of `structure.test.ts` (a
+  `normalizeStructure` round-trip re-derives height and shelter) and by the
+  save/reload case of `sim.test.ts` (digest equal across `prepareSave` /
+  `createRuntime`, and a legacy snapshot without `structures` restores to `[]`).
+  Nothing in this unit reads a wall clock, calls a model, or touches the gateway.
+- **What was not measured.** No build, typecheck or test ran on any host: the
+  baseline and the verification of this unit are the CI run of the commit, recorded
+  in `README.md` §"Verifications" when it is green. No screenshot: there is nothing
+  new to see until the heap is drawn.
+- **Hosts / CI.** GitHub Actions only (`ubuntu-latest`), per the deployment rules.
+
 ### Session 123 — unit 2 of the real-world programme: the fauna (2026-12-07)
 
 - **Unit of work.** Unit 2 of `project_vision.md` §"The real-world programme

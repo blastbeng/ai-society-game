@@ -76,6 +76,10 @@ const T = {
     birth: 'Birth', technique: 'An idea', word: 'A word', name: 'A name', collective: 'A decision',
     talk: 'A conversation', mourn: 'Mourning',
     norm: 'A practice', share: 'A meal handed over', weather: 'Weather',
+    // A heap of matter somebody piled up. The record says it happened; what it
+    // is *called* is a word the world invents, so the chronicle never supplies
+    // one — the Codex holds the concept, the chronicle holds the act.
+    structure: 'Matter raised',
     // sentences
     began: {
       rain: 'It began to rain over the place the band lives.',
@@ -129,6 +133,9 @@ const T = {
     // is made of words rather than of quantities, so it is told as it happened.
     spokeWith: 'spoke with',
     firstTalk: 'the first time they spoke',
+    // Raising matter: the world's own quantities (how much, how tall, how wide),
+    // never a name for the thing raised.
+    raisedMatter: 'raised matter into a heap',
     // labels
     facts: 'What was recorded',
     lbl: {
@@ -181,7 +188,7 @@ const T = {
       // What a body was doing, as the body layer names the verb.
       idle: 'wait', wander: 'walk', settle: 'settle', drink: 'drink', forage: 'look for food',
       sleep: 'sleep', shelter: 'shelter', nurse: 'nurse', mourn: 'mourn', share: 'take food to someone',
-      repay: 'bring a meal back',
+      repay: 'bring a meal back', build: 'raise matter',
     } as Record<string, string>,
     yes: 'yes', no: 'no', unnamed: 'someone unnamed',
   },
@@ -194,6 +201,7 @@ const T = {
     birth: 'Nascita', technique: 'Un’idea', word: 'Una parola', name: 'Un nome', collective: 'Una decisione',
     talk: 'Una conversazione', mourn: 'Lutto',
     norm: 'Una consuetudine', share: 'Un pasto passato', weather: 'Meteo',
+    structure: 'Materia alzata',
     began: {
       rain: 'Ha cominciato a piovere sul posto dove vive la banda.',
       snow: 'Ha cominciato a nevicare sul posto dove vive la banda.',
@@ -244,6 +252,7 @@ const T = {
     bandArrived: 'È arrivata una banda.',
     spokeWith: 'ha parlato con',
     firstTalk: 'la prima volta che si sono parlati',
+    raisedMatter: 'ha alzato materia in un mucchio',
     facts: 'Che cosa è stato registrato',
     lbl: {
       temperature: 'Temperatura', precipitation: 'Precipitazioni (mm/h)', precipitationKind: 'Cade come',
@@ -288,7 +297,7 @@ const T = {
       carried: 'incontrata da altri',
       idle: 'aspettare', wander: 'camminare', settle: 'fermarsi', drink: 'bere', forage: 'cercare cibo',
       sleep: 'dormire', shelter: 'ripararsi', nurse: 'allattare', mourn: 'vegliare', share: 'portare cibo a qualcuno',
-      repay: 'riportare un pasto',
+      repay: 'riportare un pasto', build: 'alzare materia',
     } as Record<string, string>,
     yes: 'sì', no: 'no', unnamed: 'qualcuno senza nome',
   },
@@ -714,6 +723,25 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       const cause = typeof d.cause === 'string' ? valueText(lang, 'cause', d.cause) : (lang === 'it' ? 'una caduta' : 'a fall');
       const verb = bite ? t.wasBitten : t.wasHurt;
       return story(`${who('bodyId')} ${verb}`, [bite ? null : cause, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null]);
+    }
+    case 'structure': {
+      // A heap a body raised, told in the world's own quantities: who, how much
+      // matter, how tall it stands, how wide its footprint, and where. The
+      // record carries `kindId` — the id of the concept the world invented —
+      // and the chronicle does not turn it into a noun of its own: what the
+      // heap is *called* is a word the Codex holds, not one the panel supplies.
+      const kg = typeof d.matterKg === 'number' ? `${num(d.matterKg, 0)} kg` : null;
+      const tall = typeof d.heightM === 'number' ? `${num(d.heightM, 1)} m` : null;
+      const span = typeof d.spanTiles === 'number'
+        ? `${d.spanTiles} ${lang === 'it' ? (d.spanTiles === 1 ? 'tessera' : 'tessere') : (d.spanTiles === 1 ? 'tile' : 'tiles')}`
+        : null;
+      const minutes = typeof d.minutes === 'number' && d.minutes > 0
+        ? `${Math.round(d.minutes)} ${lang === 'it' ? 'minuti' : 'minutes'}`
+        : null;
+      return story(
+        `${who('bodyId')} ${t.raisedMatter}`,
+        [[kg, tall, span].filter(Boolean).join(' · '), minutes, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null],
+      );
     }
     case 'technique': {
       const word = typeof d.word === 'string' && d.word ? d.word : (typeof d.label === 'string' && d.label ? d.label : null);

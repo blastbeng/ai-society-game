@@ -972,6 +972,33 @@ own numbers instead of adding a second set. A body with nothing failing explores
 (the subject is drawn over the whole vocabulary, as before), and the factor and
 duration of the effect are still drawn from the documented grids above.
 
+Raising matter (`STRUCTURE` in `packages/world/src/params.ts`, unit 3 of the
+real-world programme, session 124). The first consumer of a `create` effect: a
+body takes the earth around it and heaps it up, and the heap's mass, height and
+lee are read from its own matter and from the substance of the ground it came
+from — never from a name. These are the physical bounds of one act:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `MATTER_MIN_KG` / `MATTER_MAX_KG` | `400` / `9 600` | the matter one heap may hold. The ceiling is `KG_PER_MINUTE × MAX_WORK_MINUTES`: the earth one pair of hands moves in a day of labour, so a rule that asks for more is asking for more hands (an engine refusal, not a slow heap) |
+| `SPAN_MIN_TILES` / `SPAN_MAX_TILES` | `1` / `3` | footprint side of a heap, in tiles (4 m … 12 m). The footprint is what the idea asks for; the height is what the mass and the base then allow |
+| `TAKE_DEPTH_M` | `0.3` | how deep a body scratches the ground for the matter it raises: the one number that turns a tile's `MaterialDef.massKgPerM3` into kilograms (`matterAvailableKg`) |
+| `GATHER_REACH_TILES` | `2` | how far past its own footprint a heap gathers its earth (8 m). Taken from under itself alone a heap would be a slab no taller than `TAKE_DEPTH_M` |
+| `ANGLE_OF_REPOSE_DEG` | `35` | the steepest loose earth stands. It caps the height of a broad base whatever its mass allows |
+| `FULL_SHELTER_M` | `2.2` | the height at which a raised mass breaks the wind completely (a body is 1.7–1.9 m): `shelter` is `height / FULL_SHELTER_M`, so a low mound is a low lee |
+| `MAX_HEIGHT_M` | `3.5` | a raised mass is never taller than this — a heap, not a building |
+| `REACH_TILES` | `2` | how far past its footprint the lee reaches (tiles), falling off linearly to nothing. Also the reach a body must stand within to work |
+| `KG_PER_MINUTE` | `20` | matter one pair of hands moves in a minute of work (a basket an hour) |
+| `MIN_WORK_MINUTES` / `MAX_WORK_MINUTES` | `20` / `480` | the work a heap costs one body: a floor (an act is not a flicker) and a ceiling (a day of labour) |
+| `MAX_SLOPE` | `0.35` | ground steeper than this cannot hold a raised mass: it is a face, not a floor |
+| `SITE_RADIUS_TILES` | `8` | how far from where it stands a body looks for ground to raise matter on |
+| `WORK_LOAD_TILES` | `0.5` | the load one minute of building books on the body, in tiles walked (`noteEffort`): a body that raises heaps is a body that looks like it does |
+
+`MATERIALS[id].massKgPerM3` (`packages/world/src/material.ts`) is the bulk
+density of each of the nine substances (rock 1 800, gravel 1 700, sand 1 600,
+clay 1 500, silt 1 400, soil 1 300, ice 900, peat 600, snow 400 kg/m³): the same
+pair of hands raises a heavier heap on rock and almost nothing on snow.
+
 Spawn/streaming budgets (never caps on the state): 40 hydrology blocks,
 160 000 cached hydro cells, 80 cached chunks, **6 chunks in flight on the
 generator worker and one arrived chunk built per frame** (8 in the arrival
@@ -1652,6 +1679,23 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **A raised heap takes its matter off a ledger, not off the ground** (declared
+  2026-12-07, session 124). Unit 3 gives `create` its first consumer: a rule whose
+  effect is `create` becomes a body's errand, the matter is taken tile by tile up
+  to each tile's own `massKgPerM3`, and the heap that stands has a height from a
+  cone on its own base and a lee the body layer reads through `LocalSense.shelter`.
+  Four things are declared and not hidden: (a) the **take is a ledger**
+  (`Structure.taken`) and the elevation field is **not** lowered by it — digging a
+  heap into the tiles is the next unit, and until then the same ground can supply
+  the same kilograms twice in a very long run; (b) the heap is **not drawn on the
+  map yet**: the World drawer shows heaps/kilograms/tallest from the state
+  (`StructureView`), and the isometric sprite of a heap is the next unit (the
+  record already carries `x`, `y`, `spanTiles`, `heightM`); (c) what a `create`
+  rule proves is that **the ground accepted the heap**, not that standing in its
+  lee is *worth* the hours — that counterfactual is adoption's business and belongs
+  with wealth/institutions, where a body can compare two seasons; (d) the mind
+  proposes `build` only when it holds such a rule (`canRaise`), and the
+  deterministic proposer does not propose a `create` at all yet.
 - **The animals are a biosphere, not yet a mind** (declared 2026-12-07, session
   123). Unit 2 gave the flora consumers: a derived herd per territory cell that
   grazes, is small game, is fear and a bite, is a charge from a disturbed grazer,

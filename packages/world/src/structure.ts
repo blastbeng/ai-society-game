@@ -1,0 +1,331 @@
+/**
+ * The construction capability: matter a body has lifted off the ground.
+ *
+ * This module is *capability*, not content. It has no word for a hut, a wall, a
+ * house, a granary or a workshop, and it does not know what any of them would
+ * cost: it knows one physical act — **a body takes the earth around it and heaps
+ * it up** — and the consequences that follow from the earth itself. What gets
+ * raised, and why, comes from a rule the world invented (`Effect` `create` in
+ * `ontology.ts`, interpreted there with every other rule); the mass it holds, the
+ * height it stands, the footprint it covers and the wind it breaks are read from
+ * its own matter and from the substance of the ground it was taken from.
+ *
+ * Three facts make it a mechanism and not a sprite:
+ *
+ *  - **the matter is taken, not conjured.** A structure carries a ledger of what
+ *    each tile around it gave (`taken`), bounded by the bulk density of that
+ *    tile's own material (`MaterialDef.massKgPerM3`), so rock raises a heavier
+ *    heap than peat and a heap of snow holds nothing. The hole the matter left is
+ *    *not* dug into the elevation field yet — declared debt, see
+ *    `project_vision.md`.
+ *  - **the height is a heap's, not a building's.** Loose earth stands in a cone
+ *    on its own base, so the same kilograms stand three times higher as a heap
+ *    than as a spread slab, and never higher than the angle of repose allows. A
+ *    narrow, heavy heap breaks wind; a broad, light one is a low mound.
+ *  - **the shelter is derived, not written.** A heap breaks the wind in
+ *    proportion to how tall it stands against `STRUCTURE.FULL_SHELTER_M` and how
+ *    close the body is to its footprint; the body layer reads it through the same
+ *    `LocalSense.shelter` that a tree and a lee slope feed, so `metabolize` cuts
+ *    the wind with it without knowing a structure exists.
+ *  - **it is state.** A structure is in the snapshot, in the digest and handed to
+ *    the body layer by reference: a world that raised one keeps it, a replay
+ *    raises the same one, and a body that sheltered in its lee yesterday stands
+ *    there again after a reload.
+ *
+ * Nothing here decides anything. Which body raises what, and where, is the
+ * body's own errand (`body.ts`); whether the idea is worth holding is the
+ * ontology's measurement. This file only answers "can matter be raised here, and
+ * what does the raised matter do".
+ */
+
+import { MATERIALS } from './material';
+import { STRUCTURE, WORLD } from './params';
+import { clamp, hashId } from './noise';
+import type { Tile } from './chunk';
+import type { Effect, Technique } from './ontology';
+
+/**
+ * A mass of matter standing on the ground.
+ *
+ * `kindId` is the **invented** identity of the idea that ordered it — a concept
+ * id the world produced — and never an engine kind: two worlds that raised the
+ * same mass from two different ideas keep two different `kindId`s, and the code
+ * cannot tell a hut from a wall because it has no such word.
+ */
+export interface Structure {
+  id: string;
+  /** The invented concept the raising rule belongs to. Empty if none was named. */
+  kindId: string;
+  /** The rule that ordered the raising. */
+  ruleId: string;
+  /** Who lifted the matter. */
+  builderId: string;
+  /** Centre of the footprint, in tiles. */
+  x: number;
+  y: number;
+  /** Footprint side, in tiles (1…3): the heap covers `spanTiles²` tiles. */
+  spanTiles: number;
+  /** How high it stands, in metres, from its own mass, footprint and bulk. */
+  heightM: number;
+  /** The matter in it, in kilograms. */
+  matterKg: number;
+  /** The bulk density the heap was raised from (kg/m³), weighted by each tile's gift. */
+  densityKgM3: number;
+  /**
+   * What each tile around it gave, in kilograms. It is a ledger of the take, not
+   * a hole: the elevation field is not lowered by it (declared debt), but the
+   * amount is what the ground could really supply, so a heap on snow holds what
+   * snow holds.
+   */
+  taken: Array<{ x: number; y: number; kg: number }>;
+  /** The simulated minute it was finished. */
+  since: number;
+}
+
+/** The little of the world this module reads: the ground under a point. */
+export interface StructureGround {
+  tile(x: number, y: number): Tile;
+}
+
+/** One tile's area, in square metres. */
+function tileAreaM2(): number {
+  return WORLD.TILE_METRES * WORLD.TILE_METRES;
+}
+
+/** How much matter the ground of one tile can give, in kilograms. */
+export function matterAvailableKg(tile: Tile): number {
+  const density = MATERIALS[tile.material]?.massKgPerM3 ?? MATERIALS.soil.massKgPerM3;
+  return density * tileAreaM2() * STRUCTURE.TAKE_DEPTH_M;
+}
+
+/** The footprint of a heap, in square metres. */
+export function footprintM2(spanTiles: number): number {
+  return Math.pow(spanTiles * WORLD.TILE_METRES, 2);
+}
+
+/**
+ * How tall the heap stands, in metres.
+ *
+ * Loose earth heaped on a base stands in a cone: a mass `m` of bulk density `ρ`
+ * fills a volume `m/ρ`, and a cone of that volume on a base of area `A` is
+ * `3·V/A` tall — three times the height the same mass would have if it were
+ * spread as a slab. No heap stands steeper than the angle of repose of loose
+ * earth (`STRUCTURE.ANGLE_OF_REPOSE_DEG`), so a broad base caps the height even
+ * when the mass would allow more. Both facts are the planet's, not the game's.
+ */
+export function structureHeightM(matterKg: number, spanTiles: number, density: number): number {
+  const area = Math.max(1e-6, footprintM2(spanTiles));
+  const bulk = density > 0 ? density : MATERIALS.soil.massKgPerM3;
+  const heap = (3 * (matterKg / bulk)) / area;
+  const side = spanTiles * WORLD.TILE_METRES;
+  const repose = (side / 2) * Math.tan((STRUCTURE.ANGLE_OF_REPOSE_DEG * Math.PI) / 180);
+  return clamp(Math.min(heap, repose), 0, STRUCTURE.MAX_HEIGHT_M);
+}
+
+/**
+ * What one structure breaks of the wind at a point, 0..1.
+ *
+ * Inside the footprint the full cover of its height applies; past the edge it
+ * falls off linearly to nothing `STRUCTURE.REACH_TILES` beyond the rim, so a
+ * body two steps downwind is still in its lee and one across the meadow is not.
+ * It is the *maximum* over the structures standing there and never a sum: two
+ * low mounds do not add up to a wall, they are two low mounds.
+ */
+export function shelterOf(structure: Structure, x: number, y: number): number {
+  const half = (structure.spanTiles - 1) / 2;
+  const dx = Math.max(0, Math.abs(x - structure.x) - half);
+  const dy = Math.max(0, Math.abs(y - structure.y) - half);
+  const away = Math.hypot(dx, dy);
+  const reach = STRUCTURE.REACH_TILES + 0.5;
+  if (away >= reach) return 0;
+  // A quarter tile of slack so that the tile the heap stands on and the ring of
+  // tiles around it read as one lee rather than dropping to zero at the rim.
+  const near = 1 - clamp((away - 0.25) / reach, 0, 1);
+  const cover = clamp(structure.heightM / STRUCTURE.FULL_SHELTER_M, 0, 1);
+  return clamp(cover * near, 0, 1);
+}
+
+/** What the structures standing in a world break of the wind at a point, 0..1. */
+export function structureShelterAt(structures: readonly Structure[], x: number, y: number): number {
+  let best = 0;
+  for (const structure of structures) {
+    const shelter = shelterOf(structure, x, y);
+    if (shelter > best) best = shelter;
+  }
+  return best;
+}
+
+/** The `create` effect of a technique, or null when it raises nothing. */
+export function createEffectOf(technique: Technique | null | undefined): Extract<Effect, { op: 'create' }> | null {
+  if (!technique) return null;
+  for (const effect of technique.rule.then) if (effect.op === 'create') return effect;
+  return null;
+}
+
+/** Whether a body holding these records can raise anything at all. */
+export function canRaise(techniques: readonly Technique[]): boolean {
+  return techniques.some((t) => createEffectOf(t) != null);
+}
+
+/** The first record a body holds that raises matter, or null. */
+export function buildingTechniqueOf(techniques: readonly Technique[]): Technique | null {
+  return techniques.find((t) => createEffectOf(t) != null) ?? null;
+}
+
+/** The matter a heap of this record is made of, in kilograms. */
+export function matterKgOf(technique: Technique): number {
+  return createEffectOf(technique)?.matterKg ?? 0;
+}
+
+/** The footprint side a heap of this record covers, in tiles. */
+export function spanTilesOf(technique: Technique): number {
+  return createEffectOf(technique)?.spanTiles ?? STRUCTURE.SPAN_MIN_TILES;
+}
+
+/** The work one body must put into a heap, in minutes of its own labour. */
+export function workMinutesFor(matterKg: number): number {
+  return clamp(matterKg / STRUCTURE.KG_PER_MINUTE, STRUCTURE.MIN_WORK_MINUTES, STRUCTURE.MAX_WORK_MINUTES);
+}
+
+/** Why a body cannot raise matter at this point, or null when it can. */
+export type BuildRefusal =
+  | 'water'
+  | 'steep'
+  | 'no-matter'
+  | 'occupied'
+  | 'no-effect';
+
+/**
+ * Can matter be raised here, and if so with what inside it?
+ *
+ * The refusal is a physical sentence, never a rule of the game: standing water
+ * holds no heap, a face steeper than `STRUCTURE.MAX_SLOPE` sheds it, the ground
+ * within `STRUCTURE.GATHER_REACH_TILES` of the footprint must really be able to
+ * supply the mass (rock gives more than peat, and snow almost nothing), and two
+ * heaps cannot stand on the same ground.
+ *
+ * The ledger takes the ground row by row in a fixed order, so the same seed and
+ * the same act take the same kilograms from the same tiles on a replay.
+ */
+export function planStructure(
+  ground: StructureGround,
+  existing: readonly Structure[],
+  technique: Technique,
+  builderId: string,
+  x: number,
+  y: number,
+  tick: number,
+): { structure: Structure; refusal: null } | { structure: null; refusal: BuildRefusal } {
+  const effect = createEffectOf(technique);
+  if (!effect) return { structure: null, refusal: 'no-effect' };
+  const spanTiles = Math.round(clamp(effect.spanTiles, STRUCTURE.SPAN_MIN_TILES, STRUCTURE.SPAN_MAX_TILES));
+  const matterKg = clamp(effect.matterKg, STRUCTURE.MATTER_MIN_KG, STRUCTURE.MATTER_MAX_KG);
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const half = (spanTiles - 1) / 2;
+  for (let j = 0; j < spanTiles; j++) {
+    for (let i = 0; i < spanTiles; i++) {
+      const t = ground.tile(Math.round(cx - half + i), Math.round(cy - half + j));
+      if (t.water) return { structure: null, refusal: 'water' };
+      if (t.slope > STRUCTURE.MAX_SLOPE) return { structure: null, refusal: 'steep' };
+    }
+  }
+  for (const s of existing) {
+    const apart =
+      Math.abs(s.x - cx) > (s.spanTiles + spanTiles) / 2 ||
+      Math.abs(s.y - cy) > (s.spanTiles + spanTiles) / 2;
+    if (!apart) return { structure: null, refusal: 'occupied' };
+  }
+  // The matter comes from the ground around the footprint, not from under it
+  // alone: a heap is raised from the earth a body can reach, and it stands where
+  // the earth is not.
+  const gatherHalf = half + STRUCTURE.GATHER_REACH_TILES;
+  const gatherFrom = Math.round(cx - gatherHalf);
+  const gatherTo = Math.round(cx + gatherHalf);
+  let total = 0;
+  const available: Array<{ x: number; y: number; kg: number; density: number }> = [];
+  for (let gy = Math.round(cy - gatherHalf); gy <= Math.round(cy + gatherHalf); gy++) {
+    for (let gx = gatherFrom; gx <= gatherTo; gx++) {
+      const t = ground.tile(gx, gy);
+      if (t.water) continue;
+      const kg = matterAvailableKg(t);
+      if (kg <= 0) continue;
+      available.push({ x: t.x, y: t.y, kg, density: MATERIALS[t.material]?.massKgPerM3 ?? MATERIALS.soil.massKgPerM3 });
+      total += kg;
+    }
+  }
+  if (total + 1e-9 < matterKg) return { structure: null, refusal: 'no-matter' };
+  const taken: Array<{ x: number; y: number; kg: number }> = [];
+  let left = matterKg;
+  let densitySum = 0;
+  for (const part of available) {
+    if (left <= 1e-9) break;
+    const kg = Math.min(left, part.kg);
+    if (kg <= 0) continue;
+    taken.push({ x: part.x, y: part.y, kg });
+    densitySum += part.density * kg;
+    left -= kg;
+  }
+  const density = matterKg > 0 ? densitySum / matterKg : MATERIALS.soil.massKgPerM3;
+  const structure: Structure = {
+    id: `st${hashId(`${builderId}:${technique.rule.id}:${cx},${cy}`).toString(16)}`,
+    kindId: technique.concept.id,
+    ruleId: technique.rule.id,
+    builderId,
+    x: cx,
+    y: cy,
+    spanTiles,
+    heightM: structureHeightM(matterKg, spanTiles, density),
+    matterKg,
+    densityKgM3: density,
+    taken,
+    since: tick,
+  };
+  return { structure, refusal: null };
+}
+
+/**
+ * Bring a structure written by an older build up to the current record.
+ *
+ * A snapshot written before structures existed holds none, and a structure is
+ * never given a past it did not have: a record with no ledger keeps an empty
+ * one, and a height is re-derived from its own mass and bulk rather than
+ * invented.
+ */
+export function normalizeStructure(raw: unknown): Structure | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<Structure>;
+  if (typeof s.id !== 'string' || typeof s.x !== 'number' || typeof s.y !== 'number') return null;
+  const spanTiles = Math.round(
+    clamp(typeof s.spanTiles === 'number' ? s.spanTiles : 1, STRUCTURE.SPAN_MIN_TILES, STRUCTURE.SPAN_MAX_TILES),
+  );
+  const matterKg = clamp(
+    typeof s.matterKg === 'number' && Number.isFinite(s.matterKg) ? s.matterKg : STRUCTURE.MATTER_MIN_KG,
+    STRUCTURE.MATTER_MIN_KG,
+    STRUCTURE.MATTER_MAX_KG,
+  );
+  const taken: Array<{ x: number; y: number; kg: number }> = Array.isArray(s.taken)
+    ? s.taken
+      .filter((p) => p && typeof p.x === 'number' && typeof p.y === 'number' && typeof p.kg === 'number' && Number.isFinite(p.kg))
+      .map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), kg: Math.max(0, p.kg) }))
+    : [];
+  const density = typeof s.densityKgM3 === 'number' && Number.isFinite(s.densityKgM3) && s.densityKgM3 > 0
+    ? s.densityKgM3
+    : MATERIALS.soil.massKgPerM3;
+  return {
+    id: s.id,
+    kindId: typeof s.kindId === 'string' ? s.kindId : '',
+    ruleId: typeof s.ruleId === 'string' ? s.ruleId : '',
+    builderId: typeof s.builderId === 'string' ? s.builderId : '',
+    x: Math.round(s.x),
+    y: Math.round(s.y),
+    spanTiles,
+    heightM: typeof s.heightM === 'number' && Number.isFinite(s.heightM) && s.heightM > 0
+      ? clamp(s.heightM, 0, STRUCTURE.MAX_HEIGHT_M)
+      : structureHeightM(matterKg, spanTiles, density),
+    matterKg,
+    densityKgM3: density,
+    taken,
+    since: typeof s.since === 'number' && Number.isFinite(s.since) ? s.since : 0,
+  };
+}

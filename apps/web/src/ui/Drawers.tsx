@@ -4,7 +4,7 @@ import {
 } from '@ais/world';
 import type {
   BodyView, CampView, ChronicleEvent, CollectiveView, ConceptView, FrameInfo,
-  PublicWorld, SessionUser,
+  PublicWorld, SessionUser, StructureView,
   WorldState,
 } from '../types';
 import { api } from '../api';
@@ -38,11 +38,13 @@ interface Common {
    * on the screen of a world that has them.
    */
   population: number;
+  /** The masses of matter the band has raised, as the state holds them. */
+  structures: StructureView[];
   onClose: () => void;
 }
 
 export function Drawer({
-  kind, onClose, lang, frame, world, user, policy, population, chronicle, chroniclePages, chronicleFilter, chronicleLoading, onChronicleFilter, onLoadChronicleOlder,
+  kind, onClose, lang, frame, world, user, policy, population, structures, chronicle, chroniclePages, chronicleFilter, chronicleLoading, onChronicleFilter, onLoadChronicleOlder,
   bodies, codex, collectives, places, selectedId, followingId,
   onSpeed, onReset, onExport, onSelect, onFollow, onRename, worldAdmin, onTalk, talkingId, onOpenLlm,
   onLocate,
@@ -115,7 +117,7 @@ export function Drawer({
           retry={t.panelRetry}
         >
         {kind === 'world' && (
-          <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} population={population} />
+          <WorldDrawer lang={lang} frame={frame} world={world} policy={policy} population={population} structures={structures} />
         )}
         {kind === 'chronicle' && (
           <ChronicleDrawer
@@ -178,13 +180,14 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function WorldDrawer({
-  lang, frame, world, policy, population,
+  lang, frame, world, policy, population, structures,
 }: {
   lang: Lang;
   frame: FrameInfo | null;
   world: PublicWorld | null;
   policy: WorldState['policy'];
   population: number;
+  structures: StructureView[];
 }) {
   const t = dict(lang);
   const w = frame?.weather;
@@ -237,6 +240,21 @@ function WorldDrawer({
           />
         </div>
       </div>
+
+      {/* Matter the band has raised: the world's own quantities — how many heaps,
+          how much earth moved, how high the tallest stands. It says nothing about
+          *what* they are, because the engine has no word for one and the world
+          names its own ideas in the Codex. */}
+      {structures.length > 0 && (
+        <div className="panel-block">
+          <div className="section-title">{t.matterRaised}</div>
+          <div className="stat-grid two">
+            <Stat label={t.matterHeaps} value={String(structures.length)} />
+            <Stat label={t.matterMass} value={`${Math.round(structures.reduce((sum, s) => sum + s.matterKg, 0))} kg`} />
+            <Stat label={t.matterTallest} value={`${Math.max(...structures.map((s) => s.heightM)).toFixed(1)} m`} />
+          </div>
+        </div>
+      )}
 
       <div className="panel-block">
         <div className="section-title">{t.legend}</div>

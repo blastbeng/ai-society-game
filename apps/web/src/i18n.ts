@@ -68,6 +68,12 @@ const EN: Dict = {
   actionShare: 'Taking food to someone',
   /** Carrying a meal it picked back to the one it owes the meal to. */
   actionRepay: 'Bringing a meal back to someone it owes',
+  /**
+   * Raising matter into a heap, because a technique the body holds says what to
+   * raise. The wording never says *what* is being built: the world's own word
+   * for it is a concept it invented, and the interface must not supply one.
+   */
+  actionBuild: 'Raising matter',
   actionTalk: 'Speaking',
   actionSettle: 'Walking to another ground',
   aliveNow: 'Alive',
@@ -352,6 +358,11 @@ const EN: Dict = {
   livedFor: 'Lived',
   weatherNone: 'No weather',
   nakedPlanet: 'The planet is still naked. At t=0 there are no people, no words and no tools — only the world that will make them possible.',
+  /** Matter the band has raised: quantities only, never a name for the thing. */
+  matterRaised: 'Matter raised',
+  matterHeaps: 'heaps',
+  matterMass: 'earth moved',
+  matterTallest: 'tallest',
   climate: 'Climate',
   temperature: 'Temperature',
   humidity: 'Humidity',
@@ -742,6 +753,11 @@ const EN: Dict = {
   conceptFor: 'for',
   conceptCostOf: 'at a cost of',
   conceptUsesUp: 'uses up',
+  /** A record that raises a mass of matter: kilograms and footprint, no name. */
+  conceptRaises: 'raises',
+  conceptOver: 'over',
+  conceptTile: 'tile',
+  conceptTiles: 'tiles',
   conceptNoEffect: 'changes nothing measurable',
   conceptProposedBy: 'Proposed by',
   conceptUnnamedPerson: 'an unnamed person',
@@ -851,6 +867,9 @@ const IT: Dict = {
   actionShare: 'Porta cibo a qualcuno',
   /** Riporta a chi gli deve un pasto quello che ha raccolto. */
   actionRepay: 'Riporta un pasto a chi deve',
+  /** Alzare materia in un mucchio: mai dire *che cosa* si costruisce, perché la
+   *  parola è un concetto che il mondo ha inventato. */
+  actionBuild: 'Alza materia',
   actionTalk: 'Parla',
   actionSettle: 'In cammino verso un’altra terra',
   aliveNow: 'Vivo',
@@ -1121,6 +1140,10 @@ const IT: Dict = {
   livedFor: 'Vissuto',
   weatherNone: 'Nessun meteo',
   nakedPlanet: 'Il pianeta è ancora nudo. A t=0 non ci sono persone, parole o strumenti — solo il mondo che le renderà possibili.',
+  matterRaised: 'Materia alzata',
+  matterHeaps: 'mucchi',
+  matterMass: 'terra mossa',
+  matterTallest: 'il più alto',
   climate: 'Clima',
   temperature: 'Temperatura',
   humidity: 'Umidità',
@@ -1499,6 +1522,10 @@ const IT: Dict = {
   conceptFor: 'per',
   conceptCostOf: 'al costo di',
   conceptUsesUp: 'consuma',
+  conceptRaises: 'alza',
+  conceptOver: 'su',
+  conceptTile: 'tessera',
+  conceptTiles: 'tessere',
   conceptNoEffect: 'non cambia nulla di misurabile',
   conceptProposedBy: 'Proposta da',
   conceptUnnamedPerson: 'una persona senza nome',

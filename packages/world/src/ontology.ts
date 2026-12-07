@@ -22,9 +22,13 @@
  * adopted or rejected by the result. A body forgets what it does not use.
  */
 
-import { BODY, ONTOLOGY, WORLD } from './params';
+import { BODY, ONTOLOGY, STRUCTURE, WORLD } from './params';
 import { clamp, hash4, hashId } from './noise';
 import { cleanWord, wordFor, type Lexeme } from './lexicon';
+// Only the one formula is shared, and it is a physical one (kilograms over a
+// body's labour rate): a rule that raises matter must be committed to exactly
+// the work the raising takes, and two spellings of that number would drift.
+import { workMinutesFor } from './structure';
 
 /* -------------------------------------------------------------------------- */
 /* The closed vocabulary                                                       */
@@ -113,16 +117,23 @@ export type Predicate =
  * What a rule does. The closed operations of this session are:
  *
  * - `modifier`: the outcome of an action is multiplied for a number of minutes;
- * - `consume`: a quantity is subtracted from one of the body's own stores.
+ * - `consume`: a quantity is subtracted from one of the body's own stores;
+ * - `create`: a **mass of matter is raised on the ground** — the record names no
+ *   kind, only how many kilograms and over how wide a footprint, and the world's
+ *   own substance decides the rest (`structure.ts`). This is the first consumer
+ *   of the closed core's `create`: the rule is the idea, the body's hands are
+ *   the interpreter, and what stands afterwards is a heap of earth with a height
+ *   and a lee, not a named object.
  *
- * `move`, `transform`, `create`, `bind` and `destroy` are part of the closed
- * core the constitution names, but they have no consumer in the body layer yet,
- * so the interpreter refuses them (`unsupported-op`) instead of pretending: a
- * rule that cannot be applied is not an invention, it is a sentence.
+ * `move`, `transform`, `bind` and `destroy` are part of the closed core the
+ * constitution names, but they have no consumer in the body layer yet, so the
+ * interpreter refuses them instead of pretending: a rule that cannot be applied
+ * is not an invention, it is a sentence.
  */
 export type Effect =
   | { op: 'modifier'; outcome: OutcomeKey; factor: number; minutes: number }
-  | { op: 'consume'; target: ResourceKey; amount: number };
+  | { op: 'consume'; target: ResourceKey; amount: number }
+  | { op: 'create'; record: 'structure'; matterKg: number; spanTiles: number };
 
 export interface Cost {
   target: ResourceKey;
@@ -359,6 +370,12 @@ export interface Firing {
   technique: Technique;
   spent: number;
   until: number;
+  /**
+   * The kilograms a `create` effect asks to raise, or 0 when the rule raises
+   * nothing. It is what the body layer turns into an errand: the firing of a
+   * rule is the *decision* to raise; the raising itself costs the day.
+   */
+  creates: number;
 }
 
 /**
@@ -400,6 +417,8 @@ export function fireTechniques(host: RuleHost, facts: FactSheet, tick: number): 
       if (unit && charge.target === unit) spent += before - after;
     }
 
+    const creates = rule.then.find((e) => e.op === 'create');
+    const raisedKg = creates && creates.op === 'create' ? creates.matterKg : 0;
     let until = tick;
     for (const effect of rule.then) {
       if (effect.op !== 'modifier') continue;
@@ -420,9 +439,14 @@ export function fireTechniques(host: RuleHost, facts: FactSheet, tick: number): 
         realisations: 0,
       });
     }
-    rule.cooldownUntil = Math.max(until, tick + ONTOLOGY.MODIFIER_MIN_MINUTES) + ONTOLOGY.RULE_GAP_MINUTES;
+    // A rule that raises matter commits the body to the work it takes: it cannot
+    // fire again until that work is done, or the idea would be re-decided every
+    // tick and a heap would never be finished.
+    const work = raisedKg > 0 ? workMinutesFor(raisedKg) : 0;
+    rule.cooldownUntil =
+      Math.max(until, tick + ONTOLOGY.MODIFIER_MIN_MINUTES, tick + work) + ONTOLOGY.RULE_GAP_MINUTES;
     rule.lastUsed = tick;
-    fired.push({ technique, spent, until });
+    fired.push({ technique, spent, until, creates: raisedKg });
   }
   return fired;
 }
@@ -438,6 +462,56 @@ export interface Settlement {
   changed: boolean;
   /** True when this window made the record decidable. */
   decided: boolean;
+}
+
+/**
+ * The one place a trial becomes a verdict: once a rule has enough realisations,
+ * the share of them that paid decides whether the world keeps the idea. Every
+ * operation that produces realisations — a modifier window, a raising — goes
+ * through here, so no operation can invent its own arithmetic of adoption.
+ */
+function settleAdoption(rule: RuleRecord): boolean {
+  const before = rule.adoption.state;
+  if (rule.adoption.state === 'trial' && rule.adoption.realisations >= ONTOLOGY.TRIAL_REALISATIONS) {
+    const windows = rule.adoption.wins + rule.adoption.losses;
+    const ratio = windows ? rule.adoption.wins / windows : 0;
+    if (ratio >= ONTOLOGY.ADOPT_WIN_FRACTION) rule.adoption.state = 'adopted';
+    else if (ratio <= ONTOLOGY.REJECT_WIN_FRACTION) rule.adoption.state = 'rejected';
+  }
+  return rule.adoption.state !== before;
+}
+
+/**
+ * Record that a body tried to raise matter with a rule, and whether the ground
+ * let it stand.
+ *
+ * It is the trial of a `create` rule, and the outcome it measures is the one the
+ * act really has: the heap either stands on that ground or the ground refuses it
+ * (water, a face, no earth within reach, no room). A rule that asks for a heap
+ * the world cannot supply is therefore *rejected by the world*, which is the
+ * selection the ontology exists for — and a body that never tries collects no
+ * evidence either way, so inaction cannot adopt anything.
+ *
+ * What this does **not** yet measure is the *benefit* of standing behind the
+ * heap; that counterfactual is declared debt (`project_vision.md`, session 124)
+ * and belongs with the adoption of wealth/institutions, where a body can compare
+ * two seasons rather than two minutes.
+ */
+export function noteRaising(
+  host: RuleHost,
+  ruleId: string,
+  raised: boolean,
+  tick: number,
+): { state: RuleRecord['adoption']['state']; changed: boolean } | null {
+  const technique = host.techniques.find((t) => t.rule.id === ruleId);
+  if (!technique) return null;
+  const rule = technique.rule;
+  rule.adoption.realisations += 1;
+  if (raised) rule.adoption.wins += 1;
+  else rule.adoption.losses += 1;
+  const changed = settleAdoption(rule);
+  rule.lastUsed = Math.max(rule.lastUsed, tick);
+  return { state: rule.adoption.state, changed };
 }
 
 /**
@@ -465,14 +539,7 @@ export function settleTechniques(host: RuleHost, tick: number): Settlement[] {
       if (net > 0) rule.adoption.wins += 1;
       else rule.adoption.losses += 1;
     }
-    let decided = false;
-    if (rule.adoption.state === 'trial' && rule.adoption.realisations >= ONTOLOGY.TRIAL_REALISATIONS) {
-      const windows = rule.adoption.wins + rule.adoption.losses;
-      const ratio = windows ? rule.adoption.wins / windows : 0;
-      if (ratio >= ONTOLOGY.ADOPT_WIN_FRACTION) rule.adoption.state = 'adopted';
-      else if (ratio <= ONTOLOGY.REJECT_WIN_FRACTION) rule.adoption.state = 'rejected';
-      decided = rule.adoption.state !== before;
-    }
+    const decided = settleAdoption(rule);
     technique.concept.evidence.push({ tick, outcome: effect.outcome, value: effect.gained, net });
     // The evidence list is the record's own history, and a record is not a log:
     // it keeps the realisations that made it, bounded like any cache of a
@@ -580,7 +647,9 @@ export function interpretClaim(raw: unknown, ctx: ClaimContext): ClaimVerdict {
     if (!effect) return { technique: null, lexeme: null, reason: 'effect' };
     then.push(effect);
   }
-  if (!then.some((e) => e.op === 'modifier')) return { technique: null, lexeme: null, reason: 'no-effect' };
+  // A rule must change something a body can be measured on: a modified outcome,
+  // or matter raised off the ground. A rule that only spends is a sentence.
+  if (!then.some((e) => e.op === 'modifier' || e.op === 'create')) return { technique: null, lexeme: null, reason: 'no-effect' };
 
   const cost: Cost[] = [];
   if (raw.cost != null) {
@@ -695,8 +764,19 @@ function parseEffect(raw: unknown): Effect | null {
     if (!target || amount == null || amount < 0 || amount > ONTOLOGY.COST_MAX) return null;
     return { op: 'consume', target, amount };
   }
-  // `move`, `transform`, `create`, `bind`, `destroy`: named by the closed core,
-  // not yet interpreted, and therefore refused rather than half-applied.
+  if (raw.op === 'create') {
+    // One record kind exists, because one consumer exists: a mass of matter the
+    // body layer knows how to raise. A claim that creates anything else is not
+    // refused for being wrong — it is refused because nothing would happen.
+    if (raw.record !== 'structure') return null;
+    const matterKg = num(raw.matterKg);
+    const spanTiles = num(raw.spanTiles);
+    if (matterKg == null || matterKg < STRUCTURE.MATTER_MIN_KG || matterKg > STRUCTURE.MATTER_MAX_KG) return null;
+    if (spanTiles == null || spanTiles < STRUCTURE.SPAN_MIN_TILES || spanTiles > STRUCTURE.SPAN_MAX_TILES) return null;
+    return { op: 'create', record: 'structure', matterKg: Math.round(matterKg), spanTiles: Math.round(spanTiles) };
+  }
+  // `move`, `transform`, `bind`, `destroy`: named by the closed core, not yet
+  // interpreted, and therefore refused rather than half-applied.
   return null;
 }
 
@@ -863,6 +943,11 @@ function effectKey(effect: Effect): string {
   if (effect.op === 'modifier') {
     const band = effect.factor > 1.05 ? 'up' : effect.factor < 0.95 ? 'down' : 'same';
     return `${effect.outcome}:${band}:${Math.round(effect.minutes / 120)}`;
+  }
+  if (effect.op === 'create') {
+    // Two rules that raise a mass of the same size are the same idea even when
+    // they were claimed with different words; two sizes are two ideas.
+    return `${effect.record}:${effect.matterKg}:${effect.spanTiles}`;
   }
   return `${effect.target}-`;
 }

@@ -1725,6 +1725,62 @@ export const ONTOLOGY = {
 } as const;
 
 /**
+ * Raising matter (unit 3 of the real-world programme): the construction
+ * capability.
+ *
+ * A structure is not a thing the code knows the name of — it is a **mass of
+ * matter a body has lifted off the ground and piled up**, standing on a
+ * footprint, with the height its own mass and the ground's own substance give it.
+ * The rule that orders it is an invented `create` effect (`ontology.ts`); these
+ * are the physical limits of the act: how much matter can be moved, how deep a
+ * pair of hands scratches, how far the windbreak of a pile reaches, and how many
+ * minutes of one body's labour a kilogram costs.
+ *
+ * Nothing here names a hut, a wall or a house. A hut is a shape the world may
+ * one day give this pile of earth; the pile is the capability.
+ */
+export const STRUCTURE = {
+  /** Matter a heap may hold: below this it is a bucket of earth, above it a hill. */
+  MATTER_MIN_KG: 400,
+  /**
+   * The most one body can raise. It is not a taste: it is
+   * `KG_PER_MINUTE × MAX_WORK_MINUTES`, the earth one pair of hands moves in a
+   * day of labour, and a rule that asks for more is asking for more hands.
+   */
+  MATTER_MAX_KG: 9_600,
+  /** Footprint side, in tiles: a 4 m heap … a 12 m mound. */
+  SPAN_MIN_TILES: 1,
+  SPAN_MAX_TILES: 3,
+  /** How deep a body scratches the ground for the matter it raises (m). */
+  TAKE_DEPTH_M: 0.3,
+  /**
+   * How far past the footprint a body gathers the earth it heaps (tiles). A heap
+   * cannot be raised out of the ground it stands on alone — taken from under
+   * itself it would be a slab no taller than the depth it was scratched from.
+   */
+  GATHER_REACH_TILES: 2,
+  /** The steepest a heap of loose earth stands (degrees, from the horizontal). */
+  ANGLE_OF_REPOSE_DEG: 35,
+  /** Height at which a raised mass gives a full windbreak (m). */
+  FULL_SHELTER_M: 2.2,
+  /** A raised mass is never taller than this (m). */
+  MAX_HEIGHT_M: 3.5,
+  /** The shelter of a raised mass reaches this far past its footprint (tiles). */
+  REACH_TILES: 2,
+  /** Matter one pair of hands moves in a minute of work (kg): a basket an hour. */
+  KG_PER_MINUTE: 20,
+  /** Work a heap costs one body, in minutes: a floor and a ceiling. */
+  MIN_WORK_MINUTES: 20,
+  MAX_WORK_MINUTES: 480,
+  /** Ground steeper than this cannot hold a raised mass: it is a face, not a floor. */
+  MAX_SLOPE: 0.35,
+  /** How far a body looks for ground to raise matter on (tiles). */
+  SITE_RADIUS_TILES: 8,
+  /** Load booked on the body per minute of building, in tiles walked. */
+  WORK_LOAD_TILES: 0.5,
+} as const;
+
+/**
  * A decision taken together (S4).
  *
  * These are the physical quantities of people acting as a group: how far apart

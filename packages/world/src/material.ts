@@ -54,6 +54,16 @@ export interface MaterialDef {
    * across — the earth a hand moves brings no seed with it.
    */
   grows: boolean;
+  /**
+   * How much a cubic metre of the substance weighs (kg/m³).
+   *
+   * It is the mass of the earth itself, and it is read in exactly one place: what
+   * a body can lift off a tile when it raises matter (`structure.ts`). A pile of
+   * rock is heavy and a pile of peat is light, so the same pair of hands raises
+   * different structures on different ground — which is a fact about the planet,
+   * not a difficulty setting.
+   */
+  massKgPerM3: number;
 }
 
 /**
@@ -72,17 +82,17 @@ export interface MaterialDef {
  * band's day.
  */
 export const MATERIALS: Record<MaterialId, MaterialDef> = {
-  rock: { ground: ['#6f6a63', '#8b857c', '#55504b'], bearing: 1, grows: false },
-  gravel: { ground: ['#8b8272', '#a39a88', '#6f6759'], bearing: 0.98, grows: false },
-  sand: { ground: ['#c9b184', '#ddc79a', '#ab9469'], bearing: 0.92, grows: false },
+  rock: { ground: ['#6f6a63', '#8b857c', '#55504b'], bearing: 1, grows: false, massKgPerM3: 1800 },
+  gravel: { ground: ['#8b8272', '#a39a88', '#6f6759'], bearing: 0.98, grows: false, massKgPerM3: 1700 },
+  sand: { ground: ['#c9b184', '#ddc79a', '#ab9469'], bearing: 0.92, grows: false, massKgPerM3: 1600 },
   // Silt is a river's gift and a reed takes in it; clay cracks and bears weeds
   // at its cracks, which is what the flourish on its frame is.
-  silt: { ground: ['#9a8f78', '#b3a892', '#7d735f'], bearing: 0.86, grows: true },
-  clay: { ground: ['#a86a4c', '#bd8462', '#8a5339'], bearing: 0.95, grows: true },
-  soil: { ground: ['#6b5540', '#7f684f', '#54412f'], bearing: 1, grows: true },
-  peat: { ground: ['#4a3d2c', '#5d4d38', '#382d20'], bearing: 0.84, grows: true },
-  snow: { ground: ['#e8eef0', '#f6fafb', '#cdd8dd'], bearing: 0.8, grows: false },
-  ice: { ground: ['#bcd6de', '#d6e9ee', '#9fbfc9'], bearing: 1, grows: false },
+  silt: { ground: ['#9a8f78', '#b3a892', '#7d735f'], bearing: 0.86, grows: true, massKgPerM3: 1400 },
+  clay: { ground: ['#a86a4c', '#bd8462', '#8a5339'], bearing: 0.95, grows: true, massKgPerM3: 1500 },
+  soil: { ground: ['#6b5540', '#7f684f', '#54412f'], bearing: 1, grows: true, massKgPerM3: 1300 },
+  peat: { ground: ['#4a3d2c', '#5d4d38', '#382d20'], bearing: 0.84, grows: true, massKgPerM3: 600 },
+  snow: { ground: ['#e8eef0', '#f6fafb', '#cdd8dd'], bearing: 0.8, grows: false, massKgPerM3: 400 },
+  ice: { ground: ['#bcd6de', '#d6e9ee', '#9fbfc9'], bearing: 1, grows: false, massKgPerM3: 900 },
 };
 
 /** Whether ground cover can root in this surface (`MATERIALS[id].grows`). */

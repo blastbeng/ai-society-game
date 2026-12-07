@@ -333,6 +333,33 @@ export interface FaunaMarkView {
   kcal?: number;
 }
 
+/**
+ * A mass of matter the band has raised, as the world holds it.
+ *
+ * The record says what stands there: a footprint of `spanTiles`, the height its
+ * own mass and the ground's own bulk give it, and the matter it holds. The heap is
+ * not drawn on the map yet (declared debt, session 124); the screen reads the same
+ * quantities the simulation reads, never a word of its own. There
+ * is no `type` here because the engine has no word for one: `kindId` is the id of
+ * the concept the world invented, and a screen that named the heap would be
+ * naming something the world has not named.
+ */
+export interface StructureView {
+  id: string;
+  kindId: string;
+  ruleId: string;
+  builderId: string;
+  /** Centre of the footprint, in tiles. */
+  x: number;
+  y: number;
+  /** Footprint side, in tiles. */
+  spanTiles: number;
+  heightM: number;
+  matterKg: number;
+  /** The simulated minute it was finished. */
+  since: number;
+}
+
 export interface FireView {
   id: string;
   x: number;
@@ -379,6 +406,14 @@ export interface WorldState {
   foraged?: PickMarkView[];
   /** The herds the band has taken from: the animals on the map derive from these. */
   herds?: FaunaMarkView[];
+  /**
+   * The masses of matter the band has raised. This is state, not decoration: a
+   * heap was taken from the tiles around it and piled where a body put it, and
+   * the shelter it gives is what the body layer reads on the tick. `kindId` is
+   * the id of the concept the world invented — the browser never carries a word
+   * of its own for what a heap is.
+   */
+  structures?: StructureView[];
   /**
    * The place the band holds, and the places it has left (S6). A place is the
    * ground a group keeps its life on: it is held from a minute to a minute, and

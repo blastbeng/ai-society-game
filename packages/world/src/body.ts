@@ -1,4 +1,4 @@
-import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, TALK, WORLD } from './params';
+import { BODY, CAMP, DECAY, FAUNA, FIRE, FLORA, MOURN, NORM, POLICY, STRUCTURE, TALK, WORLD } from './params';
 import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
@@ -26,9 +26,13 @@ import {
   roomBetween, sharedWarmth, updateAffect, warmthPreference, type Bond, type BondView,
 } from './relation';
 import {
-  failingNeedOf, factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, ruleSignature, settleTechniques, techniqueViews,
+  failingNeedOf, factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, noteRaising, ruleSignature, settleTechniques, techniqueViews,
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
+import {
+  buildingTechniqueOf, matterKgOf, planStructure, structureShelterAt, workMinutesFor,
+  type BuildRefusal, type Structure,
+} from './structure';
 import { forgetWord, type Lexeme } from './lexicon';
 import { nameText, type PersonName } from './naming';
 import { pruneCuration, type PolicyRecord, type PolicySample } from '@ais/policy';
@@ -52,7 +56,30 @@ import {
  * does is derived from its needs, its senses and the world around it.
  */
 
-export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn' | 'share' | 'repay';
+export type BodyAction = 'idle' | 'wander' | 'settle' | 'drink' | 'forage' | 'sleep' | 'shelter' | 'nurse' | 'mourn' | 'share' | 'repay' | 'build';
+
+/**
+ * A heap being raised: the errand of the construction capability (session 124).
+ *
+ * It is a *commitment*, not a hold: the work of a heap is hours, far longer than
+ * one decision, so the errand outlives the step that started it and the body
+ * returns to it whenever nothing is failing on it. What is being raised is on
+ * the record the errand names (`ruleId`), never in this struct: the body knows
+ * *where* and *how much of the work it has done*, and the ontology knows what
+ * the idea is. A body whose record is forgotten mid-errand has nothing left to
+ * raise, and the errand dies with the record.
+ */
+export interface Raising {
+  /** The rule whose `create` effect the body is carrying out. */
+  ruleId: string;
+  /** The place of the heap, in tiles: the centre of the footprint. */
+  x: number;
+  y: number;
+  /** Minutes of work put in so far. */
+  worked: number;
+  /** Minutes of work the heap asks for, fixed when the errand started. */
+  minutes: number;
+}
 
 /**
  * Standing by one of its own who has died — the body's answer to a death.
@@ -331,6 +358,13 @@ export interface Body {
   engaged: boolean;
   /** When the current action's effect completes (simulated minute). */
   actionUntil: number;
+  /**
+   * The heap this body is raising, or null. It is *state*: a body that has put
+   * three hours into a windbreak and stops to drink resumes the same heap, and a
+   * reload puts it back at the same minutes of work — a heap is not re-decided
+   * from nothing or the labour would never finish.
+   */
+  raising: Raising | null;
   goalX: number | null;
   goalY: number | null;
   lastDecision: number;
@@ -559,7 +593,7 @@ export interface BodyEvent {
    * `camp` is a place being taken: a body that was sent to make a home has
    * arrived, and the world moves the band's place onto the ground it reached.
    */
-  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm' | 'share';
+  kind: 'death' | 'injury' | 'birth' | 'technique' | 'word' | 'mourn' | 'camp' | 'collective' | 'norm' | 'share' | 'structure';
   bodyId: string;
   severity: number;
   data: Record<string, unknown>;
@@ -678,6 +712,16 @@ export class BodyWorld {
   private herdLandCache = new Map<string, HerdLand>();
   /** What stands around a block of ground, cached for `FAUNA.REFRESH_MINUTES`. */
   private herdBlocks = new Map<string, { tick: number; herds: Herd[] }>();
+  /**
+   * The masses of matter the band has raised (session 124).
+   *
+   * Handed in by reference like the picks and the herds: the server passes the
+   * list the snapshot holds, a replay passes the same one, and a heap raised
+   * inside the tick is written to the list the snapshot will save. The shelter a
+   * heap gives is applied in `local()` at read time and never cached with the
+   * ground, so a heap that appears changes what the next sense feels.
+   */
+  private structures: readonly Structure[] = [];
   /** The simulated minute the senses are read at: a scar regrows with it. */
   now = 0;
   /**
@@ -923,6 +967,33 @@ export class BodyWorld {
   /** The herd marks the state carries, in the order they were made. */
   herdsOf(): readonly FaunaMark[] {
     return this.herdMarkList;
+  }
+
+  /** Take the masses of matter standing in the world. Reference comparison, like the picks. */
+  setStructures(structures: readonly Structure[] | undefined): void {
+    this.structures = structures ?? [];
+  }
+
+  /** The heaps the state carries. */
+  structuresOf(): readonly Structure[] {
+    return this.structures;
+  }
+
+  /**
+   * Record a heap the band has finished raising.
+   *
+   * It is written into the very list the snapshot holds (the caller passes the
+   * array itself, never a copy), so the state and the senses cannot disagree
+   * about whether the heap exists.
+   */
+  addStructure(structure: Structure): void {
+    if (this.structures.includes(structure)) return;
+    (this.structures as Structure[]).push(structure);
+  }
+
+  /** What the heaps standing in this world break of the wind here, 0..1. */
+  builtShelterAt(x: number, y: number): number {
+    return this.structures.length ? structureShelterAt(this.structures, x, y) : 0;
   }
 
   /** The ground one cell founds, memoised: a pure function of the seed. */
@@ -1325,8 +1396,20 @@ export class BodyWorld {
     // the same present: a herd is where it stands now, never a history.
     const grazed = this.grazedHere(x, y);
     const game = this.gameHere(x, y);
-    if (picked <= 0 && grazed <= 0 && game <= 0) return sense;
-    return { ...sense, food: sense.food * (1 - picked) * (1 - grazed), graze: grazed, game };
+    // The lee of a heap the band raised is read at the same present, for the same
+    // reason: a windbreak nobody has finished raising yet shelters nobody, and
+    // the ground the seed gives is `localSense`'s own business.
+    const built = this.builtShelterAt(x, y);
+    if (picked <= 0 && grazed <= 0 && game <= 0 && built <= 0) return sense;
+    return {
+      ...sense,
+      food: sense.food * (1 - picked) * (1 - grazed),
+      graze: grazed,
+      game,
+      // The best lee wins, whether it is a heap, a wood or a hillside: the body
+      // does not care what breaks the wind, only that it is broken.
+      shelter: Math.max(sense.shelter, built),
+    };
   }
 }
 
@@ -1432,11 +1515,14 @@ function metabolicW(body: Body): number {
   const bmrW = (BODY.BMR_KCAL_PER_KG_DAY * body.massKg * 4184) / 86400;
   // Travelling toward the place where an action happens is walking, whatever
   // the action will be: a body does not sleep its way to a windbreak.
-  const travelling = !body.engaged && (body.action === 'drink' || body.action === 'forage' || body.action === 'sleep' || body.action === 'shelter' || body.action === 'repay');
+  const travelling = !body.engaged && (body.action === 'drink' || body.action === 'forage' || body.action === 'sleep' || body.action === 'shelter' || body.action === 'repay' || body.action === 'build');
   const kind = travelling ? 'wander' : body.action;
+  // Lifting earth is labour of the same order as digging for a meal: it is the
+  // body's work rate (`ACTIVITY.work`), not a category of its own, because the
+  // only thing that makes it cost what it costs is that it is work.
   const factor = kind === 'sleep' ? BODY.ACTIVITY.sleep
     : kind === 'wander' ? BODY.ACTIVITY.walk
-      : kind === 'forage' || kind === 'drink' ? BODY.ACTIVITY.work
+      : kind === 'forage' || kind === 'drink' || kind === 'build' ? BODY.ACTIVITY.work
         : BODY.ACTIVITY.idle;
   return bmrW * factor;
 }
@@ -1716,7 +1802,7 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   if (body.fatKcal < 0) body.fatKcal = 0;
 
   // Water: insensible loss plus sweat, higher in heat and on the move.
-  const exertion = body.action === 'forage' || body.action === 'wander' || body.action === 'repay' ? 1.35 : 1;
+  const exertion = body.action === 'forage' || body.action === 'wander' || body.action === 'repay' || body.action === 'build' ? 1.35 : 1;
   const baseLoss = (BODY.WATER_LOSS_L_PER_KG_DAY * body.massKg * dtMinutes) / 1440;
   body.waterL -= baseLoss * exertion + (sweat * dtSeconds) / BODY.SWEAT_J_PER_L;
   if (body.waterL < 0) body.waterL = 0;
@@ -1860,6 +1946,135 @@ function scan(
  */
 function workable(here: { walkable: boolean; food: number; game: number }): boolean {
   return here.walkable && (here.food > BODY.EDIBLE_FOOD || here.game >= FAUNA.WORTH_HUNT_KCAL);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Raising matter (session 124)                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The rings a body looks over for ground to raise a heap on, in tiles from where
+ * it stands. Near first: a windbreak three steps away is worth more than a better
+ * one across the meadow, and the search stops at the first ground that will hold.
+ */
+const RAISE_RINGS = [0, 1, 2, 3] as const;
+
+/** The ground, as `planStructure` reads it: the one `world.tile`. */
+function groundOf(world: BodyWorld): { tile(x: number, y: number): Tile } {
+  return { tile: (x, y) => world.tile(x, y) };
+}
+
+/**
+ * Where this body could raise this heap, or why it could not.
+ *
+ * The candidates are deterministic (its own tile, then rings around its bearing),
+ * so two bodies standing in the same place do not all choose one spot, and a
+ * replay chooses the same spot. Nothing here is a preference: it is the first
+ * ground the world will accept, and the refusal of the last candidate is the
+ * sentence the world said.
+ */
+function chooseRaising(
+  world: BodyWorld,
+  body: Body,
+  technique: Technique,
+  tick: number,
+  site: { x: number; y: number } | null,
+): { structure: Structure | null; refusal: BuildRefusal | null } {
+  const ground = groundOf(world);
+  if (site) return planStructure(ground, world.structuresOf(), technique, body.id, site.x, site.y, tick);
+  let refusal: BuildRefusal = 'no-matter';
+  for (const radius of RAISE_RINGS) {
+    for (let i = 0; i < 8; i++) {
+      const angle = body.bearing + radius * 0.37 + (i / 8) * Math.PI * 2;
+      const x = Math.round(body.x + Math.cos(angle) * radius);
+      const y = Math.round(body.y + Math.sin(angle) * radius);
+      const plan = planStructure(ground, world.structuresOf(), technique, body.id, x, y, tick);
+      if (plan.structure) return plan;
+      refusal = plan.refusal;
+    }
+  }
+  return { structure: null, refusal };
+}
+
+/**
+ * Turn a raising into an errand: where the heap goes and how many hours it costs.
+ *
+ * The refusal is recorded as a realisation of the rule (`noteRaising`): an idea
+ * that asks for a heap the ground cannot supply is measured against the world
+ * and loses, which is how such an idea comes to be rejected. Nothing is decided
+ * here about *whether* to build — that was the firing.
+ */
+function startRaising(
+  world: BodyWorld,
+  body: Body,
+  tick: number,
+  technique: Technique,
+  site: { x: number; y: number } | null = null,
+): boolean {
+  const matterKg = matterKgOf(technique);
+  if (matterKg <= 0) return false;
+  const plan = chooseRaising(world, body, technique, tick, site);
+  if (!plan.structure) {
+    noteRaising(body, technique.rule.id, false, tick);
+    return false;
+  }
+  body.raising = {
+    ruleId: technique.rule.id,
+    x: plan.structure.x,
+    y: plan.structure.y,
+    worked: 0,
+    minutes: workMinutesFor(matterKg),
+  };
+  return true;
+}
+
+/**
+ * The heap is finished: the matter is recorded in the world, or it is not.
+ *
+ * The plan is kept from the start of the errand, but the ground is read again at
+ * the end: somebody may have raised a heap on the same ground in the hours this
+ * body spent carrying earth, and two heaps cannot stand in one place. A failure
+ * here is a real realisation too — the labour was spent and the heap does not
+ * stand — and it is the rule that is measured, never the body.
+ */
+function completeBuild(world: BodyWorld, body: Body, tick: number): BodyEvent[] {
+  const errand = body.raising;
+  body.raising = null;
+  body.action = 'idle';
+  body.engaged = false;
+  body.goalX = null;
+  body.goalY = null;
+  body.actionUntil = tick;
+  if (!errand) return [];
+  const technique = body.techniques.find((t) => t.rule.id === errand.ruleId && matterKgOf(t) > 0);
+  if (!technique) return [];
+  const plan = chooseRaising(world, body, technique, tick, { x: errand.x, y: errand.y });
+  if (!plan.structure) {
+    noteRaising(body, errand.ruleId, false, tick);
+    return [];
+  }
+  const structure = plan.structure;
+  world.addStructure(structure);
+  noteRaising(body, errand.ruleId, true, tick);
+  return [{
+    kind: 'structure',
+    bodyId: body.id,
+    // A heap is not an event of the same order as a birth or a death: it is a
+    // fact of the ground, and the chronicle records it once, quietly.
+    severity: 0.25,
+    data: {
+      structureId: structure.id,
+      kindId: structure.kindId,
+      ruleId: structure.ruleId,
+      conceptId: structure.kindId,
+      x: structure.x,
+      y: structure.y,
+      spanTiles: structure.spanTiles,
+      heightM: Math.round(structure.heightM * 100) / 100,
+      matterKg: structure.matterKg,
+      minutes: Math.round(errand.minutes),
+    },
+  }];
 }
 
 /**
@@ -2514,9 +2729,53 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         world.setRoute(body.id, `${place.x},${place.y}`, null);
         return order('share', place.x, place.y, intent.minutes);
       }
+      case 'build': {
+        // The will points at a place and the body raises matter there — if it
+        // holds a record that raises anything (the validator has already refused
+        // the verb otherwise) and the ground will accept the heap. The errand is
+        // the body's from here: the hours are its own, and it carries the heap to
+        // the end whenever nothing is failing on it.
+        const technique = buildingTechniqueOf(body.techniques);
+        if (!technique) return false;
+        const site = pointed && pointed.sense.walkable && !pointed.sense.water
+          ? { x: pointed.x, y: pointed.y }
+          : null;
+        if (!startRaising(world, body, tick, technique, site)) return false;
+        const errand = body.raising;
+        if (!errand) return false;
+        world.setRoute(body.id, `${errand.x},${errand.y}`, null);
+        return order('build', errand.x, errand.y, intent.minutes);
+      }
       default:
         return false;
     }
+  };
+
+  /**
+   * 5c. The heap this body has committed itself to raising (session 124).
+   *
+   * A heap is hours of labour, so it cannot be an action re-decided every ten
+   * minutes: the errand is held on the body and resumed here, under every need
+   * and above company — a person finishing a windbreak before dark does not stop
+   * to chat. A record forgotten mid-errand leaves nothing to raise, and the
+   * errand dies with it rather than becoming a heap nobody can explain.
+   */
+  const pursueRaising = (): boolean => {
+    const errand = body.raising;
+    if (!errand) return false;
+    const technique = body.techniques.find((t) => t.rule.id === errand.ruleId && matterKgOf(t) > 0);
+    if (!technique) {
+      body.raising = null;
+      return false;
+    }
+    if (body.action !== 'build' || body.goalX !== errand.x || body.goalY !== errand.y) {
+      body.action = 'build';
+      body.goalX = errand.x;
+      body.goalY = errand.y;
+      body.engaged = false;
+      body.actionUntil = tick + BODY.DECISION_MINUTES;
+    }
+    return true;
   };
 
   // 1. Thirst. Water has no substitute.
@@ -2626,7 +2885,16 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    * the body gets and what it pays, never what it does — so the vocabulary of
    * the reflexes stays the only vocabulary of the world.
    */
-  if (energy > BODY.HUNGER_BELOW) fireTechniques(body, factsOfBody(world, body, tick), tick);
+  if (energy > BODY.HUNGER_BELOW) {
+    const fired = fireTechniques(body, factsOfBody(world, body, tick), tick);
+    // A rule that raises matter is not an effect that lasts: firing it is the
+    // *decision* to raise something, and what follows is the body's own labour.
+    // The firing is turned into an errand here, where the mind is; everything
+    // after it (where to stand, how many hours, what the earth gives) is the
+    // body's and the ground's.
+    const raising = fired.find((f) => f.creates > 0);
+    if (raising && !body.raising) startRaising(world, body, tick, raising.technique);
+  }
 
   // 3b. An order from the will, if one is in force and the body is not failing.
   if (pursueIntent()) return;
@@ -2709,6 +2977,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       return;
     }
   }
+
+  // 5c. A heap in progress, when nothing is failing and nobody has died.
+  if (pursueRaising()) return;
 
   /**
    * 6. Someone is speaking with this body (`talk.ts`).
@@ -4338,6 +4609,38 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
         body.facing = facingToward(Math.atan2(dead.y - body.y, dead.x - body.x));
         if (tick >= body.actionUntil) decide(world, body, tick, bodies, grid);
       }
+    } else if (body.action === 'build') {
+      // The walk to the heap and the hours of lifting earth (session 124). The
+      // work is accumulated in minutes of the body's own labour, never in steps:
+      // a heap of nine tonnes is most of a day, and a body that stopped for water
+      // comes back to the same heap with the same minutes already in it.
+      const errand = body.raising;
+      if (!errand) {
+        decide(world, body, tick, bodies, grid);
+      } else {
+        body.goalX = errand.x;
+        body.goalY = errand.y;
+        if (Math.hypot(errand.x - body.x, errand.y - body.y) > STRUCTURE.REACH_TILES) {
+          moveToward(world, body, tick, dtMinutes, events, true);
+          if (tick - body.lastDecision > BODY.TRAVEL_LIMIT_MINUTES) {
+            body.raising = null;
+            decide(world, body, tick, bodies, grid);
+          }
+        } else {
+          body.engaged = true;
+          body.facing = facingToward(Math.atan2(errand.y - body.y, errand.x - body.x));
+          const left = Math.max(0, errand.minutes - errand.worked);
+          const done = Math.min(dtMinutes, left);
+          if (done > 0) {
+            errand.worked += done;
+            // The load of lifting earth is the load of walking a distance with
+            // it: the same book (`noteEffort`) that builds a body's lean mass,
+            // so a body that raises heaps is a body that looks like it does.
+            noteEffort(body, tick, STRUCTURE.WORK_LOAD_TILES * done);
+          }
+          if (errand.worked >= errand.minutes) events.push(...completeBuild(world, body, tick));
+        }
+      }
     } else if (body.action === 'wander' || body.action === 'settle') {
       // A body on its way to a place takes the way round a wall: the errand is
       // long and a river is not a reason to lose the band's ground.
@@ -4851,6 +5154,9 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     actionUntil: tick,
     goalX: null,
     goalY: null,
+    // Nobody is raising anything yet: a heap is an errand a body takes on. A
+    // newborn inherits no errand, and neither does the band at t=0.
+    raising: null,
     // A newborn is in no conversation and has never spoken: the first exchange
     // of its life is one the world has to bring about.
     talk: null,
@@ -5154,6 +5460,9 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     actionUntil: tick,
     goalX: null,
     goalY: null,
+    // Nobody is raising anything yet: a heap is an errand a body takes on. A
+    // newborn inherits no errand, and neither does the band at t=0.
+    raising: null,
     // Nobody has spoken to anybody yet: the band arrives wordless, and the first
     // conversation of the world is one the mechanism has to earn.
     talk: null,
@@ -5406,6 +5715,23 @@ export function normalizeBody(body: Body, tick: number): Body {
   // of no conversation and with nothing said: the past is not invented.
   if (body.talk === undefined) body.talk = null;
   if (typeof body.talkAt !== 'number' || !Number.isFinite(body.talkAt)) body.talkAt = -1e6;
+  // A snapshot written before a hand could raise a heap is a body carrying no
+  // errand: the past is not invented, and the first heap is one it starts. An
+  // errand whose place or hours are not numbers is not an errand either — a
+  // body mid-heap on a corrupt record would work at `NaN` minutes forever.
+  const raising = body.raising as Partial<Raising> | null | undefined;
+  if (!raising || typeof raising.ruleId !== 'string' || !Number.isFinite(raising.x) || !Number.isFinite(raising.y)
+    || !Number.isFinite(raising.worked) || !Number.isFinite(raising.minutes) || (raising.minutes ?? 0) <= 0) {
+    body.raising = null;
+  } else {
+    body.raising = {
+      ruleId: raising.ruleId,
+      x: Math.round(raising.x as number),
+      y: Math.round(raising.y as number),
+      worked: Math.max(0, Math.min(raising.worked as number, raising.minutes as number)),
+      minutes: raising.minutes as number,
+    };
+  }
   // A snapshot written before the open ontology has no records, no rule in
   // force and no measurement of its own. The past is not invented: a body
   // starts knowing nothing and learns from the next hour it lives.
