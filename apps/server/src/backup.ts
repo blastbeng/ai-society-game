@@ -385,6 +385,31 @@ export class Backup {
   }
 
   /**
+   * Where `VACUUM INTO` writes its image: the durable disk if this deployment
+   * has one, and the world's own directory only when it has not.
+   *
+   * `VACUUM INTO` needs a second full copy of the database on a real filesystem
+   * before the gzip can even start. In `/data` — a tmpfs on the hybrid
+   * deployment, charged to the same `mem_limit` as the heap — that copy doubled
+   * the resident cost of a snapshot: measured on 2026-12-07, a world of 433 MB
+   * took the container to **1.075 GiB of 1.25 GiB** on a cold boot, because the
+   * first save after a restore froze the world while the restore was still warm.
+   * The SSD is already mounted for the last-resort copy, so the image is written
+   * there and only the 47 MB gzip lands in RAM.
+   */
+  private scratchDir(): string {
+    if (!this.fallbackDir) return this.dir;
+    try {
+      mkdirSync(this.fallbackDir, { recursive: true });
+      return this.fallbackDir;
+    } catch {
+      // A disk that cannot be written is not a reason to stop backing the world
+      // up: the image goes where the world already is, as it always did.
+      return this.dir;
+    }
+  }
+
+  /**
    * The consistent image itself: `VACUUM INTO`, then gzip, then prune the RAM.
    *
    * The name carries the wall-clock instant first and the tick second, so the
@@ -399,7 +424,7 @@ export class Backup {
     const at = String(Math.max(0, Math.trunc(tick))).padStart(12, '0');
     const stem = `world-${stamp}-${at}-${String(this.seq).padStart(4, '0')}`;
     const file = join(this.snapshotsDir, `${stem}.db.gz`);
-    const raw = join(this.dir, '.snapshot.db');
+    const raw = join(this.scratchDir(), '.snapshot.db');
     rmSync(raw, { force: true });
     const started = this.now();
     try {

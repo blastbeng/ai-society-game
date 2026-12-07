@@ -361,6 +361,29 @@ describe('the world has a copy outside this machine', () => {
     expect(await until(() => s.backup.status().uploaded === 2)).toBe(true);
   });
 
+  it('freezes onto the disk, not into the RAM the world already fills', async () => {
+    // The second full copy `VACUUM INTO` needs is the one that does not fit: on
+    // the hybrid deployment `/data` is a tmpfs charged to the same cgroup as the
+    // heap, so an image written there doubles the resident cost of a snapshot.
+    const disk = mkdtempSync(join(tmpdir(), 'ais-backup-disk-'));
+    const images: string[] = [];
+    try {
+      const s = make({
+        fallbackDir: disk,
+        vacuumInto: (out) => {
+          images.push(out);
+          writeFileSync(out, 'a frozen image, real enough for this question');
+        },
+      });
+      await s.backup.snapshot(7);
+      expect(images).toHaveLength(1);
+      expect(images[0].startsWith(disk)).toBe(true);
+      expect(existsSync(join(s.dir, '.snapshot.db'))).toBe(false);
+    } finally {
+      rmSync(disk, { recursive: true, force: true });
+    }
+  });
+
   it('is off, not degraded, when no remote is named', async () => {
     const s = make({ remote: '' });
     await s.backup.snapshotAndPush(1);

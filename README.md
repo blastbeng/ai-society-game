@@ -311,7 +311,7 @@ Copy `.env.example` to `.env` (never commit it).
 | `SERVER_MEM_LIMIT` | `1280m` | the world plus one snapshot image. `memswap_limit` equals it, which is the documented "this container never swaps": a tmpfs world must not be paged out to the disk it was moved off. Raised from `1024m` in session 99 because the server heap now needs the room below |
 | `SERVER_NODE_OPTIONS` | `--max-old-space-size=1024` | the server's V8 heap, kept under `SERVER_MEM_LIMIT`. A lived world is a JSON document that expands several times its bytes when parsed; the Node default (512 MB) died on `JSON.parse` at boot (2026-12-02). The cgroup still owns the ceiling — this is not an unbounded heap |
 | `BACKUP_REMOTE` | *(empty)* | the durable copy of the world: `gdrive:ai-society-game` on the hybrid host. Empty = the host's own disk **is** the durable copy and the mechanism is off — not degraded, off |
-| `BACKUP_FALLBACK_HOST_DIR` / `BACKUP_FALLBACK_DIR` | `./backup` / `/fallback` | where a snapshot waits when the cloud is unreachable: a real disk (the SSD), never the tmpfs. Compose cannot see the host's paths from inside the container, so the two names differ by design |
+| `BACKUP_FALLBACK_HOST_DIR` / `BACKUP_FALLBACK_DIR` | `./backup` / `/fallback` | where a snapshot waits when the cloud is unreachable: a real disk (the SSD), never the tmpfs. Compose cannot see the host's paths from inside the container, so the two names differ by design. Since session 118 it is also where `VACUUM INTO` writes its **image** before the gzip: a second full copy of the world in the tmpfs doubled the resident cost of a snapshot, while on the disk it costs the heap nothing. Unset ⇒ the image goes beside the world, as before |
 | `RCLONE_CONFIG` | `/etc/rclone/rclone.conf` | the config path **inside** the container |
 | `BACKUP_SNAPSHOT_SECONDS` | `900` | `VACUUM INTO` + gzip + upload, in real seconds. This is the loss window of the machine. 96 snapshots a day of a 64 MB world are ~790 MB gzipped 8.2:1 **sent**; what is *kept* is `BACKUP_KEEP_HISTORY` of them (~75 MB) |
 | `BACKUP_KEEP_LOCAL` | `3` | snapshots kept beside the live database, in RAM (they are what a corrupt download falls back to) |
@@ -1700,18 +1700,24 @@ host itself.
   streams (`createReadStream | createGunzip | createWriteStream`), a 16 KB
   working set whatever the world weighs, and `apps/server/test/restore-memory.test.ts`
   measures `VmHWM` in a child process that unpacks a **384 MB** world and asserts
-  the mark rose by less than **64 MB** (the buffered version rose by the size of
-  the world). Proven on the host, not only in CI: the stack was stopped, `/data`
-  emptied and the unit started again — the world came back from the cloud at
-  **tick 218 394** and the digest of the session-117 snapshot. What is still
-  declared, because it is the next unit and not this one: the world is **432 MB
-  of which 382 MB is the decision journal** (`decision_journal`: 15 086 rows,
-  24.6 kB average, 269 kB largest), and a snapshot's peak is the live database
-  plus the uncompressed `VACUUM INTO` image plus the gzip — **~1.2 GB** in the
-  same tmpfs against a 1.28 GB ceiling. A cold boot now fits; a snapshot at
-  twice this world will not, and the fix is to stop paying 382 MB for the
-  journal's shape (compressed payloads, lossless, replay unchanged), not to give
-  the container more memory.
+  the mark rose by less than **64 MB** (measured on the workstation: the buffered
+  unpack of the same 384 MB world took the process from 42.6 MB to **828.6 MB**).
+  Proven on the host, not only in CI: the stack was stopped, `/data` wiped and the
+  unit started again — the world came back from the cloud, and the sampler that
+  watched the boot read **43.6 → 1.075 GiB of the 1.25 GiB ceiling**, then settled
+  at **726 MiB**. The one term still paid twice was `VACUUM INTO`, which needs a
+  full second copy of the database: the first save after a restore froze the world
+  into `/data` while the restore was still warm. That image is now written where
+  `BACKUP_FALLBACK_DIR` points (the SSD, already mounted for the last-resort
+  copy), so only the 47 MB gzip lands in RAM. The boot that measured 1.075 GiB
+  was made before that change and is the number it was made for. What is still
+  declared, and is the next unit: the world is **433 MB of which 382 MB is the
+  decision journal** (`decision_journal`: 15 099 rows, 24.6 kB average, 269 kB
+  largest), and a resident world of 433 MB inside a 1.25 GiB ceiling leaves room
+  for roughly one more year of growth before the ceiling is the story again. The
+  answer is to stop paying 382 MB for the journal's shape (compressed payloads,
+  lossless, replay unchanged), never to give the container more memory and never
+  to cap it.
 - **The durable copy depends on a personal Google Drive and an OAuth client**
   (declared 2026-11-27, session 95). The shared rclone client id is being retired
   during 2026, which is why the deployment carries its own; if that client, its

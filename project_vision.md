@@ -8391,7 +8391,23 @@ snapshot already streamed its gzip; the restore now streams its gunzip. Anything
 that opens a whole world in memory at boot — a `JSON.parse` of the snapshot, a
 fold of the entire journal, a full `readFileSync` — is wrong by this rule even
 when it works on a fast machine, and the debt that remains (382 MB of decision
-journal in a 432 MB world, ~1.2 GB of snapshot peak against a 1.28 GB ceiling) is
-written in README §8 with its numbers and its unit, not smoothed over: a cap is
-forbidden, so the answer is to stop paying for the journal's shape (lossless
-compression), not to buy more memory.
+journal in a 432 MB world, measured under the 1.25 GiB ceiling) is written in
+README §8 with its numbers and its unit, not smoothed over: a cap is forbidden,
+so the answer is to stop paying for the journal's shape (lossless compression),
+not to buy more memory.
+
+**The same rule applies to the snapshot, and it was still paying twice.**
+Watching the cold boot that proved the stream — `docker stats` every five seconds
+from the first byte — showed `43.6 MiB → 1.075 GiB of 1.25 GiB`, settling at
+726 MiB: the stream had removed the archive from the heap, but `VACUUM INTO`
+still needs a *full second copy of the database* on a real filesystem, and the
+first save after a restore wrote that image into `/data` while the restore was
+still warm, so the tmpfs carried the world twice. `Backup.scratchDir()` now writes
+the image where `BACKUP_FALLBACK_DIR` points — the SSD the deployment already
+mounts for the last-resort copy — and leaves the tmpfs the 47 MB gzip alone. A
+disk that cannot be written falls back to the world's own directory (the fallback
+falls back) rather than stopping the backup, because the durable copy is the one
+thing that must not depend on a second thing working. The general form, binding
+from today: **nothing that copies the world may put the copy in the same memory
+the world already occupies**; scratch space is disk, and a deployment without a
+disk scratch path is a deployment that has declared its ceiling.

@@ -1115,6 +1115,18 @@ came back from the cloud at tick **218 394** with the session-117 digest, which
 is also the first cold boot this deployment has survived since the world grew
 past ~300 MB.
 
+That cold boot also found the second half of the same bug, by watching it:
+`docker stats` every five seconds from the first byte, `43.6 MiB → 1.075 GiB` of
+a 1.25 GiB ceiling, settling at 726 MiB. The stream removed the archive from the
+heap, but `VACUUM INTO` still needed a **full second copy of the database**, and
+the first save after a restore froze the world into `/data` while the restore was
+still warm. `scratchDir()` now writes that image where `BACKUP_FALLBACK_DIR`
+points — the SSD the deployment already mounts for the last-resort copy — and
+keeps the tmpfs for the 47 MB gzip, so the peak no longer carries the world
+twice. With no fallback configured the image goes beside the world exactly as
+before, and a disk that cannot be written is not a reason to stop backing up
+(the world's own directory is the fallback for the fallback).
+
 **What was deliberately not done.** No other capability was switched on: nothing
 outside the tick calls `tools/call` yet except the backup's warning, because the
 constitution also says a feed must be *validated and have provenance*, and that is
