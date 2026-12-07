@@ -27,25 +27,26 @@ holds the evidence and nothing else.
   compared across Node majors). `seekers` counts the distinct bodies ever seen in
   the `'repay'` walk:
 
-  | seed | seeking | seekers | meals from hands | kcal from hands | peak hands | debt standing | debtors | mean / min energy | deaths |
-  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-  | 1234 | **on** | **16 of 18** | 122 | 11 727 | **284** | **392** | 13 | 0.960 / 0.798 | 0 |
-  | 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 0.946 / 0.850 | 0 |
-  | 7 | **on** | **2 of 18** | 3 | 217 | 72 | 12 | 1 | 0.968 / 0.899 | 0 |
-  | 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 0.965 / 0.812 | 0 |
+  | seed | seeking | seekers | meals from hands | kcal from hands | peak hands | debt standing | debtors | alive | mean / min energy | deaths |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | **on** | **17** | 143 | 13 704 | **373** | **353** | 12 | 17 | 0.959 / 0.836 | 1 hypothermia |
+  | 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 18 | 0.946 / 0.850 | 0 |
+  | 7 | **on** | **2** | 6 | 480 | 229 | 22 | 1 | 18 | 0.962 / 0.875 | 0 |
+  | 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 18 | 0.965 / 0.812 | 0 |
 
-  Reading: on a well-fed seed **16 of 18 bodies walk a carried meal to a
-  creditor**, the hands never bulge (peak 284 against 415) and the debt still
-  standing at the end of the run is **392 instead of 636 kcal** — the payments
-  happen earlier, on the walk, instead of accumulating in the hands until a chance
-  meeting. Seed 7 is the quiet control and moves the other way on three meals (12
-  against 0 kcal): the band is fed, the debts are crumbs, and the difference there
-  is noise rather than signal. **No survival gain is claimed**: the carrier's own
-  minimum energy is lower with the walk (0.798 against 0.850 on seed 1234),
-  because a body that goes to its creditor is not foraging; the mean energy is
-  unaffected (0.960 against 0.946). The counts are of **chronicled** handovers —
-  `SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours — so they are a
-  floor of the matter that moved, not a total.
+  Reading: on a well-fed seed **17 bodies walk a carried meal to a creditor**, the
+  hands never bulge as far (peak **373** against 415) and the debt still standing
+  at the end of the run is **353 instead of 636 kcal** — the payments happen
+  earlier, on the walk, instead of accumulating in the hands until a chance
+  meeting. Seed 7 is the quiet control and moves the other way on six meals
+  against four (22 against 0 kcal): the band is fed, the debts are crumbs, and
+  three meals are not a signal. **No survival gain is claimed**: on seed 1234 the
+  walking run ends with **17 living and one hypothermia death** against 18 and
+  none, and the carrier's own minimum energy is lower with the walk (0.836 against
+  0.850), because a body that goes to its creditor is not foraging; the mean
+  energy does not move (0.959 against 0.946). The counts are of **chronicled**
+  handovers — `SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours —
+  so they are a floor of the matter that moved, not a total.
 - **Cap audit.** `grep -rnE "populationCap|MAX_ENTITIES"` over
   `packages/world/src`, `apps/server/src`, `apps/web/src`: **no hits**. The diff's
   additions contain no `cap`, `MAX_`, `.slice(` or `.limit(`
@@ -94,7 +95,7 @@ holds the evidence and nothing else.
   `creditorOf` sorts the bond ids before choosing, so the choice is order-free; the
   reflex reads no clock and no unseeded randomness, and the gateway-off run fires
   it (no mind is needed). `packages/world/test/repay.test.ts` pins both the
-  reflex and its determinism (7 tests). Verdict: **no wall clock, no unseeded
+  reflex and its determinism, and that a full creditor is never walked to (8 tests). Verdict: **no wall clock, no unseeded
   randomness, no LLM/MCP call in the tick.**
 - **Purity.** The verb is `repay` — a physical act of a body, not a cultural noun;
   nothing in the engine names a duty, a promise, a title or a person. The four UI

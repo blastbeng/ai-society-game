@@ -8232,29 +8232,38 @@ build stay CI-only and numbers are not compared across Node majors),
 `scripts/measure-hand.ts --days 30 --seeds 1234,7` and the same seeds with the new
 `--noseek` flag:
 
-| seed | seeking | seekers | meals from hands | kcal from hands | peak hands | debt standing | debtors | mean / min energy |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1234 | **on** | **16 of 18** | 122 | 11 727 | **284** | **392** | 13 | 0.960 / 0.798 |
-| 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 0.946 / 0.850 |
-| 7 | **on** | **2 of 18** | 3 | 217 | 72 | 12 | 1 | 0.968 / 0.899 |
-| 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 0.965 / 0.812 |
+| seed | seeking | seekers | meals from hands | kcal from hands | peak hands | debt standing | debtors | alive | mean / min energy | deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1234 | **on** | **17** | 143 | 13 704 | **373** | **353** | 12 | 17 | 0.959 / 0.836 | 1 hypothermia |
+| 1234 | off | 0 | 162 | 15 669 | 415 | 636 | 12 | 18 | 0.946 / 0.850 | 0 |
+| 7 | **on** | **2** | 6 | 480 | 229 | 22 | 1 | 18 | 0.962 / 0.875 | 0 |
+| 7 | off | 0 | 4 | 338 | 124 | 0 | 0 | 18 | 0.965 / 0.812 | 0 |
 
-On a well-fed seed **16 of 18 bodies walk a carried meal to a creditor**, the hands
-never bulge (peak **284** against 415) and the debt still standing at the end of
-the run is **392 instead of 636 kcal**: the payments happen earlier, on the walk,
+On a well-fed seed **17 bodies walk a carried meal to a creditor**, the hands never
+bulge as far (peak **373** against 415) and the debt still standing at the end of
+the run is **353 instead of 636 kcal**: the payments happen earlier, on the walk,
 instead of piling up in the hands until a chance meeting. Seed 7 is the quiet
-control and moves the other way on three meals (12 against 0 kcal) — the band is
-fed, the debts are crumbs, and the difference there is noise. **No survival gain is
-claimed**: the carrier's minimum energy is a little lower with the walk (0.798
-against 0.850 on seed 1234), because a body that goes to its creditor is not
+control and moves the other way on six meals against four (22 against 0 kcal) — the
+band is fed, the debts are crumbs, and three meals are not a signal. **No survival
+gain is claimed**: on seed 1234 the walking run ends with **17 living and one
+hypothermia death** against 18 and none, and the carrier's minimum energy is a
+little lower (0.836 against 0.850), because a body that goes to its creditor is not
 foraging; the mean energy does not move. Counts are of **chronicled** handovers
 (`SHARE_EVENT_GAP_MINUTES` allows one line per pair per four hours), so they are a
 floor of the matter that moved, not a total.
 
+**A defect the audit of the unit found, and fixed.** The hand-over pass pays at
+most what the creditor's store can hold, so a carrier that arrived at a body
+without room would stand beside it, re-decide the same errand every
+`DECISION_MINUTES` and pay nothing — a wait with no payment in it, and exactly the
+kind of stall a watchdog should not have to catch. The seek now requires a mouthful
+of room at the decision and at every step of the walk; when the room is gone the
+errand ends and the body lives its own hour. Pinned by a case in `repay.test.ts`.
+
 **What it costs.** One verb in `BodyAction`, one block in `decide`, one branch in
 `stepBodies`, two metabolism list entries, one parameter, one `creditorOf` call
 (unchanged helper), four labels in both languages, one `--noseek` flag and a
-`seekers` counter in the harness, one test file (7 tests). No new store, no new
+`seekers` counter in the harness, one test file (8 tests). No new store, no new
 field in the snapshot, no change to `exchange`, to the ledger or to the digest.
 
 **What is deliberately not there yet.** A mind cannot ask a body to keep a portion

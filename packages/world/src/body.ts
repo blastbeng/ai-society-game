@@ -2498,11 +2498,18 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    * hands, through `exchange`, and the only thing that changes is where the body
    * walks. A creditor further than `HAND_SEEK_TILES` is not chased — the meal
    * waits in the hands for a meeting, exactly as before — so a bandmate who has
-   * gone far is never a reason to abandon the ground a body lives on.
+   * gone far is never a reason to abandon the ground a body lives on. Neither is
+   * a creditor whose store is full: one that cannot take a mouthful is not walked
+   * to, or the carrier would stand beside it re-deciding for as long as its own
+   * store kept its room (the hand-over pass would refuse every step).
    */
   if (energy > BODY.SHARE_RECEIVER_BELOW && Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL) {
     const creditor = creditorOf(body, band);
-    if (creditor && Math.hypot(creditor.x - body.x, creditor.y - body.y) <= BODY.HAND_SEEK_TILES) {
+    const room = creditor ? glycogenCapacity(creditor) - creditor.energyKcal : 0;
+    if (
+      creditor && room >= BODY.SHARE_MIN_KCAL
+      && Math.hypot(creditor.x - body.x, creditor.y - body.y) <= BODY.HAND_SEEK_TILES
+    ) {
       body.action = 'repay';
       body.goalX = creditor.x;
       body.goalY = creditor.y;
@@ -3773,7 +3780,11 @@ export function stepBodies(world: BodyWorld, bodies: Body[], tick: number, dtMin
       // the hands are empty.
       const creditor = creditorOf(body, bodies);
       const carrying = Math.max(0, body.handKcal) >= BODY.SHARE_MIN_KCAL;
-      if (!creditor || !carrying || energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) {
+      // A creditor whose store has filled up since the decision cannot take the
+      // meal, and standing beside it re-deciding would be a wait with no payment
+      // in it: the errand ends and the body lives its own hour.
+      const room = creditor ? glycogenCapacity(creditor) - creditor.energyKcal : 0;
+      if (!creditor || !carrying || room < BODY.SHARE_MIN_KCAL || energyFraction(body) < BODY.SHARE_RECEIVER_BELOW) {
         decide(world, body, tick, bodies, grid);
       } else {
         body.goalX = creditor.x;

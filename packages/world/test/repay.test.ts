@@ -109,6 +109,20 @@ describe('a carried meal is taken to the one it is owed to (S4, session 116)', (
     expect(noDebt.debtor.action).not.toBe('repay');
   });
 
+  it('does not walk to a creditor whose store is full: it could not take the meal', () => {
+    const { world, debtor, creditor } = pair(6);
+    debtor.handKcal = 200;
+    bondOf(debtor, creditor.id, TICK).debtKcal = 200;
+    // A creditor at capacity: the hand-over pass would refuse every step, so a
+    // carrier walking to it would only stand beside it re-deciding. The errand
+    // never opens; the meal waits in the hands for the creditor to have room.
+    creditor.energyKcal = glycogenCapacity(creditor);
+
+    decide(world, debtor, TICK, [debtor, creditor]);
+
+    expect(debtor.action).not.toBe('repay');
+  });
+
   it('a body that is itself going under does not go to pay: a debt is not a claim on a hungry body', () => {
     const { world, debtor, creditor } = pair(6);
     debtor.handKcal = 200;
