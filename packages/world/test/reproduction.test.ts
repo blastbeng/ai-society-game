@@ -39,21 +39,25 @@ describe('a body grows with the clock', () => {
     const adult = bodies.find((b) => ageYearsAt(b, 0) > 25)!;
     // A one-year-old, made here so the measurement spans a short time.
     const child: Body = { ...bodies.find((b) => ageYearsAt(b, 0) < 6)!, bornAt: -WORLD.MINUTES_PER_YEAR, action: 'idle' };
-    stepBodies(world, [child], 0, 3);
+    // The first step takes the clock to minute 3 — a slice ending at zero is no
+    // time at all, and `stepBodies` cuts a slice of three into the pieces the
+    // body lives. The stature is read at that minute, from the body's own age.
+    stepBodies(world, [child], 3, 3);
     const height0 = child.heightM;
     const mass0 = child.massKg;
-    expect(height0).toBeCloseTo(heightForAge(child.sex, 1, child.adultHeightM), 9);
+    const aged = ageYearsAt(child, 3);
+    expect(height0).toBeCloseTo(heightForAge(child.sex, aged, child.adultHeightM), 9);
     expect(mass0).toBeCloseTo(massForHeight(height0, child.adultHeightM, child.adultMassKg, child.build), 9);
 
     // Twenty days of living: a child of one year grows, and its mass follows.
-    advance(world, [child], 0, 20 * DAY);
+    advance(world, [child], 3, 20 * DAY);
     expect(child.heightM).toBeGreaterThan(height0 + 0.001);
     expect(child.massKg).toBeGreaterThan(mass0);
     expect(child.heightM).toBeLessThan(child.adultHeightM);
 
     // An adult has reached her stature and does not grow: age is not a script.
     const adult0 = adult.heightM;
-    stepBodies(world, [adult], 0, 3);
+    stepBodies(world, [adult], 3, 3);
     expect(adult.heightM).toBeCloseTo(adult0, 9);
   }, 120_000);
 
