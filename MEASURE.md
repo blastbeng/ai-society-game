@@ -7,6 +7,112 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 128 — a heap is judged on the warmth its lee returned against the fuel its hours cost (2026-12-08)
+
+- **Unit of work.** The debt session 127 declared: *"Adoption still judges 'the
+  heap stood', not 'the lee was worth the hours'"*. Closed — the adoption of a
+  `create` rule now turns on two energies in the same unit (kcal), never on the
+  fact that the ground accepted matter. Code and tests (**9 files, +584/−42**
+  between `2804e4a` and `d7ae398`): `packages/world/src/body.ts` (`RaisingTrial`,
+  `localSense` keeping `wild` apart from `built`, `lewIn`/`leeAt`, the
+  `metabolize` counterfactual and `leeKcal`, `completeBuild` opening the trial,
+  `labourKcalOf`, `settleRaisingTrial`, **+271**), `packages/world/src/structure.ts`
+  (`Structure.savedKcal`, `leeIn`, the reference-walk tie to the first filed heap,
+  **+45**), `packages/world/src/params.ts` (`LEE_TRIAL_DAYS` 3,
+  `LEE_TRIAL_MINUTES` 4 320, `LEE_WORTH_RATIO` 1, **+25**),
+  `packages/world/src/ontology.ts` (`noteRaising`'s contract rewritten),
+  `apps/server/src/sim.ts` (a verdict is not a cut), `apps/web/src/ui/chronicle.ts`
+  (the verdict in EN/IT), `scripts/measure-demography.ts` (`leeKcalReturned`,
+  `raiseWorth`, `raiseCostly`, `raiseAdoption`), `scripts/measure-ideas.ts`,
+  `packages/world/test/structure.test.ts` (**+171**, five new tests).
+- **The mechanism, in the two numbers it compares.** Left side: the metabolic fuel
+  the errand's hours cost *above resting* — `BMR × (ACTIVITY.work − idle)` over the
+  work minutes, the same book the physiology debits (`labourKcalOf`). Right side:
+  the dry heat loss a body standing in the lee did not suffer, which is the
+  counterfactual of the one formula that already computes the loss (`windNoLee` is
+  `wind` with the heap taken out of `shelter`), integrated over the step and
+  booked on the heap that **won** the lee (`BodyWorld.addLeeKcal` →
+  `Structure.savedKcal`). The verdict at `until` is `savedKcal ≥ costKcal ×
+  STRUCTURE.LEE_WORTH_RATIO`; anything less is a loss. Both sides are energy, so
+  the comparison is dimensional and there is no price written for a heap anywhere.
+- **What the tests pin** (`structure.test.ts`): the window is the parameter's
+  (`LEE_TRIAL_DAYS × 1440`); the verdict is *worth the hours* when the heap
+  returned twice its fuel; **nobody behind it is a loss** (`savedKcal` 0); the
+  window is not taken the minute the heap stands; and **only the warmth returned
+  inside the window counts** (`savedAtStart` is subtracted — another body's night
+  is not this rule's trial). Plus the physiology: `leeIn` names the heap,
+  `builtShelter` is read, `leeKcal > 0` in the lee and `0` without, and a wood
+  that already breaks more wind than the heap leaves the heap credited with less.
+- **Two assertions were wrong and CI found them** (run `48029044909`, shard 1 —
+  `typecheck` and shards 2–4 were green). (1) The lee measurement used −2 °C, wind
+  12, wetness 0.3 for a full hour: the open body froze through `CORE_DEATH_LOW_C`
+  and `metabolize` returns `{ huddleW: 0, leeKcal: 0 }` for a body with a `cause`,
+  so the test measured the morgue. It is now a hard but survivable half-hour (6 °C,
+  wind 8, wetness 0.15, 30 min) with both bodies asserted alive after it.
+  (2) `will not adopt a heap nobody stood behind` expected exactly one
+  realisation, but a body that still holds the idea keeps trying to raise on
+  ground that refuses it and every refusal is a realisation of the same rule; the
+  test now asserts what the verdict proves — `wins === 0`, `losses ≥ 1`,
+  `realisations === losses` (a completing build opens a new window instead of
+  counting a win). **No engine change**: the mechanism was right.
+- **No measurement run this session.** The demography dispatch that would print
+  `leeKcalReturned`, `raiseWorth`, `raiseCostly`, `raiseAdoption` could not start:
+  see the blocker below. The columns exist and the harness compiles them; their
+  first numbers are the next unit's evidence, not this one's.
+- **The four audits** (2026-12-08, on `d7ae398`).
+  - **Sandbox.** Strict `grep` (`\b(objectives?|quests?|missions?|victory|defeat|
+    achievements?|unlock…|game over|campaigns?|chapters?|endings?|scores?|xp)\b`)
+    over `packages/world/src`, `apps/server/src`, `apps/web/src`: **26 hits, all
+    legitimate** — eight are comments that *deny* the concept
+    (`structure.ts:97` "never a score", `params.ts:3001` "no number here is a goal,
+    a score", `sim.ts:1473`, `app.ts:1022`, `app.ts:1204` "no rank that unlocks a
+    conversation", `Memories.tsx:15`, `Drawers.tsx:290`, `extinct.ts:4` "is not a
+    game over"); twelve are the **spawn candidate ranking** (`spawn.ts` / `types.ts`
+    / `App.tsx` `score`: a deterministic spawn-quality number for choosing where a
+    world starts); four are English prose containing "ending" (`fault.ts:206`,
+    `scar.ts:254`, `bodysprite.ts:799`, `i18n.ts:608`). No objective, no quest, no
+    unlock, no win/lose condition, no UI element that assigns anything to the
+    player. No state machine ends the world — the only terminal transition is a
+    body's `cause`.
+  - **Cap.** `grep` of `MAX_|_CAP\b|slice\(|\.limit\b`: **164** in
+    `packages/world/src`, **100** in `apps/server/src`, **75** in `apps/web/src`.
+    Every hit is one of: a documented parameter of the closed core (clamps,
+    physiological ranges, `ATTENTION_MAX` — a mind's attention, never the number of
+    bodies); a **cache** bound (`BODY.LOCAL_CACHE`, the route/lee/matter caches);
+    a **render/UI/telemetry** budget (draw distance, atlas, pagination of a
+    payload); or a *view* limit (`BOND_VIEW_MAX`, `POLICY.PROOF_WINDOW`,
+    `evidence.slice(-6)` — what a sheet shows, not what the world keeps). **No cap
+    truncates the simulated state**: population, heaps, concepts, rules, events and
+    time are unbounded, and this session added no truncation (the new
+    `RaisingTrial` is one record per body, cleared when it settles).
+  - **2D isometric.** `apps/web/src` imports `pixi.js` (3 modules) and **nothing
+    else**: no `three`, no `babylon`, no mesh terrain, no orbit/tilt camera. The
+    projection is the fixed 2:1 isometric of `render/iso.ts`; `camera` pans, zooms
+    and follows, north up. This session touched no renderer code: the only visual
+    change is the chronicle's line for the verdict (`worth-the-hours` /
+    `not-worth-the-hours` with the two energies), in the existing drawer.
+  - **Scale.** `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28, `ZOOM_LEVELS` 0.1 … 2,
+    `DEFAULT_ZOOM` 1 (0.75 on mobile), read through `bodyScreenPx()` which never
+    returns below 28 px at any level; `iso.test.ts`, `follow.test.ts` and
+    `structureart.test.ts` pin the floors and the drawn heap. Nothing this session
+    touches the scale of a body or the follow camera.
+- **Verdicts.** **Kept**: the physiology formula (the lee is a *counterfactual* of
+  it, not a second copy); `noteRaising` as the ontology's only judge;
+  `structureShelterAt` as the reference the index must equal. **Fixed**: the
+  adoption criterion (a standing heap is no longer evidence); the local sense's
+  single `shelter` field, which could not tell a wood from a heap and would have
+  credited the heap with the wood; the server applying a ground cut to a verdict
+  event; `measure-ideas` counting a verdict as a heap. **Rewritten**: nothing
+  wholesale. **Deleted**: the old `noteRaising(host, ruleId, true, tick)` call at
+  the end of a build — the place where "the heap stood" was mistaken for evidence.
+- **Blocker (external, declared).** GitHub Actions refused every job of run
+  `48032005619` on `d7ae398` in under two seconds: *"The job was not started
+  because recent account payments have failed or your spending limit needs to be
+  increased"*, and the 09:44 re-run was refused identically. Nothing was built or
+  tested locally (protocol §7/§8). The commit stands on the evidence of run
+  `48029044909` — `typecheck` green, three shards green, the two failures above
+  fixed — and the **next green run is the proof**. No deploy was made.
+
 ### Session 127 — unit 5, opening: the harness asks the world, and two defects a band that builds exposed (2026-12-08)
 
 - **Unit of work.** The opening of unit 5 of `project_vision.md` §"The real-world

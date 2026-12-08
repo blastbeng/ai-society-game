@@ -9630,3 +9630,83 @@ herds of the 6, with no deaths either way.
   it cannot be quietly dropped.
 - **The meso-scale cost is still linear in the *nearby* acts**, and a heap is
   never repaired, shared or inherited as property.
+
+## Session 128 — a heap is judged on the warmth its lee returned against the fuel its hours cost (2026-12-08)
+
+**What this session is.** The debt session 127 named and refused to hide: *"Adoption
+still judges 'the heap stood', not 'the lee was worth the hours'"*. It was a real
+hole in unit 4's mechanism — the ontology's only judge is `noteRaising`, and a build
+called it with `true` the moment the ground accepted the matter, so a `create` rule
+could be adopted at a real cost in food with **no warmth measured at all**. A world
+that adopts an idea because the act happened is not a world that learns from
+outcomes; it is a world that learns from intentions. This session closes it, and
+does it inside Rule Zero: nothing was written about huts, walls or weather, only the
+two energies any lee already is.
+
+**D29 — a heap is two energies, and its lee is the counterfactual of the formula that
+already computes the loss.** The cost side is the metabolic fuel the errand's hours
+took *above resting* — `BMR × (ACTIVITY.work − idle)` over the work minutes
+(`labourKcalOf`), the same book the physiology debits for a body at work. The return
+side is the dry heat loss a body standing in the lee **did not suffer**, and it is
+computed the only way that cannot drift: `windNoLee` is `wind` with the heap taken
+out of `shelter`, and `leeW = dryNoLee − dry` — one formula, evaluated twice, the
+difference being exactly the heap's contribution. A wood or a hillside that already
+broke more of the wind than the heap therefore credits the heap with less, down to
+nothing, which is the truth and not a rounding. The warmth is booked on the heap
+that **won** the lee (`BodyWorld.addLeeKcal` → `Structure.savedKcal`), and to know
+which heap won, the sense of a place now keeps the ground's own shelter (`wild`,
+from canopy, relief, shrub, boulder) apart from the heaps' (`built`): a single
+`shelter` field could not tell a wood from a heap, and a measurement that cannot
+tell them apart credits the heap with the wood. `leeIn()` returns the heap of the
+winning lee (the same reference walk as `structureShelterAt`, ties to the first heap
+filed, which is why the index can never name a different heap than the reference).
+
+**D30 — a trial is a window the heap owns, it is settled once, and it never outlives
+its builder.** `completeBuild` opens `RaisingTrial { ruleId, structureId, since,
+until, costKcal, savedAtStart }` on the builder; `until` is
+`STRUCTURE.LEE_TRIAL_MINUTES` (3 days = 4 320 min), the shortest window that holds
+at least one cold night and one moving day in the spawn's own weather, so the
+verdict is about what a heap is for and not about the afternoon it was raised in.
+Only the warmth booked **after** `savedAtStart` counts: another body's night behind
+a heap that already stood is not this rule's evidence. A window closes when it is
+due, or earlier when the same body finishes another heap — one trial is one verdict,
+and a body does not carry two heaps' worth of evidence at once. A body that dies
+first leaves its heap standing with **no verdict**, which is the truth: nobody
+measured it. The verdict is the ontology's (`noteRaising`): `savedKcal ≥ costKcal ×
+STRUCTURE.LEE_WORTH_RATIO` (1) is *worth the hours*, anything less is a **loss**, and
+`settleAdoption` decides as it always did.
+
+**D31 — a verdict is a chronicle event, never a writing of the ground.** The verdict
+travels as a `structure` event (it is a fact about a structure, and the chronicle
+keeps one filter) but it carries `data.state`; the server's structure-cut application
+now skips exactly those events, because a judgement is not a hole, and a read of the
+world must never become a write to it. For the same reason `measure-ideas` no longer
+counts a verdict as a heap: an instrument that added a heap every time the world
+judged one would have reported a growing settlement that never grew.
+
+**The trade-off made, and the alternative refused.** The trial measures the lee's
+**use**, not its potential: a heap nobody ever stood behind returns 0 kcal and its
+rule **loses**, even if the heap is a perfectly good windbreak. The alternative — a
+model of what the heap *would* have saved if somebody had slept there — was refused
+because it is a second world computed beside the real one, and because it would make
+a rule adopted on nothing but geometry. Cost is the builder's hours even when the
+bodies sheltered are others (a heap is a public good; what is judged is the idea
+that ordered it), and a heap that serves the band for years is never re-judged: the
+record is what goes on trial, the heap stays a heap.
+
+**What this session does not do (declared, not hidden).**
+- **Unit 5's clause is still not met**: there is no curve that rises because the
+  world changed. This session made the world able to *reject* a bad idea; it did not
+  make carrying capacity rise.
+- **A verdict can churn.** A body that keeps retrying a heap on ground that refuses
+  it realises the rule again (a fair loss, and it is what CI's failing assertion
+  taught), so adoption can oscillate between `trial` and `rejected` while the
+  attempts continue. The counters are honest; whether a rule should be *retired*
+  after N losses rather than re-tried is the next question, and it is named here.
+- **Heaps are still not repaired, shared or inherited as property**, and the
+  meso-scale cost of the nearby acts stays linear (session 127).
+- **No measurement and no deploy this session.** GitHub Actions refused every job of
+  the run on `d7ae398` with a billing notice, and nothing was built or tested
+  locally (protocol §7/§8). The demography columns `leeKcalReturned` /
+  `raiseWorth` / `raiseCostly` / `raiseAdoption` exist and await their first run;
+  the next green CI run is the proof of the code, and the deploy waits for it.

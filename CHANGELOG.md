@@ -11,6 +11,35 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-08, session 128 — **verification pending, CI billing-blocked**):
+  **a heap is adopted on the warmth it returned, measured against the fuel its own
+  hours cost.** The debt session 127 declared is closed: `noteRaising` used to be
+  called with "the ground accepted the heap", so a rule could be adopted at a real
+  cost in food with no warmth measured at all. A finished heap now opens a trial
+  on itself (`RaisingTrial`, `STRUCTURE.LEE_TRIAL_DAYS` 3 = `LEE_TRIAL_MINUTES`
+  4 320) whose two sides are both kcal: the metabolic fuel of the errand's hours
+  above resting (`labourKcalOf` = `BMR × (ACTIVITY.work − idle)`), and the dry
+  heat loss the bodies standing in the lee did not suffer. The second is booked by
+  the physiology on the heap that **won** the lee (`Structure.savedKcal`), as the
+  counterfactual of the formula that already computes the loss — the same `wind`
+  with the heap taken out of `shelter` — so a wood or a hillside that broke more
+  wind than the heap credits it with nothing and there is no second formula to
+  drift. The verdict is the ontology's: `savedKcal ≥ costKcal ×
+  STRUCTURE.LEE_WORTH_RATIO` (1) is *worth the hours*, less is a **loss**; the
+  chronicle prints the two energies with the heap's place, the raising carries
+  `costKcal` + `trialUntil`, the server's ground-cut skips the verdict (it is a
+  `structure` event), `measure-ideas` stops counting it as a heap, and the
+  demography harness prints `leeKcalReturned` / `raiseWorth` / `raiseCostly` /
+  `raiseAdoption`. `leeIn()` names the heap whose lee wins, `local()`/`localSense`
+  keep the ground's own shelter (`wild`) apart from the heaps' (`built`) because a
+  measurement that cannot tell the wood from the heap would credit the heap with
+  the wood, and the body layer books the warmth on the heap and settles the trial.
+  **Not verified in CI**: the first run (`48029044909`) found two wrong assertions
+  in the new tests — a measurement hour cold enough to kill its subject (a dead
+  body books no warmth) and a rule re-realised when the body retries a refused
+  heap — fixed in `d7ae398`, after which GitHub Actions refused to start every job
+  with a billing notice. Nothing was built or tested locally; the next green run
+  is the proof. See `MEASURE.md` §"Session 128".
 - Added (2026-12-08, session 127): **the harness asks the world its own questions,
   and a band that builds stops dying for it.** The opening of unit 5. The demography
   harness stepped only the ticker's `maybeConvene`, so every previous run measured a

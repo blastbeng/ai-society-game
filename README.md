@@ -122,6 +122,37 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-08, session 128 — code committed, verification pending, see
+§6):** a `create` rule is now adopted on the **energy it returns**, not on the
+fact that the ground accepted the heap. Yesterday's declared debt — "adoption
+still judges 'the heap stood', not 'the lee was worth the hours'" — is closed.
+A heap that is finished **opens a trial on itself** (`RaisingTrial` on the
+builder, `STRUCTURE.LEE_TRIAL_DAYS` 3 → `LEE_TRIAL_MINUTES` 4 320), and the two
+sides of that trial are both energy in kcal: the metabolic fuel the errand's
+hours cost above resting (`labourKcalOf` = `BMR × (ACTIVITY.work − idle)`, the
+same book the physiology uses), against the **dry heat loss the bodies standing
+in its lee did not suffer**. The second is booked by the physiology itself
+(`Structure.savedKcal`), as the counterfactual of the one formula that already
+computes the loss — `windNoLee` is `wind` with the heap taken out of `shelter` —
+so a wood or a hillside that already broke more of the wind than the heap credits
+the heap with nothing, and no second formula exists to drift. At the end of the
+window the ontology gets the verdict (`noteRaising`): `savedKcal ≥ costKcal ×
+STRUCTURE.LEE_WORTH_RATIO` (1) is *worth the hours*, anything less is a **loss**,
+and the chronicle records the two energies with the heap's place
+(`worth-the-hours` / `not-worth-the-hours`), while the raising event now carries
+`costKcal` and `trialUntil` so the two can be read. Because a verdict is a
+`structure` event like a raising, the server's ground-cut application skips it
+(`data.state`) and `measure-ideas` no longer counts it as a heap; the demography
+harness prints `leeKcalReturned`, `raiseWorth`, `raiseCostly` and
+`raiseAdoption`, which is the column this session exists to produce.
+**What is not verified yet:** the code is committed and pushed (`838a564`,
+`d7ae398`) but **CI could not run** — GitHub Actions refused every job on
+2026-12-08 09:41 with a billing notice ("recent account payments have failed or
+your spending limit needs to be increased"), and the first run of the code was
+red on shard 1 for two assertions of the new tests, both fixed in `d7ae398`
+(the measurement hour froze its subject, and a body retrying a refused heap
+realises the rule again — see `MEASURE.md` §"Session 128"). Nothing was built or
+tested locally, as the protocol requires. The next green CI run is the proof.
 **Status (2026-12-08, session 127):** **unit 5 is open, and the instrument that
 measures it now lets the world answer.** The demography harness drove only the
 ticker's `maybeConvene`, never the deliberation turn, so every previous run was a
@@ -1393,6 +1424,20 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**No verification was possible in session 128 (2026-12-08): GitHub Actions is
+blocked for this repository.** Every job of run `48032005619` (commit `d7ae398`)
+was refused in under two seconds with *"The job was not started because recent
+account payments have failed or your spending limit needs to be increased"*, and
+a re-run of the failed job at 09:44 was refused the same way. The blocker is
+outside the repository — it is an account billing state — and per the protocol
+nothing was built or tested locally instead: no `pnpm build`, no `vitest`, no
+image build, on any machine. What is known about the code, from the one run that
+did execute (`48029044909`, `838a564`, 2026-12-08 09:24): `typecheck` **green**,
+shards 2, 3 and 4 **green**, shard 1 **red on exactly two assertions of the new
+tests**, both fixed in `d7ae398` (see `MEASURE.md` §"Session 128"). The demography
+dispatch that would print `raiseWorth` / `raiseCostly` / `savedKcal` is therefore
+**pending** as well. **The next green CI run is the proof**, and the deploy waits
+for it: nothing was deployed from this session.
 **The last time the tree was verified** (2026-12-08, session 127 — in CI and
 nowhere else): run **47990797628** on `main` (`f024410`) is **green end to end in
 10 min 41 s** — `typecheck`, the suite across four shards (all green), `build`, and
