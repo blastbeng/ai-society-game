@@ -201,7 +201,11 @@ export function movedEarthAt(
   // One walk, the same one the height takes: a second loop per tile is what made
   // a chunk of twenty acts cost forty times an untouched one (see `groundAt`).
   const { shift } = groundAt(shifts, seed, x, y);
-  return shift ? shiftMaterial(seed, shift) : null;
+  // A cut lays no earth: it lifts matter off the ground and stands it in a heap
+  // elsewhere, so the tile is the same ground, lower, and its surface is still
+  // the planet's own. Treating a cut as a patch would paint the meadow with the
+  // heap's earth — the opposite of what happened.
+  return shift && !shift.cut ? shiftMaterial(seed, shift) : null;
 }
 
 /** The surface a body meets here: the earth laid on it, or the planet's own. */

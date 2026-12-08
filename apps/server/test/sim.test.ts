@@ -298,10 +298,11 @@ describe('the physical chronicle', () => {
     const body = rt.sim.bodies[0];
     const x = Math.round(body.x);
     const y = Math.round(body.y);
+    const taken = [{ x: x + 1, y, kg: 1_200, depthM: 1_200 / (1300 * 16) }];
     const heap = {
       id: 'st1', kindId: 'concept-1', ruleId: 'rule-1', builderId: body.id,
       x, y, spanTiles: 1, heightM: 1.1, matterKg: 1_200, densityKgM3: 1300,
-      taken: [{ x: x + 1, y, kg: 1_200 }], since: rt.row.tick,
+      material: 'soil' as const, taken, since: rt.row.tick,
     };
     rt.sim.structures.push(heap);
     expect(rt.sim.structures).toHaveLength(1);
@@ -309,10 +310,16 @@ describe('the physical chronicle', () => {
     const saved = prepareSave(rt);
     const reloaded = createRuntime(saved);
     expect(reloaded.sim.structures).toHaveLength(1);
-    expect(reloaded.sim.structures[0]).toEqual(heap);
-    // The heap is part of what the world is: the digest covers it, so a replay
-    // that lost it is a different world and says so.
-    expect(stateDigest(reloaded.row, reloaded.sim, 10)).toBe(stateDigest(rt.row, rt.sim, 10));
+    expect(reloaded.sim.structures[0]).toMatchObject({
+      id: 'st1', x, y, spanTiles: 1, matterKg: 1_200, material: 'soil',
+    });
+    // The hole the heap left is in the elevation field: opening a world that
+    // carries a heap digs the ground the heap was raised from, once.
+    expect(reloaded.sim.ground.some((g) => g.id === 'cut:st1')).toBe(true);
+    // Reloading the reload is the same world: the cut is added once, never twice,
+    // so a replay that opens the same snapshot twice is the same state.
+    const again = createRuntime(prepareSave(reloaded));
+    expect(stateDigest(again.row, again.sim, 10)).toBe(stateDigest(reloaded.row, reloaded.sim, 10));
     // The lee the snapshot kept is the lee the body layer reads: the heap is
     // handed in on the tick, not rebuilt from nothing.
     stepRuntime(reloaded);

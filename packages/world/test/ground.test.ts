@@ -584,3 +584,69 @@ describe('a filling turns a hole back into ground', () => {
     expect(lifted).toBeGreaterThan(10);
   });
 });
+
+describe('a cut is a take with no give: the hole a heap left', () => {
+  const area = WORLD.TILE_METRES * WORLD.TILE_METRES;
+  const cut = (over: Partial<GroundShift> = {}): GroundShift => ({
+    id: 'cut:test', x: 4, y: 4, radiusTiles: 2, dropM: 0.3, spreadTiles: 0, tick: 5, by: 'b-1',
+    material: 'soil',
+    cut: { cells: [4, 4, 5, 4, 5, 5], depths: [0.3, 0.2, 0.1], volumeM3: (0.3 + 0.2 + 0.1) * area },
+    ...over,
+  });
+
+  it('lowers each named tile by exactly its depth, and no tile it does not name', () => {
+    const s = cut();
+    expect(heightWith(SEED, 4, 4, [s])).toBeCloseTo(heightAt(SEED, 4, 4) - 0.3, 6);
+    expect(heightWith(SEED, 5, 4, [s])).toBeCloseTo(heightAt(SEED, 5, 4) - 0.2, 6);
+    expect(heightWith(SEED, 5, 5, [s])).toBeCloseTo(heightAt(SEED, 5, 5) - 0.1, 6);
+    // A tile the ledger does not name is untouched: a cut is not a bowl.
+    expect(groundDeltaAt([s], SEED, 6, 6)).toBeCloseTo(0, 9);
+    expect(groundDeltaAt([s], SEED, 3, 4)).toBeCloseTo(0, 9);
+  });
+
+  it('leaves no deposit: the only direction is down, and the volume is the ledger', () => {
+    const s = cut();
+    const shape = groundShapeOf(SEED, s);
+    expect(shape.depositM).toBe(0);
+    expect(shape.volumeM3).toBeCloseTo((0.3 + 0.2 + 0.1) * area, 6);
+    let sum = 0;
+    for (let y = 3; y <= 6; y++) for (let x = 3; x <= 6; x++) sum += groundDeltaAt([s], SEED, x, y);
+    expect(sum).toBeLessThan(0);
+    expect(-sum).toBeCloseTo(0.3 + 0.2 + 0.1, 6);
+  });
+
+  it('covers exactly the dug cells, so the hand is offered no ground to put back', () => {
+    const s = cut();
+    expect(shiftCoversAt(SEED, s, 4, 4)).toBe(true);
+    expect(shiftCoversAt(SEED, s, 5, 5)).toBe(true);
+    expect(shiftCoversAt(SEED, s, 8, 8)).toBe(false);
+    expect(shiftCoversAt(SEED, s, 4, 8)).toBe(false);
+  });
+
+  it('folds the ledger into the signature, so the caches see the hole', () => {
+    const a = cut();
+    const deeper = cut({ cut: { cells: [4, 4, 5, 4, 5, 5], depths: [0.6, 0.2, 0.1], volumeM3: area } });
+    const moved = cut({ cut: { cells: [9, 9], depths: [0.3], volumeM3: 0.3 * area } });
+    expect(groundSignature([a])).not.toBe(groundSignature([deeper]));
+    expect(groundSignature([a])).not.toBe(groundSignature([moved]));
+  });
+
+  it('takes nothing from a malformed ledger, so a corrupt record breaks no reader', () => {
+    const bad = cut({ cut: { cells: [], depths: [], volumeM3: 0 } });
+    expect(groundShapeOf(SEED, bad).volumeM3).toBe(0);
+    expect(groundDeltaAt([bad], SEED, 4, 4)).toBeCloseTo(0, 9);
+    expect(groundDeltaAt([bad], SEED, 0, 0)).toBeCloseTo(0, 9);
+  });
+
+  it('carries the gradient halo, so a tile just outside still has its slope recomputed', () => {
+    // The cut's box reaches one tile past the dug cells: a neighbour of the hole
+    // reads its slope from ground that went down, so the edge is a slope and not
+    // a hairline cliff the height field never saw.
+    const s = cut();
+    const shape = groundShapeOf(SEED, s);
+    expect(shape.maxX).toBeGreaterThan(5);
+    expect(shape.maxY).toBeGreaterThan(5);
+    expect(shape.minX).toBeLessThan(4);
+    expect(shape.minY).toBeLessThan(4);
+  });
+});

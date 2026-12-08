@@ -92,6 +92,9 @@ export function shiftAt(
   y: number,
 ): string | null {
   for (const s of shifts ?? []) {
+    // A cut is the hole a heap left — not a moved ground the hand may put back.
+    // The menu offers no act on it, so the pointer never names it.
+    if (s.cut) continue;
     if (shiftCoversAt(seed, s, x, y)) return s.id;
   }
   return null;

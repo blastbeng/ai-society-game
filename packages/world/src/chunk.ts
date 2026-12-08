@@ -194,7 +194,11 @@ function makeTile(seed: number, x: number, y: number, shifts?: readonly GroundSh
   // The act that moved this tile was found by the same walk that computed its
   // height (`applyGround`), so naming the earth costs a lookup and not a second
   // pass over the world's history.
-  const earth = t.shift ? shiftMaterial(seed, t.shift) : null;
+  // A cut is not laid earth: the ground it names went down where a heap was dug
+  // and no surface was laid, so the tile keeps the planet's own material at its
+  // new, lower height — a hole in a meadow refills with meadow, not with the
+  // heap's earth standing somewhere else.
+  const earth = t.shift && !t.shift.cut ? shiftMaterial(seed, t.shift) : null;
   const material = earth ?? materialOf(t, water, seed, x, y);
   // Bare earth brings no seed with it: a causeway of sand laid across a meadow
   // does not sprout the meadow it was cut from.

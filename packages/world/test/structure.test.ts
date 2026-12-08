@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, MATERIALS, STRUCTURE, canRaise, decide, environmentFor, energyFraction, fatCapacity, findSpawn,
-  fireTechniques, glycogenCapacity, interpretClaim, matterAvailableKg, metabolize, normalizeStructure, planStructure,
-  shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
+  BODY, BodyWorld, MATERIALS, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, fatCapacity, findSpawn,
+  fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg, metabolize,
+  normalizeStructure, planStructure, shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
 
@@ -206,7 +206,8 @@ describe('a heap stands in a cone on its own base', () => {
 describe('the lee is the best windbreak there, and never a sum', () => {
   const heap = (over: Partial<Structure> = {}): Structure => ({
     id: 's1', kindId: 'k', ruleId: 'r', builderId: 'b-1', x: 0, y: 0, spanTiles: 1,
-    heightM: 1.4, matterKg: 9_600, densityKgM3: MATERIALS.soil.massKgPerM3, taken: [], since: TICK,
+    heightM: 1.4, matterKg: 9_600, densityKgM3: MATERIALS.soil.massKgPerM3, material: 'soil',
+    taken: [], since: TICK,
     ...over,
   });
 
@@ -396,5 +397,66 @@ describe('a heap is state: the same seed raises the same one', () => {
     // Nonsense is not a heap.
     expect(normalizeStructure(null)).toBeNull();
     expect(normalizeStructure({ x: 1 })).toBeNull();
+  });
+});
+
+describe('the hole a heap left is the take, in the elevation field', () => {
+  it('digs exactly the ledger, and the ground it lost is the heap it holds', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 2_400, spanTiles: 2 }] });
+    const structure = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK).structure!;
+    const cut = cutShiftOf(structure)!;
+    expect(cut).not.toBeNull();
+    expect(cut.id).toBe(`cut:${structure.id}`);
+    const ledger = cut.cut!;
+    // One cell per ledger line, in the same order and on the same tiles.
+    expect(ledger.cells.length / 2).toBe(structure.taken.length);
+    const area = WORLD.TILE_METRES * WORLD.TILE_METRES;
+    // The volume is the depths on the same integer lattice the tiles use, to the
+    // millilitre: the same ledger read in a second geometry.
+    let volume = 0;
+    for (const d of ledger.depths) volume += d * area;
+    expect(ledger.volumeM3).toBeCloseTo(volume, 9);
+    let mass = 0;
+    const bulks = Object.values(MATERIALS).map((m) => m.massKgPerM3);
+    for (let i = 0; i < ledger.depths.length; i++) {
+      const part = structure.taken[i];
+      const want = typeof part.depthM === 'number' ? part.depthM : part.kg / (structure.densityKgM3 * area);
+      expect(ledger.depths[i]).toBeCloseTo(want, 9);
+      expect(ledger.cells[i * 2]).toBe(Math.round(part.x));
+      expect(ledger.cells[i * 2 + 1]).toBe(Math.round(part.y));
+      mass += part.kg;
+      // The depth is `kg / (ρ·A)` for the tile's own bulk: the ground an equal
+      // mass digs is the ground of a real substance, not a number invented for
+      // the drawing.
+      const bulk = part.kg / (ledger.depths[i] * area);
+      expect(bulks.some((b) => Math.abs(b - bulk) < 1e-6)).toBe(true);
+    }
+    // And what the hole holds is the heap: the same mass the ledger took.
+    expect(mass).toBeCloseTo(structure.matterKg, 6);
+  });
+
+  it('lowers the named tiles where the world walks, and moves nothing else', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 1_200, spanTiles: 1 }] });
+    const structure = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK).structure!;
+    const cut = cutShiftOf(structure)!;
+    const cell = structure.taken[0];
+    const before = heightAt(SEED, cell.x, cell.y);
+    const after = heightWith(SEED, cell.x, cell.y, [cut]);
+    // The tile went down by exactly its own depth, and no other tile moved.
+    expect(after).toBeCloseTo(before - (cell.depthM ?? 0), 6);
+    expect(groundDeltaAt([cut], SEED, at.x + 40, at.y + 40)).toBeCloseTo(0, 9);
+  });
+
+  it('is no hole when the heap took no ledger, so a legacy record digs nothing', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 1_200, spanTiles: 1 }] });
+    const structure = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK).structure!;
+    expect(cutShiftOf({ ...structure, taken: [] })).toBeNull();
+    expect(cutShiftOf({ ...structure, taken: [{ x: structure.x, y: structure.y, kg: 0 }] })).toBeNull();
   });
 });

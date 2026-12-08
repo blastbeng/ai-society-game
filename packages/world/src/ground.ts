@@ -87,6 +87,31 @@ export type GroundMode = 'dig' | 'raise' | 'level' | 'fill' | 'smooth' | 'pour' 
  * that pours on a hillside has poured water that ran away, which is what a
  * hand on a hillside would see.
  */
+/**
+ * Ground a body took away, tile by tile.
+ *
+ * A heap is raised out of the earth around it (`structure.ts` reads the bulk
+ * density of each tile and keeps the ledger), so the ground the heap stands on
+ * is not the ground of the seed any more: the tiles the ledger names are that
+ * much lower. It is the same fact — matter moved — in the one geometry the
+ * ground machinery did not yet carry: **a cut**, a take with no deposit, because
+ * what left is standing in the heap and not lying downhill.
+ *
+ * The depths are in metres, per cell, and they are the ledger's own arithmetic
+ * (`kg / (ρ·A)`), never a second number invented for the drawing: the volume the
+ * tiles lost is exactly the volume the heap holds. It is a record like every
+ * other shift, so the tiles, the water, the slope a body climbs and the air
+ * above the new height are the same world for everybody who reads them.
+ */
+export interface CutLine {
+  /** The tiles the matter was taken from, as flat `[x0, y0, x1, y1, …]` pairs. */
+  cells: number[];
+  /** How deep each cell was taken, in metres, in the same order as `cells`. */
+  depths: number[];
+  /** Metres cubed the ground lost, which is the volume the heap holds. */
+  volumeM3: number;
+}
+
 export interface PoolLine {
   /** Which way the water went. */
   verb: 'pour' | 'drain';
@@ -192,6 +217,13 @@ export interface GroundShift {
    * elevation field ignores it; the water every reader asks for does not.
    */
   pool?: PoolLine;
+  /**
+   * The record is a **cut**: matter lifted off the ground and not laid anywhere,
+   * because it is standing in a heap (`structure.ts`). It is the fourth geometry
+   * of the same fact — the ground moved — and the only one that takes without
+   * giving: the tiles lose what the heap holds, and no other tile rises.
+   */
+  cut?: CutLine;
 }
 
 /**
@@ -215,6 +247,35 @@ export interface PaintedField {
   reach: number;
   cx: number;
   cy: number;
+}
+
+/**
+ * The depth a cut took from each tile, as a field.
+ *
+ * Unlike the bells of a bowl, a cut is **exactly its ledger**: a tile is lower
+ * by the depth the ledger named and by nothing else, and a tile the ledger does
+ * not name is untouched. So the field is a rectangle of depths at full
+ * resolution (no shoulder, no falloff) and reading it is one array lookup. The
+ * box is padded by the same gradient halo every shape carries, so a tile just
+ * outside the cut still has its slope recomputed from the neighbours that went
+ * down — the ground a heap stands on is dug at its edge, and the edge must read
+ * as a slope and not as a cliff the height field never saw.
+ */
+interface CutField {
+  minX: number;
+  minY: number;
+  /** Width and height of the depth rectangle, before the halo. */
+  w: number;
+  h: number;
+  /** Metres each cell lost, indexed `(y - minY) * w + (x - minX)`; negative is down. */
+  depth: Float64Array;
+  /** Metres cubed the ground lost here (positive), which the heap holds. */
+  volumeM3: number;
+  /** The deepest cell, metres (positive): how far the heap's floor went down. */
+  deepestM: number;
+  cx: number;
+  cy: number;
+  reach: number;
 }
 
 /** The geometry of one shift, derived once from the record and the seed. */
@@ -259,6 +320,14 @@ export interface GroundShape {
   fault?: FaultField;
   /** The vent this record is, when it is one: a cone over a hollow, and an apron. */
   vent?: VentField;
+  /**
+   * The cut this record is, when it is one: matter lifted off the tiles the
+   * ledger names and standing in a heap elsewhere. It is the only geometry with
+   * a take and no give — the ground goes down where the heap was dug and
+   * nowhere else rises — so a shape with this field has no bowl and no deposit,
+   * and the readers below say so before they ask it for either.
+   */
+  cut?: CutField;
 }
 
 /** How far the deposit's centre sits from the bowl, in deposit radii. */
@@ -499,6 +568,92 @@ function paintedFieldOf(cells: readonly number[]): PaintedField | null {
 }
 
 /**
+ * The field a cut describes, read off its ledger.
+ *
+ * A heap is raised from the tiles around it (`structure.ts` keeps the ledger: how
+ * many kilograms left each tile, and at what bulk density), so the cut is the
+ * ledger with no geometry of its own: the depth of a tile is `kg / (ρ·A)` and
+ * that is the whole field. Nothing is inferred, nothing is spread: the ground
+ * loses the matter the heap holds, tile for tile, which is what makes the matter
+ * a body raised be the matter the ground no longer has.
+ *
+ * A malformed ledger — no cells, or a depth list that does not match them —
+ * reads as a cut that took nothing, so a corrupt record lowers no ground and
+ * breaks no reader; the tiles of the world stay where they were.
+ */
+function cutFieldOf(cut: CutLine | undefined): CutField | null {
+  if (!cut) return null;
+  const cells = cut.cells;
+  const depths = cut.depths;
+  const n = Math.floor(cells.length / 2);
+  if (n === 0 || depths.length < n) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = Math.round(cells[i * 2]);
+    const y = Math.round(cells[i * 2 + 1]);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const w = maxX - minX + 1;
+  const h = maxY - minY + 1;
+  const depth = new Float64Array(w * h);
+  let volume = 0;
+  let deepest = 0;
+  let sx = 0;
+  let sy = 0;
+  let weight = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Math.round(cells[i * 2]);
+    const y = Math.round(cells[i * 2 + 1]);
+    const d = Math.max(0, Number(depths[i]) || 0);
+    if (d <= 0) continue;
+    // Two ledger lines for one tile are one cut: the ground lost the sum, not
+    // the last line the ledger happened to write.
+    depth[(y - minY) * w + (x - minX)] += d;
+    if (d > deepest) deepest = d;
+    sx += x * d;
+    sy += y * d;
+    weight += d;
+    volume += d;
+  }
+  if (volume <= 0) return null;
+  const cx = sx / weight;
+  const cy = sy / weight;
+  let reach = 0;
+  for (let i = 0; i < n; i++) {
+    const d = Math.max(0, Number(depths[i]) || 0);
+    if (d <= 0) continue;
+    const r = Math.hypot(Math.round(cells[i * 2]) - cx, Math.round(cells[i * 2 + 1]) - cy);
+    if (r > reach) reach = r;
+  }
+  return {
+    minX,
+    minY,
+    w,
+    h,
+    depth,
+    volumeM3: volume * WORLD.TILE_METRES * WORLD.TILE_METRES,
+    deepestM: deepest,
+    cx,
+    cy,
+    reach: reach + 0.5,
+  };
+}
+
+/** How far the ground went down at one tile, metres (positive); zero outside the ledger. */
+function cutDepthAt(field: CutField, x: number, y: number): number {
+  const ix = x - field.minX;
+  const iy = y - field.minY;
+  if (ix < 0 || ix >= field.w || iy < 0 || iy >= field.h) return 0;
+  return field.depth[iy * field.w + ix];
+}
+
+/**
  * The ground **around** a stroke: the mean height of its shoulder, on the ground
  * as it stands.
  *
@@ -617,6 +772,7 @@ interface ShapeMemo {
   fault: GroundShift['fault'];
   vent: GroundShift['vent'];
   pool: GroundShift['pool'];
+  cut: GroundShift['cut'];
   shape: GroundShape;
 }
 
@@ -629,7 +785,8 @@ function sameShapeAs(m: ShapeMemo, seed: number, s: GroundShift): boolean {
     && m.dropM === s.dropM && m.spreadTiles === s.spreadTiles && m.mode === s.mode
     && m.planeM === s.planeM && m.strength === s.strength && m.biasM === s.biasM
     && m.volumeM3 === s.volumeM3 && m.cells === s.cells
-    && m.fault === s.fault && m.vent === s.vent && m.pool === s.pool;
+    && m.fault === s.fault && m.vent === s.vent && m.pool === s.pool
+    && m.cut === s.cut;
 }
 
 /** File a shape against the record it was derived from, and return it. */
@@ -638,7 +795,7 @@ function rememberShape(seed: number, s: GroundShift, shape: GroundShape): Ground
     seed, x: s.x, y: s.y, radiusTiles: s.radiusTiles, dropM: s.dropM,
     spreadTiles: s.spreadTiles, mode: s.mode, planeM: s.planeM,
     strength: s.strength, biasM: s.biasM, volumeM3: s.volumeM3,
-    cells: s.cells, fault: s.fault, vent: s.vent, pool: s.pool, shape,
+    cells: s.cells, fault: s.fault, vent: s.vent, pool: s.pool, cut: s.cut, shape,
   });
   return shape;
 }
@@ -687,6 +844,51 @@ export function groundShapeOf(seed: number, shift: GroundShift): GroundShape {
       strength: 0,
       pitM: 0,
       biasM: 0,
+    };
+    return rememberShape(seed, shift, shape);
+  }
+
+  // A cut is the fourth geometry: matter lifted off the tiles the ledger names
+  // and standing in a heap, with no bowl and no deposit — the ground goes down
+  // where the heap was dug and nowhere rises. Its `cells` are not a brush stroke
+  // to be read with a shoulder: they are the ledger, and the depth of each tile
+  // is the ledger's own arithmetic, read here and nowhere else.
+  if (shift.cut) {
+    const cut = cutFieldOf(shift.cut);
+    if (!cut) {
+      // A malformed ledger took nothing: the shape is an empty box so every
+      // reader that asks "does this record touch here" answers no.
+      const empty: GroundShape = {
+        bowlX: shift.x, bowlY: shift.y, bowlR: 1, depositX: shift.x, depositY: shift.y,
+        depositR: 0, dropM: 0, bowlDepthM: 0, depositM: 0, volumeM3: 0,
+        minX: 1, minY: 1, maxX: 0, maxY: 0, mode: 'dig', planeM: null, strength: 0, pitM: 0, biasM: 0,
+      };
+      return rememberShape(seed, shift, empty);
+    }
+    const shape: GroundShape = {
+      bowlX: cut.cx,
+      bowlY: cut.cy,
+      bowlR: cut.reach,
+      depositX: cut.cx,
+      depositY: cut.cy,
+      depositR: 0,
+      dropM: cut.deepestM,
+      bowlDepthM: cut.deepestM,
+      depositM: 0,
+      volumeM3: cut.volumeM3,
+      // The box carries the gradient halo: a tile just outside the cut still has
+      // its slope recomputed from the neighbours that went down, so the dug edge
+      // reads as a slope and not as a cliff the height field never saw.
+      minX: cut.minX - GRADIENT_HALO_TILES,
+      minY: cut.minY - GRADIENT_HALO_TILES,
+      maxX: cut.minX + cut.w - 1 + GRADIENT_HALO_TILES,
+      maxY: cut.minY + cut.h - 1 + GRADIENT_HALO_TILES,
+      mode: 'dig',
+      planeM: null,
+      strength: 0,
+      pitM: 0,
+      biasM: 0,
+      cut,
     };
     return rememberShape(seed, shift, shape);
   }
@@ -974,6 +1176,16 @@ export function groundAt(
       if (own !== 0) shift = s;
       continue;
     }
+    // A cut lowers the tiles its ledger names by the depth each lost and moves
+    // no other tile: the ground a heap was dug from is that much lower, to the
+    // metre, and nothing rises anywhere to compensate — the matter stands in the
+    // heap, which the elevation field does not carry and the drawn world does.
+    if (shape.cut) {
+      const own = -cutDepthAt(shape.cut, x, y);
+      delta += own;
+      if (own !== 0) shift = s;
+      continue;
+    }
     const own = deltaOfShift(shape, planet + delta, neighbourMean, x, y);
     delta += own;
     if (own !== 0) shift = s;
@@ -1075,6 +1287,11 @@ export function shiftCoversAt(seed: number, shift: GroundShift, x: number, y: nu
   if (field) return faultCoversAt(field, x, y);
   const vent = ventFieldOf(shift);
   if (vent) return ventCoversAt(vent, x, y);
+  const cut = cutFieldOf(shift.cut);
+  // A cut covers exactly the tiles its ledger names: the map offers *put this
+  // ground back* — and the player layer refuses it — over the dug cells alone,
+  // never over the heap, which is a different thing in a different place.
+  if (cut) return cutDepthAt(cut, x, y) > 0;
   const shape = groundShapeOf(seed, shift);
   if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) return false;
   if (shape.paint && paintedWeightAt(shape.paint, x, y) > 0) return true;
@@ -1277,6 +1494,26 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
         fold(n >> 8);
         fold(n >> 16);
         fold(n >> 24);
+      }
+    }
+    // A cut is part of the shape of the world through the ledger it carries: the
+    // tiles that went down and how far. Two heaps of the same ground taken to
+    // different depths leave different grounds, and every cache keyed by this
+    // signature must see it.
+    if (s.cut) {
+      const cells = s.cut.cells;
+      const depths = s.cut.depths;
+      fold(cells.length & 0xff);
+      fold((cells.length >> 8) & 0xff);
+      for (let i = 0; i < cells.length; i += 2) {
+        const x = Math.round(cells[i]);
+        const y = Math.round(cells[i + 1]);
+        fold(x & 0xff); fold((x >> 8) & 0xff);
+        fold(y & 0xff); fold((y >> 8) & 0xff);
+      }
+      for (let i = 0; i < depths.length; i++) {
+        const n = Math.round((Number(depths[i]) || 0) * 1_000);
+        fold(n & 0xff); fold((n >> 8) & 0xff); fold((n >> 16) & 0xff); fold((n >> 24) & 0xff);
       }
     }
     if (s.cells) {

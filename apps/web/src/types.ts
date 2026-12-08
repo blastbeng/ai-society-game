@@ -337,12 +337,14 @@ export interface FaunaMarkView {
  * A mass of matter the band has raised, as the world holds it.
  *
  * The record says what stands there: a footprint of `spanTiles`, the height its
- * own mass and the ground's own bulk give it, and the matter it holds. The heap is
- * not drawn on the map yet (declared debt, session 124); the screen reads the same
- * quantities the simulation reads, never a word of its own. There
- * is no `type` here because the engine has no word for one: `kindId` is the id of
- * the concept the world invented, and a screen that named the heap would be
- * naming something the world has not named.
+ * own mass and the ground's own bulk give it, and the matter it holds. The heap
+ * is drawn on the map from exactly these quantities (`render/structureart.ts`) —
+ * its footprint is the base, its metres are its height, the substance that gave
+ * most of its mass is its colour — so the screen reads the same numbers the
+ * simulation reads, never a word of its own. There is no `type` here because the
+ * engine has no word for one: `kindId` is the id of the concept the world
+ * invented, and a screen that named the heap would be naming something the world
+ * has not named.
  */
 export interface StructureView {
   id: string;
@@ -356,6 +358,13 @@ export interface StructureView {
   spanTiles: number;
   heightM: number;
   matterKg: number;
+  /**
+   * What the heap is made of: the substance that gave most of its mass. The map
+   * reads it for the heap's palette, so the sprite on the screen is the colour of
+   * the earth that was lifted. Absent on a payload from before the field existed
+   * reads as plain earth.
+   */
+  material?: string;
   /** The simulated minute it was finished. */
   since: number;
 }

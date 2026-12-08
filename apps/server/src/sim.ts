@@ -2,7 +2,7 @@ import {
   BODY, BodyWorld, DECAY, FIRE, WORLD, advanceFire, bodyView, burntAreaTiles, findSpawn, fireReach, freshWorldPolicy,
   blastHits, craterOf, fallFires, fallInBucket, fallSeverity, fallShift,
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
-  learningOf, normalizeBody, normalizeFire, normalizeStructure, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
+  cutShiftOf, learningOf, normalizeBody, normalizeFire, normalizeStructure, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
   keptCompany, releaseTalk, talkMinutes,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type FaunaMark, type Fire, type GroundShift, type PickMark,
@@ -438,6 +438,12 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
   } catch {
     sim = freshSimState(row.seed, spawn, row.tick);
   }
+  // A heap raised before this build held its ledger but dug no hole: the ground
+  // is brought up to the record by reading it, never by a flag day — every
+  // structure with a ledger and no cut yet gets one now, deterministically, so a
+  // legacy snapshot opens as the world it describes and not as one where a heap
+  // stands on ground that never gave it.
+  sim.ground = withStructureCuts(sim.ground, sim.structures);
   // A world loaded with a speed this host cannot live is answered with the pace
   // it can: the header must never advertise a fast-forward that the calendar
   // would have to run ahead of its people to keep (see `maxLiveSpeed`).
@@ -1022,6 +1028,59 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
 }
 
 /**
+ * Add the cut a heap left, when a heap that has just been finished is on the
+ * ground and its hole is not yet in the elevation field.
+ *
+ * A heap is matter lifted off the tiles around it (`structure.taken`), so the
+ * ground those tiles lost must go down by exactly what the heap holds — the same
+ * fact in the elevation field, so the tiles, the water, the slope a body climbs
+ * and the air above the new height all agree with the mass standing next to
+ * them. It is idempotent: a structure whose cut is already in the field adds
+ * nothing, so a reload that re-emits the event or a replay that runs the same
+ * tick twice cannot dig the same ground twice.
+ */
+function applyStructureCut(rt: WorldRuntime, structureId: string): void {
+  const structure = rt.sim.structures.find((s) => s.id === structureId);
+  if (!structure) return;
+  const id = `cut:${structure.id}`;
+  if (rt.sim.ground.some((s) => s.id === id)) return;
+  const cut = cutShiftOf(structure);
+  if (!cut) return;
+  // A new array, never a mutation in place: the body layer and the browser both
+  // compare the ground list by identity. The band is handed the new field at once
+  // so the rest of this tick walks on the ground the heap really stands on.
+  rt.sim.ground = [...rt.sim.ground, cut];
+  rt.bodyWorld.setShifts(rt.sim.ground);
+}
+
+/**
+ * The ground a snapshot holds, brought up to the record by reading it.
+ *
+ * A world written before heaps dug holes carries structures with a ledger and an
+ * elevation field that never heard of them. Every such structure gets its cut
+ * here, once, in ledger order — deterministic, and idempotent on a ground that
+ * already has one.
+ */
+function withStructureCuts(
+  ground: readonly GroundShift[],
+  structures: readonly Structure[],
+): GroundShift[] {
+  if (structures.length === 0) return ground as GroundShift[];
+  const have = new Set(ground.map((s) => s.id));
+  let out: GroundShift[] | null = null;
+  for (const structure of structures) {
+    const id = `cut:${structure.id}`;
+    if (have.has(id)) continue;
+    const cut = cutShiftOf(structure);
+    if (!cut) continue;
+    if (!out) out = [...ground];
+    out.push(cut);
+    have.add(id);
+  }
+  return out ?? (ground as GroundShift[]);
+}
+
+/**
  * Physiology step of the band, at the pace of the simulated clock.
  *
  * The body layer is deterministic and pure in the seed, the tick and its own
@@ -1064,6 +1123,14 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
       if (e.kind === 'camp') {
         takePlace(rt, e, rt.sim.lastBodyTick, out);
         continue;
+      }
+      // A heap that has just been finished digs its hole now, inside the same
+      // slice the body finished it: the ground goes down where the matter was
+      // taken, so the shelter the body reads next is the shelter of a heap the
+      // ground really gave it. The event is still written to the chronicle below.
+      if (e.kind === 'structure') {
+        const structureId = typeof e.data.structureId === 'string' ? e.data.structureId : null;
+        if (structureId) applyStructureCut(rt, structureId);
       }
       slice.push({
         kind: e.kind,

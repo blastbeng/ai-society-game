@@ -42,6 +42,8 @@ import { MATERIALS } from './material';
 import { STRUCTURE, WORLD } from './params';
 import { clamp, hashId } from './noise';
 import type { Tile } from './chunk';
+import type { GroundShift } from './ground';
+import type { MaterialId } from './material';
 import type { Effect, Technique } from './ontology';
 
 /**
@@ -72,12 +74,18 @@ export interface Structure {
   /** The bulk density the heap was raised from (kg/m³), weighted by each tile's gift. */
   densityKgM3: number;
   /**
-   * What each tile around it gave, in kilograms. It is a ledger of the take, not
-   * a hole: the elevation field is not lowered by it (declared debt), but the
-   * amount is what the ground could really supply, so a heap on snow holds what
-   * snow holds.
+   * What each tile around it gave, in kilograms, and how deep that took it. It
+   * is the ledger of the take **and** the geometry of the hole: `depthM` is the
+   * metres the tile went down, `kg / (ρ·A)`, so the ground the heap stands on is
+   * lowered by exactly the matter standing in the heap (`cutShiftOf`).
    */
-  taken: Array<{ x: number; y: number; kg: number }>;
+  taken: Array<{ x: number; y: number; kg: number; depthM?: number }>;
+  /**
+   * What the heap is made of: the substance that gave most of its mass. It is
+   * read from the ground the matter was taken from, never chosen, and it is the
+   * only thing the drawn heap needs to be the colour of the earth it is.
+   */
+  material: MaterialId;
   /** The simulated minute it was finished. */
   since: number;
 }
@@ -243,27 +251,50 @@ export function planStructure(
   const gatherFrom = Math.round(cx - gatherHalf);
   const gatherTo = Math.round(cx + gatherHalf);
   let total = 0;
-  const available: Array<{ x: number; y: number; kg: number; density: number }> = [];
+  const area = tileAreaM2();
+  const available: Array<{ x: number; y: number; kg: number; density: number; material: MaterialId }> = [];
   for (let gy = Math.round(cy - gatherHalf); gy <= Math.round(cy + gatherHalf); gy++) {
     for (let gx = gatherFrom; gx <= gatherTo; gx++) {
       const t = ground.tile(gx, gy);
       if (t.water) continue;
       const kg = matterAvailableKg(t);
       if (kg <= 0) continue;
-      available.push({ x: t.x, y: t.y, kg, density: MATERIALS[t.material]?.massKgPerM3 ?? MATERIALS.soil.massKgPerM3 });
+      available.push({
+        x: t.x,
+        y: t.y,
+        kg,
+        density: MATERIALS[t.material]?.massKgPerM3 ?? MATERIALS.soil.massKgPerM3,
+        material: t.material,
+      });
       total += kg;
     }
   }
   if (total + 1e-9 < matterKg) return { structure: null, refusal: 'no-matter' };
-  const taken: Array<{ x: number; y: number; kg: number }> = [];
+  const taken: Array<{ x: number; y: number; kg: number; depthM: number }> = [];
   let left = matterKg;
   let densitySum = 0;
+  // What the heap is made of, kg by substance: the substance that gave most of
+  // the mass is the heap's own, and the only thing the drawn heap needs to be
+  // the colour of the earth it was raised from.
+  const byMaterial = new Map<MaterialId, number>();
+  let dominant: MaterialId = 'soil';
+  let dominantKg = -1;
   for (const part of available) {
     if (left <= 1e-9) break;
     const kg = Math.min(left, part.kg);
     if (kg <= 0) continue;
-    taken.push({ x: part.x, y: part.y, kg });
+    // The depth each tile lost is its own gift over its own bulk: rock and peat
+    // of the same volume weigh different amounts, so equal kilograms dig a
+    // different hole. That is the ground's answer, not a second geometry.
+    const depthM = kg / (part.density * area);
+    taken.push({ x: part.x, y: part.y, kg, depthM });
     densitySum += part.density * kg;
+    const sofar = (byMaterial.get(part.material) ?? 0) + kg;
+    byMaterial.set(part.material, sofar);
+    if (sofar > dominantKg) {
+      dominantKg = sofar;
+      dominant = part.material;
+    }
     left -= kg;
   }
   const density = matterKg > 0 ? densitySum / matterKg : MATERIALS.soil.massKgPerM3;
@@ -279,9 +310,62 @@ export function planStructure(
     matterKg,
     densityKgM3: density,
     taken,
+    material: dominant,
     since: tick,
   };
   return { structure, refusal: null };
+}
+
+/**
+ * The hole the heap left, as a ground record.
+ *
+ * A heap is matter lifted off the ground (`taken`), so the ground is that much
+ * lower where it was lifted — the same fact, in the elevation field, so the
+ * tiles, the water, the slope a body climbs and the air above the new height all
+ * agree with the heap standing next to them. The record is a **cut**
+ * (`GroundShift.cut`): it takes and gives nothing, because what it took stands
+ * in the heap and not lying downhill. Matter is conserved to the kilogram: the
+ * heap's own ledger is the hole's, tile for tile.
+ *
+ * A heap with no ledger dug nothing and returns null — a record from before the
+ * ledger existed, or one built on ground that gave it nothing, lowers no ground.
+ */
+export function cutShiftOf(structure: Structure): GroundShift | null {
+  const area = tileAreaM2();
+  const cells: number[] = [];
+  const depths: number[] = [];
+  let volumeM3 = 0;
+  for (const part of structure.taken) {
+    const kg = Math.max(0, part.kg);
+    if (kg <= 0) continue;
+    const density = structure.densityKgM3 > 0 ? structure.densityKgM3 : MATERIALS.soil.massKgPerM3;
+    // A ledger entry without a depth (a record normalized from an older build)
+    // is read at the heap's own bulk: the same kilograms, the same hole.
+    const depthM = typeof part.depthM === 'number' && Number.isFinite(part.depthM) && part.depthM >= 0
+      ? part.depthM
+      : kg / (density * area);
+    cells.push(Math.round(part.x), Math.round(part.y));
+    depths.push(depthM);
+    volumeM3 += depthM * area;
+  }
+  if (cells.length === 0 || volumeM3 <= 0) return null;
+  let deepest = 0;
+  for (const d of depths) if (d > deepest) deepest = d;
+  // The record is placed at the heap's own centre, though a cut reads none of
+  // these fields: it is a `GroundShift` like every other and a map or a log that
+  // shows one is not to find a NaN in it.
+  return {
+    id: `cut:${structure.id}`,
+    x: structure.x,
+    y: structure.y,
+    radiusTiles: Math.max(1, (structure.spanTiles - 1) / 2 + STRUCTURE.GATHER_REACH_TILES),
+    dropM: deepest,
+    spreadTiles: 0,
+    tick: structure.since,
+    by: structure.builderId,
+    material: structure.material,
+    cut: { cells, depths, volumeM3 },
+  };
 }
 
 /**
@@ -304,14 +388,26 @@ export function normalizeStructure(raw: unknown): Structure | null {
     STRUCTURE.MATTER_MIN_KG,
     STRUCTURE.MATTER_MAX_KG,
   );
-  const taken: Array<{ x: number; y: number; kg: number }> = Array.isArray(s.taken)
-    ? s.taken
-      .filter((p) => p && typeof p.x === 'number' && typeof p.y === 'number' && typeof p.kg === 'number' && Number.isFinite(p.kg))
-      .map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), kg: Math.max(0, p.kg) }))
-    : [];
   const density = typeof s.densityKgM3 === 'number' && Number.isFinite(s.densityKgM3) && s.densityKgM3 > 0
     ? s.densityKgM3
     : MATERIALS.soil.massKgPerM3;
+  const area = tileAreaM2();
+  const taken: Array<{ x: number; y: number; kg: number; depthM: number }> = Array.isArray(s.taken)
+    ? s.taken
+      .filter((p) => p && typeof p.x === 'number' && typeof p.y === 'number' && typeof p.kg === 'number' && Number.isFinite(p.kg))
+      .map((p) => {
+        const kg = Math.max(0, p.kg);
+        // A ledger from before `depthM` existed is read at the heap's own bulk:
+        // the same kilograms, the same hole, no flag day.
+        const depthM = typeof p.depthM === 'number' && Number.isFinite(p.depthM) && p.depthM >= 0
+          ? p.depthM
+          : kg / (density * area);
+        return { x: Math.round(p.x), y: Math.round(p.y), kg, depthM };
+      })
+    : [];
+  const material: MaterialId = typeof s.material === 'string' && s.material in MATERIALS
+    ? (s.material as MaterialId)
+    : 'soil';
   return {
     id: s.id,
     kindId: typeof s.kindId === 'string' ? s.kindId : '',
@@ -326,6 +422,7 @@ export function normalizeStructure(raw: unknown): Structure | null {
     matterKg,
     densityKgM3: density,
     taken,
+    material,
     since: typeof s.since === 'number' && Number.isFinite(s.since) ? s.since : 0,
   };
 }

@@ -532,6 +532,12 @@ export default function App() {
     engineRef.current?.setHerds(herds);
   }, [herds]);
 
+  // The heaps the band has raised are drawn where the state says they stand:
+  // matter lifted off the ground and piled, in the 2D isometric world.
+  useEffect(() => {
+    engineRef.current?.setStructures(structures);
+  }, [structures]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).

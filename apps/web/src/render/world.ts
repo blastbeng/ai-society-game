@@ -2,14 +2,14 @@ import {
   Application, BaseTexture, BLEND_MODES, Container, Graphics, SCALE_MODES, Sprite, TilingSprite, Texture, type DisplayObject,
 } from 'pixi.js';
 import {
-  BIOMES, FIRE, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatingAt, fireShape,
+  BIOMES, FIRE, MATERIALS, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatingAt, fireShape,
   fireSignature, generateChunk,
   FAUNA, FAUNA_SPECIES, faunaIndex, faunaSignature, facingToward, grazeLoss, groundShapeOf, groundSignature,
   heightAt, heightWith, herdAt, herdLand, herdsNear, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
   type Chunk, type ClimateForcing, type FaunaMark, type FaunaSpecies, type Fire, type GroundShift, type Herd,
   type HerdLand, type PickMark, type SpawnPoint, type Tile, type Weather,
-  type WorldClock, type Ephemeris, type BiomeId,
+  type WorldClock, type Ephemeris, type BiomeId, type MaterialId,
   type TechniqueView,
 } from '@ais/world';
 import { Art, buildTextures, isSnowyBiome, waterTint, GROUND_VARIANTS, SHADOW_RADIUS, type TextureAsset } from './textures';
@@ -30,6 +30,7 @@ import {
   rainLean, rainStrength, scatter, snowDrift, snowStrength, splashesFor,
 } from './precip';
 import { BOULDER_FOOT_RADIUS, ROCK_SHADOW_FLATTEN, ROCK_SHADOW_STRETCH, TREE_SHADOW_FLATTEN, TREE_SHADOW_STRETCH, objectShadowPose } from './boulder';
+import { heapFrame, heapShadowFrame, paintHeap, paintHeapShadow } from './structureart';
 import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './flora';
 import { followStep } from './follow';
 import { FPS_DEFAULT, createFrameMeter, fpsValue, tickerMaxFPS } from './framerate';
@@ -37,7 +38,7 @@ import { decayAlpha, decaySinkPx, decayTint } from './decay';
 import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
 import { bodyFrame, bodyKey, paintBody, paintBodyFootprint, poseFor, standingShadow, type BodyLook, type BodyPose } from './bodysprite';
 import { animalFrame, animalView, paintAnimal, type AnimalLook, type AnimalView } from './faunaart';
-import type { FaunaMarkView } from '../types';
+import type { FaunaMarkView, StructureView } from '../types';
 import { mapLight, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -63,6 +64,15 @@ function patchDensity(x: number, y: number): number {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
+/**
+ * What a heap record *is*, for the renderer's diff: its footprint, its height,
+ * its substance and where it stands. Two polls carrying the same heap share a
+ * signature and the sprite is kept; a heap that changed needs a new silhouette.
+ */
+function heapSignature(v: StructureView): string {
+  return `${Math.round(v.spanTiles)}|${v.heightM.toFixed(3)}|${v.material ?? ''}|${v.x}|${v.y}`;
+}
+
 /** Degrees of sun azimuth change that justify repainting the overview maps. */
 const MAP_REPAINT_DEGREES = 12;
 /**
@@ -203,6 +213,28 @@ interface SwayItem {
   sprite: Sprite;
   phase: number;
   sway: number;
+}
+
+/**
+ * One heap on the map: the record it draws, its sprite, and its shadow.
+ *
+ * A heap is a structure the world raised (`packages/world/src/structure.ts`) —
+ * matter a body lifted off the ground and stood on its own base. Nothing else is
+ * drawn from it: the drawing reads the record's footprint, its height in metres
+ * and the substance it was raised from. It is the same product as the terrain it
+ * stands on — a 2D isometric sprite, y-sorted on its footprint, its shade cast
+ * from the same ephemeris as every stone and tree — so a heap is neither a decal
+ * nor a different kind of thing from the rest of the map.
+ */
+interface HeapSprite {
+  view: StructureView;
+  sprite: Sprite;
+  shadow: Sprite;
+  /** Footprint centre on the screen, world px (where the ground meets the dome). */
+  centreX: number;
+  centreY: number;
+  /** Half the footprint's projected width, world px: the shadow's own reach. */
+  radius: number;
 }
 
 interface ShadowItem {
@@ -938,6 +970,14 @@ export class WorldEngine {
    */
   private askedId: string | null = null;
   private followId: string | null = null;
+  /**
+   * The heaps the world has raised, by id. A heap is a 2D isometric sprite whose
+   * silhouette is the record's own footprint and height, and whose shade is cast
+   * from the same ephemeris as every other object. It survives the streaming of
+   * chunks (a heap is a place, not a chunk) and is repositioned when the ground
+   * it stands on moves.
+   */
+  private heaps = new Map<string, HeapSprite>();
   /** Smoothing of the follow camera: the screen never snaps between bodies. */
   private followAnchor: { x: number; y: number } | null = null;
   /**
@@ -1298,6 +1338,10 @@ export class WorldEngine {
     this.shiftsSig = sig;
     this.shifts = next;
     this.groundEpoch++;
+    // A heap stands on the ground, and a moved ground is a moved heap: the
+    // sprite is put back on the surface the state now describes (a cut under it
+    // or a hill beside it both change the level it meets).
+    this.refreshHeaps();
     // The ground a preview read is not the ground any more.
     // And a herd stands on the ground: moved ground is a moved herd, so the
     // cells are read again (the animals are derived, never stored).
@@ -1389,6 +1433,196 @@ export class WorldEngine {
     // A herd that lost an animal is a different herd: the set around the camera
     // is asked again on the next frame, not at the next refresh minute.
     this.herdQueryMinute = Number.NaN;
+  }
+
+  // -------------------------------------------------------------------------
+  // Heaps: matter the world raised and stood where a body put it
+  // -------------------------------------------------------------------------
+
+  /**
+   * Take the heaps the world has raised.
+   *
+   * The records are state — matter the band lifted off the ground and piled
+   * where a body put it — and the drawing reads each one for what it says and
+   * nothing more: a footprint of `spanTiles`, a height in metres, the substance
+   * that gave most of its mass. It is diffed by what a record *is*, not by the
+   * identity of the array: every state poll hands a fresh list of the same
+   * records, and rebuilding the sprites per poll would leak a texture every few
+   * seconds and re-upload every heap on a world where nothing was raised.
+   */
+  setStructures(views: readonly StructureView[] | undefined): void {
+    const next = views ?? [];
+    const seen = new Set<string>();
+    for (const v of next) {
+      seen.add(v.id);
+      const existing = this.heaps.get(v.id);
+      if (existing) {
+        if (heapSignature(existing.view) === heapSignature(v)) {
+          existing.view = v;
+          continue;
+        }
+        this.dropHeap(v.id);
+      }
+      this.heaps.set(v.id, this.createHeap(v));
+    }
+    for (const id of [...this.heaps.keys()]) {
+      if (!seen.has(id)) this.dropHeap(id);
+    }
+    this.refreshHeapOcclusion();
+  }
+
+  /** Build one heap's two sprites from the record it draws. */
+  private createHeap(v: StructureView): HeapSprite {
+    const frame = heapFrame(v.spanTiles, v.heightM);
+    const material = (v.material && v.material in MATERIALS ? v.material : 'soil') as MaterialId;
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.w;
+    canvas.height = frame.h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      paintHeap(ctx, frame, {
+        material,
+        spanTiles: v.spanTiles,
+        heightM: v.heightM,
+        seed: Math.round(v.x * 73856093) ^ Math.round(v.y * 19349663),
+      });
+    }
+    const tex = new Texture(new BaseTexture(canvas));
+    // The dome is a gradient and its clods are small ellipses, not pixel art:
+    // linear sampling keeps the mound round at every zoom instead of stepping
+    // its shading into bands.
+    tex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
+    const sprite = new Sprite(tex);
+    sprite.anchor.set(0.5, frame.anchorY);
+    sprite.eventMode = 'none';
+    this.objectLayer.addChild(sprite);
+
+    const sframe = heapShadowFrame(frame);
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = sframe.w;
+    shadowCanvas.height = sframe.h;
+    const shadowCtx = shadowCanvas.getContext('2d');
+    if (shadowCtx) paintHeapShadow(shadowCtx, frame);
+    const shadowTex = new Texture(new BaseTexture(shadowCanvas));
+    shadowTex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
+    const shadow = new Sprite(shadowTex);
+    shadow.anchor.set(0.5, 0.5);
+    shadow.tint = 0x0a1824;
+    shadow.alpha = 0;
+    shadow.eventMode = 'none';
+    this.shadowLayer.addChild(shadow);
+
+    const heap: HeapSprite = { view: v, sprite, shadow, centreX: 0, centreY: 0, radius: frame.halfW };
+    this.placeHeap(heap);
+    return heap;
+  }
+
+  /** Remove one heap and destroy its GPU textures with it. */
+  private dropHeap(id: string): void {
+    const heap = this.heaps.get(id);
+    if (!heap) return;
+    this.heaps.delete(id);
+    heap.shadow.destroy({ texture: true, baseTexture: true });
+    heap.sprite.destroy({ texture: true, baseTexture: true });
+  }
+
+  /**
+   * Put a heap where its record says it stands, on the ground as it is *now*.
+   *
+   * The base is the footprint: an `s`-tile block projects to an isometric diamond
+   * `64·s` wide and `32·s` deep, whose centre is the centre of the tile the
+   * record names and whose south vertex is the point the sprite is anchored on.
+   * The height is read off the same terrain the water and the walk read (`tileAt`
+   * with the moved ground), so a heap on ground a cut lowered sits where the state
+   * says it does and not where the seed once put the surface.
+   */
+  private placeHeap(heap: HeapSprite): void {
+    const v = heap.view;
+    const s = Math.max(1, Math.round(v.spanTiles));
+    const half = (s - 1) / 2;
+    const level = tileAt(this.seed, Math.round(v.x), Math.round(v.y), this.shifts).level;
+    const cx = isoX(v.x, v.y);
+    // The tile's own centre, where the ground meets the heap.
+    const cy = isoY(v.x, v.y, level) + TILE_H / 2;
+    heap.centreX = cx;
+    heap.centreY = cy;
+    heap.radius = s * (TILE_W / 2);
+    // The south vertex of the block: the point the heap's skirt spills onto the
+    // ground, and the point the sprite is anchored on.
+    heap.sprite.position.set(cx, cy + (s * TILE_H) / 2);
+    // Depth is the block's southern tile, so a body south of it is drawn in front
+    // and a body north of it behind — the same order a boulder and a tree obey.
+    heap.sprite.zIndex = depthOf(v.x + half, v.y + half, DEPTH_LAYERS.rock);
+    heap.shadow.position.set(cx, cy);
+    heap.shadow.zIndex = depthOf(v.x + half, v.y + half, DEPTH_LAYERS.shadowRock);
+    this.poseHeapShadow(heap);
+  }
+
+  /** Reposition every heap after the ground moved under it. */
+  private refreshHeaps(): void {
+    for (const heap of this.heaps.values()) this.placeHeap(heap);
+  }
+
+  /**
+   * One heap's shade, from the one ephemeris every object reads.
+   *
+   * The mound's own footprint is the shadow: it stays on the point the heap
+   * stands on and grows away from the light (the same `objectShadowPose` a stone
+   * and a crown use), so dawn throws it long and noon tucks it under the skirt —
+   * never a fixed dark blob identical at every hour.
+   */
+  private poseHeapShadow(heap: HeapSprite): void {
+    const sky = this.showShadows ? this.skyAt(this.camX, this.camY) : null;
+    if (!sky) {
+      heap.shadow.alpha = 0;
+      return;
+    }
+    const g = sky.shadow;
+    const pose = objectShadowPose(
+      heap.centreX, heap.centreY, heap.radius, 1, g.length, g.angle,
+      ROCK_SHADOW_STRETCH, ROCK_SHADOW_FLATTEN, SHADOW_MIN_LENGTH,
+    );
+    heap.shadow.position.set(pose.x, pose.y);
+    heap.shadow.rotation = pose.rotation;
+    heap.shadow.scale.set(pose.scaleX, pose.scaleY);
+    // A shadow spreads thinner as it grows: the same darkness over a longer shape
+    // (the rule every other object's shade already follows).
+    const thin = 1 / (1 + Math.max(0, pose.scaleX - 1) * 0.28);
+    heap.shadow.alpha = g.active ? (0.08 + g.strength * 0.42) * thin : 0;
+  }
+
+  /** Every heap's shade, from one read of the sky. */
+  private applyStructureLighting(): void {
+    if (this.heaps.size === 0) return;
+    for (const heap of this.heaps.values()) this.poseHeapShadow(heap);
+  }
+
+  /**
+   * Fade the heap that would hide the body the player is looking at.
+   *
+   * A heap stands between the camera and what is behind it, exactly as a roof
+   * does; the selected or followed body is never hidden by one. The heap is
+   * faded (never removed and never shrunk — it is still in the world) when the
+   * focused body stands within its footprint or on the row just behind its dome,
+   * which is the only band the draw can cover.
+   */
+  private refreshHeapOcclusion(): void {
+    const focusId = this.followId ?? this.selectedId;
+    const focus = focusId ? this.bodies.get(focusId) : null;
+    for (const heap of this.heaps.values()) {
+      let alpha = 1;
+      if (focus) {
+        const v = heap.view;
+        const half = (Math.max(1, Math.round(v.spanTiles)) - 1) / 2;
+        // The body is behind the heap in the painter's order, and close enough to
+        // it for the dome to stand over it.
+        const behind = focus.view.x + focus.view.y <= v.x + v.y + 2 * half;
+        const dx = Math.abs(focus.view.x - v.x);
+        const dy = Math.abs(focus.view.y - v.y);
+        if (behind && dx <= half + 1 && dy <= half + 1) alpha = 0.5;
+      }
+      if (heap.sprite.alpha !== alpha) heap.sprite.alpha = alpha;
+    }
   }
 
   /**
@@ -2760,6 +2994,9 @@ export class WorldEngine {
       // ring, told apart at a glance.
       item.marker.alpha = id === this.askedId && id !== this.selectedId && id !== this.followId ? 0.55 : 1;
     }
+    // A new subject to look at: a heap in front of it must get out of the way at
+    // once, not at the next frame the body moves.
+    this.refreshHeapOcclusion();
   }
 
   /**
@@ -3562,6 +3799,8 @@ export class WorldEngine {
     // One ephemeris for sky, compass, header and ground: no second formula.
     const sky = this.showShadows ? this.skyAt(this.camX, this.camY) : null;
     for (const view of this.views.values()) this.applyViewLighting(view, sky);
+    // The heaps are not a chunk's: they are places, and they read the same sky.
+    this.applyStructureLighting();
   }
 
   /**
@@ -4315,6 +4554,9 @@ export class WorldEngine {
         this.placeBodyShadow(item);
       }
       this.applyFollow(dt);
+      // A heap the camera is looking through must not hide the body it follows:
+      // the fade is recomputed as the body walks, not only when it is selected.
+      this.refreshHeapOcclusion();
     }
 
     this.statusTimer += dt;

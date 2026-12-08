@@ -1398,6 +1398,10 @@ export class PlayerActions {
   unmoveGround(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number } {
     const record = rt.sim.ground.find((g) => g.id === id);
     if (!record) throw new PlayerError(404, 'SHIFT_NOT_FOUND', { id });
+    // A cut is not the hand's to take back: it is the hole a heap left, and the
+    // matter is standing in the heap. Putting the ground back would create it a
+    // second time; the heap is what has to go, and only by the world's own means.
+    if (record.cut) throw new PlayerError(409, 'SHIFT_NOT_HAND', { id });
     if (record.by !== user.id && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
     rt.sim.ground = rt.sim.ground.filter((g) => g.id !== id);
     rt.bodyWorld.setShifts(rt.sim.ground);
