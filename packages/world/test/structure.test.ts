@@ -353,15 +353,22 @@ describe('a raised heap is a windbreak the body layer reads', () => {
     // it: an environment that could not name the heap could not measure it.
     expect(air.leeId).toBe(world.structuresOf()[0].id);
     expect(air.builtShelter).toBeGreaterThan(0);
-    const sheltered = { ...air, windSpeed: 12, airC: 2, wetness: 0.3 };
-    // The same minute, the same body, the same air: only the heap differs.
+    // A hard half-hour: cold, windy and damp enough that the lee matters, and
+    // short enough that both bodies are still alive when it is over. The hour
+    // has to be one a body survives: a body that dies of the cold books no
+    // warmth (see the `body.cause` return in `metabolize`), so a test that froze
+    // its subject would measure the morgue and not the heap.
+    const sheltered = { ...air, windSpeed: 8, airC: 6, wetness: 0.15 };
+    // The same half-hour, the same body, the same air: only the heap differs.
     const open = { ...sheltered, shelter: groundLee, wildShelter: groundLee, builtShelter: 0, leeId: null };
     const inLee = { ...sheltered };
 
     const a = JSON.parse(JSON.stringify(body));
     const b = JSON.parse(JSON.stringify(body));
-    const openOut = metabolize(a, open, 60);
-    const leeOut = metabolize(b, inLee, 60);
+    const openOut = metabolize(a, open, 30);
+    const leeOut = metabolize(b, inLee, 30);
+    expect(a.cause).toBeNull();
+    expect(b.cause).toBeNull();
     // The heap is not decoration: a body that stood in its lee holds more of its
     // heat than one that stood in the same wind without it.
     expect(b.coreC).toBeGreaterThan(a.coreC + 0.1);
@@ -373,7 +380,7 @@ describe('a raised heap is a windbreak the body layer reads', () => {
     // A wood that already breaks more of the wind than the heap credits the heap
     // with less: the measurement is the difference, never the whole lee.
     const underWood = JSON.parse(JSON.stringify(body));
-    expect(metabolize(underWood, { ...sheltered, wildShelter: 0.9 }, 60).leeKcal)
+    expect(metabolize(underWood, { ...sheltered, wildShelter: 0.9 }, 30).leeKcal)
       .toBeLessThan(leeOut.leeKcal);
   });
 });
@@ -758,9 +765,17 @@ describe('a heap is judged on the warmth it returns against the fuel its hours c
     expect(verdict).toHaveLength(1);
     expect((verdict[0].data as Record<string, unknown>).state).toBe('not-worth-the-hours');
     expect((verdict[0].data as Record<string, unknown>).savedKcal).toBe(0);
-    expect(rule.adoption.realisations).toBe(1);
+    // The rule's own book over the window. The body still holds the idea and
+    // keeps trying to raise on ground that refuses it, so a second realisation of
+    // the same rule is the world answering again — a refusal, never a heap that
+    // stood and was measured. So the verdict is one loss among losses, and not
+    // one win: `realisations === losses` is what "no heap repaid anything here"
+    // means in the ontology's counters, and it does not break when the body tries
+    // one more time.
     expect(rule.adoption.wins).toBe(0);
-    expect(rule.adoption.losses).toBe(1);
+    expect(rule.adoption.losses).toBeGreaterThanOrEqual(1);
+    expect(rule.adoption.realisations).toBe(rule.adoption.losses);
+    expect(rule.adoption.state).not.toBe('adopted');
   });
 
   it('waits for its window: the verdict is not taken the minute the heap stands', () => {
