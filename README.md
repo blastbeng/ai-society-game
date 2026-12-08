@@ -1482,7 +1482,9 @@ closed.
 **Session 129 was verified on the fallback build host (2026-12-08) — not in CI,
 which is blocked for this repository.** CI refused every job of the run on the pushed
 commit `c645dfd` (`48081640045`, 14:27 UTC) in 1–2 s, before a runner started, with the
-same billing notice as the runs before it (`48042981003`, `48039108690`). On the exact
+same billing notice as the runs before it (`48042981003`, `48039108690`), and the two
+documentation commits that close this session were refused the same way in 4 s and 8 s
+(`48085215837`, `48085849599`). On the exact
 tree of `7c3c3d7`: `npm run
 typecheck` **green across all seven projects**, and
 `packages/world/test/reproduction.test.ts` **run whole — 20 tests, 2 877 s, exit 0** — in
