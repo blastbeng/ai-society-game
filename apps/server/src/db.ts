@@ -3,6 +3,7 @@ type DatabaseSyncHandle = InstanceType<typeof DatabaseSyncCtor>;
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { hashSeed } from '@ais/world';
 import { hashPassword } from './auth';
 
@@ -87,6 +88,31 @@ function safeParse(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+/**
+ * How one decision-journal entry lives in the `entry` column of
+ * `decision_journal`: the JSON string a replay reads, or its gzip when that is
+ * smaller. A row written before session 134 is a plain string and is read as it
+ * is, so making the durable world lighter is a *read* of two shapes and not a
+ * rewrite of history.
+ */
+export type JournalCell = string | Uint8Array;
+
+/**
+ * The stored form of an entry's JSON: gzip when it pays, the text when it does
+ * not (a short row would pay more in a gzip header than it saves). Lossless in
+ * both directions, and the fold that makes the world's digest reads the decoded
+ * text, so the bytes on disk never enter the hash — only the entry does.
+ */
+export function encodeJournalCell(json: string): JournalCell {
+  const gz = gzipSync(Buffer.from(json, 'utf8'));
+  return gz.length < Buffer.byteLength(json, 'utf8') ? gz : json;
+}
+
+/** The JSON an entry was written as, from either stored shape. */
+export function decodeJournalCell(cell: JournalCell): string {
+  return typeof cell === 'string' ? cell : gunzipSync(Buffer.from(cell)).toString('utf8');
 }
 
 function readSeedHashes(path: string | undefined): Record<string, string> {
@@ -549,7 +575,10 @@ export class Store {
           from + i,
           typeof e.tick === 'number' ? e.tick : 0,
           typeof e.kind === 'string' ? e.kind : 'intention',
-          JSON.stringify(entry ?? null),
+          // Gzipped when that is smaller: the entry is the whole durable cost of
+          // an answer, and the fold reads the decoded text, so the digest is the
+          // same whether the bytes lie on disk compressed or not.
+          encodeJournalCell(JSON.stringify(entry ?? null)),
           at,
         );
       });
@@ -563,8 +592,8 @@ export class Store {
   /** The journal of a world, in the order it was written: what a replay reads. */
   readJournal(worldId: string): unknown[] {
     const rows = this.db.prepare('SELECT entry FROM decision_journal WHERE world_id = ? ORDER BY seq')
-      .all(worldId) as unknown as { entry: string }[];
-    return rows.map((row) => safeParse(row.entry));
+      .all(worldId) as unknown as { entry: JournalCell }[];
+    return rows.map((row) => safeParse(decodeJournalCell(row.entry)));
   }
 
   /**
@@ -581,8 +610,8 @@ export class Store {
       SELECT entry FROM (
         SELECT seq, entry FROM decision_journal WHERE world_id = ? ORDER BY seq DESC LIMIT ?
       ) ORDER BY seq ASC
-    `).all(worldId, Math.max(1, Math.floor(limit))) as unknown as { entry: string }[];
-    return rows.map((row) => safeParse(row.entry));
+    `).all(worldId, Math.max(1, Math.floor(limit))) as unknown as { entry: JournalCell }[];
+    return rows.map((row) => safeParse(decodeJournalCell(row.entry)));
   }
 
   /**
@@ -608,9 +637,9 @@ export class Store {
       ORDER BY seq DESC
       LIMIT ?
     `).all(worldId, before, before, Math.max(1, Math.min(200, Math.floor(opts.limit ?? 25)))) as unknown as Array<{
-      seq: number; tick: number; kind: string; entry: string;
+      seq: number; tick: number; kind: string; entry: JournalCell;
     }>;
-    return rows.map((r) => ({ seq: r.seq, tick: r.tick, kind: r.kind, entry: safeParse(r.entry) }));
+    return rows.map((r) => ({ seq: r.seq, tick: r.tick, kind: r.kind, entry: safeParse(decodeJournalCell(r.entry)) }));
   }
 
   /**
@@ -649,9 +678,11 @@ export class Store {
     let at = Math.max(0, Math.floor(from));
     const end = Math.max(at, Math.floor(to));
     while (at < end) {
-      const rows = stmt.all(worldId, at, end, page) as unknown as { seq: number; entry: string }[];
+      const rows = stmt.all(worldId, at, end, page) as unknown as { seq: number; entry: JournalCell }[];
       if (!rows.length) break;
-      hash = fold(hash, rows.map((r) => r.entry));
+      // Fold the decoded text, never the stored bytes: the digest of a world is a
+      // function of its entries, so it is the same with or without the gzip.
+      hash = fold(hash, rows.map((r) => decodeJournalCell(r.entry)));
       // The next page starts after the last `seq` read, never after a count of
       // rows: a number of rows is only the position if there is no hole, and a
       // fold that re-read an entry would hash a different world.

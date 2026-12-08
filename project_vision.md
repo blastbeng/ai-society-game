@@ -10237,3 +10237,36 @@ drawing (deer profile `96×89`, front `55×76`; camel profile `160×120`, front 
 GHCR). No new species. No fur texture: the coats are still smooth ramps, and dapple is still the
 only pattern — a texture pass is a unit of work of its own. The camel's profile is the weakest
 silhouette of the eleven and is declared in the README. Nothing in the simulation changed.
+
+## Session 134 — the journal's durable shape is compressed, losslessly (2026-12-09)
+
+The declared next unit of §8 was exact: the durable world is **433 MB of which 382 MB is
+`decision_journal`** (15 099 rows, 24.6 kB average), and the answer named there was "compressed
+payloads, lossless, replay unchanged". This session does that, and nothing more.
+
+**D51 — a journal entry is stored gzipped when that is smaller, and the digest hashes the text,
+never the bytes (binding, 2026-12-09).** `decision_journal.entry` now holds either the JSON string
+an entry was written as or its gzip (a `blob`), and the two are told apart by type on read
+(`encodeJournalCell` / `decodeJournalCell`, `apps/server/src/db.ts`). The fold that produces the
+world's digest (`foldJournal`, and through it `journalDigest`) folds the **decoded** text, so the
+state hash is a function of the entries and not of how they lie on disk: the same seed + journal
+still produces the same digest, and a replay is unchanged. A row written before this change is a
+plain string and reads as it is, so the change is a read of two shapes, never a rewrite of the
+15 099 rows that already exist.
+
+The trade-off, declared: the boot fold now **decompresses** every stored entry to hash it, so a
+boot pays CPU proportional to the journal (measured **328 ms** for a 15 099-row journal on the
+x86 host; more on the Pi, bounded memory because the fold reads in pages of 64). It buys a smaller
+durable world and a smaller snapshot in exchange. The `entry` column keeps its `TEXT` affinity and
+`NOT NULL`: SQLite keeps a bound `Buffer` as a BLOB regardless of column affinity, verified on
+`node:sqlite` (`typeof(entry) = 'blob'`), which is why no schema migration is needed.
+
+**What this session does not do (declared, not hidden).** It compresses what the world **writes
+from now on**; it does **not** rewrite the existing 15 099 plaintext rows, so on the deployed
+world the 382 MB does not shrink on this deploy — the *growth* gets 2–9× cheaper. Reclaiming the
+history is the next unit and it is a unit of its own: a budgeted re-encode of the plaintext rows
+at save (so a boot never spikes) plus a `VACUUM INTO` already taken by the backup, which is what
+makes the freed pages real on disk. It is not done here because it cannot be measured on a
+382 MB world from this session, and a boot-time rewrite of history is exactly the kind of
+memory spike §8 spent session 118 removing. No deploy (CI billing-blocked, no image on GHCR).
+Nothing in the simulation changed: this is storage, and it says so.

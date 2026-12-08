@@ -11,6 +11,23 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-09, session 134 — **verified on the game host, in a throwaway container, CI
+  billing-blocked**): **the decision journal stores an entry's JSON gzipped when that is
+  smaller, and reads it back to the byte.** The durable world measured 382 MB of 433 MB in
+  `decision_journal` alone (15 099 rows, 24.6 kB average), and it was the declared next unit of
+  §8. `encodeJournalCell`/`decodeJournalCell` (`apps/server/src/db.ts`) compress on append and
+  decompress on every read, and the **fold that makes the world's digest now hashes the decoded
+  text** — so the state hash is unchanged: the same seed + journal still folds to the same
+  digest, and the existing `digest`/`persistence`/`journal` tests (20) prove it after a save and
+  a boot. A plain string row written before this change is read as it is, so the migration is a
+  read of two shapes, never a rewrite of history. **Bounded, and honest about its edge:** it
+  compresses what the world writes from now on; it does **not** rewrite the 15 099 existing
+  plaintext rows (declared next unit — a budgeted re-encode plus a `VACUUM INTO` on the durable
+  copy reclaims that history). Measured: a representative 3.4 kB prose entry stores as **378 B
+  (9.1×)**, a short number-dense entry 2.3×; decoding a whole 15 099-row journal in the boot
+  fold cost **328 ms** of CPU on the x86 host (pages of 64, bounded memory). Gate: `npm run
+  typecheck` (seven projects) exit 0; `apps/server` `digest`+`journal`+`persistence`+
+  `journal-compression` **26/26**, `packages/world` `purity`+`determinism` **19/19**, exit 0.
 - Rewritten again (2026-12-08, session 133 — **verified on the game host, in a throwaway
   container, CI billing-blocked**): **the fauna's masses, its layering and its head-on view.**
   The owner had asked the same thing twice — *"gli animali sembrano brutti, intendo graficamente"* —

@@ -7,6 +7,49 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 134 — the decision journal is stored compressed, losslessly (2026-12-09)
+
+- **Unit of work.** The declared next unit of README §8: the durable world is 433 MB of which
+  **382 MB is `decision_journal`** (15 099 rows, 24.6 kB average), so the journal's *shape* was
+  made cheaper. Two files touched — `apps/server/src/db.ts` (append stored gzipped when smaller;
+  every read decodes; the digest fold decodes) and a new
+  `apps/server/test/journal-compression.test.ts`. The schema is unchanged: SQLite keeps a bound
+  `Buffer` as a BLOB under a `TEXT` column, verified on `node:sqlite` (`typeof(entry)='blob'`).
+- **The property that must not move, and how it was held.** The world's digest is the fold of the
+  *decoded* entries (`foldJournal` → `journalDigest`), never of the stored bytes, so
+  `journalDigest('', entries)` is the same before and after compression. This is proven
+  end-to-end by the unchanged `digest.test.ts` (save → reopen → `stateDigest` equal) and
+  `persistence.test.ts` (`reopened.journalHash === journalDigest('', readJournal)`), both now
+  going through compressed storage.
+- **Measured (this x86 host, `tsx`/node probes on the final tree).** A representative deliberation
+  entry of **3 448 B** of JSON stores as a **378 B** blob — **9.1×**; a short, number-dense entry
+  compresses **2.3×**. The boot fold (which decompresses every row to hash it) decoded a simulated
+  **15 099-row** journal in **328 ms** of CPU, bounded to pages of 64 rows so peak memory does not
+  grow with the journal.
+- **Verification (game host, throwaway `node:22-bookworm-slim`, CI billing-blocked — every push
+  job refused: *"recent account payments have failed…"*).** `npm run typecheck` (all seven
+  projects) exit 0; `apps/server` `digest`+`journal`+`persistence`+`journal-compression`
+  **26/26** (the new file 6/6); `packages/world` `purity`+`determinism` **19/19**; all exit 0.
+  The full `apps/server` suite was run once as the baseline: **39/40 files, 295/302 tests
+  passed, exit 1** — the one file not counted was `digest.test.ts`, killed by a vitest worker
+  `onTaskUpdate` RPC timeout under the 2-thread/limited-RAM cap; run alone it is **7/7, exit 0**.
+  That is declared as a host flake, not a red test, and the file is covered on its own.
+- **Cap audit.** The diff adds no cap or truncation. The `limit` it still shows is the
+  pre-existing `readJournalTail` *window* (`WORLD.JOURNAL_TAIL_ENTRIES`), a bound on what a boot
+  holds in memory, never on the stored record, which compression does not shorten.
+- **Sandbox audit.** No occurrence of `objective/quest/mission/score/unlock/victory/…` was added;
+  the greps over `apps/web/src`, `apps/server/src`, `packages/world/src` return only `window`,
+  `requestAnimationFrame`, `transmission`, `pending/sending`, `question` and `unanswered` — none
+  names a goal or grades the player.
+- **2D-isometric / scale audits.** Untouched: this unit changes no render, camera, sprite, shadow
+  or scale code (`apps/web` was not modified), so the existing gates stand.
+- **Verdicts.** **Added**: `encodeJournalCell`/`decodeJournalCell`, gzip-on-append, decode-on-read
+  (four read paths), decode-in-fold, and `journal-compression.test.ts` (6 cases). **Kept**: the
+  schema, the append-only contract, `safeParse`, the digest formula, every read API's shape.
+  **Deleted**: nothing public. **Deferred, declared**: rewriting the 15 099 existing plaintext
+  rows (a budgeted re-encode at save + the backup's `VACUUM INTO`) — the session compresses future
+  entries and says so.
+
 ### Session 133 — the fauna's masses, layering and head-on view (2026-12-08)
 
 - **Unit of work.** The same report from the live game, repeated verbatim one session after
