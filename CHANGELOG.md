@@ -11,6 +11,25 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-08, session 130 — **verified on the game host, in a throwaway
+  container, CI billing-blocked**): **a pregnancy that overlaps a lactation now has
+  a price.** Session 129's declared defect — a nursing mother who conceived again
+  still gave her older child a full day's milk, so the overlap was carried by the
+  body alone — is closed. `milkYield(body, tick)` reads the pregnancy record and
+  returns a fraction that falls linearly from 1 at conception to
+  `LACTATION_PREGNANCY_FLOOR` (0.2) at `GESTATION_DAYS`, the day's milk a mother can
+  give her older child dropping **520 → 312 → 104 kcal/day** because progesterone and
+  oestrogen suppress the prolactin that makes milk; `nurse()` applies it to the kcal
+  and the water alike, so less matter moves and the child draws on its own store
+  sooner. It is a state of the body, never a stored field and never a fertility
+  constant (D7 untouched). The demography harness prints `overlap` / `milkMin` and
+  takes `--old-milk` (floor 1 = flat yield), the control that makes the claim
+  falsifiable on the same tree. **Measured**: the yield curve **1.0000 → 0.6000 →
+  0.2000** at conception / mid / term, and one step of the same pair shows the child's
+  recorded debt from its mother shrinking as the pregnancy runs. **Not run this
+  session**: the 1 000-day controlled demography (fallback build host key refused,
+  game host capacity-bound), declared as the next measurement — **unit 5 stays open**.
+  See `MEASURE.md` §"Session 130".
 - Fixed (2026-12-08, session 129 — **verified on the fallback build host, CI
   billing-blocked**): **a nursing mother's cycle returns from her own store, and the
   weaning date is only its ceiling.** The last constant inside the birth interval is

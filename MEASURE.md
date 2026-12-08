@@ -7,6 +7,74 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 130 — the pregnancy/lactation overlap gets a price (2026-12-08)
+
+- **Unit of work.** Session 129's declared defect: a nursing mother who conceived
+  again still gave her older child a full day's milk, so one store carried a
+  pregnancy and a child and the overlap had no cost in the model. Code: `milkYield`
+  in `packages/world/src/body.ts` (+20) applied in `nurse()` to the kcal and the
+  water (+7); `LACTATION_PREGNANCY_FLOOR` 0.2 in `packages/world/src/params.ts`
+  (+16); two tests in `packages/world/test/reproduction.test.ts` (+98, one
+  `describe`); `overlap` / `milkMin` columns, `--old-milk` control and `milkLaw`
+  totals in `scripts/measure-demography.ts` (+37).
+- **The mechanism, in the two numbers it reads.** `milkYield(body, tick)` is 1 for
+  a body that carries nothing, and for a body that is pregnant
+  `1 − (1 − LACTATION_PREGNANCY_FLOOR) × clamp((tick − conceivedAt) / GESTATION, 0, 1)`:
+  the day's milk the older child can draw falls from 520 at conception to 312 at
+  mid and 104 at term. `nurse()` multiplies the milk and the water it offers the
+  older child by that fraction before the child's capacity caps it; `spendEnergy`
+  and the bond credit are unchanged, so every kcal still comes out of the mother's
+  store and nothing is created. D34's tandem loop is untouched: a delivered mother
+  is not pregnant and both children draw a full share then.
+- **What the tests pin** (`describe("a pregnancy and a lactation overlap at a
+  price")`): (1) the curve is 1 for a body that carries nothing, 1 at conception,
+  strictly between the floor and 1 at mid, exactly `LACTATION_PREGNANCY_FLOOR` at
+  term and beyond, and monotone non-increasing — a rule that read a calendar could
+  not tell mid from term; (2) the same woman and the same child stepped once with
+  no pregnancy, once mid, once at term: the child's recorded debt from its mother
+  (the matter that actually moved) shrinks at each step, and the term arm is within
+  `floor + 0.1` of a full day — the older child is priced. The pre-existing
+  conservation test (`passes energy and water from the mother to the newborn`) still
+  passes, so the transfer is conserved with and without the overlap.
+- **The number the session measured.** A `tsx` probe on the verified tree printed
+  the yield **1.0000 / 0.6000 / 0.2000** at conception / mid / term, i.e.
+  **520 / 312 / 104 kcal/day** for the older child. The demography harness run
+  end-to-end (`--days 4 --seeds 1234 --sample 1 --quiet`, exit 0) printed the new
+  columns (`overlap: 0`, `milkMin: 1`) and the totals (`milkLaw: "body"`,
+  `lactationPregnancyFloor: 0.2`), so the control is wired.
+- **Host and gate.** CI is billing-blocked (jobs refused in 4–8 s on 2026-12-08:
+  `48085979421`, `48085849599`, `48085215837`, `48081640045`). The fallback build
+  host `ops@192.0.2.12` refused the key (`Permission denied (publickey)`), so
+  the documented last resort was used: **game host `192.0.2.10`, as root, a
+  throwaway `node:22-bookworm-slim` container** (`--cpus=2 --memory=2g`) over
+  `/storage/build/ais-check-130`, never the stack. On `c1f370a`: `npm ci` **270
+  packages**; `npm run typecheck` **green on all seven projects**;
+  `npx vitest run packages/world/test/reproduction.test.ts -t "overlap|passes energy
+  and water"` → **3 passed / 19 skipped / 0 failed, 43.69 s, exit 0**. The whole
+  suite, the bundles and the 1 000-day demography were not run (host capacity and
+  time); the demography is declared as the next measurement, not claimed.
+- **Cap audit** (`grep` of `cap`, `MAX_`, `slice(`, `limit` on `packages/sim`,
+  `apps/server`, `apps/web`): **no new occurrence**. The new parameter is a physical
+  fraction (`LACTATION_PREGNANCY_FLOOR`), not a cap on the simulated state; the
+  harness columns are budgets of a payload, not of the world.
+- **Sandbox audit** (`grep` of `objective`, `quest`, `mission`, `victory`, `defeat`,
+  `score`, `achievement`, `unlock`, `level up`, `game over`, `campaign`, `chapter`,
+  `ending`): **no new occurrence**; nothing in this change assigns anything to the
+  player. The behaviour is a mother feeding her child less while she carries another
+  — it produces no goal, reward or ending, and the world keeps running with the
+  browser closed.
+- **2D-isometric audit**: **no renderer or map change**. `milkYield` is simulation
+  state only; the manifest drawn world, elevation levels, y-sorting and per-object
+  shadows are exactly as session 129 left them, and nothing float/clip-related was
+  touched.
+- **Scale audit**: **no sprite or camera change**. Human on-screen height per zoom
+  level and the Follow camera are unchanged (no asset, no `TILE_PX`/`HUMAN_HEIGHT_PX`
+  touched). The reproduction tests still assert the body's proportions.
+- **Determinism**: `milkYield` is a pure function of `(body.pregnant, tick)`; the
+  nursing pass reads the same state the snapshot carries, so the same seed and the
+  same journal give the same hash. The new tests are deterministic (no wall clock, no
+  RNG beyond the seeded band).
+
 ### Session 129 — a nursing body's cycle returns from her own store (2026-12-08)
 
 - **Unit of work.** The one constant that made unit 5's clause unreachable: the

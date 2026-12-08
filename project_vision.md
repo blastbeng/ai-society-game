@@ -8919,6 +8919,18 @@ measurement exposed (it has no price in the model). The next unit is that overla
 ask-arm run across seeds — whichever the owner prefers; both are measurement and
 mechanism, neither is a constant.
 
+**Status (2026-12-08, session 130).** The defect session 129 named is closed at the
+body layer: **the overlap of a pregnancy and a lactation has a price.** `milkYield`
+(§"Session 130", D36–D37) makes a mother who conceives while still nursing give her
+older child a yield that falls from 1 at conception to `LACTATION_PREGNANCY_FLOOR`
+(0.2) at term — 520 → 312 → 104 kcal/day — and `nurse()` applies it to the kcal and
+the water alike, so the older child draws on its own store sooner. It is a state of
+the body, not a fertility constant: D7 stays binding. The demography harness gained
+`overlap` / `milkMin` and the `--old-milk` control, so the claim is falsifiable on
+the same tree. **Unit 5's clause is still not closed**: the 1 000-day controlled run
+was not possible this session (fallback build host key refused, game host
+capacity-bound) and is the next measurement.
+
 ## Session 122 — the demography verdict: equilibrium, and the brake is the pool (2026-12-07)
 
 **What this session is.** Unit 1 of §"The real-world programme (canonical,
@@ -9897,3 +9909,86 @@ nothing.
   with `packages/world/test/purity.test.ts` beside it (`Test Files 2 passed / Tests 28
   passed`), and `reserve.test.ts` 6 passed. Nothing was built, and the game host still
   runs the revision session 119 deployed.
+
+## Session 130 — the pregnancy/lactation overlap gets a price (2026-12-08)
+
+**What this session is.** The one defect session 129 exposed and named: *"the rule
+prices nothing for the overlap between a pregnancy and a lactation, and the body
+pays it"* (D35). A nursing mother who conceived again still handed her older child a
+full `LACTATION_KCAL_PER_DAY`, so the model let one store carry a pregnancy and a
+child at no cost to the older one, and the extra death of the 1 000-day run was the
+body paying for a rule that did not exist. This session writes the rule. It is a
+mechanism, not a constant: the price comes from the mother's own pregnancy record and
+from what her body can produce, never from a fertility parameter (D7).
+
+**D36 — milk output is suppressed by the pregnancy, and the suppression is a state of
+the body.** `milkYield(body, tick)` returns 1 for a body that carries nothing and,
+for a body that is pregnant, a fraction that falls linearly from 1 at `conceivedAt` to
+`LACTATION_PREGNANCY_FLOOR` (0.2) at `GESTATION_DAYS`; it is clamped to `[floor, 1]`
+so a record read past term does not fall below it. The biology is the reason:
+progesterone and oestrogen suppress the action of prolactin, so milk output drops
+through gestation and by term is largely colostrum for the child being carried. The
+function is derived from the pregnancy record and **never stored** — no new field, no
+snapshot migration, and a body whose pregnancy has ended (including the same body on
+the step after she delivers) is back at 1. The floor is a documented parameter, not a
+fertility dial: it lowers what reaches the older child, so it prices an overlap and
+cannot be turned toward more births.
+
+**D37 — the price is applied to the matter that moves, kcal and water alike, and it
+never touches the newborn.** `nurse()` multiplies the day's milk and the day's water
+it offers the older child by `milkYield(mother, tick)` before the child's own capacity
+caps it; the mother still pays every kcal out of her `energyKcal`/`fatKcal` through
+`spendEnergy`, and the bond is still credited only with what actually moved. Tandem
+nursing (D34) is unchanged: a mother who has already delivered is not pregnant, so
+both children draw a full share then; the suppression is the **pregnancy's** price on
+the older child, not a second store and not a withholding from the child being
+carried. The trade-off is declared: the linear ramp is a conservative model of a
+suppression that is stronger in the second half of pregnancy; a body with a full
+store still gives more at the floor than a thin one gives at full yield, because what
+she gives is always bounded by her own reserve.
+
+**The control, so the claim is falsifiable by the same instrument.** The demography
+harness takes `--old-milk`: it sets `BODY.LACTATION_PREGNANCY_FLOOR = 1` before the
+run, which puts the lactation back at a flat full yield, so one tree, one seed and one
+band can be read **with the overlap priced and unpriced**. It is a control of the
+instrument, never a mode of the game. The row also prints `overlap` (lactating bodies
+that conceived again at the sample) and `milkMin` (the smallest yield any of them can
+still give her older child), and the totals carry `milkLaw` and
+`lactationPregnancyFloor`, so a run whose overlap is not being priced is visible in
+the numbers.
+
+**The measurement this session could complete.** The yield curve, printed by a `tsx`
+probe on the verified tree: **1.0000 at conception, 0.6000 at mid-gestation, 0.2000 at
+term** — i.e. 520 → 312 → 104 kcal/day for the older child. The reproduction tests pin
+the curve (monotonic, floored, and 1 for a body that carries nothing) and price it on
+the older child in **one step of the same life**: the same woman and the same child,
+once carrying nothing, once half through a pregnancy, once at term, with the child's
+recorded debt from its mother shrinking at each step and the term arm within the floor
+of a full day's milk. The conservation test that already pins the milk transfer still
+passes, so nothing is created and nothing is double-counted.
+
+**Audit verdicts of this session.** **Added**: `milkYield` in `body.ts`; the
+`LACTATION_PREGNANCY_FLOOR` parameter with its physiological reason; the
+`overlap`/`milkMin` columns and the `--old-milk` control in the demography harness.
+**Fixed**: the opening comment of `nurse()`, which said the mother pays for the milk
+and stopped there, now says the overlap is priced too. **Kept**: `nurse()`'s tandem
+loop and `spendEnergy` (D34), `fertileNow`/`amenorrhoeaOver` (D32–D35), every fertility
+constant (D7). **Rewritten**: nothing wholesale. **Deleted**: nothing.
+
+**What this session does not do (declared, not hidden).**
+- **Unit 5's clause is still not closed.** The 1 000-day controlled demography
+  (body-law against `--old-milk` on seed 1234) was **not run**: the fallback build
+  host `ops@192.0.2.12` refused its key this session and the game host is
+  capacity-bound (four shared cores and the live world in RAM), so it is declared as
+  the next measurement. The mechanism is proven; the whole-band curve is not claimed.
+- **The linear suppression is a model.** Real suppression is stronger later in
+  pregnancy; a piecewise or reserve-dependent curve is a refinement to be measured
+  against the flat control, not a thing to assert now.
+- **No deploy.** GitHub Actions is still billing-blocked (2026-12-08) and no image is
+  built outside it; the gate ran as the documented last resort — the **game host, in a
+  throwaway `node:22-bookworm-slim` container** under `/storage/build/ais-check-130`,
+  `--cpus=2 --memory=2g`, never the running stack. On `c1f370a`: `npm ci` 270 packages,
+  `typecheck` green on all seven projects, the four reproduction tests this session is
+  about **3 passed / 19 skipped / exit 0** (43.7 s), and the demography harness run
+  end-to-end (`--days 4`, exit 0) with the new columns present. The whole suite, the
+  bundles and the 1 000-day run were not executed here.

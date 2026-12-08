@@ -149,6 +149,25 @@ priced, and the run does not attribute the death to a named mother, so it is dec
 as a hypothesis with a date and handed to the next measurement. **Unit 5's clause is not
 closed**: one seed, one control, and whether the curve rises *with the ground* across
 seeds is the next measurement.
+**Status (2026-12-08, session 130 — verified on the game host, in a throwaway
+container, see §6):** **a pregnancy that overlaps a lactation now has a price.**
+Session 129's declared defect — a nursing mother who conceived again still gave
+her older child a full day's milk, so the overlap was paid by the body alone — is
+closed. `milkYield(body, tick)` reads the pregnancy record and returns a fraction
+that falls linearly from 1 at conception to `LACTATION_PREGNANCY_FLOOR` (0.2) at
+term: the day's milk a mother can give her older child drops **520 → 312 → 104
+kcal** across the gestation, because progesterone and oestrogen suppress the
+prolactin that makes milk. `nurse()` applies the same fraction to the kcal and the
+water it hands the older child, so less matter moves and the child draws on its own
+store sooner. It is a state of the body, never a stored field and never a fertility
+constant (D7 untouched: `CONCEPTION_*`, `FERTILE_*` are unchanged). The demography
+harness prints `overlap` / `milkMin` and takes `--old-milk` (floor 1 = flat yield),
+the control that makes the claim falsifiable on the same tree. **Measured** (game
+host container): the yield curve 1.0000 → 0.6000 → 0.2000 at conception / mid /
+term, and one step of the same pair shows the child's recorded debt from its mother
+shrinking as the pregnancy runs. **Not run this session**: the 1 000-day controlled
+demography (the fallback build host is offline and the game host is capacity-bound),
+declared as the next measurement — **unit 5 stays open**.
 **Status (2026-12-08, session 128 — verified on the fallback build host, see
 §6):** a `create` rule is now adopted on the **energy it returns**, not on the
 fact that the ground accepted the heap. Yesterday's declared debt — "adoption
@@ -697,6 +716,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `GESTATION_DAYS` / `WEAN_DAYS` | `280` / `730` | pregnancy, and the age up to which a child nurses. `WEAN_DAYS` is also the **ceiling** of the mother's amenorrhoea, not its length (session 129) |
 | `PREGNANCY_KCAL_PER_DAY` / `BIRTH_KCAL` / `BIRTH_WATER_L` | `300` / `1200` / `0.5` | what carrying and delivering cost the mother |
 | `LACTATION_KCAL_PER_DAY` / `LACTATION_WATER_L_PER_DAY` / `NURSING_RANGE_TILES` | `520` / `0.8` / `3` | what **one** nursing child draws in a day at most, paid out of the mother's own stores (a body nursing two eats for two, it does not make milk from nothing) |
+| `LACTATION_PREGNANCY_FLOOR` | `0.2` | the fraction of a day's milk a mother still gives her **older** child near term once she has conceived again: `milkYield` runs linearly from 1 at conception to `0.2` at `GESTATION_DAYS` (520 → 312 → 104 kcal/day), so the pregnancy/lactation overlap is priced by the body, never by a fertility constant (session 130) |
 | `AMENORRHOEA_MIN_DAYS` / `AMENORRHOEA_RESERVE` | `365` / `0.55` | when a nursing body's cycle returns: after this many days of nursing **and** once her own fat reserve is back above this fraction of its capacity. The body, not a calendar, ends the amenorrhoea — a thin mother waits for the weaning (`WEAN_DAYS`), a well-fed one can conceive again before the first child is weaned (session 129; measured in MEASURE.md, `cycleBack` / `amenorrhoea`) |
 | `CARRY_UNTIL_DAYS` / `CARRY_OFFSET_TILES` / `CARRIED_EXPOSURE` | `365` / `0.35` / `0.2` | a body that cannot walk is in its mother's arms: where she stands, out of wind and sun, losing heat through 20 % of its skin |
 | `INHERIT_REGRESSION` / `INHERIT_HEIGHT_SPREAD_M` / `INHERIT_MASS_SPREAD_KG` / `INHERIT_TRAIT_SPREAD` | `0.45` / `0.045` / `5` / `0.16` | heredity pulls toward the mean and draws the rest |
@@ -1479,6 +1499,27 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 130 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI and not the fallback build host.** CI is still
+billing-blocked (it refused every job in 4–8 s on 2026-12-08: `48085979421`,
+`48085849599`, `48085215837`, `48081640045`), and the fallback build host
+`ops@192.0.2.12` refused the key this session (`Permission denied (publickey)`),
+so the gate ran as the documented last resort: `node:22-bookworm-slim`, `--cpus=2
+--memory=2g`, over `/storage/build/ais-check-130`, never the running stack. On the
+tree of `c1f370a`: `npm ci` **270 packages**, `npm run typecheck` **green across all
+seven projects**, and the reproduction file filtered to the four tests this session
+is about (`npx vitest run packages/world/test/reproduction.test.ts -t "overlap|passes
+energy and water"`) → **3 passed / 19 skipped, 43.7 s, exit 0**: the two new tests of
+`describe("a pregnancy and a lactation overlap at a price")` and the pre-existing
+conservation test that pins the milk transfer. The harness itself is not in any
+`tsc` project, so it was exercised end-to-end (`npx tsx scripts/measure-demography.ts
+--days 4 --seeds 1234 --sample 1 --quiet`, exit 0): the rows carry the new `overlap`
+/ `milkMin` columns and the totals `milkLaw: "body"` and `lactationPregnancyFloor:
+0.2`; a `tsx` probe printed the yield curve **1.0000 → 0.6000 → 0.2000** at
+conception / mid / term. The **whole suite and the bundles were not run** here (the
+host is ~10–20× a CI runner and shares four cores with the live world). The
+**1 000-day controlled demography was not run** — declared as the next measurement,
+with the reason, in §8. See `MEASURE.md` §"Session 130".
 **Session 129 was verified on the fallback build host (2026-12-08) — not in CI,
 which is blocked for this repository.** CI refused every job of the run on the pushed
 commit `c645dfd` (`48081640045`, 14:27 UTC) in 1–2 s, before a runner started, with the
@@ -1962,6 +2003,20 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **The pregnancy/lactation overlap is priced on the body, but the deep-time
+  demography that would show its whole-band effect has not been run** (declared
+  2026-12-08, session 130). `milkYield` and `nurse()` now make a pregnant mother
+  give her older child 520 → 312 → 104 kcal/day across the gestation (the
+  reproduction tests pin the curve and the one-step price), and the demography
+  harness carries `overlap` / `milkMin` plus the `--old-milk` control. What is
+  **not** measured is the 1 000-day controlled run on seed 1234 with the two arms
+  side by side: the fallback build host `ops@192.0.2.12` refused its key and
+  the game host is capacity-bound (four shared cores, the live world in RAM), so
+  the run is declared as the next measurement, not claimed. Until it runs,
+  **unit 5's clause ("a curve that rises because the world changed") stays open**,
+  as it has since session 127. The honest expectation is a *price*, not a gain: a
+  mother who conceives while nursing now feeds her older child less, so the overlap
+  costs the band rather than being free — the opposite of a dial toward more births.
 - **A heap is paid for out of the ground and drawn where it stands, and is born
   from its own need** (2026-12-07, session 124; closed and re-declared
   2026-12-08, sessions 125–126). Unit 3 gave `create` its first consumer (a body raises
