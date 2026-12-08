@@ -11,6 +11,28 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-08, session 126): **the band invents the heap it raises, and the
+  ground answers a tile in bounded time.** Unit 4 closes. The deterministic proposer
+  — the mind a world has when no model answers — reaches a `create` effect from a
+  failing need: a body still warm enough to labour, in the open
+  (`ground.shelter < BODY.SHELTER_MIN` 0.28) and in moving air
+  (`ONTOLOGY.SHELTER_RAISE_WIND_MPS` 2) works out *raise the largest mass a pair of
+  hands can raise on the narrowest footprint*, and the invention prompt offers the
+  same heap beside the forage modifier. The record names nothing (no kind, no label,
+  no object): what it is called is the world's to say. `Deliberator.maybeInvent`
+  now asks the body **with a problem** and not the next one in a cursor (16 cold
+  asks out of 2 878 with the cursor; 410 by problem), which is the difference
+  between a band that never raised a heap and one that did: gateway off, seed 1234,
+  **52 heaps standing at day 30 (17 holders), 104 at day 120 (14 holders)**. The
+  measurement also found a cost defect and this session fixed it: the elevation
+  field walked every act of the world per tile and folded the whole history into a
+  signature per tile read, so the world got slower every day it lived and the
+  120-day harness was abandoned past 900 s. Acts are now filed by the boxes they
+  can reach (`actIndexOf`) and the signature by the list itself (a memo of a pure
+  function on a list that is replaced, never mutated, as `poolAt` already was),
+  proven to answer the full walk tile for tile: **30 days 77 s → 33 s, 120 days
+  >900 s → 138 s**, 20 000 tile reads **1 697 ms at 200 acts → 143 ms**
+  (`scripts/measure-act-index.ts`).
 - Added (2026-12-08, session 125): **a heap digs the hole it was raised from, and
   is drawn where it stands.** The first half of unit 4 closes the two debts session
   124 declared. (1) *Physics*: a raised heap's per-tile ledger (`kg/(ρ·A)`) becomes
@@ -1219,6 +1241,67 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-08, session 126 — a cold body works out the heap it raises (unit 4, second half)
+
+**What was wrong.** Session 125 closed the physics and the picture of a heap and
+declared the other half of unit 4 open: nothing in the world *proposed* a
+`create` rule. The deterministic proposer only ever wrote a modifier on
+`forage.kcal`, the invention prompt named that outcome as the only one a model
+could change, and `maybeInvent` asked the able bodies in cursor order — so a heap
+could be raised only if some other mechanism had already given a body the rule.
+The band, measured, raised none: the harness counted `createConceived: 0`.
+
+**What was built.**
+
+- **The producer reaches the construction** (`ontology.ts`). `proposeFromHistory`
+  gained a cold branch: a failing need of `body.coreC` on the healthy side
+  (`>= BODY.COLD_SEEK_BELOW_C`), open ground (`ground.shelter < BODY.SHELTER_MIN`)
+  and moving air (`air.windSpeed > ONTOLOGY.SHELTER_RAISE_WIND_MPS`) propose
+  `then: [{op:'create', record:'structure', matterKg: MATTER_MAX_KG, spanTiles:
+  SPAN_MIN_TILES}]` with `cost: []`. The condition is on the healthy side on
+  purpose: a body too cold to work does not begin a day of labour, it seeks a lee.
+  The claim's `kind` and `label` are empty — the effect's shape is data, the name
+  is the world's.
+- **The prompt offers the same effect** (`will.ts`). `inventionSystem` used to say
+  "the only outcome you may change is forage.kcal"; it now offers exactly one
+  effect of two kinds (a modifier, or a heap with `matterKg`/`spanTiles`) and
+  states that a create rule's cost is `[]` because the world charges it in the days
+  of labour.
+- **The asker asks whoever has a problem** (`deliberate.ts`). `maybeInvent` now
+  routes the question round the bodies with a failing need, falling back to the
+  whole band when nobody is failing; `TechniqueEvent` gained `effect:
+  'create' | 'modifier'`, so the chronicle and the metrics can count constructions
+  without naming one.
+- **Two parameters, and six literals replaced** (`params.ts`, `body.ts`):
+  `BODY.SHELTER_MIN` 0.28 (the lee a place must give: the reflex's stop and the
+  hypothesis's bar are one number) and `ONTOLOGY.SHELTER_RAISE_WIND_MPS` 2 (the
+  air a heap is worth a day of hands in).
+- **The ground stopped reading the whole world** (`ground.ts`): `actIndexOf`
+  files the acts in 4-tile buckets by the box each can touch and `groundAt`/
+  `groundMovesAt` ask the bucket; `groundSignature` is filed against the list
+  (guarded by its length). Both are memos of pure functions on a list the state
+  replaces, never mutates — the rule `poolAt` already followed.
+
+**The numbers.** `scripts/measure-ideas.ts --days 30 --seeds 1234 --invent 30`,
+gateway off: **2 create rules conceived, 52 heaps standing, 17 holders**; at
+`--days 120`: **2 conceived, 104 heaps, 14 holders**. Before the asker was
+rewritten, the same run raised none (only 16 of 2 878 asks reached a cold body;
+410 do when the failing band is asked). `scripts/measure-act-index.ts`: 20 000 tile
+reads cost 49 ms with no act and **1 697 ms at 200 acts before**, **133–160 ms at
+10…400 acts after**; the harness went **30 days 77 s → 33 s** and **120 days
+>900 s (abandoned) → 138 s**.
+
+**What CI found.** Nothing failing: run **47968021005** on `cd707ed` is green end
+to end in **7 min 24 s** — `typecheck`, the four test shards, `build`, both
+`linux/amd64` images.
+
+**What this session does not do.** A `create` rule still proves only that the
+ground accepted the heap, not that standing in its lee was worth the hours; the
+rule reads the ground where the body stands, not the ground the band knows, so a
+body can dig in the open beside a copse; a heap is never repaired, shared or
+owned. Near a camp with a hundred heaps a tile still asks every heap of the camp
+(~7 µs against ~2.4 µs on untouched ground).
 
 ### 2026-12-07, session 123 — the biosphere gets consumers, and the population is derived
 

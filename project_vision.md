@@ -9397,3 +9397,102 @@ recorded in `README.md` §"Verifications" and `MEASURE.md`.
 measured failure (cold, wind, a lack of a windbreak) and tried as a technique —
 so the heap is not only drawn and paid for but *wanted* by the world that raises
 it.
+
+## Session 126 — unit 4, second half: a cold body works out the heap it raises, and a tile stops reading the whole world (2026-12-08)
+
+**What this session is.** The second half of unit 4 of §"The real-world programme
+(canonical, 2026-12-07)": the construction the band raises must be **invented** by
+the band — a hypothesis proposed from a measured failure, tried, measured on its
+outcome and transmitted — and not only executed from a rule handed to a body.
+Session 125 closed the physics and the picture of a heap and declared this half
+open; it is closed here, end to end, with the gateway off (which is production
+whenever no model answers) and with the model's own prompt in the same vocabulary.
+
+**What the world gained.** The deterministic proposer (`proposeFromHistory`, the
+mind a world has without a model) now reaches a `create` effect, not only a
+modifier: a body whose failing need is cold, still warm enough to labour, standing
+where the ground gives it no lee, in air that is moving, works out *raise the
+largest mass a pair of hands can raise on the narrowest footprint that stands
+tall enough to break the wind*. The record carries no kind, no label, no object of
+the world's: it is the shape of an effect (`then: [{op:'create', record:'structure',
+matterKg, spanTiles}]`), and what it is called is the world's to say afterwards.
+`apps/server/src/deliberate.ts` gained the second half of that mechanism — *who is
+asked* — and the invention prompt (`will.ts`) now offers the heap beside the forage
+modifier, with the cost rule stated where a model can read it (a heap is paid in
+the days of labour the world already charges, so a create rule's `cost` is `[]`).
+
+**D23 — a hypothesis is written on the side of the need a body can act from, and
+the rule may carry an effect of any kind the interpreter has.** The cold→heap
+hypothesis is conditioned on `body.coreC >= BODY.COLD_SEEK_BELOW_C` — the healthy
+side — for the same reason every other hypothesis is: a body already too cold to
+work does not begin a day of hard labour, it seeks a lee or huddles, so a rule
+written on the cold side would be a sentence the body can never be in the state to
+try. What it raises, how high it stands and how far its lee reaches are the
+earth's (`structure.ts`, session 124); the rule only decides that raising is worth
+doing and when. Nothing about the effect is new to the interpreter: `create` had
+its consumer since session 124, and this session only gave the producer the same
+reach.
+
+**D24 — the mind asks the body that has a problem, not the next body in a
+cursor.** `maybeInvent` used to walk the able bodies in order; a hypothesis is
+about a problem, so when somebody in the band has a need failing the world asks
+*them* (round the failing ones, so a body already in a trial does not sit on the
+ask), and only when nobody is failing does the cursor turn over the whole band and
+the subject become the idle curiosity the proposer draws. The number that forced
+it: with the cursor alone, of **2 878** asks on seed 1234 over 120 days only **16**
+landed on a body whose failing need was cold, and the band never raised one heap in
+the run; asked by problem, a cold body is asked whenever anyone is cold (**410** of
+the same 2 878 minutes). Asking is a choice of the deliberation layer, outside the
+tick, and it changes who is *asked*, never what the world then does: the proposal
+is still the body's, the trial is still the world's, and the same seed with the
+same journal still replays the same lives.
+
+**D25 — the elevation field is filed by the ground an act can reach, and the
+signature by the list itself.** `groundAt` and `groundMovesAt` walked every act of
+the world to answer one tile, and `groundSignature` folded the whole history into a
+hash on **every tile read** (it keys the hydrology block cache), so a world that
+lived made each question more expensive: 20 000 tile reads cost 40 ms with no act,
+**709 ms with 50 heaps and 1 697 ms with 200**, and the 120-day harness run was
+abandoned past 900 s. Both are now memos of pure functions on a list that the state
+**replaces, never mutates** — the rule `poolAt` already followed — keyed by the
+list itself: the acts are filed in buckets of `INDEX_BUCKET_TILES` 4 tiles a side
+(a heap's box is about 5×5 with its gradient halo, so a bucket narrower than the
+box would only multiply the entries) by the box each can touch (`actIndexOf`),
+and the signature is filed against the list (guarded by its
+length, so a list that grew in place is folded again). The order the acts are read
+in is unchanged (ascending in the list, which is the order the hand acted in), and
+the answer is proven to be the full walk's tile for tile
+(`packages/world/test/ground.test.ts` §"a tile asks the acts that can reach it",
+40 holes over a 60×60 patch, plus the tile no act can reach and the grown list).
+
+**Verdicts of the audit (kept / fixed / rewritten / deleted, with the reason).**
+- **Kept**: the interpreter, the trial arithmetic (`noteRaising`/`settleAdoption`),
+  `startRaising`/`completeBuild`, and the shape memo — none of them needed a line
+  for the producer to reach them; the effect was already executable and already
+  measured.
+- **Fixed (found by measurement, this session)**: the asker walked a cursor
+  (D24); the elevation field and the signature went superlinear in the acts the
+  world had moved (D25). Both were defects of cost or of reach, not of physics,
+  and both are pinned by tests or by a script that prints the numbers
+  (`scripts/measure-act-index.ts`).
+- **Rewritten**: nothing wholesale. `inventionSystem`'s prompt was rewritten from
+  "one outcome you may change" to "one effect, of two kinds" — earlier text that
+  named only `forage.kcal` would have refused the world its own construction.
+- **Deleted**: nothing. No cap was introduced and none removed.
+
+**What this session does not do (declared, not hidden).**
+- **What a `create` rule proves is still that the ground accepted the heap, not
+  that standing in its lee was worth the hours** — adoption's business, unchanged
+  from sessions 124 and 125, and the next thing to measure.
+- **The lee is not yet *wanted* against an alternative.** A body raises when the
+  rule fires and the site accepts; it does not yet weigh *this* heap against
+  walking to a known wood, because the rule's condition reads the ground where the
+  body stands and not the ground the band knows. Declared, not hidden: a body can
+  dig in the open beside a copse that would have sheltered it.
+- **A heap is never repaired, shared or inherited as property** — it stands, it
+  shelters, and nothing yet says whose it is (unit 5 and S4).
+- **The meso-scale cost is still linear in the number of *nearby* acts.** The index
+  makes a tile ask the acts that can reach it, and near a camp with a hundred heaps
+  that is still every heap of the camp; the constant is small (a tile read near a
+  busy site is ~7 µs against ~2.4 µs on untouched ground) but it is not flat in the
+  band's own history yet.

@@ -7,6 +7,88 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 126 — unit 4, second half: the band invents the heap, and a tile stops reading the world (2026-12-08)
+
+- **Unit of work.** The second half of unit 4 of `project_vision.md` §"The
+  real-world programme (canonical, 2026-12-07)": the construction must be
+  *invented* from a measured failure, not only executed. Code:
+  `packages/world/src/ontology.ts` (the cold→`create` branch of
+  `proposeFromHistory`, **+51 lines**), `packages/world/src/will.ts`
+  (`inventionSystem` offers one effect of two kinds, **+23/−12**),
+  `packages/world/src/params.ts` (`BODY.SHELTER_MIN` 0.28,
+  `ONTOLOGY.SHELTER_RAISE_WIND_MPS` 2), `packages/world/src/body.ts` (six `0.28`
+  literals replaced by the parameter, **6 lines**), `apps/server/src/deliberate.ts`
+  (the asker, `effect` on the technique event, **+25/−1**),
+  `packages/world/src/ground.ts` (the act index and the signature memo, **+95**),
+  `scripts/measure-ideas.ts` (create/heap counters), `scripts/measure-act-index.ts`
+  (**new**). Tests: `packages/world/test/ontology.test.ts` (the cold body proposes
+  the heap and names nothing, **+49**), `packages/world/test/structure.test.ts`
+  (the idea a cold body works out is the heap it then stands behind, **+70**),
+  `apps/server/test/invent.test.ts` (gateway-off create and a model's create,
+  **+88**), `packages/world/test/ground.test.ts` (the index answers the full walk,
+  **+66**).
+- **The model, in numbers.** A cold body proposes
+  `then: [{op:'create', record:'structure', matterKg: STRUCTURE.MATTER_MAX_KG
+  9 600, spanTiles: STRUCTURE.SPAN_MIN_TILES 1}]` when
+  `body.coreC >= BODY.COLD_SEEK_BELOW_C 36.2 ∧ ground.shelter < BODY.SHELTER_MIN
+  0.28 ∧ air.windSpeed > ONTOLOGY.SHELTER_RAISE_WIND_MPS 2`; the effect is the
+  largest mass one body lifts in `workMinutesFor(9 600) = 480` minutes
+  (`MAX_WORK_MINUTES`), on the narrowest footprint, and the lee it must clear is
+  the same `SHELTER_MIN` the reflex uses to stop seeking. Nothing in the record
+  names a thing: `kind` and `label` are asserted empty, `via` is `'outcome'`, and
+  the signature is deterministic across two runs.
+- **The measurement that made it reachable.** `scripts/measure-ideas.ts --days 30
+  --seeds 1234 --invent 30`, gateway off, Node 22: **2 create rules conceived, 52
+  heaps standing, 17 holders, createAlive 18**. At `--days 120`: **2 conceived,
+  104 heaps standing, 14 holders, createAlive 14, rediscovered 0**. Before the
+  asker was rewritten (cursor alone, same seed, 120 days): **0 heaps**, because
+  only 16 of 2 878 asks landed on a cold body (410 land there when the failing
+  band is asked).
+- **The defect the measurement exposed, and the number that proves the fix.**
+  `scripts/measure-act-index.ts` (20 000 tile reads over a 100×100 patch of the
+  spawn, holes of 9 600 kg spread over the site a band works): **before** — 0
+  acts 49 ms, 10 acts 158 ms, 50 acts 709 ms, 100 acts 958 ms, 200 acts 1 697 ms;
+  **after** (`actIndexOf` + the signature memo) — 0 acts 49 ms, 10 acts 158 ms, 50
+  acts 160 ms, 100 acts 120 ms, 200 acts 143 ms, 400 acts 133 ms. The harness
+  itself: **30 days 77 s → 33 s**, **120 days >900 s (abandoned) → 138 s**.
+- **Verification (locally, single files: the documented dev exception).**
+  `npx vitest run packages/world/test/ground.test.ts
+  packages/world/test/ontology.test.ts packages/world/test/structure.test.ts
+  packages/world/test/determinism.test.ts apps/server/test/invent.test.ts` →
+  **102 passed**; `npx vitest run packages/world/test/purity.test.ts` → **8
+  passed** (sandbox, purity, cap and 2D-dependency audits); the full suite and the
+  images in GitHub Actions CI (run recorded below).
+- **Cap audit** (`grep cap|MAX_|slice(|limit` on `packages/world`,
+  `apps/server`, `apps/web`): no `populationCap`/`MAX_ENTITIES` anywhere; the
+  `MAX_` hits are evictable caches (`BLOCK_CACHE_MAX`, `TILE_CACHE`,
+  `WEATHER_CACHE`), physics bounds (`STRUCTURE.MAX_HEIGHT_M`,
+  `MATTER_MAX_KG`, `WORK_MINUTES`), tool limits (`PLAYER.POUR_MAX_TILES`,
+  `FIRE.MAX_STEP_TILES`) and refusal edges (`SPAN_MAX_TILES`), all of them
+  documented parameters; `ontology.ts` `evidence.slice(-6)` and the 24-entry
+  evidence window are **views of a record's own trials**, not a truncation of the
+  state (the counters that decide adoption are unbounded and the chronicle keeps
+  every event). This session adds no cap.
+- **Sandbox audit**: `purity.test.ts` passes — no objective/quest/mission/score/
+  unlock/victory/defeat/campaign/chapter/ending outside the annotated allowlist
+  (the spawn place-selection score and one tutorial line that says the world is not
+  a list of tasks), no state machine that ends the world, no UI that asks the player
+  for a goal. **Idle run**: the 120-day harness runs with no player at all and the
+  world produces its own history — 83 ideas conceived, 104 heaps raised, 171
+  adoptions, 90 forgotten, 2 archive entries lost.
+- **2D-isometric audit**: no runtime 3D in `apps/web` (purity test) and this session
+  adds no renderer; the heap sprites, elevation and y-sorting are session 125's and
+  untouched.
+- **Scale audit**: no sprite scale changed; the heap is drawn from the body scale
+  established in session 125.
+- **Art gate**: no visual change this session (no rebuild needed for the visual
+  review); the session's screenshots remain session 125's.
+- **Determinism**: `determinism.test.ts` green (same seed ⇒ same chunk, no border,
+  stable at arbitrary distances); the index is a memo of a pure function and the
+  equivalence test compares it against the full walk **tile for tile** over 40
+  holes, including tiles no act can reach.
+- **Verdicts**: kept — the interpreter, the trial arithmetic, the shape memo;
+  fixed — the asker (`maybeInvent`) and the superlinear ground read; rewritten —
+  the invention prompt's effect list; deleted — nothing.
 ### Session 125 — unit 4, first half: the take is the hole, the heap is drawn (2026-12-08)
 
 - **Unit of work.** The first half of unit 4 of `project_vision.md` §"The

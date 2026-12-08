@@ -1371,7 +1371,22 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-08, session 125 — in CI and
+**The last time the tree was verified** (2026-12-08, session 126 — in CI and
+nowhere else): run **47968021005** on `main` (`cd707ed`) is **green end to end in
+7 min 24 s** — `typecheck`, the suite across four shards (all green), `build`, and
+`images (linux/amd64)` with both images. The unit is the **second half of unit 4**:
+the band now **invents** the heap it raises (a cold failing need, open ground,
+moving air → a `create` rule whose effect is the mass a pair of hands lifts in a
+day; the same effect offered to the model's invention prompt), `maybeInvent` asks
+the body **with a problem** instead of the next one in a cursor, and — because the
+measurement could not be believed until the cost was — the elevation field stopped
+walking every act of the world to answer one tile and folding its whole history
+into a signature on every tile read (`actIndexOf` + the list-keyed signature memo;
+20 000 tile reads were 1 697 ms at 200 acts and are 143 ms, the 30-day harness went
+77 s → 33 s and the 120-day run from >900 s, abandoned, to 138 s). The numbers,
+the audits and the verdicts are in `MEASURE.md` §"Session 126" and
+`project_vision.md` §"Session 126" (D23–D25).
+**The run before it** (2026-12-08, session 125 — in CI and
 nowhere else): run **47953812190** on `main` (`f0e701e`) is **green end to end in
 9 min 0 s** — `typecheck`, the suite across four shards (all green), `build`, and
 `images (linux/amd64)` with both images. The unit is the **first half of unit 4**:
@@ -1767,9 +1782,9 @@ host itself.
 
 ## 8. Known limits and declared debt
 
-- **A heap is paid for out of the ground and drawn where it stands — but nothing
-  yet *wants* to raise one** (2026-12-07, session 124; closed and re-declared
-  2026-12-08, session 125). Unit 3 gave `create` its first consumer (a body raises
+- **A heap is paid for out of the ground and drawn where it stands, and is born
+  from its own need** (2026-12-07, session 124; closed and re-declared
+  2026-12-08, sessions 125–126). Unit 3 gave `create` its first consumer (a body raises
   a heap, height from a cone on its own base, a lee read through
   `LocalSense.shelter`); the first half of unit 4 closed the two debts it named:
   (a) the take **lowers the elevation field**: `Structure.taken`'s per-tile depth
@@ -1784,14 +1799,21 @@ host itself.
   ephemeris (D22). What remains declared and not hidden: (c) what a `create` rule
   proves is that **the ground accepted the heap**, not that standing in its lee was
   *worth* the hours — that counterfactual is adoption's business and belongs with
-  wealth/institutions, where a body can compare two seasons; (d) the mind proposes
-  `build` only when it holds such a rule (`canRaise`) and the deterministic
-  proposer still does not propose a `create`, so a band raises a heap only if the
-  world has already invented the rule — **inventing that rule from a failing need
-  is the second half of unit 4 and the next unit**; (e) a cut is not a hand's act:
-  the map offers no "put this ground back" over it (`shiftAt` skips it) and
-  `unmoveGround` answers `SHIFT_NOT_HAND`, because restoring the ground would
-  create the matter again.
+  wealth/institutions, where a body can compare two seasons; (d) **closed,
+  2026-12-08, session 126**: the deterministic proposer now proposes the `create`
+  itself — a healthy body whose core has cooled, on open ground with moving air,
+  works out the heap (predicate `body.coreC ≥ COLD_SEEK_BELOW_C ∧ ground.shelter <
+  SHELTER_MIN ∧ air.windSpeed > SHELTER_RAISE_WIND_MPS`, effect the mass a pair of
+  hands lifts in a day) — and `maybeInvent` asks the body **with a problem** instead
+  of the next in a cursor, so the gateway-off reflex and the model's prompt reach
+  the same rule; (e) a cut is not a hand's act: the map offers no "put this ground
+  back" over it (`shiftAt` skips it) and `unmoveGround` answers `SHIFT_NOT_HAND`,
+  because restoring the ground would create the matter again; (f) a tile read
+  **inside a busy camp** still asks every act in its bucket: the `GroundShift`
+  index is filed on buckets of `INDEX_BUCKET_TILES` (4), so the empty world reads a
+  tile at ~2.4 µs against ~7 µs with 400 acts around it — a cost linear in the acts
+  *near* a camp and flat in the acts of the world (`scripts/measure-act-index.ts`;
+  `project_vision.md` D25).
 - **The animals are a biosphere, not yet a mind** (declared 2026-12-07, session
   123). Unit 2 gave the flora consumers: a derived herd per territory cell that
   grazes, is small game, is fear and a bite, is a charge from a disturbed grazer,
