@@ -8842,8 +8842,18 @@ not the ground). Unit 2: the biosphere has **consumers** — a derived, never st
 animal population that grazes the flora a body eats, is food and danger to it, is
 perceived by it and is drawn at true scale in the 2D isometric world — see
 §"Session 123" for the model, the chain and the six defects the audit fixed.
-**Units 3–5 are open**, and unit 3 — the construction capability, `create`/`bind`
-getting their first consumer — is the next session's work.
+**Units 3 and 4 are closed** (session 124: the construction capability, `create`
+getting its first consumer; session 125: the heap digs the hole it was raised from
+and is drawn as a true isometric sprite; session 126: the band *invents* the heap
+from a failing need and the elevation field answers a tile in bounded time) — see
+§"Session 124", §"Session 125" and §"Session 126". **Unit 5 is open, and its
+instrument exists**: session 127 made the demography harness ask the world's own
+deliberation turn (with `--quiet` as the control) and added the capacity columns —
+§"Session 127" — but the clause unit 5 owes, *a curve that rises because the world
+changed*, is not demonstrated yet. The next unit is the one session 126 declared:
+**adoption must judge the warmth a heap gave and the fuel it cost, not only that the
+ground accepted it**, because a rule can be adopted today at a real cost with no
+measured return.
 
 ## Session 122 — the demography verdict: equilibrium, and the brake is the pool (2026-12-07)
 
@@ -9496,3 +9506,127 @@ the answer is proven to be the full walk's tile for tile
   that is still every heap of the camp; the constant is small (a tile read near a
   busy site is ~7 µs against ~2.4 µs on untouched ground) but it is not flat in the
   band's own history yet.
+
+## Session 127 — unit 5, opening: the harness asks the world its own questions, and the two defects a band that builds exposed (2026-12-08)
+
+**What this session is.** The opening of unit 5 of §"The real-world programme
+(canonical, 2026-12-07)" — *growth becomes evidence*: carrying capacity rises
+through units 2–4 and the population curve is the proof. Unit 5 forbids the
+dial ("any change that makes the population rise by moving a constant instead of
+raising what the world can carry"), so before a curve can be read the instrument
+that reads it has to let the world **do what the world does**: invent, name,
+convene, talk. It did not. `scripts/measure-demography.ts` stepped only the
+ticker's `maybeConvene`, never the deliberation turn, so on every previous run
+the band was a band with **no mind at all** — no hypothesis, no heap, no name —
+and every capacity number a unit-5 measurement would have printed was zero *by
+construction*. This session makes the harness ask the world's own question, adds
+the capacity columns, and then reports what the world did with them.
+
+**What the world gained (three commits).** (1) The harness drives
+`Deliberator.turn(rt, willTurn)` — the cadence the server itself uses, the clock
+only gating *real* time — with `--quiet` reproducing the old empty-handed control
+byte for byte, and prints `heaps`, `lee` (the shelter bodies stand in), `built`,
+`hunts`, `gameKcal` per window plus the run totals; the workflow takes a `mind`
+input so both arms are one dispatch. (2) The shelter index (D27). (3) The labour
+stop (D28). Two of those three are **defects the measurement exposed**, which is
+what a measurement is for.
+
+**D26 — the harness asks the world's own question, and the control is the same
+world with the questions switched off.** Determinism is untouched: `turn`'s
+`minRealMs` gates wall-clock pacing only, so at `minRealMs: 0` the same seed steps
+the same minutes; and with the gateway off (which is production whenever no model
+answers) the deliberation is the deterministic proposer and the reflex layer, not
+a model. The pair *ask* / *quiet* is the whole design: it isolates what the mind
+contributed from what the ground would have done anyway. A number from the ask
+arm alone would have been a claim; the same seed on the same days with the
+questions off is the control.
+
+**D27 — a lee is filed by the ground it can shelter, because the world must not get
+slower every day it lives.** Every sense of every body asks `builtShelterAt`, and
+`structureShelterAt` walked the whole list: one read of every heap the world had
+ever raised, per body per step. The cost grew with the band's own history — the
+1 000-day run on seed 1234 with 1 000+ heaps was still going after 57 minutes
+while the same seed with nothing raised finished in 10 — and that is a defect of
+the mechanism, not of the host. Heaps are now filed by the ground each can shelter
+(`ShelterIndex`, keyed by the list itself like the ground's act index, one or two
+cells per heap, `STRUCTURE.INDEX_CELL_TILES` 8 — more than twice the reach), filed
+incrementally when `addStructure` appends, with `structureShelterAt` kept as the
+reference the index must equal tile for tile. Measured
+(`scripts/measure-shelter-index.ts`, 20 000 reads over the site a band works,
+**0 mismatches**, identical checksums): 100 heaps **101 → 7 ms**, 400 **442 → 19**,
+1 000 **1 033 → 32 (32.3×, 51.6 → 1.6 µs/read)**, 2 000 **1 765 → 61 (29×)**; and
+in CI, the same ask run's CPU on seed 1234 went **5 448 → 3 684 s (−32 %)**.
+
+**D28 — the needs are above the errand: the hands come down when a need fails.**
+The errand of a heap sat above every need *inside* the step: a body that had
+committed eight hours of labour worked them out while its water ran out, its store
+emptied and its core fell under the cold reflex at 36.2 °C. The harness, once it
+asks, made the cost visible: on seed 1234 the band that worked out the windbreak
+piled **333 heaps and lost 11 of the 21 people who ever lived, three of them with
+the glycogen store at zero**, while the same seed with nothing raised lost one. The
+labour now stops on the four thresholds the reflex layers already use — thirst
+(`THIRST_BELOW` 0.7), fuel (`HUNGER_BELOW` 0.45), cold
+(`COLD_SEEK_BELOW_C` 36.2 °C), sleep (`SLEEP_ABOVE`) — and **nothing is thrown
+away with it**: the minutes already worked stay on the errand, so the body answers
+the need and comes back to the same heap. Nothing is decided about *what* to raise;
+the heap is still the earth's and the rule's.
+
+**The evidence (CI, gateway off, 1 000 simulated days, 3 seeds, the same three
+holds in every arm — the world is the same world and only the questions differ).**
+
+| arm | seed | alive | born | died | heaps | hunts / kcal | CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ask, before both fixes (`598564b`) | 1234 | 18 → **10** | 3 | **11** | 333 | 0 | 5 448 s |
+| | 7 | 18 → 22 | 4 | 0 | 350 | 6 / 18 900 | 1 325 s |
+| | 20260101 | 18 → 19 | 1 | 0 | 20 | 2 / 6 300 | 438 s |
+| ask, index only (`0da485a`) | 1234 | 18 → 10 | 3 | 11 | 333 | 0 | **3 684 s** |
+| | 7 | 18 → 22 | 4 | 0 | 350 | 6 / 18 900 | 809 s |
+| | 20260101 | 18 → 19 | 1 | 0 | 20 | 2 / 6 300 | 423 s |
+| **quiet, before D28** (`0da485a`) | 1234 | 18 → 22 | 5 | 1 | 0 | 7 / 22 050 | 895 s |
+| | 7 | 18 → 22 | 4 | 0 | 0 | 4 / 12 600 | 615 s |
+| | 20260101 | 18 → 18 | 1 | 1 | 0 | 2 / 6 300 | 502 s |
+| **quiet, after D28** (`f024410`) | 1234 | 18 → 22 | 5 | 1 | 0 | 7 / 22 050 | 818 s |
+| | 7 | 18 → 22 | 4 | 0 | 0 | 4 / 12 600 | 616 s |
+| | 20260101 | 18 → 18 | 1 | 1 | 0 | 2 / 6 300 | 482 s |
+| **ask, after both fixes** (`f024410`) | 1234 | 18 → **23** | 5 | **0** | 164 | 7 / 22 050 | **914 s** |
+| | 7 | 18 → 22 | 4 | 0 | 323 | 4 / 12 600 | 546 s |
+| | 20260101 | 18 → **19** | 1 | **0** | 44 | 2 / 6 300 | 598 s |
+
+Read only in pairs, because that is what the two arms are for. **Quiet before and
+after D28 is identical in every column but CPU** — the labour stop touches only a
+band that has an errand, and the control says so to the body. **Ask before and
+after**: seed 1234 goes from 10 alive to 23, from 11 deaths to none, the heaps it
+stands behind from 333 to 164 (a body that stops to eat returns and works the rest
+of its minutes instead of working itself to death) and the same run costs 914 s
+against 5 448. Seed 20260101's single newborn **dies in the quiet arm and lives in
+the ask arm** — one birth, so a correlation and not a proof, and it is written here
+as the correlation it is. Seed 7 builds 323 heaps of the 350 it did and hunts 4
+herds of the 6, with no deaths either way.
+
+**Verdicts of the audit (kept / fixed / rewritten / deleted, with the reason).**
+- **Kept**: `Deliberator.turn` itself — it was already the server's own cadence,
+  and the harness was wrong to reach past it, not the cadence.
+- **Fixed (found by measurement, this session)**: the harness that could not ask
+  (D26); the lee read that grew with the world's own history (D27); the errand
+  above the needs (D28). None of the three is content, and none moves a fertility
+  constant: the births in every arm are the births the same bodies would have had.
+- **Rewritten**: nothing wholesale. The demography harness's step loop was
+  restructured from "step the ticker" to "ask the world, then step the ticker",
+  which is the shape the server runs.
+- **Deleted**: nothing. No cap introduced or removed; the state is not truncated
+  anywhere.
+
+**What this session does not do (declared, not hidden).**
+- **Unit 5's clause is not met: a curve that rises because the world changed is
+  not yet demonstrated.** What is demonstrated is the instrument and its first
+  two columns. The brake is still the pool of fertile women (session 122), and a
+  heap cuts the wind, not the hunger: on two seeds the ask arm holds one more body
+  at day 1 000 and loses none, which is a direction and not a curve. Unit 5 stays
+  **open**.
+- **Adoption still judges "the heap stood", not "the lee was worth the hours".**
+  A `create` rule is adopted when the ground accepted the heap (`noteRaising` →
+  `settleAdoption`), so a rule can be adopted at a real cost in fuel with no
+  measured warmth in return. That is the next unit's work, and it is named here so
+  it cannot be quietly dropped.
+- **The meso-scale cost is still linear in the *nearby* acts**, and a heap is
+  never repaired, shared or inherited as property.

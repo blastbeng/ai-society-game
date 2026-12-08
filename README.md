@@ -122,6 +122,28 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-08, session 127):** **unit 5 is open, and the instrument that
+measures it now lets the world answer.** The demography harness drove only the
+ticker's `maybeConvene`, never the deliberation turn, so every previous run was a
+band **with no mind at all**: no hypothesis, no heap, no name, and every capacity
+number a unit-5 measurement would print was zero *by construction*. The harness now
+asks the world's own `Deliberator.turn` (the server's cadence, the clock gating only
+real time), with `--quiet` as the same world with the questions switched off, and
+prints `heaps`, the `lee` bodies stand in, heaps built, herds taken and game kcal;
+the workflow takes a `mind` input so both arms are one dispatch. Two defects the
+measurement then exposed, both fixed: a lee cost **one read of every heap the world
+had ever raised per body per step** (filed by the ground each can shelter now,
+`STRUCTURE.INDEX_CELL_TILES` 8: 1 000 heaps **1 033 → 32 ms** for 20 000 reads,
+0 mismatches, and the ask run's CPU **5 448 → 3 684 s**), and a body worked its
+heap's errand **through thirst, hunger and cold** (the hands now come down on the
+four thresholds the reflex layers already use, the minutes kept on the errand).
+Gateway off, 1 000 days, three seeds: the quiet arm is **identical in every column
+but CPU** before and after that fix — the control — while the ask arm on seed 1234
+goes from **18 → 10 alive, 11 dead, 5 448 s** to **18 → 23 alive, 0 dead, 914 s**,
+still standing 164 heaps. **Unit 5's own clause is not met**: a curve that rises
+because the world changed is not yet demonstrated — the brake is still the pool of
+fertile women (session 122) and a heap cuts the wind, not the hunger. See
+`project_vision.md` §"Session 127" for D26–D28 and the verdicts.
 **Status (2026-12-08, session 126):** **unit 4 is closed, both halves.** The band
 now *invents* the heap it raises: a body whose cold is its failing need, standing
 in the open with wind above `ONTOLOGY.SHELTER_RAISE_WIND_MPS`, works out a
@@ -1371,7 +1393,21 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-08, session 126 — in CI and
+**The last time the tree was verified** (2026-12-08, session 127 — in CI and
+nowhere else): run **47990797628** on `main` (`f024410`) is **green end to end in
+10 min 41 s** — `typecheck`, the suite across four shards (all green), `build`, and
+`images (linux/amd64)` with both images. The unit is the **opening of unit 5**: the
+demography harness now asks the world's own deliberation turn with `--quiet` as the
+control, and the two defects that measurement exposed are fixed — the lee filed by
+the ground it shelters (`ShelterIndex`), and the labour that now stops on a failing
+need (`labourFails`, the minutes kept on the errand). The demography itself ran as
+three dispatch-only CI runs on the same commit (`47984492493`, `47990806277`,
+`47990817463`), 1 000 simulated days × 3 seeds, gateway off; the numbers, the four
+audits and the verdicts are in `MEASURE.md` §"Session 127" and
+`project_vision.md` §"Session 127" (D26–D28). No deploy was made from this session:
+no visual state changed, and the world on the game host keeps running the revision
+session 119 deployed.
+**The run before it** (2026-12-08, session 126 — in CI and
 nowhere else): run **47968021005** on `main` (`cd707ed`) is **green end to end in
 7 min 24 s** — `typecheck`, the suite across four shards (all green), `build`, and
 `images (linux/amd64)` with both images. The unit is the **second half of unit 4**:
@@ -1390,7 +1426,7 @@ session: the world on the game host keeps running the revision session 119
 deployed, and the bundle CI has built since (sessions 120–126) is left to a
 deliberate deploy by the owner rather than to an automatic restart of a living
 world.
-**The run before it** (2026-12-08, session 125 — in CI and
+**And before that** (2026-12-08, session 125 — in CI and
 nowhere else): run **47953812190** on `main` (`f0e701e`) is **green end to end in
 9 min 0 s** — `typecheck`, the suite across four shards (all green), `build`, and
 `images (linux/amd64)` with both images. The unit is the **first half of unit 4**:

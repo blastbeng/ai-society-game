@@ -7,6 +7,101 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 127 — unit 5, opening: the harness asks the world, and two defects a band that builds exposed (2026-12-08)
+
+- **Unit of work.** The opening of unit 5 of `project_vision.md` §"The real-world
+  programme (canonical, 2026-12-07)" — the instrument, and the two defects it
+  found. Code and tests (**8 files, +548/−21** between `9058e7f` and `f024410`):
+  `scripts/measure-demography.ts` (asks the world's own turn, `--quiet` control,
+  capacity columns, **+114**), `.github/workflows/measure-demography.yml` (`mind`
+  input, **+26**), `packages/world/src/structure.ts` (`ShelterIndex`, **+91**),
+  `packages/world/src/body.ts` (`labourFails` + the guard in the build step,
+  **+49**), `packages/world/src/params.ts` (`STRUCTURE.INDEX_CELL_TILES` 8),
+  `scripts/measure-shelter-index.ts` (**new, 97 lines**),
+  `packages/world/test/structure.test.ts` (the labour stop, **+146**),
+  `apps/server/test/invent.test.ts` (the ticker's own turn reaches the inventor,
+  **+33**).
+- **The numbers** (CI, gateway off, 1 000 simulated days, 3 seeds; the full table
+  with the four arms — ask before, ask index-only, quiet before, quiet after, ask
+  after — is in `project_vision.md` §"Session 127"): the quiet arm is
+  **identical in every column but CPU** before and after the labour stop, which is
+  the control. The ask arm on seed 1234 goes from **18 → 10 alive, 11 dead, 333
+  heaps, 5 448 s** to **18 → 23 alive, 0 dead, 164 heaps, 914 s**; seed 20260101's
+  one newborn dies in the quiet arm and lives in the ask arm; seed 7 stands 323
+  heaps against 350 with no deaths either way.
+- **Shelter index** (`scripts/measure-shelter-index.ts`, 20 000 reads over the
+  site a band works, 0/10/100/400/1 000/2 000 heaps, **0 mismatches**, identical
+  checksums): 100 **101 → 7 ms**, 400 **442 → 19**, 1 000 **1 033 → 32 (32.3×,
+  51.6 → 1.6 µs/read)**, 2 000 **1 765 → 61 (29×)**. In CI the same ask run's CPU
+  on seed 1234 fell **5 448 → 3 684 s (−32 %)**.
+- **Cap audit**, `grep -niE '\bcap(s|ped)?\b'`, `MAX_[A-Z_]+`, `\.slice(`,
+  `\blimit\b` over `packages/world/src`, `packages/policy/src`, `apps/server/src`,
+  `apps/web/src`: **36 / 130 / 37 / 29**, **0 / 0 / 12 / 0**, **5 / 65 / 29 / 52**,
+  **48 / 38 / 37 / 28**. Every occurrence is one of four legitimate kinds: a
+  **physical** bound of the body or the earth (`MAX_WORK_MINUTES` 480,
+  `MAX_HEIGHT_M` 3.5, `MATTER_MAX_KG` 9 600, `WALK` limits — the world's physics,
+  not the state's size); a **budget** of rendering, streaming, LLM context or a
+  payload page (`CHRONICLE_PAGE_ROWS`, `WILL_PAGE_ROWS`, `JOURNAL_TAIL_ENTRIES`,
+  atlas and particle budgets, `limit` on a paged query); a **string or array cut**
+  (`.slice(` on a label, a colour, a float, an eye shape — never on the simulated
+  population, the concepts, the events or the journal); or a **tool-input limit**
+  (`POUR_MAX_TILES` and the other act envelopes). No `populationCap`, no
+  `MAX_ENTITIES`, no truncation of the state: the three runs above hold 18–23
+  bodies, 44–333 heaps and the whole journal with nothing dropped.
+- **Sandbox audit**, word-boundary `grep` of
+  `objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+  over `apps/web/src`, `apps/server/src`, `packages/{world,policy,llm,mcp,memory}/src`:
+  **41 hits, all legitimate**, in three classes: (a) a **negation** — a comment or
+  a label that says there is no score and no game over (`Memories.tsx` "Nothing
+  here is a score", `extinct.ts` "is not a game over", `Drawers.tsx`, `app.ts`
+  "a memory is not a point … no total of them grades anybody", `core`/`params.ts`
+  "No number here is a goal, a score"); (b) **`score` as a candidate ranking** —
+  the deterministic spawn search (`spawn.ts` 13 hits, `types.ts`, `App.tsx`
+  reading `s.score`) and the policy's batch credit (`policy/src/net.ts`, an
+  ordering key for training samples, not a reward shown to anyone); (c)
+  **`ending` in geometry prose** (a shoulder that stops without "ending flat", a
+  rim that fades instead of "ending on a line", a chain whose last provider is
+  described as "ending at"). **No state machine ends the world**: `extinct.ts` and
+  `ExtinctPrompt.tsx` exist to say the opposite — the band can die out and the
+  world (weather, flora, fauna, the clock) keeps running with no screen that
+  ends it. **No UI element asks the player for a goal** (the drawers open on the
+  world's own state; the only guidance is the dismissible controls tutorial and
+  the tooltips). **Idle run**: the quiet arm above *is* an idle world — no player
+  action at all, 1 000 days, and it produced 5 births on seed 1234, a death, 7
+  hunts and 22 050 kcal of game taken; the ask arm produced 164 heaps and a whole
+  invention history without anybody watching.
+- **2D isometric audit.** The runtime bundle's dependencies are `pixi.js` 7.4.2,
+  `react`, `react-dom` and `@ais/world` — **no `three`, no `babylon`, no
+  `@react-three`, no `PerspectiveCamera`, no `WebGLRenderer`** (the only "three"
+  hits in `apps/web/src` are prose: "three rules", "three ways"). Elevation is in
+  the state and not only in a sprite offset (`iso.test.ts` §"has a real elevation
+  level in the projection, not a painted offset"; `Tile.z` and the ground records
+  enter the walk, the sight line and the air), depth is computed
+  (`iso.test.ts` §"depth is computed, never accidental" — sorts by the isometric
+  axis, every layer offset so nothing z-fights), **north is up**
+  (`iso.test.ts` §"north is up, always"), the follow camera is pinned across frame
+  rates (`follow.test.ts`, 12–144 fps, no overshoot, a dead zone), and the
+  shadows are per-object from the one ephemeris (`sky.test.ts`, `skywarp.test.ts`,
+  `bodysprite.test.ts`). The camera cannot rotate or tilt by construction.
+- **Scale audit.** `bodysprite.test.ts` asserts a human is `HUMAN_HEIGHT_PX` (±6)
+  at 1× and **≥36 px at every shipped zoom ≥ 0.75**, `MIN_HUMAN_PX` ≥ 28 at the
+  floor (`iso.test.ts` §"cannot be a dot: the floors of the scale table hold"),
+  the default is 1× on the desk and 0.75× on a 390×844 phone (`iso.test.ts`), and
+  the sprite height is a function of metres and the zoom **only** — nothing in the
+  draw path reads the population, so ten times the bodies cannot shrink a person.
+  `structureart.test.ts` holds the heap's sprite to the same scale chart and the
+  20-tile tiling rule.
+- **Purity and the baseline.** `packages/world/test/purity.test.ts` green in CI, and
+  the full baseline at `f024410` is **success**: `typecheck`, 4 test shards,
+  `build`, `images (linux/amd64)` (run `47990797628`, 10 m 41 s).
+- **Host.** Everything this session ran in **GitHub Actions CI** (`ubuntu-latest`),
+  never on a developer machine and never on a project host: the baseline run
+  above, and three dispatch-only demography runs on the same commit
+  (`47984492493` 1 h 02 m, `47990806277`, `47990817463` 14 m 04 s) plus their
+  predecessors on the two earlier commits. No screenshot was taken this session:
+  no pixel changed, and the art gate of a session that changes no visual state is
+  the CI art tests above.
+
 ### Session 126 — unit 4, second half: the band invents the heap, and a tile stops reading the world (2026-12-08)
 
 - **Unit of work.** The second half of unit 4 of `project_vision.md` §"The

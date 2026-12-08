@@ -11,6 +11,30 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-08, session 127): **the harness asks the world its own questions,
+  and a band that builds stops dying for it.** The opening of unit 5. The demography
+  harness stepped only the ticker's `maybeConvene`, so every previous run measured a
+  band **with no mind at all** — no hypothesis, no heap, no name — and any capacity
+  number was zero by construction. It now drives `Deliberator.turn(rt, willTurn)` (the
+  server's own cadence; the clock gates real time only), keeps `--quiet` as the same
+  world with the questions switched off, and prints heaps standing, the lee bodies
+  stand in, heaps built, herds taken and game kcal; the workflow takes a `mind` input.
+  The measurement then exposed two defects, both fixed here. (1) A lee was a walk of
+  **every heap the world had ever raised, per body per step** — now filed by the ground
+  each can shelter (`ShelterIndex`, `STRUCTURE.INDEX_CELL_TILES` 8, `structureShelterAt`
+  kept as the reference): 20 000 reads **1 033 → 32 ms at 1 000 heaps (32.3×)**,
+  0 mismatches, and the ask run's CPU on seed 1234 **5 448 → 3 684 s (−32 %)**. (2) The
+  heap's errand sat above every need inside the step, so a body worked eight hours
+  through thirst, an empty store and a core under the cold reflex: the labour now stops
+  on the four thresholds the reflex layers already use and the minutes are kept on the
+  errand. Gateway off, 1 000 days, three seeds: the quiet arm is **identical in every
+  column but CPU** before and after, which is the control; the ask arm on seed 1234 goes
+  from **18 → 10 alive, 11 dead, 333 heaps, 5 448 s** to **18 → 23 alive, 0 dead, 164
+  heaps, 914 s**, and seed 20260101's one newborn dies in the quiet arm and lives in
+  the ask arm (a correlation on one birth, written as one). **Unit 5 stays open**: a
+  curve that rises because the world changed is not yet demonstrated, the brake is
+  still the pool of fertile women, and adoption still judges "the heap stood" rather
+  than "the lee was worth the hours" — the next unit.
 - Added (2026-12-08, session 126): **the band invents the heap it raises, and the
   ground answers a tile in bounded time.** Unit 4 closes. The deterministic proposer
   — the mind a world has when no model answers — reaches a `create` effect from a
@@ -1241,6 +1265,59 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-08, session 127 — the harness asks the world, and a band that builds stops dying for it (unit 5, opening)
+
+**What was wrong.** Three things, and only the first is a missing feature.
+
+1. **The instrument could not see the world.** `scripts/measure-demography.ts`
+   stepped the ticker's `maybeConvene` and never the deliberation turn, so the band
+   it measured had no mind: no hypothesis, no heap, no name, no convening. Unit 5
+   ("growth becomes evidence") would have read a curve of a world that had been
+   forbidden to invent, and every capacity column would have been zero because of
+   how it was measured, not because of the world.
+2. **A lee cost the world its own history.** `builtShelterAt` called
+   `structureShelterAt`, which walked the whole structure list: every sense of every
+   body, one read of every heap ever raised. With 1 000+ heaps the 1 000-day run on
+   seed 1234 was still going after 57 minutes while the same seed with nothing
+   raised finished in 10.
+3. **The errand was above the needs.** Inside a step, a body with a `build`
+   errand worked its committed minutes whatever happened to it — through thirst,
+   an emptied store and a core under `COLD_SEEK_BELOW_C`. On seed 1234 the band
+   that worked out the windbreak piled 333 heaps and lost 11 of the 21 people who
+   ever lived, three with the glycogen store at zero; the same seed with nothing
+   raised lost one.
+
+**What was built.** `Deliberator.turn(rt, willTurn)` driven by the harness with
+`--quiet` as the control (`MIND`), capacity columns (`heaps`, `lee`, `built`,
+`hunts`, `gameKcal`) and run totals, a `mind` input on the workflow, a
+`ShelterIndex` keyed by the list itself (as the ground's act index is), filed
+incrementally on `addStructure` with `structureShelterAt` kept as the reference,
+and `labourFails(body)` + a guard in the per-step build branch that re-decides
+without discarding the errand's minutes.
+
+**The numbers** (CI, gateway off, 1 000 simulated days): ask 1234 **18 → 23 alive,
+0 dead, 164 heaps, 914 s** against **18 → 10 alive, 11 dead, 333 heaps, 5 448 s**;
+ask 20260101 **18 → 19, 0 dead, 44 heaps** (20 before); ask 7 **18 → 22, 0 dead, 323
+heaps** (350 before); quiet identical before and after the labour fix in every
+column but CPU. Full four-arm table in `project_vision.md` §"Session 127".
+
+**Verification.** `main` at `f024410` green end to end (run 47990797628: typecheck,
+4 test shards, build, both images); three dispatch-only demography runs on the same
+commit; the four mandated audits (cap 365 raw hits annotated by class; sandbox 41
+word-boundary hits, all negations, spawn ranking or geometry prose; 2D isometric —
+runtime deps `pixi.js` + react only, no runtime 3D; scale — ≥36 px at every shipped
+zoom and no draw path that reads the population) recorded in `MEASURE.md`
+§"Session 127". New tests: `structure.test.ts` §"the labour stops when the body
+itself says stop" (thirst and cold, the minutes kept, the heap finished afterwards)
+and `apps/server/test/invent.test.ts` (the ticker's own turn reaches the inventor
+with the gateway off).
+
+**Declared open.** Unit 5's own clause — a curve that rises because the world
+changed — is not demonstrated; the brake is the pool of fertile women (session 122)
+and a heap cuts the wind, not the hunger. Adoption still judges that the heap stood,
+not that the lee was worth the hours: **the next unit**. The meso cost is still
+linear in the *nearby* acts, and a heap is not yet property.
 
 ### 2026-12-08, session 126 — a cold body works out the heap it raises (unit 4, second half)
 
