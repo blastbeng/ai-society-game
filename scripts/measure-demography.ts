@@ -204,7 +204,7 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
   const inWindow = women.filter((b) => inFertileWindow(b, tick));
   const canConceive = inWindow.filter((b) => fertileNow(b, tick));
   // The pool a birth can come from at all: a woman of adult age, inside the
-  // fertile years, neither pregnant nor still nursing. A band that stays small
+  // fertile years, neither pregnant nor still amenorrhoeic. A band that stays small
   // with a pool of one is not a band stopped by its ground — it is a band that
   // was drawn with one woman in it, and the two answers call for different work.
   const adultWomen = women.filter((b) => ageYearsAt(b, tick) >= BODY.ADULT_AGE_YEARS).length;

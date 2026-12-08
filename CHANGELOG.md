@@ -11,6 +11,35 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-08, session 129 — **verified on the fallback build host, CI
+  billing-blocked**): **a nursing mother's cycle returns from her own store, and the
+  weaning date is only its ceiling.** The last constant inside the birth interval is
+  gone: `WEAN_DAYS` (730) was used as the *length* of lactational amenorrhoea, so no
+  abundance of food could shorten it and unit 5's clause ("a curve that rises because
+  the world changed, not because a constant moved") was **structurally unreachable**.
+  `amenorrhoeaOver(body, tick)` is now a predicate on the body — not nursing, or past
+  the weaning, or **`AMENORRHOEA_MIN_DAYS` (365) of nursing gone by *and*
+  `reserveFraction ≥ AMENORRHOEA_RESERVE` (0.55)** — and `fertileNow` reads it. Both
+  numbers are the human figures (median return of ovulation in a well-nourished nursing
+  mother; suckling suppresses ovulation only while the mother is in energy balance), and
+  **no fertility constant was moved** (D7): the only thing that shortens the interval is
+  food reaching a mother's store, so a starving band now breeds **slower** than under
+  the old law, not faster. The birth the rule needs is **derived** (`nursedSince` =
+  `nursingUntil − WEAN_DAYS × MINUTES_PER_DAY`), so no field and no snapshot migration
+  were added (D33); tandem nursing is allowed and there is no second store of milk
+  (D34 — a second child draws what one child draws, out of the same body). The
+  demography harness grew `amenorrhoea` / `cycleBack` columns and a `--old-cycle`
+  control that puts the old law back on the same tree, so the claim is falsifiable by
+  the same instrument. **Measured** (gateway off, 1 000 simulated days, seed 1234, the
+  two arms side by side): bit-identical to day 600, then **8 births / 24 living / 2
+  dead** with the body's cycle against **5 / 22 / 1** with the calendar's, the same 18
+  bodies and the same ground — and a price is declared: the extra life cost one, an
+  **infant of 1.15 y with its energy store at 0** (starvation, then cold), taken in the
+  window in which three of the five nursing mothers conceived again; the harness records
+  the dead, not their kin, so that attribution is a hypothesis with a date and belongs to
+  the next measurement. **Unit 5's clause is not closed**: whether the curve rises *with
+  the ground* over deep time and several seeds is the next measurement.
+
 - Added (2026-12-08, session 128 — **verification pending, CI billing-blocked**):
   **a heap is adopted on the warmth it returned, measured against the fuel its own
   hours cost.** The debt session 127 declared is closed: `noteRaising` used to be
@@ -1297,6 +1326,129 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-08, session 129 — a nursing body's cycle returns from her own store, and the weaning is only its ceiling (unit 5)
+
+**What was wrong.** Session 122 measured the brake on the band and called it
+arithmetic: a birth took its mother out of the pool for **280 days of gestation +
+730 days of lactational amenorrhoea**, and the 730 was a **constant in `params.ts`**
+(`WEAN_DAYS` read as *the length* of the amenorrhoea). No heap, no herd and no
+better-fed mother could shorten the interval, so unit 5's clause — a curve that rises
+*because the world changed*, not because a constant moved — was not merely
+unmeasured: it was **unreachable**. Session 128 had already written the sentence this
+session acts on: *"changing the length of lactational amenorrhoea is a world decision
+that needs its own unit and its own measurement."*
+
+**What was built.**
+
+- **The amenorrhoea is a state of the body** (`body.ts`). `amenorrhoeaOver(body, tick)`
+  is true when the body is not nursing, or the weaning date has passed, or **both**
+  `AMENORRHOEA_MIN_DAYS` (365) of nursing have gone by *and* `reserveFraction(body) ≥
+  AMENORRHOEA_RESERVE` (0.55). `fertileNow` reads it instead of `tick < nursingUntil`.
+  Both numbers are measured human figures (the median return of ovulation in a
+  well-nourished nursing mother; suckling suppresses ovulation only while the mother is
+  in energy balance), not dials — and **no fertility constant was moved** (D7), so the
+  only thing that shortens the interval is food reaching a mother's own store, and a
+  starving band is amenorrhoeic **longer** than the old law allowed.
+- **The birth is derived, never stored twice** (D33). `nursedSince(body)` =
+  `nursingUntil − WEAN_DAYS × MINUTES_PER_DAY`: the date the snapshot already keeps is
+  the weaning, and the birth is that date minus the age it was written with. No new
+  field, no snapshot migration, no second copy of a fact; the trade-off (changing
+  `WEAN_DAYS` reinterprets the nursing dates of the living) is declared, not hidden.
+- **Tandem nursing is allowed and there is no second store of milk** (D34).
+  `LACTATION_KCAL_PER_DAY` is documented as what **one child** draws in a day, and every
+  kcal of it leaves the same `energyKcal`/`fatKcal` any other transfer leaves.
+  `nurse()` was **not** changed: a pooled daily budget was implemented, judged wrong (it
+  would starve a younger child to keep an older one, and invent a supply the world does
+  not have) and reverted.
+- **A control arm so the claim is falsifiable by the same instrument**
+  (`scripts/measure-demography.ts`, the `measure-demography` workflow). The harness
+  splits the old `nursing` column into `amenorrhoea` (lactating, cycle not back) and
+  `cycleBack` (lactating, her store has returned her to the pool) — a flat band with
+  `cycleBack` at zero is a band whose ground never fed its mothers, the same band with
+  `cycleBack` above zero and no conception is a mating or a window question — and takes
+  `--old-cycle`, which sets `AMENORRHOEA_MIN_DAYS = WEAN_DAYS` before the run and so
+  reproduces the old law exactly. It is a flag of the instrument, **never a mode of the
+  game**. The workflow gained a `cycle` input (`body` / `fixed`) so both arms are one
+  dispatch.
+
+**The numbers** (fallback host, gateway off, `--quiet`, seed 1234, 1 000 simulated days,
+step 4 min, the two arms side by side — full table in `MEASURE.md` §"Session 129").
+Bit-identical in every column **to day 600** (before the first birth there is no nursing
+body, so the two laws cannot differ — the control behaving as a control). Then:
+
+| day | arm | alive | nursing | amenorrhoea | cycleBack | conceived | pregnant |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 700 | body | 22 | 5 | 2 | **3** | **3** | **3** |
+| 700 | fixed | 22 | 5 | 5 | **0** | **0** | **0** |
+| 800 | body | 21 | 5 | 0 | **5** | **2** | **5** |
+| 800 | fixed | 22 | 5 | 5 | **0** | **0** | **0** |
+
+Run totals, same 18 starting bodies and the same ground: **body 8 births / 24 living /
+2 dead / 7 065 s** against **fixed 5 births / 22 living / 1 dead / 7 150 s**. A price is
+declared rather than hidden: the body arm's extra life cost one — the second death is an
+**infant of 1.15 y, water 0.844, energy 0** (hypothermia on an empty store: starvation
+first), taken in the 700–800 window, the very window in which three of the five nursing
+mothers conceived again. A child under `WEAN_DAYS` is still at the breast, so the same
+store had to feed a pregnancy and a child — the mechanism the rule allows and does not
+price. **The run does not attribute the death to a named mother** (the harness records
+the dead, not their kin), so that remains a hypothesis with a date; what the run shows is
+that the extra birth is not free, which is why the net gain is +2 and not +3.
+
+**Verification.** Not in CI — GitHub Actions is billing-blocked for this repository
+(README §6) — but on the **fallback build host**, on the exact tree of `7c3c3d7`:
+`npm run typecheck` **green across all seven projects** (`TYPECHECK_EXIT:0`),
+`packages/world/test/purity.test.ts` **8 tests passed**,
+`packages/world/test/reproduction.test.ts` green (the three new tests, in
+`describe("a nursing body's cycle returns from her own store, not from a date")`, pin:
+a recovered body is fertile **before the weaning** at `AMENORRHOEA_MIN_DAYS + 1`; a body
+above `CONCEPTION_MIN_RESERVE` but below `AMENORRHOEA_RESERVE` stays amenorrhoeic at day
+600 and is free at `WEAN_DAYS`; the same body reads the same on every call and a body
+that never nursed is free), and `reserve.test.ts` **6 tests passed**. The **whole suite
+was not run**: at ~10–20× a CI runner's cost the 117 files did not fit in the session (12
+files in 40 min, `body.test.ts` alone 707 s), and that limit is declared in the README.
+No image was built and nothing was deployed.
+
+**Declared open.** Unit 5's clause is closer but **not closed**: one seed, one control,
+and the ground scale (`heaps`, `lee`, `hunts`) is 0 in the quiet arm by construction — the
+next measurement is the ask arm across seeds, which does not fit on a four-core host. The
+sharpest question this run leaves is not fertility but **tandem nursing**: two mouths, one
+store and no rule for who is fed is where the extra death came from.
+
+### 2026-12-08, session 128 — a heap is judged on the warmth its lee returned against the fuel its hours cost (unit 5)
+
+*Backfilled entry: the session closed without its `Session by session` entry, which the
+"In brief" bullet above already carries in full.*
+
+**What was wrong.** Session 127's declared debt: `noteRaising` was called with "the
+ground accepted the heap", so a `create` rule could be adopted at a real cost in food
+with **no warmth measured at all** — adoption judged that the heap stood, not that the
+lee was worth the hours.
+
+**What was built.** A finished heap **opens a trial on itself** (`RaisingTrial`,
+`STRUCTURE.LEE_TRIAL_DAYS` 3 → `LEE_TRIAL_MINUTES` 4 320) whose two sides are both
+energy in kcal: the metabolic fuel the errand's hours cost above resting
+(`labourKcalOf` = `BMR × (ACTIVITY.work − idle)`) against the **dry heat loss the bodies
+standing in its lee did not suffer** — booked by the physiology on the heap that *won*
+the lee (`Structure.savedKcal`), as the counterfactual of the one formula that already
+computes the loss (`windNoLee` is `wind` with the heap taken out of `shelter`), so a wood
+or a hillside that broke more wind credits the heap with nothing and there is no second
+formula to drift. The verdict is the ontology's: `savedKcal ≥ costKcal ×
+LEE_WORTH_RATIO` (1) is *worth the hours*, less is a **loss**. `leeIn()` names the heap,
+`local()`/`localSense` keep the ground's own shelter (`wild`) apart from the heaps'
+(`built`), the chronicle prints both energies with the heap's place, and the demography
+harness prints `leeKcalReturned` / `raiseWorth` / `raiseCostly` / `raiseAdoption`.
+
+**Verification.** The first run of the code (CI `48029044909`, shard 1) was red on two
+assertions of the new tests, both wrong tests and not the engine: a measurement hour cold
+enough to freeze its subject (a dead body books no warmth) and a rule counted as
+re-realised when the body retried a refused heap. Fixed in `d7ae398`; the fallback build
+host then ran `1af5cb8` green — 140 files / 1 475 tests / 0 failed / 274.77 s — with the
+`build` step unconfirmed (the host dropped off the network while it ran).
+
+**Declared open.** No demography run this session, so `raiseWorth` / `raiseCostly` have
+no first numbers; the meso cost is still linear in the *nearby* acts, and a heap is not
+yet property.
 
 ### 2026-12-08, session 127 — the harness asks the world, and a band that builds stops dying for it (unit 5, opening)
 

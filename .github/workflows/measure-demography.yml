@@ -36,6 +36,14 @@ on:
         options:
           - ask
           - quiet
+      cycle:
+        description: "The nursing body's own cycle (body) or the calendar's as the control (fixed)"
+        required: true
+        default: 'body'
+        type: choice
+        options:
+          - body
+          - fixed
 
 permissions:
   contents: read
@@ -67,8 +75,13 @@ jobs:
           # a session reads a capacity claim against (session 127).
           args=(--days "${{ inputs.days }}" --seeds "${{ matrix.seed }}" --sample "${{ inputs.sample }}" --step "${{ inputs.step }}")
           if [ "${{ inputs.mind }}" = "quiet" ]; then args+=(--quiet); fi
+          # `cycle=fixed` is the control of session 129: the same tree, the same
+          # seed and the same band with the amenorrhoea put back on the weaning
+          # date, so the run that reads the body's own cycle and the run that reads
+          # the calendar's differ in one mechanism and in nothing else.
+          if [ "${{ inputs.cycle }}" = "fixed" ]; then args+=(--old-cycle); fi
           npx tsx scripts/measure-demography.ts "${args[@]}" \
-            | tee "demography-${{ inputs.mind }}-${{ matrix.seed }}.log"
+            | tee "demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
         run: |
           set -euo pipefail
@@ -80,6 +93,6 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: demography-${{ inputs.mind }}-seed-${{ matrix.seed }}
-          path: demography-${{ inputs.mind }}-${{ matrix.seed }}.log
+          name: demography-${{ inputs.mind }}-${{ inputs.cycle }}-seed-${{ matrix.seed }}
+          path: demography-${{ inputs.mind }}-${{ inputs.cycle }}-${{ matrix.seed }}.log
           retention-days: 30

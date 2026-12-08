@@ -8905,6 +8905,20 @@ changed*, is not demonstrated yet. The next unit is the one session 126 declared
 ground accepted it**, because a rule can be adopted today at a real cost with no
 measured return.
 
+**Status (2026-12-08, sessions 128 and 129).** Session 128 closed that debt — adoption
+now weighs the lee's returned kcal against the errand's fuel (§"Session 128", D29–D31).
+Session 129 removed the **constant inside the birth interval** (`WEAN_DAYS` read as the
+*length* of lactational amenorrhoea) and made the amenorrhoea a predicate on the mother's
+own store (§"Session 129", D32–D35); with `--old-cycle` as the control on the same tree,
+1 000 days on seed 1234 give **8 births / 24 living** against **5 / 22**, and the extra
+life costs one (an infant that starved while its cohort's mothers conceived again). Unit
+5's clause is therefore **reachable and pointed in the right direction but still not
+closed**: the ground was never scaled in the comparison, the run is one seed and the
+quiet arm, and the overlap between a pregnancy and a lactation is the next defect the
+measurement exposed (it has no price in the model). The next unit is that overlap, or the
+ask-arm run across seeds — whichever the owner prefers; both are measurement and
+mechanism, neither is a constant.
+
 ## Session 122 — the demography verdict: equilibrium, and the brake is the pool (2026-12-07)
 
 **What this session is.** Unit 1 of §"The real-world programme (canonical,
@@ -9762,3 +9776,118 @@ record is what goes on trial, the heap stays a heap.
   `npm run build` step could not be confirmed because the host stopped answering on
   port 22 while it ran. The columns `leeKcalReturned` / `raiseWorth` / `raiseCostly`
   / `raiseAdoption` exist and await a run that needs Actions.
+
+## Session 129 — a nursing body's cycle returns from her own store, and the weaning is only its ceiling (2026-12-08)
+
+**What this session is.** The last constant standing between the band and its ground.
+Session 122 measured the brake on the band and named it *arithmetic*: a birth removed
+its mother from the pool for **280 days of gestation + 730 days of lactational
+amenorrhoea ≈ 2.8 years**, so a band holding 2–5 adult women could not produce more
+than about one child every 2.8 years whatever its ground carried. The verdict was
+honest and the arithmetic was wrong in one specific way: **the 730 days were a
+constant in `params.ts`** (`WEAN_DAYS` used as *the length* of the amenorrhoea), so no
+abundance of food, no heap, no herd and no better-fed mother could shorten the
+interval. Unit 5 asks for *a curve that rises because the world changed, not because a
+constant moved* — and with that constant sitting inside the interval, the clause was
+**structurally unreachable**, not merely unmeasured. Session 128 wrote the sentence
+this session acts on: *"changing the length of lactational amenorrhoea is a world
+decision that needs its own unit and its own measurement."*
+
+**D32 — the amenorrhoea is a state of the body, and `WEAN_DAYS` is its ceiling, not
+its length.** `amenorrhoeaOver(body, tick)` is true when the body is not nursing, or
+the weaning date has passed, or **both** of these hold: `AMENORRHOEA_MIN_DAYS` (365)
+of nursing have gone by *and* `reserveFraction(body) ≥ AMENORRHOEA_RESERVE` (0.55).
+`fertileNow` reads that function instead of `tick < nursingUntil`. Both numbers are
+measured human figures rather than dials: the median return of ovulation in a
+well-nourished nursing mother is 6–12 months (365 days is the conservative end), and
+suckling suppresses ovulation only while the mother is in energy balance — which is
+why her own fat reserve, the same `reserveFraction` her appetite and her frame are read
+from, is the second half of the rule. **No fertility constant was moved**: D7 stays
+binding — `CONCEPTION_HAZARD_PER_H`, `FERTILE_FROM_YEARS`, `FERTILE_TO_YEARS` and
+`CONCEPTION_MIN_RESERVE` are untouched, and the only thing that shortens the interval
+is food reaching a mother's store. The rule is not a dial turned toward more births:
+a thin mother is amenorrhoeic *longer* than under the old law is possible (she waits
+for the weaning), so the same change makes a starving band breed **slower**.
+
+**D33 — the birth is derived from the record, never stored a second time.**
+`nursedSince(body)` is `nursingUntil − WEAN_DAYS × WORLD.MINUTES_PER_DAY`: the date the
+snapshot keeps is the weaning, and the birth is that date minus the age it was written
+with. No new field, no snapshot migration, no second copy of a fact. The trade-off is
+declared rather than hidden: `WEAN_DAYS` becomes a **generation parameter of the
+amenorrhoea arithmetic**, so changing it reinterprets the nursing dates of the living —
+the alternative (a stored `bornAt` per nursing) would have duplicated what the record
+already means and needed a migration on every live body to buy nothing.
+
+**D34 — tandem nursing is allowed, and there is no second store of milk.** A recovered
+mother can conceive again while the first child is still at the breast, so two mouths
+can stand at one mother. `LACTATION_KCAL_PER_DAY` is therefore documented as what **one
+child** draws in a day, and every kcal of it is paid out of the mother's own
+`energyKcal`/`fatKcal` as any other transfer is — a body nursing two either eats for
+two or spends her reserve, and `nurse()` was **not** changed: no pooling of a daily
+budget between children (that was tried and reverted: it would starve a younger child
+to keep an older one, and it would invent a supply the world does not have). A second
+birth overwrites `nursingUntil` with the newest child's weaning date, and because
+`nursedSince` is derived, the amenorrhoea restarts from the new birth — which is what
+a body does.
+
+**The control arm, so the claim is falsifiable by the same instrument.** The demography
+harness takes `--old-cycle`: it sets `AMENORRHOEA_MIN_DAYS = WEAN_DAYS` before the run,
+which reproduces the old law exactly (the floor of days can then only be reached on the
+weaning date itself), so one tree, one seed and one band can be read **with the body's
+own cycle and with the calendar's** and differ in one mechanism and nothing else. It is
+a control of the instrument, **never a mode of the game**. The harness also splits the
+old `nursing` column into `amenorrhoea` (lactating, cycle not back) and `cycleBack`
+(lactating, store has returned her to the pool), because a flat band with `cycleBack`
+at zero is a band whose ground never fed its mothers, while the same band with
+`cycleBack` above zero and no conception is a mating or a window question instead.
+
+**The measurement, completed (D35).** Gateway off, `--quiet`, seed 1234, **1 000 simulated
+days** in two arms side by side on the fallback build host (7 065 s / 7 150 s of CPU —
+the same work): the arms are **bit-identical in every column to day 600**, then diverge
+exactly where the law says they must. The band's five first children are born between day
+300 and 400 in both arms; the five mothers hold a mean reserve of 0.85–1.00. From day 665
+the `AMENORRHOEA_MIN_DAYS` floor comes due for them: in the **body** arm **3 return to the
+pool and 3 conceptions land** (day 665–700), **2 more in 700–800**, all five mothers are
+`cycleBack` by day 800, and by the end of the run the band has **8 births, 24 living, 2
+dead**; in the **fixed** arm **no cycle comes back** (the same five stay amenorrhoeic to
+day 1 030, past the end of the run) and the band has **5 births, 22 living, 1 dead**. Same
+18 bodies, same ground, one constant put back: **+3 births and +2 living bodies**. The
+price is declared, not buried: the second death in the body arm is an **infant of 1.15 y
+with its energy store at 0** (hypothermia on an empty store — starvation first), taken in
+the 700–800 window, the same window in which three of the five nursing mothers conceived
+again. A child under `WEAN_DAYS` is still at the breast, so one store had to carry a
+pregnancy and a child. The harness records the dead, not their kin, so **the attribution
+is a hypothesis with a date, not a measurement**, and it is handed to the next
+measurement — but the fact that the extra birth is not free is why the net gain is +2 and
+not +3, and it is the honest shape of the mechanism: the rule prices nothing for the
+overlap between a pregnancy and a lactation, and the body pays it.
+
+**Audit verdicts of this session.** **Fixed**: the doc comment on `Body.nursingUntil`,
+which still said *"while a mother nurses, she does not conceive again"* — false since
+this session, and exactly the kind of comment a future session would have coded
+against; the demography harness's comment on the fertile pool ("neither pregnant nor
+still nursing" → "nor still amenorrhoeic"); and the test title that read *"or while
+nursing"* for a case that now means *the days after a birth*. **Kept**: `nurse()` and
+its per-child loop (see D34), `fertileNow` as the single fertility predicate,
+`WEAN_DAYS` as the child's weaning age. **Rewritten**: nothing wholesale. **Deleted**:
+nothing.
+
+**What this session does not do (declared, not hidden).**
+- **Unit 5's clause is still not *closed*.** It is now *reachable*, and the control arm
+  shows the direction (**8 births / 24 living against 5 / 22** at 1 000 days on one
+  seed), but a curve said to rise *with the ground* needs the ground scaled — the ask
+  arm across seeds — and one control on one seed is not that.
+- **The overlap between a pregnancy and a lactation has no price.** The body arm's second
+  death is an infant that starved while its cohort's mothers went back into the pool
+  (D35): the model lets a nursing mother conceive and gives her no rule for what happens
+  to the milk when she does. That is the next defect the measurement exposed, and naming
+  it is the first step of fixing it.
+- **The mind arm of the demography was not run on the fallback host.** The host has
+  four cores shared with a dozen unrelated services; the ask arm (session 127: 914 s on
+  a CI runner) does not fit in a session there, so the run is the `--quiet` arm — the
+  documented control (session 127) in which the ticker's group agreement runs and the
+  world's own questions are off. The mechanism under test is fertility, feeding and
+  stores, all of which the quiet arm exercises fully.
+- **No deploy.** GitHub Actions is still billing-blocked (2026-12-08), and an image is
+  only ever the one CI built and pushed to ghcr.io; nothing was built or tested on a
+  project machine, and the game host runs the revision session 119 deployed.

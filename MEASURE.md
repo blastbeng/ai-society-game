@@ -7,6 +7,173 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 129 — a nursing body's cycle returns from her own store (2026-12-08)
+
+- **Unit of work.** The one constant that made unit 5's clause unreachable: the
+  **length** of lactational amenorrhoea was `WEAN_DAYS` (730) in `params.ts`, so a
+  birth held its mother out of the pool for 280 + 730 days whatever her ground
+  carried. It is now a state of the body. Code and tests (**5 files, +180/−13**
+  between `47dd6a3` and `7c3c3d7`): `packages/world/src/body.ts` (`nursedSince`,
+  `amenorrhoeaOver`, `fertileNow` reading it, the `nursingUntil` contract rewritten,
+  **+48**), `packages/world/src/params.ts` (`AMENORRHOEA_MIN_DAYS` 365,
+  `AMENORRHOEA_RESERVE` 0.55, `LACTATION_KCAL_PER_DAY` documented per child,
+  **+26**), `packages/world/test/reproduction.test.ts` (**+67**, three new tests),
+  `scripts/measure-demography.ts` (`amenorrhoea` / `cycleBack` columns, `cycleLaw`,
+  `--old-cycle`, **+47**), `README.md` (the two parameter rows).
+- **The mechanism, in the two numbers it reads.** `amenorrhoeaOver(body, tick)` is
+  true when the body is not nursing, or the weaning date passed, or **both**
+  `AMENORRHOEA_MIN_DAYS` (365) of nursing have gone by *and*
+  `reserveFraction(body) ≥ AMENORRHOEA_RESERVE` (0.55). `fertileNow` asks it instead
+  of `tick < nursingUntil`. The birth the rule needs is **derived**, never stored:
+  `nursedSince(body)` = `nursingUntil − WEAN_DAYS × MINUTES_PER_DAY`, so no field and
+  no migration were added. No fertility constant was moved (D7): the interval is
+  shortened by food reaching a mother's store and by nothing else.
+- **What the tests pin** (`reproduction.test.ts`, `describe("a nursing body's cycle
+  returns from her own store, not from a date")`): (1) a recovered body is still
+  amenorrhoeic at `AMENORRHOEA_MIN_DAYS − 1` and fertile at `+1`, i.e. **before the
+  weaning** — `fertileNow` true; (2) a body whose reserve sits **above**
+  `CONCEPTION_MIN_RESERVE` (0.22) but **below** `AMENORRHOEA_RESERVE` (0.55) stays
+  amenorrhoeic at day 600 and is free at `WEAN_DAYS` — the store, not the calendar,
+  is what holds her; (3) the same body reads the same on every call and a body that
+  never nursed is free. The pre-existing test that pinned "a fresh birth is not
+  fertile" now writes a **newborn's** weaning date (`WEAN_DAYS × DAY`) instead of a
+  ten-day one, and its title says what it means (*"or in the days after a birth"*).
+- **The control arm.** `--old-cycle` sets `AMENORRHOEA_MIN_DAYS = WEAN_DAYS` before
+  the run, which reproduces the old law exactly: the floor of days can then only be
+  reached on the weaning date itself. It is a flag of the instrument, never a mode of
+  the game, and it is what makes the claim falsifiable by the same harness.
+- **The run** (fallback host, gateway off, `--quiet`, seed **1234**, **1 000 simulated
+  days, completed** in 7 092 s / 7 176 s of wall clock for the two arms, 100-day
+  samples, step 4 min, the last-resort tier of this file's
+  §"Hosts" — the game host, in a throwaway `node:22-bookworm-slim` container over a
+  work directory outside the stack, the two arms side by side at `--cpus=2`). The two
+  arms were **bit-identical in every column down to day 600** — which is what the
+  control must do: before the first birth there is no nursing body, so the two laws
+  cannot differ, and a divergence there would have meant the flag changed something
+  else. Then:
+
+  | day | arm | alive | nursing | amenorrhoea | **cycleBack** | conceived | pregnant | meanReserve |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 0 | body | 18 | 0 | 0 | 0 | 0 | 0 | 0.804 |
+  | 0 | fixed | 18 | 0 | 0 | 0 | 0 | 0 | 0.804 |
+  | 400 | body | 22 | 5 | 5 | 0 | 0 | 0 | 0.871 |
+  | 400 | fixed | 22 | 5 | 5 | 0 | 0 | 0 | 0.871 |
+  | 600 | body | 22 | 5 | 5 | 0 | 0 | 0 | 0.850 |
+  | 600 | fixed | 22 | 5 | 5 | 0 | 0 | 0 | 0.850 |
+  | 700 | body | 22 | 5 | 2 | **3** | **3** | **3** | 0.920 |
+  | 700 | fixed | 22 | 5 | 5 | **0** | **0** | **0** | 0.920 |
+  | 800 | body | 21 | 5 | 0 | **5** | **2** | **5** | 1.000 |
+  | 800 | fixed | 22 | 5 | 5 | **0** | **0** | **0** | 1.000 |
+  | 900 | body | 21 | 5 | 0 | **5** | **0** | **5** | 1.000 |
+  | 900 | fixed | 22 | 5 | 5 | **0** | **0** | **0** | 1.000 |
+
+  The run's own totals, from the summary row the harness prints after the last sample
+  (the samples stop at day 900 because the loop ends inside day 1 000; the totals do
+  not):
+
+  | arm | bornInRun | diedInRun | bodiesHeld | everLived | cpuSeconds |
+  | --- | --- | --- | --- | --- | --- |
+  | body | **8** | 2 | **24** | 26 | 7 065 |
+  | fixed | **5** | 1 | **22** | 23 | 7 150 |
+
+  **What the two rows say.** The band conceived **5 times in its first 300 days**, gave
+  birth to **5 children between day 300 and day 400** (`births` 5, `nursing` 5), and
+  from then on held **5 nursing mothers with a mean reserve of 0.85–0.92** — a third of
+  their fat capacity spare, i.e. well clear of `AMENORRHOEA_RESERVE` (0.55). At day
+  665 the floor of `AMENORRHOEA_MIN_DAYS` (365) came due for the first of them: in the
+  **body** arm **3 of the 5 mothers returned to the pool** (`cycleBack` 3), **3
+  conceptions landed** in the 600–700 window, and 3 were pregnant at the sample. In the
+  **fixed** arm — same ground, same reserve (0.92 in both), same bodies, same code —
+  **0 cycles came back and 0 conceptions landed**, because those five mothers are held
+  out of the pool until day 1 030, past the end of the run. This is the constant
+  leaving the birth interval, which is what unit 5's clause needed and could not have
+  had before.
+
+  **What the rest of the run says.** By day 800 **all five** of the first cohort's
+  mothers are back in the pool in the body arm (`amenorrhoea` 0, `cycleBack` 5, mean
+  reserve 1.00) and **2 more conceptions land** in the 700–800 window; the 3 conceived
+  at 665–700 are still pregnant at day 900 (`pregnant` 5, the 3 due around day 945–980
+  and the 2 later ones after the run). Nothing comes back in the fixed arm, where the
+  same five mothers stay amenorrhoeic to the end (`amenorrhoea` 5, `cycleBack` 0,
+  `pregnant` 0, reserve 1.00 — the ground fed them identically). The run totals are the
+  answer to the question this session exists to ask: **8 births against 5**, **24
+  living bodies against 22** at day 1 000 from the same 18 that started, at the same
+  cost in CPU (7 065 s against 7 150 s — the two arms are the same work).
+- **What this proves, and what it does not.** It proves the **interval is the body's**:
+  the pool a birth can come from is a function of what the ground fed the mothers, and
+  a well-fed nursing mother is fertile again a year after a birth instead of two — so
+  the same band on the same ground, with one constant put back, produces **3 fewer
+  births and 2 fewer living people** by day 1 000. It also shows a price, honestly:
+  the body arm's extra life cost one — `diedInRun` **2 against 1**, and the second is
+  an **infant of 1.15 years, water 0.844, energy 0** (hypothermia *on an empty store*,
+  i.e. starvation first), a child of the first cohort taken in the 700–800 window. The
+  mechanism the rule allows and does not price is the one the timeline points at: that
+  window is when 3 of the five nursing mothers conceived again, and a child under
+  `WEAN_DAYS` is still at the breast, so the same store had to feed a pregnancy and a
+  child. **The run does not attribute the death to a named mother** — the harness
+  records the dead, not their kin — so this stays a hypothesis with a date, not a
+  measurement, and attributing it is part of the next measurement. What it does show is
+  that the extra birth is not free, which is why the net gain is +2 and not +3. What
+  this still does **not** prove is a curve that rises *with the ground* over deep time
+  and several seeds (the fixed arm is the only control here, and one seed), nor that a
+  better-fed band grows faster than this one; that is the next measurement, and the
+  columns for it (`heaps`, `lee`, `hunts`) need the ask arm.
+- **What the run is not.** It is the `--quiet` arm: the ticker's group agreement runs
+  and the world's own deliberation turn is off (the documented control of session 127).
+  The ask arm costs ~2.5× (session 127: 914 s on a CI runner) and did not fit in a
+  session on a four-core host shared with the owner's other services, so the capacity
+  columns (`heaps`, `lee`, `hunts`) are 0 in this run **by construction** — the
+  mechanism under test is fertility, feeding and stores, which the quiet arm exercises
+  fully.
+- **Where it was verified** (2026-12-08, fallback build host, on the exact tree of
+  `7c3c3d7` — CI is billing-blocked, see README §6). `npm run typecheck` **green
+  across all seven projects**; `packages/world/test/purity.test.ts` **8 tests passed**;
+  the three new tests of `reproduction.test.ts` (`-t "cycle returns from her own
+  store"`) **3 passed, 17 skipped, 36.32 s**; `packages/world/test/reserve.test.ts`
+  **6 tests passed**. The **whole suite was not run** on this host: at ~10–20× a CI
+  runner's cost the 117 files did not fit in the session (12 files in 40 min,
+  `body.test.ts` alone 707 s), and this file's §"Hosts" declares that limit. **No image
+  was built** and nothing was deployed from this session.
+- **The four audits** (2026-12-08, on `7c3c3d7`).
+  - **Sandbox.** Strict `grep` (`\b(objectives?|quests?|missions?|victory|defeat|
+    achievements?|unlock(s|ed|ing)?|level up|game over|campaigns?|chapters?|endings?|
+    scores?|xp)\b`) over `packages/world/src`, `apps/server/src`, `apps/web/src`:
+    **27 hits, all legitimate** — eight are comments that *deny* the concept
+    (`structure.ts:97`, `params.ts:3025`, `sim.ts:1473`, `app.ts:1022`, `app.ts:1204`
+    "no rank that unlocks a conversation", `Memories.tsx:15`, `Drawers.tsx:290`,
+    `extinct.ts:4` "is not a game over"); thirteen are the **spawn candidate
+    ranking** (`spawn.ts` `score`, plus `types.ts` and `App.tsx` carrying it to the
+    World drawer); four are English prose containing "ending" (`fault.ts:206`,
+    `scar.ts:254`, `bodysprite.ts:799`, `i18n.ts:608`). This session added **no**
+    hit: the new code names no goal, and the chronicle renders no new user-facing
+    line. No state machine ends the world — the only terminal transition is a body's
+    `cause`. **Idle run**: the two demography arms below are an idle world by
+    construction — no player, no admin, no MCP, gateway off — and the chronicle grows
+    with the births and deaths the physiology produced (see *The run*).
+  - **Cap.** `grep` of `MAX_|_CAP\b|slice\(|\.limit\b`: **164** in
+    `packages/world/src`, **100** in `apps/server/src`, **75** in `apps/web/src` —
+    **the same totals as session 128**, so this session added no truncation of any
+    kind. The simulated state stays unbounded: the new rule is a predicate over two
+    existing fields, `nurse()` gained no counter, and nothing slices a band.
+  - **2D isometric.** Unchanged and re-read: `apps/web/src` imports `pixi.js` and
+    nothing else (no `three`, no `babylon`), the projection is the fixed 2:1
+    isometric of `render/iso.ts`, the camera pans/zooms/follows and has no rotation
+    or tilt. This session touched no renderer, no asset and no UI code.
+  - **Scale.** `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28, `ZOOM_LEVELS` 0.1 … 2,
+    `DEFAULT_ZOOM` 1 (0.75 on mobile), read through `bodyScreenPx()` which never
+    returns below 28 px at any level. Nothing this session touches the scale of a
+    body or the follow camera. No art gate was run: **no visual state changed** in
+    this session, so there is nothing new to compare against the style bible.
+- **Verdicts.** **Fixed**: the doc comment on `Body.nursingUntil` (*"while a mother
+  nurses, she does not conceive again"* — false since this session, and exactly the
+  sentence a future session would have coded against); the harness comment that
+  called the fertile pool "neither pregnant nor still nursing"; the test title that
+  said "or while nursing". **Kept**: `nurse()`'s per-child loop and its per-child
+  kcal (a shared daily budget was implemented, judged wrong — it would starve a
+  younger child and invent a supply — and reverted, D34); `fertileNow` as the single
+  fertility predicate; `WEAN_DAYS` as the child's weaning age. **Rewritten**:
+  nothing wholesale. **Deleted**: nothing.
+
 ### Session 128 — a heap is judged on the warmth its lee returned against the fuel its hours cost (2026-12-08)
 
 - **Unit of work.** The debt session 127 declared: *"Adoption still judges 'the

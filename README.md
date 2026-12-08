@@ -122,6 +122,33 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-08, session 129 — verified on the fallback build host, see §6):**
+**the last constant inside the birth interval is gone, so unit 5's clause is at last
+reachable.** Session 122 had named the brake as arithmetic — 280 days of gestation plus
+730 of lactational amenorrhoea — but the 730 was a **constant in `params.ts`**
+(`WEAN_DAYS` read as *the length* of the amenorrhoea), so no abundance of food, no heap
+and no better-fed mother could shorten it. The amenorrhoea is now a **state of the
+body** (`amenorrhoeaOver`, read by `fertileNow`): not nursing, or past the weaning, or
+**`AMENORRHOEA_MIN_DAYS` (365) of nursing gone by *and* `reserveFraction ≥
+AMENORRHOEA_RESERVE` (0.55)**. Both numbers are measured human figures (the median
+return of ovulation in a well-nourished nursing mother; suckling suppresses ovulation
+only while the mother is in energy balance), and **no fertility constant was moved**
+(D7) — the only thing that shortens the interval is food reaching a mother's own store,
+so a starving band now breeds **slower** than under the old law. The birth the rule needs
+is **derived** from the weaning date (`nursedSince`), so no field and no snapshot
+migration were added (D33); tandem nursing is allowed and there is no second store of
+milk (D34). The demography harness splits `amenorrhoea` / `cycleBack` and takes
+`--old-cycle`, which puts the old law back on the same tree — the control that makes the
+claim falsifiable. **Measured** (gateway off, 1 000 days, seed 1234, both arms side by
+side): identical to day 600, then **8 births / 24 living / 2 dead** with the body's cycle
+against **5 / 22 / 1** with the calendar's, from the same 18 bodies and the same ground,
+at the same CPU cost. The extra life cost one, and it is named: **an infant of 1.15 y
+with its energy store at 0** (starvation, then cold), taken in the very window in which
+three of the five nursing mothers conceived again — the mechanism is allowed and not
+priced, and the run does not attribute the death to a named mother, so it is declared
+as a hypothesis with a date and handed to the next measurement. **Unit 5's clause is not
+closed**: one seed, one control, and whether the curve rises *with the ground* across
+seeds is the next measurement.
 **Status (2026-12-08, session 128 — verified on the fallback build host, see
 §6):** a `create` rule is now adopted on the **energy it returns**, not on the
 fact that the ground accepted the heap. Yesterday's declared debt — "adoption
@@ -1452,6 +1479,22 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 129 was verified on the fallback build host (2026-12-08) — not in CI,
+which is blocked for this repository.** On the exact tree of `7c3c3d7`: `npm run
+typecheck` **green across all seven projects**, `packages/world/test/purity.test.ts`
+**8 tests passed**, the three new tests of `packages/world/test/reproduction.test.ts`
+(`describe("a nursing body's cycle returns from her own store, not from a date")`)
+**3 passed / 17 skipped / 36.32 s**, and `packages/world/test/reserve.test.ts` **6 tests
+passed**. The **whole suite was not run here**: the host is ~10–20× a CI runner and the
+117 files did not fit in a session (12 files in 40 min, `body.test.ts` alone 707 s). The
+unit is **the end of the constant inside the birth interval** — the amenorrhoea is now a
+predicate on the mother's own store, with `--old-cycle` as a control on the same tree —
+and the measurement is 1 000 simulated days on seed 1234 in two arms: **8 births / 24
+living** against **5 births / 22 living**, at the same CPU cost, with the price declared
+(an infant of
+1.15 y that starved in the window where three nursing mothers conceived again). See
+`MEASURE.md` §"Session 129". No image was built and nothing was deployed: the game host
+keeps running the revision session 119 deployed.
 **Session 128 was verified on the fallback build host (2026-12-08) — not in CI,
 which is blocked for this repository.** CI refused every job of run `48032005619`
 (`d7ae398`) and of the documentation commit after it, in under five seconds each,
