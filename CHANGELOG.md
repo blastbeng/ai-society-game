@@ -11,6 +11,30 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Rewritten again (2026-12-08, session 133 — **verified on the game host, in a throwaway
+  container, CI billing-blocked**): **the fauna's masses, its layering and its head-on view.**
+  The owner had asked the same thing twice — *"gli animali sembrano brutti, intendo graficamente"* —
+  and a rework that has to be asked for twice was not enough. Session 132 had made every animal
+  **one silhouette**; this session found what one silhouette still got wrong. **The chest had no
+  width** (`Morphology.width`, 0.30–0.66 of a shoulder height: a gazelle is narrow, a bison as wide
+  as it is deep), so head-on every animal was a pipe. **The head-on neck was drawn at half its
+  length**, so a front view stood over its own profile and read as a llama; `END` is rebuilt around
+  a foreshortened neck (`axis` 0.14, `rise` 0.34, `headGrow` 1.22) and a small yaw (`HEAD_BIAS`
+  0.35) so the muzzle is a wedge and never a badge. **The masses were painted in the wrong order**,
+  and since the ink pass strokes every mass before any fill, a mass painted after another keeps its
+  stroke across it — that line is the seam. The neck now goes down before the trunk, the cheek
+  before the skull, the ears and horns before the head, and the **chest over all four legs** (a
+  quadruped's front legs are *behind* its chest: body-then-legs was a table with a bag on it). The
+  trunk shares **one** ramp (body, neck, head, mane) so a shoulder is one coat, and `rampOf` lights
+  each mass along its **minor axis** (a leg is round, not striped). The tail was gated on `bushy`,
+  so the **lion and the boar walked tailless** and the lion read as a lamb. The far pair of legs in
+  the end views was drawn 0.6–1.5 px *below* the ground (`hare/front: expected 0.69 < 0.23`, red) —
+  the sign, not the art. **Measured**: end/profile height **0.83–1.16**, front width/height
+  **0.41–0.93** (the old totem stood at 0.15), stature **0.93–1.42**. `apps/web/test/faunaart.test.ts`
+  grows to **17 tests** (the end view is not a totem, the masses are laid down in a seamingless
+  order, every trunk mass carries a ramp, every animal with a tail has one); `npm run typecheck`
+  exit 0; **apps/web 42 files / 400 tests, exit 0**; five sheets are archived in
+  `docs/verification/` (`fauna-*-133.png`), painted by the real modules.
 - Rewritten (2026-12-08, session 132 — **verified on the game host, in a throwaway
   container, CI billing-blocked**): **the fauna is one silhouette built from a body.**
   The owner, looking at the live game: *"puoi migliorare anche la fauna? inoltre gli

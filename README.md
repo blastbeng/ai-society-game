@@ -1499,6 +1499,32 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 133 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI.** The owner repeated the same report a session later (*"gli
+animali sembrano brutti, intendo graficamente"*), which is the diagnosis: a rework asked for
+twice was not finished. This session gave the trunk a **chest width** (`Morphology.width`,
+0.30–0.66 of a shoulder height — head-on, every animal had been a pipe), rebuilt the
+foreshortened **end views** (`END`: `axis` 0.14, `rise` 0.34, `headGrow` 1.22, `nearLeg`/
+`farLeg`, `HEAD_BIAS` 0.35), fixed the **painting order** that left the ink stroke of one mass
+lying across another (neck before trunk, cheek before skull, ears and horns before the head,
+chest over all four legs), made the trunk share **one** lit ramp and each mass lit along its
+own minor axis, and gave the **lion and the boar their tails** back (`bushy` is fat, not
+existence). A test caught a real bug: the far pair of legs was drawn 0.6–1.5 px **below the
+ground**. End views measure **0.83–1.16** of the profile height and front width/height
+**0.41–0.93** (was 0.15 — a totem). CI is still billing-blocked (the runs on the two previous
+sessions' commits, `48159462250` and `48137510087`, were refused with *"recent account payments
+have failed or your spending limit needs to be increased"*), so the gate ran on
+`192.0.2.10` in a `node:22-bookworm-slim` container (`--cpus=3 --memory=2g`,
+`/storage/build/ais-check-133`, never the stack). On the final tree: `npm run typecheck` **exit
+0 on all seven projects**, `faunaart.test.ts` **17 passed / 0 failed**, and the **whole web
+suite — 42 files, 400 tests, 107 s, exit 0**. The whole-repo suite was started twice and had
+not finished after 15 minutes on a 3-CPU container (CI shards it into four); `faunaart` is
+imported by `world.ts` and its own test only (`grep`), so the web suite is the complete gate
+for this diff. Five sheets painted by the **real modules** are in
+`docs/verification/fauna-sheet-133.png`, `-front-`, `-closeup-`, `-meadow-1x-`, `-meadow-2x-`.
+**No deploy**: no image of this commit exists on GHCR until CI runs. See `MEASURE.md`
+§"Session 133". Declared limits of the drawing: no fur texture (coats are smooth ramps, and
+`dapple` is the only pattern), and the camel's profile is the weakest silhouette of the eleven.
 **Session 132 was verified on the game host, in a throwaway container (2026-12-08) —
 the last resort of §7, not CI.** The owner's second report from the live game (*"gli
 animali sembrano brutti"*): the fauna painter was rewritten as pure geometry painted

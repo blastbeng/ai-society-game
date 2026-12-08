@@ -805,7 +805,7 @@ reads as a UI rule); identical grain for two substances.
 
 **Verification.** `apps/web/test/face.test.ts` asserts the split (body tones, distinct grains,
 cover precedence, tint). Captures: `docs/verification/face-substance-*.png`.
-## 20. Animals are drawn from their own bodies (2026-12-07, session 123; rewritten 2026-12-08, session 132)
+## 20. Animals are drawn from their own bodies (2026-12-07, session 123; rewritten 2026-12-08, sessions 132 and 133)
 
 An animal is a **2D isometric sprite at the scale the simulation has**, painted by the same
 palette, the same ink and the same shadow rule as a person. Nothing is enlarged to be seen and
@@ -818,7 +818,8 @@ tall as a person (63 px), a camel a head above one (67 px). The legibility floor
 for **people**; an animal is as big as it is.
 
 **Morphology, not a character sheet.** `ANIMAL_ART` (`apps/web/src/render/faunaart.ts`) holds, per
-species, coat/dark/light tones, torso length and depth, leg length and thickness, neck, head, ear,
+species, coat/dark/light tones, torso length, depth and **width (the chest across the shoulders)**,
+leg length and thickness, neck, head, ear,
 horn length and sweep (`none`/`short`/`antler`/`curved`), hump, tail and bushiness, **`ruff`
 (`none`/`shoulder`/`head`)** and dapple — all as multiples of the shoulder height. It is a table of
 **bodies** (the same kind as `FAUNA_SPECIES`), never a name or a culture; its numbers are tunes
@@ -835,13 +836,38 @@ patch of another colour.
 
 **Three views, eight directions, and the view is foreshortened.** `animalView` uses the person's
 grammar: east and west are profiles (west mirrored), the southern diagonals the front, the
-northern ones the back. A front or back view is **the same animal seen down its own axis**, in
-five constants (`END`): the barrel is narrower than deep (0.68), the skull is a tall oval and not a
-disc (`skull` 1.45, `skullWide` 0.8 — a round head with two round ears is a teddy bear), only a
-foreshortened part of the neck is drawn (`neck` 0.62, `base` 0.58, `drop` 0.18). `turn` (−1/0/+1
-from the octant) makes it a **three-quarter**: head to one side, one ear and one eye the ones you
-see, the muzzle round the corner. A head-on antler spreads wide and stays low, because a beam grows
-up and back.
+northern ones the back. A front or back view is **the same animal seen down its own axis**, in the
+constants of `END`: a barrel `width` (the species' own chest across the shoulders, 0.30–0.66 of a
+shoulder height) and a `depth` it is never as wide as; `axis` 0.14, the sliver of the back seen
+above the withers (the isometric projection would show three quarters of a shoulder height of
+back, and a sprite drawn that way faces the camera half again as tall as it stands); `skull` 0.8
+and `headGrow` 1.22 (a head-on head is a third of a chest, five pixels at the default zoom, and the
+oldest honest cheat of sprite art is to keep it a head); `rise` 0.34, because a head-on neck leans
+*towards* the viewer and what is on the paper is almost nothing — a neck drawn at its profile
+length is the llama, and every animal becomes a llama; `nearLeg` 0.6 and `farLeg` 0.95, so four
+legs are spread across the chest and not stacked in its middle. `HEAD_BIAS` 0.35 gives a dead-on
+heading a small yaw of its own, so the muzzle is always a wedge: `turn` (−1/0/+1 from the octant)
+then makes the view a **three-quarter**. A head-on antler spreads wide and stays low, because a
+beam grows up and back.
+
+**Layering is anatomy, and it is what removes the seams.** Every mass carries its own ink stroke,
+and the ink pass runs before any fill; so a mass painted *after* another keeps its stroke lying
+across it — the dark line where two shapes meet. The rules that follow from that: the **neck goes
+down before the trunk** (profile and end views), so the chest covers its root; the **cheek before
+the skull**, so only the jowl hangs below the jaw; the **ears and horns before the head**, so the
+skull covers their roots instead of drawing a line across the face; the **chest over all four
+legs** (a quadruped's front legs are *behind* its chest — a body with legs painted over it is a
+table with a bag on it); and the **tail after the body** in the back view. The trunk (body, neck,
+head, mane) shares **one** ramp computed over the whole trunk's box, so an overlapping neck and
+shoulder are one coat and not two tones that meet.
+
+**Every mass is lit, and lit along its own grain.** A `Shape` carries `grad {light, dark}` and a
+`part` (`body`/`leg`/`hoof`/`head`/`neck`/`ear`/`horn`/`tail`/`mane`/`shade`). `rampOf` orients the
+gradient across the mass's **minor axis**: a wide mass is lit from above, a tall one from the left
+like a cylinder, so a leg is round rather than striped light-on-top and a flank is a flank. The
+light lives on the rim (stop at 0.26, a dark stop at 0.68): a ramp a third of the way to white over
+the whole flank bleaches the animal, and a bleached animal on saturated grass looks like a
+paper cut-out. No mass of a creature is painted in one flat colour.
 
 **The frame is measured, never guessed.** `animalFrame` reads `animalBounds` (the union over the
 four stride phases and all three turns), adds one ink stroke of margin and memoises. A frame built
@@ -854,20 +880,33 @@ fixed dark disc.
 
 **Walk cycle.** Four frames per stride from the herd's own phase; legs swing in antiphase, only the
 swinging leg leaves the ground, a knee bends and the ankle carries a foot of its own shape — the
-hoof's lowest point is the ground, so no animal floats or sinks. A standing animal has still legs,
-and no two animals of a herd are flush (per-animal step and depth jitter).
+hoof's lowest point is the ground, so no animal floats or sinks. In the end views the far pair
+stands `-BL` **up** the paper (farther ground is higher on the screen; a foot pushed down the paper
+is a foot sunk into the tile). A standing animal has still legs, and no two animals of a herd are
+flush (per-animal step and depth jitter).
 
-**Forbidden.** A part outlined on its own; a generic animal silhouette reused across species; a
-front view that draws the whole neck (every animal becomes a llama); a shadow ellipse under a
-bison; an animal scaled to fit a frame; an animal drawn without its biome's own coat tones; a herd
-drawn with legs marching in lockstep.
+**The tail is anatomy, not decoration.** `tail` is the length and `bushy` is how fat it is — never
+whether there is one. The lion and the boar used to walk tailless, and a tailless lion reads as a
+lamb: every species with a tail in its biology gets one, and a low `bushy` adds the tuft at the
+tip.
 
-**Verification.** `apps/web/test/faunaart.test.ts` (14 tests: the drawing is pure and
+**Forbidden.** A part outlined on its own; a mass painted flat; a mass painted *over* a mass whose
+root it must cover (neck over trunk, ear over skull, legs over chest); a generic animal silhouette
+reused across species; a front view that draws the whole neck (every animal becomes a llama); a
+front view narrower than a third of its own height (a pipe); a shadow ellipse under a bison; an
+animal scaled to fit a frame; an animal drawn without its biome's own coat tones; a herd drawn with
+legs marching in lockstep.
+
+**Verification.** `apps/web/test/faunaart.test.ts` (17 tests: the drawing is pure and
 deterministic, the frame contains every polygon at 1× and 2× over three sizes, three views and all
 three turns, the feet stand on the floor, the legs swing while the head stays, the end view is the
-profile's animal and not a llama, the morphology adds up to a stature) plus
-`packages/world/test/fauna.test.ts` and the sheets in `docs/verification/`
-(session 123 and, rewritten, session 132).
+profile's animal and not a llama **and not a totem** (front width/height above 0.36), the masses
+are laid down in an order that leaves no seam (neck before body, ear before head) and every trunk
+mass carries a ramp, every species has a chest width and every animal with a tail has one, the
+morphology adds up to a stature) plus `packages/world/test/fauna.test.ts` and the sheets in
+`docs/verification/` (session 123; rewritten in session 132; **`fauna-sheet-133.png`,
+`fauna-front-133.png`, `fauna-closeup-133.png`, `fauna-meadow-1x-133.png`,
+`fauna-meadow-2x-133.png`** in session 133).
 
 ## 21. A heap is a pile of tipped earth (2026-12-08, session 131)
 

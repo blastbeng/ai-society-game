@@ -7,6 +7,66 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 133 — the fauna's masses, layering and head-on view (2026-12-08)
+
+- **Unit of work.** The same report from the live game, repeated verbatim one session after
+  its rework: *"puoi migliorare anche la fauna? inoltre gli animali sembrano brutti, intendo
+  graficamente."* Under §"Refactoring, rework and assuming nothing" a rework that has to be
+  asked for twice is not finished work, so this session re-read the sheets of session 132
+  and named what a single silhouette still got wrong: the **torso had no width** (a head-on
+  animal was a pipe), the **head-on neck was drawn at half its length** (a front view stood
+  over its own profile — the llama), the **masses were painted in an order that leaves the
+  ink stroke of one lying across another** (the seam), and the **tail was gated on
+  `bushy > 0.45`** (the lion and the boar walked tailless, and a tailless lion reads as a
+  lamb). Two files touched: `apps/web/src/render/faunaart.ts` and
+  `apps/web/test/faunaart.test.ts`. The public API, the frame device, the ink pass, the
+  shadow and the scale are unchanged; `world.ts` did not move.
+- **What changed, and what was measured for it.**
+  - `Morphology.width` — the chest across the shoulders in shoulder heights, a different
+    measurement from `depth`. Range across the table **0.30 (gazelle) – 0.66 (bison)**; the
+    stature `leg + depth + hump` stays **0.93–1.42** inside `[0.85, 1.45]`.
+  - `END` rebuilt around a foreshortened neck: `axis` 0.18 → **0.14**, `rise` 0.8 → **0.34**,
+    `headGrow` 1.16 → **1.22**, `skull` 0.8, `nearLeg` 0.6, `farLeg` 0.95, `HEAD_BIAS` 0.35.
+    Measured over all eleven species: **end view / profile height 0.83–1.16** (the boar is
+    the worst, its head being level with its back; a llama-shaped drawing is above 1.5) and
+    **front width/height 0.41–0.93** (the old totem stood at 0.15).
+  - Layering, with one reason: the ink pass strokes every mass *before* any fill, so a mass
+    painted later keeps its stroke across the earlier one. Neck before trunk, cheek before
+    skull, ears and horns before the head, the chest **over all four legs** in the end views,
+    the tail after the body from behind. Pinned by a test on `part` order.
+  - One shared trunk ramp (body + neck + head + mane) computed over the trunk's box, and
+    `rampOf` lighting each mass along its **minor axis** (wide mass from above, tall mass from
+    the left like a cylinder).
+  - The tail draws whenever `tail > 0.02`, its width from `bushy`, with the tuft when
+    `bushy < 0.35`.
+  - **Found by the test and not by the eye:** the far pair of legs in the end views was drawn
+    with `+BL`, i.e. **0.6–1.5 px below the ground line** (red: `hare/front bottom: expected
+    35.15 ≤ 35`, `hare/front: expected 0.69 < 0.23`). The sign is now `−BL`.
+- **Frames still follow the drawing** (probe on the final tree, texels at 1×): deer profile
+  `96×89` / front `55×76`, reindeer `86×83` / `55×70`, bison `123×85` / `58×90`, camel
+  `160×120` / `50×112`, wolf `63×41` / `30×40`, hare `25×21` / `22×23`.
+- **The five sheets** (`docs/verification/fauna-sheet-133.png`, `fauna-front-133.png`,
+  `fauna-closeup-133.png`, `fauna-meadow-1x-133.png`, `fauna-meadow-2x-133.png`): every
+  species in four views at 1×; the eleven front views at 2.4×; deer, camel, bison, lion, wolf
+  and hare at 3×; and the meadow — the whole cast plus an adult standing on isometric ground
+  at **1× and 2×**, the animal's own plan-view shadow tinted the way the renderer tints it.
+  Painted in Chromium by the real modules bundled with `esbuild` in the gate container, and
+  served from the running web container for the length of the check only.
+- **Host and gate.** CI is still billing-blocked (the runs on the two previous sessions'
+  commits, `48159462250` and `48137510087`, were refused in 3–5 s with *"the job was not
+  started because recent account payments have failed or your spending limit needs to be
+  increased"*), so the gate ran as the documented last resort — **game host `192.0.2.10`,
+  a throwaway `node:22-bookworm-slim` container** (`--cpus=3 --memory=2g`) over
+  `/storage/build/ais-check-133`, never the running stack. On the final tree:
+  `npm run typecheck` (all seven projects) → **exit 0**; `vitest run
+  apps/web/test/faunaart.test.ts` → **17 passed / 0 failed**; `vitest run apps/web/test` →
+  **42 files, 400 tests, all passed, 107 s, exit 0**. The whole-repo suite was started twice
+  and both runs were still going after 15 minutes on a 3-CPU container (it is the same
+  simulation suite CI shards into four); the fauna is imported by `apps/web/src/render/world.ts`
+  and by its own test only (`grep`), so the web suite is the complete gate for this diff.
+- **Cap audit** on the two touched files: no `MAX_`, no `slice(` beyond the colour parser, no
+  budget; the only cache is `frameCache`, unchanged.
+
 ### Session 132 — the fauna is one silhouette built from a body (2026-12-08)
 
 - **Unit of work.** An owner's report from the live game: *"puoi migliorare anche la

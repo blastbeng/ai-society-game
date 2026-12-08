@@ -10166,3 +10166,74 @@ GHCR). No new species: the table is unchanged in composition, only in proportion
 are still the weakest face of the drawing — the camel head-on reads rounder than a camel — and
 that is declared in the README rather than dressed up. Nothing in the simulation changed: this is
 a drawing, and it says so.
+
+**Session 133 — the same request again, which was the diagnosis.** The owner repeated it verbatim
+(*"puoi migliorare anche la fauna? inoltre gli animali sembrano brutti"*). A rework that has to be
+asked for twice was not enough, so the sheets of session 132 were re-read and two defects were
+named that the first pass had not touched.
+
+**D44 — a mass is a ramp, and it carries its part (binding, 2026-12-08).** Every `Shape` now has
+`grad {light, dark}` and `part: 'body'|'leg'|'hoof'|'head'|'neck'|'ear'|'horn'|'tail'|'mane'|'shade'`.
+A mass painted in one flat colour is a paper cut-out; every mass of an animal's body is lit. The
+labels are also what lets a test say *where* a mass is in the drawing (this session's layering
+tests read them).
+
+**D45 — the ramp follows the mass's minor axis (binding, 2026-12-08).** `rampOf` measures the
+shape's own box — the union of the trunk's when it is handed one — and lights a wide mass from
+above and a tall mass from the left, like a cylinder. The old ramp always ran corner to corner, so
+every leg was light on top and dark at the bottom, striped instead of round.
+
+**D46 — the neck and the trunk are one coat (binding, 2026-12-08).** The body, the neck, the head
+and the mane are painted with **one** gradient computed over the whole trunk's box. Two ramps
+meeting at a shoulder is a visible tone break — the "balloon animal" seam, in colour this time.
+
+**D47 — a chest has a width, and it is anatomy (binding, 2026-12-08).** `Morphology.width` is the
+chest across the shoulders, in shoulder heights (gazelle 0.30 … bison 0.66), a different
+measurement from `depth`: a bear and a bison are as wide as they are deep, a gazelle and a camel
+are narrow. Without it the end views had no body of their own to be wide with, and every animal
+head-on was a pipe.
+
+**D48 — the head-on animal is a body with a head on it (binding, 2026-12-08).** `END` is rebuilt
+around the foreshortened neck: `axis` 0.14 (the sliver of back above the withers), `rise` 0.34 (a
+head-on neck leans *towards* the camera, so on the paper it is almost nothing), `headGrow` 1.22,
+`skull` 0.8, `nearLeg` 0.6, `farLeg` 0.95, and `HEAD_BIAS` 0.35 so a dead-on heading is drawn with
+a small yaw of its own and the muzzle is a wedge. **Measured**: end view / profile height
+**0.83–1.16** for all eleven species (the boar is the worst: its head is level with its back),
+front width/height **0.41–0.93** — no species below a third of its own height, where the old totem
+stood at 0.15.
+
+**D49 — layering is anatomy, and it is what removes a seam (binding, 2026-12-08).** The ink pass
+strokes every mass before any fill, so a mass painted after another keeps its stroke lying across
+it. Consequence, now enforced by test: the **neck is painted before the trunk** (its root is
+covered by the chest), the **cheek before the skull** (only the jowl hangs below the jaw), the
+**ears and horns before the head** (their roots are under the skull, and an ear painted over the
+face draws a line across it), the **chest over all four legs** in the end views (a quadruped's
+front legs are behind its chest; the body-then-legs order was a table with a bag on it), and the
+**tail after the body** from behind.
+
+**D50 — `bushy` is how fat a tail is, never whether there is one (binding, 2026-12-08).** The lion
+and the boar walked tailless because the tail was gated on `bushy > 0.45`, and a tailless lion
+reads as a lamb. Every species with a tail in its biology now gets one; a low `bushy` adds the tuft
+at the tip.
+
+**Found by the test, not by the eye:** the far pair of legs in the end views was drawn with
+`+BL` and stood 0.6–1.5 px **below** the ground line (`hare/front: expected 0.69 < 0.23`, red). The
+sign is now `-BL`: farther ground is higher on the screen.
+
+**Verdicts of the audit.** **Rewritten**: `END`, `endGeometry`'s body/neck/head/leg order and
+proportions, the profile's neck and cheek order, `rampOf`, the tail builder, the lion's mane, the
+round ear, `ANIMAL_ART`'s `width` column and the hump dip. **Kept**: the public signature, the
+two-pass ink device, the measured frame, `animalView`, the plan-view shadow, the walk cycle and the
+scale. **Deleted**: nothing public.
+
+**Measured** (`tsx` probes on the final tree, game host, throwaway `node:22-bookworm-slim`, CI
+refused for billing): stature **0.93–1.42** inside `[0.85, 1.45]`; chest width **0.30–0.66**;
+end/profile height **0.83–1.16**; front width/height **0.41–0.93**; frames still follow the
+drawing (deer profile `96×89`, front `55×76`; camel profile `160×120`, front `50×112`; bison
+`123×85` / `58×90`). Gate: `npm run typecheck` (all seven projects) exit 0, `faunaart.test.ts`
+**17/17**, **apps/web suite 42 files / 400 tests, exit 0**.
+
+**What this session does not do (declared, not hidden).** No deploy (CI billing-blocked, no image on
+GHCR). No new species. No fur texture: the coats are still smooth ramps, and dapple is still the
+only pattern — a texture pass is a unit of work of its own. The camel's profile is the weakest
+silhouette of the eleven and is declared in the README. Nothing in the simulation changed.
