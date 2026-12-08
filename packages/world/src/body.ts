@@ -191,8 +191,13 @@ export interface Body {
    */
   carriedBy: string | null;
   /**
-   * While a mother nurses, she does not conceive again: lactational amenorrhoea
-   * is the body's own spacing, and it is why a band does not double in a season.
+   * The date this body's milk stops being the food of the child she bore: a
+   * weaning age past the birth, written when the child arrives. It is how long
+   * the child may draw, not how long the mother is out of the pool — the
+   * amenorrhoea is read from her body (`amenorrhoeaOver`), because a mother whose
+   * own store has come back ovulates again while the first child still nurses,
+   * and one who never recovers waits for this date. Both facts are the body's,
+   * and it is why a band's spacing answers its ground and not a constant.
    */
   nursingUntil: number | null;
   /** Glycogen store, kcal. Depletes in about a day; that is what hunger is. */
@@ -5268,6 +5273,37 @@ export function inFertileWindow(body: Body, tick: number): boolean {
 }
 
 /**
+ * When the nursing that a body's `nursingUntil` records began: the weaning date
+ * the record holds, minus the weaning age it was written with. It is derived and
+ * never stored, because the date is what the world keeps and the birth is what
+ * the date means.
+ */
+export function nursedSince(body: Body): number | null {
+  if (body.nursingUntil == null) return null;
+  return body.nursingUntil - BODY.WEAN_DAYS * WORLD.MINUTES_PER_DAY;
+}
+
+/**
+ * Whether the amenorrhoea of a nursing body is over — read from her own body.
+ *
+ * A body that is not nursing is not amenorrhoeic. A nursing body's cycle returns
+ * when the weaning comes (no more suckling) **or** when two things are true at
+ * once: `AMENORRHOEA_MIN_DAYS` of nursing have passed and her fat reserve has
+ * come back above `AMENORRHOEA_RESERVE`. The second half is why this is a
+ * physiological state and not a calendar: a body in energy deficit does not
+ * ovulate however long it nurses, so a band's food decides the interval and the
+ * constant is only its floor.
+ */
+export function amenorrhoeaOver(body: Body, tick: number): boolean {
+  if (body.nursingUntil == null) return true;
+  if (tick >= body.nursingUntil) return true;
+  const since = nursedSince(body);
+  if (since == null) return true;
+  if (tick - since < BODY.AMENORRHOEA_MIN_DAYS * WORLD.MINUTES_PER_DAY) return false;
+  return reserveFraction(body) >= BODY.AMENORRHOEA_RESERVE;
+}
+
+/**
  * Whether a body could conceive or father a child *now*. It is derived, never
  * stored: age, health, reserve, an existing pregnancy and the body's own
  * lactational amenorrhoea are the whole rule. Nothing here knows about a pair, a
@@ -5280,7 +5316,7 @@ export function fertileNow(body: Body, tick: number): boolean {
   if (body.health < BODY.CONCEPTION_MIN_HEALTH) return false;
   if (body.sex === 'female') {
     if (reserveFraction(body) < BODY.CONCEPTION_MIN_RESERVE) return false;
-    if (body.nursingUntil != null && tick < body.nursingUntil) return false;
+    if (!amenorrhoeaOver(body, tick)) return false;
   }
   return true;
 }
@@ -5518,6 +5554,12 @@ function nurse(bodies: Body[], tick: number, dtMinutes: number): void {
   const byId = new Map<string, Body>();
   for (const b of bodies) byId.set(b.id, b);
   const day = dtMinutes / WORLD.MINUTES_PER_DAY;
+  // A mother whose own store has recovered can give birth again before the first
+  // child is weaned, so two mouths can stand at one breast. There is no second
+  // store and no milk made out of nothing: each child draws what its own store
+  // holds, and every kcal of it is paid out of the mother's `energyKcal`/`fatKcal`
+  // as any other transfer is — a tandem-nursing body simply eats for two or
+  // spends her reserve, and the loop below is the same one it always was.
   for (const child of bodies) {
     if (child.cause || !child.motherId) continue;
     if (ageDaysAt(child, tick) > BODY.WEAN_DAYS) continue;

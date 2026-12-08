@@ -667,9 +667,10 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `CYCLE_DAYS` / `OVULATION_DAY` / `OVULUM_VIABLE_DAYS` | `29.53` / `14.5` / `1.5` | the cycle is counted from the body's own `bornAt`, never from a global calendar |
 | `MATING_DISTANCE_TILES` / `CONCEPTION_HAZARD_PER_H` | `2.2` / `0.006` | company: per-hour hazard while a fertile man is within reach (deterministic `hash4`) |
 | `CONCEPTION_MIN_RESERVE` / `CONCEPTION_MIN_HEALTH` | `0.22` / `0.6` | a body too thin or too hurt does not conceive |
-| `GESTATION_DAYS` / `WEAN_DAYS` | `280` / `730` | pregnancy, and the span over which a child is nursed |
+| `GESTATION_DAYS` / `WEAN_DAYS` | `280` / `730` | pregnancy, and the age up to which a child nurses. `WEAN_DAYS` is also the **ceiling** of the mother's amenorrhoea, not its length (session 129) |
 | `PREGNANCY_KCAL_PER_DAY` / `BIRTH_KCAL` / `BIRTH_WATER_L` | `300` / `1200` / `0.5` | what carrying and delivering cost the mother |
-| `LACTATION_KCAL_PER_DAY` / `LACTATION_WATER_L_PER_DAY` / `NURSING_RANGE_TILES` | `520` / `0.8` / `3` | milk is paid by the mother's own stores, and a nursing mother does not conceive again |
+| `LACTATION_KCAL_PER_DAY` / `LACTATION_WATER_L_PER_DAY` / `NURSING_RANGE_TILES` | `520` / `0.8` / `3` | what **one** nursing child draws in a day at most, paid out of the mother's own stores (a body nursing two eats for two, it does not make milk from nothing) |
+| `AMENORRHOEA_MIN_DAYS` / `AMENORRHOEA_RESERVE` | `365` / `0.55` | when a nursing body's cycle returns: after this many days of nursing **and** once her own fat reserve is back above this fraction of its capacity. The body, not a calendar, ends the amenorrhoea — a thin mother waits for the weaning (`WEAN_DAYS`), a well-fed one can conceive again before the first child is weaned (session 129; measured in MEASURE.md, `cycleBack` / `amenorrhoea`) |
 | `CARRY_UNTIL_DAYS` / `CARRY_OFFSET_TILES` / `CARRIED_EXPOSURE` | `365` / `0.35` / `0.2` | a body that cannot walk is in its mother's arms: where she stands, out of wind and sun, losing heat through 20 % of its skin |
 | `INHERIT_REGRESSION` / `INHERIT_HEIGHT_SPREAD_M` / `INHERIT_MASS_SPREAD_KG` / `INHERIT_TRAIT_SPREAD` | `0.45` / `0.045` / `5` / `0.16` | heredity pulls toward the mean and draws the rest |
 | `HUDDLE_W` / `HUDDLE_MAX` / `HUDDLE_DRIVE_K` | `110` / `330` / `6` | warmth from neighbours, area-scaled, flowing only while the body's skin is colder than theirs |

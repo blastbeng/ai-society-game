@@ -714,9 +714,33 @@ export const BODY = {
    * reserves, which is how an infant dies when its mother does.
    */
   WEAN_DAYS: 730,
-  /** Energy and water a nursing mother can give a day, at most. */
+  /**
+   * Energy and water one nursing child draws in a day, at most — the size of a
+   * mouthful, not a supply created by the world: every kcal of it is paid out of
+   * the mother's own store, so a body nursing two children either eats for two
+   * or spends her reserve, and never gives what she does not have.
+   */
   LACTATION_KCAL_PER_DAY: 520,
   LACTATION_WATER_L_PER_DAY: 0.8,
+  /**
+   * The return of a nursing mother's cycle. Lactational amenorrhoea is the
+   * body's own spacing — it is why a band does not double in a season — and the
+   * body, not a calendar, decides when it ends: a nursing mother ovulates again
+   * only once `AMENORRHOEA_MIN_DAYS` have passed since the birth **and** her own
+   * fat reserve has come back above `AMENORRHOEA_RESERVE`. A body that never
+   * recovers waits for the weaning (`WEAN_DAYS`), which stays the ceiling.
+   *
+   * Both numbers are measured human figures, not a dial. The median return of
+   * ovulation in a well-nourished nursing mother is 6–12 months, so 365 days is
+   * the conservative end of that range; and suckling suppresses ovulation only
+   * while the mother is in energy balance, which is why her store — the same
+   * `reserveFraction` her appetite and her frame are read from — is the second
+   * half of the rule. A thin body stays amenorrhoeic however long it nurses,
+   * so an abundance of food is what shortens the interval and the ground's own
+   * productivity, not this constant, is what a band's growth answers to.
+   */
+  AMENORRHOEA_MIN_DAYS: 365,
+  AMENORRHOEA_RESERVE: 0.55,
   /** How far a child can be from its mother and still nurse from her. */
   NURSING_RANGE_TILES: 3,
   /** Age (days) up to which a body cannot walk and is carried by its mother. */

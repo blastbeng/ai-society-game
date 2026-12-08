@@ -21,7 +21,7 @@
 // cold — and it needs the stores read as stress, not only as a mean: how many
 // living bodies are below the thirst, hunger and reserve floors while the
 // window runs. It also needs the pool a birth can come from at all (a woman of
-// adult age, in the fertile years, neither pregnant nor nursing), because a
+// adult age, in the fertile years, neither pregnant nor amenorrhoeic), because a
 // band that stays small with a pool of one was drawn that way, and a band that
 // stays small with a pool of ten is answering its ground.
 //
@@ -52,8 +52,22 @@
 // is a band spending its hands on windbreaks nobody stands behind; a run with
 // heaps, `savedKcal` rising and no `worth` at all is a verdict that is not being
 // taken, which is a bug in the mechanism and not in the band.
+//
+// Since session 129 the run splits `nursing` into two columns, because a nursing
+// body is no longer automatically out of the pool: `amenorrhoea` counts the
+// lactating bodies whose cycle has not come back (the days or her own store are
+// short of it) and `cycleBack` the lactating bodies whose reserve has already
+// returned them to fertility. A band that stays small with `cycleBack` at zero
+// on every sample is a band whose ground never brought a mother's store back —
+// the answer unit 5 needs; the same band with `cycleBack` above zero and no
+// conception is a mating or a window question instead.
+//
+// `--old-cycle` is the control of that claim: the same tree, the same seed and
+// the same band with the amenorrhoea put back on the weaning date (every mother
+// waits `WEAN_DAYS`), so a run with the body's own cycle and a run with the
+// calendar's differ in one mechanism and in nothing else.
 
-import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, reserveFraction, waterFraction } from '@ais/world';
+import { BODY, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, reserveFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -79,6 +93,12 @@ const MIND = !process.argv.includes('--quiet');
 // `--nopay` removes the claim of a debt (a creditor is then a stranger), so the
 // same seed can be read with and without the account's two sides (session 102).
 if (process.argv.includes('--nopay')) BODY.SHARE_CREDITOR_BELOW = BODY.SHARE_RECEIVER_BELOW;
+// `--old-cycle` is the control of session 129: it puts the amenorrhoea back on
+// the weaning date — every mother waits `WEAN_DAYS` whatever her store — so the
+// same seed, the same band and the same code can be read with the body's own
+// cycle and with the calendar's. It is a control arm, never a mode of the game.
+const CYCLE_LAW = process.argv.includes('--old-cycle') ? 'fixed' : 'body';
+if (CYCLE_LAW === 'fixed') BODY.AMENORRHOEA_MIN_DAYS = BODY.WEAN_DAYS;
 
 interface Window {
   births: number;
@@ -173,6 +193,14 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
   const men = living.filter((b) => b.sex === 'male');
   const pregnant = women.filter((b) => b.pregnant).length;
   const nursing = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil).length;
+  // Lactating is not the same as amenorrhoeic: a nursing body whose own store
+  // has recovered ovulates again before the weaning, and that mother is back in
+  // the pool. The two are printed apart because they answer different
+  // questions: a nursing body still amenorrhoeic is a body whose ground has not
+  // yet brought her reserve back, while a body whose cycle has returned is the
+  // abundance of the ground turning into a possible birth.
+  const amenorrhoea = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil && !amenorrhoeaOver(b, tick)).length;
+  const cycleBack = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil && amenorrhoeaOver(b, tick)).length;
   const inWindow = women.filter((b) => inFertileWindow(b, tick));
   const canConceive = inWindow.filter((b) => fertileNow(b, tick));
   // The pool a birth can come from at all: a woman of adult age, inside the
@@ -184,7 +212,9 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
     const age = ageYearsAt(b, tick);
     if (age < BODY.FERTILE_FROM_YEARS || age > BODY.FERTILE_TO_YEARS) return false;
     if (b.pregnant) return false;
-    return !(b.nursingUntil != null && tick < b.nursingUntil);
+    // The same rule the world conceives by (`fertileNow`): a nursing body is in
+    // the pool again once her own amenorrhoea is over, not when a date arrives.
+    return amenorrhoeaOver(b, tick);
   }).length;
   // A fertile woman is with a man when a fertile man stands within the mating
   // distance: the only thing the conception pass needs besides her own body.
@@ -222,6 +252,10 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
     oldest: round(Math.max(0, ...ages), 1),
     pregnant,
     nursing,
+    // Lactating bodies whose cycle has not come back, and lactating bodies whose
+    // own store has already brought it back: the two halves of `nursing`.
+    amenorrhoea,
+    cycleBack,
     inWindow: inWindow.length,
     canConceive: canConceive.length,
     withMan: withMan.length,
@@ -402,6 +436,9 @@ async function run(seed: number): Promise<void> {
     // every heap finished, and the herds the band took from. `mind` says whether
     // the world's own questions were asked (`--quiet` is the empty-handed control).
     mind: MIND,
+    // Which amenorrhoea the run lived: `body` (session 129, the mother's own
+    // store ends it) or `fixed` (`--old-cycle`, the weaning date ends it).
+    cycleLaw: CYCLE_LAW,
     heapsStanding: rt.sim.structures.length,
     heapsBuilt: heapTotal,
     // The trials the run closed and the warmth the standing heaps returned: the
@@ -431,6 +468,10 @@ async function run(seed: number): Promise<void> {
     fractions: {
       conceptionMinReserve: BODY.CONCEPTION_MIN_RESERVE,
       weanDays: BODY.WEAN_DAYS,
+      // The two halves of the return of a nursing body's cycle (session 129):
+      // the floor of days and the reserve her own store must have reached.
+      amenorrhoeaMinDays: BODY.AMENORRHOEA_MIN_DAYS,
+      amenorrhoeaReserve: BODY.AMENORRHOEA_RESERVE,
       gestationDays: BODY.GESTATION_DAYS,
       fertileYears: [BODY.FERTILE_FROM_YEARS, BODY.FERTILE_TO_YEARS],
       // The floors the stress columns are counted against, so a reader of the

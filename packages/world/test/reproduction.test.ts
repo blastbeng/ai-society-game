@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, ageYearsAt, bodyView, cycleDay, fertileNow, findSpawn, heightForAge,
-  inFertileWindow, massForHeight, metabolize, normalizeBody, spawnBand, stepBodies, type Body,
+  BODY, BodyWorld, WORLD, ageYearsAt, amenorrhoeaOver, bodyView, cycleDay, fatCapacity, fertileNow,
+  findSpawn, heightForAge, inFertileWindow, massForHeight, metabolize, nursedSince, normalizeBody,
+  reserveFraction, spawnBand, stepBodies, type Body,
 } from '../src/index';
 
 /**
@@ -104,15 +105,73 @@ describe('a woman has a cycle, and a fertile window in it', () => {
     expect(Math.abs(cycleDay(woman, 0) - cycleDay(other, 0))).toBeGreaterThan(0.01);
   });
 
-  it('does not conceive out of the window, in a bad state, or while nursing', () => {
+  it('does not conceive out of the window, in a bad state, or in the days after a birth', () => {
     const { bodies } = band(5);
     const woman = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20 && ageYearsAt(b, 0) < 40)!;
     const shift = (BODY.OVULATION_DAY + 10 - cycleDay(woman, 0) + BODY.CYCLE_DAYS) % BODY.CYCLE_DAYS;
     expect(inFertileWindow(woman, shift * DAY)).toBe(false);
     expect(fertileNow({ ...woman, health: 0.2 }, 0)).toBe(false);
-    expect(fertileNow({ ...woman, nursingUntil: 10 * DAY }, 0)).toBe(false);
+    // A birth this very minute: the amenorrhoea has not begun to lift.
+    expect(fertileNow({ ...woman, nursingUntil: BODY.WEAN_DAYS * DAY }, 0)).toBe(false);
     expect(fertileNow({ ...woman, pregnant: { fatherId: null, conceivedAt: 0, dueAt: 9 } }, 0)).toBe(false);
     expect(fertileNow(woman, 0)).toBe(true);
+  });
+});
+
+describe("a nursing body's cycle returns from her own store, not from a date", () => {
+  /**
+   * Lactational amenorrhoea is the body's spacing, and it is the body that ends
+   * it: the days of nursing and the mother's own fat reserve must both allow it,
+   * and the weaning is only the ceiling. What proves it is the same body on the
+   * same day twice — once with a recovered store, once thin — and two different
+   * answers. A rule that read a calendar could not tell the two apart.
+   */
+  const born = 30 * DAY;
+  const nursingBody = (seed: number): Body => {
+    const { bodies } = band(seed);
+    const woman = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20 && ageYearsAt(b, 0) < 40)!;
+    return {
+      ...woman,
+      pregnant: null,
+      health: 1,
+      nursingUntil: born + BODY.WEAN_DAYS * DAY,
+      fatKcal: fatCapacity(woman),
+    };
+  };
+
+  it('lifts the amenorrhoea when the days and the reserve agree, before the weaning', () => {
+    const recovered = nursingBody(5);
+    // The record dates the birth by the weaning date it holds, and nothing else.
+    expect(nursedSince(recovered)).toBe(born);
+    // Before the floor of days, no body has ovulated again, however well fed.
+    expect(amenorrhoeaOver(recovered, born + (BODY.AMENORRHOEA_MIN_DAYS - 1) * DAY)).toBe(false);
+    expect(amenorrhoeaOver(recovered, born + (BODY.AMENORRHOEA_MIN_DAYS + 1) * DAY)).toBe(true);
+    // And she can conceive again while the first child still nurses: the
+    // interval is her body's, not the weaning's.
+    expect(fertileNow(recovered, born + (BODY.AMENORRHOEA_MIN_DAYS + 1) * DAY)).toBe(true);
+  });
+
+  it('keeps a thin body amenorrhoeic until the weaning, whatever the day', () => {
+    const recovered = nursingBody(5);
+    const thin: Body = { ...recovered, fatKcal: fatCapacity(recovered) * (BODY.AMENORRHOEA_RESERVE - 0.1) };
+    // Above the conception floor and still short of the recovery threshold: she
+    // could conceive if she were not nursing, and nursing she cannot.
+    expect(reserveFraction(thin)).toBeGreaterThan(BODY.CONCEPTION_MIN_RESERVE);
+    expect(reserveFraction(thin)).toBeLessThan(BODY.AMENORRHOEA_RESERVE);
+    expect(amenorrhoeaOver(thin, born + 600 * DAY)).toBe(false);
+    expect(fertileNow(thin, born + 600 * DAY)).toBe(false);
+    // The weaning is the ceiling: with no child at the breast the question ends.
+    expect(amenorrhoeaOver(thin, born + BODY.WEAN_DAYS * DAY)).toBe(true);
+  });
+
+  it('reads the same body the same way on every step, and a body that never nursed is free', () => {
+    const recovered = nursingBody(7);
+    const tick = born + 500 * DAY;
+    expect(amenorrhoeaOver(recovered, tick)).toBe(amenorrhoeaOver({ ...recovered }, tick));
+    const never: Body = { ...recovered, nursingUntil: null };
+    expect(nursedSince(never)).toBeNull();
+    expect(amenorrhoeaOver(never, 0)).toBe(true);
+    expect(fertileNow(never, 0)).toBe(true);
   });
 });
 
