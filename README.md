@@ -1480,13 +1480,20 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 closed.
 
 **Session 129 was verified on the fallback build host (2026-12-08) — not in CI,
-which is blocked for this repository.** On the exact tree of `7c3c3d7`: `npm run
+which is blocked for this repository.** CI refused every job of the run on the pushed
+commit `c645dfd` (`48081640045`, 14:27 UTC) in 1–2 s, before a runner started, with the
+same billing notice as the runs before it (`48042981003`, `48039108690`). On the exact
+tree of `7c3c3d7`: `npm run
 typecheck` **green across all seven projects**, `packages/world/test/purity.test.ts`
 **8 tests passed**, the three new tests of `packages/world/test/reproduction.test.ts`
 (`describe("a nursing body's cycle returns from her own store, not from a date")`)
-**3 passed / 17 skipped / 36.32 s**, and `packages/world/test/reserve.test.ts` **6 tests
-passed**. The **whole suite was not run here**: the host is ~10–20× a CI runner and the
-117 files did not fit in a session (12 files in 40 min, `body.test.ts` alone 707 s). The
+**3 passed / 17 skipped / 36.32 s**, the pre-existing test this session edited (`-t "in
+the days after a birth"`) **1 passed / 19 skipped / 23.38 s**, and
+`packages/world/test/reserve.test.ts` **6 tests passed** — all four tests the session
+touched are green, each run by name. The **whole suite was not run here**: the host is
+~10–20× a CI runner and the 117 files did not fit in a session (12 files in 40 min,
+`body.test.ts` alone 707 s); the whole `reproduction.test.ts` file was launched and had
+not finished when the session closed, so it is unconfirmed **as a file** and declared so. The
 unit is **the end of the constant inside the birth interval** — the amenorrhoea is now a
 predicate on the mother's own store, with `--old-cycle` as a control on the same tree —
 and the measurement is 1 000 simulated days on seed 1234 in two arms: **8 births / 24

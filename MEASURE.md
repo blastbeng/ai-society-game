@@ -129,11 +129,15 @@ holds the evidence and nothing else.
   `7c3c3d7` — CI is billing-blocked, see README §6). `npm run typecheck` **green
   across all seven projects**; `packages/world/test/purity.test.ts` **8 tests passed**;
   the three new tests of `reproduction.test.ts` (`-t "cycle returns from her own
-  store"`) **3 passed, 17 skipped, 36.32 s**; `packages/world/test/reserve.test.ts`
-  **6 tests passed**. The **whole suite was not run** on this host: at ~10–20× a CI
-  runner's cost the 117 files did not fit in the session (12 files in 40 min,
-  `body.test.ts` alone 707 s), and this file's §"Hosts" declares that limit. **No image
-  was built** and nothing was deployed from this session.
+  store"`) **3 passed, 17 skipped, 36.32 s**; the pre-existing test this session edited
+  (`-t "in the days after a birth"`) **1 passed, 19 skipped, 23.38 s**;
+  `packages/world/test/reserve.test.ts` **6 tests passed**. So **all four tests this
+  session touched are green**, each run by name. The **whole suite was not run** on this
+  host: at ~10–20× a CI runner's cost the 117 files did not fit in the session (12 files
+  in 40 min, `body.test.ts` alone 707 s), and this file's §"Hosts" declares that limit;
+  the whole `reproduction.test.ts` file was launched and had not finished when the
+  session closed, so it is **unconfirmed as a file** and declared so. **No image was
+  built** and nothing was deployed from this session.
 - **The four audits** (2026-12-08, on `7c3c3d7`).
   - **Sandbox.** Strict `grep` (`\b(objectives?|quests?|missions?|victory|defeat|
     achievements?|unlock(s|ed|ing)?|level up|game over|campaigns?|chapters?|endings?|
