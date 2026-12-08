@@ -145,12 +145,62 @@ describe('the end views are the same animal as the profile', () => {
         // only a foreshortened part of it is drawn. A front view that towers
         // over the side view of the same animal is a llama, and every species
         // becomes a llama.
-        expect(e.maxY - e.minY, `${species}/${view} height`).toBeLessThan(tall * 1.12);
+        // The bound is 1.2 and not 1.12 because of the boar: its head is level
+        // with its back, so in profile the head hides in front of the shoulder
+        // (a short animal) while head-on the whole skull sits above the withers
+        // (a taller one). 1.16 is the worst species measured; a llama — a front
+        // view that draws the neck at its profile length — is above 1.5.
+        expect(e.maxY - e.minY, `${species}/${view} height`).toBeLessThan(tall * 1.2);
         expect(e.maxY - e.minY, `${species}/${view} height`).toBeGreaterThan(tall * 0.7);
         // And it is a chest, not a blanket: the ears, the horns and the turn of
         // the head widen the silhouette, but not into something wider than the
         // animal is tall.
         expect(e.maxX - e.minX, `${species}/${view} width`).toBeLessThan((e.maxY - e.minY) * 1.12);
+        // And not a totem either: head-on the animal is a body with a head on
+        // it, never a column. The narrowest species measured is the camel at
+        // 0.41 of its own height; a needle of the kind this view used to draw
+        // sits under 0.2.
+        expect((e.maxX - e.minX) / (e.maxY - e.minY), `${species}/${view} aspect`).toBeGreaterThan(0.36);
+      }
+    }
+  });
+});
+
+describe('the masses are laid down in an order that leaves no seam', () => {
+  it('paints the neck and the ears before the mass that must cover their roots', () => {
+    for (const species of SPECIES) {
+      for (const view of VIEWS) {
+        const parts = animalGeometry(look(species), view, 0.4).ink.map((s) => s.part);
+        const at = (part: string): number => parts.indexOf(part as never);
+        // Every mass carries its own ink stroke, and the strokes are laid down
+        // before any fill. A neck painted after the trunk leaves its stroke
+        // lying across the shoulder — the dark line where two shapes meet, which
+        // is what made these animals look assembled from parts. Same for an ear
+        // painted over the face: that stroke is a line across the head.
+        expect(at('neck'), `${species}/${view} neck before body`).toBeGreaterThanOrEqual(0);
+        expect(at('neck'), `${species}/${view} neck before body`).toBeLessThan(at('body'));
+        if (view !== 'profile') {
+          // In the end views the ear grows out of the back of the skull and the
+          // skull covers its root. In profile the ear is on the near side of the
+          // head and is painted over it, which is the same rule read the other
+          // way round.
+          expect(at('ear'), `${species}/${view} ear before head`).toBeLessThan(at('head'));
+        }
+      }
+    }
+  });
+
+  it('gives every mass of the trunk a ramp, so no animal is a flat cut-out', () => {
+    for (const species of SPECIES) {
+      for (const view of VIEWS) {
+        const ink = animalGeometry(look(species), view, 0.2).ink;
+        const trunk = ink.filter((s) => s.part === 'body' || s.part === 'head' || s.part === 'neck');
+        expect(trunk.length, `${species}/${view} trunk`).toBeGreaterThan(0);
+        for (const s of trunk) {
+          expect(s.grad, `${species}/${view} ${s.part} ramp`).toBeDefined();
+          expect(s.grad!.light).toMatch(/^#[0-9a-f]{6}$/i);
+          expect(s.grad!.dark).toMatch(/^#[0-9a-f]{6}$/i);
+        }
       }
     }
   });
@@ -246,6 +296,23 @@ describe('the morphology table is anatomy, not a costume', () => {
       expect(art.head, species).toBeLessThan(art.depth);
       expect(art.legW, species).toBeGreaterThan(0);
       expect(art.legW, species).toBeLessThan(art.depth);
+    }
+  });
+
+  it('gives a chest to every species, and a tail to every animal that has one', () => {
+    for (const species of SPECIES) {
+      const art = ANIMAL_ART[species];
+      // Head-on, an animal is as wide as its chest: the width is anatomy, and a
+      // species with none of it is drawn as a pipe — which is what the end views
+      // were before this table carried a width at all.
+      expect(art.width, species).toBeGreaterThan(0.2);
+      expect(art.width, species).toBeLessThan(0.7);
+      if (art.tail > 0.02) {
+        const parts = animalGeometry(look(species), 'profile', 0).ink.map((s) => s.part);
+        // `bushy` is how fat the tail is, not whether there is one: the lion and
+        // the boar used to walk tailless, and a tailless lion reads as a lamb.
+        expect(parts, species).toContain('tail');
+      }
     }
   });
 
