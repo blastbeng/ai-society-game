@@ -20,7 +20,7 @@
 
 import {
   BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, canRaise, collectiveCandidate,
-  copyWord, curationInForce, factsOfBody, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk, poolCoverage,
+  copyWord, curationInForce, failingNeedOf, factsOfBody, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk, poolCoverage,
   proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordFor, worldTime,
   type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
@@ -915,7 +915,23 @@ export class Deliberator {
       (b) => !b.cause && (b.baselines['forage.kcal']?.n ?? 0) >= ONTOLOGY.PROPOSE_MIN_REALISATIONS,
     );
     if (!able.length) return null;
-    const body = able[this.inventCursor % able.length];
+    /**
+     * Who is asked, when several could be.
+     *
+     * A hypothesis is about a problem, so when somebody in the band has a need
+     * failing the world asks *them*: the question goes round the ones who are
+     * failing (never twice onto the same body in a row, so a body already in a
+     * trial does not sit on the ask), and only when nobody is failing does the
+     * cursor turn over the whole band and the subject become the idle curiosity
+     * the proposer draws. A cold body is the case this was measured on: with the
+     * cursor alone, of 2 878 asks on seed 1234 over 120 days only 16 landed on a
+     * body whose failing need was cold, and the band never once raised a heap;
+     * asked by problem, a cold body is asked whenever anyone is cold (410 of the
+     * same 2 878 minutes), which is the state a lee is invented from.
+     */
+    const hurting = able.filter((b) => failingNeedOf(factsOfBody(rt.bodyWorld, b, tick)) != null);
+    const pool = hurting.length ? hurting : able;
+    const body = pool[this.inventCursor % pool.length];
     this.inventCursor++;
     if (!this.gate('invent')) return null;
     this.lastInventTick = tick;
@@ -1029,6 +1045,11 @@ export class Deliberator {
         word: lexeme?.word ?? '',
         kind: lexeme?.kind || technique.concept.kind,
         label: lexeme?.word || technique.concept.label,
+        // What kind of consequence the record has — a change to what an act
+        // yields, or matter raised on the ground. It is read by the metrics and
+        // by the chronicle, and it names no content: it is the shape of the
+        // effect, not a word for a thing.
+        effect: technique.rule.then.some((e) => e.op === 'create') ? 'create' : 'modifier',
         via,
         x: Math.round(technique.rule.origin.place.x * 10) / 10,
         y: Math.round(technique.rule.origin.place.y * 10) / 10,

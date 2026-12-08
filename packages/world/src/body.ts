@@ -2268,9 +2268,9 @@ function takeQuietVerb(
       return { action: 'forage', goalX: spot.x, goalY: spot.y, minutes: BODY.DECISION_MINUTES };
     }
     case 'shelter': {
-      const spot = here.shelter > 0.28 && !here.water
+      const spot = here.shelter > BODY.SHELTER_MIN && !here.water
         ? { x: Math.round(body.x), y: Math.round(body.y) }
-        : scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
+        : scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, body.homeX, body.homeY);
       if (!spot) return null;
       return { action: 'shelter', goalX: spot.x, goalY: spot.y, minutes: BODY.SHELTER_MINUTES };
     }
@@ -2539,7 +2539,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
     // enough to remember — if it is a windbreak the body could use: people who
     // are cold together get out of the wind in the same lee.
     const agreed = sharedSpot(action, 'body.coreC');
-    if (agreed && !world.local(agreed.x, agreed.y).water && world.local(agreed.x, agreed.y).shelter > 0.28) {
+    if (agreed && !world.local(agreed.x, agreed.y).water && world.local(agreed.x, agreed.y).shelter > BODY.SHELTER_MIN) {
       world.setRoute(body.id, `${agreed.x},${agreed.y}`, agreed.path.length ? agreed.path : null);
       body.action = action;
       body.goalX = agreed.x;
@@ -2563,7 +2563,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         return true;
       }
     }
-    const spot = scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
+    const spot = scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, body.homeX, body.homeY);
     if (!spot) {
       // No windbreak anywhere: naked people keep warm by keeping together. The
       // body walks to the one of its own it would rather be beside, which is
@@ -2651,7 +2651,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
         if (pointed && pointed.sense.walkable && !pointed.sense.water) {
           return order('sleep', pointed.x, pointed.y, intent.minutes);
         }
-        const spot = scan(world, body, (sense) => sense.shelter > 0.28 && !sense.water, body.homeX, body.homeY);
+        const spot = scan(world, body, (sense) => sense.shelter > BODY.SHELTER_MIN && !sense.water, body.homeX, body.homeY);
         return order('sleep', spot ? spot.x : body.homeX, spot ? spot.y : body.homeY, intent.minutes);
       }
       case 'wander': {
@@ -2864,7 +2864,7 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
       body.actionUntil = tick + BODY.DECISION_MINUTES;
       return;
     }
-    const spot = scan(world, body, (s) => s.shelter > 0.28 && !s.water, body.homeX, body.homeY);
+    const spot = scan(world, body, (s) => s.shelter > BODY.SHELTER_MIN && !s.water, body.homeX, body.homeY);
     // Sleeping in the open under rain is a way to die; without a windbreak the
     // body keeps looking for one instead of lying down in the water.
     if (rainy && !spot && seekShelter('shelter')) return;

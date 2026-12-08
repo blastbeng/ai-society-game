@@ -13,7 +13,7 @@
 
 import { z } from 'zod';
 import { POLICY_ACTIONS, POLICY_FEATURES, sampleId, type BatchCuration, type BatchPick, type PolicyRecord } from '@ais/policy';
-import { BODY, COLLECTIVE, ONTOLOGY, POLICY, WORLD } from './params';
+import { BODY, COLLECTIVE, ONTOLOGY, POLICY, STRUCTURE, WORLD } from './params';
 import type { CollectiveCluster } from './collective';
 import {
   COST_UNITS, FACT_KEYS, OUTCOMES, interpretClaim, techniqueViews,
@@ -513,22 +513,25 @@ export function collectivePrompt(obs: CollectiveObservation): { system: string; 
  * it a record with provenance, a trial and (later) a verdict.
  *
  * Nothing in this prompt names a culture, a tool or a custom. The model is
- * asked for a rule about one physical outcome of one of the body's own actions,
+ * asked for a rule about one physical consequence of one of the body's own acts
+ * — a way of getting more from foraging, or a mass of earth raised as a lee —
  * in the vocabulary the interpreter understands, and it may invent the words it
- * wants for what it has thought of — those words are the world's first names,
- * and they are data.
+ * wants for what it has thought of: those words are the world's first names, and
+ * they are data.
  */
 function inventionSystem(): string {
   return [
-  'You are the mind of one human body in a simulated world with empty hands. You are trying to work something out about getting food.',
-  'State exactly one rule, in a closed vocabulary, that changes what this body obtains from foraging while it holds. A machine applies it literally: it cannot follow anything you do not express.',
+  'You are the mind of one human body in a simulated world with empty hands.',
+  'State exactly one rule, in a closed vocabulary, that changes what this body does while it holds it. A machine applies it literally: it cannot follow anything you do not express.',
   `Facts (numbers) a condition may read: ${FACT_KEYS.join(', ')}.`,
   'A condition is one comparison: {"fact":"<one of the facts>","op":"lt"|"lte"|"gt"|"gte","value":<number>}, or {"all":[<conditions>]} / {"any":[<conditions>]} / {"not":<condition>}.',
-  'The only outcome you may change is "forage.kcal": the kilocalories of food the body gets from one foraging trip.',
-  `Effects: [{"op":"modifier","outcome":"forage.kcal","factor":<${ONTOLOGY.FACTOR_MIN}-${ONTOLOGY.FACTOR_MAX}>,"minutes":<${ONTOLOGY.MODIFIER_MIN_MINUTES}-${ONTOLOGY.MODIFIER_MAX_MINUTES}>}]. A factor of 1 changes nothing and is refused.`,
-  `Cost: [{"target":"${COST_UNITS[OUTCOMES[0]]}","amount":<0-${ONTOLOGY.COST_MAX}>}] — effort the body pays out of its own store when the rule starts. A technique that costs more than it yields will be rejected by measurement.`,
+  'Choose exactly one effect, of two kinds:',
+  `  - change what foraging yields: {"op":"modifier","outcome":"forage.kcal","factor":<${ONTOLOGY.FACTOR_MIN}-${ONTOLOGY.FACTOR_MAX}>,"minutes":<${ONTOLOGY.MODIFIER_MIN_MINUTES}-${ONTOLOGY.MODIFIER_MAX_MINUTES}>}. This is the kilocalories of food the body gets from one foraging trip; a factor of 1 changes nothing and is refused.`,
+  `  - raise a mass of earth on the ground where the body stands: {"op":"create","record":"structure","matterKg":<${STRUCTURE.MATTER_MIN_KG}-${STRUCTURE.MATTER_MAX_KG}>,"spanTiles":<${STRUCTURE.SPAN_MIN_TILES}-${STRUCTURE.SPAN_MAX_TILES}>}. This is a heap of earth lifted from the ground around it; it breaks the wind and shelters whoever stands in its lee. The world decides how high it stands, how wide it spreads and how far its lee reaches from its own substance — you choose only how much matter to raise and over how wide a footprint.`,
+  'A fed body forages better with a better way of foraging. A body that is cold and in the wind, with no lee to stand in, may work out that raising a heap of earth is worth a day of its hands.',
+  `Cost (only for a modifier): [{"target":"${COST_UNITS[OUTCOMES[0]]}","amount":<0-${ONTOLOGY.COST_MAX}>}] — effort the body pays out of its own store when the rule starts. A heap is paid for in the days of labour it takes, not out of this store, so a create rule's cost is []. A technique that costs more than it yields will be rejected by measurement.`,
   'Reply with one JSON object and nothing else, with exactly these keys:',
-  '{"kind":"<one short word you invent for what kind of thing this is>","label":"<a short name you invent for it>","when":<condition>,"then":<effects>,"cost":<cost>,"because":"<a short physical reason>"}',
+  '{"kind":"<one short word you invent for what kind of thing this is>","label":"<a short name you invent for it>","when":<condition>,"then":[<the one effect>],"cost":<cost>,"because":"<a short physical reason>"}',
     'Use only what the observation says: do not invent food, water, people or places. The rule must be something this body could act on today.',
   ].join('\n');
 }

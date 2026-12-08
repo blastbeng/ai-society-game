@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, MATERIALS, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, fatCapacity, findSpawn,
-  fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg, metabolize,
-  normalizeStructure, planStructure, shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
+  BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
+  fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
+  metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterOf, spawnBand, stepBodies, structureHeightM,
+  structureShelterAt, waterCapacity, workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
 
@@ -458,5 +459,68 @@ describe('the hole a heap left is the take, in the elevation field', () => {
     const structure = planStructure(groundOf(world), [], technique, 'b-1', at.x, at.y, TICK).structure!;
     expect(cutShiftOf({ ...structure, taken: [] })).toBeNull();
     expect(cutShiftOf({ ...structure, taken: [{ x: structure.x, y: structure.y, kg: 0 }] })).toBeNull();
+  });
+});
+
+describe('the idea a cold body works out is the heap it then stands behind', () => {
+  it('raises the mass its own hypothesis asked for, and the lee it was after is there', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    body.baselines['forage.kcal'] = { mean: 80, n: 10 };
+    // The state a hypothesis is drawn from: cold is the failing need and nothing
+    // else is, so the deterministic mind — the one that works with no model —
+    // has exactly one problem in front of it.
+    const cold = {
+      'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 35.6, 'body.injury': 0,
+    } as FactSheet;
+    let idea: Technique | null = null;
+    for (let tick = 0; tick < 4_000 && !idea; tick += 30) {
+      const verdict = proposeFromHistory(body, cold, tick);
+      if (verdict.technique) idea = verdict.technique;
+    }
+    expect(idea).not.toBeNull();
+    const effect = idea!.rule.then[0];
+    expect(effect.op).toBe('create');
+    if (effect.op !== 'create') throw new Error('a cold body’s idea is matter raised');
+    expect(effect.matterKg).toBe(STRUCTURE.MATTER_MAX_KG);
+    body.techniques.push(idea!);
+
+    // The rule fires on ground that gives no lee while the air moves, and that
+    // state is the world's weather, not something the test may assume: the first
+    // such minute is read off the same facts the body reads.
+    const open = world.local(at.x, at.y).shelter;
+    expect(open).toBeLessThan(BODY.SHELTER_MIN);
+    let when = -1;
+    for (let tick = TICK; tick < TICK + 2 * WORLD.MINUTES_PER_DAY && when < 0; tick += 5) {
+      const facts = factsOfBody(world, body, tick);
+      if ((facts['air.windSpeed'] as number) > ONTOLOGY.SHELTER_RAISE_WIND_MPS
+        && (facts['ground.shelter'] as number) < BODY.SHELTER_MIN) when = tick;
+    }
+    expect(when).toBeGreaterThan(0);
+
+    decide(world, body, when, [body]);
+    expect(body.raising).not.toBeNull();
+    expect(body.raising!.minutes).toBeCloseTo(workMinutesFor(effect.matterKg), 6);
+    expect(body.action).toBe('build');
+
+    // The hours are the body's own: the heap stands when they are paid.
+    const events: BodyEvent[] = [];
+    let tick = when;
+    for (let i = 0; i < 200 && world.structuresOf().length === 0; i++) {
+      tick += 10;
+      events.push(...stepBodies(world, [body], tick, 10));
+    }
+    const built = events.filter((e) => e.kind === 'structure');
+    expect(built).toHaveLength(1);
+    expect((built[0].data as Record<string, unknown>).matterKg).toBe(effect.matterKg);
+    const heap = world.structuresOf()[0];
+    // The world the idea was worked out in has changed: ground that gave no lee
+    // now gives one the body layer reads.
+    expect(world.local(heap.x, heap.y).shelter).toBeGreaterThanOrEqual(BODY.SHELTER_MIN);
+    expect(heap.builderId).toBe(body.id);
+    // And the trial was measured by the ground that let it stand.
+    expect(idea!.rule.adoption.realisations).toBe(1);
+    expect(idea!.rule.adoption.wins).toBe(1);
   });
 });

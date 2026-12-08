@@ -813,6 +813,14 @@ export const BODY = {
   WANDER_MINUTES: 9,
   /** A body stands in a windbreak this long, then weighs its needs again. */
   SHELTER_MINUTES: 30,
+  /**
+   * The shelter a place must give (0..1, `structureShelterAt`/`LocalSense`) for
+   * a body to count it as out of the wind. Below it the ground is open. It is the
+   * one threshold the reflexes and a proposed windbreak-rule share: a heap that
+   * does not clear it is not worth a day of hands, and a body already standing in
+   * a lee above it has no reason to raise another here.
+   */
+  SHELTER_MIN: 0.28,
   /** The body re-evaluates its action at most this often (simulated minutes). */
   DECISION_MINUTES: 2,
   /**
@@ -1653,6 +1661,15 @@ export const ONTOLOGY = {
   PROPOSE_MIN_REALISATIONS: 4,
   /** A body proposes at most with this probability per cadence, drawn from its id. */
   PROPOSE_CHANCE: 0.18,
+  /**
+   * Wind (m/s) above which a heap raised for warmth is worth the day of labour it
+   * takes. Below it the air is still enough that a body standing in the open loses
+   * little to it, and the idea a cold body reaches — raise earth as a lee — would
+   * cost more than it saves. It is the air the windbreak breaks, so it belongs to
+   * the proposal, not to the body: the same heap still stands and shelters when
+   * the air later moves faster.
+   */
+  SHELTER_RAISE_WIND_MPS: 2,
   /** The running mean of an outcome keeps at most this many realisations. */
   BASELINE_TAU: 40,
   /** Realisations of the outcome that make a trial decidable. */

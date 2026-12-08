@@ -122,6 +122,24 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-08, session 126):** **unit 4 is closed, both halves.** The band
+now *invents* the heap it raises: a body whose cold is its failing need, standing
+in the open with wind above `ONTOLOGY.SHELTER_RAISE_WIND_MPS`, works out a
+`create` rule for a heap of earth from its own measured outcomes (the
+deterministic proposer, which is production with the gateway off) and the same
+effect is offered to the mind's invention prompt (the LLM, when it answers). What
+the rule asks for is what the body then raises — the ledger, the 480-minute
+errand, the lee `structureShelterAt` derives — and the trial is measured on the
+outcome (`noteRaising` → `settleAdoption`), so the idea spreads to the band and
+to the Codex with its author, place and date. Two measurements made the session:
+`Deliberator.maybeInvent` now asks the body **with a problem** and not the next
+one in the cursor (of 2 878 asks in 120 days the cursor alone reached a cold body
+16 times; by problem 410), and — the bigger one — the elevation field stopped
+walking every act of the world to answer one tile (`groundAt`, `groundMovesAt`,
+`groundSignature` are filed by the acts' own boxes and by the list, session 126),
+which took the harness from **77 s to 33 s at 30 days with 52 heaps** and made
+the **120-day run finish at all: >900 s (abandoned) → 138 s with 104 heaps**. See
+`project_vision.md` §"Session 126" for D23–D25 and the verdicts.
 **Status (2026-12-08, session 125):** unit 3 (construction) is closed and the
 **first half of unit 4** is closed — a heap now **digs the hole it was raised
 from** (a `GroundShift` *cut*, matter conserved on the lattice) and is **drawn**
@@ -202,7 +220,8 @@ evidence.**
    policy yet (danger is reflex-only, nobody chooses to hunt), fire does not kill
    animals, the sensed herd is up to `REFRESH_MINUTES` stale, and `camp.ts` still
    counts only plant productivity as "fed".
-3. **The construction capability.** Give `create`/`bind` their first consumer: a
+3. **The construction capability — done, sessions 124 (matter and lee) and 125
+   (the hole and the sprite).** Give `create`/`bind` their first consumer: a
    generic `work`/`make` verb, a `Structure` state record (an invented `kindId`,
    never a code enum), matter taken from the tiles + body-minutes as cost, and one
    **measurable physical effect hook** at its footprint (e.g. exposure/insulation
@@ -210,11 +229,25 @@ evidence.**
    slope, elevation, water, matter conservation). Done = a body with a validated
    rule erects a structure that **measurably** changes what it feels (fewer cold
    deaths / energy lost), with no hand-written object.
-4. **Make it visible and let the world invent it.** Render the structure as a true
+4. **Make it visible and let the world invent it — done, sessions 125 (sprite)
+   and 126 (invention).** Render the structure as a true
    2D isometric sprite (footprint, elevation, depth-sort, per-object shadow; no
    runtime 3D), and let the ontology invent the first construction on its own from
    a failing need (cold → "a thing that cuts the wind"): hypothesis → trial →
    measured adoption → transmission.
+   **How it closed.** The mind is offered one effect of two kinds — a modifier on
+   forage, or a **heap** (`{op:'create', record:'structure', matterKg, spanTiles}`,
+   its cost the labour the world already charges) — and the deterministic proposer
+   reaches the same heap from the body's own history when no model answers: a cold
+   failing need, open ground (`ground.shelter < BODY.SHELTER_MIN`) and wind above
+   `ONTOLOGY.SHELTER_RAISE_WIND_MPS`. The record names no object and carries no
+   kind or label of the world's: the test asserts both are empty and that the
+   effect is exactly the `create` the world then watches happen. Measured with the
+   gateway off, seed 1234 (`scripts/measure-ideas.ts`): **2 create rules conceived,
+   52 heaps standing at day 30, 17 holders**, and at day 120 **2 conceived, 104
+   heaps, 14 holders** — the band raises one and the rest learn it. The trials are
+   the world's: a heap that clears `BODY.SHELTER_MIN` is a win, a site the
+   physics refuses is a loss, and a rule that loses too often is dropped.
 5. **Then, and only then, growth becomes evidence.** Carrying capacity rises
    through invented shelter/storage and through a biosphere that can be eaten, and
    the population curve — not a constant — is the proof. Re-measure demography
@@ -570,6 +603,7 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `APPETITE_RESERVE_FULL` / `APPETITE_MAX_BELOW` | `0.75` / `0.97` | appetite follows the reserve: at or above `APPETITE_RESERVE_FULL` a body eats under `FORAGE_PLAN_BELOW` only, and a body with no reserve eats while its store is still under `APPETITE_MAX_BELOW` |
 | `INJURY_FAILS_ABOVE` | `0.45` | above this injury health drains; below it the body carries the bruise and heals |
 | `DECISION_MINUTES` / `WANDER_MINUTES` / `SHELTER_MINUTES` / `FORAGE_MINUTES` / `DRINK_MINUTES` | `2` / `9` / `30` / `20` / `2` | the reflex clock, in simulated minutes |
+| `SHELTER_MIN` | `0.28` | the shelter (0..1) a place must give for a body to count it as out of the wind: one threshold shared by the reflex (stop seeking) and by the proposed windbreak-rule (a heap below it is not worth a day of hands) |
 | `MAX_STEP_MINUTES` | `2` | ceiling on one physiology step; the band is normally stepped by exactly the tick's advance (0.05 min at 1×) |
 | `STUCK_MINUTES` / `TRAVEL_LIMIT_MINUTES` / `ROUTE_RETRY_MINUTES` | `12` / `40` / `6` | a body that cannot get there gives the goal up |
 | `ROUTE_NODES` | `2000` | bounded breadth-first search (a computation budget, not a limit on the world) |
@@ -862,6 +896,7 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `COST_MAX` | `900` | the most a single firing may cost, in the outcome's own unit (kcal, L) |
 | `PROPOSE_MIN_REALISATIONS` | `4` | how many times a body must have measured an outcome before it may propose a rule about it |
 | `PROPOSE_CHANCE` | `0.18` | probability per cadence that a body's own history proposes a hypothesis (drawn from its id and the tick) |
+| `SHELTER_RAISE_WIND_MPS` | `2` | wind (m/s) above which raising a heap for warmth is worth the day of labour it takes: below it a still air costs a body in the open little, so the idea a cold body reaches would cost more than it saves. It is the air the windbreak breaks, so it belongs to the proposal and not to the body |
 | `BASELINE_TAU` | `40` | realisations the running mean of an outcome keeps |
 | `TRIAL_REALISATIONS` | `6` | realisations that make a trial decidable |
 | `ADOPT_WIN_FRACTION` / `REJECT_WIN_FRACTION` | `0.6` / `0.4` | win ratios at which a rule is kept or given up |

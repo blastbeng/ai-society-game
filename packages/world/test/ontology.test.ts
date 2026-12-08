@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BodyWorld, ONTOLOGY, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, interpretClaim,
+  BODY, BodyWorld, ONTOLOGY, STRUCTURE, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, interpretClaim,
   modifierFactor, noteOutcome, proposeFromHistory, ruleSignature, settleTechniques, spawnBand, stepBodies, techniqueViews,
   type ClaimContext, type FactSheet, type RuleHost, type Technique,
 } from '../src';
@@ -458,7 +458,6 @@ describe('a hypothesis drawn from experience is deterministic and needs experien
     const cases = [
       { over: { 'body.water': 0.2 }, fact: 'body.water', op: 'gte' },
       { over: { 'body.energy': 0.2 }, fact: 'body.energy', op: 'gte' },
-      { over: { 'body.coreC': 35.6 }, fact: 'body.coreC', op: 'gte' },
       { over: { 'body.fatigue': 0.98 }, fact: 'body.fatigue', op: 'lte' },
       { over: { 'body.injury': 0.9 }, fact: 'body.injury', op: 'lte' },
     ];
@@ -478,6 +477,52 @@ describe('a hypothesis drawn from experience is deterministic and needs experien
       }
       expect(made).toBeGreaterThan(0);
     }
+  });
+
+  it('a cold body works out a heap of earth as a lee, not a better way to forage', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    // Cold is the one failing need whose answer is matter raised, not an outcome
+    // modified: the thing a cold body can make that a warm one cannot is a lee.
+    const cold = facts({ 'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 35.6, 'body.injury': 0 });
+    let made = 0;
+    for (let tick = 0; tick < 4000; tick += 30) {
+      const verdict = proposeFromHistory(h, cold, tick);
+      if (!verdict.technique) continue;
+      made++;
+      const rule = verdict.technique.rule;
+      // No word: the deterministic mind invents a construction and cannot name it.
+      expect(verdict.technique.concept.label).toBe('');
+      expect(verdict.technique.concept.kind).toBe('');
+      expect(rule.origin.via).toBe('outcome');
+      // The effect is a mass of matter raised on the ground, bounded by the hands
+      // that lift it — the largest one body raises in a day, on the narrowest
+      // footprint that stands high enough to break the wind.
+      expect(rule.then).toEqual([{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: STRUCTURE.SPAN_MIN_TILES }]);
+      // The condition is a lee the body does not yet have, while it can still
+      // labour and the air is moving — the healthy side of the cold store, so the
+      // body can be in the state to try it.
+      const when = rule.when as { all: Array<{ fact: string; op: string; value: number }> };
+      expect(Array.isArray(when.all)).toBe(true);
+      const leaves = when.all;
+      expect(leaves).toContainEqual({ fact: 'body.coreC', op: 'gte', value: BODY.COLD_SEEK_BELOW_C });
+      expect(leaves).toContainEqual({ fact: 'ground.shelter', op: 'lt', value: BODY.SHELTER_MIN });
+      expect(leaves).toContainEqual({ fact: 'air.windSpeed', op: 'gt', value: ONTOLOGY.SHELTER_RAISE_WIND_MPS });
+    }
+    expect(made).toBeGreaterThan(0);
+
+    // The same cold body at the same tick reaches the same idea, because the
+    // subject follows from its state and not from a draw over the vocabulary.
+    let firstTick = -1;
+    let firstSignature = '';
+    for (let tick = 0; tick < 4000; tick += 30) {
+      const verdict = proposeFromHistory(h, cold, tick);
+      if (!verdict.technique) continue;
+      firstTick = tick;
+      firstSignature = ruleSignature(verdict.technique.rule);
+      break;
+    }
+    expect(firstTick).toBeGreaterThanOrEqual(0);
+    expect(ruleSignature(proposeFromHistory(h, cold, firstTick).technique!.rule)).toBe(firstSignature);
   });
 
   it('can work out the same idea twice, which is how a lost idea comes back', () => {

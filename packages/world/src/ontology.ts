@@ -843,6 +843,13 @@ export function failingNeedOf(facts: FactSheet): { fact: FactKey; healthy: Compa
  * body has actually measured, conditions the rule on the need that is failing
  * (or on a fact drawn over the vocabulary when nothing is), at the resolution of
  * that fact, and tries a factor and a price from a small documented grid.
+ *
+ * The one need whose answer is not a modifier is cold: the thing a cold body can
+ * make that a warmer body cannot is a lee, so a cold body proposes a `create` of
+ * matter (a heap of earth) whenever the air is moving and the ground around it is
+ * open. It is the same producer and the same interpreter — the deterministic mind
+ * invents a construction, not only a better way to forage — which is what lets a
+ * world with no model raise a windbreak it wants.
  */
 export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: number): ClaimVerdict {
   const baseline = baselineOf(host, 'forage.kcal');
@@ -872,6 +879,50 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
   // subject is drawn over the whole vocabulary as it always was. Idle curiosity
   // is what keeps a band's ideas from collapsing onto its hungers.
   const failing = failingNeedOf(facts);
+
+  // A body that is cold has a problem its own hands can answer, and the answer is
+  // not a word: it is the act of raising a mass of earth on open ground where the
+  // air moves, so that the ground it stands on afterwards gives a lee. The idea is
+  // therefore a `create` rule, not a modifier: *while I am still warm enough to
+  // labour, and the ground around me gives me no shelter, and the air is moving,
+  // take the largest mass a pair of hands can raise and heap it here.*
+  //
+  // The condition is on the **healthy** side of the cold store, on purpose and for
+  // the same reason as every other hypothesis: a body that is already too cold to
+  // work does not begin a day of hard labour — it seeks a lee or huddles — so a
+  // rule written on the cold side would be a sentence the body can never be in the
+  // state to try. What is raised, how high it stands and how far its lee reaches
+  // are the earth's (`structure.ts`); the rule only decides that raising is worth
+  // doing and when.
+  if (failing && failing.fact === 'body.coreC' && failing.healthy === 'gte') {
+    const claim = {
+      kind: '',
+      label: '',
+      props: { fact: failing.fact, step: FACT_STEP[failing.fact] },
+      when: {
+        all: [
+          { fact: 'body.coreC', op: 'gte', value: BODY.COLD_SEEK_BELOW_C },
+          { fact: 'ground.shelter', op: 'lt', value: BODY.SHELTER_MIN },
+          { fact: 'air.windSpeed', op: 'gt', value: ONTOLOGY.SHELTER_RAISE_WIND_MPS },
+        ],
+      },
+      // The largest mass one body lifts in a day, on the narrowest footprint that
+      // stands tall enough to break the wind: a smaller heap is a bucket of earth
+      // with no lee, and a broader one only spreads the same matter thinner.
+      then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: STRUCTURE.SPAN_MIN_TILES }],
+      cost: [],
+      parents: [],
+    };
+    return interpretClaim(claim, {
+      id: `${host.id}:${Math.floor(tick)}`,
+      agent: host.id,
+      tick,
+      place: { x: host.x, y: host.y },
+      via: 'outcome',
+      known: host.techniques.map((t) => t.concept.id),
+    });
+  }
+
   const fact = failing?.fact
     ?? FACT_KEYS[Math.floor(hash4(hashId(host.id), Math.floor(tick), 1, 5) * FACT_KEYS.length) % FACT_KEYS.length];
   const step = FACT_STEP[fact];

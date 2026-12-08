@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { factsOfBody, proposeFromHistory, ruleSignature, stepBodies, type Body, type FactSheet } from '@ais/world';
+import {
+  STRUCTURE, canRaise, factsOfBody, glycogenCapacity, proposeFromHistory, ruleSignature, stepBodies, waterCapacity,
+  type Body, type FactSheet, type Technique,
+} from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator, type JournalEntry } from '../src/deliberate';
 import { createRuntime, noteLost, noteProduced, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
@@ -308,5 +311,88 @@ describe('an idea the world has lost can be worked out again', () => {
     expect(said!.data.rediscoveredFrom).toBe(record.conceptId);
     expect(rt.sim.codexHistory[0].rediscoveries).toBe(1);
     expect(rt.sim.codexHistory[0].until).toBeNull();
+  });
+});
+
+describe('a cold body works out matter to raise, with no model and no name', () => {
+  it('invents a create rule out of its own history, and the world can raise it', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    // Cold is the failing need and nothing else is: a body too cold to sit still
+    // has one problem, and the answer to cold that is not a word is a lee.
+    body.coreC = 35.6;
+    body.waterL = waterCapacity(body);
+    body.energyKcal = glycogenCapacity(body);
+    body.fatigue = 0.1;
+    body.injury = 0;
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, inventMinutes: 30 });
+
+    let made: Technique | undefined;
+    for (let i = 0; i < 200 && !made; i++) {
+      rt.row.tick += 30;
+      const pending = deliberator.maybeInvent(rt);
+      if (pending) await pending;
+      made = body.techniques[0];
+    }
+    expect(made).toBeTruthy();
+    // The effect is matter raised, bounded by what a pair of hands lifts in a
+    // day: not a better way to forage, which is what a warm body would invent.
+    expect(made!.rule.then).toEqual([
+      { op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: STRUCTURE.SPAN_MIN_TILES },
+    ]);
+    const when = made!.rule.when as { all: Array<{ fact: string; op: string }> };
+    expect(when.all.map((leaf) => leaf.fact)).toEqual(expect.arrayContaining([
+      'body.coreC', 'ground.shelter', 'air.windSpeed',
+    ]));
+    // No mind, no word: a record invented from measurement has no name yet.
+    expect(made!.concept.label).toBe('');
+    expect(made!.rule.origin.via).toBe('outcome');
+    // It is state, journaled like any answer, and it is executable by the world.
+    expect(canRaise(body.techniques)).toBe(true);
+    const last = rt.sim.journal[rt.sim.journal.length - 1];
+    expect(last.kind).toBe('concept');
+    expect(last.accepted).toBe(true);
+    expect(last.via).toBe('outcome');
+    expect(last.model).toBeNull();
+    expect(last.technique).not.toBeNull();
+  });
+});
+
+describe('a mind may invent matter raised, and the interpreter is still the only meaning', () => {
+  const CREATE = JSON.stringify({
+    kind: 'lee',
+    label: 'earth bank',
+    when: { fact: 'body.coreC', op: 'gte', value: 36.2 },
+    then: [{ op: 'create', record: 'structure', matterKg: 1_200, spanTiles: 1 }],
+    cost: [],
+    because: 'a heap of earth breaks the wind and keeps a body warm behind it',
+  });
+
+  it('accepts a claim that raises a mass of earth, and keeps the word the mind chose', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const before = stateDigest(rt.row, rt.sim, 0);
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: CREATE })) });
+
+    const pending = deliberator.maybeInvent(rt);
+    expect(pending).not.toBeNull();
+    await pending;
+
+    expect(body.techniques).toHaveLength(1);
+    const record = body.techniques[0];
+    expect(record.rule.then).toEqual([{ op: 'create', record: 'structure', matterKg: 1_200, spanTiles: 1 }]);
+    expect(record.rule.origin.via).toBe('model');
+    // The mind named the thing it raised, and the name is data, carried by the
+    // body that thought of it — the engine knows nothing called an earth bank.
+    expect(record.concept.label).toBe('earth bank');
+    expect(body.lexicon[0].word).toBe('earth bank');
+    expect(canRaise(body.techniques)).toBe(true);
+    expect(stateDigest(rt.row, rt.sim, 0)).not.toBe(before);
+    const saved = JSON.parse(prepareSave(rt).sim_state) as { journal: JournalEntry[] };
+    expect(saved.journal.at(-1)?.accepted).toBe(true);
+    // The provenance of the *record* is the mind; the journal also carries how
+    // the answer travelled (`network`), which a replay reads and never re-asks.
+    expect(saved.journal.at(-1)?.model).toBe('fake-model');
+    expect(saved.journal.at(-1)?.technique?.rule.origin.via).toBe('model');
   });
 });

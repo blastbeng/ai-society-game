@@ -650,3 +650,67 @@ describe('a cut is a take with no give: the hole a heap left', () => {
     expect(shape.minY).toBeLessThan(4);
   });
 });
+
+/**
+ * The ground is asked tile by tile **and** act by act, and a world that has
+ * lived long cannot afford the second: every heap digs a hole, every hole is an
+ * act, and a band that raised a heap a day made each tile read slower than the
+ * day before (session 126: 20 000 reads cost 40 ms with no act, 709 ms with 50
+ * heaps, 1 697 ms with 200). The acts are now filed by the ground they can
+ * reach, and what is proven here is the only thing that matters about a memo on
+ * a simulation: the answer is the one the full walk gives.
+ */
+describe('a tile asks the acts that can reach it, and gets the full answer', () => {
+  const area = WORLD.TILE_METRES * WORLD.TILE_METRES;
+  /** A hole a heap left, spread out over the site a band works. */
+  const hole = (i: number): GroundShift => ({
+    id: `cut:h${i}`, x: 10 + (i * 7) % 40, y: 10 + (i * 11) % 40,
+    radiusTiles: 2, dropM: 0.3, spreadTiles: 0, tick: 100 + i, by: 'b-1',
+    material: 'soil',
+    cut: {
+      cells: [10 + (i * 7) % 40, 10 + (i * 11) % 40],
+      depths: [0.1 + (i % 5) * 0.05],
+      volumeM3: (0.1 + (i % 5) * 0.05) * area,
+    },
+  });
+
+  it('answers the delta of the whole list as the sum of its acts, tile for tile', () => {
+    const many = Array.from({ length: 40 }, (_, i) => hole(i));
+    let moved = 0;
+    for (let y = 0; y < 60; y++) {
+      for (let x = 0; x < 60; x++) {
+        // The full walk, one act at a time: every single-act list is its own
+        // index, so this is the answer without the index doing any filtering.
+        const each = many.reduce((sum, s) => sum + groundDeltaAt([s], SEED, x, y), 0);
+        expect(groundDeltaAt(many, SEED, x, y)).toBeCloseTo(each, 9);
+        // And the cheap question agrees with the expensive one: an act reaches
+        // a tile when its box holds it — the tile's own depth may be zero and
+        // its slope may still be the moved ground's.
+        const reaches = many.some((s) => groundMovesAt([s], SEED, x, y));
+        expect(groundMovesAt(many, SEED, x, y)).toBe(reaches);
+        if (each !== 0) moved++;
+      }
+    }
+    expect(moved).toBe(40);
+  });
+
+  it('reads a tile no act can reach exactly as the planet made it', () => {
+    const many = Array.from({ length: 40 }, (_, i) => hole(i));
+    expect(groundDeltaAt(many, SEED, 400, 400)).toBe(0);
+    expect(groundDeltaAt(many, SEED, -400, 400)).toBe(0);
+    expect(groundMovesAt(many, SEED, 400, 400)).toBe(false);
+    expect(heightWith(SEED, 400, 400, many)).toBe(heightAt(SEED, 400, 400));
+  });
+
+  it('folds one signature per list, and folds a list that grew in place again', () => {
+    const a = Array.from({ length: 5 }, (_, i) => hole(i));
+    const b = a.map((s) => ({ ...s }));
+    // Two lists, one signature: the memo is of the fold, not of the list.
+    expect(groundSignature(b)).toBe(groundSignature(a));
+    const before = groundSignature(a);
+    // The contract is that the world replaces the list; a list that grew in
+    // place is not the list that was folded, and the signature says so.
+    a.push(hole(99));
+    expect(groundSignature(a)).not.toBe(before);
+  });
+});

@@ -39,6 +39,8 @@ const STEP_MINUTES = Number(arg('step', '4'));
 
 interface Tally {
   conceived: number;
+  /** Ideas whose effect is matter raised on the ground, not a changed yield. */
+  createConceived: number;
   rediscovered: number;
   copied: number;
   adopted: number;
@@ -46,22 +48,41 @@ interface Tally {
   forgotten: number;
   wordsSaid: number;
   wordsForgotten: number;
+  /** Heaps that came to stand in the world during the run. */
+  heaps: number;
 }
 
 function emptyTally(): Tally {
-  return { conceived: 0, rediscovered: 0, copied: 0, adopted: 0, rejected: 0, forgotten: 0, wordsSaid: 0, wordsForgotten: 0 };
+  return {
+    conceived: 0, createConceived: 0, rediscovered: 0, copied: 0, adopted: 0, rejected: 0,
+    forgotten: 0, wordsSaid: 0, wordsForgotten: 0, heaps: 0,
+  };
 }
 
-function count(tally: Tally, kind: string, state: unknown): void {
+function count(tally: Tally, kind: string, data: Record<string, unknown>): void {
+  // A heap standing in the world is not an idea but its consequence, counted
+  // here because the whole question of session 126 is whether the idea the band
+  // works out is ever raised.
+  if (kind === 'structure') {
+    tally.heaps++;
+    return;
+  }
   if (kind === 'word') {
-    if (state === 'forgotten') tally.wordsForgotten++;
+    if (data.state === 'forgotten') tally.wordsForgotten++;
     else tally.wordsSaid++;
     return;
   }
   if (kind !== 'technique') return;
-  switch (state) {
-    case 'invented': tally.conceived++; break;
-    case 'rediscovered': tally.conceived++; tally.rediscovered++; break;
+  switch (data.state) {
+    case 'invented':
+      tally.conceived++;
+      if (data.effect === 'create') tally.createConceived++;
+      break;
+    case 'rediscovered':
+      tally.conceived++;
+      tally.rediscovered++;
+      if (data.effect === 'create') tally.createConceived++;
+      break;
     case 'adopted': tally.adopted++; break;
     case 'rejected': tally.rejected++; break;
     case 'forgotten': tally.forgotten++; break;
@@ -101,7 +122,7 @@ async function run(seed: number): Promise<void> {
     inventMinutes: INVENT_MINUTES,
     // An idea that arrives from outside the tick goes into the chronicle through
     // the same door the server gives it.
-    emit: (event) => count(tally, event.kind, (event.data as Record<string, unknown>).state),
+    emit: (event) => count(tally, event.kind, event.data as Record<string, unknown>),
   });
 
   const end = DAYS * WORLD.MINUTES_PER_DAY;
@@ -109,7 +130,7 @@ async function run(seed: number): Promise<void> {
   const started = Date.now();
   for (let tick = 0; tick < end; tick += STEP_MINUTES) {
     rt.row.tick = tick;
-    for (const event of stepRuntime(rt)) count(tally, event.kind, (event.data as Record<string, unknown>).state);
+    for (const event of stepRuntime(rt)) count(tally, event.kind, event.data as Record<string, unknown>);
     if (tick - lastInvent >= INVENT_MINUTES) {
       lastInvent = tick;
       const pending = deliberator.maybeInvent(rt);
@@ -131,6 +152,15 @@ async function run(seed: number): Promise<void> {
   const aliveRecords = rt.sim.bodies.flatMap((b) => b.techniques).filter((t) => t.rule.until == null);
   const byState = { trial: 0, adopted: 0, rejected: 0 };
   for (const record of aliveRecords) byState[record.rule.adoption.state]++;
+  // The construction half of the ontology: records whose effect is matter raised,
+  // the minds that hold one, and the heaps actually standing at the end. A zero
+  // here while `createConceived` is not zero would mean an idea the world cannot
+  // act on; a zero everywhere would mean the band never raised anything at all.
+  const createAlive = aliveRecords.filter((t) => t.rule.then.some((e) => e.op === 'create'));
+  const createHolders = new Set(rt.sim.bodies.filter((b) => !b.cause).flatMap((b) => b.techniques
+    .filter((t) => t.rule.until == null && t.rule.then.some((e) => e.op === 'create'))
+    .map(() => b.id))).size;
+  const heapsStanding = rt.bodyWorld.structuresOf().length;
 
   console.log(JSON.stringify({
     seed,
@@ -138,6 +168,11 @@ async function run(seed: number): Promise<void> {
     cpuSeconds: Math.round((Date.now() - started) / 1000),
     people,
     conceived: tally.conceived,
+    createConceived: tally.createConceived,
+    heapsBuilt: tally.heaps,
+    createAlive: createAlive.length,
+    createHolders,
+    heapsStanding,
     rediscovered: tally.rediscovered,
     copied: tally.copied,
     adopted: tally.adopted,

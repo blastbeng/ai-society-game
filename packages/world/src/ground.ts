@@ -344,6 +344,75 @@ const RUN_MIN_DROP_M = 0.5;
 /** The lattice halo a shifted tile needs: its gradient is read two tiles out. */
 const GRADIENT_HALO_TILES = 2;
 
+/**
+ * Tiles per side of one bucket of the act index, a **lookup granularity of a
+ * memo** and nothing else: it changes which records a tile read has to ask and
+ * never what any of them answers.
+ *
+ * `groundAt` used to walk every act of the world to answer one tile. That is
+ * the right rule and the wrong cost: measured (session 126), 20 000 tile reads
+ * on flat ground cost 40 ms with no act, 709 ms with 50 heaps and 1 697 ms with
+ * 200 — a band that raised a heap a day walked slower every day, and a hundred
+ * days of it would never have finished a run. The acts are indexed by the box
+ * they can touch, so a tile asks only the handful that can reach it and the
+ * answer is the same acts, in the same order, as the full walk.
+ */
+const INDEX_BUCKET_TILES = 4;
+
+/** Which acts can reach a tile, and whether any of them is a smoothing. */
+interface ActIndex {
+  seed: number;
+  /** How many acts were filed: a list that grew in place is filed again. */
+  length: number;
+  buckets: Map<string, number[]>;
+  /** A smoothing reads a neighbour's height, so every tile pays for it. */
+  hasSmooth: boolean;
+}
+
+/**
+ * The acts a ground list holds, filed by the ground each can touch.
+ *
+ * Keyed by the **list itself**, like the shape memo is keyed by the record: the
+ * state replaces the list on every act and never mutates it in place, so a list
+ * that has been indexed is indexed for as long as it stands, and the entry goes
+ * away with it. The seed is part of the key because a geometry is read on the
+ * planet it stands on, and the same list on another planet is another index.
+ */
+const ACT_INDEX = new WeakMap<readonly GroundShift[], ActIndex>();
+
+function actIndexOf(shifts: readonly GroundShift[], seed: number): ActIndex {
+  const hit = ACT_INDEX.get(shifts);
+  if (hit && hit.seed === seed && hit.length === shifts.length) return hit;
+  const buckets = new Map<string, number[]>();
+  let hasSmooth = false;
+  for (let i = 0; i < shifts.length; i++) {
+    const shift = shifts[i];
+    // A pool moved water, not ground: the elevation field does not know it, and
+    // the walk below skips it before it looks at anything.
+    if (shift.pool) continue;
+    if (shift.mode === 'smooth') hasSmooth = true;
+    const shape = groundShapeOf(seed, shift);
+    if (shape.maxX < shape.minX || shape.maxY < shape.minY) continue;
+    const bx0 = Math.floor(shape.minX / INDEX_BUCKET_TILES);
+    const bx1 = Math.floor(shape.maxX / INDEX_BUCKET_TILES);
+    const by0 = Math.floor(shape.minY / INDEX_BUCKET_TILES);
+    const by1 = Math.floor(shape.maxY / INDEX_BUCKET_TILES);
+    for (let by = by0; by <= by1; by++) {
+      for (let bx = bx0; bx <= bx1; bx++) {
+        const key = `${bx},${by}`;
+        const list = buckets.get(key);
+        // Ascending in the act's own position in the list, which is the order
+        // the hand acted in: the earth of a later act lies on the earlier one.
+        if (list) list.push(i);
+        else buckets.set(key, [i]);
+      }
+    }
+  }
+  const index: ActIndex = { seed, length: shifts.length, buckets, hasSmooth };
+  ACT_INDEX.set(shifts, index);
+  return index;
+}
+
 /** Every way a hand may move the painted ground, in the order a hand meets them. */
 export const GROUND_MODES: readonly GroundMode[] = ['dig', 'raise', 'level', 'fill', 'smooth', 'pour', 'drain'];
 
@@ -1125,7 +1194,10 @@ export function groundDeltaAt(
  * The two answers cost one loop, not two, and that is not a micro-optimisation:
  * a world that has moved ground generates its tiles through this path, and a
  * second loop per tile made a chunk of twenty acts cost **975 ms against 24 ms**
- * for an untouched one (measured, session 79). The act is returned rather than
+ * for an untouched one (measured, session 79). The loop is over the acts that
+ * can reach the tile and not over every act of the world (session 126: 20 000
+ * tile reads cost 40 ms with no act and 1 697 ms with 200, before the index).
+ * The act is returned rather than
  * its material because `material.ts` reads this module and naming is its job —
  * the earth a record carries is stated once, where the physics that decides it
  * lives, and an import that would close a cycle is not made to avoid a table.
@@ -1143,20 +1215,27 @@ export function groundAt(
   y: number,
 ): { delta: number; shift: GroundShift | null } {
   if (!shifts || shifts.length === 0) return { delta: 0, shift: null };
+  // The acts that can reach this tile, asked by the box they occupy instead of
+  // walking the whole list (see `actIndexOf`). A tile no act can touch costs the
+  // lookup and nothing else, which is what makes a long-lived world affordable.
+  const index = actIndexOf(shifts, seed);
+  const candidates = index.buckets.get(
+    `${Math.floor(x / INDEX_BUCKET_TILES)},${Math.floor(y / INDEX_BUCKET_TILES)}`,
+  );
+  if (!candidates) return { delta: 0, shift: null };
   const planet = heightAt(seed, x, y);
   // A smoothing is the only mode that reads a neighbour, and it reads the
   // planet's: four heights, computed once for the whole loop (never inside it),
   // so the cost of a tile is the same whatever the hand has done.
   let neighbourMean = planet;
-  if (shifts.some((s) => s.mode === 'smooth')) {
+  if (index.hasSmooth) {
     neighbourMean = (heightAt(seed, x - 1, y) + heightAt(seed, x + 1, y)
       + heightAt(seed, x, y - 1) + heightAt(seed, x, y + 1)) / 4;
   }
   let delta = 0;
   let shift: GroundShift | null = null;
-  for (const s of shifts) {
-    // A pool moved water, not ground: the elevation field does not know it.
-    if (s.pool) continue;
+  for (const i of candidates) {
+    const s = shifts[i];
     const shape = groundShapeOf(seed, s);
     if (x < shape.minX || x > shape.maxX || y < shape.minY || y > shape.maxY) continue;
     // A rupture offsets the ground across its line and nowhere else: the side
@@ -1311,10 +1390,15 @@ export function groundMovesAt(
   y: number,
 ): boolean {
   if (!shifts || shifts.length === 0) return false;
-  for (const s of shifts) {
-    // A pool changed the water and left the ground alone.
-    if (s.pool) continue;
-    const shape = groundShapeOf(seed, s);
+  // Asked of the acts that can reach this tile and not of every act of the
+  // world: a pool changed the water and left the ground alone, and the index
+  // already leaves it out (see `actIndexOf`).
+  const candidates = actIndexOf(shifts, seed).buckets.get(
+    `${Math.floor(x / INDEX_BUCKET_TILES)},${Math.floor(y / INDEX_BUCKET_TILES)}`,
+  );
+  if (!candidates) return false;
+  for (const i of candidates) {
+    const shape = groundShapeOf(seed, shifts[i]);
     if (x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY) return true;
   }
   return false;
@@ -1409,6 +1493,13 @@ export function applyGround(
 }
 
 /**
+ * The signature of a ground list, filed against the list itself: see the body
+ * of `groundSignature` for why it may be, and `poolAt` for the rule that makes
+ * it safe (a list is replaced, never mutated).
+ */
+const SIGNATURES = new WeakMap<readonly GroundShift[], { sig: string; length: number }>();
+
+/**
  * A short, deterministic signature of the moved ground, for the caches that are
  * keyed by "the ground this world has". Two different sets of records never
  * share a signature (it is a hash of the geometry), and an untouched world has
@@ -1417,6 +1508,15 @@ export function applyGround(
  */
 export function groundSignature(shifts: readonly GroundShift[] | undefined): string {
   if (!shifts || shifts.length === 0) return '';
+  // The signature is asked on **every tile** (the hydrology block cache is keyed
+  // by it), and it folds every act and every ledger cell: folding it again per
+  // tile made a world with a hundred heaps read its whole history for each
+  // question. It is a pure function of the list, and the list is replaced, never
+  // mutated (see `poolAt`), so the answer is filed against the list itself. The
+  // length is kept beside it: a list that grew in place is not the list that was
+  // folded, and it is folded again.
+  const filed = SIGNATURES.get(shifts);
+  if (filed && filed.length === shifts.length) return filed.sig;
   let h = 0x811c9dc5;
   const fold = (v: number): void => {
     h ^= v & 0xff;
@@ -1530,5 +1630,7 @@ export function groundSignature(shifts: readonly GroundShift[] | undefined): str
     // ground are still two acts, and a take-back returns to the earlier set.
     for (let i = 0; i < s.id.length; i++) fold(s.id.charCodeAt(i));
   }
-  return (h >>> 0).toString(36);
+  const sig = (h >>> 0).toString(36);
+  SIGNATURES.set(shifts, { sig, length: shifts.length });
+  return sig;
 }
