@@ -60,9 +60,12 @@ holds the evidence and nothing else.
   The first sheet is old against new on four materials and three footprints, and
   the 2× follow zoom; the second is the realistic metre range on grass. In both,
   the old cells are domes and the new ones are piles.
-- **Host and gate.** CI is still billing-blocked (2026-12-08: the last three runs
-  `48124345141`, `48118329107`, `48085979421` failed in 4 s each, before a runner
-  started), and no image of this commit exists on GHCR. The gate ran as the
+- **Host and gate.** CI is still billing-blocked (2026-12-08: the run on this
+  session's own commit `7d8f524`, `48137263760`, was refused in 2 s — every job
+  `failure` with *"the job was not started because recent account payments have
+  failed or your spending limit needs to be increased"*, `build` and `images`
+  `skipped`; so were `48124345141`, `48118329107`, `48085979421`), and no image of
+  this commit exists on GHCR. The gate ran as the
   documented last resort — **game host `192.0.2.10`, a throwaway
   `node:22-bookworm-slim` container** (`--cpus=2 --memory=2g`) over
   `/storage/build/ais-check-131`, never the running stack. On `c681f63`: `npm ci`,

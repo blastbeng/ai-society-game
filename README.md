@@ -1502,8 +1502,10 @@ closed.
 **Session 131 was verified on the game host, in a throwaway container (2026-12-08) —
 the last resort of §7, not CI and not the fallback build host.** The owner reported the
 half-moons on the map; they are the inhabitants' heaps and the sprite drew a dome instead of
-a pile. CI is still billing-blocked (`48124345141`, `48118329107`, `48085979421`: 4 s, no
-runner), so the gate ran on `192.0.2.10` in a `node:22-bookworm-slim` container
+a pile. CI is still billing-blocked (the run on the delivering commit `7d8f524`, `48137263760`,
+was refused in 2 s with *"recent account payments have failed or your spending limit needs
+to be increased"*; so were `48124345141`, `48118329107`, `48085979421`), so the gate ran on
+`192.0.2.10` in a `node:22-bookworm-slim` container
 (`--cpus=2 --memory=2g`, `/storage/build/ais-check-131`, never the stack). On `c681f63`:
 `npm ci`, `typecheck` **green on all seven projects**, `structureart.test.ts` **12 passed / 0
 failed, 4.51 s**. On `060af16` (the frame fix the screenshots forced): `typecheck` **green**,
