@@ -842,3 +842,58 @@ with legs marching in lockstep.
 **Verification.** `packages/world/test/fauna.test.ts` (species are biology, the ground founds a
 herd only where it can feed one) plus the capture pass of a herd in `docs/verification/`
 (session 123) against this page.
+
+## 21. A heap is a pile of tipped earth (2026-12-08, session 131)
+
+The world raises its own heaps: a body lifts matter off the ground around it and stands it on
+its own base (`packages/world/src/structure.ts`). What that leaves is a **pile**, and the sprite
+(`apps/web/src/render/structureart.ts`) must draw a pile and nothing else.
+
+**What was wrong.** Every heap was drawn as a symmetric arc on a flat base — a half-ellipse of
+height `heightM × BODY_PX_PER_M` over the footprint's diamond. On the map it read as a half-moon,
+a bubble, a painted dome standing on the grass: no player recognised it as earth somebody had
+lifted. It is the wrong shape for the act, and it was shipped from session 125 to session 130.
+
+**The silhouette is a crest with a skirt.** The foot is a closed loop of `RIM_STEPS = 28`
+points round the footprint's plane whose radius wanders a few per cent in and out
+(`RIM_WOBBLE` 0.035) — earth that spilled and was dropped, never an ellipse drawn with a pair of
+compasses, which under a low mound reads as a decal pasted on the grass. The crest above it is
+`heapCrest(frame, seed)`: a pure, tested function returning `CREST_STEPS + 1 = 19` points, `x`
+strictly increasing. Its rules:
+
+1. **Both ends reach the ground line** (`baseCy`), so the crest joins the skirt without a step and
+   the union silhouette has no seam along the base.
+2. **The peak sample stands at exactly `heightPx`** — a heap is never taller than the metres its
+   record carries (repose-capped at 3.5 m), and never shorter. The **frame** holds the whole
+   footprint and not only the crest (`baseCy = TOP_PAD + max(heightPx, baseHalfH)`): a 0.15 m
+   heap on a two-tile footprint stands 5 px above its base centre while its skirt reaches 32 px
+   above it, and a frame cut to the crest sliced the skirt flat along the top of the texture —
+   the clipping bug that a screenshot of the realistic range caught in session 131.
+3. **The peak leans off centre** by up to a quarter of the footprint's half-width, drawn from the
+   heap's seed: earth is tipped out of something, it is not cast in a mould. Twelve heaps have at
+   least seven distinct leans.
+4. **The flanks are a rounded cone**, `tanh(k·u)/tanh(k)` with `k = 1.6` and `u` measured from the
+   near end to the peak — loose earth falls at the angle of repose, a summit is rounded by the last
+   basketful. Not a spire (a flank that is infinite at the apex draws a witch hat), not a dome.
+5. **The surface is broken** by three sine harmonics of the seed, faded to zero at both ends and at
+   the peak, plus slides down the flank, clods of two size classes, spilled earth at the foot and
+   larger clumps with a lit cap. Every speckle is deterministic in the heap's own seed, so the same
+   heap is the same heap on every reload.
+
+**Colour and light are the map's.** Tones are `MATERIALS[material].ground` — the substance that
+gave most of the heap's mass — so sand reads as sand and peat as peat; the rim is `shade(base,
+-0.62)` filled by eroding the silhouette (`RIM_SHRINK` 0.955) rather than stroking its pieces
+across each other, the gradient runs sun-up-left to shade-down-right like every sprite, and the
+contact AO is squashed into the ground plane so it seats the pile instead of painting a circle.
+
+**Forbidden.** A symmetric arc on a flat base; a dome; a brim-shaped cap; a heap drawn taller than
+its metres or scaled to fit a frame; a pile whose clods are identical dots in a grid.
+
+**Verification.** `apps/web/test/structureart.test.ts` — seven cases: ground contact at both ends
+with the exact peak height; a monotone-`x` bounded finite surface over spans 1–3 and heights
+0/0.4/1.4/3.5 m; the lean bound and its variation across seeds; a foot loop of 28 points that
+stays inside the frame and is not a perfect ellipse (radius 0.99–1.06 of the footprint); the
+frame holding the whole footprint at heights 0–3.5 m and spans 1–3, so no low heap is cut flat;
+determinism; and the flat heap (`heightM 0` still drawn). The screenshots — the old dome against
+the new pile, and the realistic metre range on grass beside bodies — are in `MEASURE.md`
+§"Session 131".

@@ -1499,6 +1499,21 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 131 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI and not the fallback build host.** The owner reported the
+half-moons on the map; they are the inhabitants' heaps and the sprite drew a dome instead of
+a pile. CI is still billing-blocked (`48124345141`, `48118329107`, `48085979421`: 4 s, no
+runner), so the gate ran on `192.0.2.10` in a `node:22-bookworm-slim` container
+(`--cpus=2 --memory=2g`, `/storage/build/ais-check-131`, never the stack). On `c681f63`:
+`npm ci`, `typecheck` **green on all seven projects**, `structureart.test.ts` **12 passed / 0
+failed, 4.51 s**. On `060af16` (the frame fix the screenshots forced): `typecheck` **green**,
+the same file **14 passed / 0 failed, 4.67 s**; the first run of that fix was **red** —
+`error TS2304: Cannot find name 'baseHalfH'` and 6 of 14 tests failing — and that is recorded
+because the gate caught a real bug. The **whole suite was started and stopped after 32 min**
+without finishing on two cores: not claimed. The art evidence is two screenshots painted by
+the **real modules** in Chromium (`docs/verification/heap-before-after-131.png`,
+`heap-range-131.png`). **No deploy**: no image of this commit exists on GHCR until CI runs.
+See `MEASURE.md` §"Session 131".
 **Session 130 was verified on the game host, in a throwaway container (2026-12-08) —
 the last resort of §7, not CI and not the fallback build host.** CI is still
 billing-blocked (it refused every job in 4–8 s on 2026-12-08: `48085979421`,
@@ -2027,9 +2042,12 @@ host itself.
   no give), so the tiles the heap was raised from are that much lower and the
   remaining matter is conserved on the lattice — see `project_vision.md` §"Session
   125" (D21); (b) the heap **is drawn**: `apps/web/src/render/structureart.ts` bakes
-  a dome-on-skirt 2D isometric sprite whose height is `heightM × BODY_PX_PER_M`,
-  whose base is the footprint's projected diamond and whose colour is the substance
-  that gave most of its mass, kept across chunk streaming by
+  a 2D isometric sprite of a **pile** — a crest leaning off centre over the skirt of
+  earth that spilled at its foot (D38, session 131; until session 130 it was a
+  symmetric dome, which players read as a half-moon) — whose height is
+  `heightM × BODY_PX_PER_M`, whose base is the footprint's projected diamond and
+  whose colour is the substance that gave most of its mass, kept across chunk
+  streaming by
   `WorldEngine.setStructures`, y-sorted on its footprint and shaded from the one
   ephemeris (D22). What remains declared and not hidden: (c) what a `create` rule
   proves is that **the ground accepted the heap**, not that standing in its lee was

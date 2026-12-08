@@ -9992,3 +9992,110 @@ constant (D7). **Rewritten**: nothing wholesale. **Deleted**: nothing.
   about **3 passed / 19 skipped / exit 0** (43.7 s), and the demography harness run
   end-to-end (`--days 4`, exit 0) with the new columns present. The whole suite, the
   bundles and the 1 000-day run were not executed here.
+
+## Session 131 — a heap of earth is drawn as a pile, not as a half-moon (2026-12-08)
+
+**How it started.** Not from an audit but from the owner, looking at the live game with a
+player's eyes: *"what are these half-moons I see in the game? are they NPC constructions?
+can you fix or improve them?"* The answer to the first two questions is yes — they are the
+heaps a body raises with its own hands (`Structure` from `create`, `packages/world/src/
+structure.ts`), the only thing the world builds so far — and the third question is the work
+of this session, because the **picture** was wrong even though the **record** was right.
+
+**D38 — the silhouette of a heap is a crest over a skirt, and the crest is a pure function
+of `(frame, seed)`.** (commit `c681f63`) The sprite drew every heap as `ellipse(cx, baseCy, halfW, heightPx,
+PI, 2*PI)` over the footprint's diamond: a symmetric arc on a flat base. On the map that is
+a bubble, a painted dome — a **half-moon** — and it says nothing about the act that made it.
+Earth is not cast in a mould: it is tipped out of something, comes to rest at its angle of
+repose, its peak off the centre of its own base, its surface broken by the basketfuls that
+landed on it. So `heapCrest(frame, seed)` returns the crest left-to-right as
+`CREST_STEPS + 1 = 19` samples with these invariants, which are the tests:
+1. **both ends on the ground line** (`baseCy`), so the crest and the skirt fill as one shape
+   with no step and no seam along the base;
+2. **the peak sample at exactly `heightPx`** (`heightM × BODY_PX_PER_M`), so a heap is never
+   taller than the metres its record carries (repose-capped at 3.5 m) and never a sliver;
+3. **`x` strictly increasing**, so the outline is a function of `x`, cannot fold back and
+   the fill cannot self-intersect;
+4. **the peak leaning** off centre by up to `CREST_LEAN/2` of the half-width, drawn from the
+   seed — twelve heaps, at least seven distinct leans: a heap is not a stamp;
+5. **flanks a rounded cone**, `tanh(CREST_K·u)/tanh(CREST_K)` with `CREST_K = 1.6` and `u`
+   from the near end to the peak — the angle loose earth stands at, a summit rounded by the
+   last basketful. Not a spire (`u^0.82` has infinite slope at the apex and drew a witch
+   hat on the first attempt) and not a dome (the shape it replaced);
+6. **a lumpy surface** — three harmonics faded to zero at both ends *and* at the apex, so
+   neither the drawn height nor the ground contact moves.
+Trade-off declared: the lump amplitude (`CREST_LUMP` 0.07) and the lean are chosen by the
+eye on the before/after sheet, not measured against real spoil heaps; they are documented
+defaults, to be tuned by a screenshot, never constants of the simulation.
+
+**D39 — the sprite's frame holds the whole footprint, and the foot is a wander, not an
+ellipse.** (commit `060af16`, found by the screenshot of D38, not by reading the code.) The
+frame reserved `TOP_PAD + heightPx` above the base centre, while the footprint reaches
+`baseHalfH` above it: any heap **lower than its own footprint's half-depth** — below ≈ 0.45 m
+on one tile, 0.9 m on two, 1.3 m on three, and 400 kg of soil spread on a 4 × 4 m tile is
+**0.06 m**, so this is the ordinary case, not an edge — was cut flat by the top of its own
+texture. It was invisible while the dome stood above the cut; it is unmistakable now that the
+skirt is not hidden behind a tall arc. So `heapFrame` reserves `TOP_PAD +
+Math.max(heightPx, baseHalfH)`, and the anchor (`southY / h`, derived) keeps the sprite planted
+whatever changes. The old age of this bug is worth saying plainly: it shipped in session 125
+with the first dome and survived six sessions of tests, because every test asked about the
+*crest* and nothing asked about the *skirt*. The same screenshot also killed the ellipse: the
+foot is `rim`, 28 points round the footprint whose radius wanders ±3.5 %, because a low mound
+on a smooth ellipse reads as a decal pasted on the grass, and spilled earth has an edge that was
+dropped rather than drawn with a pair of compasses. Trade-off declared: the foot is a closed
+convex-ish loop, not a deposit model — nothing simulates where each clod came to rest, and the
+wobble is a seed, not physics.
+
+**The painter is the map's painter.** The union silhouette is filled once with
+`shade(base, -0.62)` and the body is the same silhouette shrunk by `RIM_SHRINK` (0.955) about
+its base centre — a stroke by erosion, which keeps the outline on the silhouette instead of
+stroking its pieces across each other; the fill is a four-stop gradient lit from the sun
+up-left as every sprite on the map; the contact AO is squashed into the ground plane so it
+seats the pile rather than painting a circle on it; and the surface carries clods of two
+size classes (22 % large), earth spilled at the foot (24 %), `2 + span` slides down the
+flank, `3 + span` clumps with a lit cap, and one lit ridge from above the foot to the summit.
+Every speckle is deterministic in the heap's own seed
+(`Math.round(x·73856093) ^ Math.round(y·19349663)` at the call site), so the same heap is the
+same heap on every reload — the drawn world stays a function of the snapshot, as §"The world
+is a true 2D isometric" requires.
+
+**The union winding, checked rather than assumed.** The canvas fills two subpaths of one path
+as a single region only when they wind the same way. In the y-down texture space an ellipse
+traced `0 → 2π` has positive orientation, and the crest polygon traced left → summit →
+right and `closePath()`d along its base is also positive (shoelace), so the two fill as one
+region with no hole — which the rendered sheet confirms: no seam at the base line, no hole
+inside the pile, on any of the four materials and three footprints.
+
+**Audit verdicts of this session.** **Rewritten**: `heapCrest` (the profile: `u^0.82` → a
+`tanh` cone, 16 → 18 steps, two → three harmonics, plus the foot loop) and `paintHeap` (rim by
+erosion, gradient, contact AO, varied clods, slides, clumps, lit ridge); `traceHeap` →
+`tracePile` (the union silhouette, now closed by the `rim` loop instead of an `ellipse()`).
+**Deleted**: `DOME_SQUASH` and `HeapFrame.domeHalfW` — geometry that only existed to make a dome
+sit on a skirt. **Fixed**: the **frame that clipped the skirt** (D39, a bug that shipped in
+session 125), four comments in `apps/web/src/render/world.ts` and the name of one test that
+still said "dome". **Kept**: `heapScreenHeightPx`, `heapFootHalfWidthPx`, `heapShadowFrame`,
+`paintHeapShadow`, the anchor on the south vertex, the y-sort on the footprint and the fade of a
+heap that would hide the followed body — the contract with `world.ts` did not move, only the
+shape inside the texture and the frame that holds it. **Added**:
+`apps/web/test/structureart.test.ts` §"a heap is a pile of earth, not a dome" (8 cases, 6 → 14
+in the file) and `docs/art/style-bible.md` §21.
+
+**The gate bit, and it is recorded.** The first run of `060af16` was **red**: `tsc` said
+`structureart.ts(209,77): error TS2304: Cannot find name 'baseHalfH'` — the field was used by
+the new foot loop and not destructured from the frame — and 6 of 14 tests failed with the same
+`ReferenceError`. Fixed in the same session and re-run green. A session that reported only the
+green run would be hiding the one piece of evidence that the gate is not decorative.
+
+**What this session does not do (declared, not hidden).**
+- **No deploy.** GitHub Actions is still billing-blocked on 2026-12-08 (every job refused
+  before a runner started), so no image of this commit exists on GHCR and `deploy.sh` is not
+  allowed to run; the live game keeps the revision it has until CI publishes. The fix reaches
+  players with the next green CI run, not before.
+- **The heap's own behaviour is untouched** (how much matter it takes, where, the lee it
+  gives): this session is a drawing, and says so.
+- **The lump parameters are tunes**, not measurements (D38).
+- **The whole suite was started and stopped after 32 minutes** on the two-core gate container
+  without finishing. It is not a red result and it is not a green one: the two files this
+  session touches are covered by the focused run (14/14) and by `tsc` across all seven
+  projects, and the rest of the suite is unchanged by a texture. Declared, in the manner of
+  sessions 129–130, rather than dressed as a green suite.

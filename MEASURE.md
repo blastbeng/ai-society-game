@@ -7,6 +7,93 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 131 — a heap of earth is drawn as a pile, not as a half-moon (2026-12-08)
+
+- **Unit of work.** An owner's report from the live game, not an audit: *"what are
+  these half-moons I see in the game? are they NPC constructions?"* They are — the
+  heaps a body raises (`Structure` from `create`) — but the drawing was wrong. Code:
+  `apps/web/src/render/structureart.ts` (two commits, `c681f63` and `060af16`);
+  `apps/web/test/structureart.test.ts` (+8 tests, 6 → 14);
+  `docs/art/style-bible.md` §21; `apps/web/src/render/world.ts` (four comments that
+  still said "dome").
+- **What was wrong, and the shape that replaced it.** Every heap was
+  `ellipse(cx, baseCy, halfW, heightPx, PI, 2*PI)` over the footprint's diamond: a
+  symmetric arc on a flat base, which on grass reads as a bubble. `heapCrest(frame,
+  seed)` now returns the crest as 19 samples whose two ends sit on the ground line,
+  whose peak sample stands **exactly** at `heightPx`, whose peak leans off centre
+  (≤ ¼ of the half-width, from the seed), whose flanks are `tanh(k·u)/tanh(k)` with
+  `k = 1.6`, and whose surface carries three lump harmonics that fade to zero at
+  both ends and at the apex. The foot is `rim`, 28 points round the footprint whose
+  radius wanders ±3.5 %, deterministic in the heap's seed.
+- **The bug the screenshots found (and that the gate then found in the fix).** The
+  frame reserved `TOP_PAD + heightPx` above the base centre, while the footprint's
+  ellipse reaches `baseHalfH` above it: a heap shorter than its own footprint's
+  half-depth (≈ 0.45 m on one tile, 0.9 m on two, 1.3 m on three — and 400 kg of
+  soil spread on 16 m² is **0.06 m**, so this is the common case) was **cut flat**
+  along the top of the texture. `heapFrame` now reserves `TOP_PAD + max(heightPx,
+  baseHalfH)`. The first run of the gate on that change failed `tsc` with
+  `structureart.ts(209,77): error TS2304: Cannot find name 'baseHalfH'` — the field
+  was used in `heapCrest` but not destructured — and 6 of 14 tests failed with the
+  same `ReferenceError`; both were fixed and re-run. It is recorded because it is
+  the gate doing its job, not a session that got lucky.
+- **Measured on the final tree** (`060af16`, the two files copied into the exported
+  tree, the rest of it identical): **no sprite touches its texture's border** —
+  top row 5–6, left margin 6–10 px, right margin 6–10 px at spans 1–3 and heights
+  0.06/0.15/0.25/0.6/0.7/1.4 m — and the frame grows for the low heaps it used to
+  clip (span 1: 41 px where the crest alone needed 27; span 2: 73 px where it
+  needed 27).
+- **Scale audit, at 1×.** `heapScreenHeightPx` is `heightM × BODY_PX_PER_M`
+  (35.955 px/m): a 1.4 m heap is 50.34 px of crest, a 3.5 m heap 125.84 px, and the
+  painted alpha bounds match the crest's own top to the pixel for every span at
+  heights ≥ the footprint's half-depth. A 1.78 m body paints 67 px
+  (`BODY_REFERENCE_M` 1.78 → 64 px, +3 px of paint margin); standing on the same
+  ground point, a person is higher than a 1.4 m heap and lower than a 2.5 m one —
+  the invariant the sprite has always claimed, now visible in
+  `docs/verification/heap-range-131.png`. ZOOM_LEVELS, FOLLOW and the human-height
+  floors are untouched: no body code changed.
+- **The two screenshots** (`docs/verification/heap-before-after-131.png`,
+  `heap-range-131.png`). Painted in Chromium by **the two real modules**, not by a
+  re-implementation: the session-130 tree and HEAD were each bundled with `esbuild`
+  (`--format=iife --global-name=HeapArt` / `OldHeapArt`) in the gate container and
+  served from the running web container for the length of the check, then deleted
+  (verified: the nginx root is back to `index.html`, `assets`, `fonts`, `50x.html`).
+  The first sheet is old against new on four materials and three footprints, and
+  the 2× follow zoom; the second is the realistic metre range on grass. In both,
+  the old cells are domes and the new ones are piles.
+- **Host and gate.** CI is still billing-blocked (2026-12-08: the last three runs
+  `48124345141`, `48118329107`, `48085979421` failed in 4 s each, before a runner
+  started), and no image of this commit exists on GHCR. The gate ran as the
+  documented last resort — **game host `192.0.2.10`, a throwaway
+  `node:22-bookworm-slim` container** (`--cpus=2 --memory=2g`) over
+  `/storage/build/ais-check-131`, never the running stack. On `c681f63`: `npm ci`,
+  `npm run typecheck` **green on all seven projects**, `npx vitest run
+  apps/web/test/structureart.test.ts` → **12 passed / 0 failed, 4.51 s, exit 0**. On
+  `060af16`: `npm run typecheck` **green on all seven projects**, the same file →
+  **14 passed / 0 failed, 4.67 s, exit 0**. The **whole suite was started and
+  stopped after 32 min** on the two-CPU container without finishing (it compiles and
+  runs every simulation test; CI shards it across four runners) — declared, not
+  claimed; the two files this session touches are covered by the focused run above.
+- **Cap audit** (`grep` of `cap`, `MAX_`, `slice(`, `limit` on `packages/sim`
+  (here `packages/world`), `apps/server`, `apps/web`): **345 loose matches, none
+  new** — the two touched files add **zero**. The constants this session introduces
+  (`CREST_STEPS` 18, `CREST_LEAN` 0.5, `CREST_K` 1.6, `CREST_LUMP` 0.07,
+  `RIM_STEPS` 28, `RIM_WOBBLE` 0.035, `RIM_SHRINK` 0.955) are the geometry of one
+  texture, not a budget of the world.
+- **Sandbox audit** (`grep -RnwiE` of `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|campaign|chapter|ending|cutscene|gameover` over `apps/web/src`,
+  `apps/server/src`, `packages/{world,policy,llm,memory}/src`): the hits are the
+  *place* score of the spawn search (`packages/world/src/spawn.ts`, `apps/web/src/
+  types.ts`, `App.tsx`), the priority of a policy batch sample (`packages/policy/src/
+  net.ts`), and prose that says "never a score" — every one annotated in the file
+  it lives in. The two touched files add **zero**; nothing new grades anybody, no
+  state machine ends the world, and the **idle run is untouched** because no
+  simulation code changed.
+- **2D isometric audit.** No renderer change: the sprite is still one Canvas2D
+  texture in `objectLayer`, anchored on the south vertex (`frame.anchorY`), y-sorted
+  on its footprint, shaded from the one ephemeris; no 3D, no mesh, no camera change.
+  The union of two subpaths (foot loop + crest) fills as one region — confirmed on
+  the sheet, no seam along the base and no hole inside the pile, on every material.
+
 ### Session 130 — the pregnancy/lactation overlap gets a price (2026-12-08)
 
 - **Unit of work.** Session 129's declared defect: a nursing mother who conceived

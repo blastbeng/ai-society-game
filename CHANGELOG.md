@@ -11,6 +11,50 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-08, session 131 — **verified on the game host, in a throwaway
+  container, CI billing-blocked**): **a heap of earth is drawn as a pile, not as a
+  half-moon.** The owner, looking at the live game, asked what the half-moons on the
+  map were and whether they were the inhabitants' constructions: they are — the heaps
+  a body raises (`structure.ts`, `create`), the only thing the world builds with its
+  own hands so far — but the *picture* was wrong. Two commits, because a screenshot
+  found a second bug inside the first fix.
+  `c681f63` — **the silhouette.** Every heap was baked as `ellipse(cx, baseCy, halfW,
+  heightPx, PI, 2*PI)` over the footprint's diamond: a symmetric arc on a flat base,
+  which on the grass reads as a bubble or a painted dome and never as earth somebody
+  tipped out of a basket. `heapCrest(frame, seed)` (pure, exported, tested) now returns
+  19 samples left-to-right whose two ends sit on the ground line, whose **peak sample
+  stands exactly at `heightPx`** — a heap is never taller than its own metres and never
+  a sliver — whose peak leans off centre by up to a quarter of the half-width, and
+  whose flanks are a rounded cone (`tanh(k·u)/tanh(k)`, `k = 1.6`: the angle loose earth
+  stands at, never a spire), broken by three harmonics of lumps that fade to zero at
+  both ends and at the apex so neither the height nor the ground contact moves. The
+  painter fills the **union** of crest and foot in one winding (no seam along the base),
+  shades it from the sun up-left, seats it with a contact AO squashed into the ground
+  plane, and breaks the surface with clods of two size classes, earth spilled at the
+  foot, slides down the flank, larger clumps with a lit cap and one lit ridge to the
+  summit — all deterministic in the heap's own seed.
+  `060af16` — **the frame and the foot, found on the screenshot.** Painting the
+  realistic range (400 kg of soil spread on 16 m² is **0.06 m**) drew the low heaps with
+  a straight horizontal top edge: the frame reserved `TOP_PAD + heightPx` above the base
+  centre while the footprint reaches `baseHalfH` above it, so any heap lower than its own
+  footprint's half-depth (≈ 0.45 m on one tile, 0.9 m on two, 1.3 m on three — the common
+  case) was **cut flat** by its own texture. `heapFrame` now reserves `TOP_PAD +
+  max(heightPx, baseHalfH)`, and the foot is no longer an `ellipse()`: `heapCrest` returns
+  `rim`, a closed loop of 28 points whose radius wanders ±3.5 %, because a smooth ellipse
+  under a low mound reads as a decal pasted on the grass. The first gate run of this
+  second commit was **red** (`error TS2304: Cannot find name 'baseHalfH'` and 6 of 14
+  tests failing) — fixed and re-run; recorded because it is the gate biting.
+  **Measured**: `apps/web/test/structureart.test.ts` **14 tests, 14 passed, 0 failed**
+  (4.67 s, exit 0), eight of them new — ground contact at both ends with the exact peak
+  height; a monotone-`x`, bounded, finite surface over spans 1–3 and heights 0/0.4/1.4/
+  3.5 m; the lean bound and its spread over 12 seeds; the foot loop inside the frame and
+  not a perfect ellipse (radius 0.99–1.07); the frame holding the whole footprint at
+  heights 0–3.5 m and spans 1–3; determinism; the flat heap; and the union contract. And
+  two before/after sheets painted by **the two real modules** (the session-130 bundle and
+  HEAD) in Chromium — four materials at span 2 / 1.4 m, span 1 / 0.6 m, span 3 / 2.4 m,
+  the 2× follow zoom, and the realistic metre range on grass beside 1.78 / 1.62 / 1.10 m
+  bodies: the old cells are domes, the new ones are piles, and nothing touches a texture
+  border (top row 5–6, side margins 6–10 px).
 - Added (2026-12-08, session 130 — **verified on the game host, in a throwaway
   container, CI billing-blocked**): **a pregnancy that overlaps a lactation now has
   a price.** Session 129's declared defect — a nursing mother who conceived again
