@@ -1385,7 +1385,11 @@ into a signature on every tile read (`actIndexOf` + the list-keyed signature mem
 20 000 tile reads were 1 697 ms at 200 acts and are 143 ms, the 30-day harness went
 77 s → 33 s and the 120-day run from >900 s, abandoned, to 138 s). The numbers,
 the audits and the verdicts are in `MEASURE.md` §"Session 126" and
-`project_vision.md` §"Session 126" (D23–D25).
+`project_vision.md` §"Session 126" (D23–D25). No deploy was made from this
+session: the world on the game host keeps running the revision session 119
+deployed, and the bundle CI has built since (sessions 120–126) is left to a
+deliberate deploy by the owner rather than to an automatic restart of a living
+world.
 **The run before it** (2026-12-08, session 125 — in CI and
 nowhere else): run **47953812190** on `main` (`f0e701e`) is **green end to end in
 9 min 0 s** — `typecheck`, the suite across four shards (all green), `build`, and
