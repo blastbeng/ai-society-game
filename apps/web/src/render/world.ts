@@ -230,7 +230,7 @@ interface HeapSprite {
   view: StructureView;
   sprite: Sprite;
   shadow: Sprite;
-  /** Footprint centre on the screen, world px (where the ground meets the dome). */
+  /** Footprint centre on the screen, world px (where the ground meets the pile). */
   centreX: number;
   centreY: number;
   /** Half the footprint's projected width, world px: the shadow's own reach. */
@@ -1488,7 +1488,7 @@ export class WorldEngine {
       });
     }
     const tex = new Texture(new BaseTexture(canvas));
-    // The dome is a gradient and its clods are small ellipses, not pixel art:
+    // The pile is a gradient and its clods are small ellipses, not pixel art:
     // linear sampling keeps the mound round at every zoom instead of stepping
     // its shading into bands.
     tex.baseTexture.scaleMode = SCALE_MODES.LINEAR;
@@ -1603,7 +1603,7 @@ export class WorldEngine {
    * A heap stands between the camera and what is behind it, exactly as a roof
    * does; the selected or followed body is never hidden by one. The heap is
    * faded (never removed and never shrunk — it is still in the world) when the
-   * focused body stands within its footprint or on the row just behind its dome,
+   * focused body stands within its footprint or on the row just behind its pile,
    * which is the only band the draw can cover.
    */
   private refreshHeapOcclusion(): void {
@@ -1615,7 +1615,7 @@ export class WorldEngine {
         const v = heap.view;
         const half = (Math.max(1, Math.round(v.spanTiles)) - 1) / 2;
         // The body is behind the heap in the painter's order, and close enough to
-        // it for the dome to stand over it.
+        // it for the pile to stand over it.
         const behind = focus.view.x + focus.view.y <= v.x + v.y + 2 * half;
         const dx = Math.abs(focus.view.x - v.x);
         const dy = Math.abs(focus.view.y - v.y);

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_PX_PER_M } from '../src/render/bodysprite';
 import { HUMAN_HEIGHT_PX, TILE_H, TILE_W } from '../src/render/iso';
-import { heapFootHalfWidthPx, heapFrame, heapScreenHeightPx, heapShadowFrame } from '../src/render/structureart';
+import {
+  heapCrest,
+  heapFootHalfWidthPx,
+  heapFrame,
+  heapScreenHeightPx,
+  heapShadowFrame,
+} from '../src/render/structureart';
 
 /**
  * A heap is drawn at the size its own record says.
@@ -37,12 +43,12 @@ describe('a heap covers exactly its footprint', () => {
     expect(heapFootHalfWidthPx(3)).toBe((TILE_W * 3) / 2);
   });
 
-  it('bakes a frame wide enough for the skirt and tall enough for the dome', () => {
+  it('bakes a frame wide enough for the skirt and tall enough for the pile', () => {
     const f = heapFrame(2, 1.4);
     expect(f.halfW).toBe(TILE_W);
     expect(f.baseHalfH).toBe(TILE_H);
     expect(f.heightPx).toBeCloseTo(1.4 * BODY_PX_PER_M, 9);
-    // The top of the dome and the south vertex are both inside the frame: nothing
+    // The top of the pile and the south vertex are both inside the frame: nothing
     // is clipped by the texture.
     expect(f.baseCy - f.heightPx).toBeGreaterThanOrEqual(0);
     expect(f.southY).toBeLessThanOrEqual(f.h);
@@ -71,5 +77,86 @@ describe('a heap meets the ground on its south vertex', () => {
     const s = heapShadowFrame(f);
     expect(s.w).toBe(f.w);
     expect(s.h).toBe(Math.ceil(f.baseHalfH * 2 + 6));
+  });
+});
+
+/**
+ * A heap is a pile, not a half-moon.
+ *
+ * The shape is pinned here because it is the one thing the eye judges and the
+ * tests can still measure: the crest reaches the ground at both ends of the
+ * footprint (so it joins its skirt without a step), it stands exactly the height
+ * its own metres give it and never taller (so a person is never dwarfed by their
+ * own work), it leans off centre like earth tipped out of something, and it is
+ * the same pile on every reload.
+ */
+describe('a heap is a pile of earth, not a dome', () => {
+  it('meets the ground at both ends of its footprint and peaks at its own height', () => {
+    const f = heapFrame(2, 1.4);
+    const c = heapCrest(f, 12_345);
+    const first = c.pts[0];
+    const last = c.pts[c.pts.length - 1];
+    expect(first.x).toBeCloseTo(f.cx - f.halfW, 9);
+    expect(last.x).toBeCloseTo(f.cx + f.halfW, 9);
+    expect(first.y).toBeCloseTo(f.baseCy, 9);
+    expect(last.y).toBeCloseTo(f.baseCy, 9);
+    const top = Math.min(...c.pts.map((p) => p.y));
+    // The peak sample is the heap's height, to the pixel: the silhouette the
+    // painter fills is exactly as tall as the record says.
+    expect(top).toBeCloseTo(f.baseCy - f.heightPx, 9);
+    expect(c.pts[c.apex].y).toBeCloseTo(top, 9);
+  });
+
+  it('never rises above its metres, never sinks below the base line, and is a surface', () => {
+    for (const span of [1, 2, 3]) {
+      for (const height of [0, 0.4, 1.4, 3.5]) {
+        const f = heapFrame(span, height);
+        const c = heapCrest(f, 77 + span * 31 + Math.round(height * 100));
+        // 18 steps: a surface with enough samples to be lumpy and smooth.
+        expect(c.pts).toHaveLength(19);
+        for (let i = 0; i < c.pts.length; i++) {
+          const p = c.pts[i];
+          expect(Number.isFinite(p.x)).toBe(true);
+          expect(Number.isFinite(p.y)).toBe(true);
+          expect(p.y).toBeLessThanOrEqual(f.baseCy + 1e-9);
+          expect(p.y).toBeGreaterThanOrEqual(f.baseCy - f.heightPx - 1e-9);
+          // Strictly left to right: the crest is a function of x, so the outline
+          // never folds back over itself and the fill cannot self-intersect.
+          if (i > 0) expect(p.x).toBeGreaterThan(c.pts[i - 1].x);
+        }
+      }
+    }
+  });
+
+  it('leans off centre, as tipped earth does, and stays inside its footprint', () => {
+    const f = heapFrame(2, 1.4);
+    for (let seed = 0; seed < 40; seed++) {
+      const c = heapCrest(f, seed);
+      expect(Math.abs(c.lean)).toBeLessThanOrEqual(f.halfW * 0.25 + 1e-9);
+      expect(c.apex).toBeGreaterThanOrEqual(1);
+      expect(c.apex).toBeLessThanOrEqual(c.pts.length - 2);
+      const peakX = c.pts[c.apex].x;
+      expect(peakX).toBeGreaterThan(f.cx - f.halfW);
+      expect(peakX).toBeLessThan(f.cx + f.halfW);
+    }
+    // The lean is not a fixed offset: a heap is not a stamp.
+    const leans = new Set<string>();
+    for (let seed = 0; seed < 12; seed++) leans.add(heapCrest(f, seed).lean.toFixed(3));
+    expect(leans.size).toBeGreaterThan(6);
+  });
+
+  it('is the same pile every time for the same seed, and a different one otherwise', () => {
+    const f = heapFrame(2, 1.4);
+    expect(heapCrest(f, 4242)).toEqual(heapCrest(f, 4242));
+    expect(heapCrest(f, 4242)).not.toEqual(heapCrest(f, 4243));
+  });
+
+  it('is still a pile when the record gives it no height at all', () => {
+    const f = heapFrame(1, 0);
+    const c = heapCrest(f, 9);
+    const top = Math.min(...c.pts.map((p) => p.y));
+    // A heap of no height is a flat spread of earth — but it is drawn, not a
+    // zero-height sliver that would vanish between frames.
+    expect(top).toBeCloseTo(f.baseCy - 1, 9);
   });
 });
