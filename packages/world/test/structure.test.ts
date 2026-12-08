@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
   fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
-  metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn, shelterIndexOf, shelterOf, spawnBand,
+  leeIn, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn, shelterIndexOf, shelterOf, spawnBand,
   stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
@@ -208,7 +208,7 @@ describe('the lee is the best windbreak there, and never a sum', () => {
   const heap = (over: Partial<Structure> = {}): Structure => ({
     id: 's1', kindId: 'k', ruleId: 'r', builderId: 'b-1', x: 0, y: 0, spanTiles: 1,
     heightM: 1.4, matterKg: 9_600, densityKgM3: MATERIALS.soil.massKgPerM3, material: 'soil',
-    taken: [], since: TICK,
+    taken: [], since: TICK, savedKcal: 0,
     ...over,
   });
 
@@ -251,7 +251,7 @@ describe('the lee is found without reading every heap in the world', () => {
         heightM: 0.3 + next() * (STRUCTURE.MAX_HEIGHT_M - 0.3),
         matterKg: 400 + Math.round(next() * 9_000),
         densityKgM3: MATERIALS.soil.massKgPerM3,
-        material: 'soil', taken: [], since: TICK,
+        material: 'soil', taken: [], since: TICK, savedKcal: 0,
       });
     }
     return out;
@@ -265,6 +265,10 @@ describe('the lee is found without reading every heap in the world', () => {
       for (let x = -80; x <= 80; x++) {
         const walked = structureShelterAt(heaps, x, y);
         expect(shelterIn(index, x, y)).toBe(walked);
+        // The same lee with the heap kept, so a warmth can be booked on the mass
+        // that broke the wind: the two reads agree tile for tile.
+        const lee = leeIn(index, x, y);
+        expect(lee ? lee.shelter : 0).toBe(walked);
         if (walked > 0) standing++;
       }
     }
@@ -345,18 +349,32 @@ describe('a raised heap is a windbreak the body layer reads', () => {
     expect(world.builtShelterAt(at.x, at.y)).toBeGreaterThan(0);
 
     const air = environmentFor(world, body, TICK);
+    // The heap is the one that wins the lee here, so the warmth can be booked on
+    // it: an environment that could not name the heap could not measure it.
+    expect(air.leeId).toBe(world.structuresOf()[0].id);
+    expect(air.builtShelter).toBeGreaterThan(0);
     const sheltered = { ...air, windSpeed: 12, airC: 2, wetness: 0.3 };
-    // The same minute, the same body, the same air: only the lee differs.
-    const open = { ...sheltered, shelter: groundLee };
+    // The same minute, the same body, the same air: only the heap differs.
+    const open = { ...sheltered, shelter: groundLee, wildShelter: groundLee, builtShelter: 0, leeId: null };
     const inLee = { ...sheltered };
 
     const a = JSON.parse(JSON.stringify(body));
     const b = JSON.parse(JSON.stringify(body));
-    metabolize(a, open, 60);
-    metabolize(b, inLee, 60);
+    const openOut = metabolize(a, open, 60);
+    const leeOut = metabolize(b, inLee, 60);
     // The heap is not decoration: a body that stood in its lee holds more of its
     // heat than one that stood in the same wind without it.
     expect(b.coreC).toBeGreaterThan(a.coreC + 0.1);
+    // And the warmth the step booked on the heap is the heap's: the dry loss the
+    // same body would have suffered on the same ground with the heap taken out,
+    // less the loss it really suffered. Without a heap there is nothing to book.
+    expect(leeOut.leeKcal).toBeGreaterThan(0);
+    expect(openOut.leeKcal).toBe(0);
+    // A wood that already breaks more of the wind than the heap credits the heap
+    // with less: the measurement is the difference, never the whole lee.
+    const underWood = JSON.parse(JSON.stringify(body));
+    expect(metabolize(underWood, { ...sheltered, wildShelter: 0.9 }, 60).leeKcal)
+      .toBeLessThan(leeOut.leeKcal);
   });
 });
 
@@ -661,8 +679,124 @@ describe('the idea a cold body works out is the heap it then stands behind', () 
     // now gives one the body layer reads.
     expect(world.local(heap.x, heap.y).shelter).toBeGreaterThanOrEqual(BODY.SHELTER_MIN);
     expect(heap.builderId).toBe(body.id);
-    // And the trial was measured by the ground that let it stand.
-    expect(idea!.rule.adoption.realisations).toBe(1);
-    expect(idea!.rule.adoption.wins).toBe(1);
+    // The trial is opened when the heap is finished, not decided: the ontology
+    // waits for the warmth the lee really returns (session 128), so a heap that
+    // was finished this minute is no realisation yet.
+    expect(body.raisingTrial).not.toBeNull();
+    expect(body.raisingTrial!.structureId).toBe(heap.id);
+    expect(body.raisingTrial!.ruleId).toBe(idea!.rule.id);
+    expect(body.raisingTrial!.costKcal).toBeGreaterThan(0);
+    expect(body.raisingTrial!.until - body.raisingTrial!.since).toBe(STRUCTURE.LEE_TRIAL_MINUTES);
+    expect(idea!.rule.adoption.realisations).toBe(0);
+  });
+});
+
+describe('a heap is judged on the warmth it returns against the fuel its hours cost', () => {
+  it('keeps the window in days and in minutes the same number of days', () => {
+    // Two spellings of one window: the days are what a reader is told, the
+    // minutes are what the body layer steps. They may never drift apart.
+    expect(STRUCTURE.LEE_TRIAL_MINUTES).toBe(STRUCTURE.LEE_TRIAL_DAYS * WORLD.MINUTES_PER_DAY);
+    expect(STRUCTURE.LEE_TRIAL_DAYS).toBeGreaterThan(0);
+    expect(STRUCTURE.LEE_WORTH_RATIO).toBeGreaterThan(0);
+  });
+
+  /** A heap standing on the most open ground near the spawn, the rule that ordered it, and the body. */
+  function raised(world: BodyWorld): { heap: Structure; body: ReturnType<typeof standing>; technique: Technique } {
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: 600, spanTiles: 1 }] });
+    body.techniques.push(technique);
+    const plan = planStructure(groundOf(world), [], technique, body.id, at.x, at.y, TICK);
+    expect(plan.refusal).toBeNull();
+    world.addStructure(plan.structure!);
+    return { heap: plan.structure!, body, technique };
+  }
+
+  it('gives the verdict the two energies really have: worth the hours only when the lee repaid the fuel', () => {
+    const world = new BodyWorld(SEED);
+    const { heap, body, technique } = raised(world);
+    const rule = technique.rule;
+    const until = TICK + STRUCTURE.LEE_TRIAL_MINUTES;
+    // The heap returned twice the fuel its hours took: the window belongs to the
+    // heap, so the warmth is booked on the heap like every body-minute of lee.
+    const cost = 40;
+    world.addLeeKcal(heap.id, cost * 2);
+    body.raisingTrial = {
+      ruleId: rule.id, structureId: heap.id, since: TICK, until, costKcal: cost, savedAtStart: 0,
+    };
+    const events = stepBodies(world, [body], until, 10);
+    const verdict = events.filter((e) => e.kind === 'structure' && (e.data as { state?: string }).state);
+    expect(verdict).toHaveLength(1);
+    const data = verdict[0].data as Record<string, unknown>;
+    expect(data.state).toBe('worth-the-hours');
+    // The window's warmth is what the heap returned inside it — the 80 booked
+    // here plus whatever the body standing in the lee during the step really
+    // kept — never the heap's whole life.
+    expect(data.savedKcal).toBe(Math.round(heap.savedKcal));
+    expect(data.savedKcal as number).toBeGreaterThanOrEqual(cost * 2);
+    expect(data.costKcal).toBe(cost);
+    expect(body.raisingTrial).toBeNull();
+    expect(rule.adoption.realisations).toBe(1);
+    expect(rule.adoption.wins).toBe(1);
+    expect(rule.adoption.losses).toBe(0);
+  });
+
+  it('will not adopt a heap nobody stood behind: no warmth is not worth the hours', () => {
+    const world = new BodyWorld(SEED);
+    const { heap, body, technique } = raised(world);
+    const rule = technique.rule;
+    const until = TICK + STRUCTURE.LEE_TRIAL_MINUTES;
+    // Nobody ever stood behind it: the body that raised it is far away when the
+    // window closes, so nothing at all was booked on the heap.
+    body.x = heap.x + 200;
+    body.y = heap.y + 200;
+    body.raisingTrial = {
+      ruleId: rule.id, structureId: heap.id, since: TICK, until, costKcal: 40, savedAtStart: 0,
+    };
+    const events = stepBodies(world, [body], until, 10);
+    const verdict = events.filter((e) => e.kind === 'structure' && (e.data as { state?: string }).state);
+    expect(verdict).toHaveLength(1);
+    expect((verdict[0].data as Record<string, unknown>).state).toBe('not-worth-the-hours');
+    expect((verdict[0].data as Record<string, unknown>).savedKcal).toBe(0);
+    expect(rule.adoption.realisations).toBe(1);
+    expect(rule.adoption.wins).toBe(0);
+    expect(rule.adoption.losses).toBe(1);
+  });
+
+  it('waits for its window: the verdict is not taken the minute the heap stands', () => {
+    const world = new BodyWorld(SEED);
+    const { heap, body, technique } = raised(world);
+    const rule = technique.rule;
+    body.raisingTrial = {
+      ruleId: rule.id, structureId: heap.id, since: TICK, until: TICK + STRUCTURE.LEE_TRIAL_MINUTES,
+      costKcal: 40, savedAtStart: 0,
+    };
+    const events = stepBodies(world, [body], TICK + STRUCTURE.LEE_TRIAL_MINUTES - 60, 10);
+    expect(events.filter((e) => e.kind === 'structure' && (e.data as { state?: string }).state)).toHaveLength(0);
+    expect(body.raisingTrial).not.toBeNull();
+    expect(rule.adoption.realisations).toBe(0);
+  });
+
+  it('books only the warmth returned inside the window, not what the heap had already given', () => {
+    const world = new BodyWorld(SEED);
+    const { heap, body, technique } = raised(world);
+    const rule = technique.rule;
+    const until = TICK + STRUCTURE.LEE_TRIAL_MINUTES;
+    // The heap already returned 100 kcal before this body's hours: another body
+    // slept behind it. That warmth is not this rule's trial.
+    world.addLeeKcal(heap.id, 100);
+    world.addLeeKcal(heap.id, 30);
+    body.raisingTrial = {
+      ruleId: rule.id, structureId: heap.id, since: TICK, until, costKcal: 1_000, savedAtStart: 100,
+    };
+    const events = stepBodies(world, [body], until, 10);
+    const verdict = events.filter((e) => e.kind === 'structure' && (e.data as { state?: string }).state);
+    // The verdict counts from `savedAtStart`: the 100 kcal of somebody else's
+    // night is not this trial's, and the 30 that came after it is.
+    expect((verdict[0].data as Record<string, unknown>).savedKcal)
+      .toBe(Math.round(heap.savedKcal - 100));
+    expect((verdict[0].data as Record<string, unknown>).savedKcal as number).toBeLessThan(100);
+    expect((verdict[0].data as Record<string, unknown>).state).toBe('not-worth-the-hours');
+    expect(rule.adoption.losses).toBe(1);
   });
 });

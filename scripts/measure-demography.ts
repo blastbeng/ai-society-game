@@ -44,8 +44,16 @@
 // (`heaps`), the bodies standing in a lee (`lee`), the herds the band took from
 // and the kcal that came out of them in the window (`hunts`, `gameKcal`), and
 // the heaps finished in it (`built`).
+//
+// Since session 128 it also prints the two energies a heap is judged on: the
+// warmth the standing heaps have really returned (`savedKcal`, kcal) and, per
+// window, how many heap trials closed in the lee's favour (`worth`) and how many
+// did not (`costly`). A run that raises heaps and closes trials only as `costly`
+// is a band spending its hands on windbreaks nobody stands behind; a run with
+// heaps, `savedKcal` rising and no `worth` at all is a verdict that is not being
+// taken, which is a bug in the mechanism and not in the band.
 
-import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, waterFraction } from '@ais/world';
+import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, reserveFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -86,6 +94,15 @@ interface Window {
   reserve: Map<string, number>;
   /** Heaps the band finished raising in this window (the `structure` events). */
   built: number;
+  /**
+   * The trials that closed in this window, split by the ontology's verdict: a
+   * heap that gave back at least the fuel its hours cost (`worth`) and one that
+   * did not (`costly`). A window with heaps but no verdicts is a window whose
+   * windows have not closed yet, and a window with verdicts and no `worth` is a
+   * band spending its hands on heaps nobody stood behind (session 128).
+   */
+  worth: number;
+  costly: number;
   /**
    * Herds a body took small game from in this window, and the kcal that left
    * them. A herd taken twice in one window is one entry (the mark keeps the last
@@ -229,7 +246,12 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
     // rose for a reason the world did not build.
     heaps: rt.sim.structures.length,
     lee: living.filter((b) => rt.bodyWorld.local(Math.round(b.x), Math.round(b.y)).shelter >= BODY.SHELTER_MIN).length,
+    // What the standing heaps have actually returned, in kcal: the other side of
+    // the trial, so a reader can see the lee paying for the hours or not.
+    savedKcal: Math.round(rt.sim.structures.reduce((sum, s) => sum + s.savedKcal, 0)),
     built: win.built,
+    worth: win.worth,
+    costly: win.costly,
     hunts: win.hunts,
     gameKcal: Math.round(win.gameKcal),
     births: win.births,
@@ -253,7 +275,7 @@ async function run(seed: number): Promise<void> {
   const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
   const win: Window = {
     births: 0, deaths: new Map(), dead: [], reserve: new Map(), pregnantIds: new Set(),
-    built: 0, hunts: 0, gameKcal: 0, takenHerds: new Set(),
+    built: 0, worth: 0, costly: 0, hunts: 0, gameKcal: 0, takenHerds: new Set(),
   };
   // A body already carrying a child at t=0 was not conceived in the first
   // window: the stock is the starting band's, not the world's, and counting it
@@ -276,6 +298,8 @@ async function run(seed: number): Promise<void> {
   // reset at every sample, so the last window before the run ends would otherwise
   // be counted in no row at all (the same reason births have two counters).
   let heapTotal = 0;
+  let worthTotal = 0;
+  let costlyTotal = 0;
   let huntsTotal = 0;
   let gameKcalTotal = 0;
   let asked = 0;
@@ -285,7 +309,15 @@ async function run(seed: number): Promise<void> {
     const events = stepRuntime(rt);
     for (const e of events) {
       if (e.kind === 'birth') { win.births++; bornInRun++; }
-      if (e.kind === 'structure') { win.built++; heapTotal++; }
+      if (e.kind === 'structure') {
+        // A `structure` line is either a heap that now stands or the verdict of
+        // the trial a standing heap opened (`data.state`). Counting both as
+        // builds would report a band that raised twice what it raised.
+        const state = (e.data as { state?: string }).state;
+        if (state === 'worth-the-hours') { win.worth++; worthTotal++; }
+        else if (state === 'not-worth-the-hours') { win.costly++; costlyTotal++; }
+        else { win.built++; heapTotal++; }
+      }
       if (e.kind === 'death') {
         diedInRun++;
         const data = e.data as { cause?: string; ageYears?: number; water?: number; energy?: number };
@@ -345,6 +377,8 @@ async function run(seed: number): Promise<void> {
       win.deaths = new Map();
       win.dead = [];
       win.built = 0;
+      win.worth = 0;
+      win.costly = 0;
       win.hunts = 0;
       win.gameKcal = 0;
       win.takenHerds = new Set();
@@ -370,6 +404,25 @@ async function run(seed: number): Promise<void> {
     mind: MIND,
     heapsStanding: rt.sim.structures.length,
     heapsBuilt: heapTotal,
+    // The trials the run closed and the warmth the standing heaps returned: the
+    // two energies the ontology judges a `create` rule on (session 128).
+    leeKcalReturned: Math.round(rt.sim.structures.reduce((sum, s) => sum + s.savedKcal, 0)),
+    raiseWorth: worthTotal,
+    raiseCostly: costlyTotal,
+    // Where the rules that raise matter stand for the bodies alive at the end,
+    // one rule counted once however many bodies hold it.
+    raiseAdoption: (() => {
+      const seen = new Map<string, string>();
+      for (const body of rt.sim.bodies) {
+        if (body.cause) continue;
+        for (const t of body.techniques) {
+          if (matterKgOf(t) > 0) seen.set(t.rule.id, t.rule.adoption.state);
+        }
+      }
+      const out = { trial: 0, adopted: 0, rejected: 0 };
+      for (const state of seen.values()) out[state as keyof typeof out]++;
+      return out;
+    })(),
     huntsInRun: huntsTotal,
     gameKcalInRun: Math.round(gameKcalTotal),
     cpuSeconds: Math.round((Date.now() - started) / 1000),

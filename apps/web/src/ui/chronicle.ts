@@ -136,6 +136,10 @@ const T = {
     // Raising matter: the world's own quantities (how much, how tall, how wide),
     // never a name for the thing raised.
     raisedMatter: 'raised matter into a heap',
+    // The verdict of the trial a heap opens: what it returned against what its
+    // hours cost. It is a measurement, not a name for the heap.
+    heapPaid: 'found the heap repaid its hours',
+    heapCostly: 'found the heap did not repay its hours',
     // labels
     facts: 'What was recorded',
     lbl: {
@@ -253,6 +257,8 @@ const T = {
     spokeWith: 'ha parlato con',
     firstTalk: 'la prima volta che si sono parlati',
     raisedMatter: 'ha alzato materia in un mucchio',
+    heapPaid: 'ha visto che il mucchio ha ripagato le ore',
+    heapCostly: 'ha visto che il mucchio non ha ripagato le ore',
     facts: 'Che cosa è stato registrato',
     lbl: {
       temperature: 'Temperatura', precipitation: 'Precipitazioni (mm/h)', precipitationKind: 'Cade come',
@@ -730,6 +736,19 @@ export function describeEvent(lang: Lang, event: ChronicleEvent, names: NameOf):
       // record carries `kindId` — the id of the concept the world invented —
       // and the chronicle does not turn it into a noun of its own: what the
       // heap is *called* is a word the Codex holds, not one the panel supplies.
+      //
+      // The same kind also carries the *verdict* of a heap's trial
+      // (`state: 'worth-the-hours' | 'not-worth-the-hours'`), which is not a
+      // raising and must not be told as one: it is the warmth the lee returned
+      // against the fuel the hours cost.
+      if (state === 'worth-the-hours' || state === 'not-worth-the-hours') {
+        const kcal = (value: unknown): string | null => (typeof value === 'number' ? `${num(value, 0)} kcal` : null);
+        const days = typeof d.windowDays === 'number' ? `${num(d.windowDays, 0)} ${lang === 'it' ? 'giorni' : 'days'}` : null;
+        return story(
+          `${who('bodyId')} ${state === 'worth-the-hours' ? t.heapPaid : t.heapCostly}`,
+          [[kcal(d.savedKcal), kcal(d.costKcal)].filter(Boolean).join(' / '), days, where ? `${lang === 'it' ? 'a' : 'at'} ${where}` : null],
+        );
+      }
       const kg = typeof d.matterKg === 'number' ? `${num(d.matterKg, 0)} kg` : null;
       const tall = typeof d.heightM === 'number' ? `${num(d.heightM, 1)} m` : null;
       const span = typeof d.spanTiles === 'number'

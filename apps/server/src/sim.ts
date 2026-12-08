@@ -1128,7 +1128,10 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
       // slice the body finished it: the ground goes down where the matter was
       // taken, so the shelter the body reads next is the shelter of a heap the
       // ground really gave it. The event is still written to the chronicle below.
-      if (e.kind === 'structure') {
+      // A `structure` line is either a heap that now stands or the verdict of a
+      // heap's trial (`data.state`). Only a heap that stands digs its hole; a
+      // verdict names a heap whose cut is already on the ground.
+      if (e.kind === 'structure' && typeof e.data.state !== 'string') {
         const structureId = typeof e.data.structureId === 'string' ? e.data.structureId : null;
         if (structureId) applyStructureCut(rt, structureId);
       }

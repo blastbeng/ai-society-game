@@ -482,20 +482,21 @@ function settleAdoption(rule: RuleRecord): boolean {
 }
 
 /**
- * Record that a body tried to raise matter with a rule, and whether the ground
- * let it stand.
+ * Record one realisation of a `create` rule, and whether the act paid.
  *
- * It is the trial of a `create` rule, and the outcome it measures is the one the
- * act really has: the heap either stands on that ground or the ground refuses it
- * (water, a face, no earth within reach, no room). A rule that asks for a heap
- * the world cannot supply is therefore *rejected by the world*, which is the
- * selection the ontology exists for — and a body that never tries collects no
- * evidence either way, so inaction cannot adopt anything.
+ * Two things are measured here, and both are outcomes the act really has:
  *
- * What this does **not** yet measure is the *benefit* of standing behind the
- * heap; that counterfactual is declared debt (`project_vision.md`, session 124)
- * and belongs with the adoption of wealth/institutions, where a body can compare
- * two seasons rather than two minutes.
+ *  - a raising the ground *refused* (water, a face, no earth within reach, no
+ *    room) is a heap that does not stand, so the rule lost that realisation;
+ *  - a heap that stood is measured over `STRUCTURE.LEE_TRIAL_DAYS` against the
+ *    metabolic fuel its hours cost: it wins only if the warmth its lee really
+ *    returned is at least `STRUCTURE.LEE_WORTH_RATIO` times that fuel
+ *    (`body.ts`, `settleRaisingTrial`). Until session 128 standing was enough,
+ *    which adopted a rule on a heap that never sheltered anybody; the benefit
+ *    is now the heap's own measurement, not a price written for it.
+ *
+ * A body that never tries collects no evidence either way, so inaction cannot
+ * adopt anything.
  */
 export function noteRaising(
   host: RuleHost,

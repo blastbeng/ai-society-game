@@ -88,6 +88,15 @@ export interface Structure {
   material: MaterialId;
   /** The simulated minute it was finished. */
   since: number;
+  /**
+   * The warmth the heap has actually returned, in kcal: the dry heat loss a
+   * body standing in its lee did not suffer, summed over every body-minute of
+   * its life (`body.ts`, `metabolize`). It is a measurement of the heap and not
+   * of one owner — a windbreak shared by a band returns more than one slept
+   * behind by a single body — and it is what the rule that ordered the heap is
+   * judged on (`LEE_TRIAL_DAYS`), never a score.
+   */
+  savedKcal: number;
 }
 
 /** The little of the world this module reads: the ground under a point. */
@@ -252,6 +261,36 @@ export function shelterIn(index: ShelterIndex, x: number, y: number): number {
   return best;
 }
 
+/**
+ * The one heap whose lee is the one a point stands in, and how much of the wind
+ * it breaks there, or null when no heap reaches the point.
+ *
+ * It is `shelterIn` with the heap kept, because a measurement needs to know
+ * *which* heap gave the warmth: the warmth belongs to the mass that broke the
+ * wind, so the trial of the rule that ordered it can be settled on what the
+ * heap really returned. Ties go to the first filed heap, as the reference walk
+ * does, so a replay credits the same heap.
+ */
+export function leeIn(
+  index: ShelterIndex,
+  x: number,
+  y: number,
+): { structure: Structure; shelter: number } | null {
+  const cell = STRUCTURE.INDEX_CELL_TILES;
+  const list = index.cells.get(`${Math.floor(x / cell)},${Math.floor(y / cell)}`);
+  if (!list) return null;
+  let found: Structure | null = null;
+  let best = 0;
+  for (const structure of list) {
+    const shelter = shelterOf(structure, x, y);
+    if (shelter > best) {
+      best = shelter;
+      found = structure;
+    }
+  }
+  return found && best > 0 ? { structure: found, shelter: best } : null;
+}
+
 /** The `create` effect of a technique, or null when it raises nothing. */
 export function createEffectOf(technique: Technique | null | undefined): Extract<Effect, { op: 'create' }> | null {
   if (!technique) return null;
@@ -401,6 +440,9 @@ export function planStructure(
     taken,
     material: dominant,
     since: tick,
+    // A heap nobody has stood behind yet has returned nothing: the measurement
+    // starts when a body does, not when the idea is imagined.
+    savedKcal: 0,
   };
   return { structure, refusal: null };
 }
@@ -513,5 +555,8 @@ export function normalizeStructure(raw: unknown): Structure | null {
     taken,
     material,
     since: typeof s.since === 'number' && Number.isFinite(s.since) ? s.since : 0,
+    // A heap written before its warmth was measured has returned nothing that
+    // was recorded. The past is not invented: its trial starts from here.
+    savedKcal: typeof s.savedKcal === 'number' && Number.isFinite(s.savedKcal) && s.savedKcal > 0 ? s.savedKcal : 0,
   };
 }

@@ -1808,6 +1808,31 @@ export const STRUCTURE = {
   SITE_RADIUS_TILES: 8,
   /** Load booked on the body per minute of building, in tiles walked. */
   WORK_LOAD_TILES: 0.5,
+  /**
+   * How long a raised heap is on trial, in simulated days: the window in which
+   * the warmth it returns is measured against the fuel its own hours cost.
+   *
+   * A heap is a lee, and a lee is felt at night and in the wind. Three days is
+   * the shortest window that holds at least one cold night and one moving day in
+   * the spawn's own weather, so the verdict is about what the heap is for and
+   * not about the afternoon it was raised in. It is a measurement window, never
+   * a life of the heap: the heap stands, and the record is what is judged.
+   */
+  LEE_TRIAL_DAYS: 3,
+  /** The same window in simulated minutes, which is what the body layer reads. */
+  LEE_TRIAL_MINUTES: 3 * 1440,
+  /**
+   * How many times its own labour a heap must give back in warmth to be worth
+   * the hours.
+   *
+   * The two sides are both energy: `Structure.savedKcal` is the dry heat loss a
+   * body standing in the lee did not suffer (`DRY_LOSS_W_PER_K` integrated over
+   * the minutes), and the cost is the metabolic energy of lifting the earth
+   * (`ACTIVITY.work − idle` over the work minutes). One means a heap that gives
+   * back less heat than it cost in food is judged not worth raising — and the
+   * rule that ordered it is what is measured, never the body.
+   */
+  LEE_WORTH_RATIO: 1,
 } as const;
 
 /**

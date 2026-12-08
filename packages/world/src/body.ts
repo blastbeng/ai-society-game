@@ -30,7 +30,7 @@ import {
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import {
-  buildingTechniqueOf, matterKgOf, planStructure, shelterIn, shelterIndexOf, workMinutesFor,
+  buildingTechniqueOf, leeIn, matterKgOf, planStructure, shelterIndexOf, workMinutesFor,
   type BuildRefusal, type Structure,
 } from './structure';
 import { forgetWord, type Lexeme } from './lexicon';
@@ -79,6 +79,30 @@ export interface Raising {
   worked: number;
   /** Minutes of work the heap asks for, fixed when the errand started. */
   minutes: number;
+}
+
+/**
+ * The trial a finished heap opens on the rule that ordered it.
+ *
+ * Until session 128 a `create` rule won its trial when the ground accepted the
+ * heap, so a rule could be adopted at a real cost in food with no measured
+ * warmth in return. A trial now compares the two energies the act really has:
+ * the metabolic fuel the hours cost, and the dry heat loss the heap's lee
+ * actually spared the bodies standing in it over `STRUCTURE.LEE_TRIAL_DAYS`.
+ * The verdict is the ontology's (`noteRaising`), and the body is never judged.
+ */
+export interface RaisingTrial {
+  ruleId: string;
+  /** The heap whose lee is being measured. */
+  structureId: string;
+  /** The minute the heap was finished and the window opened. */
+  since: number;
+  /** The minute the window closes and the two energies are compared. */
+  until: number;
+  /** The metabolic kcal the hours of labour cost this body, above resting. */
+  costKcal: number;
+  /** What the heap had already returned when the window opened. */
+  savedAtStart: number;
 }
 
 /**
@@ -365,6 +389,12 @@ export interface Body {
    * from nothing or the labour would never finish.
    */
   raising: Raising | null;
+  /**
+   * The window in which the heap it finished is judged, or null. It is state
+   * like the errand: a reload keeps the trial the body is in, so the fuel it
+   * spent and the warmth the heap returned are never thrown away by a restart.
+   */
+  raisingTrial: RaisingTrial | null;
   goalX: number | null;
   goalY: number | null;
   lastDecision: number;
@@ -610,6 +640,15 @@ export interface BodyEnvironment {
   shade: number;
   /** Windbreak from canopy and relief, 0..1. */
   shelter: number;
+  /**
+   * The same windbreak from the ground alone, before the heaps: the reference a
+   * measurement compares against, so the warmth a heap returns is the heap's.
+   */
+  wildShelter: number;
+  /** What the heap that wins here breaks of the wind, 0..1. */
+  builtShelter: number;
+  /** The heap that wins here, or null: what the warmth of the lee belongs to. */
+  leeId: string | null;
   /** Standing in water. */
   wading: boolean;
   waterDepth: number;
@@ -639,7 +678,19 @@ export interface LocalSense {
    */
   game: number;
   canopy: number;
+  /** The best windbreak here, whether a heap, a wood or a hillside, 0..1. */
   shelter: number;
+  /**
+   * The windbreak the ground itself gives (canopy, relief, a shrub, a boulder),
+   * before any heap the band raised. It is kept apart from `shelter` because the
+   * warmth a heap returns is the difference between the two, and a measurement
+   * that cannot tell the wood from the heap would credit the heap with the wood.
+   */
+  wild: number;
+  /** What the heaps the band raised break of the wind here, 0..1. */
+  built: number;
+  /** The heap whose lee is the one that wins here, or null when none does. */
+  leeId: string | null;
   water: boolean;
   waterDepth: number;
   /** A bank: this tile is dry ground beside water a body can drink from. */
@@ -722,6 +773,8 @@ export class BodyWorld {
    * ground, so a heap that appears changes what the next sense feels.
    */
   private structures: readonly Structure[] = [];
+  /** The same heaps by id, so a trial or a warmth booking is one look-up. */
+  private structureIds = new Map<string, Structure>();
   /** The simulated minute the senses are read at: a scar regrows with it. */
   now = 0;
   /**
@@ -972,6 +1025,7 @@ export class BodyWorld {
   /** Take the masses of matter standing in the world. Reference comparison, like the picks. */
   setStructures(structures: readonly Structure[] | undefined): void {
     this.structures = structures ?? [];
+    this.structureIds = new Map(this.structures.map((s) => [s.id, s]));
   }
 
   /** The heaps the state carries. */
@@ -989,6 +1043,7 @@ export class BodyWorld {
   addStructure(structure: Structure): void {
     if (this.structures.includes(structure)) return;
     (this.structures as Structure[]).push(structure);
+    this.structureIds.set(structure.id, structure);
   }
 
   /**
@@ -1002,7 +1057,41 @@ export class BodyWorld {
    * the same as the full walk, tile for tile.
    */
   builtShelterAt(x: number, y: number): number {
-    return this.structures.length ? shelterIn(shelterIndexOf(this.structures), x, y) : 0;
+    if (!this.structures.length) return 0;
+    const lee = leeIn(shelterIndexOf(this.structures), x, y);
+    return lee ? lee.shelter : 0;
+  }
+
+  /**
+   * The heap whose lee is the one that wins at this point, or null.
+   *
+   * The same index as `builtShelterAt`, keeping the heap: the warmth a point
+   * receives belongs to the mass that broke the wind there, so the rule that
+   * ordered that mass can be judged on what it returned.
+   */
+  leeAt(x: number, y: number): { structure: Structure; shelter: number } | null {
+    return this.structures.length ? leeIn(shelterIndexOf(this.structures), x, y) : null;
+  }
+
+  /** The heap a record id names, or null: an id that outlives a list is read as gone. */
+  structureOf(id: string): Structure | null {
+    return this.structureIds.get(id) ?? null;
+  }
+
+  /**
+   * Book the warmth a heap returned to a body standing in its lee, in kcal.
+   *
+   * It is a measurement on the heap, not a transfer: nothing moves from the
+   * body to the heap and nothing is consumed. It is the other side of the trial
+   * (`RaisingTrial`), and it is written on the structure for the same reason
+   * the ledger is — the heap is the fact, and what it returned is part of it.
+   */
+  addLeeKcal(structureId: string, kcal: number): number {
+    if (!(kcal > 0)) return 0;
+    const structure = this.structureOf(structureId);
+    if (!structure) return 0;
+    structure.savedKcal += kcal;
+    return structure.savedKcal;
   }
 
   /** The ground one cell founds, memoised: a pure function of the seed. */
@@ -1408,7 +1497,8 @@ export class BodyWorld {
     // The lee of a heap the band raised is read at the same present, for the same
     // reason: a windbreak nobody has finished raising yet shelters nobody, and
     // the ground the seed gives is `localSense`'s own business.
-    const built = this.builtShelterAt(x, y);
+    const lee = this.leeAt(x, y);
+    const built = lee ? lee.shelter : 0;
     if (picked <= 0 && grazed <= 0 && game <= 0 && built <= 0) return sense;
     return {
       ...sense,
@@ -1416,8 +1506,12 @@ export class BodyWorld {
       graze: grazed,
       game,
       // The best lee wins, whether it is a heap, a wood or a hillside: the body
-      // does not care what breaks the wind, only that it is broken.
+      // does not care what breaks the wind, only that it is broken. The heap is
+      // credited only when it is the one that wins: a wood that already breaks
+      // more of the wind than the heap is the wood's lee, not the heap's.
       shelter: Math.max(sense.shelter, built),
+      built,
+      leeId: built > sense.shelter ? (lee?.structure.id ?? null) : null,
     };
   }
 }
@@ -1469,6 +1563,7 @@ function localSense(world: BodyWorld, x: number, y: number): LocalSense {
   // burnt wood is neither a larder nor a windbreak. One scar, one sense.
   const burnt = world.burntHere(x, y);
   const green = 1 - burnt;
+  const wild = clamp(canopy * 0.75 + relief + (t.shrub ? 0.1 : 0) + (t.rock ? 0.12 : 0), 0, 1);
   return {
     food: groundFood(t.biome, t.moisture, !!t.water) * green,
     // The herds are read at the minute they are read, never cached with the
@@ -1476,7 +1571,12 @@ function localSense(world: BodyWorld, x: number, y: number): LocalSense {
     graze: 0,
     game: 0,
     canopy: canopy * green,
-    shelter: clamp(canopy * 0.75 + relief + (t.shrub ? 0.1 : 0) + (t.rock ? 0.12 : 0), 0, 1),
+    shelter: wild,
+    wild,
+    // The ground alone shelters nobody with a heap: that is added by `local`
+    // from the heaps standing in the world at the minute it is read.
+    built: 0,
+    leeId: null,
     water: !!t.water,
     waterDepth: depth,
     waterNear,
@@ -1511,6 +1611,9 @@ export function environmentFor(world: BodyWorld, body: Body, tick: number): Body
     sunAltitude: sun.altitude,
     shade: local.canopy,
     shelter: local.shelter,
+    wildShelter: local.wild,
+    builtShelter: local.built,
+    leeId: local.leeId,
     wading,
     waterDepth: tile.water ? tile.water.depth : 0,
     // The front is read where the body stands, at the minute being stepped: a
@@ -1734,8 +1837,12 @@ export function cryOf(body: Body, tick: number): number {
  * simulated minutes that passed: the function is a pure function of the body,
  * the environment and the time step, so a replay integrates identically.
  */
-export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number): number {
-  if (body.cause) return 0;
+export function metabolize(
+  body: Body,
+  env: BodyEnvironment,
+  dtMinutes: number,
+): { huddleW: number; leeKcal: number } {
+  if (body.cause) return { huddleW: 0, leeKcal: 0 };
   const dtSeconds = dtMinutes * 60;
   // A flame front crossing the body: radiant heat, burns and fear. It is one
   // term of the same physiology step as the cold and the rain, not a second
@@ -1781,6 +1888,24 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   // band has instead of clothes or fire (see `BODY.HUDDLE_COVER`).
   const covered = area * exposed * (1 - BODY.HUDDLE_COVER * body.crowding);
   const dry = BODY.DRY_LOSS_W_PER_K * covered * (skin - env.airC) * wind * wet;
+  // What the heap's lee spared this body, in watts: the dry heat loss it would
+  // have suffered in the same air with the ground's own shelter and no heap.
+  //
+  // It is a counterfactual read off the same formula, never a second formula:
+  // `windNoLee` is `wind` with the heap taken out of `shelter`, so the
+  // difference is exactly the heap's contribution and a wood or a hillside that
+  // already broke more of the wind than the heap credits the heap with nothing.
+  // The warmth belongs to the mass that broke the wind, so the caller books it
+  // on `env.leeId` (`BodyWorld.addLeeKcal`), which is the trial of the rule that
+  // ordered it (`STRUCTURE.LEE_TRIAL_DAYS`).
+  const wild = env.wildShelter ?? env.shelter;
+  const leeW = (() => {
+    if (!env.leeId || body.carriedBy) return 0;
+    const windEffNoLee = Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * wild);
+    const windNoLee = 1 + BODY.WIND_COUPLING * Math.pow(windEffNoLee, 1.15);
+    const dryNoLee = BODY.DRY_LOSS_W_PER_K * covered * (skin - env.airC) * windNoLee * wet;
+    return Math.max(0, dryNoLee - dry);
+  })();
   const solar = BODY.SOLAR_GAIN_W * area * exposed
     * env.daylight
     * (1 - BODY.CANOPY_SOLAR_CUT * env.shade)
@@ -1869,10 +1994,14 @@ export function metabolize(body: Body, env: BodyEnvironment, dtMinutes: number):
   if (body.coreC <= BODY.CORE_DEATH_LOW_C) body.cause = 'hypothermia';
   else if (body.coreC >= BODY.CORE_DEATH_HIGH_C) body.cause = 'hyperthermia';
   else if (body.health <= 0) body.cause = deathCause;
-  // The heat the huddle actually delivered, in watts. It is returned and not
+  // The heat the huddle actually delivered, in watts, and the warmth the heap's
+  // lee spared this body over the step, in kcal. Both are returned and not
   // recomputed: whoever asks whose skin it came from must not have a second copy
-  // of the formula (see `relation.ts`).
-  return body.cause ? 0 : huddle;
+  // of the formula (see `relation.ts`), and the trial must be booked on the same
+  // heat the body really kept.
+  return body.cause
+    ? { huddleW: 0, leeKcal: 0 }
+    : { huddleW: huddle, leeKcal: (leeW * dtSeconds) / 4184 };
 }
 
 /** Where the sun is, and whether it is night, for the reflexes. */
@@ -2088,8 +2217,24 @@ function completeBuild(world: BodyWorld, body: Body, tick: number): BodyEvent[] 
   }
   const structure = plan.structure;
   world.addStructure(structure);
-  noteRaising(body, errand.ruleId, true, tick);
-  return [{
+  const events: BodyEvent[] = [];
+  // A heap that was still on trial when the hands started this one is settled
+  // first: one trial is one verdict, and a body does not carry two heaps' worth
+  // of evidence at once (session 128).
+  const prior = settleRaisingTrial(world, body, tick, false);
+  if (prior) events.push(prior);
+  // The fuel the hours cost, above resting: the other side of the trial. The
+  // warmth the heap returns will be read at `until` from the heap itself.
+  const trial: RaisingTrial = {
+    ruleId: errand.ruleId,
+    structureId: structure.id,
+    since: tick,
+    until: tick + STRUCTURE.LEE_TRIAL_MINUTES,
+    costKcal: labourKcalOf(body, errand.minutes),
+    savedAtStart: structure.savedKcal,
+  };
+  body.raisingTrial = trial;
+  events.push({
     kind: 'structure',
     bodyId: body.id,
     // A heap is not an event of the same order as a birth or a death: it is a
@@ -2106,8 +2251,74 @@ function completeBuild(world: BodyWorld, body: Body, tick: number): BodyEvent[] 
       heightM: Math.round(structure.heightM * 100) / 100,
       matterKg: structure.matterKg,
       minutes: Math.round(errand.minutes),
+      costKcal: Math.round(trial.costKcal),
+      trialUntil: Math.round(trial.until),
     },
-  }];
+  });
+  return events;
+}
+
+/**
+ * The metabolic fuel a body's hours of lifting earth cost, above resting, in
+ * kcal.
+ *
+ * It is the same book the physiology uses: the basal rate of *this* body
+ * (`BMR_KCAL_PER_KG_DAY × mass`) held for the work minutes at
+ * `ACTIVITY.work` instead of `ACTIVITY.idle` — the extra energy the labour took
+ * and no more. The heap is judged on the energy it cost and the energy it
+ * returns, never on a price written for it (session 128).
+ */
+function labourKcalOf(body: Body, minutes: number): number {
+  const bmrW = (BODY.BMR_KCAL_PER_KG_DAY * body.massKg * 4184) / 86400;
+  const extraW = bmrW * (BODY.ACTIVITY.work - BODY.ACTIVITY.idle);
+  return (extraW * minutes * 60) / 4184;
+}
+
+/**
+ * Close the heap trial a body is in, if it is due (or unconditionally, when a
+ * new heap displaces it), and turn the two energies into the ontology's verdict.
+ *
+ * The warmth the heap returned is the difference between what the heap has
+ * booked (`Structure.savedKcal`) and what it had already booked when the window
+ * opened; the cost is the fuel its hours took. A heap that has not returned its
+ * own cost in warmth is *not* a rule the world keeps: `noteRaising` records the
+ * realisation and the ontology decides, exactly as it does for a refuse.
+ *
+ * A trial never outlives its builder and is never settled twice: the record is
+ * cleared here, and a body that dies first leaves the heap standing with no
+ * verdict, which is the truth — nobody measured it.
+ */
+function settleRaisingTrial(world: BodyWorld, body: Body, tick: number, dueOnly: boolean): BodyEvent | null {
+  const trial = body.raisingTrial;
+  if (!trial) return null;
+  if (dueOnly && tick < trial.until) return null;
+  body.raisingTrial = null;
+  const structure = world.structureOf(trial.structureId);
+  // A heap that is gone took no warmth with it (nothing removes one yet, but a
+  // record that outlives its heap must not divide a NaN into a verdict).
+  const saved = structure ? Math.max(0, structure.savedKcal - trial.savedAtStart) : 0;
+  const worth = saved >= trial.costKcal * STRUCTURE.LEE_WORTH_RATIO;
+  const settled = noteRaising(body, trial.ruleId, worth, tick);
+  return {
+    kind: 'structure',
+    bodyId: body.id,
+    // The verdict of a trial is quieter than the raising it judges, and as
+    // frequent: one line per heap whose window closed.
+    severity: 0.16,
+    data: {
+      state: worth ? 'worth-the-hours' : 'not-worth-the-hours',
+      structureId: trial.structureId,
+      ruleId: trial.ruleId,
+      // Where the heap stands, so the chronicle can take a reader to it — the
+      // same ground the raising was recorded on.
+      ...(structure ? { x: structure.x, y: structure.y } : {}),
+      savedKcal: Math.round(saved),
+      costKcal: Math.round(trial.costKcal),
+      windowDays: STRUCTURE.LEE_TRIAL_DAYS,
+      adoption: settled?.state,
+      changed: settled?.changed ?? false,
+    },
+  };
 }
 
 /**
@@ -4309,7 +4520,10 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
     // number, split among the neighbours whose skin it came from, is the only
     // thing that makes one body trust another at this stage of the world.
     const injuryBefore = body.injury;
-    const huddleW = metabolize(body, env, dtMinutes);
+    const { huddleW, leeKcal } = metabolize(body, env, dtMinutes);
+    // What the lee spared is booked on the heap that gave it: the measurement of
+    // a heap is the heap's, however many bodies stood in it (session 128).
+    if (leeKcal > 0 && env.leeId) world.addLeeKcal(env.leeId, leeKcal);
     if (body.cause) {
       body.diedAt = tick;
       body.decay = 0;
@@ -4402,6 +4616,11 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
         },
       });
     }
+    // A heap whose trial window has run out is judged on the warmth it really
+    // returned against the fuel its hours cost (session 128): adoption is no
+    // longer "the ground accepted it", but "the lee was worth the hours".
+    const trialVerdict = settleRaisingTrial(world, body, tick, true);
+    if (trialVerdict) events.push(trialVerdict);
     // Knowledge that is not used is lost. Forgetting is the mechanism that keeps
     // a record proportional to the life that renews it, never a cap on the world.
     for (const gone of forgetTechniques(body, tick)) {
@@ -5198,6 +5417,8 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     // Nobody is raising anything yet: a heap is an errand a body takes on. A
     // newborn inherits no errand, and neither does the band at t=0.
     raising: null,
+    // No heap is on trial yet: the first trial opens when a heap is finished.
+    raisingTrial: null,
     // A newborn is in no conversation and has never spoken: the first exchange
     // of its life is one the world has to bring about.
     talk: null,
@@ -5504,6 +5725,8 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     // Nobody is raising anything yet: a heap is an errand a body takes on. A
     // newborn inherits no errand, and neither does the band at t=0.
     raising: null,
+    // No heap is on trial yet: the first trial opens when a heap is finished.
+    raisingTrial: null,
     // Nobody has spoken to anybody yet: the band arrives wordless, and the first
     // conversation of the world is one the mechanism has to earn.
     talk: null,
@@ -5771,6 +5994,26 @@ export function normalizeBody(body: Body, tick: number): Body {
       y: Math.round(raising.y as number),
       worked: Math.max(0, Math.min(raising.worked as number, raising.minutes as number)),
       minutes: raising.minutes as number,
+    };
+  }
+  // A trial is a measurement of a heap that still stood when the save was
+  // written. A record that is not a window — or a cost that is not a number of
+  // kcal — is not a trial, and a body from before the warmth was measured
+  // judges nothing: the past is not invented.
+  const trial = body.raisingTrial as Partial<RaisingTrial> | null | undefined;
+  if (!trial || typeof trial.ruleId !== 'string' || typeof trial.structureId !== 'string'
+    || !Number.isFinite(trial.since) || !Number.isFinite(trial.until)
+    || !Number.isFinite(trial.costKcal) || (trial.costKcal ?? 0) < 0
+    || !Number.isFinite(trial.savedAtStart)) {
+    body.raisingTrial = null;
+  } else {
+    body.raisingTrial = {
+      ruleId: trial.ruleId,
+      structureId: trial.structureId,
+      since: trial.since as number,
+      until: trial.until as number,
+      costKcal: Math.max(0, trial.costKcal as number),
+      savedAtStart: Math.max(0, trial.savedAtStart as number),
     };
   }
   // A snapshot written before the open ontology has no records, no rule in

@@ -63,8 +63,12 @@ function count(tally: Tally, kind: string, data: Record<string, unknown>): void 
   // A heap standing in the world is not an idea but its consequence, counted
   // here because the whole question of session 126 is whether the idea the band
   // works out is ever raised.
+  // A `structure` line is either a heap that now stands or the verdict of the
+  // trial that heap opened (`data.state`, session 128). The verdict is what the
+  // heap returned against its fuel, not a second heap: counting it would report
+  // a band that raised twice what it raised.
   if (kind === 'structure') {
-    tally.heaps++;
+    if (data.state !== 'worth-the-hours' && data.state !== 'not-worth-the-hours') tally.heaps++;
     return;
   }
   if (kind === 'word') {
