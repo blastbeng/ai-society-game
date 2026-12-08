@@ -62,12 +62,21 @@
 // the answer unit 5 needs; the same band with `cycleBack` above zero and no
 // conception is a mating or a window question instead.
 //
+// Since session 130 the row prints the overlap of a pregnancy and a lactation:
+// `overlap` counts lactating bodies that conceived again, and `milkMin` is the
+// smallest yield any of them can still give her older child (`milkYield`, 1 at
+// conception to `LACTATION_PREGNANCY_FLOOR` at term). A run with `overlap` above
+// zero and `milkMin` at 1 is a run whose overlap is not being priced.
+//
 // `--old-cycle` is the control of that claim: the same tree, the same seed and
 // the same band with the amenorrhoea put back on the weaning date (every mother
 // waits `WEAN_DAYS`), so a run with the body's own cycle and a run with the
-// calendar's differ in one mechanism and in nothing else.
+// calendar's differ in one mechanism and in nothing else. `--old-milk` is the
+// control of session 130: the same tree and seed with the pregnancy/lactation
+// overlap at a flat full yield, so the two arms differ in the price of the
+// overlap and in nothing else.
 
-import { BODY, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, reserveFraction, waterFraction } from '@ais/world';
+import { BODY, WORLD, amenorrhoeaOver, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, matterKgOf, milkYield, reserveFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -99,6 +108,13 @@ if (process.argv.includes('--nopay')) BODY.SHARE_CREDITOR_BELOW = BODY.SHARE_REC
 // cycle and with the calendar's. It is a control arm, never a mode of the game.
 const CYCLE_LAW = process.argv.includes('--old-cycle') ? 'fixed' : 'body';
 if (CYCLE_LAW === 'fixed') BODY.AMENORRHOEA_MIN_DAYS = BODY.WEAN_DAYS;
+// `--old-milk` is the control of session 130: it puts the lactation back at a
+// flat full yield, so a pregnancy overlapping a lactation costs the older child
+// nothing. The same seed, the same band and the same code can then be read with
+// the overlap priced and unpriced. It is a control of the instrument, never a
+// mode of the game.
+const MILK_LAW = process.argv.includes('--old-milk') ? 'flat' : 'body';
+if (MILK_LAW === 'flat') BODY.LACTATION_PREGNANCY_FLOOR = 1;
 
 interface Window {
   births: number;
@@ -201,6 +217,13 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
   // abundance of the ground turning into a possible birth.
   const amenorrhoea = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil && !amenorrhoeaOver(b, tick)).length;
   const cycleBack = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil && amenorrhoeaOver(b, tick)).length;
+  // The overlap of a pregnancy and a lactation (session 130): lactating bodies
+  // that conceived again, and the smallest yield any of them can still give her
+  // older child (`milkYield`). A run with `overlap` above zero and `milkMin` at
+  // 1 is a run whose overlap is not being priced — the control `--old-milk`.
+  const overlapBodies = women.filter((b) => b.nursingUntil != null && tick < b.nursingUntil && b.pregnant);
+  const overlap = overlapBodies.length;
+  const milkMin = overlap ? round(Math.min(...overlapBodies.map((b) => milkYield(b, tick))), 3) : 1;
   const inWindow = women.filter((b) => inFertileWindow(b, tick));
   const canConceive = inWindow.filter((b) => fertileNow(b, tick));
   // The pool a birth can come from at all: a woman of adult age, inside the
@@ -256,6 +279,10 @@ function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unk
     // own store has already brought it back: the two halves of `nursing`.
     amenorrhoea,
     cycleBack,
+    // The pregnancy/lactation overlap (session 130), and the least milk any
+    // overlapping mother still gives her older child.
+    overlap,
+    milkMin,
     inWindow: inWindow.length,
     canConceive: canConceive.length,
     withMan: withMan.length,
@@ -439,6 +466,9 @@ async function run(seed: number): Promise<void> {
     // Which amenorrhoea the run lived: `body` (session 129, the mother's own
     // store ends it) or `fixed` (`--old-cycle`, the weaning date ends it).
     cycleLaw: CYCLE_LAW,
+    // Whether a pregnancy overlapping a lactation is priced (`body`, session
+    // 130) or flat (`--old-milk`, the older child still draws a full share).
+    milkLaw: MILK_LAW,
     heapsStanding: rt.sim.structures.length,
     heapsBuilt: heapTotal,
     // The trials the run closed and the warmth the standing heaps returned: the
@@ -472,6 +502,9 @@ async function run(seed: number): Promise<void> {
       // the floor of days and the reserve her own store must have reached.
       amenorrhoeaMinDays: BODY.AMENORRHOEA_MIN_DAYS,
       amenorrhoeaReserve: BODY.AMENORRHOEA_RESERVE,
+      // What a pregnant mother still gives her older child near term (session
+      // 130): the price of an overlap, read by `milkYield`.
+      lactationPregnancyFloor: BODY.LACTATION_PREGNANCY_FLOOR,
       gestationDays: BODY.GESTATION_DAYS,
       fertileYears: [BODY.FERTILE_FROM_YEARS, BODY.FERTILE_TO_YEARS],
       // The floors the stress columns are counted against, so a reader of the

@@ -5542,12 +5542,37 @@ function reproduce(world: BodyWorld, bodies: Body[], tick: number, events: BodyE
 }
 
 /**
+ * The fraction of a day's milk a nursing body can give her older child now,
+ * read from the pregnancy she carries.
+ *
+ * A body that carries nothing gives a full share. A body that conceived while
+ * still nursing gives less each day the pregnancy runs, because progesterone and
+ * oestrogen suppress the prolactin that makes milk: by term what she produces is
+ * mostly colostrum for the child she carries, not milk for the one at her
+ * breast. The yield runs linearly from 1 at conception to
+ * `LACTATION_PREGNANCY_FLOOR` at `GESTATION_DAYS`. It is derived from the
+ * pregnancy record, never stored; a body that is not pregnant (including the
+ * same body on the step after she gives birth) is at 1.
+ */
+export function milkYield(body: Body, tick: number): number {
+  if (!body.pregnant) return 1;
+  const carried = (tick - body.pregnant.conceivedAt) / (BODY.GESTATION_DAYS * WORLD.MINUTES_PER_DAY);
+  const progress = Math.max(0, Math.min(1, carried));
+  return 1 - (1 - BODY.LACTATION_PREGNANCY_FLOOR) * progress;
+}
+
+/**
  * Nursing: a child too young to feed itself draws its food from its mother.
  *
  * The mother pays in calories and water — the cost of a lactation is real — and
  * a child whose mother is away, dead or empty gets nothing and lives on its own
  * reserves, which is how an infant dies when its mother does. It runs before the
  * bodies are metabolised, so the child starts the step with its milk in it.
+ *
+ * Since session 130 the overlap of a pregnancy and a lactation has a price: a
+ * mother who conceives while still nursing gives less milk as the pregnancy
+ * advances (`milkYield`), so the older child draws on its own store sooner —
+ * the cost is the body's, not a constant's.
  */
 function nurse(bodies: Body[], tick: number, dtMinutes: number): void {
   if (dtMinutes <= 0) return;
@@ -5568,12 +5593,15 @@ function nurse(bodies: Body[], tick: number, dtMinutes: number): void {
     if (Math.hypot(mother.x - child.x, mother.y - child.y) > BODY.NURSING_RANGE_TILES) continue;
     // What a lactating body gives in a day, as much of it as the child's store
     // will hold: milk is richer than what the child burns, because a child grows.
-    const milk = Math.min(BODY.LACTATION_KCAL_PER_DAY * day, Math.max(0, glycogenCapacity(child) - child.energyKcal));
+    // A pregnancy in progress lowers the yield (`milkYield`): the older child
+    // gets less of what she can give, and the reason is her own body.
+    const yieldNow = milkYield(mother, tick);
+    const milk = Math.min(BODY.LACTATION_KCAL_PER_DAY * day * yieldNow, Math.max(0, glycogenCapacity(child) - child.energyKcal));
     // What she actually had to give, which is not always what was asked for: the
     // bond is credited with the matter that moved, never with an intention.
     const fed = milk > 0 ? spendEnergy(mother, milk) : 0;
     if (fed > 0) child.energyKcal += fed;
-    const water = Math.min(BODY.LACTATION_WATER_L_PER_DAY * day, Math.max(0, waterCapacity(child) - child.waterL));
+    const water = Math.min(BODY.LACTATION_WATER_L_PER_DAY * day * yieldNow, Math.max(0, waterCapacity(child) - child.waterL));
     const given = water > 0 ? Math.min(water, mother.waterL) : 0;
     if (given > 0) {
       mother.waterL -= given;

@@ -723,6 +723,22 @@ export const BODY = {
   LACTATION_KCAL_PER_DAY: 520,
   LACTATION_WATER_L_PER_DAY: 0.8,
   /**
+   * The price of a pregnancy overlapping a lactation.
+   *
+   * Human milk output falls through a pregnancy: progesterone and oestrogen
+   * suppress the action of prolactin, so a body that conceives while still
+   * nursing gives its older child less each day, and by term what it makes is
+   * mostly colostrum for the child it carries. This is the fraction of a day's
+   * milk the older child still draws near term; the yield runs linearly from 1
+   * at conception to this floor at `GESTATION_DAYS` (`milkYield`). It is a
+   * state of the body, not a dial toward more or fewer births: it prices an
+   * overlap the body already pays, so a band whose food lets a nursing mother
+   * conceive now carries both mouths. A body with a full store gives more at
+   * the floor than a thin one gives at full yield, because what she gives is
+   * always bounded by her own reserve.
+   */
+  LACTATION_PREGNANCY_FLOOR: 0.2,
+  /**
    * The return of a nursing mother's cycle. Lactational amenorrhoea is the
    * body's own spacing — it is why a band does not double in a season — and the
    * body, not a calendar, decides when it ends: a nursing mother ovulates again

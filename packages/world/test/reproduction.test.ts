@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, WORLD, ageYearsAt, amenorrhoeaOver, bodyView, cycleDay, fatCapacity, fertileNow,
-  findSpawn, heightForAge, inFertileWindow, massForHeight, metabolize, nursedSince, normalizeBody,
+  findSpawn, heightForAge, inFertileWindow, massForHeight, metabolize, milkYield, nursedSince, normalizeBody,
   reserveFraction, spawnBand, stepBodies, type Body,
 } from '../src/index';
 
@@ -294,6 +294,103 @@ describe('a mother feeds a child that cannot feed itself', () => {
     advance(world, pair, 3 * DAY, 30);
     expect(mother.energyKcal + mother.fatKcal).toBeCloseTo(motherStore, 9);
     expect(child.bonds[mother.id]?.debtKcal ?? 0).toBeLessThanOrEqual(debt);
+  }, 120_000);
+});
+
+describe('a pregnancy and a lactation overlap at a price', () => {
+  const born = 30 * DAY;
+
+  function nursingMother(seed: number): Body {
+    const { bodies } = band(seed);
+    const woman = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20 && ageYearsAt(b, 0) < 40)!;
+    return {
+      ...woman,
+      pregnant: null,
+      health: 1,
+      nursingUntil: born + BODY.WEAN_DAYS * DAY,
+      fatKcal: fatCapacity(woman),
+    };
+  }
+
+  it('gives a full share to a body that carries nothing, and a falling share to one that carries a child', () => {
+    const woman = nursingMother(5);
+    // A body that carries nothing is at a full yield; the same body on the step
+    // after she gives birth (pregnancy cleared) is back to it.
+    expect(milkYield(woman, born)).toBe(1);
+    const carrying: Body = {
+      ...woman,
+      pregnant: { fatherId: null, conceivedAt: born, dueAt: born + BODY.GESTATION_DAYS * DAY },
+    };
+    // At conception the older child still draws everything: the cost is the
+    // pregnancy's progress, not the fact of it.
+    expect(milkYield(carrying, born)).toBeCloseTo(1, 9);
+    const half = milkYield(carrying, born + (BODY.GESTATION_DAYS / 2) * DAY);
+    expect(half).toBeGreaterThan(BODY.LACTATION_PREGNANCY_FLOOR);
+    expect(half).toBeLessThan(1);
+    // By term what she gives is only the documented floor, and never less: the
+    // child she carries takes the rest.
+    expect(milkYield(carrying, born + BODY.GESTATION_DAYS * DAY)).toBeCloseTo(BODY.LACTATION_PREGNANCY_FLOOR, 9);
+    expect(milkYield(carrying, born + 10 * BODY.GESTATION_DAYS * DAY)).toBeCloseTo(BODY.LACTATION_PREGNANCY_FLOOR, 9);
+    // The yield only falls through a pregnancy: later is never more milk.
+    expect(milkYield(carrying, born + 100 * DAY)).toBeLessThanOrEqual(milkYield(carrying, born + 50 * DAY));
+    expect(milkYield(carrying, born + 250 * DAY)).toBeLessThan(milkYield(carrying, born + 50 * DAY));
+  });
+
+  it('prices the overlap on the older child: less milk reaches it from a pregnant mother', () => {
+    /**
+     * The same woman and the same child on the same ground, three times: once
+     * carrying nothing, once half through a pregnancy, once at term. What the
+     * child's bond records is the matter that actually moved from the mother, so
+     * the comparison is one step of the same life with one thing changed — her
+     * own pregnancy. A rule that read a date instead of her body could not tell
+     * the three apart.
+     */
+    const stepOnce = (pregnant: Body['pregnant']): number => {
+      const { bodies } = band(17);
+      const woman = bodies.find((b) => b.sex === 'female' && ageYearsAt(b, 0) > 20)!;
+      const mother: Body = {
+        ...woman,
+        action: 'idle',
+        pregnant,
+        nursingUntil: born + BODY.WEAN_DAYS * DAY,
+        coreC: BODY.TARGET_CORE_C,
+      };
+      const child: Body = {
+        ...woman,
+        id: `${woman.id}.child`,
+        bornAt: 0,
+        motherId: woman.id,
+        heightM: BODY.HEIGHT_AT_BIRTH_M,
+        massKg: BODY.MASS_AT_BIRTH_KG,
+        energyKcal: 40,
+        fatKcal: 20,
+        waterL: 0.15,
+        // The child's own records are its own, not the mother's by reference.
+        bonds: {},
+        aware: [],
+        pregnant: null,
+        carriedBy: null,
+        action: 'idle',
+        coreC: BODY.TARGET_CORE_C,
+        x: mother.x,
+        y: mother.y,
+      };
+      const world = new BodyWorld(17);
+      const pair = [mother, child];
+      stepBodies(world, pair, 3, 3);
+      return child.bonds[mother.id]?.debtKcal ?? 0;
+    };
+    const plain = stepOnce(null);
+    const mid = stepOnce({ fatherId: null, conceivedAt: 3 - (BODY.GESTATION_DAYS / 2) * DAY, dueAt: 3 + (BODY.GESTATION_DAYS / 2) * DAY });
+    const term = stepOnce({ fatherId: null, conceivedAt: 3 - (BODY.GESTATION_DAYS - 1) * DAY, dueAt: 3 + DAY });
+    // All three fed the child, and the food only shrank as the pregnancy ran.
+    expect(plain).toBeGreaterThan(0);
+    expect(mid).toBeGreaterThan(0);
+    expect(term).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(plain);
+    expect(term).toBeLessThan(mid);
+    // Near term she gives roughly the documented floor of a full day's milk.
+    expect(term).toBeLessThan(plain * (BODY.LACTATION_PREGNANCY_FLOOR + 0.1));
   }, 120_000);
 });
 
