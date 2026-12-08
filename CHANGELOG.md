@@ -1399,15 +1399,18 @@ that the extra birth is not free, which is why the net gain is +2 and not +3.
 (README §6) — but on the **fallback build host**, on the exact tree of `7c3c3d7`:
 `npm run typecheck` **green across all seven projects** (`TYPECHECK_EXIT:0`),
 `packages/world/test/purity.test.ts` **8 tests passed**,
-`packages/world/test/reproduction.test.ts` green (the three new tests, in
+`packages/world/test/reproduction.test.ts` **run whole — 20 tests, 2 877 s, exit 0**
+(`Test Files 2 passed (2) / Tests 28 passed (28)` for the pair): the three new tests, in
 `describe("a nursing body's cycle returns from her own store, not from a date")`, pin:
 a recovered body is fertile **before the weaning** at `AMENORRHOEA_MIN_DAYS + 1`; a body
 above `CONCEPTION_MIN_RESERVE` but below `AMENORRHOEA_RESERVE` stays amenorrhoeic at day
 600 and is free at `WEAN_DAYS`; the same body reads the same on every call and a body
-that never nursed is free), and `reserve.test.ts` **6 tests passed**. The **whole suite
-was not run**: at ~10–20× a CI runner's cost the 117 files did not fit in the session (12
-files in 40 min, `body.test.ts` alone 707 s), and that limit is declared in the README.
-No image was built and nothing was deployed.
+that never nursed is free — and, in the same file, the three band simulations the new
+rule had to leave standing (400-day renewal, the day-by-day conception loop, the two
+identical 120-day runs). `reserve.test.ts` **6 tests passed**. The **whole suite was not
+run**: at ~10–20× a CI runner's cost the 117 files did not fit in the session (12 files
+in 40 min, `body.test.ts` alone 707 s, `reproduction.test.ts` alone 48 min), and that
+limit is declared in the README. No image was built and nothing was deployed.
 
 **Declared open.** Unit 5's clause is closer but **not closed**: one seed, one control,
 and the ground scale (`heaps`, `lee`, `hunts`) is 0 in the quiet arm by construction — the

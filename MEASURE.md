@@ -127,17 +127,20 @@ holds the evidence and nothing else.
   fully.
 - **Where it was verified** (2026-12-08, fallback build host, on the exact tree of
   `7c3c3d7` — CI is billing-blocked, see README §6). `npm run typecheck` **green
-  across all seven projects**; `packages/world/test/purity.test.ts` **8 tests passed**;
-  the three new tests of `reproduction.test.ts` (`-t "cycle returns from her own
-  store"`) **3 passed, 17 skipped, 36.32 s**; the pre-existing test this session edited
-  (`-t "in the days after a birth"`) **1 passed, 19 skipped, 23.38 s**;
-  `packages/world/test/reserve.test.ts` **6 tests passed**. So **all four tests this
-  session touched are green**, each run by name. The **whole suite was not run** on this
-  host: at ~10–20× a CI runner's cost the 117 files did not fit in the session (12 files
-  in 40 min, `body.test.ts` alone 707 s), and this file's §"Hosts" declares that limit;
-  the whole `reproduction.test.ts` file was launched and had not finished when the
-  session closed, so it is **unconfirmed as a file** and declared so. **No image was
-  built** and nothing was deployed from this session.
+  across all seven projects**; `packages/world/test/reproduction.test.ts` **run whole —
+  20 tests, 2 877 s, exit 0**, in the same invocation as
+  `packages/world/test/purity.test.ts` (**8 tests**, 314 ms): `Test Files 2 passed (2) /
+  Tests 28 passed (28)`. Inside that file are the three new tests (`-t "cycle returns
+  from her own store"`: **3 passed, 36.32 s** when run alone), the pre-existing test
+  this session edited (`-t "in the days after a birth"`: **1 passed, 23.38 s** alone),
+  and the three band simulations the new rule had to leave standing — 400-day renewal,
+  the day-by-day conception loop, and two identical 120-day runs that must hash the
+  same. `packages/world/test/reserve.test.ts` **6 tests passed**. So **every test this
+  session touched is green, and the file that holds them is green as a whole**. The
+  **whole suite was not run** on this host: at ~10–20× a CI runner's cost the 117 files
+  did not fit in the session (12 files in 40 min, `body.test.ts` alone 707 s,
+  `reproduction.test.ts` alone 48 min), and this file's §"Hosts" declares that limit.
+  **No image was built** and nothing was deployed from this session.
 - **The four audits** (2026-12-08, on `7c3c3d7`).
   - **Sandbox.** Strict `grep` (`\b(objectives?|quests?|missions?|victory|defeat|
     achievements?|unlock(s|ed|ing)?|level up|game over|campaigns?|chapters?|endings?|

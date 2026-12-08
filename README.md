@@ -1484,16 +1484,17 @@ which is blocked for this repository.** CI refused every job of the run on the p
 commit `c645dfd` (`48081640045`, 14:27 UTC) in 1–2 s, before a runner started, with the
 same billing notice as the runs before it (`48042981003`, `48039108690`). On the exact
 tree of `7c3c3d7`: `npm run
-typecheck` **green across all seven projects**, `packages/world/test/purity.test.ts`
-**8 tests passed**, the three new tests of `packages/world/test/reproduction.test.ts`
-(`describe("a nursing body's cycle returns from her own store, not from a date")`)
-**3 passed / 17 skipped / 36.32 s**, the pre-existing test this session edited (`-t "in
-the days after a birth"`) **1 passed / 19 skipped / 23.38 s**, and
-`packages/world/test/reserve.test.ts` **6 tests passed** — all four tests the session
-touched are green, each run by name. The **whole suite was not run here**: the host is
-~10–20× a CI runner and the 117 files did not fit in a session (12 files in 40 min,
-`body.test.ts` alone 707 s); the whole `reproduction.test.ts` file was launched and had
-not finished when the session closed, so it is unconfirmed **as a file** and declared so. The
+typecheck` **green across all seven projects**, and
+`packages/world/test/reproduction.test.ts` **run whole — 20 tests, 2 877 s, exit 0** — in
+the same invocation as `packages/world/test/purity.test.ts` (**8 tests**, 314 ms):
+`Test Files 2 passed (2) / Tests 28 passed (28)`. That file carries the three new tests
+of `describe("a nursing body's cycle returns from her own store, not from a date")`, the
+pre-existing test this session edited (`-t "in the days after a birth"`), and the three
+band simulations the new fertility rule had to leave standing — 400-day renewal, the
+day-by-day conception loop, and two identical 120-day runs that must agree.
+`packages/world/test/reserve.test.ts` also **6 tests passed**. The **whole suite was not
+run here**: the host is ~10–20× a CI runner and the 117 files did not fit in a session
+(12 files in 40 min, `body.test.ts` alone 707 s, `reproduction.test.ts` alone 48 min). The
 unit is **the end of the constant inside the birth interval** — the amenorrhoea is now a
 predicate on the mother's own store, with `--old-cycle` as a control on the same tree —
 and the measurement is 1 000 simulated days on seed 1234 in two arms: **8 births / 24

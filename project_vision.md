@@ -9889,5 +9889,11 @@ nothing.
   world's own questions are off. The mechanism under test is fertility, feeding and
   stores, all of which the quiet arm exercises fully.
 - **No deploy.** GitHub Actions is still billing-blocked (2026-12-08), and an image is
-  only ever the one CI built and pushed to ghcr.io; nothing was built or tested on a
-  project machine, and the game host runs the revision session 119 deployed.
+  only ever the one CI built and pushed to ghcr.io. The gate ran on the **fallback build
+  host** (dated decision of 2026-12-08, `47dd6a3`: the game host, as root, in a throwaway
+  `node:22-bookworm-slim` container under `/storage/build`, never the stack): on the exact
+  tree of `7c3c3d7` `typecheck` was green on all seven projects, and
+  `packages/world/test/reproduction.test.ts` ran **whole — 20 tests, 2 877 s, exit 0**,
+  with `packages/world/test/purity.test.ts` beside it (`Test Files 2 passed / Tests 28
+  passed`), and `reserve.test.ts` 6 passed. Nothing was built, and the game host still
+  runs the revision session 119 deployed.
