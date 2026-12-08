@@ -805,7 +805,7 @@ reads as a UI rule); identical grain for two substances.
 
 **Verification.** `apps/web/test/face.test.ts` asserts the split (body tones, distinct grains,
 cover precedence, tint). Captures: `docs/verification/face-substance-*.png`.
-## 20. Animals are drawn from their own bodies (2026-12-07, session 123)
+## 20. Animals are drawn from their own bodies (2026-12-07, session 123; rewritten 2026-12-08, session 132)
 
 An animal is a **2D isometric sprite at the scale the simulation has**, painted by the same
 palette, the same ink and the same shadow rule as a person. Nothing is enlarged to be seen and
@@ -813,35 +813,61 @@ nothing is shrunk to fit a herd into a frame.
 
 **Scale.** `HUMAN_HEIGHT_PX` / `BODY_REFERENCE_M` is the one conversion (`BODY_PX_PER_M`); an
 animal's shoulder height in metres is the only size input, and its in-band body scale (0.82–1.16)
-makes two animals of one herd two animals. A hare is ~12 px at the default zoom; a bison stands as
-tall as a person. The legibility floor of §"Scale" is for **people**; an animal is as big as it is.
+makes two animals of one herd two animals. A hare is ~11 px at the default zoom; a bison stands as
+tall as a person (63 px), a camel a head above one (67 px). The legibility floor of §"Scale" is
+for **people**; an animal is as big as it is.
 
 **Morphology, not a character sheet.** `ANIMAL_ART` (`apps/web/src/render/faunaart.ts`) holds, per
 species, coat/dark/light tones, torso length and depth, leg length and thickness, neck, head, ear,
-horn length and sweep (`none`/`short`/`antler`/`curved`), hump, tail and bushiness, mane and
-dapple — all as multiples of the shoulder height. It is a table of **bodies** (the same kind as
-`FAUNA_SPECIES`), never a name or a culture.
+horn length and sweep (`none`/`short`/`antler`/`curved`), hump, tail and bushiness, **`ruff`
+(`none`/`shoulder`/`head`)** and dapple — all as multiples of the shoulder height. It is a table of
+**bodies** (the same kind as `FAUNA_SPECIES`), never a name or a culture; its numbers are tunes
+read off biology, and a new species wants a pass on the sheet before it ships.
 
-**Three views, eight directions.** `animalView` uses the person's grammar (`facingOf`): east and
-west are profiles (west mirrored), the southern diagonals the front, the northern ones the back —
-an animal walking away is drawn from behind. The heading arrives in radians and is converted once
-(`facingToward`), so frame, view and mirror read one number.
+**One silhouette, painted twice (the rule of the file).** `animalGeometry` returns closed polygons
+in the animal's own space (feet at the origin, +x forward, no canvas, no randomness). The painter
+strokes *and* fills **every ink shape** in one dark value — the union fuses into a single
+silhouette — and then fills the very same shapes in colour on top, leaving the ink only as the
+ring around the animal, exactly as `bodysprite.ts` draws a person. A part is never outlined on its
+own: a leg with a ring of its own is a glued part, not a leg. Shading is `softBlob` (three nested
+ellipses at a third of the strength) and `mix` (a coat tone between coat and shadow), never a flat
+patch of another colour.
+
+**Three views, eight directions, and the view is foreshortened.** `animalView` uses the person's
+grammar: east and west are profiles (west mirrored), the southern diagonals the front, the
+northern ones the back. A front or back view is **the same animal seen down its own axis**, in
+five constants (`END`): the barrel is narrower than deep (0.68), the skull is a tall oval and not a
+disc (`skull` 1.45, `skullWide` 0.8 — a round head with two round ears is a teddy bear), only a
+foreshortened part of the neck is drawn (`neck` 0.62, `base` 0.58, `drop` 0.18). `turn` (−1/0/+1
+from the octant) makes it a **three-quarter**: head to one side, one ear and one eye the ones you
+see, the muzzle round the corner. A head-on antler spreads wide and stays low, because a beam grows
+up and back.
+
+**The frame is measured, never guessed.** `animalFrame` reads `animalBounds` (the union over the
+four stride phases and all three turns), adds one ink stroke of margin and memoises. A frame built
+from a `Math.max` of head, ear and horn heights clips the first species that turns its head.
 
 **The shadow is the animal's own plan view.** `paintAnimal(..., shadow=true)` paints the same body
-flattened (hump, neck, horns), tinted and laid along the light by `standingShadow` — the one
-transform a person's shade uses too. No generic ellipse, no fixed dark disc.
+flattened (hump, neck, horns, the four feet where they are this frame), tinted and laid along the
+light by `standingShadow` — the one transform a person's shade uses too. No generic ellipse, no
+fixed dark disc.
 
-**Walk cycle.** Four frames per stride from the herd's own phase; legs swing in antiphase and a
-knee bends. A standing animal has still legs (`moving` false), and no two animals of a herd are
-flush (per-animal step and depth jitter).
+**Walk cycle.** Four frames per stride from the herd's own phase; legs swing in antiphase, only the
+swinging leg leaves the ground, a knee bends and the ankle carries a foot of its own shape — the
+hoof's lowest point is the ground, so no animal floats or sinks. A standing animal has still legs,
+and no two animals of a herd are flush (per-animal step and depth jitter).
 
-**Forbidden.** A generic animal silhouette reused across species; a shadow ellipse under a bison;
-an animal scaled to fit a frame; an animal drawn without its biome's own coat tones; a herd drawn
-with legs marching in lockstep.
+**Forbidden.** A part outlined on its own; a generic animal silhouette reused across species; a
+front view that draws the whole neck (every animal becomes a llama); a shadow ellipse under a
+bison; an animal scaled to fit a frame; an animal drawn without its biome's own coat tones; a herd
+drawn with legs marching in lockstep.
 
-**Verification.** `packages/world/test/fauna.test.ts` (species are biology, the ground founds a
-herd only where it can feed one) plus the capture pass of a herd in `docs/verification/`
-(session 123) against this page.
+**Verification.** `apps/web/test/faunaart.test.ts` (14 tests: the drawing is pure and
+deterministic, the frame contains every polygon at 1× and 2× over three sizes, three views and all
+three turns, the feet stand on the floor, the legs swing while the head stays, the end view is the
+profile's animal and not a llama, the morphology adds up to a stature) plus
+`packages/world/test/fauna.test.ts` and the sheets in `docs/verification/`
+(session 123 and, rewritten, session 132).
 
 ## 21. A heap is a pile of tipped earth (2026-12-08, session 131)
 

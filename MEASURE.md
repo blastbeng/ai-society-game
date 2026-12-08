@@ -7,6 +7,113 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 132 — the fauna is one silhouette built from a body (2026-12-08)
+
+- **Unit of work.** An owner's report from the live game: *"puoi migliorare anche la
+  fauna? inoltre gli animali sembrano brutti, intendo graficamente"* — and it is a
+  legitimate unit under §"Refactoring, rework and assuming nothing": the animals were
+  geometrically wrong, not merely unpolished. Code:
+  `apps/web/src/render/faunaart.ts` (rewritten, +472 / −144), `apps/web/test/faunaart.test.ts`
+  (**new**, 14 tests), `docs/art/style-bible.md` §20, four sheets in `docs/verification/`.
+  The painter's public signature (`paintAnimal(ctx, w, h, look, facing, step, moving,
+  shadow, scale)`, `animalFrame`) is unchanged, so `apps/web/src/render/world.ts` did not
+  move: the fauna in the world is the same number of sprites at the same metres.
+- **What was wrong.** Five defects, each one visible at the ship zoom.
+  (a) **The outline.** Every part was filled *and* stroked on its own, so a leg carried a
+  ring of its own, the head another, the neck another: a drawing of parts glued together
+  and never one animal.
+  (b) **The end views were llamas.** The front and back views placed the head at the
+  profile's `withers + px·neck`, i.e. they drew the *whole* neck of an animal looking at
+  the camera. A deer seen head-on was drawn 1.5× its own profile height (the session's
+  own red test: `hare/front height: expected 19.91 < 18.68`), which is why every species
+  read as a llama on a barrel.
+  (c) **The frame was guessed.** `Math.max(headTop, earTop, hornTop) + …` reserved margins
+  per part and clipped turned heads and antlers (`deer/front/0.82/2 left: expected
+  1.775 ≥ 1.916`, red in this session).
+  (d) **One flag, three animals.** A single `mane: boolean` had to mean a bison's cape, a
+  boar's shoulder ruff and a lion's face ring at once.
+  (e) **Hooves hung below the ground.** `footShape` placed the hoof *above* its ankle point,
+  so the part under the ankle was outside the drawing and the animal stood on a fang.
+- **What replaced it.** The animal is now **pure geometry painted twice**. `animalGeometry`
+  returns closed polygons in the animal's own space (feet at the origin, +x forward, no
+  canvas, no randomness, deterministic — a test compares two JSON dumps); the painter then
+  runs an **ink pass** that fills *and* strokes every ink shape in one dark value, fusing
+  the union into a single silhouette, and a **colour pass** that fills the same shapes on
+  top, leaving the ink only as the ring around the animal. That is the device a person's
+  sprite already used (`bodysprite.ts`), and it is why a leg now grows out of a shoulder.
+  A body is a smooth loop of anatomy anchors (croup, back, withers, neck base, chest,
+  breast, brisket, belly, flank, haunch) with the haunch and the shoulder as their own
+  masses over their own legs; a leg is a jointed ribbon with a knee, an ankle and a foot
+  that is its own shape; a tail is a spine with a taper.
+  **The end views are the same animal foreshortened**, in five documented constants
+  (`END.barrel` 0.68, `END.skull` 1.45, `END.skullWide` 0.8, `END.neck` 0.62,
+  `END.drop` 0.18, `END.base` 0.58): the barrel is narrower than deep, the skull is a tall
+  oval and not a disc, the neck is drawn only in part because most of it points at the
+  camera, and the head hangs from the chest line the profile uses. `turn` (−1/0/+1 from the
+  octant) makes a front or back view a three-quarter and never a symmetric lollipop: the
+  head sits to one side, one ear and one eye are the ones you see, and the muzzle comes
+  round the corner. `ruff` is `'none' | 'shoulder' | 'head'` — a cape over the shoulders, a
+  ring round the face, or nothing. `animalFrame` is now **measured from `animalBounds`**
+  (union over the four stride phases and all three turns, cached per species/size/view/zoom),
+  so the texture cannot be smaller than the drawing by construction.
+- **The bugs the sheets and the tests found, in the order they bit.** (1) the analytic frame
+  clipped turned muzzles and antlers (three species red); (2) the end view was 1.5× the
+  profile's height (the llama); (3) the lion's mane was drawn `R·1.9` wide and swam off the
+  head, making the animal wider than it was tall (red: `lion/front width: expected 53.5 <
+  46.1`); (4) **found on the 2× sheet, fixed in this session**: a head-on deer wore its
+  antlers at their full profile height and read as a *cross* — a beam grows up and back, so
+  from the front it is foreshortened: it now spreads `0.8·hn` wide and rises `0.52·hn`;
+  (5) **also from the sheet**: the camel's end-view skull was wider than its own barrel —
+  a teddy bear — which the narrower skull (`END.skullWide`) and a deeper barrel
+  (`depth 0.4 → 0.5`, `hump 0.26 → 0.2`) fixed.
+- **Measured on the final tree** (`tsx` probes against the real modules, 1×, `size` 1):
+  the end view is now **0.77–0.98** of the profile's height for all eleven species (deer
+  0.79, reindeer 0.77, camel 0.87, bison 0.81, hare 0.98) and its **width/height 0.56–0.98**
+  — a chest, never a blanket. Stature (`leg + depth + hump`) stays inside the documented
+  band for every species: **0.90–1.42** against `[0.85, 1.45]`. The frames moved with the
+  drawing, not the drawing with the frames (`old → new`, profile, 1×): hare `21×12 → 26×20`,
+  deer `98×67 → 95×86`, bison `146×72 → 126×88`, camel `165×115 → 165×121`; and the front
+  view stopped being as big as the profile (deer `69×67 → 62×69`, bison `103×72 → 69×73`,
+  camel `88×115 → 63×105`). Shoulder heights at the default zoom are untouched —
+  hare 10.8 px, wolf 28.8, gazelle 30.6, boar 30.6, ibex 32.4, lion 39.6, reindeer 41.3,
+  deer 44.9, bear 46.7, bison 62.9, camel 66.5 — because the scale is still
+  `shoulderM × size × BODY_PX_PER_M`.
+- **The four sheets** (`docs/verification/fauna-before-after-132.png`,
+  `fauna-views-132.png`, `fauna-closeup-132.png`, `fauna-herd-132.png`). Painted in Chromium
+  by **the real modules**, not by a re-implementation: the session-131 painter
+  (`faunaart.old.ts`, a copy of HEAD before the rewrite) and the new one were bundled with
+  `esbuild` in the gate container, served from the running web container for the length of
+  the check and then deleted (verified: the nginx root is back to `index.html`, `assets`,
+  `fonts`, `50x.html`). The first is every species in each view, before against after, at
+  1× with each row's own metres; the second the eleven species at 2× in profile, front and
+  back; the third camel / bison / deer at 3× (profile standing, profile walking, front,
+  front ¾, back); the fourth the herd side by side on grass at 2×, where the sizes are
+  right — a hare beside a bison is a hare beside a bison. How they were judged: does the
+  cell read as *that animal* in the silhouette before the eye finds the details.
+- **Host and gate.** CI is still billing-blocked (2026-12-08: every job refused before a
+  runner started), so the gate ran as the documented last resort — **game host
+  `192.0.2.10`, a throwaway `node:22-bookworm-slim` container**
+  (`--cpus=3 --memory=2g`) over `/storage/build/ais-check-130`, never the running stack.
+  On the final tree: `npx tsc -p apps/web --noEmit` → **exit 0**;
+  `npx vitest run apps/web/test/faunaart.test.ts` → **14 passed / 0 failed, exit 0**;
+  `npx vitest run apps/web/test` → **43 files, 398 tests, all passed, 46 s, exit 0**
+  (the whole web suite, not a shard).
+- **Cap audit** (`grep` of `cap`, `MAX_`, `slice(`, `limit` on `packages/{world,policy,llm,
+  memory}/src`, `apps/server`, `apps/web`): the two touched files add **three** matches, all
+  parsed by eye and legitimate — `a.slice(1)` and `b.slice(1)` in `mix()` read the six hex
+  digits of a colour, and one comment says a ribbon's *end cap* cannot poke through the
+  ground. No budget of the world was introduced; the only cached structure is
+  `frameCache`, a memo of texture sizes keyed by species/size/view/zoom (bounded by the
+  species table and the zoom levels).
+- **Sandbox audit** (`grep -Ei` of `objective|quest|mission|victory|defeat|score|
+  achievement|unlock|campaign|chapter|ending|cutscene|gameover` over the two files):
+  **zero** matches. The touched code paints animals; it grades nobody, ends nothing and
+  tells the player nothing.
+- **2D isometric audit.** No renderer change: the fauna is still one Canvas2D texture per
+  animal, anchored on its footprint, y-sorted by `world.ts`, shaded from the one ephemeris,
+  and `paintAnimal(..., shadow=true)` still paints the animal's own **plan view** for the
+  shadow. No mesh, no 3D, no camera change; `three`/`babylon` do not appear in the file.
+
 ### Session 131 — a heap of earth is drawn as a pile, not as a half-moon (2026-12-08)
 
 - **Unit of work.** An owner's report from the live game, not an audit: *"what are

@@ -11,6 +11,48 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Rewritten (2026-12-08, session 132 — **verified on the game host, in a throwaway
+  container, CI billing-blocked**): **the fauna is one silhouette built from a body.**
+  The owner, looking at the live game: *"puoi migliorare anche la fauna? inoltre gli
+  animali sembrano brutti, intendo graficamente."* They were not ugly, they were **wrong**.
+  `apps/web/src/render/faunaart.ts` is rewritten (+472 / −144) behind its unchanged
+  signature, `apps/web/test/faunaart.test.ts` is new (14 tests), `docs/art/style-bible.md`
+  §20 is rewritten, and four sheets are archived in `docs/verification/`.
+  **The five defects.** Every part carried its own outline (a leg with a ring of its own,
+  the head with another): a drawing of glued parts, not an animal. The front and back views
+  drew the **whole neck** of an animal facing the camera, so a head-on deer stood 1.5× its
+  own profile height and every species was a llama (`hare/front height: expected 19.91 <
+  18.68`, red). The texture frame was a guess (`Math.max(headTop, earTop, hornTop) + …`) and
+  clipped turned heads and antlers (`deer/front/0.82/2 left: expected 1.775 ≥ 1.916`, red).
+  One `mane: boolean` had to mean a bison's cape, a boar's ruff and a lion's face ring at
+  once. The hoof was drawn *above* its ankle point, so an animal stood on a fang.
+  **What replaced it.** The animal is **pure geometry painted twice**: `animalGeometry`
+  (closed polygons in the animal's own space, feet at the origin, deterministic) and a
+  painter that strokes *and* fills every ink shape in one dark value — one fused silhouette
+  — then fills the same shapes in colour on top, exactly as a person's sprite does. The body
+  is a smooth loop of anatomy anchors with the haunch and the shoulder as their own masses;
+  a leg is a jointed ribbon with a knee, an ankle and a foot of its own shape.
+  **The end views are the same animal foreshortened**: five documented constants (`END`) —
+  a barrel narrower than deep, a skull that is a tall oval and not a disc (`skullWide` 0.8),
+  a neck of which only a foreshortened part is drawn, a head hung from the chest line the
+  profile uses — plus a `turn` read from the octant so a front or back view is always a
+  three-quarter: the head to one side, one ear, one eye, the muzzle round the corner.
+  `ruff` is `'none' | 'shoulder' | 'head'`, because three animals are three shapes.
+  `animalFrame` is now **measured from `animalBounds`** over every stride phase and turn, so
+  the texture can no longer be smaller than the drawing.
+  **Two more, found on the sheets and fixed in the same session.** A head-on deer wore its
+  antlers at full profile height and read as a *cross*: a beam grows up and back, so it now
+  spreads 0.8·`hn` wide and rises 0.52·`hn`. The camel's end-view skull was wider than its
+  own barrel — a teddy bear — so the skull narrowed and the barrel deepened
+  (`depth 0.4 → 0.5`, `hump 0.26 → 0.2`).
+  **Measured**: the end view is **0.77–0.98** of the profile height for all eleven species
+  (was ~1.5), its width/height **0.56–0.98**, stature **0.90–1.42** inside the documented
+  `[0.85, 1.45]`; the frames follow the drawing (deer profile `98×67 → 95×86`, bison
+  `146×72 → 126×88`), and the shoulder heights at the default zoom did not move by a pixel
+  (hare 10.8 px … bison 62.9, camel 66.5). Gate on the final tree: `tsc -p apps/web`
+  **exit 0**, `faunaart.test.ts` **14/14**, and the **whole web suite — 43 files, 398 tests,
+  exit 0**. Four screenshots painted by the **real modules** (before/after at 1×, eleven
+  species at 2×, camel/bison/deer at 3×, the herd on grass at 2×).
 - Fixed (2026-12-08, session 131 — **verified on the game host, in a throwaway
   container, CI billing-blocked**): **a heap of earth is drawn as a pile, not as a
   half-moon.** The owner, looking at the live game, asked what the half-moons on the

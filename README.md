@@ -1499,6 +1499,21 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 132 was verified on the game host, in a throwaway container (2026-12-08) —
+the last resort of §7, not CI.** The owner's second report from the live game (*"gli
+animali sembrano brutti"*): the fauna painter was rewritten as pure geometry painted
+twice — one fused ink silhouette, end views foreshortened instead of llama-tall, the
+texture frame measured from the drawing — and a 14-test contract was added
+(`apps/web/test/faunaart.test.ts`). CI is still billing-blocked (every job refused before
+a runner started, 2026-12-08), so the gate ran on `192.0.2.10` in a
+`node:22-bookworm-slim` container (`--cpus=3 --memory=2g`,
+`/storage/build/ais-check-130`, never the stack). On the final tree: `tsc -p apps/web`
+**exit 0**, `faunaart.test.ts` **14 passed / 0 failed**, and the **whole web suite — 43
+files, 398 tests, 46 s, exit 0**. End views measure **0.77–0.98** of the profile height
+(was ~1.5); four sheets painted by the **real modules** are in
+`docs/verification/fauna-before-after-132.png`, `-views-`, `-closeup-`, `-herd-`. **No
+deploy**: no image of this commit exists on GHCR until CI runs. See `MEASURE.md`
+§"Session 132".
 **Session 131 was verified on the game host, in a throwaway container (2026-12-08) —
 the last resort of §7, not CI and not the fallback build host.** The owner reported the
 half-moons on the map; they are the inhabitants' heaps and the sprite drew a dome instead of
@@ -2020,6 +2035,18 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **An animal seen head-on is rounder than the real thing, and the camel is the
+  weakest** (declared 2026-12-08, session 132). The profiles now read as their species
+  (measured below), but the front and back views are a three-quarter built from five
+  constants (`END`) and, at 2×, a camel facing the camera still reads closer to a plush
+  animal than to a camel: its ears are round, its head small and its barrel narrow. It is
+  a *limit of the drawing*, not of the world — the animal is the right size, stands on its
+  own tile, casts its own plan-view shadow and is drawn by the same pipeline as everything
+  else — and it is declared here rather than hidden. The morphology numbers in
+  `ANIMAL_ART` are **tunes read off biology** (a bison's hump, a hare's thigh), not
+  measurements; a species added to `FAUNA_SPECIES` inherits a plausible body at once and
+  wants a pass on the sheet before it ships. Dogs, cats and the rest of the plausible
+  fauna are still not in the table (sessions 123, 132).
 - **The pregnancy/lactation overlap is priced on the body, but the deep-time
   demography that would show its whole-band effect has not been run** (declared
   2026-12-08, session 130). `milkYield` and `nurse()` now make a pregnant mother

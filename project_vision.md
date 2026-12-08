@@ -10099,3 +10099,70 @@ green run would be hiding the one piece of evidence that the gate is not decorat
   session touches are covered by the focused run (14/14) and by `tsc` across all seven
   projects, and the rest of the suite is unchanged by a texture. Declared, in the manner of
   sessions 129–130, rather than dressed as a green suite.
+
+## Session 132 — the fauna is one silhouette, and the view is foreshortened (2026-12-08)
+
+Second report from the live game, same channel as the heaps of session 131: *"puoi migliorare
+anche la fauna? inoltre gli animali sembrano brutti, intendo graficamente."* The audit said the
+animals were not badly styled but **wrongly built**, so the session is a rewrite of
+`apps/web/src/render/faunaart.ts` behind an unchanged signature (`world.ts` did not move) plus a
+new contract in `apps/web/test/faunaart.test.ts` (14 tests).
+
+**What the drawing was, and why it could not be patched.** Parts were painted one by one, each
+filled *and* stroked in the ink, so the animal was a set of outlined pieces; the end views used
+the profile's neck height, so an animal facing the camera was drawn with its whole neck pointing
+at the viewer (1.5× its profile height: the llama); the texture frame was a `Math.max` of guessed
+margins, which clipped turned muzzles and antlers; a single `mane` flag had to stand for a
+bison's cape, a boar's ruff and a lion's face ring; the hoof was placed above its ankle point, so
+an animal stood on a fang.
+
+**D40 — an animal is geometry painted twice (binding, 2026-12-08).** `animalGeometry` builds the
+animal as closed polygons in its own space — feet at the origin, +x forward, no canvas, no
+randomness, deterministic — and the painter runs an **ink pass** that fills *and* strokes every
+ink shape in one dark value (the union fuses into one silhouette) and then a **colour pass** that
+fills the same shapes on top, leaving the ink only as the ring around the animal. This is the
+device `bodysprite.ts` already used for people, and it is the only way a leg grows out of a
+shoulder instead of being a tube laid beside it. Consequence for every future sprite: **no part of
+a creature is outlined on its own**.
+
+**D41 — the animal that faces the camera is foreshortened, never re-laid (binding, 2026-12-08).**
+A front view is the same animal seen down its own axis: the barrel is narrower than deep
+(`END.barrel` 0.68), the skull is a tall oval and not a disc (`END.skull` 1.45, `END.skullWide`
+0.8), only a foreshortened part of the neck is drawn (`END.neck` 0.62) and the head hangs from the
+chest line the profile uses (`END.base` 0.58, `END.drop` 0.18). A head-on view is a
+**three-quarter** (`turn` read from the octant: head to one side, one ear, one eye, the muzzle
+round the corner), because in an isometric projection nothing is ever square to the camera and a
+symmetric animal is a lollipop. An antler seen head-on is likewise a beam that spreads wide and
+stays low, because a beam grows up **and back**.
+
+**D42 — a texture's frame is measured, never guessed (binding, 2026-12-08).** `animalFrame` calls
+`animalBounds` (the union over the four stride phases and all three turns) and adds one ink stroke
+of margin; the result is memoised per species/size/view/zoom. A margin derived from a `Math.max`
+of head, ear and horn heights is a bug waiting for the first species with a turned head: it
+clipped three species in this session before the frame was made to read the drawing.
+
+**D43 — morphology is a body, in three parts of fur (binding, 2026-12-08).** `ruff` is
+`'none' | 'shoulder' | 'head'`: a bison's cape, a boar's shoulder fur and a lion's face ring are
+three shapes, not one flag. `ANIMAL_ART` stays a table of anatomy in multiples of the shoulder
+height (never a name, never a culture), and its numbers are **tunes read off biology**, declared
+as such in the README.
+
+**Verdicts of the audit.** **Rewritten**: `profileGeometry`, `endGeometry`, `animalFrame`,
+`footShape`, the shading helpers (`softBlob`, `mix`), the ear/horn builder, the painter (two
+passes). **Deleted**: the `mane: boolean` field and every per-part stroke of the old painter.
+**Kept**: the public signature, `ANIMAL_ART`'s meaning, `animalView`, the plan-view shadow
+(`paintAnimal(..., shadow=true)`), the walk cycle and its antiphase, and the scale
+(`shoulderM × size × BODY_PX_PER_M`) — no animal changed size by a pixel.
+
+**Measured** (`tsx` probes on the final tree): end view / profile height **0.77–0.98** for all
+eleven species (was ~1.5), front width/height **0.56–0.98**, stature **0.90–1.42** inside
+`[0.85, 1.45]`; frames follow the drawing (deer `98×67 → 95×86`, bison `146×72 → 126×88`). Gate:
+`tsc -p apps/web` exit 0, `faunaart.test.ts` 14/14, **whole web suite 43 files / 398 tests,
+exit 0** (game host, throwaway `node:22-bookworm-slim`, CI billing-blocked). Four sheets in
+`docs/verification/` painted by the real modules.
+
+**What this session does not do (declared, not hidden).** No deploy (CI blocked, no image on
+GHCR). No new species: the table is unchanged in composition, only in proportion. The end views
+are still the weakest face of the drawing — the camel head-on reads rounder than a camel — and
+that is declared in the README rather than dressed up. Nothing in the simulation changed: this is
+a drawing, and it says so.
