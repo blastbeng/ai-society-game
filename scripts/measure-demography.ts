@@ -30,8 +30,22 @@
 // already picked (`camp`). Growth and carrying capacity are one question — a
 // band that grows and never leaves is a band whose ground still feeds it — and
 // the eaten share of the ground is only readable beside the headcount.
+//
+// Since session 127 it asks the world's **own questions**. Until then the band
+// was stepped but never deliberated: no model was asked (rightly — the gateway
+// is off), but neither was the deterministic mind, so a band with empty hands
+// was measured and the heaps and the game units 2–4 built could never appear in
+// the number. `Deliberator.turn` is the server's own turn — invention, a name, a
+// conversation, a group agreement — and it is asked here once per step, at the
+// simulated cadence it already keeps. `--quiet` keeps the old behaviour (a group
+// agreement and nothing else), which is the control a session needs: the same
+// seed with the same ground, once with the world's questions and once without.
+// What the world now carries is printed beside the headcount: the heaps standing
+// (`heaps`), the bodies standing in a lee (`lee`), the herds the band took from
+// and the kcal that came out of them in the window (`hunts`, `gameKcal`), and
+// the heaps finished in it (`built`).
 
-import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, waterFraction, type Body } from '@ais/world';
+import { BODY, WORLD, currentCamp, openCamps, ageYearsAt, energyFraction, fertileNow, heldGround, inFertileWindow, reserveFraction, waterFraction } from '@ais/world';
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
 
@@ -44,6 +58,16 @@ const DAYS = Number(arg('days', '3000'));
 const SEEDS = arg('seeds', '1234').split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
 const STEP_MINUTES = Number(arg('step', '4'));
 const SAMPLE_DAYS = Number(arg('sample', '200'));
+/**
+ * Whether the harness asks the world's own questions.
+ *
+ * The default is `true`: a measurement of a band that was never asked anything
+ * is a measurement of a band with empty hands, and since units 2–4 the world can
+ * raise a lee and eat game only if its own turn is asked. `--quiet` keeps the
+ * older behaviour — a group agreement, nothing else — so one seed can be read
+ * with and without the mind on the same ground.
+ */
+const MIND = !process.argv.includes('--quiet');
 // `--nopay` removes the claim of a debt (a creditor is then a stranger), so the
 // same seed can be read with and without the account's two sides (session 102).
 if (process.argv.includes('--nopay')) BODY.SHARE_CREDITOR_BELOW = BODY.SHARE_RECEIVER_BELOW;
@@ -60,6 +84,17 @@ interface Window {
   dead: Array<Record<string, unknown>>;
   /** Fat reserve of every body at the last sample, to read its direction. */
   reserve: Map<string, number>;
+  /** Heaps the band finished raising in this window (the `structure` events). */
+  built: number;
+  /**
+   * Herds a body took small game from in this window, and the kcal that left
+   * them. A herd taken twice in one window is one entry (the mark keeps the last
+   * take), so the kcal is a lower bound on the meat and the count is exact.
+   */
+  hunts: number;
+  gameKcal: number;
+  /** The herds already counted in this window, so one mark is not two meals. */
+  takenHerds: Set<string>;
   /**
    * Who was already pregnant at the last sample, so a new pregnancy is counted
    * once: the stock (`pregnant`) cannot tell a conception from a body that has
@@ -106,7 +141,16 @@ function mean(values: number[]): number {
 
 const round = (v: number, digits = 2): number => Number(v.toFixed(digits));
 
-function sample(bodies: Body[], tick: number, win: Window): Record<string, unknown> {
+/**
+ * Let the questions of one turn settle before the next step, exactly as the
+ * server's `setImmediate` lands them between two ticks. With the gateway off
+ * every answer is a deterministic fallback that resolves without waiting on
+ * anything, so this flushes microtasks and never sleeps.
+ */
+const flush = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+function sample(rt: WorldRuntime, tick: number, win: Window): Record<string, unknown> {
+  const bodies = rt.sim.bodies;
   const living = bodies.filter((b) => !b.cause);
   const women = living.filter((b) => b.sex === 'female');
   const men = living.filter((b) => b.sex === 'male');
@@ -178,6 +222,16 @@ function sample(bodies: Body[], tick: number, win: Window): Record<string, unkno
     thin: reserves.filter((r) => r < BODY.CONCEPTION_MIN_RESERVE).length,
     reserveUp: rising,
     reserveDown: falling,
+    // What the world now *carries*, beside the headcount: the heaps the band
+    // raised and finished, the bodies standing in a lee (a heap, a wood or a
+    // hillside — the body does not care which), and the small game that left
+    // the herds this window. A population that rises while these stay at zero
+    // rose for a reason the world did not build.
+    heaps: rt.sim.structures.length,
+    lee: living.filter((b) => rt.bodyWorld.local(Math.round(b.x), Math.round(b.y)).shelter >= BODY.SHELTER_MIN).length,
+    built: win.built,
+    hunts: win.hunts,
+    gameKcal: Math.round(win.gameKcal),
     births: win.births,
     deaths: Object.fromEntries([...win.deaths.entries()].sort()),
     died: deathsByCauseAndAge(win.dead),
@@ -197,7 +251,10 @@ async function run(seed: number): Promise<void> {
   // this. What spaces the questions here is the world's own cadence, in its own
   // minutes, so the same seed gives the same run on any host.
   const deliberator = new Deliberator({ client: null, emit: () => {}, minRealMs: 0 });
-  const win: Window = { births: 0, deaths: new Map(), dead: [], reserve: new Map(), pregnantIds: new Set() };
+  const win: Window = {
+    births: 0, deaths: new Map(), dead: [], reserve: new Map(), pregnantIds: new Set(),
+    built: 0, hunts: 0, gameKcal: 0, takenHerds: new Set(),
+  };
   // A body already carrying a child at t=0 was not conceived in the first
   // window: the stock is the starting band's, not the world's, and counting it
   // would report a conception the run never made.
@@ -215,11 +272,20 @@ async function run(seed: number): Promise<void> {
   const startAlive = rt.sim.bodies.filter((b) => !b.cause).length;
   let bornInRun = 0;
   let diedInRun = 0;
+  // The run's own totals of what it raised and what it took: a window counter is
+  // reset at every sample, so the last window before the run ends would otherwise
+  // be counted in no row at all (the same reason births have two counters).
+  let heapTotal = 0;
+  let huntsTotal = 0;
+  let gameKcalTotal = 0;
+  let asked = 0;
   for (let tick = 0; tick < end; tick += STEP_MINUTES) {
     rt.row.tick = tick;
+    const bandClock = rt.sim.lastBodyTick;
     const events = stepRuntime(rt);
     for (const e of events) {
       if (e.kind === 'birth') { win.births++; bornInRun++; }
+      if (e.kind === 'structure') { win.built++; heapTotal++; }
       if (e.kind === 'death') {
         diedInRun++;
         const data = e.data as { cause?: string; ageYears?: number; water?: number; energy?: number };
@@ -228,10 +294,34 @@ async function run(seed: number): Promise<void> {
         win.dead.push({ cause, age: data.ageYears, water: data.water, energy: data.energy });
       }
     }
-    const pending = deliberator.maybeConvene(rt);
-    if (pending) await pending;
+    // The meat that left the herds this step: a mark's `at` is the minute of the
+    // take, so a mark stamped inside this step is a herd a body took from. A herd
+    // taken twice in one step is one entry (the mark keeps the last handful), so
+    // the count is exact and the kcal is a lower bound.
+    for (const mark of rt.sim.herds) {
+      if (mark.at <= bandClock || mark.at > rt.sim.lastBodyTick) continue;
+      const key = `${mark.cx},${mark.cy}`;
+      if (win.takenHerds.has(key)) continue;
+      win.takenHerds.add(key);
+      win.hunts++;
+      win.gameKcal += mark.kcal ?? 0;
+      huntsTotal++;
+      gameKcalTotal += mark.kcal ?? 0;
+    }
+    if (MIND) {
+      // The server's own turn, asked after the tick and never awaited by the
+      // world: invention, a name, a conversation, a group agreement. The turn is
+      // the same one `apps/server/src/app.ts` asks, and the world is flushed
+      // before the next step so a deterministic fallback lands where the server's
+      // event loop would land it.
+      deliberator.turn(rt, ++asked % 2 === 0);
+      await flush();
+    } else {
+      const pending = deliberator.maybeConvene(rt);
+      if (pending) await pending;
+    }
     if (tick >= nextSample) {
-      const row = sample(rt.sim.bodies, tick, win);
+      const row = sample(rt, tick, win);
       // The ground the band holds, and how eaten it is: the *carrying* half of
       // the question. A band that grows and never leaves is a band whose ground
       // still feeds it — that is the world being right, and it is only readable
@@ -254,6 +344,10 @@ async function run(seed: number): Promise<void> {
       win.births = 0;
       win.deaths = new Map();
       win.dead = [];
+      win.built = 0;
+      win.hunts = 0;
+      win.gameKcal = 0;
+      win.takenHerds = new Set();
       nextSample += SAMPLE_DAYS * WORLD.MINUTES_PER_DAY;
     }
     // A band with nobody alive is a world that has nothing left to say: the run
@@ -270,6 +364,14 @@ async function run(seed: number): Promise<void> {
     diedInRun,
     bodiesHeld: rt.sim.bodies.length,
     everLived: startAlive + bornInRun,
+    // What the world built while the run watched: the heaps standing at the end,
+    // every heap finished, and the herds the band took from. `mind` says whether
+    // the world's own questions were asked (`--quiet` is the empty-handed control).
+    mind: MIND,
+    heapsStanding: rt.sim.structures.length,
+    heapsBuilt: heapTotal,
+    huntsInRun: huntsTotal,
+    gameKcalInRun: Math.round(gameKcalTotal),
     cpuSeconds: Math.round((Date.now() - started) / 1000),
     stepMinutes: STEP_MINUTES,
     sampleDays: SAMPLE_DAYS,

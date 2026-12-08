@@ -396,3 +396,36 @@ describe('a mind may invent matter raised, and the interpreter is still the only
     expect(saved.journal.at(-1)?.technique?.rule.origin.via).toBe('model');
   });
 });
+
+describe('the ticker’s own turn reaches the inventor, so a measured world can raise what it works out', () => {
+  it('asks the body with a problem, and the turn delivers a create rule the world can execute', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    // The same state as the cold case above: the only difference is the *path*.
+    // This one goes through `Deliberator.turn`, the method `apps/server/src/app.ts`
+    // calls after every tick, and the path `scripts/measure-demography.ts` asks
+    // once per step since session 127. A harness that stepped the band but never
+    // asked the world its questions measured a band with empty hands — and the
+    // heaps units 3–4 built could never appear in its number.
+    body.coreC = 35.6;
+    body.waterL = waterCapacity(body);
+    body.energyKcal = glycogenCapacity(body);
+    body.fatigue = 0.001;
+    body.injury = 0;
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, inventMinutes: 30 });
+
+    let made: Technique | undefined;
+    for (let i = 0; i < 40 && !made; i++) {
+      rt.row.tick += 30;
+      // The caller never awaits a turn (the world never waits on the mind).
+      deliberator.turn(rt, true);
+      // Let the deterministic answers land before the next step, exactly as the
+      // server's event loop lands them between two ticks.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      made = body.techniques[0];
+    }
+    expect(made).toBeTruthy();
+    expect(canRaise([made!])).toBe(true);
+    expect(rt.sim.journal.some((e) => e.kind === 'concept' && e.accepted && e.via === 'outcome')).toBe(true);
+  }, 60_000);
+});

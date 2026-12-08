@@ -28,6 +28,14 @@ on:
         description: 'Simulated minutes per step'
         required: true
         default: '4'
+      mind:
+        description: "Ask the world its own questions (ask) or measure empty hands (quiet)"
+        required: true
+        default: 'ask'
+        type: choice
+        options:
+          - ask
+          - quiet
 
 permissions:
   contents: read
@@ -53,12 +61,14 @@ jobs:
       - name: measure
         run: |
           set -euo pipefail
-          npx tsx scripts/measure-demography.ts \
-            --days "${{ inputs.days }}" \
-            --seeds "${{ matrix.seed }}" \
-            --sample "${{ inputs.sample }}" \
-            --step "${{ inputs.step }}" \
-            | tee "demography-${{ matrix.seed }}.log"
+          # `mind=ask` is the world as it runs with the gateway off (invention, a
+          # name, a conversation, an agreement); `mind=quiet` is the same seed and
+          # the same ground with the world's own questions withheld — the control
+          # a session reads a capacity claim against (session 127).
+          args=(--days "${{ inputs.days }}" --seeds "${{ matrix.seed }}" --sample "${{ inputs.sample }}" --step "${{ inputs.step }}")
+          if [ "${{ inputs.mind }}" = "quiet" ]; then args+=(--quiet); fi
+          npx tsx scripts/measure-demography.ts "${args[@]}" \
+            | tee "demography-${{ inputs.mind }}-${{ matrix.seed }}.log"
       - name: the run wrote nothing into the tree
         run: |
           set -euo pipefail
@@ -70,6 +80,6 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: demography-seed-${{ matrix.seed }}
-          path: demography-${{ matrix.seed }}.log
+          name: demography-${{ inputs.mind }}-seed-${{ matrix.seed }}
+          path: demography-${{ inputs.mind }}-${{ matrix.seed }}.log
           retention-days: 30
