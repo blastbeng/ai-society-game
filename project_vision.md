@@ -9294,3 +9294,106 @@ failed**, `typecheck`, `build` and both images, 6 min 51 s — recorded in
 the 2D isometric map (a footprint, a height in pixels from `heightM`, a shadow from
 the ephemeris, y-sorted) and lowering the elevation field by the `taken` ledger, so
 the matter a body raised is the matter the ground no longer has.
+
+## Session 125 — unit 4, first half: the take is the hole, and the heap is drawn where it stands (2026-12-08)
+
+**What this session is.** The first half of unit 4 of §"The real-world programme
+(canonical, 2026-12-07)", and the two debts session 124 declared: the ledger a
+heap is raised from must lower the elevation field, and the heap must be a 2D
+isometric sprite on the map — footprint, height in pixels, per-object shade,
+y-sorted — with north up and nothing floating. The second half of unit 4 (the
+first construction *invented* from a failing need, which is a mind and not a
+sprite) is deferred, deliberately and in writing, to the next session; the unit
+was reduced to what one session closes end to end rather than opened twice.
+
+**What the world gained.** A fourth geometry of "the ground moved": a **cut**, a
+take with no give (`packages/world/src/ground.ts`). `GroundShift.cut` carries the
+ledger — the tiles and the depth each lost — and `cutFieldOf`/`cutDepthAt` read
+it back; `groundAt`, `groundShapeOf`, the shape memo, `shiftCoversAt` and
+`groundSignature` all know it; the tile and the moved-earth readers skip it, so a
+cut lays no earth and the dug meadow stays meadow, lower. `structure.ts` gains
+`cutShiftOf`: the heap's own `taken` ledger, in the metre depths the physics
+already wrote (`kg / (ρ·A)`), turned into a `GroundShift`. `apps/server/src/sim.ts`
+appends that record the tick a heap is finished (idempotent, so a replay or a
+reload cannot dig the same ground twice) and brings a legacy snapshot up to the
+record by reading it. The renderer gained `apps/web/src/render/structureart.ts`
+(a baked dome-on-skirt sprite and its near-shadow) and `WorldEngine.setStructures`
+— heap sprites kept across chunk streaming, y-sorted on their footprint, shaded
+from the one ephemeris, and faded when a heap would hide the body being followed.
+
+**D21 — a heap digs the hole it was raised from, and the take is the ledger, not a
+second number.** The depth a tile loses is `kg / (ρ·A)` for the tile's *own* bulk:
+rock and peat of the same kilograms dig a different hole, and the volume the tiles
+lost is the volume the heap holds — matter conserved to the millilitre on the tile
+lattice. A cut is a record like every other and every reader of the elevation
+field already walks, wets and draws it, so the slope a body climbs, the air above
+the new height and the water that could pool in the scrape are the same world for
+everybody. Nothing is spread downhill and nothing rises to compensate: the matter
+that was taken is standing in the heap.
+
+**D22 — the drawn heap is the record's own quantities, and the scale is the
+world's.** The sprite's height is `heightM × BODY_PX_PER_M` (a 1.4 m heap stands a
+little under an adult, exactly as the metres say), its base is the footprint's
+projected diamond (`spanTiles × 64` wide, `× 32` deep), it is anchored on the
+south vertex it meets the ground at (never a floating standee), and its colour is
+`MATERIALS[material].ground` — the substance that gave most of its mass, read off
+the ground and never chosen. It is y-sorted on its southern tile and its shade is
+`objectShadowPose` from the same `skyAt` every stone and crown use, so dawn throws
+it long and noon tucks it under the skirt. A cut is not offered to the hand as
+"put this ground back": `shiftAt` skips it and `player.unmoveGround` answers
+`SHIFT_NOT_HAND`, because putting the ground back would create the matter a second
+time — the heap is what would have to go, by the world's own means.
+
+**Verdicts of the audit (kept / fixed / rewritten / deleted, with the reason).**
+- **Kept**: the ground machinery — `groundAt`'s one-walk-or-not shape and the
+  single-entry shape memo absorb a cut as one more branch with no new pass; the
+  body layer and the renderer read the moved ground through the same records they
+  already read.
+- **Fixed (found by reading, before CI)**: a cut would have painted the tile with
+  the heap's earth via `shiftMaterial` — the opposite of what happened — so
+  `chunk.ts` and `material.ts` now read a cut as laying nothing; the map would
+  have offered "put this ground back" over a cut, so `hit.ts` and `player.ts`
+  refuse it; `normalizeStructure` now fills `depthM` and `material` for a ledger
+  written by an older build, and the sim test that compared a heap `toEqual` was
+  rewritten to the record it now re-derives plus an idempotent-reload digest.
+- **Rewritten**: nothing wholesale. `StructureView`'s doc-comment that said the
+  heap "is not drawn on the map yet (declared debt, session 124)" now says it is
+  drawn from these quantities — the comment is the record of the debt closing.
+- **Deleted**: nothing. No cap was introduced and none removed.
+
+**What this session does not do (declared, not hidden).**
+- **The first construction *invented* from a failing need is not here.** A body
+  raises only a `create` rule it already holds; the deterministic proposer still
+  does not propose one, and the invention of a rule whose effect is `create` is the
+  other half of unit 4 and the next unit. What closed today is the *physics and the
+  picture* of a heap, not the *will to raise it*.
+- **What a `create` rule proves is still that the ground accepted the heap, not
+  that standing in its lee was worth the hours** — adoption's business, with
+  wealth and institutions, unchanged from session 124.
+- **A cut under the heap's own base tile.** The gather ring can include the tile
+  the heap stands on, so that tile may go down by up to `TAKE_DEPTH_M` (0.3 m) and
+  the heap is re-placed on the lowered surface — a mound in a shallow scrape,
+  which is what the physics did, not a defect. It is noted so a future session
+  does not read it as floating.
+
+**Verification.** `packages/world/test/ground.test.ts` §"a cut is a take with no
+give" (**6 cases**: per-tile depth and no other tile, no deposit and the volume is
+the ledger, covers exactly the dug cells, the signature folds the ledger, a
+malformed ledger takes nothing, the gradient halo reaches past the cells);
+`packages/world/test/structure.test.ts` §"the hole a heap left is the take, in the
+elevation field" (**3 cases**: the volume is the ledger's depths, each depth is
+`kg/(ρ·A)` for a real substance, the mass is the heap's; the world walks the named
+tiles lower and nothing else moves; an empty or zero ledger is no hole);
+`apps/web/test/structureart.test.ts` (**4 groups, 7 cases**: height is the metres
+at 1× and shorter/taller than an adult by its own metres, the base is the
+footprint, the frame holds the dome and the vertex, the anchor is the south
+vertex, the shadow frame is the footprint); `apps/server/test/sim.test.ts` proves
+the heap's cut is in the field across a save and a reload and that a reload of a
+reload is the same digest. Verified in GitHub Actions CI and nowhere else — run
+recorded in `README.md` §"Verifications" and `MEASURE.md`.
+
+**The next unit is the second half of 4**: the reflex and the mind that let a band
+*invent* a `create` rule from a need it cannot meet — a hypothesis proposed from a
+measured failure (cold, wind, a lack of a windbreak) and tried as a technique —
+so the heap is not only drawn and paid for but *wanted* by the world that raises
+it.

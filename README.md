@@ -122,6 +122,14 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-08, session 125):** unit 3 (construction) is closed and the
+**first half of unit 4** is closed — a heap now **digs the hole it was raised
+from** (a `GroundShift` *cut*, matter conserved on the lattice) and is **drawn**
+as a true 2D isometric sprite (footprint, height in metres, per-object shade from
+the one ephemeris, y-sorted). The **second half of unit 4 — a band that *invents*
+a `create` rule from a failing need — is the next session's work**; unit 5 (the
+policy) stays open after it. See `project_vision.md` §"Session 125" for D21/D22 and
+the verdicts.
 The owner watched the deployed world and named three things: the band **grows
 little**, it **builds nothing**, and there are **no animals at all — only flora**;
 the band, in his words, is "just walking around looking for food, interacting,
@@ -1328,7 +1336,30 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**The last time the tree was verified** (2026-12-07, session 124 — in CI and
+**The last time the tree was verified** (2026-12-08, session 125 — in CI and
+nowhere else): run **47953812190** on `main` (`f0e701e`) is **green end to end in
+9 min 0 s** — `typecheck`, the suite across four shards (all green), `build`, and
+`images (linux/amd64)` with both images. The unit is the **first half of unit 4**:
+a heap now **digs the hole it was raised from** — its per-tile ledger
+(`kg/(ρ·A)`) becomes a `GroundShift` *cut* (a take with no give, matter conserved
+on the lattice), `structure.cutShiftOf` turns the ledger into it, `sim.ts` appends
+it the tick the heap is finished (idempotent) and brings a legacy snapshot up to
+the record by reading it — and it is **drawn** as a true 2D isometric sprite
+(`apps/web/src/render/structureart.ts` + `WorldEngine.setStructures`): height
+`heightM × BODY_PX_PER_M`, base the footprint's projected diamond, colour the
+substance that gave most of its mass, anchored on the south vertex, y-sorted on
+its southern tile, shaded from the one ephemeris and faded when it would hide the
+followed body. New/updated cases: `packages/world/test/ground.test.ts` §"a cut is
+a take with no give" (**6**), `packages/world/test/structure.test.ts` §"the hole a
+heap left is the take" (**3**), `apps/web/test/structureart.test.ts` (new, **4
+groups / 7 cases**), `apps/server/test/sim.test.ts` (the cut across a save/reload
+and an idempotent-reload digest). The `world.ts` sprite and its shadow are added
+to the 2D renderer only; no `HUMAN_HEIGHT_PX` / `BODY_PX_PER_M` / zoom constant
+changed. Audits this session: cap **676** and sandbox **480** on the recorded
+source-only command, both **unchanged** (the new code adds none); 2D isometric and
+scale as in `MEASURE.md`. No deploy was made from this session.
+
+**The run before it** (2026-12-07, session 124 — in CI and
 nowhere else): run **47945497890** on `main` (`2a7ffa3`) is green end to end in
 **6 min 51 s** — `typecheck`, the suite across four shards **139 test files /
 1 442 tests, 0 failed** (377 + 341 + 341 + 383; 35 / 35 / 35 / 34 files), `build`,
@@ -1701,23 +1732,31 @@ host itself.
 
 ## 8. Known limits and declared debt
 
-- **A raised heap takes its matter off a ledger, not off the ground** (declared
-  2026-12-07, session 124). Unit 3 gives `create` its first consumer: a rule whose
-  effect is `create` becomes a body's errand, the matter is taken tile by tile up
-  to each tile's own `massKgPerM3`, and the heap that stands has a height from a
-  cone on its own base and a lee the body layer reads through `LocalSense.shelter`.
-  Four things are declared and not hidden: (a) the **take is a ledger**
-  (`Structure.taken`) and the elevation field is **not** lowered by it — digging a
-  heap into the tiles is the next unit, and until then the same ground can supply
-  the same kilograms twice in a very long run; (b) the heap is **not drawn on the
-  map yet**: the World drawer shows heaps/kilograms/tallest from the state
-  (`StructureView`), and the isometric sprite of a heap is the next unit (the
-  record already carries `x`, `y`, `spanTiles`, `heightM`); (c) what a `create`
-  rule proves is that **the ground accepted the heap**, not that standing in its
-  lee is *worth* the hours — that counterfactual is adoption's business and belongs
-  with wealth/institutions, where a body can compare two seasons; (d) the mind
-  proposes `build` only when it holds such a rule (`canRaise`), and the
-  deterministic proposer does not propose a `create` at all yet.
+- **A heap is paid for out of the ground and drawn where it stands — but nothing
+  yet *wants* to raise one** (2026-12-07, session 124; closed and re-declared
+  2026-12-08, session 125). Unit 3 gave `create` its first consumer (a body raises
+  a heap, height from a cone on its own base, a lee read through
+  `LocalSense.shelter`); the first half of unit 4 closed the two debts it named:
+  (a) the take **lowers the elevation field**: `Structure.taken`'s per-tile depth
+  `kg/(ρ·A)` becomes a `GroundShift` with the fourth geometry, a **cut** (take with
+  no give), so the tiles the heap was raised from are that much lower and the
+  remaining matter is conserved on the lattice — see `project_vision.md` §"Session
+  125" (D21); (b) the heap **is drawn**: `apps/web/src/render/structureart.ts` bakes
+  a dome-on-skirt 2D isometric sprite whose height is `heightM × BODY_PX_PER_M`,
+  whose base is the footprint's projected diamond and whose colour is the substance
+  that gave most of its mass, kept across chunk streaming by
+  `WorldEngine.setStructures`, y-sorted on its footprint and shaded from the one
+  ephemeris (D22). What remains declared and not hidden: (c) what a `create` rule
+  proves is that **the ground accepted the heap**, not that standing in its lee was
+  *worth* the hours — that counterfactual is adoption's business and belongs with
+  wealth/institutions, where a body can compare two seasons; (d) the mind proposes
+  `build` only when it holds such a rule (`canRaise`) and the deterministic
+  proposer still does not propose a `create`, so a band raises a heap only if the
+  world has already invented the rule — **inventing that rule from a failing need
+  is the second half of unit 4 and the next unit**; (e) a cut is not a hand's act:
+  the map offers no "put this ground back" over it (`shiftAt` skips it) and
+  `unmoveGround` answers `SHIFT_NOT_HAND`, because restoring the ground would
+  create the matter again.
 - **The animals are a biosphere, not yet a mind** (declared 2026-12-07, session
   123). Unit 2 gave the flora consumers: a derived herd per territory cell that
   grazes, is small game, is fear and a bite, is a charge from a disturbed grazer,

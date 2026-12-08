@@ -7,6 +7,76 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 125 — unit 4, first half: the take is the hole, the heap is drawn (2026-12-08)
+
+- **Unit of work.** The first half of unit 4 of `project_vision.md` §"The
+  real-world programme (canonical, 2026-12-07)", and the two debts session 124
+  declared. Physics: `GroundShift.cut` (a take with no give) in
+  `packages/world/src/ground.ts` (**+241 lines**: `CutLine`, `CutField`,
+  `cutFieldOf`, `cutDepthAt`, the cut branch of `groundShapeOf`, the cut branch of
+  `groundAt`, `shiftCoversAt`, `ShapeMemo`/`sameShapeAs`/`rememberShape`,
+  `groundSignature`) and `cutShiftOf` + `Structure.material` + per-tile `depthM`
+  in `packages/world/src/structure.ts` (**+125 lines**); guards in `chunk.ts` and
+  `material.ts` (a cut lays no earth); `apps/server/src/sim.ts` (`applyStructureCut`
+  on the `'structure'` event, `withStructureCuts` on load, both idempotent) and
+  `player.ts` (`unmoveGround` refuses a cut). Picture:
+  `apps/web/src/render/structureart.ts` (**new, 223 lines**),
+  `apps/web/src/render/world.ts` (**+248 lines**: `setStructures`, `createHeap`,
+  `dropHeap`, `placeHeap`, `refreshHeaps`, `poseHeapShadow`,
+  `applyStructureLighting`, `refreshHeapOcclusion`), `App.tsx`,
+  `apps/web/src/render/hit.ts` (a cut is skipped by the pointer), `types.ts`
+  `StructureView.material`. Tests:
+  `packages/world/test/ground.test.ts` (**6 cases**),
+  `packages/world/test/structure.test.ts` (**3 cases**),
+  `apps/web/test/structureart.test.ts` (**new, 4 groups / 7 cases**),
+  `apps/server/test/sim.test.ts` (the cut across a save/reload and an
+  idempotent-reload digest).
+- **The model, in numbers.** A heap's ledger line is `kg / (ρ·A)` with
+  `A = TILE_METRES²` = 16 m² and `ρ` the tile's own `MaterialDef.massKgPerM3`, so
+  a fully scraped soil tile goes down `TAKE_DEPTH_M` 0.3 m and a partially scraped
+  one by `kg/(ρ·16)`. The cut's `volumeM3` is `Σ depth·A`, which is the heap's
+  matter volume; matter is conserved on the lattice to the millilitre. The drawn
+  heap is `heightM × BODY_PX_PER_M` px tall (`BODY_PX_PER_M = HUMAN_HEIGHT_PX 64 /
+  1.78 ≈ 35.96`, so 1.4 m ⇒ 50.3 px, a little under a 64 px adult), its base is
+  `spanTiles × 64` wide and `× 32` deep, its shade is `objectShadowPose(...,
+  ROCK_SHADOW_STRETCH, ROCK_SHADOW_FLATTEN 0.9, SHADOW_MIN_LENGTH)` from the one
+  ephemeris.
+- **Idle run.** No new idle run was owed: the unit changes no rate, no carrying
+  capacity and no event that fires on its own — a heap is raised only when a body
+  already holds a `create` rule (unchanged from session 124), and the take is now
+  the ground under it. The idle behaviour (the band lives and dies and its
+  chronicle grows with nobody playing) is unchanged and remains covered by the
+  server suite.
+- **Cap audit** (recorded command: `grep -rnE "cap|MAX_|slice\(|limit"` over
+  `packages/world/src apps/server/src apps/web/src`): **676** rows, **unchanged**
+  from session 124 (the new
+  code adds no cap, no `slice`, no `limit`; `MAX_HEIGHT_M` and `STRUCTURE.*` were
+  already audited as physical bounds, not state caps; the cut stores the whole
+  ledger and the heap sprites are created per record, never capped).
+- **Sandbox audit** (recorded command, substring form as in every prior session:
+  `grep -rniE "objective|quest|mission|victory|defeat|score|achievement|unlock|game over|campaign|chapter|ending"`
+  over `packages/world/src apps/server/src apps/web/src`) — **480 rows, unchanged**
+  from session 124, every occurrence the
+  ones already annotated (window/`win`, CSS `ending`/`missions` in prose,
+  `score` in the policy reward, none a goal assigned to the player). No state
+  machine ends the world; the sprite adds a *picture* of the world's own matter and
+  names nothing.
+- **2D isometric audit.** The heap is a **2D sprite** (`Sprite` + `BaseTexture`
+  over a canvas) added to the same `objectLayer`/`shadowLayer` every tile and body
+  uses; its `zIndex` is `depthOf(southern tile, DEPTH_LAYERS.rock)`, its shadow
+  `depthOf(..., DEPTH_LAYERS.shadowRock)`; its shade comes from `skyAt`'s
+  ephemeris (no second formula) and its base sits on the ground's own `tileAt`
+  level (`isoY` includes `level × LEVEL_PX`), so it does not float or clip; north
+  stays up (no camera change). No runtime 3D, no mesh, no orbit: the renderer is
+  the existing PixiJS 2D pipeline.
+- **Scale audit.** `heapScreenHeightPx` is pinned by
+  `apps/web/test/structureart.test.ts`: the heap's on-screen height is its metres
+  and a 1.4 m heap reads shorter than a 64 px adult; the base is the footprint's
+  projected diamond. The human-scale floors are untouched (no `HUMAN_HEIGHT_PX`,
+  `BODY_PX_PER_M`, `ZOOM_LEVELS` or `DEFAULT_ZOOM` changed).
+- **CI.** Baseline `47946876993` on `f3fbc59` was green (session 124's record).
+  This session's run is recorded in `README.md` §"Verifications".
+
 ### Session 124 — unit 3 of the real-world programme: the construction (2026-12-07)
 
 - **Unit of work.** Unit 3 of `project_vision.md` §"The real-world programme

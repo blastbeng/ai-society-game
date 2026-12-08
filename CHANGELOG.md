@@ -11,6 +11,35 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-08, session 125): **a heap digs the hole it was raised from, and
+  is drawn where it stands.** The first half of unit 4 closes the two debts session
+  124 declared. (1) *Physics*: a raised heap's per-tile ledger (`kg/(ρ·A)`) becomes
+  the elevation field's fourth geometry, a **cut** — a take with no give. The tiles
+  the matter came from are that much lower and no other tile rises (the matter is
+  standing in the heap, not lying downhill), so matter is conserved on the tile
+  lattice, the slope a body climbs and the air above the new height agree with the
+  heap beside them, and a scrape near water can pool. A cut lays no earth (the dug
+  meadow stays meadow, lower) and the map offers no "put this ground back" over it
+  (the hand is refused `SHIFT_NOT_HAND`; putting it back would create the matter
+  twice). `apps/server/src/sim.ts` appends the cut the tick a heap is finished,
+  idempotently, and brings a legacy snapshot up to the record by reading it.
+  (2) *Picture*: `apps/web/src/render/structureart.ts` bakes a dome-on-skirt 2D
+  isometric sprite whose height is `heightM × BODY_PX_PER_M` (a 1.4 m heap stands a
+  little under an adult), whose base is the footprint's projected diamond
+  (`spanTiles × 64 × 32`), whose colour is `MATERIALS[material]` (the substance that
+  gave most of its mass) and which is anchored on the south vertex it meets the
+  ground at. `WorldEngine.setStructures` keeps the sprites across chunk streaming,
+  y-sorts them on their southern tile (`DEPTH_LAYERS.rock`) and casts each one's
+  shade with `objectShadowPose` from the same `skyAt` every stone and crown read; a
+  heap that would hide the followed body fades. Nothing is authored: no building
+  name, no cost table — the sprite reads the record's own quantities. Deferred and
+  declared: inventing a `create` rule from a failing need is the second half of
+  unit 4 and the next unit. Proof: the cut geometry/matter in
+  `packages/world/test/ground.test.ts` and `structure.test.ts`, the sprite
+  scale/anchor/shadow in `apps/web/test/structureart.test.ts`, the cut across a save
+  and reload with the same digest in `apps/server/test/sim.test.ts`; green in CI
+  (run in `MEASURE.md`).
+
 - Added (2026-12-07, session 124): **matter can be raised.** Unit 3 of the
   real-world programme gives `create` — the interpreter's third operation — its
   first consumer: a rule whose effect is `{ op: 'create', record: 'structure',
