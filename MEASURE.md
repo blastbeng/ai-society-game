@@ -90,8 +90,11 @@ holds the evidence and nothing else.
   front ¾, back); the fourth the herd side by side on grass at 2×, where the sizes are
   right — a hare beside a bison is a hare beside a bison. How they were judged: does the
   cell read as *that animal* in the silhouette before the eye finds the details.
-- **Host and gate.** CI is still billing-blocked (2026-12-08: every job refused before a
-  runner started), so the gate ran as the documented last resort — **game host
+- **Host and gate.** CI is still billing-blocked (2026-12-08: the run on this session's own
+  commit `637c2ec`, `48159462250`, was refused in 3 s — `typecheck` and the four test shards
+  `failure` with *"the job was not started because recent account payments have failed or
+  your spending limit needs to be increased"*, `build` and `images` `skipped`; so was
+  `48137510087`), so the gate ran as the documented last resort — **game host
   `192.0.2.10`, a throwaway `node:22-bookworm-slim` container**
   (`--cpus=3 --memory=2g`) over `/storage/build/ais-check-130`, never the running stack.
   On the final tree: `npx tsc -p apps/web --noEmit` → **exit 0**;

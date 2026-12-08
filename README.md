@@ -1504,8 +1504,10 @@ the last resort of §7, not CI.** The owner's second report from the live game (
 animali sembrano brutti"*): the fauna painter was rewritten as pure geometry painted
 twice — one fused ink silhouette, end views foreshortened instead of llama-tall, the
 texture frame measured from the drawing — and a 14-test contract was added
-(`apps/web/test/faunaart.test.ts`). CI is still billing-blocked (every job refused before
-a runner started, 2026-12-08), so the gate ran on `192.0.2.10` in a
+(`apps/web/test/faunaart.test.ts`). CI is still billing-blocked (the run on the docs commit
+`637c2ec`, `48159462250`, was refused in 3 s with *"recent account payments have failed or
+your spending limit needs to be increased"* — `typecheck` and the four shards `failure`,
+`build` and `images` `skipped`), so the gate ran on `192.0.2.10` in a
 `node:22-bookworm-slim` container (`--cpus=3 --memory=2g`,
 `/storage/build/ais-check-130`, never the stack). On the final tree: `tsc -p apps/web`
 **exit 0**, `faunaart.test.ts` **14 passed / 0 failed**, and the **whole web suite — 43
