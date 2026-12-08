@@ -1974,6 +1974,30 @@ function groundOf(world: BodyWorld): { tile(x: number, y: number): Tile } {
 }
 
 /**
+ * Whether the body must put the labour down and answer a need first.
+ *
+ * An errand of hours is not a seizure: the body that lifts earth for eight hours
+ * is the same body that must drink, eat, get out of the wind and sleep, and those
+ * four needs are checked here with the very thresholds the reflex layers use —
+ * `THIRST_BELOW` for water, `HUNGER_BELOW` for fuel, `COLD_SEEK_BELOW_C` for the
+ * core, `SLEEP_ABOVE` for the debt. Nothing is decided about the heap: the errand
+ * is kept, with the minutes already paid in it, and the body returns to it when
+ * nothing is failing.
+ *
+ * Measured (session 127, seed 1234, 1 000 days, the harness asking the world its
+ * own questions): a band of 18 that worked out how to raise a windbreak piled 333
+ * heaps and lost 11 of the 21 people who ever lived, three of them with the
+ * glycogen store at zero — because the work of a heap never stopped for hunger or
+ * for the cold reflex at 36.2 °C. The same run with nothing raised lost one.
+ */
+function labourFails(body: Body): boolean {
+  return waterFraction(body) < BODY.THIRST_BELOW
+    || energyFraction(body) < BODY.HUNGER_BELOW
+    || body.coreC < BODY.COLD_SEEK_BELOW_C
+    || body.fatigue > BODY.SLEEP_ABOVE;
+}
+
+/**
  * Where this body could raise this heap, or why it could not.
  *
  * The candidates are deterministic (its own tile, then rings around its bearing),
@@ -2766,7 +2790,9 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
    * A heap is hours of labour, so it cannot be an action re-decided every ten
    * minutes: the errand is held on the body and resumed here, under every need
    * and above company — a person finishing a windbreak before dark does not stop
-   * to chat. A record forgotten mid-errand leaves nothing to raise, and the
+   * to chat. But the needs are above the errand: the hands come down the step a
+   * need fails (`labourFails`), and the heap waits with the minutes already paid
+   * in it. A record forgotten mid-errand leaves nothing to raise, and the
    * errand dies with it rather than becoming a heap nobody can explain.
    */
   const pursueRaising = (): boolean => {
@@ -4625,6 +4651,12 @@ function stepSlice(world: BodyWorld, bodies: Body[], tick: number, dtMinutes: nu
       // comes back to the same heap with the same minutes already in it.
       const errand = body.raising;
       if (!errand) {
+        decide(world, body, tick, bodies, grid);
+      } else if (labourFails(body) && tick - body.lastDecision >= BODY.DECISION_MINUTES) {
+        // The hands come down and the need is answered: the errand is not the
+        // body's master (`labourFails`). Nothing is thrown away with it — the
+        // minutes worked stay on the errand, and when the body is whole again the
+        // heap is still there to be finished.
         decide(world, body, tick, bodies, grid);
       } else {
         body.goalX = errand.x;

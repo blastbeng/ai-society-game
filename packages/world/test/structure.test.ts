@@ -427,6 +427,85 @@ describe('a body that holds such a rule raises the heap, and its own hours finis
   });
 });
 
+describe('the labour stops when the body itself says stop', () => {
+  it('puts the hands down for thirst, keeps the minutes worked, and returns to the heap', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] });
+    body.techniques.push(technique);
+    decide(world, body, TICK, [body]);
+    expect(body.action).toBe('build');
+    expect(body.raising).not.toBeNull();
+
+    // Some of the hours are paid: the errand has minutes in it.
+    let tick = TICK;
+    const events: BodyEvent[] = [];
+    for (let i = 0; i < 3; i++) {
+      tick += 10;
+      events.push(...stepBodies(world, [body], tick, 10));
+    }
+    const paid = body.raising!.worked;
+    expect(paid).toBeGreaterThan(0);
+
+    // The body is dry: it stops lifting earth and goes to drink, and the heap it
+    // was raising is still half-built — nothing is thrown away with the hands.
+    body.waterL = waterCapacity(body) * 0.4;
+    tick += 10;
+    events.push(...stepBodies(world, [body], tick, 10));
+    expect(body.raising!.worked).toBeCloseTo(paid, 6);
+    expect(body.action).toBe('drink');
+    expect(world.structuresOf()).toHaveLength(0);
+
+    // Water drunk, nothing failing: the same errand is taken up again with the
+    // minutes already paid still in it, and the heap is finished.
+    body.waterL = waterCapacity(body) * 0.9;
+    body.coreC = BODY.TARGET_CORE_C;
+    body.fatigue = 0;
+    body.energyKcal = glycogenCapacity(body);
+    decide(world, body, tick, [body]);
+    expect(body.action).toBe('build');
+    expect(body.raising!.worked).toBeCloseTo(paid, 6);
+    // Days, not hours: the body answers night and thirst between shifts, and the
+    // heap is finished when the minutes are paid, however many days that takes.
+    for (let i = 0; i < 300 && world.structuresOf().length === 0; i++) {
+      tick += 30;
+      events.push(...stepBodies(world, [body], tick, 30));
+    }
+    expect(world.structuresOf()).toHaveLength(1);
+    expect(events.filter((e) => e.kind === 'structure')).toHaveLength(1);
+  });
+
+  it('stops for the cold the reflex already answers, instead of working through it', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const body = standing(world, at.x, at.y);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] });
+    body.techniques.push(technique);
+    decide(world, body, TICK, [body]);
+    let tick = TICK;
+    for (let i = 0; i < 3; i++) {
+      tick += 10;
+      stepBodies(world, [body], tick, 10);
+    }
+    const paid = body.raising!.worked;
+    // A windbreak already stands beside the body, so the cold reflex has a place
+    // to send it that the seed cannot take away.
+    const sheltering = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] }, 'claim-windbreak');
+    const windbreak_ = planStructure(groundOf(world), [], sheltering, 'other', at.x, at.y, TICK);
+    expect(windbreak_.refusal).toBeNull();
+    world.addStructure(windbreak_.structure!);
+    // The lee it gives really is a windbreak by the body's own threshold.
+    expect(world.local(at.x, at.y).shelter).toBeGreaterThan(BODY.SHELTER_MIN);
+    // One degree under the body's own cold threshold, with fuel in the store.
+    body.coreC = BODY.COLD_SEEK_BELOW_C - 0.4;
+    tick += 10;
+    stepBodies(world, [body], tick, 10);
+    expect(body.raising!.worked).toBeCloseTo(paid, 6);
+    expect(body.action).toBe('shelter');
+  });
+});
+
 describe('a heap is state: the same seed raises the same one', () => {
   it('plans the same mass from the same tiles, with the same id, twice', () => {
     const world = new BodyWorld(SEED);
