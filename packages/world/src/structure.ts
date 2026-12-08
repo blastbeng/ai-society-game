@@ -153,10 +153,99 @@ export function shelterOf(structure: Structure, x: number, y: number): number {
   return clamp(cover * near, 0, 1);
 }
 
-/** What the structures standing in a world break of the wind at a point, 0..1. */
+/**
+ * What the structures standing in a world break of the wind at a point, 0..1.
+ *
+ * This is the **reference**: it reads every structure, in order, and it is the
+ * answer the index below must be equal to, tile for tile. It stays for the
+ * tests and for a caller holding a plain list; the body layer reads the index.
+ */
 export function structureShelterAt(structures: readonly Structure[], x: number, y: number): number {
   let best = 0;
   for (const structure of structures) {
+    const shelter = shelterOf(structure, x, y);
+    if (shelter > best) best = shelter;
+  }
+  return best;
+}
+
+/**
+ * The heaps a look-up may find, filed by the ground each can shelter.
+ *
+ * Every sense of every body asks what the heaps around it break of the wind, and
+ * a heap shelters within `REACH_TILES` of its footprint: with the heaps in one
+ * list, that question read the whole world's construction each time, so the band
+ * that built got slower every day it lived (measured, session 127: the 1000-day
+ * run on seed 1234 with 1000+ heaps was still going after 80 minutes, against 10
+ * for the same seed with nothing raised). A heap is filed in the cells its reach
+ * overlaps (`INDEX_CELL_TILES` 8, more than twice the reach, so one or two
+ * cells), and a point asks only the cell it stands in.
+ *
+ * The index is keyed by the **list itself**, like the ground's act index: the
+ * state replaces the list, `addStructure` appends to it, and an entry goes away
+ * with the list. Appending files only the new heaps (`length` says which were
+ * already filed), so a band that raises one heap a day pays for one heap.
+ */
+export interface ShelterIndex {
+  /** How many structures are filed: a list that grew is filed up to here. */
+  length: number;
+  cells: Map<string, Structure[]>;
+}
+
+const SHELTER_INDEX = new WeakMap<readonly Structure[], ShelterIndex>();
+
+/** The cells one heap can shelter, in whole tiles, as a floor/ceil range. */
+function shelterCellRange(structure: Structure): { x0: number; x1: number; y0: number; y1: number } {
+  const half = (structure.spanTiles - 1) / 2;
+  const reach = STRUCTURE.REACH_TILES + 0.5;
+  const cell = STRUCTURE.INDEX_CELL_TILES;
+  return {
+    x0: Math.floor((structure.x - half - reach) / cell),
+    x1: Math.floor(Math.ceil(structure.x + half + reach) / cell),
+    y0: Math.floor((structure.y - half - reach) / cell),
+    y1: Math.floor(Math.ceil(structure.y + half + reach) / cell),
+  };
+}
+
+/** File one heap under every cell its lee can reach. */
+function fileStructure(index: ShelterIndex, structure: Structure): void {
+  const box = shelterCellRange(structure);
+  for (let by = box.y0; by <= box.y1; by++) {
+    for (let bx = box.x0; bx <= box.x1; bx++) {
+      const key = `${bx},${by}`;
+      const list = index.cells.get(key);
+      if (list) list.push(structure);
+      else index.cells.set(key, [structure]);
+    }
+  }
+}
+
+/**
+ * The heaps standing in a list, filed by the ground they can shelter.
+ *
+ * A list already indexed is answered at once; a list that grew in place (a heap
+ * just raised) is filed from where the last filing stopped, so nothing is read
+ * twice and nothing is missed.
+ */
+export function shelterIndexOf(structures: readonly Structure[] | undefined): ShelterIndex {
+  const list = structures ?? [];
+  let index = SHELTER_INDEX.get(list);
+  if (!index || index.length > list.length) {
+    index = { length: 0, cells: new Map<string, Structure[]>() };
+    SHELTER_INDEX.set(list, index);
+  }
+  for (let i = index.length; i < list.length; i++) fileStructure(index, list[i]);
+  index.length = list.length;
+  return index;
+}
+
+/** What the heaps a point's cell holds break of the wind there, 0..1. */
+export function shelterIn(index: ShelterIndex, x: number, y: number): number {
+  const cell = STRUCTURE.INDEX_CELL_TILES;
+  const list = index.cells.get(`${Math.floor(x / cell)},${Math.floor(y / cell)}`);
+  if (!list) return 0;
+  let best = 0;
+  for (const structure of list) {
     const shelter = shelterOf(structure, x, y);
     if (shelter > best) best = shelter;
   }

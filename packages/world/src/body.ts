@@ -30,7 +30,7 @@ import {
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import {
-  buildingTechniqueOf, matterKgOf, planStructure, structureShelterAt, workMinutesFor,
+  buildingTechniqueOf, matterKgOf, planStructure, shelterIn, shelterIndexOf, workMinutesFor,
   type BuildRefusal, type Structure,
 } from './structure';
 import { forgetWord, type Lexeme } from './lexicon';
@@ -991,9 +991,18 @@ export class BodyWorld {
     (this.structures as Structure[]).push(structure);
   }
 
-  /** What the heaps standing in this world break of the wind here, 0..1. */
+  /**
+   * What the heaps standing in this world break of the wind here, 0..1.
+   *
+   * Read through the index (`shelterIndexOf`): a body asks this on every sense
+   * of every step, and with the heaps in one list every sense read every heap the
+   * world had ever raised — a band that builds got slower each day it lived
+   * (measured, session 127). The index files each heap under the cells its lee
+   * reaches, so a point asks the handful that can shelter it and the answer is
+   * the same as the full walk, tile for tile.
+   */
   builtShelterAt(x: number, y: number): number {
-    return this.structures.length ? structureShelterAt(this.structures, x, y) : 0;
+    return this.structures.length ? shelterIn(shelterIndexOf(this.structures), x, y) : 0;
   }
 
   /** The ground one cell founds, memoised: a pure function of the seed. */

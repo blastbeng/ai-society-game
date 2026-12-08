@@ -1784,6 +1784,19 @@ export const STRUCTURE = {
   MAX_HEIGHT_M: 3.5,
   /** The shelter of a raised mass reaches this far past its footprint (tiles). */
   REACH_TILES: 2,
+  /**
+   * The cell a heap is filed under for a look-up, in tiles.
+   *
+   * A bucket, not a rule of the world: a body's every sense asks what the heaps
+   * around it break of the wind, and with the heaps standing in one list that
+   * question cost the whole band one read of every heap the world had ever
+   * raised — a band that builds got slower every day it lived (measured, session
+   * 127: seed 1234, 1000 days, was still running after 80 minutes while the same
+   * run with nothing raised took 10). Eight tiles is more than twice the reach
+   * (`REACH_TILES` 2 plus half the widest footprint), so a heap is filed in one
+   * cell, or two when it straddles a boundary, and the answer is unchanged.
+   */
+  INDEX_CELL_TILES: 8,
   /** Matter one pair of hands moves in a minute of work (kg): a basket an hour. */
   KG_PER_MINUTE: 20,
   /** Work a heap costs one body, in minutes: a floor and a ceiling. */

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
   fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
-  metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterOf, spawnBand, stepBodies, structureHeightM,
-  structureShelterAt, waterCapacity, workMinutesFor,
+  metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn, shelterIndexOf, shelterOf, spawnBand,
+  stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
 
@@ -230,6 +230,69 @@ describe('the lee is the best windbreak there, and never a sum', () => {
     expect(shelterOf(tall, STRUCTURE.REACH_TILES + 2, 0)).toBe(0);
     // Downwind is the same as upwind: a heap breaks the wind on both sides.
     expect(shelterOf(tall, -1, 0)).toBeCloseTo(near, 9);
+  });
+});
+
+describe('the lee is found without reading every heap in the world', () => {
+  /** A deterministic scatter of heaps over a patch, the way a long-lived band leaves them. */
+  function scatter(count: number): Structure[] {
+    let state = 0x2f6e2b1;
+    const next = (): number => {
+      state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+      return state / 0x1_0000_0000;
+    };
+    const out: Structure[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push({
+        id: `s${i}`, kindId: 'k', ruleId: 'r', builderId: 'b-1',
+        x: Math.round((next() - 0.5) * 220),
+        y: Math.round((next() - 0.5) * 220),
+        spanTiles: 1 + Math.floor(next() * 3),
+        heightM: 0.3 + next() * (STRUCTURE.MAX_HEIGHT_M - 0.3),
+        matterKg: 400 + Math.round(next() * 9_000),
+        densityKgM3: MATERIALS.soil.massKgPerM3,
+        material: 'soil', taken: [], since: TICK,
+      });
+    }
+    return out;
+  }
+
+  it('answers the same lee as the full walk, tile for tile, and a heap raised later is found too', () => {
+    const heaps = scatter(600);
+    const index = shelterIndexOf(heaps);
+    let standing = 0;
+    for (let y = -80; y <= 80; y++) {
+      for (let x = -80; x <= 80; x++) {
+        const walked = structureShelterAt(heaps, x, y);
+        expect(shelterIn(index, x, y)).toBe(walked);
+        if (walked > 0) standing++;
+      }
+    }
+    // The patch really does hold tiles in a lee: an equality over zeroes proves nothing.
+    expect(standing).toBeGreaterThan(500);
+
+    // A heap the band raises now is appended to the very list the state holds,
+    // and the index picks it up from where it stopped: no rebuild, no miss.
+    const raised: Structure = { ...heaps[0], id: 'fresh', x: 0, y: 0, spanTiles: 1, heightM: STRUCTURE.FULL_SHELTER_M };
+    heaps.push(raised);
+    expect(shelterIn(shelterIndexOf(heaps), raised.x, raised.y)).toBeCloseTo(1, 6);
+    expect(shelterIn(shelterIndexOf(heaps), raised.x, raised.y))
+      .toBe(structureShelterAt(heaps, raised.x, raised.y));
+  });
+
+  it('is the lee the body layer reads, through `setStructures` and `addStructure`', () => {
+    const heaps = scatter(200);
+    const world = new BodyWorld(SEED);
+    world.setStructures(heaps);
+    for (let y = -60; y <= 60; y += 3) {
+      for (let x = -60; x <= 60; x += 3) {
+        expect(world.builtShelterAt(x, y)).toBe(structureShelterAt(heaps, x, y));
+      }
+    }
+    const extra: Structure = { ...heaps[0], id: 'added', x: 20, y: 20, spanTiles: 1, heightM: STRUCTURE.FULL_SHELTER_M };
+    world.addStructure(extra);
+    expect(world.builtShelterAt(20, 20)).toBeCloseTo(1, 6);
+    expect(world.builtShelterAt(20, 20)).toBe(structureShelterAt(world.structuresOf(), 20, 20));
   });
 });
 
