@@ -231,6 +231,20 @@ The deploy decision is unchanged: images a session deploys must be pulled from
 GHCR, so a fallback verification unblocks the *answer* ("does this commit pass?"),
 not the substitution of a local image for the registry.
 
+**And if that machine is offline too, the gate runs on the game host — as the last
+resort, in a container, without disturbing the world.** The order is fixed:
+**GitHub Actions → the owner's build host → the game host** (README §7). The game
+host runs LibreELEC, which has no node and no npm, so a build there is a
+**throwaway `node:22` container** over a directory it creates for the purpose,
+never a package installed into the host, and the toolchain is the same major the
+containers run. Two conditions are part of the rule, not advice: the gate must be
+**capped** (two worker threads; the world holds most of the RAM the machine has) and
+it must **never touch the running stack** — no `docker compose` command, no write
+into the stack directory, no restart, no image build for deployment; the build
+directory is removed when the reading is taken. A result from there is reported as
+**"verified on the game host (container)"**, the weakest of the three readings, and
+it changes nothing about what may be deployed: images still come from GHCR.
+
 **Why memory and not this file.** The address is infrastructure, not a decision:
 it changes with a machine, and a document a public reader may reach should not
 carry it. What belongs in the repository is the **procedure** (CI first; on a

@@ -513,6 +513,17 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   the fallback host"**, never as a CI run. It does not make a red CI green, it
   does not license skipping the suite, and it does not replace GHCR as the source
   of a deployed image.
+- **If the fallback host is offline too, the gate runs on the game host (§7), in a
+  container, as the last resort.** The order is **CI → fallback build host → game
+  host**. LibreELEC has no node and no npm, so the build is a throwaway `node:22`
+  container (`node:22-bookworm-slim`, the major CI and the images use) over a
+  directory made for it, never a package installed on the host; it must be **capped
+  at two threads** (the running world holds most of the RAM) and must **never touch
+  the running stack** — no `docker compose` command, no write into
+  `/storage/docker/stacks/ai-society-game/`, no restart, no deploy image built
+  there; the directory is deleted after the reading. Its result is reported as
+  **"verified on the game host (container)"**, the weakest of the three, and the
+  deploy rule is unchanged: images come from GHCR.
 
 ## 3. Environment
 
@@ -1885,7 +1896,8 @@ Two machines and one registry; the registry is the only place they meet.
 | game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | pulls `:latest` from GHCR and runs the two containers under `docker-compose@ai-society-game`, publishing `18090` | reachable; carries session 101 |
 | model gateway | `LITELLM_BASE_URL` | the only exit for every LLM call | see `Admin → LLM` |
 | workstation | wherever the session runs | writing code, `git`, `scripts/deploy.sh`, the `measure-*.ts` harnesses, screenshots | aarch64 and slow on purpose: it never builds an image and never runs the suite |
-| fallback build host (2026-12-08) | **not written here on purpose** — the address and account are in `aiderdesk_ai-society-game_memory` / `aiderdesk_global_memory` and in persistent memory | reproduces exactly what CI runs (`npm ci`, `typecheck`, the whole suite, the bundles, the two `linux/amd64` images) **when GitHub Actions refuses to start jobs** (billing, limit, quota, outage); the result is reported as "verified on the fallback host", never as CI | reachable; used for the first time on 2026-12-08 when the account's Actions minutes stopped being honoured |
+| fallback build host (2026-12-08) | **not written here on purpose** — the address and account are in `aiderdesk_ai-society-game_memory` / `aiderdesk_global_memory` and in persistent memory | reproduces exactly what CI runs (`npm ci`, `typecheck`, the whole suite, the bundles, the two `linux/amd64` images) **when GitHub Actions refuses to start jobs** (billing, limit, quota, outage); the result is reported as "verified on the fallback host", never as CI | reachable; used for the first time on 2026-12-08 when the account's Actions minutes stopped being honoured; ssh rate-limits repeated connections (one session + log, poll sparingly) |
+| last-resort gate, 3rd tier (2026-12-08) | the **game host** below — LibreELEC: no node, no npm, Docker only | if CI *and* the fallback host are unavailable: a throwaway `node:22-bookworm-slim` container over a directory made for it, **capped at two threads**, never touching the running stack; reported as "verified on the game host (container)" | verified reachable 2026-12-08: `node -v` 22.23.5, `npm -v` 10.9.9, npm registry answers (`PONG 770 ms`), ~3.5 GB RAM free while the world runs, 143 GB free on `/storage` |
 
 The code reaches the game host as an image, never as a checkout: `git` moves the
 tree between sessions, `scp` carries only `docker-compose.yml`, and nothing is
