@@ -55,6 +55,24 @@ describe('a heap covers exactly its footprint', () => {
     expect(f.w).toBeGreaterThanOrEqual(2 * f.halfW);
   });
 
+  it('holds the whole footprint at every height, so a low heap is never cut flat', () => {
+    // A span-2 footprint is 32 px deep, so a heap of 0.15 m stands 5 px above its
+    // base centre and its skirt reaches 27 px above that: a frame cut to the crest
+    // slices the footprint with a straight horizontal line (seen on the screenshot
+    // of a 0.15 m heap, session 131). Nothing of the skirt may leave the texture.
+    for (const span of [1, 2, 3]) {
+      for (const height of [0, 0.06, 0.15, 0.6, 1.4, 3.5]) {
+        const f = heapFrame(span, height);
+        const skirtTop = f.baseCy - f.baseHalfH;
+        const crestTop = f.baseCy - f.heightPx;
+        expect(Math.min(skirtTop, crestTop)).toBeGreaterThanOrEqual(0);
+        expect(f.southY).toBeLessThan(f.h);
+        // The crest is never cut either: a heap stands at its own metres.
+        expect(crestTop).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
   it('grows with both its footprint and its height', () => {
     expect(heapFrame(2, 1).h).toBeGreaterThan(heapFrame(1, 1).h);
     expect(heapFrame(1, 2).h).toBeGreaterThan(heapFrame(1, 1).h);
@@ -143,6 +161,29 @@ describe('a heap is a pile of earth, not a dome', () => {
     const leans = new Set<string>();
     for (let seed = 0; seed < 12; seed++) leans.add(heapCrest(f, seed).lean.toFixed(3));
     expect(leans.size).toBeGreaterThan(6);
+  });
+
+  it('has a foot that was dropped, not drawn with a pair of compasses', () => {
+    const f = heapFrame(2, 1.4);
+    const c = heapCrest(f, 1234);
+    expect(c.rim).toHaveLength(28);
+    const radii: number[] = [];
+    for (const p of c.rim) {
+      // Nothing leaves the texture, wobble and all: a foot clipped by its own
+      // frame would show as a straight edge on the grass.
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(f.w);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeLessThanOrEqual(f.h);
+      radii.push(Math.hypot((p.x - f.cx) / f.halfW, (p.y - f.baseCy) / f.baseHalfH));
+    }
+    // Round the footprint, and not a perfect ellipse: the earth spilled.
+    expect(Math.min(...radii)).toBeLessThan(0.99);
+    expect(Math.max(...radii)).toBeGreaterThan(1);
+    expect(Math.max(...radii)).toBeLessThan(1.07);
+    // And the section the painter sees stands exactly as tall as its metres.
+    const top = Math.min(...c.pts.map((p) => p.y));
+    expect(top).toBeCloseTo(f.baseCy - f.heightPx, 9);
   });
 
   it('is the same pile every time for the same seed, and a different one otherwise', () => {

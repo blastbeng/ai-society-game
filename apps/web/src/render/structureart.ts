@@ -56,6 +56,14 @@ const CREST_K = 1.6;
 const CREST_LUMP = 0.07;
 /** How much the body is shrunk inside the silhouette, so the outline shows as a rim. */
 const RIM_SHRINK = 0.955;
+/**
+ * Samples around the skirt. A heap is earth *spilled*, not an ellipse: the foot
+ * wobbles in and out of the footprint's diamond, and a smooth ellipse under a
+ * low mound reads as a decal pasted on the grass.
+ */
+const RIM_STEPS = 28;
+/** How far the foot wanders from the footprint's rim, as a share of its radius. */
+const RIM_WOBBLE = 0.035;
 
 /** The geometry of one heap's texture, in pixels. */
 export interface HeapFrame {
@@ -98,7 +106,13 @@ export function heapFrame(spanTiles: number, heightM: number): HeapFrame {
   const halfW = s * (TILE_W / 2);
   const baseHalfH = s * (TILE_H / 2);
   const heightPx = heapScreenHeightPx(heightM);
-  const baseCy = TOP_PAD + heightPx;
+  // The frame holds the **whole footprint**, not just the crest. A low, wide heap
+  // (400 kg of soil spread on 16 m² is 0.06 m, and a two-tile footprint is 32 px
+  // deep) has a skirt whose back rim stands above its own crest, so a frame cut to
+  // the crest sliced the mound flat along the top of the texture — a clipping bug
+  // found on the screenshot of a 0.15 m heap, session 131, and the reason this is
+  // a `max` and not the height alone.
+  const baseCy = TOP_PAD + Math.max(heightPx, baseHalfH);
   const southY = baseCy + baseHalfH;
   const w = Math.ceil(halfW * 2 + SIDE_PAD * 2);
   const h = Math.ceil(southY + BOTTOM_PAD);
@@ -125,6 +139,11 @@ export interface HeapCrestPoint {
 export interface HeapCrest {
   /** The crest itself: `CREST_STEPS + 1` points, `x` strictly increasing. */
   pts: HeapCrestPoint[];
+  /**
+   * The foot of the heap: `RIM_STEPS` points round the skirt, in one closed loop
+   * of the footprint's plane, its radius wandering a few per cent in and out.
+   */
+  rim: HeapCrestPoint[];
   /** How far the peak leans right of centre, px (negative: left). */
   lean: number;
   /** Index in `pts` of the peak — the sample that stands at the heap's own height. */
@@ -150,7 +169,7 @@ function clamp(v: number, lo: number, hi: number): number {
  */
 export function heapCrest(frame: HeapFrame, seed: number): HeapCrest {
   const rnd = mulberry32(seed | 0);
-  const { cx, baseCy, halfW, heightPx } = frame;
+  const { cx, baseCy, halfW, baseHalfH, heightPx } = frame;
   const lean = (rnd() - 0.5) * halfW * CREST_LEAN;
   // Where the peak sits across the width, 0 at the left end and 1 at the right.
   const peak = clamp(0.5 + lean / (2 * halfW), 0.3, 0.7);
@@ -175,7 +194,21 @@ export function heapCrest(frame: HeapFrame, seed: number): HeapCrest {
         * CREST_LUMP * Math.sin(Math.PI * t);
     pts.push({ x: cx - halfW + 2 * halfW * t, y: baseCy - heightPx * clamp(cone + lump, 0, 1) });
   }
-  return { pts, lean, apex };
+
+  // The foot: the footprint's rim, wandering, so the spilled earth has an edge
+  // that was dropped rather than drawn with a pair of compasses. Same seed as the
+  // crest, so a heap's foot and its summit belong to one another.
+  const rim: HeapCrestPoint[] = [];
+  for (let i = 0; i < RIM_STEPS; i++) {
+    const a = (i / RIM_STEPS) * Math.PI * 2;
+    const wob =
+      1 +
+      RIM_WOBBLE * Math.sin(3 * a + phase1) +
+      RIM_WOBBLE * 0.6 * Math.sin(5 * a + phase2) -
+      RIM_WOBBLE * 0.45 * Math.cos(2 * a + phase3);
+    rim.push({ x: cx + Math.cos(a) * halfW * wob, y: baseCy + Math.sin(a) * baseHalfH * wob });
+  }
+  return { pts, rim, lean, apex };
 }
 
 /**
@@ -183,9 +216,12 @@ export function heapCrest(frame: HeapFrame, seed: number): HeapCrest {
  * a second subpath of the same winding, so the two fill as one shape and no seam
  * is left along the base line.
  */
-function tracePile(ctx: CanvasRenderingContext2D, frame: HeapFrame, crest: HeapCrest): void {
+function tracePile(ctx: CanvasRenderingContext2D, crest: HeapCrest): void {
   ctx.beginPath();
-  ctx.ellipse(frame.cx, frame.baseCy, frame.halfW, frame.baseHalfH, 0, 0, Math.PI * 2);
+  const rim = crest.rim;
+  ctx.moveTo(rim[0].x, rim[0].y);
+  for (let i = 1; i < rim.length; i++) ctx.lineTo(rim[i].x, rim[i].y);
+  ctx.closePath();
   const pts = crest.pts;
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -222,7 +258,7 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
   ctx.clearRect(0, 0, frame.w, frame.h);
 
   // The rim: the whole silhouette, filled with the outline tone.
-  tracePile(ctx, frame, crest);
+  tracePile(ctx, crest);
   ctx.fillStyle = outline;
   ctx.fill();
 
@@ -232,7 +268,7 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
   ctx.translate(frame.cx, frame.baseCy);
   ctx.scale(RIM_SHRINK, RIM_SHRINK);
   ctx.translate(-frame.cx, -frame.baseCy);
-  tracePile(ctx, frame, crest);
+  tracePile(ctx, crest);
   ctx.clip();
 
   ctx.fillStyle = base;
