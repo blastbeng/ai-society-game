@@ -122,7 +122,7 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
-**Status (2026-12-08, session 128 — code committed, verification pending, see
+**Status (2026-12-08, session 128 — verified on the fallback build host, see
 §6):** a `create` rule is now adopted on the **energy it returns**, not on the
 fact that the ground accepted the heap. Yesterday's declared debt — "adoption
 still judges 'the heap stood', not 'the lee was worth the hours'" — is closed.
@@ -145,14 +145,15 @@ and the chronicle records the two energies with the heap's place
 (`data.state`) and `measure-ideas` no longer counts it as a heap; the demography
 harness prints `leeKcalReturned`, `raiseWorth`, `raiseCostly` and
 `raiseAdoption`, which is the column this session exists to produce.
-**What is not verified yet:** the code is committed and pushed (`838a564`,
-`d7ae398`) but **CI could not run** — GitHub Actions refused every job on
-2026-12-08 09:41 with a billing notice ("recent account payments have failed or
-your spending limit needs to be increased"), and the first run of the code was
-red on shard 1 for two assertions of the new tests, both fixed in `d7ae398`
-(the measurement hour froze its subject, and a body retrying a refused heap
-realises the rule again — see `MEASURE.md` §"Session 128"). Nothing was built or
-tested locally, as the protocol requires. The next green CI run is the proof.
+**How it was verified:** not in CI — GitHub Actions refused every job on
+2026-12-08 with a billing notice — but on the **fallback build host** (owner's
+decision of that date; address in memory): `1af5cb8` passes `typecheck` across all
+seven projects and the whole suite (**140 files, 1 475 tests, 0 failed, 274.77 s**);
+the `npm run build` step was launched and the host stopped answering on port 22
+while it ran, so the bundles are declared unconfirmed. The first run of the code
+(`48029044909`) had been red on shard 1 for two assertions of the new tests, both
+fixed in `d7ae398` (the measurement hour froze its subject; a body retrying a
+refused heap realises the rule again). See `MEASURE.md` §"Session 128".
 **Status (2026-12-08, session 127):** **unit 5 is open, and the instrument that
 measures it now lets the world answer.** The demography harness drove only the
 ticker's `maybeConvene`, never the deliberation turn, so every previous run was a
@@ -497,6 +498,21 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   is the deploy's (`/api/health`, `/api/status`, the running container's revision),
   so a green run means "this commit can be deployed", never "this commit is
   deployed".
+- **When CI refuses to run, the gate runs on the fallback build host** (owner's
+  decision, 2026-12-08). CI is a metered service on a private repository: on
+  2026-12-08 every job of every run was refused before a runner started (*"recent
+  account payments have failed or your spending limit needs to be increased"*),
+  while the same account's public repositories kept running. A session that meets
+  a **refusal** (billing, spending limit, quota, an outage — not a red test) must
+  first look the secondary path up in `aiderdesk_ai-society-game_memory` and then
+  in `aiderdesk_global_memory`/persistent memory, where the machine and its
+  account are kept; the address is infrastructure and is **deliberately not
+  written in this repository**. There it reproduces these same commands —
+  `npm ci`, `npm run typecheck`, `npx vitest run`, `npm run build`, the two
+  `linux/amd64` images when needed — and the result is reported as **"verified on
+  the fallback host"**, never as a CI run. It does not make a red CI green, it
+  does not license skipping the suite, and it does not replace GHCR as the source
+  of a deployed image.
 
 ## 3. Environment
 
@@ -1424,20 +1440,32 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
-**No verification was possible in session 128 (2026-12-08): GitHub Actions is
-blocked for this repository.** Every job of run `48032005619` (commit `d7ae398`)
-was refused in under two seconds with *"The job was not started because recent
-account payments have failed or your spending limit needs to be increased"*, and
-a re-run of the failed job at 09:44 was refused the same way. The blocker is
-outside the repository — it is an account billing state — and per the protocol
-nothing was built or tested locally instead: no `pnpm build`, no `vitest`, no
-image build, on any machine. What is known about the code, from the one run that
-did execute (`48029044909`, `838a564`, 2026-12-08 09:24): `typecheck` **green**,
-shards 2, 3 and 4 **green**, shard 1 **red on exactly two assertions of the new
-tests**, both fixed in `d7ae398` (see `MEASURE.md` §"Session 128"). The demography
-dispatch that would print `raiseWorth` / `raiseCostly` / `savedKcal` is therefore
-**pending** as well. **The next green CI run is the proof**, and the deploy waits
-for it: nothing was deployed from this session.
+**Session 128 was verified on the fallback build host (2026-12-08) — not in CI,
+which is blocked for this repository.** CI refused every job of run `48032005619`
+(`d7ae398`) and of the documentation commit after it, in under five seconds each,
+before a runner started, with a billing notice; the fallback host was used instead,
+per the owner's decision of 2026-12-08 (README §"Continuous integration", the
+machine's address is in memory, not here). Commit `1af5cb8` (tree identical in code
+to `d7ae398`): `npm ci` **271 packages**, `npm run typecheck` **green across all
+seven projects**, `npx vitest run --reporter=dot` → **140 files / 1 475 tests
+passed, 0 failed, 274.77 s**. The `npm run build` step was launched on the same
+tree; the host stopped answering on port 22 while it ran and could not be asked for
+its exit code, so **the bundles are unconfirmed** and are declared so. The two
+`linux/amd64` images were not built: nothing is deployed from this session, and the
+registry is the only source of a deployed image.
+**Why CI could not run.** Every job of run `48032005619` (commit `d7ae398`) was
+refused in under two seconds with *"The job was not started because recent account
+payments have failed or your spending limit needs to be increased"*; a re-run at
+09:41, the run on the documentation commit and a `measure-demography` dispatch were
+refused the same way, while a **public** repository of the same account kept running
+its workflows — so the block is an account/plan state, not the workflow. Nothing is
+built or tested on the worker or on any project machine; the gate moved to the
+**fallback build host** named in memory, and the result above is that reading. What
+the one CI run that really executed (`48029044909`, `838a564`, 09:24) reported is
+still worth keeping: `typecheck` green, shards 2, 3 and 4 green, shard 1 red on
+exactly two assertions of the new tests, both fixed in `d7ae398`. The demography
+dispatch that would print `raiseWorth` / `raiseCostly` / `savedKcal` is **still
+pending** — it needs Actions — and nothing was deployed from this session.
 **The last time the tree was verified** (2026-12-08, session 127 — in CI and
 nowhere else): run **47990797628** on `main` (`f024410`) is **green end to end in
 10 min 41 s** — `typecheck`, the suite across four shards (all green), `build`, and
@@ -1857,6 +1885,7 @@ Two machines and one registry; the registry is the only place they meet.
 | game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | pulls `:latest` from GHCR and runs the two containers under `docker-compose@ai-society-game`, publishing `18090` | reachable; carries session 101 |
 | model gateway | `LITELLM_BASE_URL` | the only exit for every LLM call | see `Admin → LLM` |
 | workstation | wherever the session runs | writing code, `git`, `scripts/deploy.sh`, the `measure-*.ts` harnesses, screenshots | aarch64 and slow on purpose: it never builds an image and never runs the suite |
+| fallback build host (2026-12-08) | **not written here on purpose** — the address and account are in `aiderdesk_ai-society-game_memory` / `aiderdesk_global_memory` and in persistent memory | reproduces exactly what CI runs (`npm ci`, `typecheck`, the whole suite, the bundles, the two `linux/amd64` images) **when GitHub Actions refuses to start jobs** (billing, limit, quota, outage); the result is reported as "verified on the fallback host", never as CI | reachable; used for the first time on 2026-12-08 when the account's Actions minutes stopped being honoured |
 
 The code reaches the game host as an image, never as a checkout: `git` moves the
 tree between sessions, `scp` carries only `docker-compose.yml`, and nothing is

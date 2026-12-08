@@ -207,6 +207,42 @@ answers, which fall back to the deterministic reflexes and stay in the log. No p
 to relocate it is kept anywhere in this repository; if that ever changes it is the
 owner's decision, taken and recorded as a new dated decision.
 
+### 2026-12-08 — When GitHub Actions cannot run, the gate runs on the owner's build host
+
+Decided by the owner. The build of this project is still **GitHub Actions**, and
+every session still asks CI first. But CI is a *service*, and a service can stop
+answering for reasons that are not the repository's: on 2026-12-08 every job of
+every run was refused before a runner started — *"recent account payments have
+failed or your spending limit needs to be increased"* — while the same account's
+public repositories kept running. Minutes are a metered resource on a private
+repository, and a session must not stall, nor fall back to compiling on the
+project's own machines.
+
+**The rule.** When CI refuses to run (billing, spending limit, quota, an outage of
+the service — not a red test), the session **must first consult its own memory**
+(`aiderdesk_ai-society-game_memory`, then `aiderdesk_global_memory`) and the
+persistent memory, which hold the documented secondary build path: a machine of
+the owner's, outside this repository, with its address and account kept there and
+**deliberately not written in these documents**. The session then reproduces on it
+exactly what `.github/workflows/ci.yml` runs — `npm ci`, `npm run typecheck`, the
+whole suite, `npm run build`, and the two `linux/amd64` images when they are needed
+— and reports the result as **"verified on the fallback host"**, never as a CI run.
+The deploy decision is unchanged: images a session deploys must be pulled from
+GHCR, so a fallback verification unblocks the *answer* ("does this commit pass?"),
+not the substitution of a local image for the registry.
+
+**Why memory and not this file.** The address is infrastructure, not a decision:
+it changes with a machine, and a document a public reader may reach should not
+carry it. What belongs in the repository is the **procedure** (CI first; on a
+refusal, look up the path; reproduce the same commands; label the result), which is
+what a session needs and what a future session must not have to re-invent.
+
+**What it does not license.** It does not license building on the game host, on the
+worker that writes the code, or on the machine the world runs on; it does not
+license skipping the suite or the typecheck; and it does not license calling the
+result green CI. A red CI stays red, and a fallback pass is a second reading, not a
+replacement.
+
 ---
 
 ## 2. Decision log
@@ -9705,8 +9741,10 @@ record is what goes on trial, the heap stays a heap.
   after N losses rather than re-tried is the next question, and it is named here.
 - **Heaps are still not repaired, shared or inherited as property**, and the
   meso-scale cost of the nearby acts stays linear (session 127).
-- **No measurement and no deploy this session.** GitHub Actions refused every job of
-  the run on `d7ae398` with a billing notice, and nothing was built or tested
-  locally (protocol §7/§8). The demography columns `leeKcalReturned` /
-  `raiseWorth` / `raiseCostly` / `raiseAdoption` exist and await their first run;
-  the next green CI run is the proof of the code, and the deploy waits for it.
+- **No deploy this session, and the demography columns have no numbers yet.** GitHub
+  Actions refused every job of the run on `d7ae398` with a billing notice; the gate
+  then ran on the **fallback build host** (§1, 2026-12-08) — `typecheck` green on
+  all seven projects, **140 files / 1 475 tests, 0 failed, 274.77 s** — and the
+  `npm run build` step could not be confirmed because the host stopped answering on
+  port 22 while it ran. The columns `leeKcalReturned` / `raiseWorth` / `raiseCostly`
+  / `raiseAdoption` exist and await a run that needs Actions.

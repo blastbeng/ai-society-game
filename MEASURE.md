@@ -105,13 +105,34 @@ holds the evidence and nothing else.
   event; `measure-ideas` counting a verdict as a heap. **Rewritten**: nothing
   wholesale. **Deleted**: the old `noteRaising(host, ruleId, true, tick)` call at
   the end of a build — the place where "the heap stood" was mistaken for evidence.
-- **Blocker (external, declared).** GitHub Actions refused every job of run
-  `48032005619` on `d7ae398` in under two seconds: *"The job was not started
-  because recent account payments have failed or your spending limit needs to be
-  increased"*, and the 09:44 re-run was refused identically. Nothing was built or
-  tested locally (protocol §7/§8). The commit stands on the evidence of run
-  `48029044909` — `typecheck` green, three shards green, the two failures above
-  fixed — and the **next green run is the proof**. No deploy was made.
+- **CI was blocked, and the gate ran on the fallback build host.** GitHub Actions
+  refused every job of run `48032005619` on `d7ae398` in under two seconds — *"The
+  job was not started because recent account payments have failed or your spending
+  limit needs to be increased"* — and refused identically the 09:41 re-run, the run
+  on the documentation commit and a `measure-demography` dispatch, while a **public**
+  repository of the same account kept running (so: an account/plan state, not the
+  workflow). Per the owner's decision of 2026-12-08 the gate moved to the **fallback
+  build host** (address in memory, deliberately not in these documents): the tree of
+  `1af5cb8` was carried with `git archive` + `scp` into a fresh directory and the CI
+  commands were run there in order.
+  - `npm ci --no-audit --no-fund` — **271 packages**
+  - `npm run typecheck` — **green**, all seven projects (`world`, `policy`, `llm`,
+    `memory`, `mcp`, `apps/web`, `apps/server`)
+  - `npx vitest run --reporter=dot` — **140 files / 1 475 tests passed, 0 failed,
+    274.77 s** (transform 1.49 s, collect 19.79 s, tests 509.78 s of CPU across
+    threads)
+  - `npm run build` — **launched on the same tree, exit code unconfirmed**: the host
+    stopped answering on port 22 while the build ran (ping still up, TCP/22 timing
+    out over five retries spanning ~7 minutes), so the bundles are declared
+    unconfirmed rather than assumed
+  - the two `linux/amd64` images were **not** built (nothing is deployed this
+    session; the registry stays the only source of a deployed image)
+  - this is reported as **"verified on the fallback host"**, never as a CI run, and
+    the owner's rule now lives in `project_vision.md` §1 (2026-12-08), README
+    §"Continuous integration" and §7 "Hosts" (the row carries no address), and in
+    Chroma + persistent memory.
+- **No deploy was made.** The demography dispatch that prints `raiseWorth` /
+  `raiseCostly` / `savedKcal` needs Actions and is therefore still pending.
 
 ### Session 127 — unit 5, opening: the harness asks the world, and two defects a band that builds exposed (2026-12-08)
 

@@ -34,12 +34,15 @@ in the README.
   keep the ground's own shelter (`wild`) apart from the heaps' (`built`) because a
   measurement that cannot tell the wood from the heap would credit the heap with
   the wood, and the body layer books the warmth on the heap and settles the trial.
-  **Not verified in CI**: the first run (`48029044909`) found two wrong assertions
-  in the new tests — a measurement hour cold enough to kill its subject (a dead
-  body books no warmth) and a rule re-realised when the body retries a refused
-  heap — fixed in `d7ae398`, after which GitHub Actions refused to start every job
-  with a billing notice. Nothing was built or tested locally; the next green run
-  is the proof. See `MEASURE.md` §"Session 128".
+  **Verified on the fallback build host, not in CI**: the first run
+  (`48029044909`) found two wrong assertions in the new tests — a measurement hour
+  cold enough to kill its subject (a dead body books no warmth) and a rule
+  re-realised when the body retries a refused heap — fixed in `d7ae398`, after which
+  GitHub Actions refused to start every job with a billing notice. The gate then ran
+  on the owner's build host (decision of the same date, `project_vision.md` §1):
+  `typecheck` green on all seven projects and **140 files / 1 475 tests, 0 failed,
+  274.77 s**; the `npm run build` step is declared unconfirmed because the host
+  stopped answering while it ran. See `MEASURE.md` §"Session 128".
 - Added (2026-12-08, session 127): **the harness asks the world its own questions,
   and a band that builds stops dying for it.** The opening of unit 5. The demography
   harness stepped only the ticker's `maybeConvene`, so every previous run measured a
