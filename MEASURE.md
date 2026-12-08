@@ -60,10 +60,12 @@ holds the evidence and nothing else.
   `/storage/build/ais-check-133`, never the running stack. On the final tree:
   `npm run typecheck` (all seven projects) → **exit 0**; `vitest run
   apps/web/test/faunaart.test.ts` → **17 passed / 0 failed**; `vitest run apps/web/test` →
-  **42 files, 400 tests, all passed, 107 s, exit 0**. The whole-repo suite was started twice
-  and both runs were still going after 15 minutes on a 3-CPU container (it is the same
-  simulation suite CI shards into four); the fauna is imported by `apps/web/src/render/world.ts`
-  and by its own test only (`grep`), so the web suite is the complete gate for this diff.
+  **42 files, 400 tests, all passed, 83 s, exit 0**. The **whole-repo suite was started three
+  times** and never finished on a single 3-CPU container (it is the simulation suite CI shards
+  into four): two runs were abandoned at 15 minutes, the third was **stopped at 32 minutes**
+  having reported **197 test files green and no failure** — a partial run is not a gate, so it
+  is **not claimed** here. The fauna is imported by `apps/web/src/render/world.ts` and by its
+  own test only (`grep -rln`), so the web suite is the complete gate for this diff.
 - **Cap audit** on the two touched files: no `MAX_`, no `slice(` beyond the colour parser, no
   budget; the only cache is `frameCache`, unchanged.
 

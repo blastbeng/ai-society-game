@@ -1517,10 +1517,11 @@ have failed or your spending limit needs to be increased"*), so the gate ran on
 `192.0.2.10` in a `node:22-bookworm-slim` container (`--cpus=3 --memory=2g`,
 `/storage/build/ais-check-133`, never the stack). On the final tree: `npm run typecheck` **exit
 0 on all seven projects**, `faunaart.test.ts` **17 passed / 0 failed**, and the **whole web
-suite — 42 files, 400 tests, 107 s, exit 0**. The whole-repo suite was started twice and had
-not finished after 15 minutes on a 3-CPU container (CI shards it into four); `faunaart` is
-imported by `world.ts` and its own test only (`grep`), so the web suite is the complete gate
-for this diff. Five sheets painted by the **real modules** are in
+suite — 42 files, 400 tests, 83 s, exit 0**. The whole-repo suite was started three times and
+never finished on one 3-CPU container (CI shards it into four); the third run was stopped at 32
+minutes with **197 test files green and no failure**, which is a partial run and is **not
+claimed**. `faunaart` is imported by `world.ts` and by its own test only (`grep`), so the web
+suite is the complete gate for this diff. Five sheets painted by the **real modules** are in
 `docs/verification/fauna-sheet-133.png`, `-front-`, `-closeup-`, `-meadow-1x-`, `-meadow-2x-`.
 **No deploy**: no image of this commit exists on GHCR until CI runs. See `MEASURE.md`
 §"Session 133". Declared limits of the drawing: no fur texture (coats are smooth ramps, and
