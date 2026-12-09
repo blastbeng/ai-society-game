@@ -1634,7 +1634,8 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 closed.
 
 **Session 143 made a heap a heap and one idea one copy (2026-12-10) — verified on the game
-host (third tier of §7), CI billing-refused and the fallback host unreachable this session.**
+host (third tier of §7), CI billing-refused (`48434730962` for this commit: every job failure
+in 4 s with 0 steps) and the fallback host unreachable this session.**
 Two shape defects, both measured on the **deployed** world (tick **259 685**, 17 living
 bodies), not on a hypothesis. **The heap was a pancake:** its height came from the footprint
 the invented rule *claimed* (`spanTiles`, 1–3 tiles) instead of from its own mass, so the same

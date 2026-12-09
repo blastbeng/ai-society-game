@@ -7914,8 +7914,8 @@ Both are recorded at the call site in `packages/world/src/body.ts` so no future 
 re-derives them.
 
 **The gate, and why it is the third tier.** CI is billing-refused: this session's pushes
-started runs **`48388448619`** and **`48388102127`**, each `failure` in **4–5 s with 0 steps
-executed** (`typecheck` and the shards `completed/failure`, `build`/`images` skipped) — the
+started runs **`48388448619`** and **`48388102127`**, and the one this commit produced,
+**`48434730962`** — each `failure` in **4–5 s with 0 steps executed** (`typecheck` and the shards `completed/failure`, `build`/`images` skipped) — the
 same refusal as sessions 140–142, not a red test. The fallback build host `192.0.2.12`
 refused this session: all three stored host-key fingerprints differ from the scanned one and
 the key was rejected (`Permission denied (publickey)`), and a changed host key is not
