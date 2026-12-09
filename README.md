@@ -1515,6 +1515,33 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 136 was verified on the game host, in a throwaway container (2026-12-09) —
+the last resort of §7, not CI.** The run on the pushed commit `26031d1`
+(`48211758235`) was **refused again**: `typecheck` and all four test shards went
+`completed / failure` in **2 s with no step executed**, and `build`/`images` were
+skipped — the same billing refusal as `48200772269` and the runs before it, not a red
+test; the fallback build host is still unreachable (`No route to host`). The gate then
+ran on `192.0.2.10` in a `node:22-bookworm-slim` container (`--cpus=2 --memory=2g`,
+`/storage/build/ais136`, never the stack, whose uptime was 81 minutes and whose world
+was not touched):
+`npm run typecheck` **exit 0 on all seven projects**; `apps/server` **41/42 files,
+308/315 tests, 0 failures** — the one file a vitest worker `onTaskUpdate` RPC timeout
+dropped under the 2-thread cap (`digest.test.ts`) re-run with `journal-compression` +
+`journal-reclaim` + `persistence`, **4 files / 31 tests / 0 errors** — and the new
+`journal-reclaim.test.ts` alone **7/7 in 2 147 ms**. The **server bundle was built from
+the patched tree** (`esbuild`, **3 005 129 B**, `reclaimJournal` present; the earlier
+doubt was `ls` inside the container reporting UTC). The measurement
+(`scripts/measure-journal-reclaim.ts`, live database on a tmpfs, `VACUUM INTO` copies on
+the SSD) walked the deployed journal's shape to **378.9 MB → 7.8 MB (−97.9 %)** in **421
+passes / 124 s of CPU**, digest unchanged, `integrity_check ok`. **Idle run, read from
+the deployed world with no action of this session:** over 70 s it advanced
+**245 998.80 → 246 004.95** ticks on its own, its digest moved
+`7d484af894ec4d91` → `36053919363b75ea`, while its chronicle stood at **25 831 events**
+(25 725 at the session-135 deploy) and the journal at **17 105 rows** (15 099 when
+session 134 measured the record) — the world kept writing while nobody touched it.
+Nothing was deployed: the numbers are the deployed journal's shape, not the deployed
+file.
+
 **Session 133 was verified on the game host, in a throwaway container (2026-12-08) —
 the last resort of §7, not CI.** The owner repeated the same report a session later (*"gli
 animali sembrano brutti, intendo graficamente"*), which is the diagnosis: a rework asked for

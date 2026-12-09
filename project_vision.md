@@ -10395,7 +10395,8 @@ chunked read, clock inside the read → clock between chunks. **Added**: `reclai
 status field. **Deleted**: nothing. No schema migration: the cursor is a `settings` row.
 
 **What this session does not do (declared, not hidden).** It does not run on the deployed world from
-here (CI is billing-refused and the running stack was not touched), so the numbers above are the
+here (CI refused the run on `26031d1`, `48211758235`, in 2 s with no step executed — the billing
+notice again, not a red test — and the running stack was not touched), so the numbers above are the
 deployed journal's **shape** reproduced in a container, not the deployed file itself; the next deploy
 carries the code and the first saves begin the rewrite on the real record. It does not reclaim the
 `memory.db` or the dated snapshot history (they are other files with their own cost), and it does not
