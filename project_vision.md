@@ -10469,3 +10469,67 @@ changed this session, so no suite was staged anywhere, and README §2 says so.
 
 **Next unit.** A host watcher that says the world is down (D54) — small, host-side, provable by killing
 the stack on purpose. The 1 000-day demography stays queued behind a working CI.
+
+
+## Session 138 — the declaration the code had outgrown, and the four audits re-run on the tree (2026-12-09)
+
+**What this session is.** No TypeScript changed. CI is billing-refused (the run of
+`fc7c543` failed at 3 s, every job annotated *"the job was not started because
+recent account payments have failed or your spending limit needs to be increased"*),
+so no image was built, no suite was run and nothing was deployed. The change is
+**documentation that had drifted from the code**, found while re-running the
+mandatory closure audits, plus the audits themselves, which need no build — they are
+`grep` on the tree and a reading of the live `/api/status`.
+
+**The two declarations the code had outgrown.** Both are *current-status* claims in
+README — not dated history — and both are false against the tree:
+
+- README §1 (S10) said *"the vertical faces of a moved terrace still wear the
+  biome's wall art"*. It does not. Since the session-80 face rework a face is drawn
+  in two parts: the **body** from the substance the cut exposes (`faceOf(MATERIALS)`,
+  `art.body(tile.material)` in `world.ts:3726`, `MATERIALS[tile.earth]` in
+  `farmap.ts:452`) and the **brim** from the cover the cut was made from
+  (`coverOf(tile.biome, tile.earth)`, `world.ts:3699`), on both the play band and the
+  overview map; the old four-way `WALL_GROUPS`/`wallGroupFor` are gone. A moved
+  terrace with laid earth therefore shows that earth; a cut shows the planet's own
+  substrate at its new height (`material = earth ?? materialOf(...)`, `chunk.ts:201`).
+- README §8 said *"a mind cannot ask a body to keep a portion for a named person"*.
+  Since session 117 it can: a `share` with `"pick": true` keeps part of the handful in
+  `Body.handFor` and walks it to the named mouth (`body.ts:2958/3830/3905`).
+
+The corrections are dated in place; the **history** that first declared those debts
+(session 79 in this file, `MEASURE.md` §"Session 79") is left untouched, because a
+dated record of what a session declared is provenance, not status.
+
+**The audits on the tree (all run this session).** Sandbox: zero for every term the
+constitution forbids, the only surviving hits being the **spawn** score and comments
+that explicitly say a thing is not a score, one comment that a dead band is *not* a
+game over, and word fragments of "ending". Cap: zero for every hard-cap name; every
+`MAX_*` and `.slice(0, N)` is a render / attention / LLM-context / queue budget or a
+physical bound. 2D isometric: PixiJS over WebGL2, no runtime 3D, elevation in the
+state. Scale: the floors are enforced in `bodyScreenPx` and asserted at every zoom in
+`iso.test.ts`. The live **idle run** grew the chronicle (26 326 → 26 342 events, tick
+249 308 → 249 431) with nobody logged in. The numbers are in `MEASURE.md`
+§"Session 138".
+
+**D55 — status is audited against the code; history is not (binding, 2026-12-09).**
+A *current-status* declaration (the README milestone table, README §8's known limits)
+must be true of the tree **today**; when the code has outgrown it, the session
+corrects it in place and dates the correction. A *dated record* (a `## Session N`
+section here, a `Session N` row in `MEASURE.md`) is **provenance** and is never
+rewritten to look like it always said the new thing: a reader must be able to see
+what the session believed when it wrote it. This is the documentation twin of
+"document the verdict": a known-wrong status line is a defect like known-wrong code,
+and so is a doctored history.
+
+**Measurement verdict of this session (declared, not hidden).** No number was
+produced that a build would have produced, because no build ran: CI is billing-refused
+and the session did not fall back to a local or host build. What was produced is
+exactly the four audits and the idle reading, recorded with their commands in
+`MEASURE.md`. The stale declarations were found *by* that audit, which is the point of
+running it every session rather than trusting the status quo.
+
+**Next unit.** Unchanged from D54: a host watcher that says the world is down —
+host-side, with its own credential and a cooldown — small, provable by killing the
+stack on purpose. The 1 000-day demography (programme unit 5's clause) stays queued
+behind a working CI.

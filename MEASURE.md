@@ -6365,6 +6365,21 @@ the job is two base pulls, two `COPY`s and two boots, 47–53 s measured.
 | Publish | verified by the API rather than by claim: three runs read through `GET /actions/runs` — `87a51a8` red (the web image could not resolve its upstream), `97c82e6` green 1019 tests / 567 s, `9401f0d` green sharded / 397 s |
 | Verdicts | **added**: `.github/workflows/ci.yml`. **fixed**: the web image's boot check — nginx resolves `game-server:8080` at startup, so the check creates `ci-net` with a stub under that name and then asks for the SPA and for a proxied `/api/health` (verified first on the Pi, native arm64, before being pushed). **rewritten after measurement**: the test job went from three area shards to `--shard=N/4` when the first green run showed 482 s in one shard and 31 s in another |
 
+### Session 138 — the audits on the tree and the live world, and the two stale declarations (2026-12-09)
+
+No TypeScript changed; CI is billing-refused, so nothing was built and no suite was
+run. Every result below is a `grep` on `packages/world`, `apps/server`, `apps/web`,
+or a reading of the live `/api/status` on `192.0.2.10:18090`.
+
+| Audit (session 138) | Result |
+| --- | --- |
+| Sandbox | **0** for objective, quest, mission, victory, defeat, achievement, unlock, "level up", "game over", campaign, chapter across the three trees. Surviving hits, all legitimate: `score` ×21 — the deterministic **spawn** suitability metric (`spawn.ts`, ranked to pick the Minecraft-style spawn) and five comments that say a thing is *not* a score (`params.ts:3084`, `sim.ts:1473`, `app.ts:1058`, `Memories.tsx:15`, `Drawers.tsx:290`); one `game over` — the header of `extinct.ts` stating a band that dies out is *not* a game over; four `ending` — parts of sentences ("ending in a wall", "ending flat", "ending at the small text model"). No UI element asks the player for a goal and no state machine ends the world |
+| Cap | **0** for `populationCap`, `MAX_ENTITIES`, `MAX_BODIES`, `MAX_POPULATION`, `MAX_EVENTS`, `MAX_CONCEPTS`, "last era". Every `MAX_*` name is a render / perception-attention / LLM / queue budget or a physical bound (`CHUNK_TILES` is a chunk's own 64² footprint; `WILL.MAX_IN_FLIGHT` 2; `MAX_TOKENS`, `MAX_CHARS`, `MAX_PER_DAY`); every `.slice(0, N)` cuts what a mind or the player is *shown* (`BODY.ATTENTION_MAX`, `BOND_VIEW_MAX`, `COLLECTIVE.QUESTION_MEMBERS`, `PLAYER.SPEAK_MAX_CHARS`) or a spawn shortlist of 30 — never the persisted state |
+| 2D isometric | the map is drawn by `pixi.js` over `WebGL2` (`world.ts:2`, `world.ts:161`); no runtime three.js/babylon (the "three" hits are "three rules/forms/acts"); elevation is state (`Tile.level` / `edgeRightLevel` / `edgeLeftLevel` / `terrainHeight`, `chunk.ts`), read by movement, water and the renderer, not only by a sprite offset |
+| Scale | `bodyScreenPx` (`iso.ts:95-102`) floors a body at `MIN_HUMAN_PX` 28; `iso.test.ts` asserts ≥28 at the minimum zoom, ≥36 at the 1× default, 120-144 at 2×, 48 at the mobile 0.75×, and that `bodyScreenPx(MAX_ZOOM_OUT) === MIN_HUMAN_PX` |
+| Idle run | nobody logged in (`/api/world/player` answered UNAUTHENTICATED on every call): the live world advanced tick **249 308 → 249 431** and chronicle **26 326 → 26 342** events, the digest moving on each sample — growth with no player acting |
+| Verdicts | **fixed (documentation)**: README §1 (S10) no longer claims "the vertical faces of a moved terrace still wear the biome's wall art" — closed by session 80, the face body is `faceOf(MATERIALS)` / `art.body(tile.material)` and the brim `coverOf(biome, earth)` (`world.ts:3699/3711/3726`, `farmap.ts:435/452`); README §8 no longer claims "a mind cannot ask a body to keep a portion for a named person" — closed by session 117, `intent.pick` → `Body.handFor` → the named mouth (`body.ts:2958/3830/3905`). Both were current-status statements the code had outgrown; the dated history in this file and in `project_vision.md` is left intact for provenance |
+
 ## Hosts, and where each verification ran
 
 **2026-12-02, session 101 — the build is in CI and the image comes from GHCR.**
