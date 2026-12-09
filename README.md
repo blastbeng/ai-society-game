@@ -604,7 +604,8 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   deploy**, and this exception is recorded so no later session repeats it by habit.
   `project_vision.md` §"Session 135" (D52) is the binding record.
 - **2026-12-09 (session 137): CI is still refused on every push** — the same
-  billing annotation, rejected in 1–4 s before any runner starts — and the fallback
+  billing annotation, rejected in 1–4 s before any runner starts (run `48238657647` on
+  `8fdeab3`, **3 s**, no step executed) — and the fallback
   build host did not answer (`No route to host`). This session's unit touches **no
   TypeScript**: two shell scripts, `docs/ops/` and this documentation. The suite was
   therefore **not** staged on the game host either — there is nothing a typecheck or
