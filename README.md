@@ -624,6 +624,16 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   [`MEASURE.md`](./MEASURE.md#session-138--the-audits-on-the-tree-and-the-live-world-and-the-two-stale-declarations-2026-12-09),
   all run without a build. The baseline therefore remains the last green CI run, and
   the next session that touches `packages/` or `apps/` owes the suite again.
+- **2026-12-09 (session 139): CI is still refused**, identically — the run on
+  `cc7e6a5` (`48259080409`) failed at 3 s with the same billing annotation on
+  `typecheck` and all four `test` shards, no step executed. This session's unit is a
+  **shell script plus a systemd timer on the game host** and touches no TypeScript, so
+  the suite was not staged anywhere; its evidence is the delivery table in
+  [`docs/ops/game-host.md`](./docs/ops/game-host.md) §4 (a real Telegram message id, the
+  suppression, the recovery) and the four closure audits in
+  [`MEASURE.md`](./MEASURE.md#session-139--the-watcher-that-says-the-world-is-down-2026-12-09).
+  The next session that touches `packages/` or `apps/` owes the suite again, and cannot
+  get a green baseline until the billing block is lifted.
 
 ## 3. Environment
 
@@ -2153,21 +2163,30 @@ host itself.
 
 ## 8. Known limits and declared debt
 
-- **The world can be down and nobody is told** (declared 2026-12-09, session 137).
-  From the ~05:36 reboot until 06:20 the unit `docker-compose@ai-society-game` was
-  `failed` and `http://192.0.2.10:18090` answered nothing on the LAN and through
-  the proxy: **44 minutes of world**, measured, not estimated, and the only reason it
-  ended is that a session looked. The healer (`docker-stacks-retry.timer`, every
-  5 minutes) ran the whole time and could not see it, because it only read
-  **containers** and the unit had died before creating one — that half is fixed
-  (`dockerctl heal` now also starts a failed unit with no containers, and
-  `registry-guard.sh` restores the credential it needed; both proved in
-  [`docs/ops/game-host.md`](./docs/ops/game-host.md)). What is **not** fixed is the
-  silence: `apps/server/src/alerts.ts` speaks through the MCP gateway, which this
-  deployment runs off by design (`MCP_ENABLED` unset — the game must be identical
-  with the gateway off) and a dead server cannot report its own death. A host watcher
-  with its own bot, a cooldown and no secret in the repository is the declared next
-  unit; until then "the world is up" is something a human checks.
+- **A world that answers while it does not advance is not alarmed** (declared
+  2026-12-09, session 137; the silence itself **closed in session 139**). From the
+  ~05:36 reboot until 06:20 the unit `docker-compose@ai-society-game` was `failed` and
+  `http://192.0.2.10:18090` answered nothing on the LAN and through the proxy:
+  **44 minutes of world**, measured, not estimated, and the only reason it ended is
+  that a session looked. Three pieces were closed host-side, all proved in
+  [`docs/ops/game-host.md`](./docs/ops/game-host.md): the credential is restored before
+  the pull (`registry-guard.sh`), the healer starts a failed unit that has no containers
+  (`dockerctl heal`), and — **session 139** — `world-watch.timer` probes
+  `/api/health` every five minutes from the game host and sends **one** Telegram line
+  when the world stops answering (after two consecutive failed probes, repeat at most
+  every 6 h) and **one** when it answers again, with its own credential
+  (`/storage/docker/configs/ai-society-game/alert.env`, mode 600, outside the
+  repository, handed to curl on stdin so it never reaches `argv`). What is still
+  absent, and declared rather than implied: a world that answers `/api/health` while
+  the tick is stopped, the game host being off altogether, and a revoked bot token
+  (logged as `delivery failed`, not alarmed).
+- **The watcher watches one machine** (declared 2026-12-09, session 139). It lives on
+  the game host and probes the published port, so if that host is off, or has no route
+  to Telegram, the silence is total and by construction — a second watcher outside the
+  host is a different unit, not this one. The four declared limits (including the frozen
+  world it cannot see) are itemised in
+  [`docs/ops/game-host.md`](./docs/ops/game-host.md) §4 rather than left to be
+  discovered during the next outage.
 - **The registry credential is a file anything on that host can rewrite** (declared
   2026-12-09, session 137). `/storage/.docker/config.json` is 1.9 kB of mutable JSON;
   the surviving evidence is only that it was rewritten once without the `ghcr.io`

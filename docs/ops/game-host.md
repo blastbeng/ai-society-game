@@ -5,10 +5,11 @@ host-specific configuration in the repository). This file is the copy that makes
 those parts reviewable and reinstallable: what is on `192.0.2.10`, what each
 piece protects, and how to prove it still works.
 
-Everything here was installed on **2026-12-09 (session 137)**, after a reboot left
-the world down for 44 minutes with no container to heal. The files below are the
-reason it cannot happen silently again; the script itself is versioned in
-[`scripts/host/registry-guard.sh`](../../scripts/host/registry-guard.sh).
+Sections 1–3 were installed on **2026-12-09 (session 137)**, after a reboot left the
+world down for 44 minutes with no container to heal. Section 4 is the other half of
+that fault, installed the same day (**session 139**): the part that *says so*. The
+scripts themselves are versioned in
+[`scripts/host/`](../../scripts/host/) — `registry-guard.sh` and `world-watch.sh`.
 
 ## 1. The registry guard
 
@@ -118,15 +119,116 @@ ssh root@192.0.2.10 'DOCKER_CONFIG=/storage/.docker docker login ghcr.io -u blas
 the host (`HOST_DOCKER_CONFIG`, default `/storage/.docker`), so a deploy cannot
 write a credential the boot will never see.
 
-## 4. What this file does not claim
+## 4. The watcher — the world telling a phone it is down
+
+**What was missing.** Section 2 made the healer *see* a stack that died before
+creating a container; nothing yet made anybody *hear* it. `apps/server/src/alerts.ts`
+speaks through the MCP gateway, which this deployment runs off by design
+(`MCP_ENABLED` unset — the game must be identical with the gateway off), and a dead
+server cannot report its own death. The 44 minutes were noticed by a session.
+
+**The watcher.** `/storage/docker/bin/world-watch.sh` (installed copy of
+[`scripts/host/world-watch.sh`](../../scripts/host/world-watch.sh), mode 755), run by
+`world-watch.timer` every five minutes. `sh` + `curl` + `grep`, no runtime of its own,
+**independent of the stack** (no `After=`/`BindsTo=` on `docker-compose@…`), so it runs
+while the world is down, which is the only time it matters.
+
+Its state machine, each rule a failure that would otherwise stay silent:
+
+| Rule | Value | Why |
+| --- | --- | --- |
+| up means | HTTP 200 **and** `"ok":true` in `/api/health` | a proxy answering 502 with HTML is not a healthy world |
+| a failure is an outage after | `WATCH_FAILS_BEFORE` = 2 probes (5 min apart) | a restart or a deploy is not an outage |
+| one line per episode | the down line, then at most one repeat per `WATCH_COOLDOWN_S` = 6 h | a phone that buzzes every five minutes gets muted |
+| recovery | one line, the moment a probe answers | silence after an outage is the same fault again |
+| every probe and every send | bounded (`WATCH_TIMEOUT_S` 10 s, send 20 s) and the script **always exits 0** | a watcher that can fail a boot is worse than the fault |
+
+It only **reports**: it never starts the stack (that is `dockerctl heal`, section 2).
+Its state (`fails`, `announced`, `since_epoch`, `since_text`, `last_sent`) is five tiny
+files under `/storage/docker/state/world-watch/`; it logs to
+`/storage/docker/logs/world-watch.log` and to the journal.
+
+**The credential.** The bot token and the chat id live in
+`/storage/docker/configs/ai-society-game/alert.env`, **mode 600, root, outside this
+repository** — the same pattern as `registry-auth.json` and `rclone.conf`. It is the
+notify bot this environment already uses (`TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`), so
+the alert arrives on the phone that already receives the session notifications; what
+matters is that the game host holds its own copy and does **not** depend on the MCP
+gateway, the media host or this repository. The token is handed to curl through
+`--config -` (read from stdin), so it never appears in `argv` and therefore never in
+`ps`; the script never prints it, and the only thing it logs about a delivery is the
+message id.
+
+**Install / reinstall.**
+
+```sh
+scp scripts/host/world-watch.sh root@192.0.2.10:/storage/docker/bin/world-watch.sh
+ssh root@192.0.2.10 'chmod 755 /storage/docker/bin/world-watch.sh'
+# the credential, from wherever the bot token lives (never printed, never committed):
+printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$TOKEN" "$CHAT" |
+  ssh root@192.0.2.10 'umask 077; mkdir -p /storage/docker/configs/ai-society-game
+    cat > /storage/docker/configs/ai-society-game/alert.env
+    chmod 600 /storage/docker/configs/ai-society-game/alert.env'
+```
+
+then the two units, `/storage/.config/system.d/world-watch.service` (`Type=oneshot`,
+`ExecStart=/storage/docker/bin/world-watch.sh`, `TimeoutStartSec=120`, `Nice=10`) and
+`world-watch.timer`:
+
+```ini
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=world-watch.service
+```
+
+with `systemctl daemon-reload && systemctl enable --now world-watch.timer`. The probe
+reads `http://127.0.0.1:18090/api/health` — the **published** port; if `WEB_PORT` in
+the stack's `.env` ever changes, pass `WATCH_URL` in the unit as well.
+
+**How it was proved** (2026-12-09, session 139 — no downtime invented: the down arm
+was the probe pointed at a closed port, which is exactly what "nothing is listening"
+looks like from the host):
+
+| Step | Result |
+| --- | --- |
+| world up, fresh state | `world up`, no message, exit 0 |
+| one failed probe | `probe failed (1/2), not yet an outage`, no message |
+| second failed probe | **one** message delivered — `delivered message_id:37626` |
+| a third failed probe, same state | `still down (0 s), quiet for another 6 h 0 min` — suppressed |
+| the probe answering again | **one** recovery message: `down for … (since …)`, `tick:… events:…`, unit state |
+| the probe answering again, second run | `world up` — silent |
+| installed unit, first run | `Result=success`, `ExecMainStatus=0`, `world-watch: world up` |
+| timer | `list-timers`: `world-watch.timer` **NEXT 09:27:01**, last trigger 09:22:01 — scheduled every 5 min |
+| **the timer firing on its own** | it triggered at **09:27:18**, logged `world up`, sent nothing, and scheduled **09:32:18** — the cadence is real, not just configured |
+
+The two test messages carried a `WATCH_TAG` line saying they were delivery tests, so a
+phone that buzzed at 09:21:22 and 09:21:23 could not be mistaken for a real outage.
+
+**What it does not cover** (declared, not implied):
+- **A world that answers but does not advance.** A paused world is legitimate
+  (`paused:true` is a normal admin state) and a quiet one goes twenty minutes without an
+  event, so "no progress" is not a signal this probe can trust. It reads health, not
+  the clock of the world; `tick`/`events` in the recovery line are for the human.
+- **The game host itself being off, or having no route to Telegram.** Then nothing is
+  sent, by construction — the watcher is on the machine it watches. A second watcher
+  outside that host is a different unit, not this one.
+- **A revoked or rotated bot token.** The next real outage logs
+  `delivery failed (curl 22): …` (or Telegram's own `401`), and the state does not move
+  to `down`, so it keeps trying on every probe. The log is the alarm about the alarm.
+
+## 5. What this file does not claim
 
 - **The writer is unknown.** The file is 1.9 kB of mutable JSON that any `docker`
   process on that host can rewrite; the surviving evidence is only that it was
   rewritten once without the registry entry. The guard makes the consequence
   harmless for this stack; it does not explain the cause, and this file does not
   invent one.
-- **Nobody is told when the world is down.** `apps/server/src/alerts.ts` speaks
-  through the MCP gateway, which this deployment runs with `MCP_ENABLED` unset (the
-  game must be identical with the gateway off), and a dead server cannot report its
-  own death. The 44 minutes were noticed by a session, not by an alert. A host
-  watcher with its own bot is a declared next unit, not a claim (`README.md` §8).
+- **The 44 minutes are now covered, and only by a host-side watcher.** Since session
+  139 a phone is told when the world stops answering (§4), which is the half
+  `apps/server/src/alerts.ts` cannot do: it speaks through the MCP gateway, this
+  deployment runs with `MCP_ENABLED` unset (the game must be identical with the gateway
+  off), and a dead server cannot report its own death. What is still not covered is
+  written in §4, item by item: a world that answers while the tick is stopped, the game
+  host being off altogether, and a revoked credential (which is logged, not alarmed).

@@ -6380,6 +6380,36 @@ or a reading of the live `/api/status` on `192.0.2.10:18090`.
 | Idle run | nobody logged in (`/api/world/player` answered UNAUTHENTICATED on every call): the live world advanced tick **249 308 → 249 431** and chronicle **26 326 → 26 342** events, the digest moving on each sample — growth with no player acting |
 | Verdicts | **fixed (documentation)**: README §1 (S10) no longer claims "the vertical faces of a moved terrace still wear the biome's wall art" — closed by session 80, the face body is `faceOf(MATERIALS)` / `art.body(tile.material)` and the brim `coverOf(biome, earth)` (`world.ts:3699/3711/3726`, `farmap.ts:435/452`); README §8 no longer claims "a mind cannot ask a body to keep a portion for a named person" — closed by session 117, `intent.pick` → `Body.handFor` → the named mouth (`body.ts:2958/3830/3905`). Both were current-status statements the code had outgrown; the dated history in this file and in `project_vision.md` is left intact for provenance |
 
+### Session 139 — the watcher that says the world is down (2026-12-09)
+
+No TypeScript changed; CI is billing-refused (`48259080409`, 3 s, no step executed), so
+nothing was built and no suite was run. The proof of this unit is **on the game host**:
+a real Telegram delivery, its suppression, and the recovery line. Command shape for
+every row: `/storage/docker/bin/world-watch.sh` with `WATCH_STATE` in a throwaway
+directory and the environment named in the row.
+
+| Step (session 139) | Environment | Result |
+| --- | --- | --- |
+| world up, fresh state | live `127.0.0.1:18090` | `world up`, **no message**, exit 0 |
+| first failed probe | `WATCH_URL=http://127.0.0.1:1/api/health` | `probe failed (1/2), not yet an outage: 000|Failed to connect …` |
+| second failed probe | same | **one** message; log `delivered message_id:37626` |
+| third failed probe | same | `still down (0 s), quiet for another 6 h 0 min` — suppressed |
+| probe answering again | live, same state | **one** recovery line: `down for 0 s (since 2026-12-09 09:20 CET)`, `tick:249504 events:26352`, `unit …: active` |
+| probe answering again, second run | live, same state | `world up` — silent |
+| installed unit, first run | `systemctl start world-watch.service` | `Result=success`, `ExecMainStatus=0`, `world-watch: world up` |
+| timer | `systemctl list-timers world-watch.timer` | `NEXT 09:27:01 CET`, `LAST 09:22:01 CET` — every 5 min |
+| the timer firing unattended | journal at **09:27:18** | `world-watch: world up`, nothing sent, `NEXT 09:32:18` — the five-minute cadence is observed, not just declared |
+| delivery tests identifiable on the phone | `WATCH_TAG="(delivery test — nothing is wrong)"` | the two test lines carry that line; no real outage was invented (the down arm is a **closed port**) |
+
+| Audit (session 139, same tree as session 138 — re-run, not quoted) | Result |
+| --- | --- |
+| Sandbox | **0** for objective, quest, mission, victory, defeat, achievement, unlock, "level up", "game over", campaign, chapter in `apps/web`, `apps/server`, `packages/*`; the hits that remain are the same legitimate ones (`score` = the spawn suitability metric plus "not a score" comments, one `game over` in `extinct.ts` saying a dead band is not one, `ending` as word fragments). The new code is a shell script outside the three trees and can neither ask the player for a goal nor end the world |
+| Cap | **0** for `populationCap`, `MAX_ENTITIES`, `MAX_BODIES`, `MAX_POPULATION`, `MAX_EVENTS`, `MAX_CONCEPTS`, "last era". The new script's only bounds are `WATCH_FAILS_BEFORE` (2 probes) and `WATCH_COOLDOWN_S` (6 h) — budgets of **messages**, in the same class as `ALERT_BACKLOG`, and they bound nothing in the simulation |
+| 2D isometric | unchanged: `pixi.js`/`WebGL2`, no runtime 3D, elevation in the state |
+| Scale | unchanged: `bodyScreenPx` floors at `MIN_HUMAN_PX` 28, asserted at every zoom in `iso.test.ts` |
+| Idle run | nobody logged in: tick **249 463 → 249 504**, chronicle **26 345 → 26 352** across this session's window, digest moving — and this is the run the watcher watched (`world up` on every probe) |
+| Verdicts | **kept**: `apps/server/src/alerts.ts` (it is the right shape for a *live* server with a gateway). **added**: `scripts/host/world-watch.sh` + the two host units, because the alert must not travel through the thing it watches. **fixed (documentation)**: `docs/ops/game-host.md` §5 no longer says "nobody is told"; the item moved to §4 with its proof and its four declared limits |
+
 ## Hosts, and where each verification ran
 
 **2026-12-02, session 101 — the build is in CI and the image comes from GHCR.**

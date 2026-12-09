@@ -10533,3 +10533,51 @@ running it every session rather than trusting the status quo.
 host-side, with its own credential and a cooldown — small, provable by killing the
 stack on purpose. The 1 000-day demography (programme unit 5's clause) stays queued
 behind a working CI.
+
+## Session 139 — the silence has a watcher, and a message id is the proof (2026-12-09)
+
+Session 137 fixed the *cause* of the 44 minutes (a credential restored before the pull,
+a healer that sees a unit with no containers) and left the *silence* open, declared as
+the next unit. This session built that half: `/storage/docker/bin/world-watch.sh`, from
+[`scripts/host/world-watch.sh`](./scripts/host/world-watch.sh), run every five minutes
+by `world-watch.timer` on the game host, probing the published `/api/health` and
+speaking on Telegram with a credential that lives on that host and nowhere in the tree.
+Recorded in [`docs/ops/game-host.md`](./docs/ops/game-host.md) §4 with the delivery
+table (a real `message_id`, the suppression while down, the one recovery line).
+
+The shape of it is a decision, not an implementation detail:
+
+**D56 — a watcher belongs on the watched machine, with its own credential, and it only
+reports (binding, 2026-12-09).** The alert must not travel through the thing it watches:
+`apps/server/src/alerts.ts` speaks through the MCP gateway and a dead server sends
+nothing, so the probe is **host-side** and **independent of the stack** (no `After=` or
+`BindsTo=` on the compose unit — it must run while the world is down). Its credential is
+a root-only file outside the repository (`alert.env`, mode 600), the same pattern as
+`registry-auth.json` and `rclone.conf`, and it is handed to curl through `--config -` so
+the token never enters `argv`; only the message id is ever logged. It **only reports**:
+recovery is `dockerctl heal`'s job, and a watcher that also acted would be a second
+unreviewed healer. And a watcher that can fail a boot is worse than the fault it
+watches, so every probe and every send is bounded and the script always exits 0.
+
+Two consequences follow, and are declared rather than discovered later: one line per
+**episode** (two consecutive failed probes, then at most one repeat per six hours,
+one recovery line), and the honest edges — a world that answers while the tick is
+stopped is not detected (a paused world is legitimate, a quiet one goes twenty minutes
+without an event), and a game host that is off cannot report that it is off.
+
+**Measurement verdict of this session (declared).** No build and no suite: CI is
+billing-refused for the fifth session (`48259080409`, 3 s, no step executed), and no
+TypeScript changed. The proof this unit owes is on the host and is real: `world up` →
+silent; one failed probe → `1/2, not yet an outage`; the second → **one** Telegram line,
+`delivered message_id:37626`; a third → `quiet for another 6 h`; the probe answering
+again → **one** recovery line with `tick`/`events`/unit state; again → silent; the
+installed unit → `Result=success`, `ExecMainStatus=0`; `list-timers` → NEXT 09:27:01.
+The down arm was a closed port, not an invented outage — the same discipline as
+session 137's guard.
+
+**Next unit.** The watcher was the last item of the S9/S10 operational debt that a host
+can prove. What remains is the 1 000-day demography (programme unit 5's clause): it is
+priced at ≈ 4 h of CPU (D54/§session 137) and belongs to a CI job or an idle host
+window, neither of which exists today. If a session opens without either, it takes a
+**code** unit and declares it unverified, rather than idling again; the audits and the
+live reading are no longer a substitute for a unit.
