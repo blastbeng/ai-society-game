@@ -255,6 +255,49 @@ export const WORLD = {
   JOURNAL_TAIL_ENTRIES: 128,
 
   /**
+   * How many rows of the decision journal one save may re-encode, from the
+   * plaintext form a world written before session 134 has to the gzip that
+   * session 134 writes.
+   *
+   * The durable cost of a world is its journal (382 MB of 433 MB measured on the
+   * deployed world), and every row written since session 134 is already gzip.
+   * The history before it is not, and SQLite never shrinks a page by itself:
+   * the rows have to be *rewritten* smaller, and `VACUUM INTO` (which the backup
+   * already takes) is what makes the freed pages real on disk. Rewriting them
+   * all at once at boot is exactly the memory and CPU spike §8 spent session 118
+   * removing, so the re-encode is spread over saves: a window of rows per save,
+   * behind a cursor that is a row of `settings`, so a boot continues where the
+   * last one stopped instead of rescanning a 382 MB record.
+   *
+   * It is a *storage* budget: it never touches how many entries the world keeps,
+   * and a row that a gzip cannot shrink is left as it is and never looked at
+   * twice. The window is read in chunks the pass can be stopped between (an
+   * entry is up to 231 kB), so the clock below lands on a boundary and a pass
+   * always reclaims something.
+   */
+  JOURNAL_RECLAIM_ROWS: 512,
+
+  /**
+   * The wall-clock ceiling of one such pass, in milliseconds.
+   *
+   * The pass runs inside a save, on the thread that also steps the world, so it
+   * must be interruptible: `JOURNAL_RECLAIM_ROWS` bounds the window of rows it
+   * may walk and this bounds the time it may spend on it — whichever ends first.
+   * The cursor moves to the last row actually examined, so a pass cut short by
+   * the clock loses no work: the next save starts at the row after it.
+   *
+   * It is the point at which the pass stops *looking for one more chunk*, not a
+   * hard stop: the read and the gzip of a chunk are the unit it is interrupted
+   * between (an entry is up to 231 kB), so a pass costs one chunk beyond the
+   * clock. Measured on the game host (`scripts/measure-journal-reclaim.ts`, the
+   * deployed journal's shape: 15 099 rows, 24.6 kB each): **mean 294 ms, worst
+   * 579 ms per pass, 421 passes, 124 s of CPU in total** to take the record from
+   * 378.9 MB to 7.8 MB. That is 3 % of a 10 s save interval, and it is a save
+   * that took a third of a second longer — never a world that stutters.
+   */
+  JOURNAL_RECLAIM_MS: 120,
+
+  /**
    * Snapshots kept in the cloud, in `history/`.
    *
    * A history is what makes a torn or poisoned "latest" recoverable: the newest

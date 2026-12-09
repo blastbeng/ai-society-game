@@ -14,7 +14,7 @@ import {
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { McpClient, loadMcpConfig, type McpConfig } from '@ais/mcp';
-import { Store, freezeDatabase, loadAppSecret, type UserRow, type WorldRow } from './db';
+import { Store, freezeDatabase, loadAppSecret, type JournalReclaim, type UserRow, type WorldRow } from './db';
 import { Backup, backupOptions } from './backup';
 import { AdminAlerts } from './alerts';
 import { Deliberator } from './deliberate';
@@ -530,10 +530,37 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   /** Per world: the interval it is living by, and when it was last written. */
   const intervals = new Map<string, number>();
   const savedAt = new Map<string, { at: number; tick: number; cost: number }>();
+  /**
+   * What the last pass over the journal's plaintext history did, per world.
+   *
+   * The loop that runs it lives here (a save is the only place that may spend
+   * storage time), so the numbers it produces are kept beside the save ledger
+   * and published in `/api/status`: how far the rewrite has walked, how many
+   * rows it made smaller and how many bytes it took out of the `entry` column.
+   * It is the only way to see, from outside, that the 382 MB of history the
+   * deployed world carried is going down instead of only growing slower.
+   */
+  const reclaimed = new Map<string, JournalReclaim>();
   const intervalOf = (id: string): number => intervals.get(id) ?? saveFloorMs;
   const saveNow = (rt: WorldRuntime): void => {
     const before = diskWritten();
     applySavedWorld(store, rt);
+    /**
+     * The journal's own history, a window at a time (session 136).
+     *
+     * Rows written before session 134 are plaintext and every one of them is
+     * durable cost; the rewrite is spread over saves so no boot and no save
+     * spikes (`Store.reclaimJournal`, `WORLD.JOURNAL_RECLAIM_ROWS` /
+     * `_MS`). It is maintenance of storage: it reads and writes the journal
+     * table only, never the state, and a failure to rewrite a row is a smaller
+     * file the world did not get — never a reason for a save to fail.
+     */
+    try {
+      reclaimed.set(rt.row.id, store.reclaimJournal(rt.row.id, {
+        rows: WORLD.JOURNAL_RECLAIM_ROWS,
+        ms: WORLD.JOURNAL_RECLAIM_MS,
+      }));
+    } catch { /* the next save retries from the cursor that was last committed */ }
     const after = diskWritten();
     const at = Date.now();
     ledger.push({ at, bytes: after });
@@ -725,6 +752,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         lastSaveMb: Number(((savedAt.get(rt.row.id)?.cost ?? 0) / 1_000_000).toFixed(1)),
         // The world's whole journal, not the window a boot holds in memory.
         journalEntries: journalTotal(rt),
+        /**
+         * The history the world already carried before it was written
+         * compressed, being rewritten a window at a time (`reclaimed` above).
+         * `to`/`rows` is the position in the record, `bytesSaved` the bytes the
+         * `entry` column has given back since this process started, `done` the
+         * end of the record — after which nothing here moves again, because
+         * every new entry is written gzip already.
+         */
+        journalReclaim: reclaimed.get(rt.row.id) ?? null,
       },
       will: (() => {
         const status = deliberator.status(journalTotal(rt), rt.sim.policy);

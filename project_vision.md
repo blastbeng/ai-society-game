@@ -10321,3 +10321,87 @@ CI later. The instant GitHub Actions is unblocked, the next push rebuilds and re
 images through the sanctioned pipeline; `:latest` will then move to whatever newer commit CI
 succeeds on. The remaining debt is unchanged from session 134: the 15 099 plaintext journal rows
 are still uncompressed (forward-only boundary), and the reclaim is its own unit.
+
+## Session 136 — the journal's plaintext history is rewritten a window at a time (2026-12-09)
+
+**What this session is.** The unit session 134 declared and left open: the **15 099 plaintext rows**
+that made `decision_journal` 382 MB of the durable world's 433 MB are rewritten as gzip, a budgeted
+window per save. Nothing in the simulation changed; the storage of the record did, and the record is
+the same record.
+
+**Why it needed its own unit.** Session 134 compressed what the world *writes from now on* and said
+why the history was untouched: rewriting 15 099 rows (382 MB) at boot is exactly the memory and CPU
+spike session 118 had spent a session removing. But SQLite never shrinks a page by itself. A row
+rewritten smaller frees bytes *inside a page*, and those pages become a smaller **file** only when
+`VACUUM INTO` writes one — which the backup already does every `BACKUP_SNAPSHOT_SECONDS`. So the
+reclaim is not a migration and not a boot step: it is **maintenance of the journal's own table**,
+spread over the saves the world already takes.
+
+**D53 — storage maintenance is a budgeted window inside a save, behind a durable cursor (binding,
+2026-12-09).** `Store.reclaimJournal(worldId, { rows, ms })` walks at most
+`WORLD.JOURNAL_RECLAIM_ROWS` (512) rows of the record from a cursor kept in the `settings` table
+(`journal.reclaim.cursor.<world>`), reads them in chunks the pass can be interrupted between
+(`RECLAIM_CHUNK_ROWS` 32), stops at `WORLD.JOURNAL_RECLAIM_MS` (120 ms) at a chunk boundary, and
+commits what it did with the cursor moved to the last row examined. `saveNow`
+(`apps/server/src/app.ts`) calls it right after the state is written and **swallows a failure** — a
+smaller file the world did not get is never a reason a save fails — and
+`/api/status → writes.journalReclaim` publishes the last pass (`from`/`to`/`examined`/`reclaimed`/
+`bytesSaved`/`done`), so the reclaim is observable from outside instead of believed.
+
+Four properties, each a test (`apps/server/test/journal-reclaim.test.ts`, 7 tests):
+
+- **Lossless, and the digest does not move.** Every reader and the fold decode the cell, so the
+  state hash is a function of the entry's text; only the shape on disk changes. The test folds the
+  record before and after the rewrite and asserts the same string.
+- **Bounded, and it always does work.** The window bounds the rows, the clock bounds the time, the
+  chunk bounds the overshoot; the pass always finishes at least one chunk (the defect below).
+- **It resumes, and it never looks at a row twice.** The cursor is a row of `settings` written in the
+  same transaction as the rewrites it accounts for: a boot continues where the last save stopped
+  instead of walking a 382 MB record to find nothing to do, and a row a gzip cannot shrink is passed
+  over once.
+- **Nothing is cut.** The record's length never changes; only `typeof(entry)` does.
+
+**The defect the measurement found, and what it changed.** The first design read a whole window (up
+to 512 rows, ~12 MB of 24.6 kB entries) and then asked the clock *inside* the read: on a disk-backed
+database that pass spent its whole budget reading and reclaimed **~2 rows a minute** (cursor 1343
+after 10 minutes, measured). The read of a row's body is the cost, and a pass whose clock ran out
+while reading advances the cursor by nothing. The pass now reads and is interrupted in **chunks of
+32**, so the clock lands on a boundary and the minimum unit of work is one chunk. This is the kind
+of thing only a measurement says; reading the code would have said the budget was respected.
+
+**Measured** (game host, throwaway `node:22-bookworm-slim` capped at 2 CPUs / 2 GB, live database on
+a **tmpfs** and the `VACUUM INTO` copies on the SSD — the deployment's own arrangement;
+`npx tsx scripts/measure-journal-reclaim.ts --dir /db/run --snap-dir /m/run`, the deployed journal's
+shape: 15 099 rows, 24.6 kB each):
+
+| number | before | after |
+| --- | --- | --- |
+| `entry` column (`length(CAST(entry AS BLOB))`) | **371.4 MB** | **6.9 MB** (**−98.1 %**) |
+| the file the backup uploads (`VACUUM INTO`) | **378.9 MB** | **7.8 MB** (**−97.9 %**) |
+| rows still `text` | 15 099 | **0** |
+| digest of the record (the fold a boot continues from) | — | **unchanged** |
+| `PRAGMA integrity_check` of the rewritten database | — | **ok** |
+
+Cost: **421 passes** (one save each), mean **294 ms** and worst **579 ms** per pass — one chunk past
+the 120 ms clock, which is what "stop at a chunk boundary" means — **124 s of CPU in total** to walk
+the whole history (122 rows/s). At the deployed world's save cadence the history is fully reclaimed
+in hours, not in a boot.
+
+**Verdicts of the audit.** **Kept**: the cell's two shapes and `encodeJournalCell`/`decodeJournalCell`
+(session 134), the fold over the decoded text, `VACUUM INTO` as the only thing that makes a freed page
+a smaller file. **Rewritten**: the pass itself, once, after the measurement above — window read →
+chunked read, clock inside the read → clock between chunks. **Added**: `reclaimJournal` + its
+`JournalReclaim` record, two documented parameters, the seven tests, the measurement script, the
+status field. **Deleted**: nothing. No schema migration: the cursor is a `settings` row.
+
+**What this session does not do (declared, not hidden).** It does not run on the deployed world from
+here (CI is billing-refused and the running stack was not touched), so the numbers above are the
+deployed journal's **shape** reproduced in a container, not the deployed file itself; the next deploy
+carries the code and the first saves begin the rewrite on the real record. It does not reclaim the
+`memory.db` or the dated snapshot history (they are other files with their own cost), and it does not
+touch the WAL's own 16 MB ceiling. Nothing in the simulation changed.
+
+**Next unit.** The programme's unit 5 still owes its clause — *a curve that rises because the world
+changed* — and sessions 129/130 built the instrument and its two controls (`--old-cycle`,
+`--old-milk`) without the run. The next session is that **1 000-day controlled demography across ≥2
+seeds with the ask arm**, which is measurement, not mechanism; the storage line is closed.

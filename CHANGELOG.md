@@ -11,6 +11,30 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Added (2026-12-09, session 136 — **verified on the game host, in a throwaway container, CI
+  billing-blocked**): **the journal's plaintext history is rewritten as gzip a budgeted window at a
+  time, so the record the world keeps actually gets smaller.** Session 134 compressed what the world
+  *writes from now on* and declared the 15 099 pre-existing plaintext rows (382 MB of the durable
+  433 MB) its next unit. The missing piece was not a migration: SQLite never shrinks a page by
+  itself, so the history gets lighter only if it is **rewritten**, and only the backup's `VACUUM
+  INTO` turns the freed pages into a smaller file. `Store.reclaimJournal` (`apps/server/src/db.ts`)
+  walks at most `WORLD.JOURNAL_RECLAIM_ROWS` (512) rows per save from a cursor kept in the `settings`
+  table (`journal.reclaim.cursor.<world>`), reads them in chunks of 32 and stops at
+  `WORLD.JOURNAL_RECLAIM_MS` (120 ms) **between** chunks; `saveNow` calls it right after the state
+  is written and swallows a failure, and `/api/status → writes.journalReclaim` publishes the last
+  pass. The digest does not move — the fold hashes the decoded text — so the same seed + journal
+  still folds to the same hash. **Measured** on the deployed journal's shape (15 099 rows, 24.6 kB
+  each; live database on a tmpfs, `VACUUM INTO` copies on the SSD): `entry` column **371.4 MB → 6.9
+  MB (−98.1 %)**, the file the backup uploads **378.9 MB → 7.8 MB (−97.9 %)**, **0** rows left
+  `text`, **421 passes / 124 s of CPU** (mean 294 ms, worst 579 ms per save), digest unchanged,
+  `integrity_check ok`. **A defect the measurement found and the session fixed**: the first pass read
+  a whole window and then asked the clock *inside* the read, which on a disk-backed database
+  reclaimed **~2 rows a minute** (cursor 1343 after 10 minutes); the chunk boundary is the fix and
+  it is now a test. Gate: `npm run typecheck` (seven projects) exit 0; `journal-reclaim` 7/7;
+  `apps/server` suite **41/42 files, 308/315 tests, 0 failures**, the one file a vitest worker
+  timeout dropped (`digest`) re-run green with `journal-compression`+`journal-reclaim`+
+  `persistence` (**31 tests, 0 errors**); the server bundle builds from the patched tree
+  (3 005 129 B, `reclaimJournal` present). No schema migration: the cursor is a `settings` row.
 - Added (2026-12-09, session 134 — **verified on the game host, in a throwaway container, CI
   billing-blocked**): **the decision journal stores an entry's JSON gzipped when that is
   smaller, and reads it back to the byte.** The durable world measured 382 MB of 433 MB in
@@ -1472,6 +1496,101 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-09, session 136 — the journal's plaintext history is rewritten a window at a time (S9)
+
+**What was wrong.** The durable world measured **433 MB, of which 382 MB was the decision journal**
+(`decision_journal`: 15 099 rows, 24.6 kB average, 269 kB largest), and every one of those rows was
+a **JSON string**. Session 134 compressed what the world writes from now on and said in so many
+words why the history stayed as it was: rewriting it at boot is the memory and CPU spike session 118
+had spent a session removing. But the history also does not shrink by itself — **SQLite never gives
+a page back**, so a row rewritten smaller frees bytes inside a page and frees a *file* only when
+`VACUUM INTO` writes one, which the backup already does every `BACKUP_SNAPSHOT_SECONDS`. The
+forward-only boundary was therefore not a missing compression: it was a missing **maintenance loop**.
+
+**What was built.**
+
+- **A budgeted pass, not a migration** (`apps/server/src/db.ts`).
+  `Store.reclaimJournal(worldId, { rows, ms })` walks at most `WORLD.JOURNAL_RECLAIM_ROWS` (512) rows
+  of the record, encodes each text row with the same `encodeJournalCell` the append path uses, and
+  rewrites only the ones a gzip makes smaller. A row a gzip cannot shrink (a short entry would pay
+  the header) stays text and is passed over **once**, not every save.
+- **A cursor that survives a boot** (`journal.reclaim.cursor.<world>`, a row of `settings`, written
+  in the same transaction as the rewrites it accounts for). It is storage metadata: not in the
+  snapshot, not in the digest — a replay of the same seed and journal folds to the same hash with it
+  at any value. Without it, a boot would have to walk a 382 MB record to discover there was nothing
+  left to do.
+- **It lives inside the save that already exists.** `saveNow` (`apps/server/src/app.ts`) calls it
+  right after `applySavedWorld`, and **swallows a failure** — a smaller file the world did not get is
+  never a reason a save fails — and `/api/status → writes.journalReclaim` publishes the last pass
+  (`from`/`to`/`examined`/`reclaimed`/`kept`/`bytesSaved`/`rows`/`done`), so the reclaim is
+  observable from outside instead of believed.
+- **Two documented parameters**: `JOURNAL_RECLAIM_ROWS` 512 and `JOURNAL_RECLAIM_MS` 120, both in
+  `WORLD` with their meaning and their numbers beside them (README §4).
+- **Seven tests** (`apps/server/test/journal-reclaim.test.ts`): losslessness and the digest not
+  moving; the window as a ceiling; the clock landing on a chunk boundary; a kept row never
+  revisited; the cursor surviving a `Store` reopen; an empty record as a no-op; an already-compressed
+  row touched by no pass.
+
+**The defect the measurement found.** The first design read a whole window (512 rows, ~12 MB of
+24.6 kB entries) and only then asked the clock. On a **disk-backed** database that pass spent its
+whole budget inside the read and reclaimed **~2 rows a minute** (read from another container: the
+cursor sat at 1343 after ten minutes). The pass now reads **chunks of `RECLAIM_CHUNK_ROWS` (32)** and
+asks the clock *between* chunks, so the overshoot is one chunk and every admitted pass finishes at
+least one. Reading the code would have said the budget was respected; only the measurement said it
+was not.
+
+**Measured** (game host, throwaway `node:22-bookworm-slim` capped at 2 CPUs / 2 GB, the deployment's
+own arrangement reproduced: live database on a tmpfs, `VACUUM INTO` copies on the SSD;
+`npx tsx scripts/measure-journal-reclaim.ts --dir /db/run --snap-dir /m/run`, 15 099 rows of 24.6 kB):
+
+| number | before | after |
+| --- | --- | --- |
+| `entry` column (`length(CAST(entry AS BLOB))`) | **371.4 MB** | **6.9 MB** (**−98.1 %**) |
+| the file the backup uploads (`VACUUM INTO`) | **378.9 MB** | **7.8 MB** (**−97.9 %**) |
+| rows still `text` | 15 099 | **0** |
+| digest of the record | + | **unchanged** |
+| `PRAGMA integrity_check` after the rewrite | — | **ok** |
+
+Cost: **421 passes** (one save each), mean **294 ms**, worst **579 ms**, **124 s of CPU** in total
+(122 rows/s). One pass past the clock is expected and is what "stop at a chunk boundary" costs.
+
+**Verification.** CI is **billing-refused** (the runner says the account's payments failed), the
+fallback build host is unreachable, so — as in sessions 133–135 — the gate ran in a throwaway
+container on the game host: `npm run typecheck` (seven projects) **exit 0**; `apps/server`
+**41/42 files, 308/315 tests, 0 failures** (one file dropped by a vitest worker RPC timeout on the
+loaded host, re-run green with `journal-compression` + `journal-reclaim` + `persistence`:
+**31 tests, 0 errors**); `journal-reclaim` **7/7 in 2 147 ms**; the server bundle builds from the
+patched tree (`esbuild`, **3 005 129 B**, `reclaimJournal` present in the output). **Audits**:
+cap audit — the two new numbers are storage budgets like `JOURNAL_TAIL_ENTRIES` and a page, they
+bound a pass and never the record, and `countJournal` still reports the table's own length; sandbox
+audit — no simulation, API-surface or UI text changed, and the grep of
+`objective|quest|mission|victory|defeat|score|achievement|unlock|level up|game over|campaign|chapter|ending`
+still yields only the legitimate occurrences already annotated (a spawn `score`, comments asserting
+the absence); 2D-isometric, scale and art audits — **not applicable this session**: no file under
+`apps/web`, no renderer, no asset and no camera was touched. **Determinism** — the digest assertion
+is the proof: the fold hashes the decoded text, so the record folds to the same string before and
+after (and `digest.test.ts`/`persistence.test.ts` pass on the same change).
+
+**Verdicts.** **Kept**: `encodeJournalCell`/`decodeJournalCell` and the two shapes of a cell
+(session 134), the fold over the decoded text, `VACUUM INTO` as the only thing that turns a freed
+page into a smaller file. **Rewritten**: the pass itself, once, after the measurement above (window
+read → chunked read; clock inside the read → clock between chunks). **Added**: `reclaimJournal` + its
+`JournalReclaim` record, the cursor, the chunk, the two parameters, the seven tests, the measurement
+script, the status field. **Deleted**: nothing.
+
+**What this session does not do (declared, not hidden).** It does **not** touch the deployed world:
+CI is billing-refused, so nothing was deployed and the running stack was not restarted. The numbers
+are the deployed journal's **shape** reproduced in a container, not the deployed file; the next
+deploy carries the code and the first saves begin rewriting the real record (hours, not a boot, at
+the world's save cadence). It does not reclaim `memory.db` or the dated snapshot history (other files
+with their own cost) and it does not touch the WAL's 16 MB ceiling. Nothing in the simulation
+changed.
+
+**Next unit.** The programme's unit 5 still owes its clause — *a curve that rises because the world
+changed* — with the instrument and both controls already built (sessions 129/130: `--old-cycle`,
+`--old-milk`). The next session is that **1 000-day controlled demography across ≥2 seeds with the
+ask arm**: measurement, not mechanism. The storage line is closed.
 
 ### 2026-12-08, session 129 — a nursing body's cycle returns from her own store, and the weaning is only its ceiling (unit 5)
 

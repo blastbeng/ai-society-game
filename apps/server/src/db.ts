@@ -115,6 +115,49 @@ export function decodeJournalCell(cell: JournalCell): string {
   return typeof cell === 'string' ? cell : gunzipSync(Buffer.from(cell)).toString('utf8');
 }
 
+/**
+ * The `settings` row that holds how far the journal's re-encode has walked.
+ *
+ * It is a row and not a field of the runtime because it is a fact about the
+ * *table*, not about the world: a boot that began at 0 would rescan the whole
+ * record before it could say there was nothing left to do. It is storage
+ * metadata — it is not in the snapshot and it is not in the digest, so a replay
+ * of the same seed and journal produces the same state hash with it at any value.
+ */
+const JOURNAL_RECLAIM_CURSOR = 'journal.reclaim.cursor';
+
+/**
+ * How many rows of the journal one read of a reclaim pass takes at a time.
+ *
+ * It is not a knob: it is the granularity at which the pass can be *stopped*, and
+ * it exists because a row can be 231 kB. A pass reads rows in chunks and asks the
+ * clock between them, so the worst the clock can be overshot by is one chunk
+ * (~7.4 MB read, ~0.3 s of gzip of the largest entries) and a pass that was
+ * admitted always finishes at least one — the alternative, measured on the game
+ * host, is a pass that spends its whole budget reading and reclaims nothing.
+ */
+const RECLAIM_CHUNK_ROWS = 32;
+
+/** What one budgeted pass over the journal's plaintext history did. */
+export interface JournalReclaim {
+  /** The row window the pass set out to walk: `[from, to)`. */
+  from: number;
+  /** Where the next pass starts (the row after the last one examined). */
+  to: number;
+  /** Plaintext rows read. */
+  examined: number;
+  /** Rows whose text was replaced by a smaller gzip. */
+  reclaimed: number;
+  /** Rows left as text on purpose, because a gzip of them would be larger. */
+  kept: number;
+  /** Bytes the `entry` column lost: the text it held against the gzip it holds. */
+  bytesSaved: number;
+  /** Rows the record holds in all (its length, never a page). */
+  rows: number;
+  /** True when the pass reached the end of the record. */
+  done: boolean;
+}
+
 function readSeedHashes(path: string | undefined): Record<string, string> {
   if (!path || !existsSync(path)) return {};
   try {
@@ -694,6 +737,103 @@ export class Store {
   countJournal(worldId: string): number {
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM decision_journal WHERE world_id = ?').get(worldId) as unknown as { n: number };
     return row?.n ?? 0;
+  }
+
+  /**
+   * Rewrite one budgeted window of the journal's plaintext rows as gzip.
+   *
+   * `appendJournal` writes an entry compressed when that is smaller (session
+   * 134), but a row written before that change is a JSON string, and SQLite
+   * never shrinks a page by itself: the history only gets lighter if it is
+   * **rewritten**, and only `VACUUM INTO` — which the backup already takes —
+   * turns the freed pages into a smaller file. This method is that rewrite, in
+   * slices small enough to live inside a save.
+   *
+   * Three properties make it safe to call on every save:
+   *
+   * - **The digest does not move.** `foldJournal` and every reader decode the
+   *   cell (`decodeJournalCell`), so the state hash is a function of the entry's
+   *   text — the same bytes before and after. Only the storage changes.
+   * - **It resumes, and it never looks at a row twice.** The cursor is a row of
+   *   `settings` (`JOURNAL_RECLAIM_CURSOR`), written in the same transaction as
+   *   the rewrites it accounts for: a crash between them replays one window,
+   *   which is idempotent, and a boot continues where the last save stopped
+   *   instead of walking a 382 MB record to find nothing to do. A row a gzip
+   *   cannot shrink (a short entry would pay the header and save nothing) stays
+   *   text and is passed over once, not every save.
+   * - **It is bounded twice, and it always does work.** At most
+   *   `budget.rows` rows are examined and the pass stops at `budget.ms`; the
+   *   caller (`saveNow`) passes `WORLD.JOURNAL_RECLAIM_ROWS` /
+   *   `WORLD.JOURNAL_RECLAIM_MS`, both documented. The record is read in chunks
+   *   of `RECLAIM_CHUNK_ROWS` and the clock is consulted **between** chunks, not
+   *   inside one: an entry is up to 231 kB, so the read of a window is part of
+   *   its cost, and a pass whose clock ran out while reading its first rows
+   *   would advance the cursor by nothing — measured on the game host, that is a
+   *   pass of `~2 rows/minute`, an hour to walk a window. The chunk makes the
+   *   overshoot bounded (32 rows) and the pass always finishes at least one.
+   *
+   * The record is never cut: this changes the *shape* of an entry on disk, never
+   * whether the world still has it.
+   */
+  reclaimJournal(worldId: string, budget: { rows: number; ms: number }): JournalReclaim {
+    const startedAt = Date.now();
+    const window = Math.max(1, Math.floor(budget.rows));
+    const ms = Math.max(0, budget.ms);
+    const rows = this.countJournal(worldId);
+    const held = Number(this.getSetting(`${JOURNAL_RECLAIM_CURSOR}.${worldId}`));
+    const from = Number.isFinite(held) ? Math.max(0, Math.min(rows, Math.floor(held))) : 0;
+    const stop = Math.min(rows, from + window);
+    const out: JournalReclaim = {
+      from, to: from, examined: 0, reclaimed: 0, kept: 0, bytesSaved: 0, rows, done: from >= rows,
+    };
+    if (stop <= from) return out;
+    /**
+     * The chunk's *shape* first, payload second: rows already compressed are not
+     * materialised, and `typeof(entry)` is enough to tell the two apart. The row
+     * body is fetched only for the rows that are text — exactly the ones being
+     * fixed — so the read of a chunk is one index range plus what it rewrites.
+     */
+    const shapes = this.db.prepare(`
+      SELECT seq, typeof(entry) AS ty FROM decision_journal
+      WHERE world_id = ? AND seq >= ? AND seq < ? ORDER BY seq
+    `);
+    const fetch = this.db.prepare('SELECT entry FROM decision_journal WHERE world_id = ? AND seq = ?');
+    const rewrite = this.db.prepare('UPDATE decision_journal SET entry = ? WHERE world_id = ? AND seq = ?');
+    let at = from;
+    this.db.exec('BEGIN');
+    try {
+      while (at < stop) {
+        const chunk = shapes.all(worldId, at, Math.min(stop, at + RECLAIM_CHUNK_ROWS)) as unknown as
+          Array<{ seq: number; ty: string }>;
+        if (!chunk.length) break;
+        for (const shape of chunk) {
+          at = shape.seq + 1;
+          if (shape.ty !== 'text') continue;
+          const row = fetch.get(worldId, shape.seq) as unknown as { entry: string } | undefined;
+          // A text row reads as its own JSON string; any other shape is not this
+          // pass's business (a value written by a future version is left alone).
+          if (!row || typeof row.entry !== 'string') continue;
+          out.examined++;
+          const gz = encodeJournalCell(row.entry);
+          if (typeof gz === 'string') {
+            out.kept++;
+          } else {
+            rewrite.run(gz, worldId, shape.seq);
+            out.reclaimed++;
+            out.bytesSaved += Buffer.byteLength(row.entry, 'utf8') - gz.length;
+          }
+        }
+        if (Date.now() - startedAt >= ms) break;
+      }
+      this.setSetting(`${JOURNAL_RECLAIM_CURSOR}.${worldId}`, String(at));
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    out.to = at;
+    out.done = at >= rows;
+    return out;
   }
 
   /**

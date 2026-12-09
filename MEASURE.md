@@ -7,6 +7,78 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 136 — the journal's plaintext history is rewritten a window at a time (2026-12-09)
+
+- **Unit of work.** The boundary session 134 declared: the 15 099 plaintext rows of
+  `decision_journal` (382 MB of the durable 433 MB) are rewritten as gzip, a budgeted window per
+  save, so the record the world keeps gets smaller instead of stopping growing. Files touched:
+  `apps/server/src/db.ts` (`reclaimJournal` + its `JournalReclaim` record + the `settings` cursor +
+  the 32-row chunk), `apps/server/src/app.ts` (the call in `saveNow`, the status field),
+  `packages/world/src/params.ts` (two documented numbers), a new
+  `apps/server/test/journal-reclaim.test.ts` (7 cases) and `scripts/measure-journal-reclaim.ts`.
+  No schema migration: the cursor is a row of `settings`, so an older database simply starts at 0.
+- **The property that must not move, and how it was held.** The world's digest is the fold of the
+  *decoded* entries, so a rewrite that changes only the stored shape cannot move it. Proved three
+  ways: the fold asserted equal before and after a rewrite (`journal-reclaim.test.ts`), the
+  unchanged `digest.test.ts` and `persistence.test.ts` on the same tree, and `PRAGMA
+  integrity_check` on the rewritten database (`ok`).
+- **The defect the measurement found.** The first design read a whole 512-row window (~12 MB of
+  24.6 kB entries) and then consulted the clock *inside* the read. On a **disk-backed** database
+  that pass spent its budget before it could rewrite anything: read from another container, the
+  cursor sat at **1343 after 10 minutes** — roughly **2 rows a minute**, an hour to walk one window.
+  The fix is `RECLAIM_CHUNK_ROWS` (32) with the clock consulted **between** chunks: the overshoot is
+  one chunk and every admitted pass finishes at least one. The `ms: 0` test now pins exactly that
+  (one chunk examined, `to` = 32, the next pass starts at 32).
+- **Measured** (game host, throwaway `node:22-bookworm-slim` capped at 2 CPUs / 2 GB, the
+  deployment's arrangement reproduced: live database on a **tmpfs**, `VACUUM INTO` copies on the
+  SSD; `npx tsx scripts/measure-journal-reclaim.ts --dir /db/run --snap-dir /m/run` on the deployed
+  journal's shape — 15 099 rows, 24.6 kB each):
+
+  | number | before | after |
+  | --- | --- | --- |
+  | `entry` column (`length(CAST(entry AS BLOB))`) | **371.4 MB** | **6.9 MB** (−98.1 %) |
+  | the file the backup uploads (`VACUUM INTO`) | **378.9 MB** | **7.8 MB** (−97.9 %) |
+  | rows still `text` | 15 099 | **0** |
+  | digest of the record | — | unchanged |
+  | `PRAGMA integrity_check` | — | `ok` |
+
+  Cost: **421 passes**, mean **294 ms**, worst **579 ms**, **124 s of CPU** in total (122 rows/s).
+  A first attempt measured on a *disk-backed* database is the reason the chunk exists; it was not
+  kept because a deployment's live file is a tmpfs and the disk case is the pathological one.
+- **Verification (game host, throwaway container; CI billing-refused — every push job refused with
+  *"recent account payments have failed…"*; the fallback build host unreachable, `No route to
+  host`).** `npm run typecheck` (all seven projects) **exit 0**; `apps/server` **41/42 files,
+  308/315 tests, 0 failures**, the one file a vitest worker `onTaskUpdate` RPC timeout dropped
+  (`digest.test.ts`) re-run together with `journal-compression` + `journal-reclaim` +
+  `persistence` — **4 files, 31 tests, 0 errors, exit 0**; the new file alone **7/7 in 2 147 ms**.
+  Server bundle built from the patched tree with `esbuild`: **3 005 129 B**, `reclaimJournal`
+  present in the output (the earlier doubt about it was `ls` in the container reporting UTC).
+- **Cap audit.** The added code introduces no cap and no truncation: `JOURNAL_RECLAIM_ROWS` (512)
+  and `JOURNAL_RECLAIM_MS` (120) bound **one pass**, exactly as `JOURNAL_TAIL_ENTRIES` bounds what a
+  boot holds and `CHRONICLE_PAGE_ROWS` bounds one payload; `countJournal` still answers with the
+  table's own length, the cursor never shortens the record, and `RECLAIM_CHUNK_ROWS` (32) is a
+  granularity of interruption, not a limit on rows read per pass. The only `slice(` the diff adds is
+  on a **string** in the measurement script (`PROSE.slice`, building a realistic entry), never on a
+  collection of state.
+- **Sandbox audit.** The diff adds no occurrence of
+  `objective/quest/mission/victory/defeat/score/achievement/unlock/level up/game over/campaign/chapter/ending`
+  (checked on the added lines of `apps/server/src`, `packages/world/src`, `scripts`,
+  `apps/server/test`: zero). The whole-tree grep still returns only the pre-existing, annotated
+  occurrences (`window`, `requestAnimationFrame`, `transmission`, `question`, `pending/sending`,
+  and the `score` that is a **spawn score** plus three comments asserting that nothing here is a
+  score). No UI element, no state machine and no API surface changed.
+- **2D-isometric / scale / art audits.** Not applicable and declared so: no file under `apps/web`,
+  no renderer, no camera, no sprite, no shadow and no asset was touched, so the gates of the
+  previous sessions stand unchanged.
+- **Deploy.** None: CI is billing-refused and the session did not touch the running stack. The
+  numbers are the deployed journal's shape in a container, not the deployed file; the next deploy
+  carries the code and the first saves start the rewrite.
+- **Verdicts.** **Added**: `reclaimJournal`, `JournalReclaim`, the `settings` cursor, the chunk, the
+  two `JOURNAL_RECLAIM_*` numbers, the status field, 7 tests, the measurement script. **Rewritten**:
+  the pass once, after the measurement (window read → chunked read). **Kept**: the cell's two shapes,
+  `encodeJournalCell`/`decodeJournalCell`, the fold over decoded text, `VACUUM INTO` as the only
+  thing that makes a freed page a smaller file. **Deleted**: nothing.
+
 ### Session 134 — the decision journal is stored compressed, losslessly (2026-12-09)
 
 - **Unit of work.** The declared next unit of README §8: the durable world is 433 MB of which
