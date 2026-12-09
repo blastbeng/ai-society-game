@@ -144,7 +144,7 @@ costly) and the band is not worse for it (seed 1234: 21 living / 6 born / 1 dead
 were adapted (every one a draw-dependent precondition read through the world's own
 predicate); the climate test now compares person by person, where the means had hidden 17
 of 18 bodies colder. **Verified on the fallback build host** (CI billing-refused, run
-`48259080409`, 3 s): typecheck `EXIT=0` across seven projects, the ten affected files
+`48280676212`, 5 s): typecheck `EXIT=0` across seven projects, the ten affected files
 **147 tests / 0 failed / 207.89 s** on the exact committed tree, the full suite when the
 fixes landed **143 files / 1 519 tests**. Idle run: tick **250 199.999 → 250 839.550**,
 chronicle **26 429 → 26 541** with nobody logged in. See `MEASURE.md` §"Session 140".
@@ -661,6 +661,19 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   [`MEASURE.md`](./MEASURE.md#session-139--the-watcher-that-says-the-world-is-down-2026-12-09).
   The next session that touches `packages/` or `apps/` owes the suite again, and cannot
   get a green baseline until the billing block is lifted.
+- **2026-12-09 (session 140): CI is still refused, and this session owes the suite — so
+  it was staged on the fallback build host.** The run on `0c804f4` (`48261400584`) failed
+  at 3 s with the same billing annotation, and this commit's own push
+  (`cefee51`, run **`48280676212`**) failed at 5 s, no job started. Unlike sessions
+  137–139 this unit **does** touch `packages/world`, so the owed evidence is a real
+  run at the declared tier: `npm run typecheck` **EXIT=0** across the seven projects on
+  the exact tree the commit carries (the twelve changed files checksummed against the
+  host's copy, `md5sum -c` all OK), the ten draw-affected files **10 files / 147 tests /
+  0 failed / 207.89 s**, and the full suite when the fixes landed **143 files /
+  1 519 tests / 0 failed**. Tables in
+  [`MEASURE.md`](./MEASURE.md#session-140--a-band-is-a-sample-of-a-population-not-one-of-a-handful-of-templates-2026-12-09).
+  The baseline of record is still the last green CI run; nothing here is a substitute
+  for it, and the block is on the owner's account, not on the tree.
 
 ## 3. Environment
 

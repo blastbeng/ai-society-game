@@ -10665,7 +10665,7 @@ pass: the climate test compared **means** (36.663 °C vs 36.604 °C) while **17 
 were colder**; it now compares person by person.
 
 **Measurement verdict of this session (declared).** CI is billing-refused (run
-`48259080409`, 3 s, no step executed), so the tier is the **fallback build host**
+`48280676212`, 5 s, no job started), so the tier is the **fallback build host**
 the fallback build host (README §7): `npm run typecheck` across the seven projects **EXIT=0**;
 the ten draw-affected files re-run on the exact tree this session commits — **10 files,
 147 tests, 0 failed, 207.89 s** (the twelve changed files were checksummed against the

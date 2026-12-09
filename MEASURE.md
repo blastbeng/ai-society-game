@@ -6471,7 +6471,7 @@ differently. Each was adapted to the *world's own* predicate rather than to a co
 | `…/determinism.test.ts` | the new band test above |
 
 **Verification** (the fallback build host, the tier declared in README
-§7 — CI is billing-refused, run `48259080409`, 3 s, no step executed):
+§7 — CI is billing-refused, run `48280676212`, 5 s, no job started):
 
 | Check (session 140) | Result |
 | --- | --- |
