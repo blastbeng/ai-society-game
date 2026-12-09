@@ -7780,3 +7780,26 @@ a picture encoded for no socket, a string rebuilt for a record that has not chan
 lexicon rescanned per record — is a defect with the same priority as a wrong number. This
 is **capability, not content** (Rule Zero): it adds no rule, no number, no behaviour; it
 makes the same world cost less.
+
+### Session 141 — deploy, built on the fallback build host (2026-12-09)
+
+Owner-authorized (D59, `project_vision.md`), one-off, CI still billing-refused (run
+`48293077530`, 4 s, 0 steps). Built on `192.0.2.12`, deployed to `192.0.2.10`:
+
+| Step | Evidence |
+| --- | --- |
+| committed tree exported | `git archive HEAD` → **568 files** in `~/ais-release-141` |
+| install | `npm ci --no-audit --no-fund` → **271 packages** |
+| build (CI's two commands) | `npm run build` → `index-CN6aOu7c.js` **1 208.66 kB** (gzip 376.33), `server.cjs` **2 999 881 B** |
+| images (native amd64, no QEMU) | server + web, tags `sha-bf5d90924a40…` + `:latest`, `arch=amd64`, `revision=bf5d90924a4074e800274c48ad9018687edccdde` |
+| push to GHCR | both `sha`+`latest` pushed from `.29`; login token on **stdin** (`--password-stdin`), **logged out after** |
+| deploy (`deploy.sh` unchanged) | manifest found, `:latest` pulled with the game host's read-only credential, revision=HEAD and arch checked, compose carried, unit restarted, health + running revision verified |
+
+**Result.** Both containers `bf5d90924a40`; `/api/health` `{"ok":true,"db":"ok","worlds":1}`;
+`/api/status` tick **251 811**, **26 720** events, digest `404b2f0eed168844`, `snapshots: 5`;
+served index `assets/index-CN6aOu7c.js`; world **not reset** (tick 251 755→251 811, events
+26 708→26 720). **The fix, measured live** with no browser open: `/proc/<pid>/stat` over 30 s =
+**568 ticks = 18.93 % of one core** (was **32.2 %** before the deploy), RSS **248 MB** (was
+388 MB). This is the post-deploy reading, on the production world, of the three changes of
+commit `2017598` — the body view the profile blamed is now skipped when `sockets.size === 0`.
+Not a CI run; the default stays CI→GHCR→deploy.

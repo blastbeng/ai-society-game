@@ -10728,3 +10728,46 @@ costs remain and are the next units: the **`JSON.stringify` of the 11.5 MB hot s
 save (79 ms)** is now the largest single expense and is untouched, and the **per-second `tick`
 payload still carries each body's full `techniques` list** (250 records per mind), which
 should be fetched on selection instead.
+
+### Session 141 — the owner-authorized deploy, built on the fallback build host (2026-12-09)
+
+**Decision D59 (owner-authorized, dated, one-off — not a new default).** GitHub Actions was
+still **billing-refused** (run `48293077530` on this commit's push: every job `failure` in
+**4 s with 0 steps executed**, `build`/`images` `skipped`), so CI published nothing and GHCR
+`:latest` still carried the session-140 commit. The owner explicitly asked to **compile the
+images on `192.0.2.12` and deploy to `192.0.2.10`**. For this deploy only:
+
+1. the **committed tree at HEAD** was exported (`git archive HEAD` → **568 files**) to
+   `/home/ops/ais-release-141` on the build host, never a working copy;
+2. `npm ci --no-audit --no-fund` (271 packages) then `npm run build` — the **same two
+   commands CI runs** — producing `apps/web/dist` (`index-CN6aOu7c.js`, **1 208.66 kB**,
+   gzip 376.33 kB) and `apps/server/dist/server.cjs` (**2 999 881 B**);
+3. the two `linux/amd64` images were built **natively on the x86 build host, no QEMU**,
+   tagged `sha-<commit>` and `:latest`, with
+   `org.opencontainers.image.revision=bf5d90924a4074e800274c48ad9018687edccdde` — the label
+   the deploy checks;
+4. both were **pushed to GHCR** from the build host with a `write:packages` token supplied on
+   **stdin** (`docker login --password-stdin`, never argv, never a log), which was **logged out
+   afterwards**; the token never reached the repository, the run log or a shell history;
+5. `scripts/deploy.sh` was used **unchanged**: it found the `sha-…` manifest, pulled `:latest`
+   on the game host with that host's own **read-only** credential (`DOCKER_CONFIG=/storage/.docker`,
+   no broad token needed there), **verified both images carry HEAD and `amd64`**, carried
+   `docker-compose.yml` into the stack, restarted `docker-compose@ai-society-game`, waited for
+   `/api/health`, and **verified the running container's revision equals HEAD**.
+
+**Result.** Both `game-server` and `game-web` run revision `bf5d90924a40`, `arch=amd64`;
+`/api/health` → `{"ok":true,"db":"ok","worlds":1}`; `/api/status` → tick **251 811**, **26 720**
+events, digest `404b2f0eed168844`, backup `snapshots: 5`. The world **was not reset**: the RAM
+tmpfs world continued (tick **251 755 → 251 811**, events **26 708 → 26 720**). The served index
+is the build from the build host (`assets/index-CN6aOu7c.js`). **The optimisation is now live:**
+with no browser open, `/proc/<pid>/stat` over 30 s on the new server read **568 ticks = 18.93 % of
+one core**, down from the pre-deploy **32.2 %**, RSS **248 MB** (was 388 MB) — the per-second body
+view the profile blamed is now skipped when `sockets.size === 0`.
+
+**What this does not prove, and the standing rule unchanged.** It is **not a CI run**: the tree
+it deployed (`bf5d909`) was verified end-to-end on the fallback build host in the same session
+(typecheck `EXIT=0`, **143 files / 1 519 tests / 0 failed / 262.32 s**), not by CI. **The default
+stays CI → GHCR → deploy**; this override was taken only because CI was refused by billing (not a
+red test) and only on the owner's explicit instruction, and it is recorded here so no future
+session mistakes it for the path of record. The instant GitHub Actions is unblocked, the next push
+rebuilds and republishes through the sanctioned pipeline.

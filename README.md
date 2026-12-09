@@ -1626,8 +1626,17 @@ scan 7.740 → 1.940 ms (3.99×)**. **Verified** (fallback host, `git archive 20
 `npm run typecheck` **`EXIT=0` on all seven projects**, whole suite **143 files / 1 519
 tests / 0 failed / 262.32 s**, no test adapted. **No deploy** (GHCR `:latest` cannot be
 rebuilt while CI is refused), so the "after" CPU is the sum of the hot spots the profile
-named that are now zero or memoised. The standing rule is now written down: **the game must
-stay lightweight and well optimised** (`project_vision.md` §"Session 141", and §8 below).
+named that are now zero or memoised. **The optimisation is now deployed** (owner-authorized,
+same session, D59 in `project_vision.md`): with CI still billing-refused the owner asked to
+compile on the **fallback build host `192.0.2.12`** and deploy to `192.0.2.10`. The
+committed tree was built with CI's own commands (native amd64, no QEMU), the two images pushed
+to GHCR (`sha-bf5d909…` + `:latest`, revision label = HEAD), and `scripts/deploy.sh` ran
+unchanged — both containers now run `bf5d90924a40`, `/api/health {"ok":true}`, the served
+bundle is `assets/index-CN6aOu7c.js`, the world was **not reset** (tick 251 755→251 811). Live
+CPU with no browser open is now **18.93 % of one core** (`/proc`, 568 ticks / 30 s), down from
+**32.2 %**, RSS **248 MB** (was 388 MB). Not a CI run; the default stays CI→GHCR→deploy. The
+standing rule is now written down: **the game must stay lightweight and well optimised**
+(`project_vision.md` §"Session 141", and §8 below).
 
 **Session 136 was verified on the game host, in a throwaway container (2026-12-09) —
 the last resort of §7, not CI.** The run on the pushed commit `26031d1`
