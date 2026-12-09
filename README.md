@@ -624,9 +624,10 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   [`MEASURE.md`](./MEASURE.md#session-138--the-audits-on-the-tree-and-the-live-world-and-the-two-stale-declarations-2026-12-09),
   all run without a build. The baseline therefore remains the last green CI run, and
   the next session that touches `packages/` or `apps/` owes the suite again.
-- **2026-12-09 (session 139): CI is still refused**, identically — the run on
-  `cc7e6a5` (`48259080409`) failed at 3 s with the same billing annotation on
-  `typecheck` and all four `test` shards, no step executed. This session's unit is a
+- **2026-12-09 (session 139): CI is still refused**, identically — at the start of the
+  session the run on `cc7e6a5` (`48259080409`) failed at 3 s with the same billing
+  annotation on `typecheck` and all four `test` shards, no step executed, and the
+  session's own push (`d222a05`, run `48261230920`) failed the same way in 5 s. This session's unit is a
   **shell script plus a systemd timer on the game host** and touches no TypeScript, so
   the suite was not staged anywhere; its evidence is the delivery table in
   [`docs/ops/game-host.md`](./docs/ops/game-host.md) §4 (a real Telegram message id, the
