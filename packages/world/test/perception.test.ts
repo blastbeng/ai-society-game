@@ -256,15 +256,19 @@ describe('a mother hears her child and goes to it', () => {
     child.goalX = child.x;
     const withMother = { mother: mother.energyKcal, child: child.energyKcal };
     stepBodies(world, [mother, child], 600, 30);
-    const fedGain = child.energyKcal - withMother.child;
     const motherCost = withMother.mother - mother.energyKcal;
 
     // The same child, the same half hour, alone: what it burns is what it has.
     const alone: Body = { ...child, energyKcal: withMother.child, motherId: 'gone', x: child.x, y: child.y };
     stepBodies(world, [alone], 600, 30);
-    expect(child.energyKcal).toBeGreaterThan(alone.energyKcal);
+    // A nursed child can still run a deficit — a newborn burns more than a
+    // breast gives — so the quantity to measure is the advantage the milk
+    // bought, not a gain: it ends the half hour with more than it would have
+    // had alone, and it has no more than its mother gave up.
+    const advantage = child.energyKcal - alone.energyKcal;
+    expect(advantage).toBeGreaterThan(0);
     expect(motherCost).toBeGreaterThan(0);
-    expect(fedGain).toBeGreaterThan(0);
+    expect(advantage).toBeLessThanOrEqual(motherCost);
   });
 
   it('does not answer a child she cannot hear, nor one she is already feeding', () => {

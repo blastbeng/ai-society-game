@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, CAMP, BodyWorld, campId, campOf, comersTo, currentCamp, decide, energyFraction, findSpawn,
-  foundedCamp, foundCamp, heldGround, holdersOf, nextPlace, noteStrain, openCamps, rehome,
+  BODY, CAMP, BodyWorld, ageYearsAt, campId, campOf, comersTo, currentCamp, decide, energyFraction,
+  findSpawn, foundedCamp, foundCamp, heldGround, holdersOf, nextPlace, noteStrain, openCamps, rehome,
   spawnBand, stepBodies,
 } from '../src/index';
 
@@ -130,7 +130,11 @@ describe('who takes a new ground is measured on the bodies and the ground', () =
     // Every adult fed, a set of them hungry: the ground is failing those and
     // feeding the rest. A child of a goer goes with the one who carried it.
     for (const body of bodies) body.energyKcal = 2_000;
-    const adults = bodies.filter((b) => b.motherId === null);
+    // A grown body is one old enough to hold a place — not one without a
+    // mother: the drawn band opens with children (session 140), and a child is
+    // not a holder whatever its line in the roster.
+    const grown = (b: (typeof bodies)[number]): boolean => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS;
+    const adults = bodies.filter((b) => b.motherId === null && grown(b));
     const hungry = adults.slice(0, Math.max(CAMP.SPLIT_MIN_HOLDERS, 4));
     for (const body of hungry) body.energyKcal = 0;
     const child = bodies.find((b) => b.motherId === hungry[0]!.id && !b.cause);
@@ -143,7 +147,7 @@ describe('who takes a new ground is measured on the bodies and the ground', () =
     for (const body of hungry) expect(came.goers).toContain(body);
     if (child) expect(came.goers).toContain(child);
     // A fed adult with no hungry mother does not walk off the ground feeding it.
-    const settled = bodies.find((b) => !came.goers.includes(b) && b.motherId === null);
+    const settled = bodies.find((b) => !came.goers.includes(b) && b.motherId === null && grown(b));
     expect(settled).toBeDefined();
     expect(came.goers.length).toBeLessThan(bodies.length);
   });
@@ -164,10 +168,15 @@ describe('who takes a new ground is measured on the bodies and the ground', () =
   it('is not a vote: the mover goes wherever it stands, even well fed', () => {
     const { world, bodies, camp } = bandOnItsGround();
     for (const body of bodies) body.energyKcal = 2_000;
-    const others = bodies.filter((b) => b !== bodies[0]);
+    // A mover and hungry holders: the drawn band opens with children as well
+    // (session 140), and a hungry child is a mouth carried, not a holder — the
+    // group that walks off has to be made of grown bodies or it is too small to
+    // found anything, which is a different sentence from "it is not a vote".
+    const mover = bodies.find((b) => ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS)!;
+    const others = bodies.filter((b) => b !== mover && ageYearsAt(b, 600) >= BODY.ADULT_AGE_YEARS);
     for (const body of others.slice(0, CAMP.SPLIT_MIN_HOLDERS + 1)) body.energyKcal = 0;
-    const came = comersTo(world, camp, bodies[0]!, bodies, 600);
-    expect(came.goers).toContain(bodies[0]!);
+    const came = comersTo(world, camp, mover, bodies, 600);
+    expect(came.goers).toContain(mover);
     expect(came.split).toBe(true);
   });
 });

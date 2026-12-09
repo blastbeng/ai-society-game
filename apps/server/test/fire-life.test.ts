@@ -104,6 +104,20 @@ describe('a front burns the ground it can reach, and then it is out', () => {
     // A front lit *on* the band's own ground: the people run from it, and the
     // fire is not a blowtorch that holds them in a ring of flame for days.
     rt.sim.fires = [spark(seed, x, y, tick, 'camp-fire')];
+    // A front is twenty-four heads standing on a ring, not one flame on the
+    // ignition tile: `heatHere` at the camp itself is zero in this geometry
+    // (session 140), so a test that lit the spark and watched the band proved
+    // nothing — nobody was ever under the fire. One of the band is put on a
+    // head's own tile, the premise is read off the same function the physiology
+    // reads, and only then does the loop measure what the reflex layer does.
+    const lit = rt.sim.fires[0]!;
+    const litShape = fireShape(lit);
+    const headAt = litShape.radii.indexOf(Math.max(...litShape.radii));
+    const victim = rt.sim.bodies.find((b) => !b.cause && b.motherId === null)!;
+    victim.x = lit.x + litShape.dirs[headAt]!.x * litShape.radii[headAt]!;
+    victim.y = lit.y + litShape.dirs[headAt]!.y * litShape.radii[headAt]!;
+    expect(fireHeatAt(rt.sim.fires, Math.round(victim.x), Math.round(victim.y), tick),
+      'the body was not put in the front: the test proves nothing').toBeGreaterThan(0);
     const events = [];
     // A body the fire is under has one answer and it is the same one the
     // physiology reads: it runs. Every body that the flame front reaches is
@@ -115,11 +129,23 @@ describe('a front burns the ground it can reach, and then it is out', () => {
     // is *within `BODY.DECISION_MINUTES`*, not "before the same tick".
     const standing = new Map<string, { since: number; most: number }>();
     for (let i = 0; i < 4 * DAY; i++) {
+      // Whether the front is under a body must be read at the minute the step
+      // *starts* from. The reflex layer answers inside the step, so a body that
+      // was in the flame when the step began has already stepped out of it when
+      // the step returns: read afterwards, the count stayed zero on a body that
+      // was demonstrably in the front, and the probe proved nothing (session 140
+      // — under this seed the whole front is spent within its first tenth of a
+      // minute, so there was no later minute in which to catch anybody).
+      const inFront = new Map<string, boolean>();
+      for (const body of rt.sim.bodies) {
+        if (body.cause) continue;
+        inFront.set(body.id, fireHeatAt(rt.sim.fires, Math.round(body.x), Math.round(body.y), rt.row.tick) > 0);
+      }
       events.push(...stepRuntime(rt));
       for (const body of rt.sim.bodies) {
         if (body.cause) continue;
+        if (inFront.get(body.id)) hot++;
         const burnt = rt.bodyWorld.heatHere(body.x, body.y) > 0;
-        if (burnt) hot++;
         if (!burnt || body.action === 'wander') {
           standing.delete(body.id);
           continue;

@@ -6410,6 +6410,149 @@ directory and the environment named in the row.
 | Idle run | nobody logged in: tick **249 463 → 249 504**, chronicle **26 345 → 26 352** across this session's window, digest moving — and this is the run the watcher watched (`world up` on every probe) |
 | Verdicts | **kept**: `apps/server/src/alerts.ts` (it is the right shape for a *live* server with a gateway). **added**: `scripts/host/world-watch.sh` + the two host units, because the alert must not travel through the thing it watches. **fixed (documentation)**: `docs/ops/game-host.md` §5 no longer says "nobody is told"; the item moved to §4 with its proof and its four declared limits |
 
+### Session 140 — a band is a sample of a population, not one of a handful of templates (2026-12-09)
+
+The unit was a defect the demography matrix had hidden, and the matrix is what found
+it. `makeBody` drew every property of the n-th body with
+`hash4(seed ^ 0xb0d1e5, index, n, 7)` — a hash that folds the seed, the ordinal and the
+channel into one accumulator by successive XORs. With all three small (a seed of 2, an
+ordinal in 0..17, a channel in 1..22) the inputs of one band overlap almost entirely
+with the inputs of the next, and the draw collapsed:
+
+| Measurement (before) | Value |
+| --- | --- |
+| seeds 2 and 3 | the same eighteen draws **up to a permutation** |
+| pairs among seeds 0..39 (780) | **20** exact multiset duplicates |
+| small seeds 0..79 with 12 of 18 on one side of a coin | **43 of 80** |
+| spread of women per band | mode on 12/18, a spike the binomial does not have |
+
+So an "eight-arm matrix" over seeds was not eight arms drawn from eight populations:
+the arms shared templates, and every demography verdict of sessions 129–139 stood on
+bands that were samples of a handful of shapes. That is a **measurement** defect, not a
+taste: the thing the harness exists to observe was not being drawn.
+
+**What was built.** `mix3(seed, ordinal, channel)` in
+[`packages/world/src/noise.ts`](./packages/world/src/noise.ts) folds the ordinal and the
+channel in **separate rounds**, each through a full avalanche (murmur3's finaliser), so
+`(seed 2, body 7, channel 1)` and `(seed 3, body 7, channel 1)` are unrelated and the sex
+of a body is unrelated to its age. `makeBody` now draws with it. Measured on the same
+day, on 4 000 seeds: **0** duplicate multisets among seeds 0..3999, p(female) **0.496**,
+sd of women per band **2.13** against the binomial's 2.12. The test that pins it is
+`packages/world/test/determinism.test.ts` §"draws a band from the seed, not from one of a
+handful of templates": no seed in 0..399 is a permutation of an earlier one, women/bodies
+stay in 0.47–0.53, the mean in 8.6–9.4, the sd in 1.9–2.4 (the correlated draw measured
+2.7 with a spike at 12), and the sex/age channels agree 0.46–0.54.
+
+**The second defect, found by the first.** `makeChild` started a newborn at the constants
+`HEIGHT_AT_BIRTH_M` and `MASS_AT_BIRTH_KG`, while `heightForAge(sex, 0, adult)` — the law
+every other quantity is derived from — returns **0.3 × the adult height**, a centimetre or
+two above that floor. A newborn therefore **jumped onto its own growth curve on its first
+three-minute step**, a discontinuity in height, mass, glycogen capacity, fat capacity and
+water capacity at t+3 min. The child is now born on the law's own first point and its mass
+comes out of `massForHeight` of that height, so the two agree from the first minute
+(`makeChild`, `packages/world/src/body.ts`).
+
+**Ten test files broke, and all ten were draw-dependent preconditions, not mechanisms.**
+The collapsed draw had been hiding them behind one comfortable band; a real sample put
+children in the first slots of `spawnBand`, a 47-year-old in others, and split sexes
+differently. Each was adapted to the *world's own* predicate rather than to a constant:
+
+| Test file | What the fix was |
+| --- | --- |
+| `packages/world/test/body.test.ts` | added §"draws a different band for a different seed: two seeds are two populations" (8 seeds, key `sex:bornAt:heightM`) |
+| `…/camp.test.ts` | "the mouths the ground is failing" and "is not a vote" now pick **grown** bodies by `ageYearsAt` — the drawn band opens with children |
+| `…/movement.test.ts` | the thirsty body is a grown one; the water assertion is back to "drank more than a litre" (adult capacity ~4 L) |
+| `…/perception.test.ts` | the milk test measures **conservation** (`advantage > 0`, `motherCost > 0`, `advantage ≤ motherCost`) instead of a fixed kcal figure |
+| `…/reproduction.test.ts` | a birth is asserted against `heightForAge`/`massForHeight` at the child's **own** age |
+| `…/climate.test.ts` | the cold-hand test compares **person by person** on the same seed (≥ ⅔ colder by > 0.1 °C); the means had read 36.663 vs 36.604 while 17 of 18 bodies were colder |
+| `…/structure.test.ts` | the lone builder's loop budgets the work (`workMinutesFor(matterKg) × 10`) instead of a fixed 2 000 minutes — it breaks off to shelter, sleep and eat |
+| `apps/server/test/lead.test.ts` | steps to a group that has a **dissenting, place-naming** member (`agreedDecision`/`leadsWith`) |
+| `apps/server/test/fire-life.test.ts` | the victim stands **on a live head tile** of the ring (`fireShape` radii/dirs) and the heat is read at the minute the step starts from |
+| `…/determinism.test.ts` | the new band test above |
+
+**Verification** (the fallback build host, the tier declared in README
+§7 — CI is billing-refused, run `48259080409`, 3 s, no step executed):
+
+| Check (session 140) | Result |
+| --- | --- |
+| `npm run typecheck` (seven projects) | **EXIT=0** |
+| full suite, when the fixes landed | **143 files, 1 519 tests, 0 failed** |
+| ten draw-affected files, re-run on the exact tree this session commits (12 changed files checksummed against it, `md5sum -c` all OK) | **10 files, 147 tests, 0 failed, 207.89 s** |
+
+**The 1 000-day, eight-arm matrix** (`scripts/measure-demography.ts`, gateway off,
+`--days 1000 --sample 100`). PRE = the tree at `0c804f4` (hash4 draw); POST = this tree
+(`mix3` + the birth law). One row per arm, from the harness's own summary line:
+
+```
+PRE (hash4 band)
+arm                    alive0 d500 end born died held heaps lee savedKcal worth costly hunts grnd cpu s
+pre-ais-ask-1234           18   23   21   10    2   26    71  19   3247946     6     65     6    1   648
+pre-ais-ask-7              18   21   22    4    0   22   124  20    774622     0    124     5    1   656
+pre-ais-ask-20260101       18   19   19    2    0   20    13  14    652897     0     13     1    1   531
+pre-ais-quiet-1234         18   22   22    9    1   26     0  17         0     0      0     7    2   569
+pre-ais-quiet-7            18   21   22    4    0   22     0   3         0     0      0     5    1   459
+pre-ais-quiet-20260101     18   18   18    2    1   19     0  16         0     0      0     3    1   364
+pre-ais-oldmilk-1234       18   23   23   10    0   28    79  13   2846989     7     72     4    2   664
+pre-ais-oldcycle-1234      18   23   22    5    1   22    71  21   3261925     6     65     5    1   653
+
+POST (mix3 band + the birth law)
+arm                    alive0 d500 end born died held heaps lee savedKcal worth costly hunts grnd cpu s
+post-ais-ask-1234          18   21   21    6    1   23    57  20   2341494     8     49    10    1   556
+post-ais-ask-7             18   22   22    6    0   24     0   4         0     0      0     3    2   565
+post-ais-ask-20260101      18   21   21    6    0   24    15  18    522080     0     15     2    1   580
+post-ais-quiet-1234        18   22   19    5    4   19     0  17         0     0      0    11    1   385
+post-ais-quiet-7           18   21   22    4    0   22     0   8         0     0      0     4    1   453
+post-ais-quiet-20260101    18   21   21    6    0   24     0  20         0     0      0     2    1   373
+post-ais-oldmilk-1234      18   21   21    6    1   23    54  21   2386733     7     47     9    1   555
+post-ais-oldcycle-1234     18   21   19    4    3   19    54  16   2296578     7     47     7    1   546
+```
+
+**That PRE and POST are different populations is shown by the day-0 row**, which is the
+band the seed draws before anything happens — same seed, same code path, one hash
+changed:
+
+| seed | PRE women / men / u16 / oldest | POST women / men / u16 / oldest |
+| --- | --- | --- |
+| 1234 | 6 / 12 / 3 / 51.8 | 10 / 8 / 11 / 52.4 |
+| 7 | 12 / 6 / 11 / 53.1 | 6 / 12 / 8 / 47.5 |
+| 20260101 | 4 / 14 / 6 / 49.6 | 4 / 14 / 3 / 52.2 |
+
+**Deaths in the POST matrix**, by the harness's own cause and age band: `ask-1234` 1
+(hypothermia, adult); `oldmilk-1234` 1 (hypothermia, adult); `oldcycle-1234` 3
+(hypothermia: 1 infant, 1 child, 1 adult); `quiet-1234` **4** — one adult (48.0, day 100)
+and **three infants at day 800** (mean age 1.1, energies 0.58–0.83); every other arm 0.
+
+**The unit-5 verdict: still open, and now honestly so.** The mind does raise heaps on two
+of three seeds (57 and 15 standing against **0** in every quiet arm, adoption 8 worth / 49
+costly on seed 1234) and the band is **not worse for it** (end 21 vs 19, born 6 vs 5, died
+1 vs 4 on seed 1234; 21 vs 21 and 22 vs 22 on the others), but **the population does not
+rise above its quiet control on any seed** — 21.33 mean against 20.67, inside the noise of
+three arms. And on seed 7 the ask arm raises **nothing at all** (`lee` 4 kcal, no
+cold-with-wind minute ever reached): the raising condition is **seed-fragile**, which is a
+defect of the mechanism and is declared as the next measurement, not hidden. Unit 5's
+clause — *a curve that rises because the world changed* — is **not** demonstrated.
+
+**Idle run** (the deployed world at `192.0.2.10:18090`, nobody logged in —
+`/api/world/player` answered `UNAUTHENTICATED` on every call):
+
+| Sample (session 140) | tick | chronicle events | digest | will asked / journal |
+| --- | --- | --- | --- | --- |
+| #1 | 250 199.999 977 809 | 26 429 | — | — |
+| #2 | 250 615.299 977 712 | 26 502 | `82469c27b6425826` | 98 / 17 414 |
+| #3 | 250 839.549 977 660 | **26 541** | `a21a7a532b912304` | 106 / 17 473 |
+
+Across the window the world advanced **639.55 simulated minutes (0.44 day)** and wrote
+**112 events** with no player acting, weather `clear` 17 → 21.7 °C, backup `uploaded 19`
+and `mcp.enabled: false`; `/api/health` `{ok:true, db:ok, worlds:1}`.
+
+| Audit (session 140, re-run on this tree — not quoted) | Result |
+| --- | --- |
+| Cap | **0** for `populationCap`, `MAX_ENTITIES`, `maxEntities`, `max_population` in `packages/world/src`, `apps/server/src`, `apps/web/src`. The two changed files add no bound of any kind: `mix3` is a hash and the birth law is a curve |
+| Sandbox | **0** word-bounded hits for objective / quest / mission / victory / defeat / achievement / unlock / "level up" / "game over" / campaign / chapter except two legitimate ones (`app.ts:1240` "no rank that unlocks a conversation", `extinct.ts:4` "a dead band is not a game over"); `score` ×21, all the deterministic **spawn** suitability metric (`spawn.ts:14/173/194/205/209/227/234/242/254/275/289/301/309`, `types.ts:37`, `App.tsx:652`) or an explicit "not a score" comment (`structure.ts:97`, `params.ts:3084`, `sim.ts:1473`, `app.ts:1058`, `Memories.tsx:15`, `Drawers.tsx:290`); `ending` only as word fragments (`pending`, `descending`, `pretending`, "ending flat"/"ending in a wall"). No UI element asks the player for a goal, no state machine ends the world, and the idle run above is the growth |
+| 2D isometric | **0** for `three.js` / `from 'three'` / `babylon` / `perspectiveCamera` / `orbitcontrols` in `apps/web/src` and `package.json`; `pixi.js` 7.4.2 over WebGL2; nothing this session touches the renderer, the camera or the elevation state |
+| Scale | unchanged and enforced: `ZOOM_LEVELS` `[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2]`, `HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX` 28 (`iso.ts:49/95/96`), asserted at every zoom in `iso.test.ts` / `follow.test.ts` |
+| Verdicts | **added**: `mix3`. **fixed**: `makeChild`'s birth on a constant instead of on the growth law. **rewritten (tests only, ten files)**: preconditions that read a constant the draw no longer guarantees. **kept**: `hash4` (still the right hash for its other callers; only the band draw was wrong) |
+
 ## Hosts, and where each verification ran
 
 **2026-12-02, session 101 — the build is in CI and the image comes from GHCR.**

@@ -3,7 +3,7 @@ import { transmissions } from './transmit';
 import { carriedDecisions } from './carry';
 import { forgetPractices, holdsPractice, keepingNow, notePractice, practiceFor, practiceInReach, sharedPractice, type Practice } from './norm';
 import { fadeStanding, noteFollow, type Follower, type Standing } from './lead';
-import { clamp, hash2, hash4, hashId } from './noise';
+import { clamp, hash2, hash4, hashId, mix3 } from './noise';
 import { daylightFactor, localMinutesAt, moonEphemeris, moonIllumination, moonlightFactor, sunEphemeris } from './clock';
 import { latitudeAt, levelOfHeight } from './terrain';
 import { canStep, tileAt, type Tile } from './chunk';
@@ -5372,6 +5372,15 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
   const midLegs = (mother.legRatio + (father ? father.legRatio : mother.legRatio)) / 2;
   const tone = r(5) < 0.5 ? mother : father ?? mother;
   const lifespan = (BODY.LIFESPAN_YEARS.min + r(6) * (BODY.LIFESPAN_YEARS.max - BODY.LIFESPAN_YEARS.min)) * WORLD.MINUTES_PER_YEAR;
+  // A body is born on the growth law's own first point, not on a constant that
+  // merely floors it. `HEIGHT_AT_BIRTH_M` is that floor, while the law's value at
+  // age zero is 0.3 × the adult height — a centimetre or two above it. A newborn
+  // that started at the floor therefore jumped onto the curve on its first
+  // three-minute step (session 140): a discontinuity in the one quantity every
+  // other one is derived from. Its mass comes out of the same law, so height and
+  // mass agree from the first minute.
+  const birthHeightM = heightForAge(sex, 0, adultHeightM);
+  const birthMassKg = massForHeight(birthHeightM, adultHeightM, adultMassKg, build);
   return {
     id,
     // Nobody is born with a name: the people around it name it, and until then
@@ -5389,17 +5398,17 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     lifespan,
     adultHeightM,
     adultMassKg,
-    heightM: BODY.HEIGHT_AT_BIRTH_M,
-    massKg: BODY.MASS_AT_BIRTH_KG,
+    heightM: birthHeightM,
+    massKg: birthMassKg,
     pregnant: null,
     motherId: mother.id,
     carriedBy: mother.id,
     nursingUntil: null,
-    energyKcal: glycogenCapacityForMass(BODY.MASS_AT_BIRTH_KG),
-    fatKcal: fatCapacityForMass(BODY.MASS_AT_BIRTH_KG) * 0.5,
+    energyKcal: glycogenCapacityForMass(birthMassKg),
+    fatKcal: fatCapacityForMass(birthMassKg) * 0.5,
     // A newborn holds no food: nobody has picked anything for it yet.
     handKcal: 0,
-    waterL: waterCapacityForMass(BODY.MASS_AT_BIRTH_KG) * 0.9,
+    waterL: waterCapacityForMass(birthMassKg) * 0.9,
     coreC: BODY.TARGET_CORE_C,
     fatigue: 0,
     health: 1,
@@ -5695,7 +5704,12 @@ export function spawnBand(
 }
 
 function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, index: number): Body {
-  const r = (n: number): number => hash4(seed ^ 0xb0d1e5, index, n, 7);
+  // Every property of the body is drawn from the seed, its ordinal and the
+  // property's own channel — and through `mix3`, not through an XOR of the three
+  // into one accumulator: a seed of 2 and a seed of 3 used to give the same
+  // eighteen draws up to a permutation (session 140), so a band was one of a
+  // handful of templates rather than a sample of a population.
+  const r = (n: number): number => mix3(seed ^ 0xb0d1e5, index, n);
   const sex: Sex = r(1) < 0.5 ? 'female' : 'male';
   // Ages spread over the whole range, with more adults than infants: a band is
   // a population, not a list of archetypes.

@@ -196,8 +196,13 @@ describe('a birth is a body with a mother and a past', () => {
     expect(child).toBeDefined();
     expect(child!.motherId).toBe(woman.id);
     expect(child!.bornAt).toBeGreaterThanOrEqual(due);
-    expect(child!.heightM).toBeCloseTo(BODY.HEIGHT_AT_BIRTH_M, 9);
-    expect(child!.massKg).toBeCloseTo(BODY.MASS_AT_BIRTH_KG, 9);
+    // Born on the growth law's own first point (session 140): the law at age
+    // zero, not the floor constant, so the first three-minute step is not a
+    // one-centimetre jump no formula asked for.
+    const birthHeight = heightForAge(child!.sex, ageYearsAt(child!, child!.bornAt + 20), child!.adultHeightM);
+    const birthMass = massForHeight(birthHeight, child!.adultHeightM, child!.adultMassKg, child!.build);
+    expect(child!.heightM).toBeCloseTo(birthHeight, 3);
+    expect(child!.massKg).toBeCloseTo(birthMass, 2);
     expect(woman.pregnant).toBeNull();
     expect(woman.nursingUntil).not.toBeNull();
     expect(woman.energyKcal + woman.fatKcal).toBeLessThan(energyBefore);

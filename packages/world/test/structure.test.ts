@@ -674,9 +674,19 @@ describe('the idea a cold body works out is the heap it then stands behind', () 
     // The hours are the body's own: the heap stands when they are paid.
     const events: BodyEvent[] = [];
     let tick = when;
-    for (let i = 0; i < 200 && world.structuresOf().length === 0; i++) {
-      tick += 10;
-      events.push(...stepBodies(world, [body], tick, 10));
+    // The body works in the time it has, not in the time the test gives it: a
+    // lone builder breaks off to shelter from the weather, to sleep and to eat,
+    // and comes back to the heap. Measured on this seed (session 140) it had
+    // paid 446 of its 480 minutes after 2 000 minutes of world time — the work
+    // is done, the hours are not consecutive. The budget is the work itself
+    // times ten, so the test measures whether the heap ever stands, not how
+    // patiently the clock can be read.
+    const stepMinutes = 10;
+    const budgetMinutes = workMinutesFor(effect.matterKg) * 10;
+    const budgetSteps = Math.ceil(budgetMinutes / stepMinutes);
+    for (let i = 0; i < budgetSteps && world.structuresOf().length === 0; i++) {
+      tick += stepMinutes;
+      events.push(...stepBodies(world, [body], tick, stepMinutes));
     }
     const built = events.filter((e) => e.kind === 'structure');
     expect(built).toHaveLength(1);

@@ -122,6 +122,32 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-09, session 140 — verified on the fallback build host, see §7):** **the
+band was one of a handful of templates, and unit 5's clause is still not met.** The
+1 000-day eight-arm matrix could not be trusted until the draw was fixed: `makeBody`
+drew every property with `hash4(seed ^ 0xb0d1e5, index, n, 7)`, whose inputs collapse
+when seed, ordinal and channel are all small — **seeds 2 and 3 gave the same eighteen
+draws up to a permutation**, 20 of the 780 pairs among seeds 0..39 were exact multiset
+duplicates, and 43 of 80 small seeds put 12 of 18 bodies on one side of a coin. `mix3`
+(`noise.ts`, D57) folds the ordinal and the channel in separate avalanche rounds:
+**0** duplicates among seeds 0..3999, p(female) 0.496, sd of women per band 2.13 against
+the binomial's 2.12. While measuring, a second defect: a newborn started at the constants
+`HEIGHT_AT_BIRTH_M`/`MASS_AT_BIRTH_KG` while the growth law at age 0 is 0.3 × the adult
+height, so it **jumped onto its own curve on its first three-minute step** — it is now
+born on the law's own point and its mass follows from it (D58). **The matrix, re-run**
+(8 arms × 1 000 simulated days, gateway off): the mind raises heaps on **two seeds of
+three** (57 and 15 standing against **0** in every quiet arm, adoption 8 worth / 49
+costly) and the band is not worse for it (seed 1234: 21 living / 6 born / 1 dead against
+19 / 5 / 4), but **the population does not rise above its quiet control on any seed**
+(21.33 against 20.67) and **on seed 7 the raising condition never fires in 1 000 days**
+(`lee` 4 kcal) — it is seed-fragile, declared in §8. **Unit 5 stays open.** Ten test files
+were adapted (every one a draw-dependent precondition read through the world's own
+predicate); the climate test now compares person by person, where the means had hidden 17
+of 18 bodies colder. **Verified on the fallback build host** (CI billing-refused, run
+`48259080409`, 3 s): typecheck `EXIT=0` across seven projects, the ten affected files
+**147 tests / 0 failed / 207.89 s** on the exact committed tree, the full suite when the
+fixes landed **143 files / 1 519 tests**. Idle run: tick **250 199.999 → 250 839.550**,
+chronicle **26 429 → 26 541** with nobody logged in. See `MEASURE.md` §"Session 140".
 **Status (2026-12-08, session 129 — verified on the fallback build host, see §6):**
 **the last constant inside the birth interval is gone, so unit 5's clause is at last
 reachable.** Session 122 had named the brake as arithmetic — 280 days of gestation plus
@@ -2164,6 +2190,21 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **Unit 5's clause is not met, and the mechanism behind it fires on two seeds of three**
+  (declared 2026-12-09, session 140). On the re-drawn bands (8 arms × 1 000 simulated
+  days) the mind raises heaps on seeds 1234 and 20260101 — 57 and 15 standing against **0**
+  in every quiet arm — but **on seed 7 the raising condition never fires in 1 000 days**
+  (`lee` 4 kcal: the band never spends the cold-with-wind minutes the condition waits
+  for), and the population does not rise above its quiet control on any seed (end 21.33
+  against 20.67, born 18 against 15). Either the condition is narrower than the cold the
+  world actually has, or the heap is not the answer to it. This is a defect of the
+  mechanism and it is the next unit; the numbers are in `MEASURE.md` §"Session 140".
+- **A newborn has no thermoregulation of its own** (declared 2026-12-09, session 140, a
+  hypothesis with numbers). On seed 1234's quiet arm, **three infants died of hypothermia
+  on day 800** (mean age 1.1, energy 0.58–0.83): a body that cannot walk, in a cold hour,
+  with a store it cannot refill, is modelled like an adult of the same age — carried and
+  huddled, with an adult's ratio of surface to mass. The matrix produced the death in
+  numbers for the first time; nothing was changed to hide it, and it is not priced yet.
 - **A world that answers while it does not advance is not alarmed** (declared
   2026-12-09, session 137; the silence itself **closed in session 139**). From the
   ~05:36 reboot until 06:20 the unit `docker-compose@ai-society-game` was `failed` and

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, WORLD, canStep, findSpawn, spawnBand, stepBodies, tileAt, type Body,
+  BODY, BodyWorld, WORLD, ageYearsAt, canStep, findSpawn, spawnBand, stepBodies, tileAt, type Body,
 } from '../src/index';
 
 /**
@@ -30,7 +30,10 @@ const TICK_AT_1X = 0.05;
 function thirstyBody(seed: number, x: number, y: number): { world: BodyWorld; body: Body } {
   const spawn = findSpawn(seed);
   const world = new BodyWorld(seed);
-  const body = spawnBand(seed, spawn, 0, world)[0];
+  // A grown body: the drawn band opens with children as well (session 140),
+  // and a two-year-old's water capacity is a different quantity from an
+  // adult's — the walk is the same, the store it fills is not.
+  const body = spawnBand(seed, spawn, 0, world).find((b) => ageYearsAt(b, 0) >= BODY.ADULT_AGE_YEARS)!;
   body.x = x;
   body.y = y;
   body.waterL = 0.2;

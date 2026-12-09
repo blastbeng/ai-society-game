@@ -62,6 +62,26 @@ describe('a body is a mammal with needs, not a character', () => {
     }
   }, 60_000);
 
+  it('draws a different band for a different seed: two seeds are two populations', () => {
+    // The draw behind the band collapsed for small seeds until session 140
+    // (seeds 2 and 3 were the same eighteen bodies in a different order), and a
+    // band of four women cannot grow whatever the world offers it — which is
+    // exactly why the 1 000-day run of that session measured the draw and not
+    // the world. This asserts the wiring end to end, not the primitive.
+    const band = (seed: number): string[] => {
+      const world = new BodyWorld(seed);
+      return spawnBand(seed, findSpawn(seed), 0, world)
+        .map((b) => `${b.sex}:${b.bornAt.toFixed(4)}:${b.heightM.toFixed(4)}`)
+        .sort();
+    };
+    const seen = new Set<string>();
+    for (const seed of [0, 1, 2, 3, 5, 7, 11, 42]) {
+      const key = band(seed).join('|');
+      expect(seen.has(key), `seed ${seed} is the same band as an earlier seed`).toBe(false);
+      seen.add(key);
+    }
+  }, 120_000);
+
   it('survives a month with empty hands: no culture, no tools, no mind', () => {
     for (const seed of [42, 0, 1234]) {
       const { bodies } = run(seed, 30);

@@ -38,7 +38,18 @@ function stepToGroup(rt: WorldRuntime): number {
   for (let tick = 0; tick < end; tick += 8) {
     rt.row.tick = tick;
     stepRuntime(rt);
-    if (collectiveCandidate(rt.bodyWorld, rt.sim.bodies, rt.row.tick)) return rt.row.tick;
+    const cluster = collectiveCandidate(rt.bodyWorld, rt.sim.bodies, rt.row.tick);
+    if (!cluster) continue;
+    // A group, not merely a cluster: the first one this band forms (tick 936.05,
+    // session 140) has a member whose own answer differs from the majority's and
+    // names a place — the leader a group can be driven by. Asking only for a
+    // cluster returned groups in which every member agreed, so the probe below
+    // had nobody to follow, and it read as a defect of the mechanism.
+    const choices = reflexChoices(rt.bodyWorld, cluster, rt.row.tick, rt.sim.bodies);
+    const majority = agreedDecision(choices, cluster);
+    if (cluster.members.some((m) => leadsWith(majority, choices.find((c) => c.id === m.id) ?? null))) {
+      return rt.row.tick;
+    }
   }
   throw new Error('the band never had a need failing in common');
 }

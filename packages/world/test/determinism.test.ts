@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   WORLD, chunkKey, clearHydrologyCache, clearTerrainCache, generateChunk, heightAt, heightOfLevel,
-  levelOfHeight, levelCount, sampleTerrain, terrainCacheCells, tileAt, hashSeed, hash2,
+  levelOfHeight, levelCount, sampleTerrain, terrainCacheCells, tileAt, hashSeed, hash2, mix3,
 } from '../src/index';
 
 const SEEDS = [0, 1, 42, 12345, -7, 999_999];
@@ -84,6 +84,61 @@ describe('the world is a pure function of (seed, coordinates)', () => {
       expect(v).toBeLessThan(1);
       expect(hash2(3, i, -i)).toBe(v);
     }
+  });
+
+  it('draws a band from the seed, not from one of a handful of templates', () => {
+    // The band's properties are `mix3(seed, ordinal, channel)`. Until session
+    // 140 they were `hash4(seed ^ 0xb0d1e5, ordinal, channel, 7)`, which folds
+    // all three into one accumulator: for small seeds the eighteen inputs of a
+    // band overlapped with the next seed's, and **seeds 2 and 3 gave the same
+    // eighteen draws up to a permutation** (20 of the 780 pairs among seeds
+    // 0..39 were exact multiset duplicates, and 43 of 80 small seeds put 12 of
+    // 18 bodies on the same side of a coin). Two bands are two populations, so
+    // no two seeds may be permutations of each other.
+    const band = (seed: number, channel: number): number[] =>
+      Array.from({ length: 18 }, (_, i) => mix3(seed ^ 0xb0d1e5, i, channel));
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 400; seed++) {
+      const key = band(seed, 1).map((v) => v.toFixed(9)).sort().join();
+      expect(seen.has(key), `seed ${seed} is a permutation of an earlier seed`).toBe(false);
+      seen.add(key);
+    }
+    // …and the coin is a coin: half the bodies are women, and the eighteen
+    // counts of one band scatter like a binomial, not around a mode of 12.
+    let women = 0;
+    let bodies = 0;
+    const counts = new Map<number, number>();
+    for (let seed = 0; seed < 400; seed++) {
+      let w = 0;
+      for (const v of band(seed, 1)) {
+        bodies += 1;
+        if (v < 0.5) { w += 1; women += 1; }
+      }
+      counts.set(w, (counts.get(w) ?? 0) + 1);
+    }
+    expect(women / bodies).toBeGreaterThan(0.47);
+    expect(women / bodies).toBeLessThan(0.53);
+    const mean = [...counts.entries()].reduce((a, [w, n]) => a + w * n, 0) / 400;
+    expect(mean).toBeGreaterThan(8.6);
+    expect(mean).toBeLessThan(9.4);
+    const sd = Math.sqrt([...counts.entries()].reduce((a, [w, n]) => a + n * (w - mean) ** 2, 0) / 400);
+    // Binomial(18, ½) is 2.12; a draw whose bodies were correlated came out at
+    // 2.7 with a spike at 12.
+    expect(sd).toBeGreaterThan(1.9);
+    expect(sd).toBeLessThan(2.4);
+    // The channels are separate draws too: a body's sex must not decide its age.
+    let agree = 0;
+    let pairs = 0;
+    for (let seed = 0; seed < 400; seed++) {
+      for (let i = 0; i < 18; i++) {
+        const sex = mix3(seed ^ 0xb0d1e5, i, 1) < 0.5;
+        const age = mix3(seed ^ 0xb0d1e5, i, 2) < 0.5;
+        if (sex === age) agree += 1;
+        pairs += 1;
+      }
+    }
+    expect(agree / pairs).toBeGreaterThan(0.46);
+    expect(agree / pairs).toBeLessThan(0.54);
   });
 
   it('samples the same terrain function through every entry point', () => {

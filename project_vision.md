@@ -8931,6 +8931,22 @@ the same tree. **Unit 5's clause is still not closed**: the 1 000-day controlled
 was not possible this session (fallback build host key refused, game host
 capacity-bound) and is the next measurement.
 
+**Status (2026-12-09, session 140).** The 1 000-day clause was run — eight arms on the
+fallback build host — and it forced a **defect in the instrument** first: the band was
+drawn with `hash4(seed, index, channel, 7)`, whose inputs collapse when all three are
+small, so **seeds 2 and 3 gave the same eighteen draws up to a permutation** and 20 of the
+780 pairs among seeds 0..39 were exact multiset duplicates (D57). `mix3` replaces it for
+the band only, and `makeChild` now starts a newborn on its growth law instead of on a
+floor a centimetre below it (D58). **On the re-drawn bands, unit 5's clause is not met**:
+the mind raises heaps on two seeds of three (57 / 15 standing against 0 in every quiet
+arm, adoption 8 worth / 49 costly) and the band is not worse for it, but the population
+does not rise above its quiet control on any seed (21.33 against 20.67) and **on seed 7
+the raising condition never fires in 1 000 days** — `lee` 4 kcal, no cold-with-wind
+minute. Two declared defects, both mechanism and neither a constant: the raising
+condition is seed-fragile, and three infants died of hypothermia on day 800 of
+`quiet-1234` because a newborn has no thermoregulation of its own. §"Session 140" carries
+the tables; the next unit is the raising condition across seeds.
+
 ## Session 122 — the demography verdict: equilibrium, and the brake is the pool (2026-12-07)
 
 **What this session is.** Unit 1 of §"The real-world programme (canonical,
@@ -10581,3 +10597,84 @@ priced at ≈ 4 h of CPU (D54/§session 137) and belongs to a CI job or an idle 
 window, neither of which exists today. If a session opens without either, it takes a
 **code** unit and declares it unverified, rather than idling again; the audits and the
 live reading are no longer a substitute for a unit.
+
+## Session 140 — the band was a template, and the curve still does not rise (2026-12-09)
+
+The session that was supposed to run programme unit 5's 1 000-day clause found that the
+instrument was measuring the wrong world. `makeBody` drew each property of the n-th body
+with `hash4(seed ^ 0xb0d1e5, index, n, 7)`, a hash that folds seed, ordinal and channel
+into one accumulator by successive XORs. When all three are small — which they are, in a
+band of eighteen — the inputs of one seed overlap almost entirely with the next's.
+Measured: **seeds 2 and 3 gave the same eighteen draws up to a permutation**, **20 of the
+780 pairs among seeds 0..39 were exact multiset duplicates**, and **43 of 80 small seeds
+put 12 of 18 bodies on one side of a coin**. A band was one of a handful of templates
+rather than a sample of a population, so every demography verdict of sessions 129–139 had
+been read off bands that were not independent samples.
+
+**D57 — a draw folds its coordinates in separate rounds, and a band is drawn through it
+(binding, 2026-12-09).** `mix3(seed, ordinal, channel)`
+([`packages/world/src/noise.ts`](./packages/world/src/noise.ts)) mixes the ordinal and the
+channel in **two separate rounds**, each with a full murmur3 avalanche, so that `(seed 2,
+body 7, channel 1)` and `(seed 3, body 7, channel 1)` are unrelated and a body's sex is
+unrelated to its age. `hash4` is **kept** — it is the right hash for its other callers;
+what was wrong was using it to draw a *population* from a *seed*. Measured after: **0**
+duplicate multisets among seeds 0..3999, p(female) **0.496**, sd of women per band
+**2.13** against the binomial's 2.12. `determinism.test.ts` pins it (no seed in 0..399 is
+a permutation of an earlier one, the channels agree at 0.46–0.54).
+
+**D58 — a body is born on its own growth law, not on a floor above it (binding,
+2026-12-09).** `makeChild` started a newborn at the constants `HEIGHT_AT_BIRTH_M` and
+`MASS_AT_BIRTH_KG`, while `heightForAge(sex, 0, adult)` — the law every other quantity is
+derived from — gives **0.3 × the adult height**, a centimetre or two above that floor. A
+newborn therefore **jumped onto the curve on its first three-minute step**, a
+discontinuity in height, mass, glycogen capacity, fat capacity and water capacity at
+t+3 min. The child now starts **on the law's own first point**, and its mass comes out of
+`massForHeight` of that height, so the two agree from the first minute. `HEIGHT_AT_BIRTH_M`
+survives only as the floor the law is required to stay above.
+
+**What the measurement then said, and it is not what unit 5 wants to hear.** On the
+re-drawn bands, eight arms × 1 000 simulated days (`MEASURE.md` §"Session 140"): the mind
+raises heaps on two of three seeds (**57** and **15** standing, against **0** in every
+quiet arm; adoption 8 worth / 49 costly) and the band is not worse for it (seed 1234: 21
+living / 6 born / 1 dead against the quiet arm's 19 / 5 / 4), but **the population does
+not rise above its quiet control on any seed** — 21.33 against 20.67, inside the noise of
+three arms — and **on seed 7 the ask arm raises nothing at all** (`lee` 4 kcal: the
+cold-with-wind minute the raising condition waits for never comes). The raising condition
+is **seed-fragile**, which is a defect of the mechanism, and it is declared rather than
+hidden. **Unit 5 stays open**: its clause is *a curve that rises because the world
+changed*, and no curve rose.
+
+**Two defects the new sample exposed, declared with a date.**
+1. **The raising condition is reached on two seeds of three.** A cold body raises a heap
+   when it has been cold in wind for long enough; on seed 7 the band is warm enough that
+   the condition never fires in 1 000 days. That is the same class of bug as a threshold
+   with a lucky default, and it is the next measurement: either the condition is too
+   narrow, or the heap is not the answer to the cold this world actually has.
+2. **Three infants died of hypothermia on day 800 of `quiet-1234`** (mean age 1.1, energy
+   0.58–0.83): a body that cannot walk, in a cold hour, with a store it cannot refill.
+   The model has no infant thermoregulation of its own (a newborn is carried and huddled
+   like an adult of 1.1 years), and this is the first time the matrix produced the death
+   in numbers. Declared as a **hypothesis with a date**, not fixed by a constant.
+
+**Ten test files were adapted and none of them was a mechanism.** The collapsed draw had
+hidden them behind one comfortable band; a real sample put children in the first slots of
+`spawnBand` and a 47-year-old in others. Every adaptation reads the world's own predicate
+(`ageYearsAt`, `heightForAge`, `agreedDecision`) instead of a constant — the table is in
+`MEASURE.md` §"Session 140". One of them restored a real measurement the old band had let
+pass: the climate test compared **means** (36.663 °C vs 36.604 °C) while **17 of 18 bodies
+were colder**; it now compares person by person.
+
+**Measurement verdict of this session (declared).** CI is billing-refused (run
+`48259080409`, 3 s, no step executed), so the tier is the **fallback build host**
+the fallback build host (README §7): `npm run typecheck` across the seven projects **EXIT=0**;
+the ten draw-affected files re-run on the exact tree this session commits — **10 files,
+147 tests, 0 failed, 207.89 s** (the twelve changed files were checksummed against the
+host's copy, `md5sum -c` all OK, so the run is on this tree and not on a neighbour); the
+full suite when the fixes landed **143 files / 1 519 tests, 0 failed**. The live world
+kept writing with nobody logged in: tick **250 199.999 977 809 → 250 839.549 977 660**,
+chronicle **26 429 → 26 541 events**, three digests.
+
+**Next unit.** The raising condition across seeds — why a band that never feels a cold
+wind never builds, and whether the heap is the answer to the cold the world actually has —
+because until it fires on most seeds, unit 5's curve cannot be measured at all. The three
+infant hypothermias are the second candidate, and they are the same shape of work.
