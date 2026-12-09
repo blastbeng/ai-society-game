@@ -10270,3 +10270,54 @@ makes the freed pages real on disk. It is not done here because it cannot be mea
 382 MB world from this session, and a boot-time rewrite of history is exactly the kind of
 memory spike §8 spent session 118 removing. No deploy (CI billing-blocked, no image on GHCR).
 Nothing in the simulation changed: this is storage, and it says so.
+
+## Session 135 — an owner-authorized emergency deploy, built on the game host (2026-12-09)
+
+**The situation.** GitHub Actions was **billing-refused** on every push (every job of e.g. run
+`48187592869` failed in ~3 s with *"recent account payments have failed or your spending limit
+needs to be increased"*), so CI published no image and the deploy rule ("images come from GHCR,
+built by CI") could not be met: `:latest` on GHCR still carried commit `0da485a` (session 127),
+**25 commits behind `367fffc`**. The fallback build host `192.0.2.12` was unreachable
+(`Permission denied (publickey)`). The owner then explicitly asked to **build the image on the game
+host `192.0.2.10` and deploy**, accepting the override.
+
+**Decision D52 (owner-authorized, dated, one-off — not a new default).** For this deploy only, the
+two `linux/amd64` images were built **on the game host**, tagged with
+`org.opencontainers.image.revision=367fffcef0554846dab1a66a7772f01ecf0351d2`, pushed to GHCR as
+both `sha-367fffc…` and `:latest`, and the stack was restarted through the **unchanged**
+`scripts/deploy.sh` / systemd unit `docker-compose@ai-society-game`. This overrides the standing
+rule of README §2 ("the game host … must never touch the running stack … no deploy image built
+there … images come from GHCR"), and it is recorded here so no future session mistakes it for the
+path of record: **the default stays CI → GHCR → deploy; the fallback for verification stays the
+build host; the game host remains a last resort for a *reading*, never for a deploy.** It was taken
+because CI was refused by billing (not by a red test) and no other x86 builder answered, and it was
+taken only with the owner's explicit instruction.
+
+**How it was done, and why it is coherent.** The **tracked source at HEAD** was exported
+(`git archive HEAD`), so the build started from the exact committed tree, never a working copy.
+Inside a throwaway `node:22-bookworm-slim` container **capped at 3 CPUs / 2 300 MB** (the running
+world holds most of the host's RAM) the CI's own two commands were run — `npm ci --no-audit
+--no-fund`, then `npm run build` (vite `apps/web/dist` + esbuild `apps/server/dist/server.cjs`),
+**24 s** of vite and a 2.99 MB server bundle — and the two Dockerfiles were then built natively
+(amd64, **no QEMU**) with the revision label the deploy checks. `deploy.sh` was used **unchanged**:
+it found the `sha-367fffc…` manifest, pulled `:latest`, **verified the revision label equals HEAD
+and the architecture is `amd64`**, carried `docker-compose.yml` into the stack directory, restarted
+the systemd unit, waited for `/api/health`, and **verified the running container's revision equals
+HEAD**. So every safety check of the deploy path still ran; only the *build location* was overridden.
+
+**Result.** Running revision `367fffcef055` on both `game-web` and `game-server`, `arch=amd64`,
+`/api/health` → `{"ok":true,"db":"ok","worlds":1}`, `/api/status` → `200` (tick 245 085, 25 725
+events, digest `738f17ba049cc6ac`), web index `200`, no error/fatal lines in the server log after
+the restart. The world **was not reset**: the deploy carried the live `:latest` onto the same stack
+and the RAM tmpfs world continued (tick advanced, backup `snapshots: 4`). The temporary build tree
+and the write-scoped GHCR login used for the push were removed/logged out afterwards; the packages
+resolve anonymously, so no credential was left on the host.
+
+**What this does not prove.** It is **not a CI run**: typecheck and the full suite were not re-run
+for `367fffc` end-to-end in this session (session 134 had already verified `apps/server` and
+`packages/world` green on the game-host container; the web/fauna commits of sessions 131–133 were
+verified in their own sessions). It does not make a red CI green and it does not licence skipping
+CI later. The instant GitHub Actions is unblocked, the next push rebuilds and republishes these
+images through the sanctioned pipeline; `:latest` will then move to whatever newer commit CI
+succeeds on. The remaining debt is unchanged from session 134: the 15 099 plaintext journal rows
+are still uncompressed (forward-only boundary), and the reclaim is its own unit.
