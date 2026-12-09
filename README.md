@@ -141,8 +141,9 @@ costs nothing until somebody opens it. `/api/world/state` is lighter for the sam
 test's meaning did: one test was adapted because the panel now receives its records as a
 prop (`panel-names.test.ts`), which is also what makes the whole sheet renderable and
 readable in a test. A duplicated `.sort` in `practices` (run twice over the same array)
-was removed while there. **Verified on the fallback build host** (CI billing-refused):
-typecheck `EXIT=0` across the seven projects, whole suite **143 files / 1 521 tests /
+was removed while there. **Verified on the fallback build host** (CI billing-refused — run
+`48388102127`, this session's own push: every job `failure` in 2–3 s with 0 steps,
+`build`/`images` skipped): typecheck `EXIT=0` across the seven projects, whole suite **143 files / 1 521 tests /
 0 failed**, run twice (266.31 s, then **271.35 s on the final tree this session commits**).
 See `MEASURE.md` §"Session 142".
 **Status (2026-12-09, session 140 — verified on the fallback build host, see §7):** **the

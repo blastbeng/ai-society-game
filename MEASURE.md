@@ -7833,7 +7833,10 @@ receives the records as a prop, fetched by `BodySheetLive` on selection and agai
 count moves. `/api/world/state` carries the light view too. The duplicated `.sort` over
 `practices` in `bodyView` (the same comparator run twice) was removed.
 
-**Verification (fallback build host, CI billing-refused).** `npm ci` → **271 packages**;
+**Verification (fallback build host, CI billing-refused).** This session's own push started
+run **`48388102127`**, every job `failure` in **2–3 s with 0 steps**, `build`/`images`
+`skipped` — the same billing refusal as sessions 140–141, not a red test. On the documented
+fallback host: `npm ci` → **271 packages**;
 `npm run typecheck` **EXIT=0 across the seven projects**; whole suite **143 files /
 1 521 tests / 0 failed**, run twice — **266.31 s**, and **271.35 s on the final tree this
 session commits** (the docs and the harness guard added after it are not code the suite
