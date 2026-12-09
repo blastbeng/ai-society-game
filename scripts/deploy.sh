@@ -12,12 +12,15 @@
 #   ./scripts/deploy.sh
 #   DEPLOY_HOST=root@192.0.2.10 ./scripts/deploy.sh
 #
-# One-time, on the game host — a private package needs a credential to pull:
+# One-time, on the game host — a private package needs a credential to pull, and
+# the credential must live where the unit's `DOCKER_CONFIG` points (the unit that
+# starts the stack sets `/storage/.docker`), or the deploy pulls and the next
+# boot does not:
 #
-#   docker login ghcr.io -u blastbeng        # a token with read:packages
+#   DOCKER_CONFIG=/storage/.docker docker login ghcr.io -u blastbeng   # read:packages
 #
-# ...or hand the credential to this script and it logs in for you, without the
-# token ever reaching the repository or a log:
+# ...or hand the credential to this script and it logs in for you, in that same
+# directory, without the token ever reaching the repository or a log:
 #
 #   GHCR_TOKEN=... ./scripts/deploy.sh
 set -euo pipefail
@@ -37,6 +40,15 @@ WEB_IMAGE="$REGISTRY/$OWNER/ai-society-game-web"
 WAIT_SECONDS="${WAIT_SECONDS:-2700}"
 POLL_SECONDS="${POLL_SECONDS:-20}"
 SSH="ssh -o ConnectTimeout=15"
+# Where the *unit* keeps its registry credential. The systemd unit that starts
+# the stack sets `DOCKER_CONFIG=/storage/.docker`, so a login performed by an
+# interactive ssh session (where the variable is unset, i.e. `~/.docker`) writes
+# a credential the boot will never see: the deploy pulls fine and the next
+# reboot answers `unauthorized` and stays down (measured 2026-12-09, session 137:
+# 44 minutes of world lost to exactly this). Every docker call this script makes
+# on the host therefore names the same directory the unit names.
+HOST_DOCKER_CONFIG="${HOST_DOCKER_CONFIG:-/storage/.docker}"
+DKR="DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker"
 
 say() { printf '\n== %s\n' "$1"; }
 die() { printf '\ndeploy: %s\n' "$1" >&2; exit 1; }
@@ -53,7 +65,7 @@ printf '  %s %s\n' "${SHA:0:12}" "$(git log --oneline -1 --format=%s)"
 if [ -n "${GHCR_TOKEN:-}" ]; then
   say "log $DEPLOY_HOST in to $REGISTRY"
   printf '%s' "$GHCR_TOKEN" \
-    | $SSH "$DEPLOY_HOST" "docker login $REGISTRY -u '${GHCR_USER:-blastbeng}' --password-stdin" >/dev/null
+    | $SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker login $REGISTRY -u '${GHCR_USER:-blastbeng}' --password-stdin" >/dev/null
 fi
 
 say "wait for CI to publish sha-${SHA:0:12}"
@@ -61,29 +73,31 @@ say "wait for CI to publish sha-${SHA:0:12}"
 # a run that went red, or a credential the host does not have — the three are
 # told apart by the message rather than by guessing.
 deadline=$(( $(date +%s) + WAIT_SECONDS ))
-until $SSH "$DEPLOY_HOST" "docker manifest inspect $SERVER_IMAGE:sha-$SHA >/dev/null 2>&1 \
-  && docker manifest inspect $WEB_IMAGE:sha-$SHA >/dev/null 2>&1"; do
+until $SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker manifest inspect $SERVER_IMAGE:sha-$SHA >/dev/null 2>&1 \
+  && DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker manifest inspect $WEB_IMAGE:sha-$SHA >/dev/null 2>&1"; do
   left=$(( deadline - $(date +%s) ))
   if [ "$left" -le 0 ]; then
     die "no image for ${SHA:0:12} after ${WAIT_SECONDS}s.
        A run that is red publishes nothing: https://github.com/$REPO/actions
-       A private package the host cannot see answers 'unauthorized': docker login $REGISTRY there."
+       A private package the host cannot see answers 'unauthorized': docker login $REGISTRY there,
+       with DOCKER_CONFIG=$HOST_DOCKER_CONFIG (the directory the unit pulls with)."
   fi
   printf '  not yet — %ss left\n' "$left"
   sleep "$POLL_SECONDS"
 done
 
 say "pull :latest on $DEPLOY_HOST"
-$SSH "$DEPLOY_HOST" "docker pull $SERVER_IMAGE:latest >/dev/null && docker pull $WEB_IMAGE:latest >/dev/null \
-  && docker image inspect --format '  {{.RepoTags}} {{.Architecture}}' $SERVER_IMAGE:latest $WEB_IMAGE:latest"
+$SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker pull $SERVER_IMAGE:latest >/dev/null \
+  && DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker pull $WEB_IMAGE:latest >/dev/null \
+  && DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker image inspect --format '  {{.RepoTags}} {{.Architecture}}' $SERVER_IMAGE:latest $WEB_IMAGE:latest"
 
 # `:latest` is an alias, and an alias can have been moved by a newer push
 # between the manifest check above and this pull. What is deployed is what the
 # label says it is, so the label is the condition.
 say 'the pulled images must be this commit, for this architecture'
 for image in "$SERVER_IMAGE:latest" "$WEB_IMAGE:latest"; do
-  revision="$($SSH "$DEPLOY_HOST" "docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $image")"
-  arch="$($SSH "$DEPLOY_HOST" "docker image inspect --format '{{.Architecture}}' $image")"
+  revision="$($SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $image")"
+  arch="$($SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker image inspect --format '{{.Architecture}}' $image")"
   [ "$revision" = "$SHA" ] || die "$image carries $revision, not $SHA — a newer commit has moved :latest; deploy that one instead"
   [ "$arch" = 'amd64' ] || die "$image is $arch, and $DEPLOY_HOST is x86_64"
   printf '  %s → %s (%s)\n' "$image" "${SHA:0:12}" "$arch"
@@ -106,16 +120,16 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 if [ "$healthy" = 0 ]; then
-  $SSH "$DEPLOY_HOST" "docker logs --tail 40 \$(docker ps -aq --filter label=com.docker.compose.project=$DEPLOY_STACK --filter label=com.docker.compose.service=game-server)" >&2 || true
+  $SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker logs --tail 40 \$(DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker ps -aq --filter label=com.docker.compose.project=$DEPLOY_STACK --filter label=com.docker.compose.service=game-server)" >&2 || true
   die "no answer from $url after 180 s"
 fi
 curl -fsS -m 5 "$url"; echo
 
 # The health endpoint answers from whatever is running; the container is the
 # one that was asked for.
-container="$($SSH "$DEPLOY_HOST" "docker ps -q --filter label=com.docker.compose.project=$DEPLOY_STACK --filter label=com.docker.compose.service=game-server")"
+container="$($SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker ps -q --filter label=com.docker.compose.project=$DEPLOY_STACK --filter label=com.docker.compose.service=game-server")"
 [ -n "$container" ] || die 'no game-server container is running'
-running="$($SSH "$DEPLOY_HOST" "docker inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $container")"
+running="$($SSH "$DEPLOY_HOST" "DOCKER_CONFIG=$HOST_DOCKER_CONFIG docker inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $container")"
 [ "$running" = "$SHA" ] || die "the running server is $running, not $SHA"
 printf 'running revision %s\n' "${running:0:12}"
 

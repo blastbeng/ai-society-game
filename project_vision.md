@@ -10406,3 +10406,66 @@ touch the WAL's own 16 MB ceiling. Nothing in the simulation changed.
 changed* — and sessions 129/130 built the instrument and its two controls (`--old-cycle`,
 `--old-milk`) without the run. The next session is that **1 000-day controlled demography across ≥2
 seeds with the ask arm**, which is measurement, not mechanism; the storage line is closed.
+
+## Session 137 — the world heals its own boot, and a silent death is declared (2026-12-09)
+
+**What happened.** The host rebooted at **05:36**; the stack was started at 05:36:49 and died in
+`ExecStartPre` on `unauthorized` from `ghcr.io`; `/api/health` answered nothing on the LAN and through
+the proxy until **06:20** — **44 minutes** — and nobody was told. Two defects in series: the 1.9 kB
+`/storage/.docker/config.json` the unit pulls with had been rewritten without the `ghcr.io` entry
+(`mtime 01:56`, Docker Hub entries intact), and `dockerctl heal`, the watch that runs every five
+minutes, read **containers** only, so a unit that dies before creating one was invisible to it.
+
+**D53 — the credential belongs to the unit, and the boot restores it before it pulls
+(binding, 2026-12-09).** Three consequences, all now enforced:
+
+1. **`DOCKER_CONFIG` is the definition of where the credential lives.** The stack unit starts with
+   `Environment=DOCKER_CONFIG=/storage/.docker`, so that is the only directory a login for this host
+   may write. `scripts/deploy.sh` names it (`HOST_DOCKER_CONFIG`, default `/storage/.docker`) on
+   **every** docker call it makes there — the login, the manifest checks, the pulls, the inspects — so a
+   deploy cannot leave a credential the next boot will never see. No script may rely on the default
+   config directory on that host again.
+2. **A guarantee cannot be a single mutable file.** Before the pull, the unit runs
+   `registry-guard.sh %i` (`scripts/host/registry-guard.sh`, installed at
+   `/storage/docker/bin/registry-guard.sh`), which keeps a **root-only** copy of that one entry
+   (`/storage/docker/configs/ai-society-game/registry-auth.json`, mode 600) and puts it back when the
+   live file has lost it, refreshing the copy whenever the live entry rotates. It prints file names and
+   the registry host, never the secret, and it **always exits 0**: a guard that can block a boot is
+   worse than the fault it guards against. Home of the record: `docs/ops/game-host.md`.
+3. **A stack's health is a property of its unit, not of its containers.** `dockerctl heal` gained the
+   case it lacked: a `docker-compose@…` unit that is `failed` **and has no containers** is started again
+   through systemd. systemd stays the source of truth; the healer only asks it.
+
+**The trade-off, declared.** Every start of a guarded stack pays one `python3` process (~30 ms) and the
+host carries one extra 128 B file whose content is secret-shaped (mode 600, outside the repository,
+never printed). What that buys is a boot that a rewritten config file cannot leave down — measured, not
+assumed: fault injected on the live file → `manifest inspect` `unauthorized` → guard → `manifest: OK` +
+`compose pull` **Pulled** → fault injected again → `systemctl restart` → unit **active in 20 s**, health
+ok, guard logged the restore at 06:38:17, and the world **did not rewind** (no restore line, tick
+247 615 → 247 678).
+
+**Open, and declared as open (no invented cause).** *Who* rewrote the config is **not recoverable**: no
+stack mounts `/storage/.docker`, no script on the host performs a `docker login`, no copy predates the
+damage, and journald has rotated past the boot. D53 makes the consequence harmless for this stack; it
+does not explain the writer, and this record does not pretend to.
+
+**D54 — a dead world must be able to say so, from the host (binding intent, 2026-12-09).** The 44
+minutes passed because a session looked. `apps/server/src/alerts.ts` is real but speaks through the MCP
+gateway, and this deployment runs with `MCP_ENABLED` unset on purpose (the game must be identical with
+the gateway off); a server that is not running cannot report that it is not running. Therefore the
+observer has to live **outside** the container, on the host, where it survives the failure it reports,
+with its own credential in a root-only file and a cooldown so a crash loop cannot become a message
+loop. It is declared as the next unit of this line. Until it exists, "the world is up" is something a
+human checks, and that sentence is in README §8 rather than left implicit.
+
+**Measurement verdict of this session (declared, not hidden).** The programme's unit 5 still owes the
+**1 000-day controlled demography**, and this session **priced it instead of running it**: with the
+fallback build host unreachable and the game host's four cores shared with twenty-odd other stacks, the
+harness was timed at **7.5 s of wall clock per simulated day** with the mind asked and **5.6 s** with
+`--quiet` (20-day probes, `--cpus 1`), against the 0.54 s/day session 89 measured on the retired build
+host — so two arms × 1 000 days is **≈ 4 h of CPU**, a CI job, and CI is billing-refused. The two
+partial runs (day 25, day 50) are **not** a measurement and are not quoted as one. No TypeScript
+changed this session, so no suite was staged anywhere, and README §2 says so.
+
+**Next unit.** A host watcher that says the world is down (D54) — small, host-side, provable by killing
+the stack on purpose. The 1 000-day demography stays queued behind a working CI.

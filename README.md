@@ -422,16 +422,35 @@ The game host is `root@192.0.2.10` (LibreELEC, Docker 28, stacks under
 
 **A private package needs a credential to pull.** `ghcr.io/blastbeng/*` is
 private, because the repository is, so the game host logs in once with a token
-that has `read:packages`:
+that has `read:packages` — **into the directory the unit pulls with**, because the
+unit runs with `Environment=DOCKER_CONFIG=/storage/.docker`:
 
 ```bash
-ssh root@192.0.2.10 docker login ghcr.io -u blastbeng   # token typed at the prompt
+ssh root@192.0.2.10 'DOCKER_CONFIG=/storage/.docker docker login ghcr.io -u blastbeng'   # token typed at the prompt
 # or, from a machine that already holds the token:
-GHCR_TOKEN=... ./scripts/deploy.sh                          # logs in, then deploys
+GHCR_TOKEN=... ./scripts/deploy.sh                          # logs in there, then deploys
 ```
 
-Nothing about that credential lives in this repository; it lands in
-`/storage/.docker/config.json` on the host, beside the Docker Hub one.
+`scripts/deploy.sh` names that directory (`HOST_DOCKER_CONFIG`, default
+`/storage/.docker`) for **every** docker call it makes on the host — the login, the
+manifest checks, the pulls, the image and container inspects — so a deploy cannot
+leave behind a credential the next boot will never see. Nothing about that
+credential lives in this repository; it lands in `/storage/.docker/config.json` on
+the host, beside the Docker Hub one.
+
+**The credential is one 1.9 kB mutable file, and the boot no longer depends on it**
+(measured 2026-12-09, session 137: the world was **down for 44 minutes** after a
+reboot). In the six hours before that reboot the file was rewritten without the
+`ghcr.io` entry — the deploy went on working, because the daemon still held the
+token, and the boot answered `unauthorized` in `ExecStartPre`, created no container
+at all, and nothing else looked. Two host-side pieces now close the class of
+failure, both documented file by file in
+[`docs/ops/game-host.md`](./docs/ops/game-host.md): a **registry guard**
+(`scripts/host/registry-guard.sh`, installed at
+`/storage/docker/bin/registry-guard.sh`) runs before the pull in
+`docker-compose@.service` and puts the entry back from a root-only copy if it has
+gone; and `dockerctl heal` now also starts a stack whose **unit** failed before
+creating a container, which before it could not see (it only read containers).
 
 The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 `rclone` fails `x509: certificate signed by unknown authority` while Node's own
@@ -584,6 +603,16 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   CI → GHCR → deploy; the game host stays a last resort for a reading, never for a
   deploy**, and this exception is recorded so no later session repeats it by habit.
   `project_vision.md` §"Session 135" (D52) is the binding record.
+- **2026-12-09 (session 137): CI is still refused on every push** — the same
+  billing annotation, rejected in 1–4 s before any runner starts — and the fallback
+  build host did not answer (`No route to host`). This session's unit touches **no
+  TypeScript**: two shell scripts, `docs/ops/` and this documentation. The suite was
+  therefore **not** staged on the game host either — there is nothing a typecheck or
+  a vitest file could have said about a `docker login` directory — and that is
+  declared rather than papered over: the evidence this session owes is the guard's
+  own table in [`docs/ops/game-host.md`](./docs/ops/game-host.md) and the
+  sandbox/cap greps in [`MEASURE.md`](./MEASURE.md#session-137--the-boot-path-that-kept-the-world-down-2026-12-09).
+  The next session that touches `packages/` or `apps/` owes the suite again.
 
 ## 3. Environment
 
@@ -2098,6 +2127,12 @@ Two machines and one registry; the registry is the only place they meet.
 | fallback build host (2026-12-08) | **not written here on purpose** — the address and account are in `aiderdesk_ai-society-game_memory` / `aiderdesk_global_memory` and in persistent memory | reproduces exactly what CI runs (`npm ci`, `typecheck`, the whole suite, the bundles, the two `linux/amd64` images) **when GitHub Actions refuses to start jobs** (billing, limit, quota, outage); the result is reported as "verified on the fallback host", never as CI | reachable; used for the first time on 2026-12-08 when the account's Actions minutes stopped being honoured; ssh rate-limits repeated connections (one session + log, poll sparingly) |
 | last-resort gate, 3rd tier (2026-12-08) | the **game host** below — LibreELEC: no node, no npm, Docker only | if CI *and* the fallback host are unavailable: a throwaway `node:22-bookworm-slim` container over a directory made for it, **capped at two threads**, never touching the running stack; reported as "verified on the game host (container)" | verified reachable 2026-12-08: `node -v` 22.23.5, `npm -v` 10.9.9, npm registry answers (`PONG 770 ms`), ~3.5 GB RAM free while the world runs, 143 GB free on `/storage` |
 
+**What lives on the game host and not in this repository** — the systemd template,
+the healer, and the root-only copy of the registry credential — is written down in
+[`docs/ops/game-host.md`](./docs/ops/game-host.md), with the exact lines, the
+backups beside each file and the table of how each was proved. A host reset that
+loses them is reinstallable from that file plus `scripts/host/`.
+
 The code reaches the game host as an image, never as a checkout: `git` moves the
 tree between sessions, `scp` carries only `docker-compose.yml`, and nothing is
 copied by `rsync`. The dated history — which sessions ran where, with which
@@ -2107,6 +2142,30 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **The world can be down and nobody is told** (declared 2026-12-09, session 137).
+  From the ~05:36 reboot until 06:20 the unit `docker-compose@ai-society-game` was
+  `failed` and `http://192.0.2.10:18090` answered nothing on the LAN and through
+  the proxy: **44 minutes of world**, measured, not estimated, and the only reason it
+  ended is that a session looked. The healer (`docker-stacks-retry.timer`, every
+  5 minutes) ran the whole time and could not see it, because it only read
+  **containers** and the unit had died before creating one — that half is fixed
+  (`dockerctl heal` now also starts a failed unit with no containers, and
+  `registry-guard.sh` restores the credential it needed; both proved in
+  [`docs/ops/game-host.md`](./docs/ops/game-host.md)). What is **not** fixed is the
+  silence: `apps/server/src/alerts.ts` speaks through the MCP gateway, which this
+  deployment runs off by design (`MCP_ENABLED` unset — the game must be identical
+  with the gateway off) and a dead server cannot report its own death. A host watcher
+  with its own bot, a cooldown and no secret in the repository is the declared next
+  unit; until then "the world is up" is something a human checks.
+- **The registry credential is a file anything on that host can rewrite** (declared
+  2026-12-09, session 137). `/storage/.docker/config.json` is 1.9 kB of mutable JSON;
+  the surviving evidence is only that it was rewritten once without the `ghcr.io`
+  entry (`mtime 01:56`, the Docker Hub entries intact), and **the writer is not
+  recoverable** — no stack mounts it, no script on the host logs in, no backup of the
+  file predates the damage. The guard makes the consequence harmless for this stack
+  (a copy in `/storage/docker/configs/ai-society-game/registry-auth.json`, mode 600,
+  restored before every pull) but it does not explain the cause, and nothing here
+  claims it does.
 - **An animal seen head-on is rounder than the real thing, and the camel is the
   weakest** (declared 2026-12-08, session 132). The profiles now read as their species
   (measured below), but the front and back views are a three-quarter built from five
@@ -2128,7 +2187,17 @@ host itself.
   **not** measured is the 1 000-day controlled run on seed 1234 with the two arms
   side by side: the fallback build host `ops@192.0.2.12` refused its key and
   the game host is capacity-bound (four shared cores, the live world in RAM), so
-  the run is declared as the next measurement, not claimed. Until it runs,
+  the run is declared as the next measurement, not claimed. **2026-12-09 (session
+  137): the run is now priced instead of attempted.** The fallback host still did
+  not answer (`No route to host`) and the game host's four cores were shared with
+  twenty-odd other stacks, so the harness was timed instead: **7.5 s of wall clock
+  per simulated day** with the mind asked and **5.6 s** with `--quiet` (20-day
+  probes in a `--cpus 1` throwaway container over the staged tree; session 89
+  measured 0.54 s/day on the retired build host, so today it is ~14× dearer, and
+  asking the mind costs another third). Two arms × 1 000 days is **≈ 4 h of
+  CPU** — a CI job (`gh workflow run measure-demography.yml`), not a session, and
+  CI is refused. The two partial runs (day 25 and day 50) are **not** a
+  measurement and are not quoted as one. Until it runs,
   **unit 5's clause ("a curve that rises because the world changed") stays open**,
   as it has since session 127. The honest expectation is a *price*, not a gain: a
   mother who conceives while nursing now feeds her older child less, so the overlap

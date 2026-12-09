@@ -11,6 +11,41 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-09, session 137 — **proved on the game host, the only machine the fault
+  exists on, CI still billing-refused**): **the world was down for 44 minutes after a reboot and
+  nothing said so; it now heals its own credential before the pull, and a stack that dies before
+  creating a container is visible to the watch.** At **05:36** the host rebooted; at 05:36:49
+  `docker-stacks.service` started the stack with `--no-block`; the unit died in `ExecStartPre` on
+  `Head "https://ghcr.io/v2/blastbeng/ai-society-game-server/manifests/latest": unauthorized`, and
+  from then until **06:20** `http://192.0.2.10:18090/api/health` answered nothing on the LAN and
+  through the proxy. The credential file is the evidence: `/storage/.docker/config.json`
+  (`mtime 01:56`) **had lost the `ghcr.io` entry and kept the Docker Hub ones** — the deploy had
+  gone on working, because the daemon still held the token, and the boot had not. And the five-minute
+  healer (`docker-stacks-retry.timer` → `dockerctl heal`) ran the whole 44 minutes **and could not
+  see it**, because it only read *containers*: a unit that dies before creating one is invisible to
+  it. Both halves are closed, host-side, and written down in
+  [`docs/ops/game-host.md`](./docs/ops/game-host.md): a new
+  **`scripts/host/registry-guard.sh`** (installed at `/storage/docker/bin/registry-guard.sh`,
+  called from `docker-compose@.service` immediately *before* the pull) keeps a root-only copy of that
+  one entry (`/storage/docker/configs/ai-society-game/registry-auth.json`, mode 600, 128 B) and puts
+  it back when the live file has lost it, refreshing it when the live one rotates, never printing
+  the secret and **always exiting 0**; and `dockerctl heal` gained a third case — a `docker-compose@…`
+  unit that is `failed` with **no containers** is started again through systemd, which is the source
+  of truth. `scripts/deploy.sh` now names that same directory (`HOST_DOCKER_CONFIG`, default
+  `/storage/.docker`) on **every** host docker call, login and manifest checks included, so a deploy
+  can no longer leave a credential the next boot will not see. **Measured, on the live file, no
+  downtime invented for the test**: entry stripped → `docker manifest inspect` **unauthorized** →
+  guard → `manifest: OK` and `compose pull` **Pulled** both images → entry stripped **again** and
+  `systemctl restart` → unit **active in 20 s**, `/api/health` ok, guard logged
+  `credential restored` at **06:38:17**, and the world **did not rewind**: no restore line, tick
+  247 615 → 247 678, events 26 085 → 26 096, the next backup `58.0 MB` at tick 247 671. The healer's
+  new case was proved separately with the fault standing (`heal: unit … failed senza container ->
+  start` → `start di ai-society-game fallito`) and then with it gone (`Result=success`,
+  `ExecMainStatus=0`). **What it does not claim**: the writer that rewrote the 1.9 kB config is not
+  recoverable (no stack mounts it, no host script logs in, journald rotated past the boot), and
+  **nobody is still told when the world is down** — `alerts.ts` speaks through the MCP gateway, which
+  this deployment runs off, and a dead server cannot report its own death. A host watcher with its
+  own bot is the declared next unit (README §8).
 - Added (2026-12-09, session 136 — **verified on the game host, in a throwaway container, CI
   billing-blocked**): **the journal's plaintext history is rewritten as gzip a budgeted window at a
   time, so the record the world keeps actually gets smaller.** Session 134 compressed what the world
@@ -1496,6 +1531,76 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-09, session 137 — the boot heals its own credential, and a dead stack stops being invisible (ops)
+
+**What was wrong.** Two defects, stacked, and only the second one is what cost the time.
+
+1. **The credential the unit pulls with had been rewritten without the registry.** `/storage/.docker/config.json`
+   is 1.9 kB of mutable JSON (`mtime 01:56`); when the host rebooted at **05:36** it held the Docker Hub
+   entries and **no `ghcr.io`**, and `ghcr.io/blastbeng/*` is private. The deploy of the night before had
+   worked — the daemon still had the token in session — so nothing had warned that the *boot* could not
+   pull. `docker-stacks.service` started the stack at 05:36:49 `--no-block`, the unit died in
+   `ExecStartPre` on `Head "…/ai-society-game-server/manifests/latest": unauthorized`, and the world was
+   unreachable on the LAN and through the proxy until **06:20** — **44 minutes**.
+2. **The watch could not see it.** `docker-stacks-retry.timer` runs `dockerctl heal` every five minutes.
+   `heal` read `docker ps -a`, and a unit that dies in `ExecStartPre` has **no container at all**, so for
+   44 minutes it reported nothing and did nothing. It also could not have healed the cause: the pull line
+   in the unit is prefixed with `-`, so the failure was not even noisy.
+
+**What was built** (all host-side; the script is versioned in the tree, the wiring is written down in
+[`docs/ops/game-host.md`](./docs/ops/game-host.md) because the unit template and the healer live outside
+the repository):
+
+- **`scripts/host/registry-guard.sh`** — runs as the unit's **first** `ExecStartPre` and keeps a root-only
+  copy of the one credential the pull needs (`/storage/docker/configs/ai-society-game/registry-auth.json`,
+  mode 600, `{"auths":{"ghcr.io":…}}`). Live entry present → the copy is refreshed (a rotated credential
+  is captured too); live entry gone → it is put back from the copy, atomically, mode 600; both gone → one
+  warning line, no change. The credential is never printed — only the file names and the registry host —
+  and the script **always exits 0**, because a guard that can block a boot is worse than the fault.
+  Guarded stacks come from `REGISTRY_GUARD_STACKS` (default `ai-society-game`), so the shared template
+  stays a no-op for the other twenty-odd stacks.
+- **The template** `/storage/.config/system.d/docker-compose@.service` (previous version kept as
+  `docker-compose@.service.bak-20261209`): `ExecStartPre=/storage/docker/bin/registry-guard.sh %i`
+  inserted **before** the pull.
+- **`dockerctl` `heal()`** (backup `dockerctl.bak-20261209`): a third case, after the container loop —
+  every stack whose unit is `failed` **and** has no containers gets `systemctl start` again. systemd
+  stays the source of truth; `heal` only asks it.
+- **`scripts/deploy.sh`**: `HOST_DOCKER_CONFIG` (default `/storage/.docker`) is named on **every** docker
+  call it makes on the host — the one-time login, the two `manifest inspect`s, the two pulls, the image
+  and container inspects, the log read — so a deploy cannot write a credential the boot will never see.
+  Its header now teaches the directory rather than the bare command.
+
+**How it was proved** (on the live file, nothing invented for the test; the fault was injected on
+purpose and then removed):
+
+| Step | Result |
+| --- | --- |
+| guard, good config | `copy refreshed at …/registry-auth.json`, 128 B, `-rw-------` |
+| entry stripped from a **copy**, guard | `credential restored in /tmp/g.json from /tmp/gcopy.json` |
+| nothing anywhere | `no credential in … and no copy in …`, exit 0, file untouched |
+| `nextcloud` (not guarded) | silence, exit 0 |
+| **entry stripped from the live file** | `docker manifest inspect` → **unauthorized** — the fault, reproduced |
+| guard, unit environment | `manifest: OK`; `compose pull` → server + web **Pulled** |
+| **entry stripped again, `systemctl restart`** | unit **active in 20 s**, `/api/health` ok, guard logged `restored` at **06:38:17**, **no restore line** in the server log, tick 247 615 → 247 678, events 26 085 → 26 096, next backup `58.0 MB` at tick 247 671 |
+| healer, fault standing | `heal: unit docker-compose@ai-society-game failed senza container -> start` → `heal: start di ai-society-game fallito` (correct: the fault was still there) |
+| healer, fault removed | `Result=success`, `ExecMainStatus=0`, unit **active** |
+
+**What it does not claim.**
+
+- **The writer is unknown.** No stack mounts `/storage/.docker`, no script on the host performs a
+  `docker login`, no backup of the file predates the damage and journald has rotated past the boot, so
+  what rewrote it **cannot be recovered** from this host. The guard is right whatever the writer is; the
+  cause is declared, not explained (README §8).
+- **Nobody is told when the world is down.** `apps/server/src/alerts.ts` delivers through the MCP
+  gateway, which this deployment runs off by design (`MCP_ENABLED` unset: the game must be identical
+  with the gateway off), and a server that is not running cannot report that it is not running. The 44
+  minutes were noticed by a session, not by an alert. A host watcher with its own bot and a cooldown is
+  the next declared unit.
+- **No suite was run, because this session touched no TypeScript**: two shell scripts, `docs/ops/` and
+  documentation. CI is still refused on every push (billing annotation, 1–4 s, no runner) and the
+  fallback build host still answers `No route to host`; that is written in README §2 rather than
+  papered over with a reading of the game host that would prove nothing about a `docker login`.
 
 ### 2026-12-09, session 136 — the journal's plaintext history is rewritten a window at a time (S9)
 

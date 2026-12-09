@@ -7,6 +7,87 @@ holds the evidence and nothing else.
 
 ## Audits, session by session
 
+### Session 137 — the boot path that kept the world down (2026-12-09)
+
+- **Unit of work.** A defect, not a feature: the deployed world was unreachable for **44 minutes**
+  after a host reboot, and the five-minute healer did not notice. Files touched in the tree:
+  `scripts/host/registry-guard.sh` (new, 3 740 B), `scripts/deploy.sh` (`HOST_DOCKER_CONFIG` on every
+  host docker call), `docs/ops/game-host.md` (new), `README.md` (§2 credential and runbook, §7 pointer,
+  §8 two declared limits, the demography price), `CHANGELOG.md`, this file, `project_vision.md`
+  (D53). **No TypeScript changed** — which is exactly what the greps below are here to show.
+- **The incident, timed.** `uptime -s` → **05:36:00**. `docker-stacks.service` started every stack
+  `--no-block` at **05:36:49**. The world's unit died in `ExecStartPre` on
+  `Head "https://ghcr.io/v2/blastbeng/ai-society-game-server/manifests/latest": unauthorized`; the
+  stack was `failed`, `NRestarts=0`, and **no container existed**. `/api/health` answered nothing on
+  the LAN (`192.0.2.10:18090`) and through the proxy. The registry entry was restored by hand at
+  **06:20:19** and the containers came up at 06:20:22 — **44 minutes**. **What the journal still holds
+  is not the boot**: journald has rotated since (`Notice: journal has been rotated since unit was
+  started`), so the boot-time lines are gone; what survives is the state the unit was left in, the
+  identical error reproduced on demand (see the table) and the config file itself.
+- **The evidence for the cause, and the honest limit of it.** `/storage/.docker/config.json`,
+  `mtime 2026-12-09 01:56`, held the Docker Hub entries
+  (`https://index.docker.io/v1/`, `…/access-token`, `…/refresh-token`) and **no `ghcr.io`**. Before the
+  repair, `DOCKER_CONFIG=/storage/.docker docker manifest inspect …` answered **unauthorized**. No
+  stack mounts `/storage/.docker`, no script under `/storage/docker/bin` or
+  `/storage/.config/system.d` performs a `docker login`, and no copy of the file predates the damage —
+  so **the writer is not recoverable** and is declared as such, not guessed.
+- **The guard, exercised on the live file** (the full table, with the exact commands, is
+  [`docs/ops/game-host.md`](./docs/ops/game-host.md) §1): copy seeded (128 B, mode 600) → entry
+  stripped from a copy → `credential restored in /tmp/g.json` → nothing anywhere → one warning, exit 0,
+  file untouched → a stack that is not guarded → silence → **entry stripped from the live file** →
+  `manifest inspect` **unauthorized** → guard → `manifest: OK` and `compose pull` **Pulled** both
+  images.
+- **The boot path, end to end.** Entry stripped **again**, `systemctl restart docker-compose@ai-society-game`:
+  unit **active after 20 s**, `/api/health` `{"ok":true,…}`, the guard's line in
+  `/storage/docker/logs/dockerctl.log` at **06:38:17** (`credential restored`), and **the world did not
+  rewind** — the server log carries **no restore line**, the next backup is
+  `world-001796794726566-000000247671-0001.db.gz` (**58.0 MB gz**, tick 247 671), and `/api/status`
+  read tick 247 615 → 247 678 with events 26 085 → 26 096 across the restart.
+- **The healer's new case, exercised with the fault standing and then removed.** With
+  `Environment=DOCKER_CONFIG=/tmp/nocreds` injected through a runtime drop-in:
+  `heal: unit docker-compose@ai-society-game failed senza container -> start` followed by
+  `heal: start di ai-society-game fallito` (correct — the fault was still there). Drop-in removed, a
+  later `heal` brought the unit back: `Result=success`, `ExecMainStatus=0`, `is-active` → **active**.
+- **Sandbox audit** (`grep -rInw` over `apps/web/src`, `apps/server/src`, `packages/*/src`, `.ts`/`.tsx`):
+  **34 hits, every one annotated, none of them a goal.** `objective` 0, `quest` 0, `mission` 0,
+  `victory` 0, `defeat` 0, `achievement` 0, `unlock` 0, `campaign` 0, `chapter` 0. `score` **29** —
+  13 in `packages/world/src/spawn.ts` and 1 in `params.ts` (the **spawn scorer**: the deterministic
+  search that picks a hospitable place, `spawn.score` 84.73 on the live world, read by
+  `/api/public/world`), 7 in `packages/policy/src/net.ts` (the network's own **loss value**, not a
+  player score), 1 in `structure.ts`, 1 in `memory/src/index.ts`, 1 in `apps/web/src/types.ts` +
+  `App.tsx` (the spawn score, carried to the map), and 4 **comments that say it is not one**
+  (`Memories.tsx`: "Nothing here is a score and nothing is graded"; `Drawers.tsx`: "not a task or a
+  score"; `apps/server/src/sim.ts`: "as a fact about the world and never a score"; `app.ts`: "is a
+  score: a memory is not a point, and no total of them grades anybody"). `ending` **4** — geometry and
+  prose (`scar.ts` the map's rim, `bodysprite.ts` the shoulder line, `i18n.ts` a sentence about the
+  chain, `fault.ts` a fault edge). No state machine ends the world and no interface asks the player for
+  a goal. The purity test that enforces this at source (`packages/world/test/purity.test.ts`) was **not
+  re-run** this session (no TypeScript changed; see the next bullet) — the grep above is the same
+  evidence for a session that added no source.
+- **Cap audit** (`grep -rInE`, same roots): `\bcap\b` **70**, `MAX_` **244**, `\.slice\(` **135**,
+  `\blimit\b` **106**. Read at the sites: the `cap`s are the **frame rate**, the chunk streamer's time
+  budget and the counters' ceilings (`apps/web/src/render/{framerate,stream,world}.ts` — "the cap never
+  touches the simulation"); the `MAX_` names are physical bounds and budgets
+  (`MAX_HEIGHT_M`, `MAX_SLOPE`, `MAX_KCAL`, `MAX_STEP_MINUTES`, `MAX_TOKENS`, `MAX_ATTEMPTS`,
+  `MAX_IN_FLIGHT`, `MAX_YEARS`…), never a population; `MAX_ENTITIES`/`populationCap` **do not occur**
+  outside the purity test that forbids them. `slice(`/`limit` are pagination and window reads.
+- **Idle run (no player, nobody signed in).** `/api/status` over thirteen minutes of this session
+  (06:33 → 06:46), with no session cookie and no action of any kind: tick **247 615 → 247 756**,
+  events **26 083 → 26 105**,
+  digest `4702c7b881df0b83` → `625fd5eb9a12e9d4` → `a2874be20add124a` → moving; the band's own clock
+  reads `lagMinutes: 0`, `skippedMinutes: 0`. The chronicle grows without anybody watching, which is
+  the property §"It is a sandbox" asks for. (The tail of the chronicle was **not** read: `/api/chronicle`
+  needs a session and the owner's password is the owner's. The count is the record's own length and it
+  moved.)
+- **Determinism.** Nothing in the deterministic path was touched (no `packages/`, no `apps/`), so no
+  replay claim is made and none is needed; the state digest moved because the world ticked, which is
+  what it is supposed to do.
+- **What was not verified, and why.** `npm run typecheck` and the suite: **CI refused every job again
+  on 2026-12-09** (billing annotation, 1–4 s, no runner) and the fallback build host answered
+  `No route to host`. Nothing was staged on the game host either, because a shell script and a
+  documentation page cannot be falsified by a vitest file — that is written in README §2 rather than
+  dressed up as a reading.
+
 ### Session 136 — the journal's plaintext history is rewritten a window at a time (2026-12-09)
 
 - **Unit of work.** The boundary session 134 declared: the 15 099 plaintext rows of
