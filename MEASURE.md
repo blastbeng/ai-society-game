@@ -6477,6 +6477,7 @@ differently. Each was adapted to the *world's own* predicate rather than to a co
 | --- | --- |
 | `npm run typecheck` (seven projects) | **EXIT=0** |
 | full suite, when the fixes landed | **143 files, 1 519 tests, 0 failed** |
+| full suite, re-run on the exact tree the commit carries | **143 files, 1 519 tests, 0 failed, 264.22 s, EXIT=0** |
 | ten draw-affected files, re-run on the exact tree this session commits (12 changed files checksummed against it, `md5sum -c` all OK) | **10 files, 147 tests, 0 failed, 207.89 s** |
 
 **The 1 000-day, eight-arm matrix** (`scripts/measure-demography.ts`, gateway off,

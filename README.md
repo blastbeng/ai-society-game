@@ -146,7 +146,8 @@ predicate); the climate test now compares person by person, where the means had 
 of 18 bodies colder. **Verified on the fallback build host** (CI billing-refused, run
 `48280676212`, 5 s): typecheck `EXIT=0` across seven projects, the ten affected files
 **147 tests / 0 failed / 207.89 s** on the exact committed tree, the full suite when the
-fixes landed **143 files / 1 519 tests**. Idle run: tick **250 199.999 → 250 839.550**,
+fixes landed **143 files / 1 519 tests**, and re-run whole on the committed tree
+(**264.22 s, EXIT=0**). Idle run: tick **250 199.999 → 250 839.550**,
 chronicle **26 429 → 26 541** with nobody logged in. See `MEASURE.md` §"Session 140".
 **Status (2026-12-08, session 129 — verified on the fallback build host, see §6):**
 **the last constant inside the birth interval is gone, so unit 5's clause is at last
@@ -670,7 +671,8 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   the exact tree the commit carries (the twelve changed files checksummed against the
   host's copy, `md5sum -c` all OK), the ten draw-affected files **10 files / 147 tests /
   0 failed / 207.89 s**, and the full suite when the fixes landed **143 files /
-  1 519 tests / 0 failed**. Tables in
+  1 519 tests / 0 failed, re-run whole on the committed tree at **264.22 s, EXIT=0**.
+  Tables in
   [`MEASURE.md`](./MEASURE.md#session-140--a-band-is-a-sample-of-a-population-not-one-of-a-handful-of-templates-2026-12-09).
   The baseline of record is still the last green CI run; nothing here is a substitute
   for it, and the block is on the owner's account, not on the tree.

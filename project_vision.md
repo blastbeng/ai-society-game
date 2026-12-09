@@ -10670,7 +10670,8 @@ the fallback build host (README §7): `npm run typecheck` across the seven proje
 the ten draw-affected files re-run on the exact tree this session commits — **10 files,
 147 tests, 0 failed, 207.89 s** (the twelve changed files were checksummed against the
 host's copy, `md5sum -c` all OK, so the run is on this tree and not on a neighbour); the
-full suite when the fixes landed **143 files / 1 519 tests, 0 failed**. The live world
+full suite **143 files / 1 519 tests / 0 failed**, run twice — when the fixes landed and
+again on the committed tree, **264.22 s, EXIT=0**. The live world
 kept writing with nobody logged in: tick **250 199.999 977 809 → 250 839.549 977 660**,
 chronicle **26 429 → 26 541 events**, three digests.
 
