@@ -5,6 +5,7 @@ import {
   BIOMES, FIRE, MATERIALS, WORLD, burntAt, chunkKey, classifyBiome, fireDistance, fireEdgeAt, fireHeatingAt, fireShape,
   fireSignature, generateChunk,
   FAUNA, FAUNA_SPECIES, faunaIndex, faunaSignature, facingToward, grazeLoss, groundShapeOf, groundSignature,
+  heapBaseM,
   heightAt, heightWith, herdAt, herdLand, herdsNear, latitudeAt, lossAt, pickIndex, pickSignature, pickedIn, smoothstep,
   tileAt, waterAt, weatherAt, worldTime,
   type Chunk, type ClimateForcing, type FaunaMark, type FaunaSpecies, type Fire, type GroundShift, type Herd,
@@ -70,7 +71,9 @@ function patchDensity(x: number, y: number): number {
  * signature and the sprite is kept; a heap that changed needs a new silhouette.
  */
 function heapSignature(v: StructureView): string {
-  return `${Math.round(v.spanTiles)}|${v.heightM.toFixed(3)}|${v.material ?? ''}|${v.x}|${v.y}`;
+  // The base is derived from the mass and the bulk, so the signature carries
+  // both: a heap whose mass or density changed is a different heap to draw.
+  return `${v.matterKg}|${v.densityKgM3 ?? ''}|${v.heightM.toFixed(3)}|${v.material ?? ''}|${v.x}|${v.y}`;
 }
 
 /** Degrees of sun azimuth change that justify repainting the overview maps. */
@@ -233,7 +236,9 @@ interface HeapSprite {
   /** Footprint centre on the screen, world px (where the ground meets the pile). */
   centreX: number;
   centreY: number;
-  /** Half the footprint's projected width, world px: the shadow's own reach. */
+  /** Half the heap's own base, in tiles: what it occupies, sorts by and shades. */
+  baseTiles: number;
+  /** Half that base's projected width, world px: the shadow's own reach. */
   radius: number;
 }
 
@@ -1458,8 +1463,9 @@ export class WorldEngine {
    *
    * The records are state — matter the band lifted off the ground and piled
    * where a body put it — and the drawing reads each one for what it says and
-   * nothing more: a footprint of `spanTiles`, a height in metres, the substance
-   * that gave most of its mass. It is diffed by what a record *is*, not by the
+   * nothing more: the mass it holds and its bulk (which give the base it stands
+   * on, `heapBaseM`), a height in metres, the substance that gave most of its
+   * mass. It is diffed by what a record *is*, not by the
    * identity of the array: every state poll hands a fresh list of the same
    * records, and rebuilding the sprites per poll would leak a texture every few
    * seconds and re-upload every heap on a world where nothing was raised.
@@ -1487,8 +1493,14 @@ export class WorldEngine {
 
   /** Build one heap's two sprites from the record it draws. */
   private createHeap(v: StructureView): HeapSprite {
-    const frame = heapFrame(v.spanTiles, v.heightM);
     const material = (v.material && v.material in MATERIALS ? v.material : 'soil') as MaterialId;
+    // The base the heap stands on is its own, from its mass and the bulk of the
+    // earth that gave it — never the ground the idea claimed (`heapBaseM`,
+    // session 143). The record carries both; a payload from before `densityKgM3`
+    // was sent reads at the substance's own bulk.
+    const baseM = heapBaseM(v.matterKg, v.densityKgM3 ?? MATERIALS[material].massKgPerM3);
+    const baseTiles = baseM / WORLD.TILE_METRES;
+    const frame = heapFrame(baseM, v.heightM);
     const canvas = document.createElement('canvas');
     canvas.width = frame.w;
     canvas.height = frame.h;
@@ -1496,7 +1508,7 @@ export class WorldEngine {
     if (ctx) {
       paintHeap(ctx, frame, {
         material,
-        spanTiles: v.spanTiles,
+        baseTiles,
         heightM: v.heightM,
         seed: Math.round(v.x * 73856093) ^ Math.round(v.y * 19349663),
       });
@@ -1526,7 +1538,7 @@ export class WorldEngine {
     shadow.eventMode = 'none';
     this.shadowLayer.addChild(shadow);
 
-    const heap: HeapSprite = { view: v, sprite, shadow, centreX: 0, centreY: 0, radius: frame.halfW };
+    const heap: HeapSprite = { view: v, sprite, shadow, centreX: 0, centreY: 0, baseTiles, radius: frame.halfW };
     this.placeHeap(heap);
     return heap;
   }
@@ -1543,17 +1555,18 @@ export class WorldEngine {
   /**
    * Put a heap where its record says it stands, on the ground as it is *now*.
    *
-   * The base is the footprint: an `s`-tile block projects to an isometric diamond
-   * `64·s` wide and `32·s` deep, whose centre is the centre of the tile the
-   * record names and whose south vertex is the point the sprite is anchored on.
+   * The base is the heap's own (`heapBaseM`): it projects to an isometric diamond
+   * `TILE_W · baseTiles` wide and `TILE_H · baseTiles` deep, centred on the tile
+   * the record names, and its south vertex is the point the sprite is anchored
+   * on. A heap whose rule claimed three tiles still stands on the 1.1-tile base
+   * of its own earth, in the middle of them.
    * The height is read off the same terrain the water and the walk read (`tileAt`
    * with the moved ground), so a heap on ground a cut lowered sits where the state
    * says it does and not where the seed once put the surface.
    */
   private placeHeap(heap: HeapSprite): void {
     const v = heap.view;
-    const s = Math.max(1, Math.round(v.spanTiles));
-    const half = (s - 1) / 2;
+    const s = heap.baseTiles;
     const level = tileAt(this.seed, Math.round(v.x), Math.round(v.y), this.shifts).level;
     const cx = isoX(v.x, v.y);
     // The tile's own centre, where the ground meets the heap.
@@ -1561,14 +1574,16 @@ export class WorldEngine {
     heap.centreX = cx;
     heap.centreY = cy;
     heap.radius = s * (TILE_W / 2);
-    // The south vertex of the block: the point the heap's skirt spills onto the
-    // ground, and the point the sprite is anchored on.
+    // The south vertex of the heap's **own** base: the point its skirt spills
+    // onto the ground, and the point the sprite is anchored on.
     heap.sprite.position.set(cx, cy + (s * TILE_H) / 2);
-    // Depth is the block's southern tile, so a body south of it is drawn in front
-    // and a body north of it behind — the same order a boulder and a tree obey.
-    heap.sprite.zIndex = depthOf(v.x + half, v.y + half, DEPTH_LAYERS.rock);
+    // Depth is the tile it stands on, so a body south of it is drawn in front and
+    // a body north of it behind — the same order a boulder and a tree obey. The
+    // base never reaches the next tile on its own (1.1 tiles at the heaviest a
+    // body raises), so the row of the record is the row of the pile.
+    heap.sprite.zIndex = depthOf(v.x, v.y, DEPTH_LAYERS.rock);
     heap.shadow.position.set(cx, cy);
-    heap.shadow.zIndex = depthOf(v.x + half, v.y + half, DEPTH_LAYERS.shadowRock);
+    heap.shadow.zIndex = depthOf(v.x, v.y, DEPTH_LAYERS.shadowRock);
     this.poseHeapShadow(heap);
   }
 
@@ -1627,13 +1642,13 @@ export class WorldEngine {
       let alpha = 1;
       if (focus) {
         const v = heap.view;
-        const half = (Math.max(1, Math.round(v.spanTiles)) - 1) / 2;
-        // The body is behind the heap in the painter's order, and close enough to
-        // it for the pile to stand over it.
-        const behind = focus.view.x + focus.view.y <= v.x + v.y + 2 * half;
+        // The pile covers what stands within its own base, never the ground its
+        // rule claimed: a heap is a stride wide, not a block.
+        const reach = Math.max(0.5, heap.baseTiles / 2);
+        const behind = focus.view.x + focus.view.y <= v.x + v.y + reach;
         const dx = Math.abs(focus.view.x - v.x);
         const dy = Math.abs(focus.view.y - v.y);
-        if (behind && dx <= half + 1 && dy <= half + 1) alpha = 0.5;
+        if (behind && dx <= reach && dy <= reach) alpha = 0.5;
       }
       if (heap.sprite.alpha !== alpha) heap.sprite.alpha = alpha;
     }

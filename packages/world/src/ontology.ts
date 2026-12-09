@@ -914,7 +914,7 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
       cost: [],
       parents: [],
     };
-    return interpretClaim(claim, {
+    const verdict = interpretClaim(claim, {
       id: `${host.id}:${Math.floor(tick)}`,
       agent: host.id,
       tick,
@@ -922,6 +922,11 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
       via: 'outcome',
       known: host.techniques.map((t) => t.concept.id),
     });
+    // A mind that already holds this answer does not work it out a second time.
+    // It falls through to the general draw instead of refusing outright: a cold
+    // body with the heap in hand still has something to think about, and the
+    // shape it would have proposed is exactly one it already knows.
+    if (!verdict.technique || !holdsSignature(host, ruleSignature(verdict.technique.rule))) return verdict;
   }
 
   const fact = failing?.fact
@@ -952,7 +957,7 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
     cost: [{ target: COST_UNITS['forage.kcal'], amount: Math.round(baseline.mean * price * 10) / 10 }],
     parents: [],
   };
-  return interpretClaim(claim, {
+  const verdict = interpretClaim(claim, {
     id: `${host.id}:${Math.floor(tick)}`,
     agent: host.id,
     tick,
@@ -960,6 +965,14 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
     via: 'outcome',
     known: host.techniques.map((t) => t.concept.id),
   });
+  // The draw can land on a shape this mind already holds: a threshold one step
+  // past a fact it worked out before, the same factor and the same price. That
+  // is not a discovery, it is the same thought arriving twice, and it is refused
+  // with the reason a screen can show (`holdsSignature`).
+  if (verdict.technique && holdsSignature(host, ruleSignature(verdict.technique.rule))) {
+    return { technique: null, lexeme: null, reason: 'known-idea' };
+  }
+  return verdict;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -998,6 +1011,33 @@ export function ruleSignature(rule: Pick<RuleRecord, 'when' | 'then' | 'cost'>):
   const signature = `${predicateKey(rule.when)}|${effects}|${cost}`;
   SIGNATURES.set(rule as object, signature);
   return signature;
+}
+
+/**
+ * Whether a mind already holds an idea of this shape.
+ *
+ * **One idea, one copy.** Two records with the same signature are versions of
+ * one thought (`ruleSignature`): a copy that drifts a threshold or a factor is
+ * still the same thing known, and a mind that holds it twice does not know it
+ * twice. It pays for it twice — every copy fires on its own clock, and two live
+ * windows of the same modifier multiply each other (`modifierFactor`) — and it
+ * carries the copy in every snapshot, every digest and every reload for as long
+ * as memory lasts.
+ *
+ * The transmission path refused to hand a mind a second copy of the shape the
+ * *teacher* showed (what can still change hands is the *word*, see `transmit.ts`),
+ * and the delivery of an invention did not, so a body that re-derived something
+ * it knew appended a duplicate. Measured on the deployed world at tick 259 685
+ * (2026-12-10, 17 living bodies, the engine's own `ruleSignature`): **4 319
+ * records against 715 distinct shapes**, of which **1 119 (25.9 %) were a second …
+ * fifteenth copy of a shape the same mind already held**, and `techniques` were
+ * **9.69 MB of the state's 11.19 MB**. The transmission path also compared the
+ * teacher's signature rather than the copy's, which let drifted copies through;
+ * it now reads the copy's own. A snapshot written before this rule is read back
+ * one copy per shape (`collapseTechniques`).
+ */
+export function holdsSignature(host: { techniques: Technique[] }, signature: string): boolean {
+  return host.techniques.some((t) => ruleSignature(t.rule) === signature);
 }
 
 function predicateKey(predicate: Predicate): string {

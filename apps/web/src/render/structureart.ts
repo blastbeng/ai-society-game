@@ -1,4 +1,4 @@
-import { MATERIALS, type MaterialId } from '@ais/world';
+import { MATERIALS, WORLD, type MaterialId } from '@ais/world';
 import { BODY_PX_PER_M } from './bodysprite';
 import { TILE_H, TILE_W } from './iso';
 import { mulberry32, rgba, shade } from './paint';
@@ -10,19 +10,21 @@ import { mulberry32, rgba, shade } from './paint';
  * the ground around it and stood on its own base. It is not a building — the
  * code has no word for what it is, and what it will one day be (a windbreak, a
  * mound, the core of a wall) is the world's to invent. This module draws the
- * heap the record describes and nothing more: a footprint of `spanTiles²` tiles,
- * a silhouette whose height in pixels is the heap's own metres, and a colour
- * taken from the substance that gave most of its mass.
+ * heap the record describes and nothing more: the base its own mass gives it
+ * (`heapBaseM`), a silhouette whose height in pixels is the heap's own metres,
+ * and a colour taken from the substance that gave most of its mass.
  *
  * Three things make it the same product as the rest of the map:
  *
  *  - **the scale is the world's.** A heap of 1.4 m stands 1.4 × `BODY_PX_PER_M`
  *    pixels tall at 1× — a little under an adult, exactly as the metres say —
  *    so a person never towers over their own work nor vanishes beneath it.
- *  - **the base is the footprint.** An `s`-tile block projects to an isometric
- *    diamond `64·s` wide and `32·s` deep; the sprite is anchored on its south
- *    vertex, the point it meets the ground at, so y-sorting and the dug ground
- *    under it agree with every other sprite on the map.
+ *  - **the base is the heap's own.** A heap of `m` kilograms of bulk `ρ` stands
+ *    in a cone at the angle of repose, `4·r` metres across for `r = ∛(3m/πρ·tan a)`
+ *    (`heapBaseM`), never the ground its rule claimed: the sprite is anchored on
+ *    the south vertex of *that* base, the point it meets the ground at, so
+ *    y-sorting and the dug ground under it agree with every other sprite on the
+ *    map and a heap is never a pancake spread over three tiles (session 143).
  *  - **the colour is the earth.** The palette is `MATERIALS[material].ground`,
  *    the same three tones the tile art and the overview map use, so a heap of
  *    sand reads as sand and a heap of peat reads as peat — the earth that was
@@ -76,9 +78,9 @@ export interface HeapFrame {
   baseCy: number;
   /** South vertex of the base ellipse — the point the heap meets the ground. */
   southY: number;
-  /** Half the footprint's projected width, px (`spanTiles · TILE_W / 2`). */
+  /** Half the base's projected width, px (`baseM / TILE_M · TILE_W / 2`). */
   halfW: number;
-  /** Half the footprint's projected depth, px (`spanTiles · TILE_H / 2`). */
+  /** Half the base's projected depth, px (`baseM / TILE_M · TILE_H / 2`). */
   baseHalfH: number;
   /** The heap's height on screen at 1×, px. */
   heightPx: number;
@@ -95,16 +97,19 @@ export function heapScreenHeightPx(heightM: number): number {
   return Math.max(1, heightM * BODY_PX_PER_M);
 }
 
-/** Half the projected width of a heap's footprint, px. */
-export function heapFootHalfWidthPx(spanTiles: number): number {
-  return Math.max(1, Math.round(spanTiles)) * (TILE_W / 2);
+/** Half the projected width of a heap's own base, px. */
+export function heapFootHalfWidthPx(baseM: number): number {
+  const tiles = Math.max(0.02, baseM / WORLD.TILE_METRES);
+  return tiles * (TILE_W / 2);
 }
 
-/** The texture frame a heap of this footprint and height needs. */
-export function heapFrame(spanTiles: number, heightM: number): HeapFrame {
-  const s = Math.max(1, Math.round(spanTiles));
-  const halfW = s * (TILE_W / 2);
-  const baseHalfH = s * (TILE_H / 2);
+/** The texture frame a heap of this base (metres across) and height needs. */
+export function heapFrame(baseM: number, heightM: number): HeapFrame {
+  // The base is the heap's own, in metres; the projection turns it into the same
+  // isometric diamond a tile of that width would be drawn as.
+  const tiles = Math.max(0.02, baseM / WORLD.TILE_METRES);
+  const halfW = tiles * (TILE_W / 2);
+  const baseHalfH = tiles * (TILE_H / 2);
   const heightPx = heapScreenHeightPx(heightM);
   // The frame holds the **whole footprint**, not just the crest. A low, wide heap
   // (400 kg of soil spread on 16 m² is 0.06 m, and a two-tile footprint is 32 px
@@ -231,7 +236,8 @@ function tracePile(ctx: CanvasRenderingContext2D, crest: HeapCrest): void {
 /** What a heap is made of and how big it is — everything the painter reads. */
 export interface HeapPaint {
   material: MaterialId;
-  spanTiles: number;
+  /** The heap's own base, in tiles across (its metres over `WORLD.TILE_METRES`). */
+  baseTiles: number;
   heightM: number;
   /** A stable number for the speckles, so a heap is the same heap every time. */
   seed: number;
@@ -252,7 +258,11 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
   const tones = MATERIALS[paint.material]?.ground ?? MATERIALS.soil.ground;
   const [base, light, dark] = tones;
   const outline = shade(base, -0.62);
-  const seed = 971 + Math.round(paint.heightM * 137) + paint.spanTiles * 7919 + (paint.seed & 0xffff);
+  // How big the heap is, in whole tiles: the base is a fraction of a tile now
+  // (a 9.6 t mound is 1.08 of one), so the number of clods it can carry is
+  // rounded rather than given as a fraction of a loop.
+  const size = Math.max(0.5, paint.baseTiles);
+  const seed = 971 + Math.round(paint.heightM * 137) + Math.round(size * 7919) + (paint.seed & 0xffff);
   const crest = heapCrest(frame, seed);
 
   ctx.clearRect(0, 0, frame.w, frame.h);
@@ -311,7 +321,7 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
   // Clods and pebbles of the same earth, on the surface of the pile and spilled
   // at its foot: small, low-contrast, of every size and not equal dots, lit on
   // the side the sun reaches.
-  const n = 16 + paint.spanTiles * 8;
+  const n = Math.round(16 + size * 8);
   for (let i = 0; i < n; i++) {
     const p = crest.pts[Math.min(crest.pts.length - 1, Math.floor(rnd() * crest.pts.length))];
     let px: number;
@@ -328,7 +338,7 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
       py = frame.baseCy - (frame.baseCy - p.y) * (0.08 + 0.92 * rnd());
     }
     const big = rnd() < 0.22;
-    const r = (big ? 1.8 : 0.8) + rnd() * (big ? 1.6 + paint.spanTiles * 0.4 : 1.1 + paint.spanTiles * 0.3);
+    const r = (big ? 1.8 : 0.8) + rnd() * (big ? 1.6 + size * 0.4 : 1.1 + size * 0.3);
     const lit = px < frame.cx + crest.lean;
     ctx.fillStyle = rgba(lit ? light : dark, 0.14 + rnd() * 0.18);
     ctx.beginPath();
@@ -338,11 +348,11 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
 
   // Slides: a few thin streaks of earth running down the flank, where a basketful
   // gave way — the surface of a pile is never smooth.
-  const slides = 2 + paint.spanTiles;
+  const slides = Math.round(2 + size);
   for (let i = 0; i < slides; i++) {
     const j = clamp(2 + Math.floor(rnd() * (crest.pts.length - 3)), 1, crest.pts.length - 2);
     const p = crest.pts[j];
-    const len = 3 + rnd() * (5 + paint.spanTiles * 2.5);
+    const len = 3 + rnd() * (5 + size * 2.5);
     ctx.strokeStyle = rgba(rnd() < 0.55 ? dark : light, 0.12 + rnd() * 0.12);
     ctx.lineWidth = 0.8 + rnd() * 1.1;
     ctx.lineCap = 'round';
@@ -354,13 +364,13 @@ export function paintHeap(ctx: CanvasRenderingContext2D, frame: HeapFrame, paint
 
   // A few larger clumps: a dark body with the lit half on top, so the eye reads
   // separate lumps of earth and not a single smooth mass.
-  const clumps = 3 + paint.spanTiles;
+  const clumps = Math.round(3 + size);
   for (let i = 0; i < clumps; i++) {
     const j = clamp(2 + Math.floor(rnd() * (crest.pts.length - 4)), 1, crest.pts.length - 2);
     const p = crest.pts[j];
     const px = p.x + (rnd() - 0.5) * 5;
     const py = frame.baseCy - (frame.baseCy - p.y) * (0.12 + rnd() * 0.6);
-    const r = 2 + rnd() * (1.5 + paint.spanTiles * 0.6);
+    const r = 2 + rnd() * (1.5 + size * 0.6);
     ctx.fillStyle = rgba(shade(dark, -0.12), 0.4);
     ctx.beginPath();
     ctx.ellipse(px, py, r, r * 0.7, -0.3, 0, Math.PI * 2);

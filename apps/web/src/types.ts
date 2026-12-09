@@ -336,12 +336,13 @@ export interface FaunaMarkView {
 /**
  * A mass of matter the band has raised, as the world holds it.
  *
- * The record says what stands there: a footprint of `spanTiles`, the height its
- * own mass and the ground's own bulk give it, and the matter it holds. The heap
- * is drawn on the map from exactly these quantities (`render/structureart.ts`) —
- * its footprint is the base, its metres are its height, the substance that gave
- * most of its mass is its colour — so the screen reads the same numbers the
- * simulation reads, never a word of its own. There is no `type` here because the
+ * The record says what stands there: the mass it holds and the bulk of the earth
+ * that gave it (which fix the base it stands on), the height those give it, and
+ * the ground its rule claimed (which is a claim, not its base). The heap is drawn
+ * on the map from exactly these quantities (`render/structureart.ts`) — its own
+ * base is the footprint, its metres are its height, the substance that gave most
+ * of its mass is its colour — so the screen reads the same numbers the simulation
+ * reads, never a word of its own. There is no `type` here because the
  * engine has no word for one: `kindId` is the id of the concept the world
  * invented, and a screen that named the heap would be naming something the world
  * has not named.
@@ -354,10 +355,21 @@ export interface StructureView {
   /** Centre of the footprint, in tiles. */
   x: number;
   y: number;
-  /** Footprint side, in tiles. */
+  /**
+   * The ground the idea claimed, in tiles. The heap stands on its **own base**
+   * inside it: the base is derived from `matterKg` and `densityKgM3`
+   * (`heapBaseM`), never from this claim (session 143).
+   */
   spanTiles: number;
   heightM: number;
   matterKg: number;
+  /**
+   * The bulk density the heap was raised from (kg/m³), weighted by each tile's
+   * gift. The map derives the heap's own base from it and from its mass, so the
+   * mound drawn on the screen is the mound the simulation shelters behind. Absent
+   * on a payload from before the field existed reads at the substance's own bulk.
+   */
+  densityKgM3?: number;
   /**
    * What the heap is made of: the substance that gave most of its mass. The map
    * reads it for the heap's palette, so the sprite on the screen is the colour of

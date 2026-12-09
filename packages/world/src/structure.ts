@@ -65,9 +65,15 @@ export interface Structure {
   /** Centre of the footprint, in tiles. */
   x: number;
   y: number;
-  /** Footprint side, in tiles (1…3): the heap covers `spanTiles²` tiles. */
+  /**
+   * The ground the idea claimed for it, in tiles (1…3): the heap occupies
+   * `spanTiles²` tiles and gathers its earth from around them. The heap itself
+   * stands on the base its own mass gives it (`heapBaseM`), always inside this
+   * claim: the claim is where the idea wanted it, the base is what the earth
+   * does (session 143).
+   */
   spanTiles: number;
-  /** How high it stands, in metres, from its own mass, footprint and bulk. */
+  /** How high it stands, in metres, from its own mass and bulk (`structureHeightM`). */
   heightM: number;
   /** The matter in it, in kilograms. */
   matterKg: number;
@@ -115,28 +121,48 @@ export function matterAvailableKg(tile: Tile): number {
   return density * tileAreaM2() * STRUCTURE.TAKE_DEPTH_M;
 }
 
-/** The footprint of a heap, in square metres. */
-export function footprintM2(spanTiles: number): number {
-  return Math.pow(spanTiles * WORLD.TILE_METRES, 2);
+/** The slope loose earth stands at, as a tangent (`ANGLE_OF_REPOSE_DEG`). */
+function reposeSlope(): number {
+  return Math.tan((STRUCTURE.ANGLE_OF_REPOSE_DEG * Math.PI) / 180);
+}
+
+/**
+ * The base a heap of `matterKg` of this bulk stands on, in metres across.
+ *
+ * Loose earth tips into a cone whose flanks hold the angle of repose, and a
+ * cone's base is a fact of its own volume: `V = ⅓·π·r²·h` with `h = r·tan a`
+ * gives `r = ∛(3V / (π·tan a))`. Neither the body nor the rule on the record
+ * chooses it — what the rule chooses is the **ground it asks the heap to occupy**
+ * (`Structure.spanTiles`), and the earth stands on its own base inside that
+ * ground.
+ *
+ * This is the fix of a geometry bug that filled the map (session 143): the
+ * claimed footprint used to be read as the heap's own base, so the same earth
+ * asked for over three tiles spread flat instead of piling up, and a band of
+ * the shipped world left a screen of grey pancakes across the spawn — heaps
+ * five to fifteen centimetres high over one to three tiles of ground. The
+ * planet's answer is the same for every heap: `MATTER_MAX_KG` of soil, the most
+ * one pair of hands moves in a day, stands 1.5 m tall on a base 4.3 m across.
+ */
+export function heapBaseM(matterKg: number, density: number): number {
+  const bulk = density > 0 ? density : MATERIALS.soil.massKgPerM3;
+  const volume = Math.max(0, matterKg) / bulk;
+  // A cone of empty volume is a point, not a tile: no heap stands on nothing.
+  if (!(volume > 0)) return 0;
+  return 2 * Math.cbrt((3 * volume) / (Math.PI * reposeSlope()));
 }
 
 /**
  * How tall the heap stands, in metres.
  *
- * Loose earth heaped on a base stands in a cone: a mass `m` of bulk density `ρ`
- * fills a volume `m/ρ`, and a cone of that volume on a base of area `A` is
- * `3·V/A` tall — three times the height the same mass would have if it were
- * spread as a slab. No heap stands steeper than the angle of repose of loose
- * earth (`STRUCTURE.ANGLE_OF_REPOSE_DEG`), so a broad base caps the height even
- * when the mass would allow more. Both facts are the planet's, not the game's.
+ * The base's own answer: a cone `heapBaseM` wide whose flanks hold
+ * `ANGLE_OF_REPOSE_DEG` is `r·tan a` tall. It does not depend on how much ground
+ * the idea claimed, because earth does not know about claims — a rule that asks
+ * for 9.6 t over three tiles gets the same 4.3 m mound in the middle of them as
+ * one that asks for a single tile.
  */
-export function structureHeightM(matterKg: number, spanTiles: number, density: number): number {
-  const area = Math.max(1e-6, footprintM2(spanTiles));
-  const bulk = density > 0 ? density : MATERIALS.soil.massKgPerM3;
-  const heap = (3 * (matterKg / bulk)) / area;
-  const side = spanTiles * WORLD.TILE_METRES;
-  const repose = (side / 2) * Math.tan((STRUCTURE.ANGLE_OF_REPOSE_DEG * Math.PI) / 180);
-  return clamp(Math.min(heap, repose), 0, STRUCTURE.MAX_HEIGHT_M);
+export function structureHeightM(matterKg: number, density: number): number {
+  return clamp((heapBaseM(matterKg, density) / 2) * reposeSlope(), 0, STRUCTURE.MAX_HEIGHT_M);
 }
 
 /**
@@ -149,7 +175,11 @@ export function structureHeightM(matterKg: number, spanTiles: number, density: n
  * low mounds do not add up to a wall, they are two low mounds.
  */
 export function shelterOf(structure: Structure, x: number, y: number): number {
-  const half = (structure.spanTiles - 1) / 2;
+  // The lee begins at the rim of the heap's **own** base, not at the rim of the
+  // ground the idea claimed: a 9.6 t mound is 4.3 m across wherever the rule
+  // wanted it, and the base is read from the height it stands (`r = h / tan a`),
+  // so the two can never disagree (session 143).
+  const half = structure.heightM / reposeSlope() / WORLD.TILE_METRES;
   const dx = Math.max(0, Math.abs(x - structure.x) - half);
   const dy = Math.max(0, Math.abs(y - structure.y) - half);
   const away = Math.hypot(dx, dy);
@@ -205,7 +235,10 @@ const SHELTER_INDEX = new WeakMap<readonly Structure[], ShelterIndex>();
 
 /** The cells one heap can shelter, in whole tiles, as a floor/ceil range. */
 function shelterCellRange(structure: Structure): { x0: number; x1: number; y0: number; y1: number } {
-  const half = (structure.spanTiles - 1) / 2;
+  // The half-width its lee starts from is the heap's **own** base, exactly as
+  // `shelterOf` reads it. Filing by the ground the rule claimed would file a
+  // heap under cells its own earth does not reach (session 143).
+  const half = structure.heightM / reposeSlope() / WORLD.TILE_METRES;
   const reach = STRUCTURE.REACH_TILES + 0.5;
   const cell = STRUCTURE.INDEX_CELL_TILES;
   return {
@@ -434,7 +467,7 @@ export function planStructure(
     x: cx,
     y: cy,
     spanTiles,
-    heightM: structureHeightM(matterKg, spanTiles, density),
+    heightM: structureHeightM(matterKg, density),
     matterKg,
     densityKgM3: density,
     taken,
@@ -547,9 +580,12 @@ export function normalizeStructure(raw: unknown): Structure | null {
     x: Math.round(s.x),
     y: Math.round(s.y),
     spanTiles,
-    heightM: typeof s.heightM === 'number' && Number.isFinite(s.heightM) && s.heightM > 0
-      ? clamp(s.heightM, 0, STRUCTURE.MAX_HEIGHT_M)
-      : structureHeightM(matterKg, spanTiles, density),
+    // The height is re-derived from the heap's **own** mass and bulk on every
+    // read, never trusted from the record: a heap written by the build before
+    // session 143 was flattened by the footprint its rule claimed, and a record
+    // of a five-centimetre pancake is a record of a geometry the earth cannot
+    // take. The mass never changed; only the height was wrong.
+    heightM: structureHeightM(matterKg, density),
     matterKg,
     densityKgM3: density,
     taken,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
   fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
-  leeIn, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn, shelterIndexOf, shelterOf, spawnBand,
+  heapBaseM, leeIn, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn, shelterIndexOf, shelterOf, spawnBand,
   stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
@@ -18,7 +18,8 @@ import {
  *  2. the matter is *taken*, tile by tile, in the amount that tile's own earth
  *     can give, and never conjured;
  *  3. the height is a heap's — a cone on its own base, capped by the angle of
- *     repose — so a narrow heap stands higher than a broad one of the same mass;
+ *     repose — so the same mass stands as the same cone wherever its rule
+ *     claimed the ground, and the cone holds the kilograms that were lifted;
  *  4. the lee is the best windbreak standing there and never a sum, and it falls
  *     off with distance, so a body two steps downwind is still covered and one
  *     across the meadow is not;
@@ -69,33 +70,53 @@ function groundOf(world: BodyWorld): { tile(x: number, y: number): Tile } {
 }
 
 /**
- * A dry, gentle tile near the spawn: ground a heap can really stand on.
+ * The most open dry, gentle tiles near the spawn: ground a heap can really stand
+ * on and a windbreak rule really fires over.
  *
- * It is the *most open* such tile the scan finds, so the lee the tests measure is
- * the heap's and not a wood's: the scan is deterministic (rings from the spawn,
- * ties to the first found), so every run stands on the same ground.
+ * Ordered by shelter, then by a fixed order, so the scan is deterministic (every
+ * run stands on the same ground) and the tiles are at least `apart` tiles from
+ * each other, so two of them are two places and not one.
  */
-function flatDry(world: BodyWorld): { x: number; y: number } {
-  let best: { x: number; y: number; shelter: number } | null = null;
+function openTiles(world: BodyWorld, count: number, apart = 6): Array<{ x: number; y: number }> {
+  const found: Array<{ x: number; y: number; shelter: number }> = [];
   for (let dy = -12; dy <= 12; dy++) {
     for (let dx = -12; dx <= 12; dx++) {
       const x = Math.round(spawn.x) + dx;
       const y = Math.round(spawn.y) + dy;
       const t = world.tile(x, y);
       if (t.water || t.slope > STRUCTURE.MAX_SLOPE) continue;
-      const shelter = world.local(x, y).shelter;
-      if (!best || shelter < best.shelter - 1e-9) best = { x, y, shelter };
+      found.push({ x, y, shelter: world.local(x, y).shelter });
     }
   }
-  if (!best) throw new Error('no dry gentle ground near the spawn');
-  return { x: best.x, y: best.y };
+  found.sort((a, b) => a.shelter - b.shelter || a.y - b.y || a.x - b.x);
+  const out: Array<{ x: number; y: number }> = [];
+  for (const t of found) {
+    if (out.length >= count) break;
+    if (out.every((o) => Math.hypot(o.x - t.x, o.y - t.y) >= apart)) out.push({ x: t.x, y: t.y });
+  }
+  if (out.length < count) throw new Error('no dry gentle ground near the spawn');
+  return out;
 }
 
-/** A body of the band standing on a tile, with the stores a living body has. */
+/** The one most open tile: the ground the lee tests measure a heap on. */
+function flatDry(world: BodyWorld): { x: number; y: number } {
+  return openTiles(world, 1)[0];
+}
+
+/**
+ * A body of the band standing on a tile, with the stores a living body has.
+ *
+ * It lives where it stands unless a test says otherwise, so the place it holds
+ * and the ground it is standing on are the same place: a fixture whose home was
+ * the spawn while the body stood twelve tiles away would be testing two places
+ * at once.
+ */
 function standing(world: BodyWorld, x: number, y: number) {
   const body = spawnBand(SEED, spawn, TICK, world)[0];
   body.x = x;
   body.y = y;
+  body.homeX = x;
+  body.homeY = y;
   body.waterL = waterCapacity(body);
   body.energyKcal = glycogenCapacity(body);
   body.fatKcal = fatCapacity(body);
@@ -175,32 +196,63 @@ describe('the matter is taken from the ground, never conjured', () => {
 });
 
 describe('a heap stands in a cone on its own base', () => {
-  it('is taller when narrow than when broad, at the same mass', () => {
-    const narrow = structureHeightM(3_000, 1, MATERIALS.soil.massKgPerM3);
-    const broad = structureHeightM(3_000, 3, MATERIALS.soil.massKgPerM3);
-    expect(narrow).toBeGreaterThan(broad);
-    // Three times the area, three times the mass spread: the cone is nine times
-    // wider and a third as tall, and that is the trade-off the idea chooses.
-    expect(narrow / broad).toBeGreaterThan(2);
+  /** The volume of the cone the two numbers describe, in m³. */
+  const coneVolume = (kg: number, density: number): number => {
+    const base = heapBaseM(kg, density);
+    const h = structureHeightM(kg, density);
+    const r = base / 2;
+    return (Math.PI / 3) * r * r * h;
+  };
+
+  it('holds the mass it was raised from: the cone is the earth, not a shape', () => {
+    const density = MATERIALS.soil.massKgPerM3;
+    for (const kg of [400, 1_500, 4_000, STRUCTURE.MATTER_MAX_KG]) {
+      expect(coneVolume(kg, density)).toBeCloseTo(kg / density, 6);
+    }
+  });
+
+  it('does not depend on the ground the rule claimed', () => {
+    // The earth does not know about claims: the same mass stands the same in the
+    // middle of a one-tile claim and of a nine-tile one. Before session 143 the
+    // claimed footprint was read as the heap's own base, so the same earth asked
+    // for over three tiles spread into a five-centimetre pancake.
+    const density = MATERIALS.soil.massKgPerM3;
+    const h = structureHeightM(STRUCTURE.MATTER_MAX_KG, density);
+    const base = heapBaseM(STRUCTURE.MATTER_MAX_KG, density);
+    // 9.6 t of soil on its own base: a metre and a half on four and a bit metres.
+    expect(h).toBeCloseTo(1.5, 1);
+    expect(base).toBeGreaterThan(4);
+    expect(base).toBeLessThan(5);
+    // A plan of that rule, over three tiles or one, carries the same geometry.
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const one = planStructure(
+      groundOf(world), [],
+      raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] }),
+      'b-1', at.x, at.y, TICK,
+    ).structure!;
+    const three = planStructure(
+      groundOf(world), [],
+      raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 3 }] }),
+      'b-2', at.x, at.y, TICK,
+    ).structure!;
+    expect(three.spanTiles).toBe(3);
+    expect(three.heightM).toBeCloseTo(one.heightM, 9);
   });
 
   it('grows with the mass and is capped by the angle of repose and by the ceiling', () => {
     const density = MATERIALS.soil.massKgPerM3;
-    expect(structureHeightM(600, 1, density)).toBeGreaterThan(0);
-    expect(structureHeightM(1_200, 1, density)).toBeGreaterThan(structureHeightM(600, 1, density));
-    // A broad base cannot stand as steep as a narrow one: the repose caps it.
-    expect(structureHeightM(9_600, 3, density)).toBeLessThanOrEqual(structureHeightM(9_600, 1, density));
+    expect(structureHeightM(600, density)).toBeGreaterThan(0);
+    expect(structureHeightM(1_200, density)).toBeGreaterThan(structureHeightM(600, density));
     for (const kg of [400, 4_000, 9_600]) {
-      for (const span of [1, 2, 3]) {
-        const h = structureHeightM(kg, span, density);
-        expect(h).toBeGreaterThanOrEqual(0);
-        expect(h).toBeLessThanOrEqual(STRUCTURE.MAX_HEIGHT_M);
-      }
+      const h = structureHeightM(kg, density);
+      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeLessThanOrEqual(STRUCTURE.MAX_HEIGHT_M);
     }
-    // A heap of snow holds almost nothing: the same mass stands far lower than
-    // soil would, because the bulk it fills is not the bulk it weighs.
-    expect(structureHeightM(2_000, 1, MATERIALS.snow.massKgPerM3))
-      .toBeGreaterThan(structureHeightM(2_000, 1, MATERIALS.soil.massKgPerM3));
+    // A heap of snow fills a far larger cone for the same kilograms, because the
+    // bulk it fills is not the bulk it weighs.
+    expect(structureHeightM(2_000, MATERIALS.snow.massKgPerM3))
+      .toBeGreaterThan(structureHeightM(2_000, MATERIALS.soil.massKgPerM3));
   });
 });
 
@@ -441,6 +493,64 @@ describe('a body that holds such a rule raises the heap, and its own hours finis
     expect(body.raising).toBeNull();
   });
 
+  it('raises the heap on the ground it is cold on, a few steps from where it stands', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const technique = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] }, 'claim-here');
+    const body = standing(world, at.x, at.y);
+    // Its place — the camp — is somewhere else: the heap is the answer to the
+    // cold at its feet, not a work trip home (moving it to the camp was measured
+    // and rejected: it killed the band, session 143).
+    body.homeX = at.x + 40;
+    body.homeY = at.y + 40;
+    body.techniques.push(technique);
+    expect(world.local(body.x, body.y).shelter).toBeLessThan(BODY.SHELTER_MIN);
+
+    decide(world, body, TICK, [body]);
+    expect(body.raising).not.toBeNull();
+    const errand = body.raising!;
+    // The rings around where it stands: a stride or three, never the camp.
+    expect(Math.hypot(errand.x - body.x, errand.y - body.y)).toBeLessThanOrEqual(3.5);
+    expect(Math.hypot(errand.x - body.homeX, errand.y - body.homeY)).toBeGreaterThan(3.5);
+    // Nothing is standing yet: the hours have not been paid.
+    expect(world.structuresOf()).toHaveLength(0);
+  });
+
+  it('breaks the wind over the ground it stands on, whatever ground the rule claimed', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    for (const spanTiles of [1, 2, 3] as const) {
+      const heap = planStructure(
+        groundOf(world), [],
+        raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles }] }, `claim-span-${spanTiles}`),
+        'b-1', at.x, at.y, TICK,
+      ).structure!;
+      // A windbreak that breaks no wind is not a windbreak: `shelterOf` weighs the
+      // lee by the height the heap really stands, and the slab geometry put 9.6 t
+      // asked for over three tiles 15 cm high — a disc metres wide that sheltered
+      // nobody, so the rule fired again on the next windy morning and the band
+      // carpeted the spawn with them (session 143: the shipped world carried 122
+      // heaps for 17 bodies, 119 of them under 30 cm).
+      expect(heap.heightM).toBeGreaterThan(1);
+      expect(structureShelterAt([heap], at.x, at.y)).toBeGreaterThanOrEqual(BODY.SHELTER_MIN);
+    }
+  });
+
+  it('still raises where the ground is only covered by the wild, not by a heap', () => {
+    const world = new BodyWorld(SEED);
+    const at = flatDry(world);
+    const snowy = raiser({ then: [{ op: 'create', record: 'structure', matterKg: STRUCTURE.MATTER_MAX_KG, spanTiles: 1 }] }, 'claim-wild');
+    const body = standing(world, at.x, at.y);
+    body.techniques.push(snowy);
+    // Wild cover is not a reason not to raise: the rule fired *because* the air
+    // is moving over ground the body already judged unsheltered. Reading the
+    // total shelter as "already answered" is the defect that left seed 1234 with
+    // one heap and not one body alive (measured, session 143).
+    expect(world.local(body.x, body.y).built).toBe(0);
+    decide(world, body, TICK, [body]);
+    expect(body.raising).not.toBeNull();
+  });
+
   it('does not start a heap for a body that holds no such rule', () => {
     const world = new BodyWorld(SEED);
     const at = flatDry(world);
@@ -557,7 +667,7 @@ describe('a heap is state: the same seed raises the same one', () => {
     delete legacy.heightM;
     delete legacy.taken;
     const back = normalizeStructure(legacy)!;
-    expect(back.heightM).toBeCloseTo(structureHeightM(back.matterKg, back.spanTiles, back.densityKgM3), 6);
+    expect(back.heightM).toBeCloseTo(structureHeightM(back.matterKg, back.densityKgM3), 6);
     expect(back.taken).toEqual([]);
     expect(back.x).toBe(made.x);
     expect(back.kindId).toBe(made.kindId);

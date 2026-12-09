@@ -10809,3 +10809,69 @@ moved behind a fetch (adapted, not deleted — the sheet now receives its record
 the container gives them). *Removed*: nothing else. The next cost in this area is the
 `JSON.stringify` of the hot state on every save (79 ms), declared in README §8, and then
 the raising condition that keeps programme unit 5 open (session 140).
+
+## Session 143 — a heap stands on its own base, and one idea is one copy (2026-12-10)
+
+The unit was the two items session 140 and 142 left declared in the same area (the raising
+condition and the records a mind carries). Both turned out to be **shape** defects, and both
+are fixed at their cause rather than around it.
+
+**D61 — a heap stands on the base its own mass and bulk give it; the ground a rule claims is
+a claim, not a base (binding, 2026-12-10).** `structureHeightM` took a footprint in tiles and
+returned a height for it, so the same earth was spread over whatever ground the invented rule
+asked for: on the deployed world **124 heaps, median 0.10 m, 121 under 0.30 m**, metres wide.
+The physics were already in the file and were not used — `ANGLE_OF_REPOSE_DEG` caps the
+slope of loose earth, so a heap is a **cone of its own volume**: `heapBaseM(m, ρ) =
+2·∛(3V/(π·tan a))`, `V = m/ρ`, `structureHeightM = (base/2)·tan a`. The base is always inside
+the claimed span (`SPAN_MIN_TILES`…`SPAN_MAX_TILES` keep their meaning as the *claim* the rule
+is allowed to make, and the engine still refuses a claim that cannot hold the matter), never
+the other way round. `shelterOf` and `shelterCellRange` take their half-width from
+`heightM / reposeSlope`, so the lee a body feels is the heap's real footprint, and the sprite
+reads the same base (`heapFrame(baseM, heightM)`) — one number, three readers. Because
+`planStructure`/`normalizeStructure` re-derive the height **on every read**, the change needs
+no migration: the shipped 124 heaps come back at median **0.71 m**, none under 0.30 m, and the
+drawn world heals on the next boot.
+
+*Trade-off, and what was rejected.* Letting the rule choose the ground it covers is the
+freedom an invented technique should have; letting it choose the *shape the earth takes* was
+the defect — a body cannot decide that a cubic metre of soil becomes a five-centimetre disc.
+The alternative fixes were written and measured: a guard refusing to raise inside an existing
+lee (redundant once the heap is real, and it cost lives — 4 alive at day 180 against 12), and
+raising the heaps at the camp instead of where the body is cold (one heap in 170 days, the
+whole band of 18 dead of hypothermia). Both are recorded at `chooseRaising` so they are not
+re-derived. A fresh 400-day band on the fixed tree raises **50 heaps that stand for 12 living bodies,
+median 1.51 m, none under 0.30 m at any of the 79 samples**, with 12 of the founding 18 alive
+at day 395.
+
+**D62 — one idea, one copy (binding, 2026-12-10).** `ruleSignature` already said that two
+records with the same shape are versions of one thought, and transmission already refused to
+hand a mind a second copy — of the **teacher's** shape. Two holes: `copyTechnique` drifts a
+threshold or a factor, so the copy's own shape can be one the learner already holds while the
+teacher's is not, and the invention delivery appended whatever the interpreter accepted.
+Measured on the deployed world: **4 319 records against 715 shapes, 1 119 copies (25.9 %),
+worst 15 in one mind, 9.69 MB of the 11.19 MB state.** A duplicate is not extra knowledge: it
+fires on its own clock and two live windows of one modifier multiply each other
+(`modifierFactor`). One predicate, `holdsSignature(host, signature)`, is now the only door: the
+invention delivery refuses and journals `accepted: false, reason: 'known-idea'` (the claim
+stays in the log, so a replay reads the same world and a screen can say why nothing was
+written); `proposeFromHistory` **falls through** to the general draw when its cold claim is
+already held — a body that knows the heap still has something to think about — and refuses a
+general draw that lands on a shape it holds; transmission compares the **copy's own** shape and
+falls back to what can still change hands, the *word*, through one shared `sayWord` helper.
+A snapshot written before the rule is read back one copy per shape (`collapseTechniques` in
+`normalizeBody`), keeping the copy the body is working on (a live errand must not outlive its
+rule), then an adopted one, then the first — a **fixed** choice, so the same snapshot reloads
+as the same world.
+
+*What this is not.* Not a cap: the records stay in the state, the sheet still serves all of
+them, and a mind is free to hold as many *distinct* shapes as it can work out. It is the
+mechanism refusing to pay twice for one idea, which is Rule Zero's shape applied to knowledge
+carried: the world's vocabulary is not shortened, only its duplicates are.
+
+*Open, and declared.* The raising condition remains **seed-fragile** (session 140): on some
+seeds the cold-with-wind minute never comes, so programme unit 5's clause — a population curve
+that rises because the world changed — is still not satisfied by any seed. The heaps being real
+now removes one of the two reasons it could not be measured (they broke no wind), which is why
+the next unit can retry the matrix on this tree. The screenshots of the healed heaps (default
+and follow zoom) are owed by the next deploy: CI is billing-refused and the fallback build host
+was unreachable this session, so no image was rebuilt.

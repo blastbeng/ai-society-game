@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WORLD } from '@ais/world';
 import { BODY_PX_PER_M } from '../src/render/bodysprite';
 import { HUMAN_HEIGHT_PX, TILE_H, TILE_W } from '../src/render/iso';
 import {
@@ -14,11 +15,13 @@ import {
  *
  * The two things that decide whether it reads as part of the world are pinned
  * here: its height is its metres (a heap shorter than a person is shorter than a
- * person on the screen too), and its base is its footprint (an `s`-tile block is
- * an isometric diamond `64·s` wide and `32·s` deep). The sprite is anchored on
- * the south vertex it meets the ground at, so it is neither a floating standee
- * nor a decal sunk into the tile.
+ * person on the screen too), and its base is the **heap's own** — the cone its
+ * mass and bulk stand in, `heapBaseM`, never the ground its rule claimed (session
+ * 143: reading the claim as the base turned a 9.6 t mound into a grey pancake
+ * three tiles wide). The sprite is anchored on the south vertex it meets the
+ * ground at, so it is neither a floating standee nor a decal sunk into the tile.
  */
+const TILE_M = WORLD.TILE_METRES;
 
 describe('a heap stands at the size its own metres give it', () => {
   it('is as tall on the screen as its metres at 1×', () => {
@@ -36,15 +39,19 @@ describe('a heap stands at the size its own metres give it', () => {
   });
 });
 
-describe('a heap covers exactly its footprint', () => {
-  it('is `spanTiles` tiles wide, projected', () => {
-    expect(heapFootHalfWidthPx(1)).toBe(TILE_W / 2);
-    expect(heapFootHalfWidthPx(2)).toBe(TILE_W);
-    expect(heapFootHalfWidthPx(3)).toBe((TILE_W * 3) / 2);
+describe('a heap covers exactly its own base', () => {
+  it('projects its metres across as the isometric diamond of that width', () => {
+    // A base of one tile's width is `TILE_W` across; half of it is half of that.
+    expect(heapFootHalfWidthPx(TILE_M)).toBe(TILE_W / 2);
+    expect(heapFootHalfWidthPx(2 * TILE_M)).toBe(TILE_W);
+    expect(heapFootHalfWidthPx(3 * TILE_M)).toBe((TILE_W * 3) / 2);
+    // A 9.6 t mound of soil stands on 4.3 m, not on the three tiles a claim may
+    // name: its drawn base is a little over one tile across, whatever it claimed.
+    expect(heapFootHalfWidthPx(4.33)).toBeCloseTo((4.33 / TILE_M) * (TILE_W / 2), 9);
   });
 
   it('bakes a frame wide enough for the skirt and tall enough for the pile', () => {
-    const f = heapFrame(2, 1.4);
+    const f = heapFrame(2 * TILE_M, 1.4);
     expect(f.halfW).toBe(TILE_W);
     expect(f.baseHalfH).toBe(TILE_H);
     expect(f.heightPx).toBeCloseTo(1.4 * BODY_PX_PER_M, 9);
@@ -55,14 +62,14 @@ describe('a heap covers exactly its footprint', () => {
     expect(f.w).toBeGreaterThanOrEqual(2 * f.halfW);
   });
 
-  it('holds the whole footprint at every height, so a low heap is never cut flat', () => {
-    // A span-2 footprint is 32 px deep, so a heap of 0.15 m stands 5 px above its
-    // base centre and its skirt reaches 27 px above that: a frame cut to the crest
-    // slices the footprint with a straight horizontal line (seen on the screenshot
-    // of a 0.15 m heap, session 131). Nothing of the skirt may leave the texture.
-    for (const span of [1, 2, 3]) {
+  it('holds the whole base at every height, so a low heap is never cut flat', () => {
+    // A two-tile base is 32 px deep, so a low heap stands a few px above its base
+    // centre while its skirt reaches above that: a frame cut to the crest slices
+    // the base with a straight horizontal line (seen on the screenshot of a
+    // 0.15 m heap, session 131). Nothing of the skirt may leave the texture.
+    for (const tiles of [1, 2, 3]) {
       for (const height of [0, 0.06, 0.15, 0.6, 1.4, 3.5]) {
-        const f = heapFrame(span, height);
+        const f = heapFrame(tiles * TILE_M, height);
         const skirtTop = f.baseCy - f.baseHalfH;
         const crestTop = f.baseCy - f.heightPx;
         expect(Math.min(skirtTop, crestTop)).toBeGreaterThanOrEqual(0);
@@ -73,16 +80,16 @@ describe('a heap covers exactly its footprint', () => {
     }
   });
 
-  it('grows with both its footprint and its height', () => {
-    expect(heapFrame(2, 1).h).toBeGreaterThan(heapFrame(1, 1).h);
-    expect(heapFrame(1, 2).h).toBeGreaterThan(heapFrame(1, 1).h);
-    expect(heapFrame(3, 1).w).toBeGreaterThan(heapFrame(1, 1).w);
+  it('grows with both its base and its height', () => {
+    expect(heapFrame(2 * TILE_M, 1).h).toBeGreaterThan(heapFrame(TILE_M, 1).h);
+    expect(heapFrame(TILE_M, 2).h).toBeGreaterThan(heapFrame(TILE_M, 1).h);
+    expect(heapFrame(3 * TILE_M, 1).w).toBeGreaterThan(heapFrame(TILE_M, 1).w);
   });
 });
 
 describe('a heap meets the ground on its south vertex', () => {
   it('anchors where the footprint meets the ground, never as a standee', () => {
-    const f = heapFrame(1, 1);
+    const f = heapFrame(TILE_M, 1);
     expect(f.anchorY).toBeCloseTo(f.southY / f.h, 9);
     expect(f.anchorY).toBeLessThan(1);
     // The south vertex sits half the footprint's depth below the base centre:
@@ -90,8 +97,8 @@ describe('a heap meets the ground on its south vertex', () => {
     expect(f.southY - f.baseCy).toBeCloseTo(f.baseHalfH, 9);
   });
 
-  it('bakes a shadow the size of its own footprint', () => {
-    const f = heapFrame(1, 1.4);
+  it('bakes a shadow the size of its own base', () => {
+    const f = heapFrame(TILE_M, 1.4);
     const s = heapShadowFrame(f);
     expect(s.w).toBe(f.w);
     expect(s.h).toBe(Math.ceil(f.baseHalfH * 2 + 6));
@@ -109,8 +116,8 @@ describe('a heap meets the ground on its south vertex', () => {
  * the same pile on every reload.
  */
 describe('a heap is a pile of earth, not a dome', () => {
-  it('meets the ground at both ends of its footprint and peaks at its own height', () => {
-    const f = heapFrame(2, 1.4);
+  it('meets the ground at both ends of its base and peaks at its own height', () => {
+    const f = heapFrame(2 * TILE_M, 1.4);
     const c = heapCrest(f, 12_345);
     const first = c.pts[0];
     const last = c.pts[c.pts.length - 1];
@@ -126,10 +133,10 @@ describe('a heap is a pile of earth, not a dome', () => {
   });
 
   it('never rises above its metres, never sinks below the base line, and is a surface', () => {
-    for (const span of [1, 2, 3]) {
+    for (const tiles of [1, 2, 3]) {
       for (const height of [0, 0.4, 1.4, 3.5]) {
-        const f = heapFrame(span, height);
-        const c = heapCrest(f, 77 + span * 31 + Math.round(height * 100));
+        const f = heapFrame(tiles * TILE_M, height);
+        const c = heapCrest(f, 77 + tiles * 31 + Math.round(height * 100));
         // 18 steps: a surface with enough samples to be lumpy and smooth.
         expect(c.pts).toHaveLength(19);
         for (let i = 0; i < c.pts.length; i++) {
@@ -146,8 +153,8 @@ describe('a heap is a pile of earth, not a dome', () => {
     }
   });
 
-  it('leans off centre, as tipped earth does, and stays inside its footprint', () => {
-    const f = heapFrame(2, 1.4);
+  it('leans off centre, as tipped earth does, and stays inside its base', () => {
+    const f = heapFrame(2 * TILE_M, 1.4);
     for (let seed = 0; seed < 40; seed++) {
       const c = heapCrest(f, seed);
       expect(Math.abs(c.lean)).toBeLessThanOrEqual(f.halfW * 0.25 + 1e-9);
@@ -164,7 +171,7 @@ describe('a heap is a pile of earth, not a dome', () => {
   });
 
   it('has a foot that was dropped, not drawn with a pair of compasses', () => {
-    const f = heapFrame(2, 1.4);
+    const f = heapFrame(2 * TILE_M, 1.4);
     const c = heapCrest(f, 1234);
     expect(c.rim).toHaveLength(28);
     const radii: number[] = [];
@@ -187,13 +194,13 @@ describe('a heap is a pile of earth, not a dome', () => {
   });
 
   it('is the same pile every time for the same seed, and a different one otherwise', () => {
-    const f = heapFrame(2, 1.4);
+    const f = heapFrame(2 * TILE_M, 1.4);
     expect(heapCrest(f, 4242)).toEqual(heapCrest(f, 4242));
     expect(heapCrest(f, 4242)).not.toEqual(heapCrest(f, 4243));
   });
 
   it('is still a pile when the record gives it no height at all', () => {
-    const f = heapFrame(1, 0);
+    const f = heapFrame(TILE_M, 0);
     const c = heapCrest(f, 9);
     const top = Math.min(...c.pts.map((p) => p.y));
     // A heap of no height is a flat spread of earth — but it is drawn, not a

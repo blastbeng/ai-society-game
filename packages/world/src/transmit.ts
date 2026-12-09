@@ -21,7 +21,7 @@
 import { ONTOLOGY } from './params';
 import { clamp, hash4, hashId } from './noise';
 import {
-  FACT_STEP, interpretClaim, ruleSignature,
+  FACT_STEP, holdsSignature, interpretClaim, ruleSignature,
   type Cost, type Effect, type Predicate, type Technique,
 } from './ontology';
 import { cleanWord, copyWord, wordFor, type CopiedWord, type Lexeme } from './lexicon';
@@ -115,6 +115,43 @@ export function transmissions(bodies: TransmitBody[], tick: number, dtMinutes: n
   const byId = new Map<string, TransmitBody>();
   for (const body of bodies) byId.set(body.id, body);
   const out: Transmission[] = [];
+  /**
+   * What can still change hands when the mind already holds the idea: its name,
+   * and only if somebody says it. A word is what one person tells another; a
+   * trick can be copied by watching, a word cannot. Both paths below hand a word
+   * over through this one function, so a lesson and an imitation cannot disagree
+   * about what speech is.
+   */
+  const sayWord = (
+    teacher: TransmitBody,
+    learner: TransmitBody,
+    source: Technique,
+    signature: string,
+    teaches: boolean,
+  ): Transmission | null => {
+    if (!teaches) return null;
+    const said = nameOf(teacher, signature, source);
+    if (!said) return null;
+    const copied = copyWord(said, learner, {
+      id: `${learner.id}:${Math.floor(tick)}:w`,
+      tick,
+      place: { x: teacher.x, y: teacher.y },
+      via: 'teaching',
+    }, bucket);
+    if (!copied) return null;
+    return {
+      mode: 'teaching',
+      from: teacher.id,
+      to: learner.id,
+      tick,
+      place: { x: learner.x, y: learner.y },
+      fidelity: 1,
+      labelLost: false,
+      signature,
+      technique: null,
+      word: copied,
+    };
+  };
   for (const learner of bodies) {
     if (learner.cause || learner.carriedBy) continue;
     // A body learns from what it is paying attention to, nearest first: a
@@ -138,37 +175,35 @@ export function transmissions(bodies: TransmitBody[], tick: number, dtMinutes: n
         : recent && rollImitate < ONTOLOGY.IMITATE_CHANCE ? 'imitation' : null;
 
       // The mind already holds the idea: what can still change hands is its
-      // name, and only if somebody says it. A word is what one person tells
-      // another; a trick can be copied by watching, a word cannot.
-      if (learner.techniques.some((t) => ruleSignature(t.rule) === signature)) {
-        if (!teaches) continue;
-        const said = nameOf(teacher, signature, source);
-        if (!said) continue;
-        const copied = copyWord(said, learner, {
-          id: `${learner.id}:${Math.floor(tick)}:w`,
-          tick,
-          place: { x: teacher.x, y: teacher.y },
-          via: 'teaching',
-        }, bucket);
-        if (!copied) continue;
-        out.push({
-          mode: 'teaching',
-          from: teacher.id,
-          to: learner.id,
-          tick,
-          place: { x: learner.x, y: learner.y },
-          fidelity: 1,
-          labelLost: false,
-          signature,
-          technique: null,
-          word: copied,
-        });
-        break;
+      // name, and only if somebody says it.
+      if (holdsSignature(learner, signature)) {
+        const said = sayWord(teacher, learner, source, signature, teaches);
+        if (said) {
+          out.push(said);
+          break;
+        }
+        continue;
       }
 
       if (!mode) continue;
       const copy = copyTechnique(teacher, learner, source, mode, tick, bucket);
       if (!copy?.technique) continue;
+      // One idea, one copy (`holdsSignature`) — and the shape that counts is the
+      // **copy's own**, not the one the teacher showed. `copyTechnique` may move
+      // a threshold or a factor across a band, so a learner can hold the drifted
+      // version of an idea while showing no copy of the teacher's shape at all;
+      // comparing it to the teacher's signature (as this loop did) let exactly
+      // those drifted copies pile up. Measured on a four-day band
+      // (`apps/server/test/invent.test.ts`): 8 of 18 minds held 2–5 copies of
+      // one drifted shape, and they were most of a world's technique records.
+      if (holdsSignature(learner, ruleSignature(copy.technique.rule))) {
+        const said = sayWord(teacher, learner, source, signature, teaches);
+        if (said) {
+          out.push(said);
+          break;
+        }
+        continue;
+      }
       learner.techniques.push(copy.technique);
       // The name travels with a lesson and only with a lesson.
       if (mode === 'teaching') {

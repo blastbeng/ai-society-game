@@ -20,8 +20,8 @@
 
 import {
   BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, canRaise, collectiveCandidate,
-  copyWord, curationInForce, failingNeedOf, factsOfBody, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk, poolCoverage,
-  proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordIndex, worldTime,
+  copyWord, curationInForce, failingNeedOf, factsOfBody, holdsSignature, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk,
+  poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordIndex, worldTime,
   type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
@@ -1007,12 +1007,29 @@ export class Deliberator {
 
     const current = rt.sim.bodies.find((b) => b.id === bodyId);
     if (!current || current.cause) return;
+    const signature = ruleSignature(technique.rule);
+    // One idea, one copy (`holdsSignature`): a mind that already holds this
+    // shape does not gain a second copy of it. The transmission path has always
+    // refused exactly that (only the word changes hands), and a duplicate is not
+    // extra knowledge — it is the same idea paid for twice, with every copy
+    // firing on its own clock and two live windows of one modifier multiplying
+    // each other. The claim is journaled as refused, so a replay sees the same
+    // world and a screen can say why nothing new was written.
+    if (holdsSignature(current, signature)) {
+      this.refusedClaims++;
+      if (answer) {
+        rt.sim.journal.push({
+          tick, bodyId, kind: 'concept', model, latencyMs, via, input, answer,
+          intention: null, technique: null, accepted: false, reason: 'known-idea',
+        });
+      }
+      return;
+    }
     current.techniques.push(technique);
     this.invented++;
     // The archive is the world's memory of what has existed: an idea is entered
     // once, and if the same idea had been lost, its return is a rediscovery and
     // not a first invention.
-    const signature = ruleSignature(technique.rule);
     // A mind that named the idea leaves a word behind, and the word is a record
     // of its own: it can be said to somebody who already knows the trick, and it
     // drifts when it is repeated.

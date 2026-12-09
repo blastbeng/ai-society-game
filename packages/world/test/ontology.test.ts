@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, ONTOLOGY, STRUCTURE, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, interpretClaim,
-  modifierFactor, noteOutcome, proposeFromHistory, ruleSignature, settleTechniques, spawnBand, stepBodies, techniqueViews,
+  modifierFactor, normalizeBody, noteOutcome, proposeFromHistory, ruleSignature, settleTechniques, spawnBand, stepBodies, techniqueViews,
   type ClaimContext, type FactSheet, type RuleHost, type Technique,
 } from '../src';
 
@@ -552,5 +552,46 @@ describe('a hypothesis drawn from experience is deterministic and needs experien
       if (verdict.technique) subjects.add((verdict.technique.rule.when as { fact: string }).fact);
     }
     expect(subjects.size).toBeGreaterThan(1);
+  });
+});
+
+describe('a snapshot is read back as the mind it describes', () => {
+  /**
+   * One idea, one copy — also in a state written before the rule existed.
+   *
+   * The invention door appended a duplicate of a shape the body already knew, and
+   * the copies were carried in every save and every digest. The mechanism no
+   * longer writes them (session 143); a snapshot that already holds them is read
+   * back with one copy per shape, and the copy kept is the one the body is
+   * working on, so a live errand never outlives its rule.
+   */
+  it('collapses the same shape held three times, keeping the copy the body works on', () => {
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, findSpawn(SEED), 0, world)[0];
+    const a = interpretClaim(claim(), ctx({ id: 'c-a' })).technique!;
+    const b = interpretClaim(claim(), ctx({ id: 'c-b' })).technique!;
+    const c = interpretClaim(claim(), ctx({ id: 'c-c' })).technique!;
+    expect(ruleSignature(a.rule)).toBe(ruleSignature(c.rule));
+    // The last copy is the one already adopted, and the middle one is the rule a
+    // live errand names: the working copy wins, and the errand still has its rule.
+    c.rule.adoption.state = 'adopted';
+    body.techniques = [a, b, c];
+    body.raising = { ruleId: b.rule.id, x: body.x, y: body.y, worked: 0, minutes: 60 };
+    const back = normalizeBody(body, 0);
+    expect(back.techniques).toHaveLength(1);
+    expect(back.techniques[0].rule.id).toBe(b.rule.id);
+  });
+
+  it('keeps the adopted copy when the body is working on none, and leaves other shapes alone', () => {
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, findSpawn(SEED), 0, world)[0];
+    const a = interpretClaim(claim(), ctx({ id: 'c-a' })).technique!;
+    const c = interpretClaim(claim(), ctx({ id: 'c-c' })).technique!;
+    c.rule.adoption.state = 'adopted';
+    const other = interpretClaim(claim({ when: { fact: 'body.water', op: 'lt', value: 0.4 } }), ctx({ id: 'c-d' })).technique!;
+    body.raising = null;
+    body.techniques = [a, c, other];
+    const back = normalizeBody(body, 0);
+    expect(back.techniques.map((t) => t.rule.id)).toEqual(['c-c', 'c-d']);
   });
 });

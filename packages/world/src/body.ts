@@ -2161,6 +2161,30 @@ function labourFails(body: Body): boolean {
  * replay chooses the same spot. Nothing here is a preference: it is the first
  * ground the world will accept, and the refusal of the last candidate is the
  * sentence the world said.
+ *
+ * **The heap goes where the body is cold.** The rule that asks for a windbreak
+ * fires on the ground the body is standing on (`ground.shelter < SHELTER_MIN`,
+ * the air moving), so raising it at its feet is the answer to the question it
+ * asked — and it is what was measured to keep a band alive (session 143: moved
+ * to the camp instead, seed 1234 raised one heap in 170 days and the whole band
+ * of 18 died of hypothermia, against 12 alive at day 400 with the heaps standing
+ * where the band was cold).
+ *
+ * What carpeted the spawn with grey ellipses was not the place but the *shape*:
+ * a heap asked for over two or three tiles came out a five- to fifteen-centimetre
+ * pancake metres wide, and because `shelterOf` weighs the lee by the heap's
+ * height it broke almost none of the wind — so the rule kept firing every windy
+ * morning and the band kept piling flat discs a stride apart. The shape is fixed
+ * at its cause (`structureHeightM`: the heap stands on its own base), and the
+ * repetition goes with it: a heap that really breaks the wind raises `shelter`
+ * over the ground it stands on, which is the same `ground.shelter` the rule reads,
+ * so the rule stops firing there on its own. Measured on the shipped world before
+ * the fix: 122 heaps for 17 bodies, 119 of them under 30 cm (session 143).
+ *
+ * A guard that refused to raise inside the lee of a heap already standing was
+ * written, measured and **rejected**: it is redundant with the fix above (the
+ * rule no longer fires there) and it stopped the band raising the heaps it needed
+ * (4 alive at day 180 against 12 at day 400 with no guard).
  */
 function chooseRaising(
   world: BodyWorld,
@@ -5987,6 +6011,32 @@ export function bodySheetView(body: Body, tick: number): BodySheetView {
 }
 
 /**
+ * One copy per shape, for a mind read back from a snapshot (`holdsSignature`).
+ *
+ * Two records of the same signature are versions of one thought, and a mind that
+ * holds the shape twice does not know it twice: it carries the copy in every
+ * save, every digest and every reload, and every copy fires on its own clock.
+ * The records are left in the order they were written; what is removed is the
+ * redundant copy. Which copy survives is fixed — the one the body is working on
+ * (a live errand must not outlive its rule), then one already adopted, then the
+ * first — so the same snapshot always comes back as the same world.
+ */
+function collapseTechniques(list: Technique[], working: string | null): Technique[] {
+  if (list.length < 2) return list;
+  const best = new Map<string, { technique: Technique; rank: number }>();
+  for (const technique of list) {
+    const signature = ruleSignature(technique.rule);
+    const rank = (working !== null && technique.rule.id === working ? 2 : 0)
+      + (technique.rule.adoption.state === 'adopted' ? 1 : 0);
+    const held = best.get(signature);
+    if (!held || rank > held.rank) best.set(signature, { technique, rank });
+  }
+  if (best.size === list.length) return list;
+  const keep = new Set([...best.values()].map((v) => v.technique));
+  return list.filter((t) => keep.has(t));
+}
+
+/**
  * Bring a body written by an older build up to the current record.
  *
  * A snapshot is a promise that a world continues: a body saved before growth
@@ -6136,6 +6186,15 @@ export function normalizeBody(body: Body, tick: number): Body {
   // force and no measurement of its own. The past is not invented: a body
   // starts knowing nothing and learns from the next hour it lives.
   if (!Array.isArray(body.techniques)) body.techniques = [];
+  // One idea, one copy (`holdsSignature`). A snapshot written before session 143
+  // can hold the same shape several times in one mind — the invention door
+  // appended a duplicate of something the body already knew, and the copies were
+  // carried in every save, every digest and every reload. The mechanism no longer
+  // writes them; a state that already holds them is read back as the mind it
+  // describes, one copy per shape, with the copy the body is working on kept so a
+  // live errand never outlives its rule. The choice is fixed (working copy, then
+  // adopted, then the first) so a reload of the same snapshot is the same world.
+  body.techniques = collapseTechniques(body.techniques, body.raising?.ruleId ?? null);
   // A snapshot written before words had a life of their own carries the name in
   // the record itself. The past is not invented: the body keeps saying that word
   // through the record, and only a lesson will give it a lexeme of its own.

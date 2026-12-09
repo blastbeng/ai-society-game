@@ -280,6 +280,91 @@ describe('the world works things out on its own, with no model and no content', 
   }, 120_000);
 });
 
+describe('one idea, one copy: a mind never holds the same shape twice (session 143)', () => {
+  /**
+   * The signature is what makes two records versions of one thought, and the
+   * transmission path has always refused to hand a mind a second copy of a shape
+   * it holds (only the word still changes hands). The delivery of an invention
+   * did not: a body that re-derived something it knew appended a duplicate, and
+   * two copies are not twice the knowledge — they are one idea paid for twice,
+   * with every copy firing on its own clock and two live windows of one modifier
+   * multiplying each other.
+   */
+  it('a body that already holds an idea does not work it out a second time', () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const facts = factsOfBody(rt.bodyWorld, body, 0);
+    const first = ideaAt(body, facts, 0);
+    expect(first).not.toBeNull();
+    const signature = ruleSignature(first!.technique.rule);
+
+    // It is in the mind's hand now, and settled: a trial of its own would stop
+    // the proposer for a different, legitimate reason (`already-trying`), and
+    // this test is about the shape, not about the trial bookkeeping.
+    first!.technique.rule.adoption.state = 'adopted';
+    body.techniques.push(first!.technique);
+    let others = 0;
+    for (let tick = first!.tick; tick < first!.tick + 20_000; tick += 30) {
+      const technique = proposeFromHistory(body, facts, tick).technique;
+      if (!technique) continue;
+      expect(ruleSignature(technique.rule)).not.toBe(signature);
+      others++;
+    }
+    // Silence would be a different defect, so the window says the mind did go on
+    // thinking: the fall-through from a known shape is an exploration, not a stop.
+    expect(others).toBeGreaterThan(0);
+  });
+
+  it('the door refuses a claim of a shape the mind already holds, and says why', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: VALID })), inventMinutes: 30 });
+    await deliberator.maybeInvent(rt);
+    expect(body.techniques).toHaveLength(1);
+    const signature = ruleSignature(body.techniques[0].rule);
+
+    // The very same claim, asked again of the very same mind. The interpreter
+    // still accepts the record — it is a valid one — and the mind does not take
+    // it, because it is a copy of something it already has.
+    let refused: JournalEntry | undefined;
+    for (let i = 0; i < 40 && !refused; i++) {
+      rt.row.tick += 30;
+      const pending = deliberator.maybeInvent(rt);
+      if (pending) await pending;
+      refused = rt.sim.journal.find((e) => !e.accepted && e.reason === 'known-idea');
+    }
+    expect(refused).toBeDefined();
+    expect(body.techniques).toHaveLength(1);
+    expect(ruleSignature(body.techniques[0].rule)).toBe(signature);
+    // The claim that was refused is still in the log: a replay reads it, and a
+    // screen can say what the mind answered and why nothing was written.
+    expect(refused!.technique).toBeNull();
+    expect(refused!.answer).toBe(VALID);
+  });
+
+  it('after a band has lived, no mind holds one idea twice', async () => {
+    const rt = runtime();
+    const deliberator = new Deliberator({ ...GATE_OFF, client: null, inventMinutes: 60 });
+    let lastInvent = -1e9;
+    const end = 4 * 1440;
+    for (let tick = 0; tick < end; tick += 2) {
+      stepBodies(rt.bodyWorld, rt.sim.bodies, tick, 2);
+      if (tick - lastInvent >= 60) {
+        rt.row.tick = tick;
+        const pending = deliberator.maybeInvent(rt);
+        if (pending) await pending;
+        lastInvent = tick;
+      }
+    }
+    const records = rt.sim.bodies.flatMap((b) => b.techniques);
+    expect(records.length).toBeGreaterThan(0);
+    for (const b of rt.sim.bodies) {
+      const seen = b.techniques.map((t) => ruleSignature(t.rule));
+      expect(new Set(seen).size).toBe(seen.length);
+    }
+  }, 120_000);
+});
+
 describe('an idea the world has lost can be worked out again', () => {
   it('calls its return a rediscovery, and says when it was lost', async () => {
     const rt = runtime();

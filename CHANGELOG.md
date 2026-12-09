@@ -11,6 +11,7 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-10, session 143 — **verified on the game host, third tier of README §7; typecheck `EXIT=0` on the seven projects, `9 files / 151 tests / 0 failed`, CI still billing-refused and the fallback host unreachable**): **a heap of earth was a pancake, and a mind held one idea many times.** Two defects measured on the deployed world (tick 259 685, 17 living bodies): **124 heaps, median height 0.10 m, 121 of them under 0.30 m** — because the height came from the *claimed* footprint (2–3 tiles) instead of from the heap's own mass, so the earth spread flat and `shelterOf`, which weighs the lee by height, broke almost no wind and the cold rule kept firing; and **4 319 technique records against 715 distinct shapes, 1 119 copies of a shape the same mind already held (25.9 %, worst 15 in one mind), 9.69 MB of the 11.19 MB state** — the invention door appended a duplicate and transmission compared the *teacher's* signature instead of the copy's, so drifted copies piled up. **The heap now stands on its own base** (`heapBaseM`: a cone of its own volume at the angle of repose, always inside the ground the rule claims; `shelterOf` and the sprite use that base; `planStructure`/`normalizeStructure` re-derive the height on read, so the shipped 124 heaps come back at median **0.71 m** with **0 under 0.30 m**). **One idea, one copy** (`holdsSignature` at the invention door and in the general draw, the copy's own signature in transmission, `collapseTechniques` on load keeping the working copy). A fresh 400-day band on the fixed tree (gateway off, seed 1234, the new `scripts/measure-heaps.ts`) raises **50 heaps that stand for 12 living bodies — median 1.51 m, none under 0.30 m at any sample** — and the band is not worse for it (**12 of the founding 18 alive at day 395**, the six dead of hypothermia off days 100 and 170). Two alternatives were written, measured and rejected: a guard refusing to raise inside an existing lee, and moving the heaps to the camp (the band died of hypothermia).
 - Optimised (2026-12-09, session 142 — **verified on the fallback build host: typecheck `EXIT=0` on all seven projects, `143 files / 1 521 tests / 0 failed` (266.31 s, then 271.35 s on the final tree) on the tree this session commits, CI still billing-refused**): **the per-second feed was carrying every mind's records to every screen.** Session 141 left it declared: the `tick` payload shipped each body's full `techniques` list — about **250 records per mind**, **4 241** in the live band — for a sheet open on one body at most, rebuilt and `JSON.stringify`-ed once a second. Measured with the new `scripts/measure-bodysheet.ts` (gateway off, the band stepped and deliberated as the server does): at 100 days (18 bodies, 181 records) the records are **169.2 kB of a 212.8 kB view — 79.5 % of the feed**; at 200 days (17 bodies, 233 records) **221.6 kB against 30.2 kB of live view (88.0 %)**, at **0.55 ms/call** on top of the live view's 0.54 ms — ≈ **0.95 kB and 2.4 µs per record**, so the cost grows with the age of the world (the live 4 241-record band ≈ **3.9 MB per view**). **D60**: `bodyView` keeps `techniqueCount` and loses the list; `bodySheetView` (same state, same derived function) adds it, served by **`GET /api/world/body/:id/sheet`** (zod params, `404 NO_BODY`); the web's sheet receives the records as a **prop** and `BodySheetLive` fetches them on selection and again when the count moves, so the panel is live while the section costs nothing until it is opened; `/api/world/state` carries the light view too. It is not a cap: the records stay in the state, the snapshot and the digest, and the sheet fetches all of them. A duplicated `.sort` over `practices` in `bodyView` was removed, and one static-render test was adapted — it had stopped reading the record card when the card moved behind the fetch, and it now renders the sheet with the records the way the container hands them over. No deploy this session (CI billing-refused), so the numbers are an in-process measurement of the verified code, not a live CPU reading; the next cost in this area is the `JSON.stringify` of the hot state on every save (79 ms).
 - Optimised (2026-12-09, session 141 — **verified on the fallback build host: typecheck `EXIT=0` on all seven projects, `143 files / 1 519 tests / 0 failed / 262.32 s` on the committed tree, CI still billing-refused**): **the world was paying a third of a CPU core to build, encode and throw away a picture nobody was looking at.** `docker stats` read the server at **22 %**, `/proc/<pid>/stat` over 30 s gave **9.65 CPU-s = 32.2 % of one core** (RSS 388 MB, hot state **11.5 MB**, 17 bodies). A V8 profile of the **live** process (20.6 s / 14 961 samples, inspector over `SIGUSR1`) put **35.9 %** of the wall in JS, and inside it **`broadcast` 10.2 % inclusive**, **`bodyView` 14 % self** (`bodiesView` 10.7 % of wall), **the naming scan 5.3 %**, **`ruleSignature` 8.2 % self**, **GC 2.9 %** — while the actual tick (`stepSlice`) was only **4.1 %**. The cause is the shape of a long-lived band: **4 241 technique records against 35 distinct signatures** (~250 records/mind for ~13 ideas/mind) and **2 697 lexemes**, so every per-second body view rebuilt a signature per record and rescanned each mind's whole lexicon once per record — and the tick loop did it **even with no socket open**, then `JSON.stringify`-ed the result and wrote it to zero screens. Three changes, none a change of the simulation: **`broadcast` returns before encoding when `sockets.size === 0`** and the tick site skips `bodiesView` entirely (the first open screen is answered by `/api/world/state`, then the feed); **`ruleSignature` memoises per record in a `WeakMap`** (a record's shape never changes after it is written); **new `wordIndex`** resolves a mind's words for all its ideas in one pass, used by `techniqueViews` and `maybeNameConcept` instead of `wordFor` per record. Measured on the live 4 241-record state: **body view 19.616 → 8.392 ms/call (2.34×)**, **naming scan 7.740 → 1.940 ms (3.99×)**, body view with no socket open **zero work**. No test was adapted — a cache of a pure function and a skip for an absent audience change no assertion, and the digest of a reloaded snapshot is still the same world. **The standing rule written down** (`project_vision.md` §"Session 141"): **the game must stay lightweight and well optimised** — work that produces nothing anyone can see is a defect with the priority of a wrong number. Declared, not hidden: no deploy this session (GHCR `:latest` cannot be rebuilt while CI is billing-refused), so the "after" CPU is the sum of the hot spots the profile named that are now zero or memoised, not a fresh live reading.
 - Deployed (2026-12-09, session 141 — **owner-authorized, built on the fallback build host, owner asked for it explicitly, CI still billing-refused run `48293077530` 4 s / 0 steps**): **the optimisation of this session is now live.** With CI unable to produce images, the owner asked to **compile on `192.0.2.12` and deploy to `192.0.2.10`**. The committed tree (`git archive HEAD` → 568 files) was installed (`npm ci`, 271 pkgs) and built with **CI's own two commands** on the x86 build host; the two `linux/amd64` images were built **natively (no QEMU)** tagged `sha-bf5d909…` + `:latest` with `org.opencontainers.image.revision=bf5d909…`, **pushed to GHCR** with a `write:packages` token given on **stdin** (never argv/logs, logged out after), and `scripts/deploy.sh` ran **unchanged** — it found the manifest, pulled `:latest` with the game host's own read-only credential, **verified revision = HEAD and `amd64`**, carried the compose, restarted the unit and verified the running revision. **Result:** both containers on `bf5d90924a40`, `/api/health {"ok":true,"db":"ok","worlds":1}`, `/api/status` tick **251 811 / 26 720 events / digest `404b2f0eed168844`**, served bundle `assets/index-CN6aOu7c.js`, world **not reset** (tick 251 755→251 811, events 26 708→26 720). **The fix is measured live:** no browser open, `/proc/<pid>/stat` over 30 s = **568 ticks = 18.93 % of one core**, down from **32.2 %**, RSS **248 MB** (was 388 MB). Not a CI run — the tree it deployed was verified on the fallback host the same session; the default stays CI→GHCR→deploy (D59 in `project_vision.md`).
@@ -1538,6 +1539,122 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-10, session 143 — a heap stands on its own base, and one idea is one copy
+
+**What was wrong.** The session was opened on the two items the raising condition left
+declared (sessions 140 and 142), and both turned out to be shape defects measured on the
+**deployed** world rather than hypotheses.
+
+1. **A heap of earth was a pancake.** `structureHeightM` derived the height from the
+   footprint the *invented rule* claimed (`spanTiles`: 1–3 tiles, 4–12 m) instead of from
+   the heap's own mass, so the same earth was spread over a disc metres wide: on the live
+   world at tick **259 685** (17 living bodies) there were **124 heaps, median height
+   0.10 m, 121 of them under 0.30 m**, claims of 2 tiles ×62, 3 ×17, 1 ×45. `shelterOf`
+   weighs the lee by the heap's height, so those pancakes broke almost no wind: the cold
+   rule kept firing on the same ground, the band kept piling flat discs a stride apart, and
+   the thing the rule asked for never actually happened.
+2. **One idea was held many times.** The transmission path has always refused to hand a
+   mind a second copy of the shape the *teacher* showed (only the word changes hands), but
+   (a) it compared the teacher's signature and not the **copy's own** — and `copyTechnique`
+   drifts a threshold or a factor across a band, so drifted copies piled up — and (b) the
+   delivery of an invention (`Deliberator.maybeInvent`) appended a technique whose shape
+   the mind already held. Measured with the engine's own `ruleSignature` on the same live
+   state: **4 319 records against 715 distinct shapes, 1 119 copies (25.9 %) of a shape the
+   same mind already held, worst 15 in one mind, `techniques` 9.69 MB of the 11.19 MB
+   state.** A copy is not extra knowledge: it fires on its own clock and two live windows
+   of one modifier multiply each other (`modifierFactor`).
+
+**What was built.**
+
+- **`heapBaseM(matterKg, density)` and `reposeSlope()`**
+  ([`packages/world/src/structure.ts`](./packages/world/src/structure.ts)) — the base a
+  heap stands on is the base of a cone holding its own volume at the angle of repose
+  (`r = ∛(3V/(π·tan a))`, `V = m/ρ`); `structureHeightM` is `(base/2)·tan a`. `spanTiles`
+  stays what the idea asks for and is validated against `SPAN_MIN_TILES`/`SPAN_MAX_TILES`,
+  but it is a **claim**, not a base, and the base is always inside it.
+  `shelterOf`/`shelterCellRange` take their half-width from `heightM / reposeSlope`, so the
+  lee a body feels is the heap's real footprint. `planStructure` and `normalizeStructure`
+  re-derive the height **on every read**, so a snapshot written by the old formula heals on
+  the next boot: the live 124 heaps come back at **median 0.71 m (min 0.48, max 1.22),
+  0 under 0.30 m**, median base 2.03 m at median mass 1 000 kg.
+- **The sprite follows the state** ([`apps/web/src/render/structureart.ts`](./apps/web/src/render/structureart.ts),
+  [`world.ts`](./apps/web/src/render/world.ts)) — `heapFrame(baseM, heightM)`,
+  `heapFootHalfWidthPx`, `HeapPaint.baseTiles`; `createHeap` reads `heapBaseM` from
+  `matterKg`/`densityKgM3`; `placeHeap` y-sorts on the record's own tile (the claim no
+  longer offsets it); the focus fade reaches by the real base; `heapSignature` carries
+  mass, density, height, material and position. A heap is drawn as the mound the
+  simulation says it is — never as the ground an idea claimed.
+- **`holdsSignature(host, signature)`** ([`ontology.ts`](./packages/world/src/ontology.ts)) —
+  one door for "does this mind already hold this shape". The **invention delivery** refuses
+  a held shape and journals `accepted: false, reason: 'known-idea'`; **`proposeFromHistory`**
+  falls through to the general draw when its cold claim is already held (a cold body with
+  the heap in hand still has something to think about) and refuses a general draw that
+  lands on a held shape; **`transmit.ts`** uses it and compares the **copy's own**
+  signature; a single `sayWord` helper now serves both transmission paths, so a lesson and
+  an imitation cannot disagree about what speech is.
+- **`collapseTechniques`** ([`body.ts`](./packages/world/src/body.ts), called from
+  `normalizeBody`) — a snapshot written before this rule is read back as the mind it
+  describes, one copy per shape, keeping the copy the body is working on (a live errand must
+  not outlive its rule), then an adopted one, then the first: fixed, so the same snapshot
+  reloads as the same world.
+- **Two alternatives written, measured and rejected** (recorded at the call sites) — a guard
+  refusing to raise inside an existing heap's lee is redundant with the geometry fix (the
+  rule no longer fires there) and harmful (4 alive at day 180 against 12 at day 400); raising
+  the heaps at the camp instead of where the body is cold left **one heap in 170 days and the
+  whole band of 18 dead of hypothermia**, against 12 alive at day 400 with the heaps where
+  the band was cold.
+
+**What the measurement said.** A fresh 400-day band on the fixed tree, gateway off, seed
+1234 (`scripts/measure-heaps.ts`, new this session, run in the gate container and sampled
+every 5 days): the first heap stands at day 15, and by day 395 there are **50 standing for 12
+living bodies — median height 1.51 m, zero under 0.30 m at every one of the 79 samples**,
+every claim a single tile. **12 of the founding 18 are alive at day 395**; the six dead are
+hypothermia, one by day 100 and five more by day 170, and no child was born in this run (the
+band is 18 bodies for four hundred days at this step, as session 140's matrix also found at
+1 000 days on some seeds). The pancake signature is gone and the band is not worse for the
+change. On the deployed world the duplicates are gone from the mechanism and the existing ones
+are collapsed at the next boot; the heaps are re-derived at the same moment.
+
+**How it was verified.** CI is **billing-refused** (runs `48388448619` and `48388102127`:
+failure in **4–5 s with 0 steps**), and the fallback build host `192.0.2.12` refused both
+the stored host key and the SSH key this session — so the tier is the **third of README §7**:
+a throwaway `node:22` container on the game host `192.0.2.10`, `--cpus=3`, over
+`/storage/build/gate-143f`, never the running stack (its world kept stepping throughout, the
+tick moving on every sample). On the exact tree this commit carries: `npm run typecheck`
+**`EXIT=0` on the seven projects**; **9 files / 151 tests / 0 failed** —
+`structure.test.ts` (31), `ontology.test.ts` (30, including the two new collapse cases),
+`transmit.test.ts` (10), `lexicon.test.ts`, `purity.test.ts`, `body.test.ts`,
+`invent.test.ts` (14, including the three new "one idea, one copy" cases),
+`structureart.test.ts` (14), `follow.test.ts`. New tests, one per claimed behaviour: a
+heap's volume is conserved through the cone and its height no longer depends on the claimed
+span; a heap really warms the lee across claimed spans 1–3; a body that already holds an
+idea does not work it out again (and keeps thinking); the invention door refuses a claim of
+a held shape and says why; after four simulated days **no mind holds one idea twice**; a
+snapshot holding one shape three times comes back as one copy, keeping the working one, and
+the adopted copy when the body is working on none.
+
+**Audits on this tree.** Sandbox: **0** word-bounded hits for
+objective/quest/mission/victory/defeat/achievement/unlock/level-up/game-over/campaign/
+chapter in `apps/web/src`, `apps/server/src`, `packages/*/src` except five legitimate prose
+fragments ("a dead band is not a **game over**", "instead of **ending** on the rim", "instead
+of **ending** flat", "**ending** at the small text model", "instead of **ending** in a wall");
+`score` is the deterministic **spawn** suitability metric, the policy's batch **score**
+(curriculum selection, not a player score) and prose saying "not a score". Cap: no
+`MAX_`/`slice`/`limit` was added by this diff — the diff adds physical parameters
+(`MATTER_*`, `SPAN_*` unchanged, the repose slope) and removes a derived footprint. 2D
+isometric: the renderer stays PixiJS/WebGL2 sprite batching, the heap's **half-width in
+metres comes from the state** and the sprite is projected from it, y-sorting on the record's
+own tile, no 3D anywhere; the sprite no longer inherits a claim. Scale: no zoom, sprite scale
+or camera code touched; the floors are asserted by the untouched `iso.test.ts`/`follow.test.ts`.
+Determinism: every new decision is a pure function of the record (`heapBaseM` of mass and
+density; `collapseTechniques` with a fixed rank), and `ruleSignature` is memoised and pure, so
+the digest of a reloaded snapshot is the same world.
+
+**Declared, not hidden.** No deploy this session (GHCR `:latest` cannot be rebuilt while CI is
+billing-refused and the fallback host is unreachable), so the numbers are the live deployed
+state measured read-only plus a fresh band in a throwaway container, not a restart. The
+screenshots of the healed heaps at default and follow zoom remain owed by the next deploy.
 
 ### 2026-12-09, session 140 — a band is a sample of a population, and a body is born on its own law (unit 5)
 

@@ -524,6 +524,7 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npx tsx scripts/measure-shore.ts --seed 1234 --radius 160` | **what a coast is shaped like**: a 320 × 320 square of a seed, every wet tile with a dry neighbour walked offshore (always to the deepest wet neighbour) while the water's depth is read tile by tile. Prints the share of shores whose first step is wadeable, the share with a step of more than a metre, the median rise per tile and the depth profile per tile out, sea / lake / river apart, plus the square's digest so a change of numbers cannot hide behind a change of shape. Session 82: sea, seed 1234 — wadeable 91.7 % → **100 %**, a > 1 m step on 40.5 % → **0 %**, 0.84 → **0.27** m/tile, digest `e53b6da1b072` → `ba2dfcd6063d` |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-bodysheet.ts --seed 1234 --days 200` | **what the live view costs, and what moving a mind's records off it saved**: the band stepped and deliberated as the server does, gateway off, and three sizes on the same state — the live view a map reads, the records the per-second feed used to carry, and the whole simulated state — with the wall time of building each. Session 142: 100 days (18 bodies, 181 records) → records **169.2 kB of 212.8 kB (79.5 %)**; 200 days (17 bodies, 233 records) → **221.6 kB against 30.2 kB (88.0 %)**, 0.55 against 0.54 ms — ≈ 0.95 kB and 2.4 µs per record, so the cost grows with the age of the world |
+| `npx tsx scripts/measure-heaps.ts --seed 1234 --days 400` | **what the heaps a band raises actually are, sampled while it lives**: steps the band as the server does, gateway off, and every `--every` days (default 5) prints the living bodies, the cumulative births and deaths by cause (a corpse is culled once decayed, so the count is taken as it happens), and the heaps standing — count, **median height**, how many are under 0.30 m and the ground the rules claimed. Session 143: before the fix the deployed world held **124 heaps, median 0.10 m, 121 under 0.30 m**; on the fixed tree the same seed runs to day 395 with **50 heaps, median 1.51 m, none under 0.30 m** and **12 alive** |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29). Since session 114 it also prints `camp`: where the band holds its ground, how many days it has held it, how many grounds the run has used and the share of the ground already picked. **Since session 122** it prints the dead by cause *and band* (infant/child/adult, mean age), the exact `conceived` count, the pool a birth can come from (`adultWomen`, `fertileWomen`), the stores as stress (`thirsty`, `emergencyWater`, `hungry`, `thin`) and the run's own totals (`startAlive`, `bornInRun`, `diedInRun`, `bodiesHeld`, `everLived`). The heavy runs are dispatched on CI, never locally: `gh workflow run measure-demography.yml -f days=1000 -f sample=100 -f step=4` (one runner per seed, artifact kept 30 days) |
 | `npx tsx scripts/measure-share.ts --days 30 --seeds 1234,7 [--off|--nopay]` | **what a share of a meal does, and what it costs**: steps the band as the server does, gateway off, and prints per seed the shares, the kcal that moved, givers/fed, distinct pairs, the bodies ending the run owing a meal (`debtKcal`) and **owed by somebody** (`creditors`), the total debt standing, the meals that **paid a debt** and the kcal of debt they cancelled, deaths, and the energy distribution (mean, min, spread). `--off` sets `BODY.SHARE_FRACTION` to 0 before the world is seeded; `--nopay` removes the claim of a debt (`SHARE_CREDITOR_BELOW` → `SHARE_RECEIVER_BELOW`), so the same seed is read with and without the account's two sides (session 100: seed 1234 → 166 shares / 18 327 kcal on, 0 off; session 102: 168 shares / 11 935 kcal of debt standing without the claim, 192 shares / 5 487 kcal with it) |
@@ -1285,7 +1286,7 @@ from — never from a name. These are the physical bounds of one act:
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `MATTER_MIN_KG` / `MATTER_MAX_KG` | `400` / `9 600` | the matter one heap may hold. The ceiling is `KG_PER_MINUTE × MAX_WORK_MINUTES`: the earth one pair of hands moves in a day of labour, so a rule that asks for more is asking for more hands (an engine refusal, not a slow heap) |
-| `SPAN_MIN_TILES` / `SPAN_MAX_TILES` | `1` / `3` | footprint side of a heap, in tiles (4 m … 12 m). The footprint is what the idea asks for; the height is what the mass and the base then allow |
+| `SPAN_MIN_TILES` / `SPAN_MAX_TILES` | `1` / `3` | the ground a `create` rule may **claim** for a heap, in tiles (4 m … 12 m). It is what the idea asks for, and it is not the heap's base: the heap stands on the base its own mass and bulk give it (`heapBaseM`, session 143 — see `ANGLE_OF_REPOSE_DEG`), always inside the claim |
 | `TAKE_DEPTH_M` | `0.3` | how deep a body scratches the ground for the matter it raises: the one number that turns a tile's `MaterialDef.massKgPerM3` into kilograms (`matterAvailableKg`) |
 | `GATHER_REACH_TILES` | `2` | how far past its own footprint a heap gathers its earth (8 m). Taken from under itself alone a heap would be a slab no taller than `TAKE_DEPTH_M` |
 | `ANGLE_OF_REPOSE_DEG` | `35` | the steepest loose earth stands. It caps the height of a broad base whatever its mass allows |
@@ -1632,6 +1633,36 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 143 made a heap a heap and one idea one copy (2026-12-10) — verified on the game
+host (third tier of §7), CI billing-refused and the fallback host unreachable this session.**
+Two shape defects, both measured on the **deployed** world (tick **259 685**, 17 living
+bodies), not on a hypothesis. **The heap was a pancake:** its height came from the footprint
+the invented rule *claimed* (`spanTiles`, 1–3 tiles) instead of from its own mass, so the same
+earth spread into a disc metres wide — **124 heaps, median 0.10 m, 121 under 0.30 m** — and
+`shelterOf`, which weighs the lee by height, broke almost no wind, so the cold rule kept
+firing. **One idea was held many times:** **4 319 records against 715 distinct shapes, 1 119
+copies (25.9 %), worst 15 in one mind, `techniques` 9.69 MB of the 11.19 MB state** — the
+invention door appended a duplicate and transmission compared the **teacher's** signature
+instead of the copy's. **What changed:** `heapBaseM` — a heap is a cone of its own volume at
+the angle of repose, always inside the claimed ground — and `shelterOf`, the cell range and the
+sprite all read that base; `planStructure`/`normalizeStructure` re-derive the height on every
+read, so the shipped heaps heal on the next boot (**median 0.71 m, 0 under 0.30 m**,
+median base 2.03 m); `holdsSignature` is the single door for "this mind holds this shape"
+(invention delivery refuses and journals `reason: 'known-idea'`; the history draw falls through
+to the general draw; transmission compares the copy's own signature and shares one `sayWord`);
+`collapseTechniques` reads a legacy snapshot back as one copy per shape (working copy, then
+adopted, then first). **Measured after the fix** — fresh 400-day band, gateway off, seed 1234,
+new `scripts/measure-heaps.ts`: from day 15 to day 395 **every one of the 79 samples has zero
+heaps under 0.30 m**, **50 heaps standing for 12 living bodies at median 1.51 m**, and **12 of
+the founding 18 alive at day 395** — the band is not worse for it. Two alternatives were written, measured and rejected: a
+lee guard (4 alive at day 180 against 12) and raising at the camp (one heap in 170 days, the
+whole band of 18 dead of hypothermia). **Verified** (game host, `node:22` container,
+`--cpus=3`): typecheck **`EXIT=0` on the seven projects**, **9 files / 151 tests / 0 failed**
+(structure 31, ontology 30, invent 14, transmit 10, lexicon 11, structureart 14, purity 8,
+body 26, follow 7). **No deploy**: GHCR `:latest` cannot be rebuilt while CI is refused and the
+fallback host refused its key, so the screenshots of the healed heaps are owed by the next
+deploy. Decisions D61/D62 in `project_vision.md`; tables in `MEASURE.md` §"Session 143".
+
 **Session 141 measured the deployed world's CPU and made the picture free when nobody is
 looking (2026-12-09) — verified on the fallback build host; CI still billing-refused.** The
 server was costing **32.2 % of one core** (`/proc/<pid>/stat`, 9.65 CPU-s / 30 s; `docker
@@ -1867,7 +1898,8 @@ on the lattice), `structure.cutShiftOf` turns the ledger into it, `sim.ts` appen
 it the tick the heap is finished (idempotent) and brings a legacy snapshot up to
 the record by reading it — and it is **drawn** as a true 2D isometric sprite
 (`apps/web/src/render/structureart.ts` + `WorldEngine.setStructures`): height
-`heightM × BODY_PX_PER_M`, base the footprint's projected diamond, colour the
+`heightM × BODY_PX_PER_M`, base the heap's own (its mass and bulk, `heapBaseM`),
+colour the
 substance that gave most of its mass, anchored on the south vertex, y-sorted on
 its southern tile, shaded from the one ephemeris and faded when it would hide the
 followed body. New/updated cases: `packages/world/test/ground.test.ts` §"a cut is
@@ -2287,6 +2319,12 @@ host itself.
   against 20.67, born 18 against 15). Either the condition is narrower than the cold the
   world actually has, or the heap is not the answer to it. This is a defect of the
   mechanism and it is the next unit; the numbers are in `MEASURE.md` §"Session 140".
+  **Session 143 removed one of the two reasons this could not be measured**: the heap
+  was not a heap (its height came from the ground the rule claimed, so it was a 5–15 cm
+  pancake that broke no wind — 121 of the deployed world's 124 heaps were under 30 cm) and
+  it now stands on the base its own mass gives it (`heapBaseM`, D61), so a band that raises
+  one really is sheltered. The seed-fragility itself is untouched and the matrix is to be
+  re-run on this tree.
 - **A newborn has no thermoregulation of its own** (declared 2026-12-09, session 140, a
   hypothesis with numbers). On seed 1234's quiet arm, **three infants died of hypothermia
   on day 800** (mean age 1.1, energy 0.58–0.83): a body that cannot walk, in a cold hour,

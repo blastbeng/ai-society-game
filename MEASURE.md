@@ -7861,3 +7861,105 @@ CI is billing-refused); the numbers above are an in-process measurement of the s
 the suite verified, not a live CPU reading. The next unit in this area is the
 **`JSON.stringify` of the hot state on every save (79 ms)**, then the raising condition's
 seed-fragility that keeps programme unit 5 open.
+
+## Session 143 — a heap stands on its own base, one idea is one copy (2026-12-10)
+
+**The two defects, measured on the deployed world before anything was touched.** The live
+state (`worlds.sim_state` copied read-only from the RAM tmpfs, tick **259 685**, 17 living
+bodies) was read through the engine's own functions in a throwaway container
+(`structureHeightM`, `heapBaseM`, `ruleSignature`):
+
+| what the state holds | before | the same records through the fixed geometry |
+| --- | --- | --- |
+| heaps standing | **124** (for 17 living bodies) | 124 |
+| height, median / min / max | **0.10 m** / — / — | **0.71 m** / 0.48 m / 1.22 m |
+| heaps under 0.30 m | **121 of 124** | **0** |
+| ground the rules claimed | 2 tiles ×62, 3 ×17, 1 ×45 | unchanged (a claim, not a base) |
+| base, median (at median mass 1 000 kg) | the claim (8 m … 12 m) | **2.03 m** |
+| technique records / distinct shapes | **4 319 / 715** | — |
+| copies of a shape its mind already held | **1 119 (25.9 %), worst 15 in one mind** | — |
+| `techniques` bytes of the state | **9.69 MB of 11.19 MB** | — |
+
+The height was a function of the *claimed* footprint, so the same earth spread into a disc
+metres wide; `shelterOf` weighs the lee by height, so a 10 cm pancake broke almost no wind
+and the rule that asks for one kept firing. The duplicates had two sources: the invention
+door appended a technique whose shape the mind already held, and transmission compared the
+**teacher's** signature instead of the **copy's** (which `copyTechnique` drifts), so drifted
+copies piled up in one mind.
+
+**The fresh run after the fix** (`scripts/measure-heaps.ts`, new, gateway off, seed 1234,
+4-minute steps, sampled every 5 days, in a `node:22` container on the game host):
+
+| day | alive | heaps | median height | under 0.30 m | claims | deaths |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 18 | 0 | — | 0 | — | — |
+| 15 | 18 | 1 | 1.51 m | 0 | 1×1 | — |
+| 100 | 17 | 8 | 1.51 m | 0 | 1×8 | hypothermia 1 |
+| 170 | 12 | 33 | 1.51 m | 0 | 1×33 | hypothermia 6 |
+| 250 | 12 | 39 | 1.51 m | 0 | 1×39 | hypothermia 6 |
+| 395 | **12** | **50** | **1.51 m** | **0** | 1×50 | hypothermia 6 |
+
+Every one of the 79 samples from day 15 to day 395 has **zero heaps under 0.30 m**: the
+pancake signature is gone. The band is not worse for the change — 12 of the founding 18 are
+alive at day 395, the six dead of hypothermia off days 100 and 170 — and the run has **no
+birth**, as some of session 140's seeds at 1 000 days also had none.
+
+**Two alternatives written, measured, rejected.** (a) A guard refusing to raise inside the
+lee of a heap already standing: redundant with the geometry fix — a real heap now raises
+`ground.shelter` where the rule reads it, so the rule stops firing there — and harmful, **4
+alive at day 180 against 12 at day 400** without it. (b) Raising the heaps at the camp
+instead of on the ground the body is cold on: **one heap in 170 days and the whole band of 18
+dead of hypothermia**, against 12 alive at day 400 with the heaps where the band was cold.
+Both are recorded at the call site in `packages/world/src/body.ts` so no future session
+re-derives them.
+
+**The gate, and why it is the third tier.** CI is billing-refused: this session's pushes
+started runs **`48388448619`** and **`48388102127`**, each `failure` in **4–5 s with 0 steps
+executed** (`typecheck` and the shards `completed/failure`, `build`/`images` skipped) — the
+same refusal as sessions 140–142, not a red test. The fallback build host `192.0.2.12`
+refused this session: all three stored host-key fingerprints differ from the scanned one and
+the key was rejected (`Permission denied (publickey)`), and a changed host key is not
+something to accept blindly. The gate therefore ran on the **game host**, third tier of
+README §7: a throwaway `node:22` container (`--cpus=3`, `/storage/build/gate-143f`, never the
+stack, whose world kept stepping throughout). On the exact tree this commit carries:
+`npm run typecheck` **`EXIT=0` on all seven projects**; **9 files / 151 tests / 0 failed** —
+structure 31, ontology 30 (two new), transmit 10, lexicon, purity, body, invent 14 (three
+new), structureart 14, follow. New tests assert one behaviour each: a heap's volume is
+conserved through the cone and its height no longer depends on the claimed span; a heap
+really warms the lee across claimed spans 1–3; a body that holds an idea does not work it out
+again and keeps thinking (the fall-through is not a stop); the invention door refuses a held
+shape and journals `reason: 'known-idea'`; after four simulated days no mind holds one idea
+twice; a snapshot holding one shape three times comes back as one copy, keeping the working
+one, and the adopted one when the body is working on none.
+
+**Audits on this tree.** *Sandbox*: **0** word-bounded hits for
+objective/quest/mission/victory/defeat/achievement/unlock/level-up/game-over/campaign/chapter
+in `apps/web/src`, `apps/server/src`, `packages/*/src` except five prose fragments — "a dead
+band is not a **game over**" (`ui/extinct.ts`), "instead of **ending** on the rim"
+(`render/scar.ts`), "instead of **ending** flat" (`render/bodysprite.ts`), "**ending** at the
+small text model" (`i18n.ts`), "instead of **ending** in a wall" (`world/src/fault.ts`).
+`score` is the deterministic **spawn** suitability metric (`spawn.ts`), the policy's batch
+**score** for curriculum selection (`policy/src/net.ts`, not a player score) and prose saying
+"not a score" (`sim.ts`, `app.ts`, `Memories.tsx`, `Drawers.tsx`, `memory`, `structure.ts`,
+`params.ts`). *Cap*: this diff adds **no** `MAX_`, `slice` or `limit`; the parameters it
+touches are physical bounds (`MATTER_MIN_KG`/`MATTER_MAX_KG`, `SPAN_MIN_TILES`/`SPAN_MAX_TILES`,
+`ANGLE_OF_REPOSE_DEG`) and it **removes** a derived footprint. *2D isometric*: PixiJS over
+WebGL2 sprite batching, no runtime 3D; the heap's half-width is **metres from the state**
+(`heapBaseM`) projected into the diamond, y-sorted on the record's own tile; elevation stays
+in the state (`Tile.level`, `terrainHeight`). *Scale*: no zoom, sprite-scale or camera code
+touched; the floors stay asserted in `iso.test.ts`/`follow.test.ts` (untouched).
+*Determinism*: every new decision is pure in the record — `heapBaseM` of mass and density,
+`collapseTechniques` with a fixed rank (working copy, then adopted, then first) — so the same
+snapshot reloads and re-serialises to the same digest.
+
+**The save-cost harness, run once to prove it works (not yet the verdict).**
+`scripts/measure-save.ts` (new, carried from the same unit) decomposes `JSON.stringify` of the
+hot state member by member. On a 40-day band (seed 1234, gateway off) it prints: total **711.7
+kB / 20.78 ms**, digest **7.99 ms**; `bodies` **549.3 kB (77.2 %)**, `policy` 111.2 kB (15.6 %),
+`foraged` 43.4 kB (6.1 %); inside a body `techniques` **357.4 kB of 549.4 kB (65.1 %)** at 30.52
+kB per record; one step changes 83.4 % of the state. The same run is also the first end-to-end
+check of this session's rule: **190 records against 15 distinct shapes, 0 copies of a shape a
+mind already held (worst 1 in one mind)** — before the door and the drifted-copy comparison,
+the same window put 2–5 copies in 8 of 18 minds (`apps/server/test/invent.test.ts`). The
+decomposition of the **live 11.19 MB** state — the 79 ms a save costs — is the next unit in
+this area and is not measured here.
