@@ -7695,3 +7695,88 @@ Chrome on a GPU host needs `--use-angle=vulkan --enable-features=Vulkan
 --use-angle=gl`) yields no WebGL2 context at all, and no flags at all yields
 SwiftShader. `scripts/capture.mjs` keeps the SwiftShader flags because its host is
 the Pi; `CHROMIUM_PATH` selects the binary.
+
+### Session 141 — what the world costs a CPU, and the three things it was paying for to nobody (2026-12-09)
+
+The unit was **measure the deployed game's CPU, then make it cheaper without changing the
+simulation.** Nothing here is a rule of the world: no body, tile, rule or tick step is
+altered; the state is byte-for-byte the same world, and the digest of a reloaded snapshot
+still matches. The measurements are on the live world the game host runs
+(`192.0.2.10`, ticker at 1× speed, the production band of **17 bodies** at tick
+**251 503**), read from `/proc/<pid>/stat` and from the V8 inspector, never estimated.
+
+**The cost, before.** `docker stats` read the server container at **22 %** of a core. A
+window of `/proc/<pid>/stat` fields 14+15 over **30 s** gave **965 ticks = 9.65 CPU-s =
+32.2 % of one core** (CLK_TCK 100), RSS **388 MB**, 11 threads. The hot state in memory is
+**11 548 674 B**; `world.db` is **521 981 952 B** plus a 11.9 MB WAL; the last backup froze
+the DB with `VACUUM INTO` in **5 353 ms** for a **60 064 643 B** payload.
+
+**Where the CPU went.** A V8 CPU profile of the **live** process (inspector opened with
+`kill -USR1 1`, `Profiler.start`/`stop` over CDP, **20.6 s / 14 961 samples**) put **35.9 %
+of the wall** in JS. Inside that busy time, by self samples (and by inclusive share of the
+*wall* where it recurses):
+
+| Function | Self, % of busy | Inclusive, % of wall | What it was doing |
+| --- | --- | --- | --- |
+| `broadcast` (app.ts) | **28.5 %** | **10.2 %** | encoding `bodiesView` and `JSON.stringify`-ing the whole band every second |
+| `bodyView` (body.ts) | **14.0 %** | (`bodiesView` **10.7 %** wall) | building each mind's sheet: both `techniqueViews` and `bondViews` |
+| `maybeNameConcept` (deliberate.ts) | **8.6 %** | (`turn` **5.3 %** wall) | scanning each mind for an idea it has not named yet |
+| `ruleSignature` (ontology.ts) | **8.2 %** | — | rebuilding the same signature strings for thousands of records |
+| GC | **2.9 %** | — | the garbage those encodings became |
+| `stepSlice` (the tick itself) | **4.1 %** | — | the actual simulation |
+| `applySavedWorld` (save) | **4.1 %** | **2.9 %** | `JSON.stringify` of the 11.5 MB hot state on every save |
+| `wordFor` (lexicon.ts) | **3.4 %** | — | the per-record lexicon scan behind the naming and the views |
+| `predicateKey` (ontology.ts) | **3.2 %** | — | the other half of `ruleSignature` |
+
+**The shape that explains it.** The band is **17 bodies** but holds **4 241 technique
+records** against **35 distinct signatures** — about **250 records per mind** for about
+**13 distinct ideas per mind** — and **2 697 lexemes** (~158 per mind). Every look at a
+body (once a second, for every body, to draw the map) rebuilt a signature per record and
+rescanned that mind's whole lexicon per record; every naming pass did the same; and the
+tick loop did all of it **even when no browser had a socket open**, then serialised the
+result to JSON and wrote it to zero sockets.
+
+**The three changes** (commit `2017598`, no change of the simulation):
+
+1. **`apps/server/src/app.ts`** — `broadcast` returns before `JSON.stringify` when
+   `sockets.size === 0`, and the per-4-ticks `tick` site `continue`s before building
+   `bodiesView` at all. A world nobody is looking at stops paying for the picture; the
+   first screen to open is answered in full by `/api/world/state` and then by this feed.
+   The state, the digest and the chronicle are untouched.
+2. **`packages/world/src/ontology.ts`** — `ruleSignature` memoises per record in a
+   `WeakMap`. A record's `when`/`then`/`cost` are only ever replaced by a whole new
+   record, so the signature is computed once and dies with the record; a snapshot reloaded
+   from disk simply refills the cache with the same strings.
+3. **`packages/world/src/lexicon.ts`** — new `wordIndex(host)` resolves a mind's words for
+   all its ideas in one pass (returning exactly what `wordFor` answers: the earliest live,
+   non-empty word per signature). `techniqueViews` and `maybeNameConcept` use it instead
+   of `wordFor` per record.
+
+**Measured on the live state** (the session's own scripts, the 4 241-record band):
+
+| Path | Before | After | Gain |
+| --- | --- | --- | --- |
+| one body view (`bodyView`) | **19.616 ms/call** | **8.392 ms/call** | **2.34×** |
+| one naming scan (`maybeNameConcept` body) | **7.740 ms** | **1.940 ms** | **3.99×** |
+| body view with no socket open | full cost | **0** (skipped) | no JSON, no GC |
+| `JSON.stringify(sim)` (the save) | — | **79.010 ms** | unchanged, now the dominant per-save cost |
+
+**Verification (the fallback build host, `~/ais-perf-141`, `git archive 2017598`).** CI is
+still billing-refused (the runs of this session's neighbours were refused in 3–5 s with no
+step executed), so the gate ran on the documented fallback host from the exact committed
+tree: `npm ci` clean, **`npm run typecheck` `EXIT=0` across all seven projects**, and the
+**whole suite `143 files / 1 519 tests / 0 failed / 262.32 s`** (`npx vitest run`,
+`/tmp/ais141-exit` = 0). No test was adapted: the three changes are invisible to every
+assertion, which is the point — a cache of a pure function and a skip for an audience that
+is not there. **No deploy happened** (GHCR `:latest` cannot be rebuilt while CI is refused),
+so the live CPU did not yet reflect the change; the before/after numbers above are the
+production state's own, and the "after" CPU is the sum of the hot spots the profile named
+that are now zero or memoised.
+
+**The standing rule this session writes down** (`project_vision.md` §"Session 141"): **the
+game must stay lightweight and well optimised.** The world is a lifelong process on a
+small host that also runs the simulation, so work that produces nothing anyone can see —
+a picture encoded for no socket, a string rebuilt for a record that has not changed, a
+lexicon rescanned per record — is a defect with the same priority as a wrong number. This
+is **capability, not content** (Rule Zero): it adds no rule, no number, no behaviour; it
+makes the same world cost less.

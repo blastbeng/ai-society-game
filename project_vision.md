@@ -10679,3 +10679,52 @@ chronicle **26 429 → 26 541 events**, three digests.
 wind never builds, and whether the heap is the answer to the cold the world actually has —
 because until it fires on most seeds, unit 5's curve cannot be measured at all. The three
 infant hypothermias are the second candidate, and they are the same shape of work.
+
+## Session 141 — the game must stay lightweight and well optimised (2026-12-09, BINDING)
+
+**Standing architectural rule, binding like Rule Zero.** The world runs as a lifelong
+process on a small host, and that same host also runs the simulation. Therefore **the game
+must stay lightweight and well optimised**: it is a first-class, dated requirement of the
+project, not a polish item and not a "later". The rule is **capability, not content** —
+it adds no rule of the world, no number, no behaviour; it only makes the *same* world cost
+less. It is stated here so that no future session reads a performance defect as taste.
+
+**What the rule forbids, concretely.** Any recurring work that produces nothing anyone can
+see is a defect with the **priority of a wrong number**:
+
+- a per-second view built and serialised for **zero open sockets** (a picture nobody asked
+  for);
+- a **derived string** (a rule signature, a lookup key) rebuilt on every read for a record
+  whose shape cannot have changed since it was written;
+- a **whole-collection scan** (a mind's lexicon, a band's bonds) repeated **once per
+  record** where one pass answers every record;
+- and, in general, the tick doing the render's work. **`stepSlice` is the simulation; what
+  a screen needs is built for a screen.**
+
+**What it does not forbid.** It never caps or truncates the simulated state (§"No limit"):
+the skip is for an *audience*, never for the world — the state, the digest, the chronicle
+and the tick advance identically with every browser closed. Optimising means the same world
+at a lower cost, never a smaller world. The first screen to open is always answered in full
+(`/api/world/state`, then the live feed).
+
+**Measured basis of the decision** (`MEASURE.md` §"Session 141"). The deployed world cost
+**32.2 % of one core** (`/proc/<pid>/stat`, 9.65 CPU-s / 30 s; `docker stats` 22 %; RSS
+388 MB; hot state **11.5 MB**; 17 bodies). A V8 profile of the **live** process put **35.9 %**
+of the wall in JS, and inside it **`broadcast` 10.2 % inclusive**, **`bodyView` 14 % self**,
+**the naming scan 5.3 %**, **`ruleSignature` 8.2 % self**, **GC 2.9 %** — while the tick
+itself (`stepSlice`) was **4.1 %**. The band is **4 241 technique records against 35 distinct
+signatures** (~250 records/mind for ~13 ideas/mind) and **2 697 lexemes**, so the cost was
+structural, not a one-off. The three changes (commit `2017598`) took **the body view from
+19.616 to 8.392 ms/call (2.34×)** and **the naming scan from 7.740 to 1.940 ms (3.99×)**,
+and made the body view **zero work with no socket open**. Verified on the fallback build
+host: typecheck `EXIT=0` on seven projects, whole suite **143 files / 1 519 tests / 0 failed
+/ 262.32 s**, no test adapted — a cache of a pure function and a skip for an absent audience
+change no assertion.
+
+**Declared, not hidden.** No deploy this session: GHCR `:latest` cannot be rebuilt while CI
+is billing-refused, so the live CPU did not yet carry the change and the "after" numbers are
+the production state's own hot spots, now zero or memoised, not a fresh live reading. Two
+costs remain and are the next units: the **`JSON.stringify` of the 11.5 MB hot state on every
+save (79 ms)** is now the largest single expense and is untouched, and the **per-second `tick`
+payload still carries each body's full `techniques` list** (250 records per mind), which
+should be fetched on selection instead.

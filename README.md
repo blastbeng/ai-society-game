@@ -1607,6 +1607,28 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 141 measured the deployed world's CPU and made the picture free when nobody is
+looking (2026-12-09) — verified on the fallback build host; CI still billing-refused.** The
+server was costing **32.2 % of one core** (`/proc/<pid>/stat`, 9.65 CPU-s / 30 s; `docker
+stats` 22 %; RSS 388 MB; hot state **11.5 MB**; 17 bodies). A V8 profile of the **live**
+process (20.6 s / 14 961 samples) put **35.9 %** of the wall in JS, and inside it
+**`broadcast` 10.2 % inclusive**, **`bodyView` 14 % self** (the band's per-second sheet),
+**the naming scan 5.3 %**, **`ruleSignature` 8.2 % self** and **GC 2.9 %** — while the tick
+itself (`stepSlice`) was **4.1 %**. The band is **4 241 technique records against 35
+distinct signatures** and **2 697 lexemes**, so every view rebuilt a signature per record
+and rescanned each mind's lexicon once per record, **even with no socket open**, then
+JSON-ified it to zero screens. Three changes, none of the simulation: `broadcast` returns
+before encoding when `sockets.size === 0` and the tick site skips `bodiesView` (the first
+open screen gets `/api/world/state`, then the feed); `ruleSignature` memoises per record in
+a `WeakMap`; a new `wordIndex` resolves a mind's words in one pass (`techniqueViews`,
+`maybeNameConcept`). On the live state **body view 19.616 → 8.392 ms/call (2.34×)**, **naming
+scan 7.740 → 1.940 ms (3.99×)**. **Verified** (fallback host, `git archive 2017598`):
+`npm run typecheck` **`EXIT=0` on all seven projects**, whole suite **143 files / 1 519
+tests / 0 failed / 262.32 s**, no test adapted. **No deploy** (GHCR `:latest` cannot be
+rebuilt while CI is refused), so the "after" CPU is the sum of the hot spots the profile
+named that are now zero or memoised. The standing rule is now written down: **the game must
+stay lightweight and well optimised** (`project_vision.md` §"Session 141", and §8 below).
+
 **Session 136 was verified on the game host, in a throwaway container (2026-12-09) —
 the last resort of §7, not CI.** The run on the pushed commit `26031d1`
 (`48211758235`) was **refused again**: `typecheck` and all four test shards went
@@ -2205,6 +2227,20 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **The game must stay lightweight and well optimised** (standing rule, dated 2026-12-09,
+  session 141; the architectural statement is in `project_vision.md` §"Session 141"). The
+  world is a lifelong process on a small host that also runs the simulation, so **work that
+  produces nothing anyone can see is a defect with the priority of a wrong number**: a
+  per-second body view encoded for zero sockets, a signature string rebuilt for a record
+  that has not changed, a lexicon rescanned once per record. Session 141 closed the first
+  three of that shape (32.2 % of a core, of which the tick itself was 4.1 %, now with the
+  picture skipped when no screen is open and the signatures and words resolved once). The
+  rule is **capability, not content** (Rule Zero): it adds no behaviour; it makes the same
+  world cost less. Two things it does not yet touch, declared: the **`JSON.stringify` of
+  the 11.5 MB hot state on every save (79 ms)** is now the largest single cost and is not
+  optimised, and the **per-second `tick` payload still carries each body's full `techniques`
+  list** (250 records per mind), which is the next unit — fetch a body's sheet on selection
+  instead.
 - **Unit 5's clause is not met, and the mechanism behind it fires on two seeds of three**
   (declared 2026-12-09, session 140). On the re-drawn bands (8 arms × 1 000 simulated
   days) the mind raises heaps on seeds 1234 and 20260101 — 57 and 15 standing against **0**
