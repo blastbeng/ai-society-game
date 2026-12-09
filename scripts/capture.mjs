@@ -483,7 +483,7 @@ if (opt('body', 'false') === 'true') {
       health: 1, injury: 0, coreC: 37, livedMinutes: 17_880_000,
       pregnancyDays: null, gestationDays: 273, motherId: null, fertile: true,
       aware: [], distress: 0.3, fear: 0.1, bonds: [], knows: 0,
-      intent: null, techniques: [], techniqueCount: 0,
+      intent: null, techniqueCount: 0,
     }]);
   });
   await page.waitForTimeout(700);
@@ -511,7 +511,7 @@ if (poses) {
       health: 1, injury: 0, coreC: 37, livedMinutes: 17_880_000,
       pregnancyDays: null, gestationDays: 273, motherId: null, fertile: true,
       aware: [], distress: 0.3, fear: 0.1, bonds: [], knows: 0,
-      intent: null, techniques: [], techniqueCount: 0,
+      intent: null, techniqueCount: 0,
       ...extra,
     });
     e.setBodies([

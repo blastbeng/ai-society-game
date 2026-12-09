@@ -7803,3 +7803,58 @@ served index `assets/index-CN6aOu7c.js`; world **not reset** (tick 251 755→251
 388 MB). This is the post-deploy reading, on the production world, of the three changes of
 commit `2017598` — the body view the profile blamed is now skipped when `sockets.size === 0`.
 Not a CI run; the default stays CI→GHCR→deploy.
+
+## Session 142 — the feed carries what a screen draws (2026-12-09)
+
+**The declared cost, measured before it was touched.** Session 141 left one item open in
+the live world's shape: the per-second `tick` payload carried each body's full
+`techniques` list (about **250 records per mind**, **4 241** in all), and only the sheet of
+one selected body ever read them. The instrument is `scripts/measure-bodysheet.ts` (new):
+the same band the server steps, the gateway off, the deterministic mind asked exactly as
+`apps/server/src/app.ts` asks it, and three sizes taken on the same state.
+
+| run | bodies | records | live view | records | simulated state |
+| --- | --- | --- | --- | --- | --- |
+| 100 days, seed 1234 | 18 | 181 | 43.6 kB / 1.11 ms | **169.2 kB / 0.33 ms** | 1 190.9 kB |
+| 200 days, seed 1234 | 17 | 233 | 30.2 kB / 0.54 ms | **221.6 kB / 0.55 ms** | 1 419.5 kB |
+
+The share of the feed that was records is **79.5 %** at 100 days and **88.0 %** at 200: the
+cost is per record (≈ **0.95 kB** and ≈ **2.4 µs** each) against a live view that is a few
+tens of kB, so it grows with the age of the world — the live 4 241-record band was
+shipping roughly **3.9 MB and ~10 ms of construction per view**, once a second, per screen.
+A 400-day run in this harness is declared too: **the band dies out** (0 bodies — the
+harness steps and deliberates the band but carries no server and no repopulation), so it
+measures nothing and the harness now says so instead of dividing by zero.
+
+**What changed.** D60 (`project_vision.md`): `bodyView` carries `techniqueCount` and never
+the list; a new `bodySheetView` (same state, same derived function) adds `techniques`;
+`GET /api/world/body/:id/sheet` serves it (zod params, `404 NO_BODY`); the web's sheet
+receives the records as a prop, fetched by `BodySheetLive` on selection and again when the
+count moves. `/api/world/state` carries the light view too. The duplicated `.sort` over
+`practices` in `bodyView` (the same comparator run twice) was removed.
+
+**Verification (fallback build host, CI billing-refused).** `npm ci` → **271 packages**;
+`npm run typecheck` **EXIT=0 across the seven projects**; whole suite **143 files /
+1 521 tests / 0 failed**, run twice — **266.31 s**, and **271.35 s on the final tree this
+session commits** (the docs and the harness guard added after it are not code the suite
+reads; typecheck was re-run on that tree and stayed `EXIT=0`). The first run of the suite
+was with the first cut of the web wiring and caught one real regression: `panel-names.test.ts` rendered the sheet statically and
+the record card had moved behind a `useEffect`. The fix was structural, not a shim: the
+sheet takes its records as a prop, the container fetches them, and the test renders the
+whole panel with the records the way the container hands them over. Two tests were added
+(`invent.test.ts` §"keeps the records off the live view and serves them on the sheet",
+`api.test.ts` §"a body sheet is fetched when it is opened, never broadcast").
+
+**Audits on this tree.** Sandbox: the diff adds **no** objective/quest/mission/score/
+unlock/level-up/game-over/campaign/ending term (the tree's only `score` hits are the
+deterministic **spawn** suitability metric and prose saying "not a score"; the `defeat`
+hit is "an order defeated by a reflex"). Cap: the diff adds **no** `MAX_`, `slice` or
+`limit`. 2D isometric and scale: no renderer, sprite or camera code was touched (the diff
+is a wire format; `Renderable` and the zoom floors are untouched, and the web still draws
+with PixiJS/WebGL2). No new magic constant: the only new names are a type and a route.
+
+**Declared, not hidden.** No deploy this session (GHCR `:latest` cannot be rebuilt while
+CI is billing-refused); the numbers above are an in-process measurement of the same code
+the suite verified, not a live CPU reading. The next unit in this area is the
+**`JSON.stringify` of the hot state on every save (79 ms)**, then the raising condition's
+seed-fragility that keeps programme unit 5 open.

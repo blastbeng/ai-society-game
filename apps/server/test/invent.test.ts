@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STRUCTURE, canRaise, factsOfBody, glycogenCapacity, proposeFromHistory, ruleSignature, stepBodies, waterCapacity,
-  type Body, type FactSheet, type Technique,
+  STRUCTURE, bodySheetView, canRaise, factsOfBody, glycogenCapacity, proposeFromHistory, ruleSignature, stepBodies,
+  waterCapacity, type Body, type FactSheet, type Technique,
 } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator, type JournalEntry } from '../src/deliberate';
-import { createRuntime, noteLost, noteProduced, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
+import { bodiesView, createRuntime, noteLost, noteProduced, prepareSave, stateDigest, type WorldRuntime } from '../src/sim';
 
 /**
  * How often the will may ask is a **real-time** gate (`WILL.MIN_REAL_MS`): the
@@ -143,6 +143,37 @@ describe('a claim becomes a record only through the interpreter', () => {
     expect(deliberator.maybeInvent(rt)).toBeNull();
     expect(rt.sim.journal).toHaveLength(0);
     expect(rt.sim.bodies[0].techniques).toHaveLength(0);
+  });
+
+  /**
+   * The live view is what a map draws; the sheet is what one selection asks for
+   * (session 142). A mind holds hundreds of records, so a per-second feed that
+   * carried every mind's list was thousands of records and their JSON for a
+   * panel open on one body at most. The count is a fact every screen reads; the
+   * list travels only when somebody opens the sheet.
+   */
+  it('keeps the records off the live view and serves them on the sheet', async () => {
+    const rt = runtime();
+    const body = experienced(rt);
+    const deliberator = new Deliberator({ ...GATE_OFF, client: client(() => ({ content: VALID })) });
+    await deliberator.maybeInvent(rt);
+    expect(body.techniques).toHaveLength(1);
+
+    const live = bodiesView(rt).find((v) => v.id === body.id)!;
+    expect(live.techniqueCount).toBe(1);
+    // Not a lazy getter and not an empty list: the field is absent, so a feed
+    // cannot grow back to thousands of records through a later spread.
+    expect('techniques' in live).toBe(false);
+
+    const sheet = bodySheetView(body, rt.row.tick);
+    expect(sheet.techniqueCount).toBe(1);
+    expect(sheet.techniques).toHaveLength(1);
+    expect(sheet.techniques[0].id).toBe(body.techniques[0].rule.id);
+    // The sheet is the same body seen twice: everything the live view says of
+    // shape and need is identical, so opening it never re-describes a person.
+    expect(sheet.id).toBe(live.id);
+    expect(sheet.energy).toBe(live.energy);
+    expect(sheet.bonds).toEqual(live.bonds);
   });
 
   it('asks one body per cadence and never twice while a question is in flight', async () => {

@@ -564,9 +564,12 @@ export interface BodyView {
     hops?: number;
     carriedBy?: string | null;
   } | null;
-  /** What this body has worked out, with the trials that decided it (S2). */
-  techniques: TechniqueView[];
-  /** How many records it holds in all. */
+  /**
+   * How many records this body holds in all. The records themselves are not on
+   * the live view: they are fetched per body when the sheet opens
+   * (`BodySheetView`), because a mind holds hundreds and only one body is
+   * selected at a time.
+   */
   techniqueCount: number;
   /**
    * The places this body goes back to with its people (S4). A practice is a
@@ -582,6 +585,17 @@ export interface BodyView {
     x: number;
     y: number;
   }>;
+}
+
+/**
+ * One body with its own sheet: the live view plus what it has worked out.
+ *
+ * Read from `GET /api/world/body/:id/sheet` when a body is selected, never from
+ * the per-second feed: the records of a mind are hundreds, they change at the
+ * pace of invention, and only one sheet is open at a time.
+ */
+export interface BodySheetView extends BodyView {
+  techniques: TechniqueView[];
 }
 
 export type { WorldHit };

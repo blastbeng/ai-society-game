@@ -122,6 +122,29 @@ longer than its own** — `stepBodies` now cuts anything over
 same life however a caller chops the clock (pinned by
 `packages/world/test/body.test.ts` §"a slice is a length of simulated time, not a
 knob of the caller").
+**Status (2026-12-09, session 142 — verified on the fallback build host, see §7):** **the
+feed carries what a screen draws, and a mind's records are fetched when its sheet is
+opened.** The standing rule of session 141 (the game must stay lightweight) had left one
+cost declared: the per-second `tick` payload still carried each body's full `techniques`
+list — about 250 records per mind in the live world, 4 241 in all — for a panel that is
+open on one body at most. Measured with `scripts/measure-bodysheet.ts` (gateway off, the
+band stepped as the server steps it): at 100 days (18 bodies, 181 records) the records are
+**169.2 kB of a 212.8 kB view — 79.5 % of the feed**; at 200 days (17 bodies, 233 records)
+**221.6 kB against 30.2 kB of live view (88.0 %)**, built at **0.55 ms/call** on top of the
+live view's **0.54 ms** — and the cost grows with the age of the world. **D60**: `bodyView`
+now carries `techniqueCount` and never the list; `bodySheetView` (same derived function,
+same state) adds it, served by **`GET /api/world/body/:id/sheet`** with zod params and
+`404 NO_BODY`; the web reads the sheet when a body is selected and again when its count
+moves (`BodySheetLive`), so the panel is still live while a section of hundreds of records
+costs nothing until somebody opens it. `/api/world/state` is lighter for the same reason
+(the first screen is still answered in full in one request). No behaviour changed and no
+test's meaning did: one test was adapted because the panel now receives its records as a
+prop (`panel-names.test.ts`), which is also what makes the whole sheet renderable and
+readable in a test. A duplicated `.sort` in `practices` (run twice over the same array)
+was removed while there. **Verified on the fallback build host** (CI billing-refused):
+typecheck `EXIT=0` across the seven projects, whole suite **143 files / 1 521 tests /
+0 failed**, run twice (266.31 s, then **271.35 s on the final tree this session commits**).
+See `MEASURE.md` §"Session 142".
 **Status (2026-12-09, session 140 — verified on the fallback build host, see §7):** **the
 band was one of a handful of templates, and unit 5's clause is still not met.** The
 1 000-day eight-arm matrix could not be trusted until the draw was fixed: `makeBody`
@@ -499,6 +522,7 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npx tsx scripts/measure-water-shift.ts` | the same question on ground a **hand has moved**: a bowl of 30 m over four tiles at (-3192,-1662) is in force, and the shipped action layer is stepped from a deterministic sample of the places the flood can label. Prints the labelled places, the ones with no step, the illegal steps and the bodies that drink. Baseline (session 41): **12/219 refused, 35/40 drank, mean 30.1 ticks**; after the fix **0/219, 40/40, mean 5.9 ticks** |
 | `npx tsx scripts/measure-shore.ts --seed 1234 --radius 160` | **what a coast is shaped like**: a 320 × 320 square of a seed, every wet tile with a dry neighbour walked offshore (always to the deepest wet neighbour) while the water's depth is read tile by tile. Prints the share of shores whose first step is wadeable, the share with a step of more than a metre, the median rise per tile and the depth profile per tile out, sea / lake / river apart, plus the square's digest so a change of numbers cannot hide behind a change of shape. Session 82: sea, seed 1234 — wadeable 91.7 % → **100 %**, a > 1 m step on 40.5 % → **0 %**, 0.84 → **0.27** m/tile, digest `e53b6da1b072` → `ba2dfcd6063d` |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
+| `npx tsx scripts/measure-bodysheet.ts --seed 1234 --days 200` | **what the live view costs, and what moving a mind's records off it saved**: the band stepped and deliberated as the server does, gateway off, and three sizes on the same state — the live view a map reads, the records the per-second feed used to carry, and the whole simulated state — with the wall time of building each. Session 142: 100 days (18 bodies, 181 records) → records **169.2 kB of 212.8 kB (79.5 %)**; 200 days (17 bodies, 233 records) → **221.6 kB against 30.2 kB (88.0 %)**, 0.55 against 0.54 ms — ≈ 0.95 kB and 2.4 µs per record, so the cost grows with the age of the world |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29). Since session 114 it also prints `camp`: where the band holds its ground, how many days it has held it, how many grounds the run has used and the share of the ground already picked. **Since session 122** it prints the dead by cause *and band* (infant/child/adult, mean age), the exact `conceived` count, the pool a birth can come from (`adultWomen`, `fertileWomen`), the stores as stress (`thirsty`, `emergencyWater`, `hungry`, `thin`) and the run's own totals (`startAlive`, `bornInRun`, `diedInRun`, `bodiesHeld`, `everLived`). The heavy runs are dispatched on CI, never locally: `gh workflow run measure-demography.yml -f days=1000 -f sample=100 -f step=4` (one runner per seed, artifact kept 30 days) |
 | `npx tsx scripts/measure-share.ts --days 30 --seeds 1234,7 [--off|--nopay]` | **what a share of a meal does, and what it costs**: steps the band as the server does, gateway off, and prints per seed the shares, the kcal that moved, givers/fed, distinct pairs, the bodies ending the run owing a meal (`debtKcal`) and **owed by somebody** (`creditors`), the total debt standing, the meals that **paid a debt** and the kcal of debt they cancelled, deaths, and the energy distribution (mean, min, spread). `--off` sets `BODY.SHARE_FRACTION` to 0 before the world is seeded; `--nopay` removes the claim of a debt (`SHARE_CREDITOR_BELOW` → `SHARE_RECEIVER_BELOW`), so the same seed is read with and without the account's two sides (session 100: seed 1234 → 166 shares / 18 327 kcal on, 0 off; session 102: 168 shares / 11 935 kcal of debt standing without the claim, 192 shares / 5 487 kcal with it) |
@@ -2245,11 +2269,14 @@ host itself.
   three of that shape (32.2 % of a core, of which the tick itself was 4.1 %, now with the
   picture skipped when no screen is open and the signatures and words resolved once). The
   rule is **capability, not content** (Rule Zero): it adds no behaviour; it makes the same
-  world cost less. Two things it does not yet touch, declared: the **`JSON.stringify` of
-  the 11.5 MB hot state on every save (79 ms)** is now the largest single cost and is not
-  optimised, and the **per-second `tick` payload still carries each body's full `techniques`
-  list** (250 records per mind), which is the next unit — fetch a body's sheet on selection
-  instead.
+  world cost less. The three changes of session 141 and the fourth of session 142 are in
+  place: the body view is skipped with no socket open, the signatures and words are
+  resolved once, and **a mind's records left the per-second feed** (session 142, D60):
+  `bodyView` carries `techniqueCount`, and the list is read from
+  `GET /api/world/body/:id/sheet` when a sheet is opened. What the rule **does not yet
+  touch**, declared: the **`JSON.stringify` of the 11.5 MB hot state on every save
+  (79 ms)** is now the largest single cost and is not optimised. It is the next unit in
+  this area.
 - **Unit 5's clause is not met, and the mechanism behind it fires on two seeds of three**
   (declared 2026-12-09, session 140). On the re-drawn bands (8 arms × 1 000 simulated
   days) the mind raises heaps on seeds 1234 and 20260101 — 57 and 15 standing against **0**

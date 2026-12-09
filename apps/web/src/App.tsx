@@ -15,7 +15,7 @@ import { MapCanvas } from './ui/MapCanvas';
 import { WorldMenu } from './ui/WorldMenu';
 import { TopBar } from './ui/TopBar';
 import { Drawer, type DrawerKind } from './ui/Drawers';
-import { BodySheet } from './ui/BodySheet';
+import { BodySheetLive } from './ui/BodySheet';
 import { NpcChat } from './ui/NpcChat';
 import { ExtinctPrompt } from './ui/ExtinctPrompt';
 import { LlmSettingsModal } from './ui/LlmSettingsModal';
@@ -1083,7 +1083,7 @@ export default function App() {
             if (!body) return null;
             return (
               <div className="map-body-sheet">
-                <BodySheet
+                <BodySheetLive
                   lang={lang}
                   body={body}
                   following={body.id === followingId}

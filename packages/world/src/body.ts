@@ -589,12 +589,16 @@ export interface BodyView {
   bonds: BondView[];
   knows: number;
   /**
-   * What this body has worked out, with the trials that decided it. A record
-   * with no word yet has an empty label: the world has not named it, and the
-   * sheet says so instead of inventing a name.
+   * How many records this body has worked out.
+   *
+   * The records themselves are **not** on the live view (session 142): a mind
+   * holds two hundred and fifty of them in this world, so shipping every mind's
+   * list once a second was thousands of records and their JSON for a sheet that
+   * is open on one body at most. The count stays here because it is a fact a
+   * screen reads every second (the section header, whether there is anything to
+   * fetch at all); the list is fetched when the sheet is opened
+   * (`bodySheetView`, `GET /api/world/body/:id/sheet`).
    */
-  techniques: TechniqueView[];
-  /** How many records this body holds in all (the list is complete today). */
   techniqueCount: number;
   /** How many words this body says: the size of the lexicon it carries. */
   wordCount: number;
@@ -606,6 +610,24 @@ export interface BodyView {
    * the world has not invented yet.
    */
   practices: Practice[];
+}
+
+/**
+ * One body with everything its own sheet shows: the live view, plus the records
+ * it has worked out.
+ *
+ * This is the view a selection asks for, never the view a running map reads:
+ * the records are the heavy half of a mind (a rule's conditions, effects, cost,
+ * evidence and transmission per idea), they change at the pace of invention and
+ * not of the tick, and only one body is selected at a time.
+ */
+export interface BodySheetView extends BodyView {
+  /**
+   * What this body has worked out, with the trials that decided it. A record
+   * with no word yet has an empty label: the world has not named it, and the
+   * sheet says so instead of inventing a name.
+   */
+  techniques: TechniqueView[];
 }
 
 /** One body as another one perceived it: the geometry of the encounter. */
@@ -5930,7 +5952,6 @@ export function bodyView(body: Body, tick: number): BodyView {
       : null,
     bonds: bondViews(body),
     knows: Object.keys(body.bonds).length,
-    techniques: techniqueViews(body),
     techniqueCount: body.techniques.length,
     wordCount: body.lexicon.length,
     // Most recently taken part in first, rounded the way the rest of the view is:
@@ -5940,7 +5961,6 @@ export function bodyView(body: Body, tick: number): BodyView {
     // with its people" must not offer a place it has not yet made its own.
     practices: (body.practices ?? [])
       .filter(holdsPractice)
-      .sort((a, b) => b.lastAt - a.lastAt || (a.need < b.need ? -1 : a.need > b.need ? 1 : a.action < b.action ? -1 : 1))
       .sort((a, b) => b.lastAt - a.lastAt || (a.need < b.need ? -1 : a.need > b.need ? 1 : a.action < b.action ? -1 : 1))
       .map((p) => ({
         need: p.need,
@@ -5952,6 +5972,18 @@ export function bodyView(body: Body, tick: number): BodyView {
         y: round(p.y, 1),
       })),
   };
+}
+
+/**
+ * The sheet of one body: the live view plus what it has worked out.
+ *
+ * Derived from the state like `bodyView`, and like it never stored. It exists as
+ * its own function so that the heavy half of a mind has one place to be built
+ * and one route that asks for it, and so that nothing can quietly put it back on
+ * the per-second feed.
+ */
+export function bodySheetView(body: Body, tick: number): BodySheetView {
+  return { ...bodyView(body, tick), techniques: techniqueViews(body) };
 }
 
 /**

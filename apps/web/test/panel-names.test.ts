@@ -86,7 +86,8 @@ const body = (over: Partial<BodyView> = {}): BodyView => ({
   bonds: [{ id: '98x735-0', trust: 0.7, fear: 0.05, affection: 0.8, resentment: 0, debtKcal: 120, dead: false }],
   knows: 0,
   intent: null,
-  techniques: [record()],
+  // The live view carries the count; the records themselves come from the
+  // body's sheet, which the helper below passes the way the container does.
   techniqueCount: 1,
   ...over,
 });
@@ -101,6 +102,9 @@ function sheet(lang: 'en' | 'it', view: BodyView, of?: (id: string) => string | 
     createElement(BodySheet, {
       lang,
       body: view,
+      // The sheet's own records, as the container hands them over once the
+      // body's sheet has been fetched (`BodySheetLive`).
+      techniques: Array.from({ length: view.techniqueCount }, (_, i) => record({ id: `rule-${i + 1}` })),
       following: false,
       onClose: () => {},
       names: of,

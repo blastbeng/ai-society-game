@@ -1,4 +1,7 @@
+import { useEffect, useState, type ComponentProps } from 'react';
+import type { TechniqueView } from '@ais/world';
 import type { BodyView } from '../types';
+import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { CloseIcon, TargetIcon } from './Icons';
 import { TechniqueCard } from './Technique';
@@ -118,11 +121,68 @@ function pct(value: number): string {
   return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
 }
 
+/**
+ * What this body has worked out, read from the server when the sheet opens.
+ *
+ * The live feed carries the count and never the list (a mind holds hundreds of
+ * records, and only one sheet is open), so this section fetches the sheet's own
+ * body once and again whenever the count moves — a record learned or forgotten
+ * while the panel is open. Nothing is invented here: an empty list is the
+ * world's answer, not a placeholder, and a failed request says so by leaving
+ * the count as the only fact it has.
+ */
+function Invented({
+  records, count, lang, names, onPick, onLocate,
+}: {
+  records: TechniqueView[] | null;
+  count: number;
+  lang: Lang;
+  names?: (id: string) => string | null;
+  onPick?: (id: string) => void;
+  onLocate?: (place: { x: number; y: number }) => void;
+}) {
+  const t = dict(lang);
+  const shown = records ?? [];
+  return (
+    <>
+      <div className="section-title">
+        {t.invented}
+        {count > 0 ? <span className="section-count">{count}</span> : null}
+      </div>
+      {records != null && shown.length === 0 ? (
+        <p className="sheet-empty">{t.inventedNone}</p>
+      ) : (
+        <ul className="technique-list">
+          {shown.map((record) => (
+            <TechniqueCard
+              key={record.id}
+              lang={lang}
+              view={record}
+              names={names}
+              onPick={onPick}
+              onLocate={onLocate}
+            />
+          ))}
+        </ul>
+      )}
+      <p className="sheet-hint">{t.inventedHint}</p>
+    </>
+  );
+}
+
 export function BodySheet({
-  lang, body, following, onFollow, onClose, onTalk, talking = false, names, onPick, onLocate, bodies,
+  lang, body, following, onFollow, onClose, onTalk, talking = false, names, onPick, onLocate, bodies, techniques,
 }: {
   lang: Lang;
   body: BodyView;
+  /**
+   * What this body has worked out, read from its sheet (`GET
+   * /api/world/body/:id/sheet`): null while it is being fetched, `[]` when the
+   * world has given it nothing. It is a prop and not a fetch inside the panel so
+   * that the sheet is a pure window on the world — the container asks, the sheet
+   * draws — and so that the whole panel can be rendered and read in a test.
+   */
+  techniques: TechniqueView[] | null;
   /**
    * The band, when the caller has it: a debt is an account with two sides, and
    * what somebody owes *this* body lives on the other body's bond. Without the
@@ -351,27 +411,7 @@ export function BodySheet({
       )}
       <p className="sheet-hint">{t.bondHint}</p>
 
-      <div className="section-title">
-        {t.invented}
-        {body.techniqueCount > 0 ? <span className="section-count">{body.techniqueCount}</span> : null}
-      </div>
-      {body.techniques.length === 0 ? (
-        <p className="sheet-empty">{t.inventedNone}</p>
-      ) : (
-        <ul className="technique-list">
-          {body.techniques.map((record) => (
-            <TechniqueCard
-              key={record.id}
-              lang={lang}
-              view={record}
-              names={names}
-              onPick={onPick}
-              onLocate={onLocate}
-            />
-          ))}
-        </ul>
-      )}
-      <p className="sheet-hint">{t.inventedHint}</p>
+      <Invented records={techniques} count={body.techniqueCount} lang={lang} names={names} onPick={onPick} onLocate={onLocate} />
 
       {/* The places this body goes back to with its people (S4). A practice is a
           place it walked to with the band often enough to remember — not a rule
@@ -449,4 +489,38 @@ export function BodySheet({
       <p className="sheet-hint">{t.bodySheetHint}</p>
     </aside>
   );
+}
+
+/**
+ * One body's records, read when its sheet is opened and again when the count
+ * moves: a record can be learned or forgotten while the panel is open, and a
+ * section that kept the list it was born with would be telling yesterday's
+ * world. The state is the server's answer — `null` while the request is in
+ * flight, `[]` when the world has given this body nothing — never an invented
+ * placeholder.
+ */
+function useTechniques(bodyId: string, count: number): TechniqueView[] | null {
+  const [records, setRecords] = useState<TechniqueView[] | null>(null);
+  useEffect(() => {
+    if (count === 0) {
+      setRecords([]);
+      return;
+    }
+    let alive = true;
+    setRecords(null);
+    api.sheet(bodyId)
+      .then((r) => { if (alive) setRecords(r.body.techniques); })
+      .catch(() => { if (alive) setRecords([]); });
+    return () => { alive = false; };
+  }, [bodyId, count]);
+  return records;
+}
+
+/**
+ * The sheet as the map and the inhabitants drawer use it: the same panel with
+ * its records fetched for the body in front of the reader.
+ */
+export function BodySheetLive({ body, ...rest }: Omit<ComponentProps<typeof BodySheet>, 'techniques'>) {
+  const techniques = useTechniques(body.id, body.techniqueCount);
+  return <BodySheet {...rest} body={body} techniques={techniques} />;
 }

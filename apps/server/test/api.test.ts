@@ -250,6 +250,32 @@ describe('the pace of time belongs to an administrator, not to a viewer', () => 
   });
 });
 
+describe('a body sheet is fetched when it is opened, never broadcast (session 142)', () => {
+  it('carries the count on the live state and the records on the sheet', async () => {
+    const { cookie } = await login(OWNER, NEW_PASSWORD);
+    const state = await get('/api/world/state', cookie);
+    expect(state.statusCode).toBe(200);
+    const body = state.json().bodies[0];
+    // The live feed is what a map draws: a count, never the list (a mind holds
+    // hundreds of records and the feed is written once a second per screen).
+    expect('techniques' in body).toBe(false);
+    expect(body.techniqueCount).toBeTypeOf('number');
+
+    const sheet = await get(`/api/world/body/${encodeURIComponent(body.id)}/sheet`, cookie);
+    expect(sheet.statusCode).toBe(200);
+    const view = sheet.json().body;
+    expect(view.id).toBe(body.id);
+    expect(Array.isArray(view.techniques)).toBe(true);
+    // The sheet is the whole record set: the count on the feed and the list on
+    // the sheet are the same number, so a section header never lies.
+    expect(view.techniques.length).toBe(view.techniqueCount);
+
+    const missing = await get('/api/world/body/not-a-body/sheet', cookie);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error).toBe('NO_BODY');
+  });
+});
+
 describe('the chronicle is observable', () => {
   it('serves a paginated chronicle and a snapshot with provenance', async () => {
     const { cookie } = await login(OWNER, NEW_PASSWORD);

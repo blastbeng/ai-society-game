@@ -10771,3 +10771,41 @@ stays CI → GHCR → deploy**; this override was taken only because CI was refu
 red test) and only on the owner's explicit instruction, and it is recorded here so no future
 session mistakes it for the path of record. The instant GitHub Actions is unblocked, the next push
 rebuilds and republishes through the sanctioned pipeline.
+
+## Session 142 — the feed carries what a screen draws, and a sheet is asked for (2026-12-09)
+
+The standing rule of session 141 names a defect it did not close: *a per-second view built
+for a screen that is not reading it*. One of its two remaining items was the `tick`
+payload: every body's `techniques` list — hundreds of records per mind, **4 241** in the
+live band — was rebuilt and serialised every second for a panel that is open on one body
+at most. It is closed.
+
+**D60 — a live view carries the count, a sheet carries the list (binding, 2026-12-09).**
+`BodyView` keeps `techniqueCount` and loses `techniques`. The records are served by
+`bodySheetView` ([`packages/world/src/body.ts`](./packages/world/src/body.ts)) through
+`GET /api/world/body/:id/sheet` — the same derived function the view has always been, so
+the wire cannot drift from the simulation and the sheet is one small request. The web's
+panel takes the records as a **prop** (`BodySheetLive` fetches them when a body is
+selected and again when the count moves), which keeps the sheet a pure window and lets a
+test render the whole panel. `/api/world/state` carries the light view as well.
+
+**Measured (`MEASURE.md` §"Session 142", `scripts/measure-bodysheet.ts`).** At 200 days
+(17 bodies, 233 records) the records were **221.6 kB of a 251.8 kB view — 88.0 % of the
+feed** and **0.55 ms/call** of construction on top of the live view's 0.54 ms; at 100 days
+(18 bodies, 181 records) **169.2 kB, 79.5 %**. The cost is ≈ **0.95 kB and 2.4 µs per
+record**, so it grows with the age of the world: the live band's 4 241 records were about
+**3.9 MB per view**, per screen, per second.
+
+**What this is not.** It is not a cap and not a truncation: the records stay in the state,
+in the snapshot and in the digest, and the sheet fetches all of them. It removes work that
+produced nothing anyone could see (Rule Zero — capability, never content) and changes no
+rule of the world. The duplicate `.sort` over `practices` in `bodyView` — the same
+comparator run twice over the same array — was removed while editing the function.
+
+**The verdict on the area (kept / fixed / removed).** *Kept*: `bodyView`, `techniqueViews`,
+`/api/world/state` as the full first answer. *Fixed*: the wire split above; the duplicated
+sort; a static-render test that silently stopped testing the record card when the card
+moved behind a fetch (adapted, not deleted — the sheet now receives its records the way
+the container gives them). *Removed*: nothing else. The next cost in this area is the
+`JSON.stringify` of the hot state on every save (79 ms), declared in README §8, and then
+the raising condition that keeps programme unit 5 open (session 140).

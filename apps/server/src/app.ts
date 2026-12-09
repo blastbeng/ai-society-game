@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { openMemory, type MemoryStore } from '@ais/memory';
 import {
-  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, codexOf, currentCamp, heightWith, latitudeAt, moonEphemeris,
-  moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
+  BRUSH_SHAPES, BodyWorld, PLAYER, POLICY, WORLD, bodySheetView, codexOf, currentCamp, heightWith, latitudeAt,
+  moonEphemeris, moonIllumination, spawnBand, sunEphemeris, weatherAt, weatherCategory, worldTime,
   type Camp,
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
@@ -1089,6 +1089,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       at: rt.row.tick,
       memories,
     };
+  });
+
+  /**
+   * The sheet of one body, fetched when a body is selected.
+   *
+   * The live feed carries what a map draws (a body's position, shape, needs and
+   * bonds) and never the records it has worked out: a mind holds a couple of
+   * hundred of them, and a sheet is open on one body at most. So the heavy half
+   * of the view is read here, on demand, from the same derived function the tick
+   * would have used (`bodySheetView`) — the wire format cannot drift from the
+   * simulation, and opening a sheet is one small request instead of thousands of
+   * records a second to every screen.
+   */
+  app.get('/api/world/body/:id/sheet', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const params = z.object({ id: z.string().min(1).max(120) }).safeParse(req.params);
+    if (!params.success) return reply.code(400).send({ error: 'BAD_REQUEST' });
+    const body = rt.sim.bodies.find((b) => b.id === params.data.id);
+    if (!body) return reply.code(404).send({ error: 'NO_BODY' });
+    return { bodyId: body.id, worldId: rt.row.id, at: rt.row.tick, body: bodySheetView(body, rt.row.tick) };
   });
 
   /**

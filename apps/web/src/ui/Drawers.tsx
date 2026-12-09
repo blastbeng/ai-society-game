@@ -8,7 +8,7 @@ import type {
   WorldState,
 } from '../types';
 import { api } from '../api';
-import { BodySheet, actionLabel, causeLabel } from './BodySheet';
+import { BodySheetLive, actionLabel, causeLabel } from './BodySheet';
 import { TechniqueCard } from './Technique';
 import { biomeLabel, dict, type Lang } from '../i18n';
 import { HUMAN_HEIGHT_PX, ZOOM_LEVELS } from '../render/iso';
@@ -751,7 +751,7 @@ function InhabitantsDrawer({
         </ul>
       )}
       {open ? (
-        <BodySheet
+        <BodySheetLive
           lang={lang}
           body={open}
           following={open.id === followingId}

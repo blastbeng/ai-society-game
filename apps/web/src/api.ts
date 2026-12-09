@@ -1,6 +1,6 @@
 import type {
-  ChronicleEvent, ClimateFieldView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue, LlmLogEntry, LlmPayload,
-  LlmProbeResult, MemoryHit, PlayerView, PublicWorld, Session, SpeakView, WorldState,
+  BodySheetView, ChronicleEvent, ClimateFieldView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
+  LlmLogEntry, LlmPayload, LlmProbeResult, MemoryHit, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 import type { ChronPage } from './ui/chroniclepages';
 
@@ -81,6 +81,13 @@ export const api = {
   memories: (bodyId: string, query = '', limit = 40): Promise<{
     bodyId: string; worldId: string; query: string; total: number; at: number; memories: MemoryHit[];
   }> => request(`/api/world/body/${encodeURIComponent(bodyId)}/memories?limit=${limit}${query ? `&q=${encodeURIComponent(query)}` : ''}`),
+  /**
+   * The sheet of one body: the live view plus the records it has worked out.
+   * Fetched when a body is selected, because the live feed carries the count and
+   * never the list (a mind holds hundreds, and only one sheet is open).
+   */
+  sheet: (bodyId: string): Promise<{ bodyId: string; worldId: string; at: number; body: BodySheetView }> =>
+    request(`/api/world/body/${encodeURIComponent(bodyId)}/sheet`),
   speak: (bodyId: string, words: string, lang: 'it' | 'en'): Promise<SpeakView> =>
     request(`/api/world/body/${encodeURIComponent(bodyId)}/speak`, { method: 'POST', body: JSON.stringify({ words, lang }) }),
   gift: (bodyId: string, kind: 'food' | 'water'): Promise<GiftView> =>

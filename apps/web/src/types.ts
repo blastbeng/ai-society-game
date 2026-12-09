@@ -1,7 +1,7 @@
 import type { ConceptView, MaterialId } from '@ais/world';
-import type { BodyView, FrameInfo } from './render/world';
+import type { BodySheetView, BodyView, FrameInfo } from './render/world';
 
-export type { BodyView, ConceptView };
+export type { BodySheetView, BodyView, ConceptView };
 
 /**
  * A conversation in force between two inhabitants, as the wire carries it.
