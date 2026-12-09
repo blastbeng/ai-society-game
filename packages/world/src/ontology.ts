@@ -24,7 +24,7 @@
 
 import { BODY, ONTOLOGY, STRUCTURE, WORLD } from './params';
 import { clamp, hash4, hashId } from './noise';
-import { cleanWord, wordFor, type Lexeme } from './lexicon';
+import { cleanWord, wordIndex, type Lexeme } from './lexicon';
 // Only the one formula is shared, and it is a physical one (kilograms over a
 // body's labour rate): a rule that raises matter must be committed to exactly
 // the work the raising takes, and two spellings of that number would drift.
@@ -966,6 +966,9 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
 /* Identity of an idea                                                         */
 /* -------------------------------------------------------------------------- */
 
+/** The signature of every rule already seen, keyed on the rule itself. */
+const SIGNATURES = new WeakMap<object, string>();
+
 /**
  * The signature of a thought: what two records must agree on to be the same
  * idea held by two minds.
@@ -979,9 +982,22 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
  * been lost is what a rediscovery is.
  */
 export function ruleSignature(rule: Pick<RuleRecord, 'when' | 'then' | 'cost'>): string {
+  // A record's shape never changes after it is written (`when`, `then` and
+  // `cost` are only ever replaced by a whole new record), so the signature is
+  // computed once per record and kept beside it. It is read on every look a
+  // body takes at its own knowledge — the map's body view, the naming scan, the
+  // transmission check — and a band that has lived long enough to hold a few
+  // thousand records was spending a measurable share of the tick rebuilding the
+  // same strings. The cache is a cache of a function, never state of the world:
+  // it is keyed on the record's own identity, it dies with it, and a snapshot
+  // reloaded from disk simply fills it again (the same strings, the same world).
+  const cached = SIGNATURES.get(rule as object);
+  if (cached !== undefined) return cached;
   const effects = rule.then.map(effectKey).sort().join('+');
   const cost = rule.cost.map((c) => c.target).sort().join('+');
-  return `${predicateKey(rule.when)}|${effects}|${cost}`;
+  const signature = `${predicateKey(rule.when)}|${effects}|${cost}`;
+  SIGNATURES.set(rule as object, signature);
+  return signature;
 }
 
 function predicateKey(predicate: Predicate): string {
@@ -1041,9 +1057,13 @@ export interface TechniqueView {
  * written — etymology, kept for the archive, never overwritten by a copy.
  */
 export function techniqueViews(host: { techniques: Technique[]; lexicon: Lexeme[] }): TechniqueView[] {
+  // One pass over the lexicon for the whole body, not one pass per technique
+  // (see `wordIndex`): the sheet of a mind that holds hundreds of records is
+  // read on every drawn frame of the map.
+  const words = wordIndex(host);
   return host.techniques.map((t) => {
     const signature = ruleSignature(t.rule);
-    const word = wordFor(host, signature);
+    const word = words.get(signature) ?? null;
     return {
       id: t.rule.id,
       kind: word ? word.kind || t.concept.kind : t.concept.kind,

@@ -21,7 +21,7 @@
 import {
   BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, canRaise, collectiveCandidate,
   copyWord, curationInForce, failingNeedOf, factsOfBody, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk, poolCoverage,
-  proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordFor, worldTime,
+  proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordIndex, worldTime,
   type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
@@ -1260,6 +1260,10 @@ export class Deliberator {
     // One idea, grouped by signature: the holders are the group that names it.
     const groups = new Map<string, { signature: string; holders: Array<WorldRuntime['sim']['bodies'][number]>; technique: Technique }>();
     for (const body of living) {
+      // The words this mind already says, in one pass: the scan below walks
+      // every record it holds, and asking `wordFor` per record rescans the same
+      // lexicon for each one (see `wordIndex`).
+      const named = wordIndex(body);
       for (const technique of body.techniques) {
         if (technique.rule.until != null) continue;
         // A record nobody has done is a guess; a word is for a thing the band
@@ -1267,7 +1271,7 @@ export class Deliberator {
         // tried out is named only once it is in use.
         if (technique.rule.adoption.realisations < ONTOLOGY.TRANSMIT_MIN_REALISATIONS) continue;
         const signature = ruleSignature(technique.rule);
-        if (wordFor(body, signature)) continue;
+        if (named.has(signature)) continue;
         const held = groups.get(signature);
         if (held) held.holders.push(body);
         else groups.set(signature, { signature, holders: [body], technique });

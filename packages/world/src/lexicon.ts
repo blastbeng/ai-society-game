@@ -68,6 +68,27 @@ export function cleanWord(raw: unknown): string {
     .slice(0, ONTOLOGY.LABEL_MAX);
 }
 
+/**
+ * Every word a body uses, by the idea it names, in one pass.
+ *
+ * `wordFor` scans the whole lexicon and is the right call when a mind asks about
+ * one idea. A reader that walks *all* the ideas a body holds — the body view the
+ * map draws, or the band scanning for an unnamed idea — otherwise rescans the
+ * same lexicon once per technique, which on a band that has lived long enough to
+ * hold a few thousand records is the difference between a look and a stall. The
+ * index answers exactly what `wordFor` answers: the earliest live, non-empty
+ * word for each signature.
+ */
+export function wordIndex(host: { lexicon: Lexeme[] }): Map<string, Lexeme> {
+  const out = new Map<string, Lexeme>();
+  for (const lexeme of host.lexicon) {
+    if (lexeme.until != null || !lexeme.word) continue;
+    const held = out.get(lexeme.signature);
+    if (!held || lexeme.since < held.since) out.set(lexeme.signature, lexeme);
+  }
+  return out;
+}
+
 /** The word this body uses for an idea, or null when it has none. */
 export function wordFor(host: { lexicon: Lexeme[] }, signature: string): Lexeme | null {
   let best: Lexeme | null = null;

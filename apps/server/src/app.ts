@@ -374,6 +374,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    * and not at the moment of the call.
    */
   const broadcast = (message: Record<string, unknown>): void => {
+    // Nobody is looking: the world still lives, but nothing is written for a
+    // screen that is not there. A world with no open screen was paying for the
+    // whole body view (thousands of records over every mind) and a JSON string
+    // of it, once a second, forever — 10 % of this host's CPU for a picture
+    // nobody asked for. The state is untouched; the first screen to open asks
+    // for the world and is answered in full (`/api/world/state`, then this feed).
+    if (sockets.size === 0) return;
     const data = JSON.stringify(message);
     for (const socket of sockets) {
       try {
@@ -1940,6 +1947,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
           // paused world — a pause, a speed, an act, a word — travels on its own
           // message, so nothing is lost by silence here.
           if (rt.row.paused) continue;
+          // No screen is open: there is nobody to tell, and building the view is
+          // the expensive half of telling (see `broadcast`).
+          if (sockets.size === 0) continue;
           // Everything the map draws that the world itself can change travels
           // with the tick, because a storm the world raised, a crater it struck
           // and a fire it started have no act behind them: the only way the
