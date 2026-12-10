@@ -1757,6 +1757,26 @@ export const ONTOLOGY = {
   BASELINE_TAU: 40,
   /** Realisations of the outcome that make a trial decidable. */
   TRIAL_REALISATIONS: 6,
+  /**
+   * Realisations of its own outcome a record keeps as its trail (`Concept.evidence`).
+   *
+   * The trail is the constitution's `evidence[]`: what a record's firings actually
+   * gave, so a mind's knowledge has a measured history and not only a counter. It
+   * is a **cache of a measurement, not a log** — adoption is decided by
+   * `adoption.realisations/wins/losses` and by the open windows in `effects`, and
+   * the inhabitant sheet reads the latest realisations, never an older one. So the
+   * trail is kept to the window its readers can see, and this number is that
+   * window: one number, read by the settlement that appends and by the view that
+   * exposes, so the two cannot drift.
+   *
+   * It is a parameter and not a literal because the cost is not a detail. Measured
+   * on the deployed world (session 144, 11 512 kB of state, 4 323 records): the
+   * trail held 24 realisations per record — **85 682 entries, 6 170 kB, 53.6 % of
+   * the whole state** — of which everything past the sixth was written to every
+   * save and every snapshot for no reader at all. At six, the same world is
+   * **6 995 kB (−39.2 %)** and the sheet shows exactly what it showed before.
+   */
+  EVIDENCE_KEEP: 6,
   /** Win ratios at which a rule is adopted or rejected. */
   ADOPT_WIN_FRACTION: 0.6,
   REJECT_WIN_FRACTION: 0.4,

@@ -1161,6 +1161,7 @@ outcomes themselves are the closed lists in `packages/world/src/ontology.ts`):
 | `SHELTER_RAISE_WIND_MPS` | `2` | wind (m/s) above which raising a heap for warmth is worth the day of labour it takes: below it a still air costs a body in the open little, so the idea a cold body reaches would cost more than it saves. It is the air the windbreak breaks, so it belongs to the proposal and not to the body |
 | `BASELINE_TAU` | `40` | realisations the running mean of an outcome keeps |
 | `TRIAL_REALISATIONS` | `6` | realisations that make a trial decidable |
+| `EVIDENCE_KEEP` | `6` | realisations of its own outcome a record keeps as its trail (`Concept.evidence`). The trail is a **cache of a measurement, not a log**: adoption is decided by `adoption.realisations/wins/losses` and the sheet shows the latest realisations, so a longer trail was written to every save, snapshot and digest for no reader. Measured on the live world (session 144): 24 entries per record held **6 172 kB of an 11 506 kB state — 53.6 %**; at 6 the same world is **6 988 kB (−39.3 %)** and the sheet shows what it showed. One number, read by the settlement that appends and by the view that exposes |
 | `ADOPT_WIN_FRACTION` / `REJECT_WIN_FRACTION` | `0.6` / `0.4` | win ratios at which a rule is kept or given up |
 | `FORGET_DAYS` | `60` | a technique nobody has used for this long is forgotten |
 | `REJECT_KEEP_DAYS` | `10` | a rejected rule is kept this long, so the Codex can show the refusal |
@@ -1632,6 +1633,23 @@ The measurements of every unit (the `scripts/measure-*.ts` runs, the idle runs,
 the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
+
+**Session 144 made a record's trail a cache instead of a log (2026-12-10) — verified on the
+game host (third tier of §7), CI billing-refused and the fallback host unreachable.**
+The hot state's biggest single member was not the world, it was the **measurement log every
+record carried**: `Concept.evidence[]` was appended once per settled window behind a literal
+`24`, and nothing reads past the sixth entry (`techniqueViews` showed `slice(-6)`; adoption is
+decided by its counters and open windows). Read from the live save (read-only, `world.db`,
+tick 259 403): **11 506.3 kB of state, 4 326 records, 85 703 entries (19.8 per record) — the
+trail was 6 171.9 kB, 53.6 % of the whole state**, stringified on every save, uploaded in every
+snapshot and hashed into every digest. `ONTOLOGY.EVIDENCE_KEEP` (**6**) is now the one number
+two writers read (`trimEvidence` in the settlement, `techniqueViews` in the view), and
+`normalizeBody` runs the same heal at load — deterministic, keeping the newest — so a snapshot
+written with 24 comes back at 6 with no migration. **At 6 the same world is 6 987.7 kB:
+−39.3 %**, and the sheet shows what it showed. Gate: typecheck `EXIT=0` on the seven projects,
+`ontology` + `purity` + `apps/server/test/sim` + `structure` **4 files / 93 tests / 0 failed /
+310.63 s**. Not a cap on the world: the record keeps its rule, concept, adoption counters and
+trial windows; D63 declares the trade-off.
 
 **Session 143 made a heap a heap and one idea one copy (2026-12-10) — verified on the game
 host (third tier of §7), CI billing-refused (`48434730962` for this commit: every job failure

@@ -7963,3 +7963,45 @@ mind already held (worst 1 in one mind)** — before the door and the drifted-co
 the same window put 2–5 copies in 8 of 18 minds (`apps/server/test/invent.test.ts`). The
 decomposition of the **live 11.19 MB** state — the 79 ms a save costs — is the next unit in
 this area and is not measured here.
+
+### Session 144 — a record is not a log, and the trail was half the state (2026-12-10)
+
+- **Unit of work.** A defect of cost, not of behaviour, and the one session 143 named as the next
+  in this area: the hot state's evidence trail. Files: `packages/world/src/params.ts`
+  (`ONTOLOGY.EVIDENCE_KEEP` 6), `packages/world/src/ontology.ts` (`trimEvidence`, the settlement
+  and the view read it), `packages/world/src/body.ts` (`normalizeBody` heals a snapshot at load),
+  `packages/world/test/ontology.test.ts` (**2** new cases), `README.md` §4 (the parameter),
+  `CHANGELOG.md`, this file, `project_vision.md` (D63).
+- **The number, read from the live save.** `world.db` opened **read-only**
+  (`file:…world.db?mode=ro&immutable=1`, `PRAGMA query_only=1`) through the host's own
+  `python3` + `sqlite3`, `sim_state` parsed and every body's `techniques[].concept.evidence`
+  re-serialised: **11 782 494 B = 11 506.3 kB** of hot state, **4 326 records**, **85 703
+  entries (19.8 per record)**; the trail was **6 320 059 B = 6 171.9 kB — 53.6 % of the whole
+  state**; the kept six per record are **1 653.3 kB**, so the same world becomes **6 987.7 kB:
+  −39.3 %** of what every save stringifies, every snapshot uploads and every digest hashes.
+  The six are what `techniqueViews` already showed (`slice(-6)` before this session).
+- **Gate, on the game host** (third tier of README §7 — CI billing-refused run `48388448619`,
+  refused in 4 s with no step; the fallback build host `192.0.2.12` refused the key again):
+  `node:22-bookworm-slim` container, `--cpus=3 --memory=3g`, the tree under
+  `/storage/build/gate-144`, **typecheck `EXIT=0` on the seven projects**,
+  `packages/world/test/ontology.test.ts` + `purity.test.ts` + `apps/server/test/sim.test.ts` +
+  `structure.test.ts` → **4 files / 93 tests / 0 failed / 310.63 s**.
+- **What the tests pin.** Ten windows settled on one rule leave `EVIDENCE_KEEP` entries in
+  order, each carrying that body's own measured outcome (`value` 6 × 150, `net` the computed
+  net), and `techniqueViews` returns exactly those; a snapshot holding **24** entries is read
+  back as the newest **6** (`[19…24]`, values untouched), and reading it twice is the same
+  mind — the heal is deterministic and idempotent (`normalizeBody`).
+- **Cap audit, and why this one is not a truncation.** The diff adds one bounded number,
+  `ONTOLOGY.EVIDENCE_KEEP` = 6. It bounds a **cache of a measurement**, not the world: the
+  record keeps its rule, its concept, its `adoption.realisations/wins/losses` counters and its
+  open trial windows — the state of knowing — and loses the duplicated trail the counters
+  already summarise, which no reader reads past the sixth entry. The records a mind holds, the
+  concepts the world has invented and the population stay unbounded; no `MAX_`, `slice` or
+  `limit` on the simulated state was added. The trade-off is declared in D63: a future reader
+  that wanted a longer history would have to be given a longer window **deliberately**.
+  *Sandbox*: **0** new hits (the diff adds none of objective/quest/mission/victory/defeat/
+  achievement/unlock/campaign/chapter); `score` is untouched. *2D isometric / scale*: no
+  rendering, camera, sprite or zoom code in this diff.
+- **Determinism.** The heal is a pure function of the record (keep the newest
+  `EVIDENCE_KEEP`), so the same snapshot loads as the same state and re-serialises to the same
+  digest; `apps/server/test/sim.test.ts` (the save/reload path) is in the gate above.

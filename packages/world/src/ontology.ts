@@ -516,6 +516,26 @@ export function noteRaising(
 }
 
 /**
+ * Keep a record's trail to the realisations its readers can see.
+ *
+ * The trail is the record's own measured history (the constitution's
+ * `Concept.evidence[]`), and it is a cache, not a log: nothing in the engine
+ * reads past the latest `ONTOLOGY.EVIDENCE_KEEP` realisations, which are the ones
+ * the sheet's view carries. Two writers have to agree on that number — the
+ * settlement that appends and the load that heals a snapshot written when the
+ * trail was longer — and with one function they cannot drift.
+ *
+ * Measured on the deployed world (session 144): 24 realisations per record,
+ * 6 170 kB of an 11 512 kB state (53.6 %), of which everything past the sixth was
+ * carried in every save, every snapshot and every digest for no reader.
+ */
+export function trimEvidence(technique: Technique): void {
+  const trail = technique.concept?.evidence;
+  if (!Array.isArray(trail) || trail.length <= ONTOLOGY.EVIDENCE_KEEP) return;
+  trail.splice(0, trail.length - ONTOLOGY.EVIDENCE_KEEP);
+}
+
+/**
  * Close the windows whose effect is over and decide what they proved.
  *
  * A window with no realisation is *no evidence* — the body paid for a technique
@@ -542,10 +562,7 @@ export function settleTechniques(host: RuleHost, tick: number): Settlement[] {
     }
     const decided = settleAdoption(rule);
     technique.concept.evidence.push({ tick, outcome: effect.outcome, value: effect.gained, net });
-    // The evidence list is the record's own history, and a record is not a log:
-    // it keeps the realisations that made it, bounded like any cache of a
-    // measurement, never the state of the world.
-    if (technique.concept.evidence.length > 24) technique.concept.evidence.splice(0, technique.concept.evidence.length - 24);
+    trimEvidence(technique);
     rule.lastUsed = Math.max(rule.lastUsed, tick);
     out.push({ technique, net, realisations: effect.realisations, state: rule.adoption.state, changed: rule.adoption.state !== before, decided });
   }
@@ -1121,7 +1138,10 @@ export function techniqueViews(host: { techniques: Technique[]; lexicon: Lexeme[
       conditions: conditionsOf(t.rule.when),
       effects: t.rule.then,
       cost: t.rule.cost,
-      evidence: t.concept.evidence.slice(-6),
+      // The latest realisations, and the only ones a record keeps
+      // (`ONTOLOGY.EVIDENCE_KEEP`): the view must not be able to show more than
+      // the settlement writes, or the number would be two numbers again.
+      evidence: (t.concept.evidence ?? []).slice(-ONTOLOGY.EVIDENCE_KEEP),
     };
   });
 }

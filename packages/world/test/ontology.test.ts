@@ -595,3 +595,79 @@ describe('a snapshot is read back as the mind it describes', () => {
     expect(back.techniques.map((t) => t.rule.id)).toEqual(['c-c', 'c-d']);
   });
 });
+
+describe('a record is not a log: the trail is a cache of a measurement', () => {
+  /**
+   * What is proven here: a record keeps the realisations its readers can see and
+   * no more, and a state written when the trail was longer is read back at that
+   * same window — deterministically, keeping the newest, so the heal cannot
+   * change what the sheet shows.
+   *
+   * Measured on the deployed world (session 144): 24 realisations per record held
+   * 6 170 kB of an 11 512 kB state, 53.6 % of it, and every entry past the sixth
+   * was written to every save and every snapshot for no reader.
+   */
+
+  /**
+   * Fire and settle one rule `times` over, each window a full duration plus a
+   * gap apart, so the rule really re-fires and each settlement appends.
+   */
+  function fireAndSettle(host: RuleHost, times: number): number[] {
+    const settledAt: number[] = [];
+    host.baselines['forage.kcal'] = { mean: 100, n: 20 };
+    for (let i = 0; i < times; i++) {
+      const fired = 180 * i;
+      expect(fireTechniques(host, facts(), fired)).toHaveLength(1);
+      for (let r = 0; r < ONTOLOGY.TRIAL_REALISATIONS; r++) noteOutcome(host, 'forage.kcal', 150, fired + 1 + r);
+      const at = fired + 121;
+      expect(settleTechniques(host, at)).toHaveLength(1);
+      settledAt.push(at);
+    }
+    return settledAt;
+  }
+
+  it('keeps the last `EVIDENCE_KEEP` realisations, in order, and the view shows exactly them', () => {
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, findSpawn(SEED), 0, world)[0];
+    body.energyKcal = 1_200;
+    withRule(body);
+    // Ten windows: more than the window keeps, so the trim must have run.
+    const settledAt = fireAndSettle(body, 10);
+    expect(settledAt).toHaveLength(10);
+
+    const trail = body.techniques[0].concept.evidence;
+    expect(trail).toHaveLength(ONTOLOGY.EVIDENCE_KEEP);
+    expect(trail.map((e) => e.tick)).toEqual(settledAt.slice(-ONTOLOGY.EVIDENCE_KEEP));
+    // Every entry is this body's own measured outcome, not a counter.
+    for (const entry of trail) {
+      expect(entry.outcome).toBe('forage.kcal');
+      expect(entry.value).toBe(6 * 150);
+      expect(entry.net).toBeCloseTo(6 * 50 - 30, 4);
+    }
+
+    const view = techniqueViews(body)[0];
+    expect(view.evidence).toEqual(trail);
+  });
+
+  it('reads a snapshot written with a longer trail back at the window, keeping the newest', () => {
+    const world = new BodyWorld(SEED);
+    const body = spawnBand(SEED, findSpawn(SEED), 0, world)[0];
+    const technique = withRule(body);
+    technique.concept.evidence = Array.from({ length: 24 }, (_, i) => ({
+      tick: i + 1,
+      outcome: 'forage.kcal' as const,
+      value: 100 + i,
+      net: i - 12,
+    }));
+
+    const back = normalizeBody(body, 0);
+    expect(back.techniques[0].concept.evidence).toHaveLength(ONTOLOGY.EVIDENCE_KEEP);
+    expect(back.techniques[0].concept.evidence.map((e) => e.tick)).toEqual([19, 20, 21, 22, 23, 24]);
+
+    // The heal is idempotent: the same snapshot read twice is the same mind, and
+    // the entries kept carry their values untouched.
+    const again = normalizeBody(back, 0);
+    expect(again.techniques[0].concept.evidence).toEqual(back.techniques[0].concept.evidence);
+    expect(again.techniques[0].concept.evidence[0].value).toBe(118);
+  });
+});

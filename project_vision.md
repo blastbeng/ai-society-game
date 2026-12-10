@@ -10875,3 +10875,28 @@ now removes one of the two reasons it could not be measured (they broke no wind)
 the next unit can retry the matrix on this tree. The screenshots of the healed heaps (default
 and follow zoom) are owed by the next deploy: CI is billing-refused and the fallback build host
 was unreachable this session, so no image was rebuilt.
+
+**D63 — a record is not a log: its trail is a cache of a measurement (binding, 2026-12-10).**
+`Concept.evidence[]` is the constitution's own field — the realisations that give a record a
+measured history — and the settlement appended one entry per finished window behind a literal
+`24`, while nothing reads past the latest six (`techniqueViews` showed `slice(-6)`; adoption is
+decided by `adoption.realisations/wins/losses` and by the open windows in `effects`). Measured
+on the live world (11 506.3 kB of hot state, 4 326 records): the trail held **85 703 entries,
+6 171.9 kB, 53.6 % of the whole state**, and every entry past the sixth was `JSON.stringify`-ed
+on every save, uploaded in every snapshot and hashed into every digest for no reader.
+`ONTOLOGY.EVIDENCE_KEEP` (**6**) is now the one number two writers read — `trimEvidence` in the
+settlement that appends and `techniqueViews` in the view that exposes, so the two cannot drift
+— and `normalizeBody` runs the same heal at load, deterministically and keeping the newest, so
+a snapshot written with 24 comes back at 6 without a migration. At 6 the same world is
+**6 987.7 kB, −39.3 %** of the save, the upload and the digest.
+
+*What this is not.* Not a truncation of the simulated state: the record keeps its rule, its
+concept, its adoption counters and its open trial windows — the state of knowing — and loses
+only the duplicated measurement trail those counters summarise. The records a mind holds, the
+concepts the world invents and the population remain unbounded (README §1, "no limit"); the
+parameter is a bound on a **cache**, in the same class as D60's split of the wire. The
+trade-off is declared rather than hidden: a reader that one day needs a record's fuller history
+must be given a longer window **deliberately**, which is a decision with a measured price, not
+a silent regression. The heal changes the digest of a *legacy* snapshot, as every re-derivation
+does (`collapseTechniques`, `normalizeStructure`), and it is idempotent — the same snapshot is
+the same world on every read.

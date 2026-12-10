@@ -27,6 +27,7 @@ import {
 } from './relation';
 import {
   failingNeedOf, factsOf, fireTechniques, forgetTechniques, modifierFactor, noteOutcome, noteRaising, ruleSignature, settleTechniques, techniqueViews,
+  trimEvidence,
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import {
@@ -6195,6 +6196,14 @@ export function normalizeBody(body: Body, tick: number): Body {
   // live errand never outlives its rule. The choice is fixed (working copy, then
   // adopted, then the first) so a reload of the same snapshot is the same world.
   body.techniques = collapseTechniques(body.techniques, body.raising?.ruleId ?? null);
+  // A record is not a log. A snapshot written before session 144 keeps 24
+  // realisations of every record as its trail; nothing reads past the latest
+  // `ONTOLOGY.EVIDENCE_KEEP`, so the rest is read back out of the state at load
+  // instead of being carried in every save forever. The heal is deterministic —
+  // the same snapshot loses the same entries — and it keeps the newest, which are
+  // the ones the sheet shows. The trail stays the record's own measured history,
+  // never the state of the world.
+  for (const technique of body.techniques) trimEvidence(technique);
   // A snapshot written before words had a life of their own carries the name in
   // the record itself. The past is not invented: the body keeps saying that word
   // through the record, and only a lesson will give it a lexeme of its own.
