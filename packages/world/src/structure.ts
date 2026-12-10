@@ -39,7 +39,7 @@
  */
 
 import { MATERIALS } from './material';
-import { STRUCTURE, WORLD } from './params';
+import { BODY, STRUCTURE, WORLD } from './params';
 import { clamp, hashId } from './noise';
 import type { Tile } from './chunk';
 import type { GroundShift } from './ground';
@@ -354,6 +354,56 @@ export function spanTilesOf(technique: Technique): number {
 /** The work one body must put into a heap, in minutes of its own labour. */
 export function workMinutesFor(matterKg: number): number {
   return clamp(matterKg / STRUCTURE.KG_PER_MINUTE, STRUCTURE.MIN_WORK_MINUTES, STRUCTURE.MAX_WORK_MINUTES);
+}
+
+/**
+ * What a body's hours of lifting earth cost it, above resting, in kcal.
+ *
+ * It is the same book the physiology uses: the basal rate of *this* body
+ * (`BMR_KCAL_PER_KG_DAY × mass`) held for the work minutes at `ACTIVITY.work`
+ * instead of `ACTIVITY.idle` — the extra energy the labour took and no more. A
+ * heap is judged on the energy it cost and the energy it returns, never on a
+ * price written for it (session 128).
+ *
+ * It lives here, with the rest of the raising's physics, because **three readers
+ * share it** and two of them are not the physiology: the trial books what the
+ * work cost (`body.ts`), the proposal asks whether the burden a body has measured
+ * would pay for it (`ontology.ts`), and the inhabitant sheet reports it from the
+ * same number. A second spelling of this formula is how a proposal and its own
+ * verdict drift apart.
+ */
+export function labourKcalOf(massKg: number, minutes: number): number {
+  const bmrW = (BODY.BMR_KCAL_PER_KG_DAY * massKg * 4184) / 86400;
+  const extraW = bmrW * (BODY.ACTIVITY.work - BODY.ACTIVITY.idle);
+  return (extraW * minutes * 60) / 4184;
+}
+
+/** The fuel the largest heap one pair of hands can raise costs a body of this mass. */
+export function heapLabourKcal(massKg: number): number {
+  return labourKcalOf(massKg, workMinutesFor(STRUCTURE.MATTER_MAX_KG));
+}
+
+/**
+ * Does the heat the moving air has taken from this body pay for raising a lee?
+ *
+ * The comparison is the trial's own (`STRUCTURE.LEE_TRIAL_DAYS`,
+ * `LEE_WORTH_RATIO`): the burden a body has **measured** over
+ * `BODY.WIND_MEASURE_MINUTES`, held for the window the heap will be judged on,
+ * against the fuel the labour costs it. Nothing here is a taste about shelters —
+ * a heavier body pays more for the same heap and so needs more wind — and a world
+ * with no cold in it (the wind's share of the loss near zero) raises nothing,
+ * which is the world's answer and not a threshold's.
+ *
+ * It was written because the proposal it replaces asked whether the body was
+ * *cold at the instant it was asked*, and that instant almost never came
+ * (`project_vision.md` §"Session 146"): a band defends its core and pays for the
+ * wind in fuel, so what the world actually has is a burden in kcal, not a
+ * temperature crossing.
+ */
+export function windPaysForALee(host: { massKg: number; windKcal: number }): boolean {
+  const labour = heapLabourKcal(host.massKg);
+  if (!(labour > 0) || !Number.isFinite(host.windKcal)) return false;
+  return host.windKcal * STRUCTURE.LEE_TRIAL_DAYS * STRUCTURE.LEE_WORTH_RATIO >= labour;
 }
 
 /** Why a body cannot raise matter at this point, or null when it can. */

@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BODY, BodyWorld, ONTOLOGY, STRUCTURE, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, interpretClaim,
-  modifierFactor, normalizeBody, noteOutcome, proposeFromHistory, ruleSignature, settleTechniques, spawnBand, stepBodies, techniqueViews,
+  BODY, BodyWorld, ONTOLOGY, STRUCTURE, codexOf, factsOfBody, findSpawn, fireTechniques, forgetTechniques, heapLabourKcal,
+  interpretClaim, modifierFactor, normalizeBody, noteOutcome, proposeFromHistory, ruleSignature, settleTechniques, spawnBand, stepBodies,
+  techniqueViews,
   type ClaimContext, type FactSheet, type RuleHost, type Technique,
 } from '../src';
+
+/**
+ * The burden at which the wind pays for the hours a heap costs: the heat the air
+ * takes from a body, in kcal per day, held for the window the heap is judged on
+ * (`STRUCTURE.LEE_TRIAL_DAYS`) and weighed against the labour of the largest
+ * heap (`heapLabourKcal`). Read from the same two numbers the proposal reads, so
+ * a test can say "this body has paid for a heap" without naming a rate.
+ */
+const paysForALee = (massKg: number): number => heapLabourKcal(massKg) / STRUCTURE.LEE_TRIAL_DAYS;
 
 /**
  * The open ontology: records, the interpreter that makes them executable, and
@@ -26,6 +36,8 @@ function host(overrides: Partial<RuleHost> = {}): RuleHost {
     energyKcal: 1200,
     waterL: 2,
     fatKcal: 4000,
+    massKg: 60,
+    windKcal: 0,
     techniques: [],
     effects: [],
     baselines: {},
@@ -479,10 +491,12 @@ describe('a hypothesis drawn from experience is deterministic and needs experien
     }
   });
 
-  it('a cold body works out a heap of earth as a lee, not a better way to forage', () => {
-    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+  it('a body that pays for the wind works out a heap of earth as a lee, not a better way to forage', () => {
     // Cold is the one failing need whose answer is matter raised, not an outcome
-    // modified: the thing a cold body can make that a warm one cannot is a lee.
+    // modified: the thing a body that pays for the air can make that a body in
+    // still air cannot is a lee. The burden is the measured one — a body that has
+    // paid the rate the heap's own trial would call a win.
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } }, windKcal: paysForALee(60) });
     const cold = facts({ 'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 35.6, 'body.injury': 0 });
     let made = 0;
     for (let tick = 0; tick < 4000; tick += 30) {
@@ -523,6 +537,66 @@ describe('a hypothesis drawn from experience is deterministic and needs experien
     }
     expect(firstTick).toBeGreaterThanOrEqual(0);
     expect(ruleSignature(proposeFromHistory(h, cold, firstTick).technique!.rule)).toBe(firstSignature);
+  });
+
+  /**
+   * The defect this branch was rewritten for (session 146).
+   *
+   * The heap used to be proposed only in the minutes a body was *cold-failing at
+   * the instant it was asked*, which on a warm seed never came: seed 7 raised no
+   * heap in 40 days while the moving air took 97 kcal a day from each body. The
+   * question is now the measurement — has the air taken enough heat from me to
+   * pay for the hours? — so it is asked of a body that is not cold at all, which
+   * is the state a naked band is in almost all the time.
+   */
+  it('works out the lee while nothing else is failing, when the air has taken enough heat', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } }, windKcal: paysForALee(60) });
+    const atEase = facts({
+      'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 37, 'body.injury': 0,
+    });
+    let made = 0;
+    for (let tick = 0; tick < 6000; tick += 30) {
+      const verdict = proposeFromHistory(h, atEase, tick);
+      if (!verdict.technique) continue;
+      const then = verdict.technique.rule.then;
+      if (then[0]?.op !== 'create') continue;
+      made++;
+      // The subject is the cold store's healthy side, which is where a body able
+      // to begin a day of labour actually stands.
+      expect((verdict.technique.rule.when as { all: Array<{ fact: string }> }).all.map((l) => l.fact))
+        .toEqual(['body.coreC', 'ground.shelter', 'air.windSpeed']);
+    }
+    expect(made).toBeGreaterThan(0);
+  });
+
+  it('raises no heap in air it does not pay for, however cold the moment is', () => {
+    // The same cold body, in a world whose air costs it nothing measured: the
+    // idea it works out is a better way to do something, never a wall of earth.
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } } });
+    const cold = facts({ 'body.water': 0.95, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 35.6, 'body.injury': 0 });
+    let made = 0;
+    for (let tick = 0; tick < 6000; tick += 30) {
+      const verdict = proposeFromHistory(h, cold, tick);
+      if (!verdict.technique) continue;
+      made++;
+      expect(verdict.technique.rule.then[0].op).toBe('modifier');
+    }
+    // Silence would be a different defect: the mind still thought about the cold.
+    expect(made).toBeGreaterThan(0);
+  });
+
+  it('does not displace a hunger with a lee, however much the air takes', () => {
+    const h = host({ baselines: { 'forage.kcal': { mean: 80, n: 10 } }, windKcal: paysForALee(60) * 2 });
+    const thirsty = facts({ 'body.water': 0.2, 'body.energy': 0.95, 'body.fatigue': 0.1, 'body.coreC': 37, 'body.injury': 0 });
+    let made = 0;
+    for (let tick = 0; tick < 6000; tick += 30) {
+      const verdict = proposeFromHistory(h, thirsty, tick);
+      if (!verdict.technique) continue;
+      made++;
+      expect(verdict.technique.rule.then[0].op).toBe('modifier');
+      expect((verdict.technique.rule.when as { fact: string }).fact).toBe('body.water');
+    }
+    expect(made).toBeGreaterThan(0);
   });
 
   it('can work out the same idea twice, which is how a lost idea comes back', () => {

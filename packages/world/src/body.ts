@@ -31,7 +31,7 @@ import {
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import {
-  buildingTechniqueOf, leeIn, matterKgOf, planStructure, shelterIndexOf, workMinutesFor,
+  buildingTechniqueOf, labourKcalOf, leeIn, matterKgOf, planStructure, shelterIndexOf, workMinutesFor,
   type BuildRefusal, type Structure,
 } from './structure';
 import { forgetWord, type Lexeme } from './lexicon';
@@ -233,6 +233,19 @@ export interface Body {
   injury: number;
   /** Shared body warmth with the bodies around, 0..1. Derived every step. */
   crowding: number;
+  /**
+   * The heat the moving air takes from this body, in kcal per simulated day,
+   * averaged over `BODY.WIND_MEASURE_MINUTES`.
+   *
+   * It is a **measurement**, not a mood: the dry heat loss the wind adds to what
+   * the same air at rest would take, integrated by the same physiology that pays
+   * for it (`metabolize`, one formula with three readers). A body defends its
+   * core, so this is where the cold the world actually has shows up — a band can
+   * pay hundreds of kcal a day for the wind and never cross the temperature at
+   * which it counts as *cold* — and it is the quantity a lee is proposed from, and
+   * the one that says a lee is not the answer in a world with no cold in it.
+   */
+  windKcal: number;
   /** Appearance, drawn once from the seed: tone indices, never an authored look. */
   skin: number;
   hair: number;
@@ -529,6 +542,16 @@ export interface BodyView {
    * reserve, not a fraction of one, so the sheet prints it in kcal.
    */
   handKcal: number;
+  /**
+   * What the moving air is taking from this body, kcal per simulated day, as
+   * measured over `BODY.WIND_MEASURE_MINUTES` (`Body.windKcal`).
+   *
+   * It is a reading of the same physiology that charges the body for it, and the
+   * sheet prints it because it is the number a heap of earth is raised for: a
+   * player who sees "the wind costs her 300 kcal a day" has the whole reason for
+   * the heap that appears at her feet, with no rule written anywhere.
+   */
+  windKcal: number;
   water: number;
   warmth: number;
   fatigue: number;
@@ -1905,7 +1928,6 @@ export function metabolize(
     : 0;
   // A windbreak removes wind, not heat: the body feels the air of its own lee.
   const windEff = body.carriedBy ? 0 : Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * env.shelter);
-  const wind = 1 + BODY.WIND_COUPLING * Math.pow(windEff, 1.15);
   const wet = body.carriedBy ? 1 : 1 + BODY.WET_COUPLING * env.wetness;
   // Vasoconstriction cools the shell of the body in the cold, which is the
   // body's own defence: the same air costs it far less than a skin held at core.
@@ -1915,12 +1937,23 @@ export function metabolize(
   // a huddle is covered by the bodies of its own, and that cover is what the
   // band has instead of clothes or fire (see `BODY.HUDDLE_COVER`).
   const covered = area * exposed * (1 - BODY.HUDDLE_COVER * body.crowding);
-  const dry = BODY.DRY_LOSS_W_PER_K * covered * (skin - env.airC) * wind * wet;
+  // **One formula, three readers.** The heat the skin loses to the air is a
+  // function of the wind that reaches it, so it is written once — `dryAt` — and
+  // read three times: as it is (what this body spends now), with the ground's own
+  // shelter but no heap (the warmth a heap's trial books as its own, `leeW`), and
+  // with no wind at all (the air at rest, which is the reference the wind's cost
+  // is measured against). A second copy of this formula is how a measure and the
+  // thing it measures drift apart.
+  const dryAt = (windEffHere: number): number => {
+    const w = 1 + BODY.WIND_COUPLING * Math.pow(windEffHere, 1.15);
+    return BODY.DRY_LOSS_W_PER_K * covered * (skin - env.airC) * w * wet;
+  };
+  const dry = dryAt(windEff);
   // What the heap's lee spared this body, in watts: the dry heat loss it would
   // have suffered in the same air with the ground's own shelter and no heap.
   //
   // It is a counterfactual read off the same formula, never a second formula:
-  // `windNoLee` is `wind` with the heap taken out of `shelter`, so the
+  // `windEffNoLee` is the wind with the heap taken out of `shelter`, so the
   // difference is exactly the heap's contribution and a wood or a hillside that
   // already broke more of the wind than the heap credits the heap with nothing.
   // The warmth belongs to the mass that broke the wind, so the caller books it
@@ -1929,11 +1962,34 @@ export function metabolize(
   const wild = env.wildShelter ?? env.shelter;
   const leeW = (() => {
     if (!env.leeId || body.carriedBy) return 0;
-    const windEffNoLee = Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * wild);
-    const windNoLee = 1 + BODY.WIND_COUPLING * Math.pow(windEffNoLee, 1.15);
-    const dryNoLee = BODY.DRY_LOSS_W_PER_K * covered * (skin - env.airC) * windNoLee * wet;
-    return Math.max(0, dryNoLee - dry);
+    return Math.max(0, dryAt(Math.max(0, env.windSpeed) * (1 - BODY.SHELTER_WIND_CUT * wild)) - dry);
   })();
+  // **What the moving air costs this body**, in watts: the heat its skin loses to
+  // the air it stands in, minus what the same air at rest would take from it.
+  //
+  // This is the cold a naked band actually has, and it is not the same thing as
+  // its core falling: a body defends its core (it vasoconstricts, it shivers) and
+  // pays for the wind in fuel long before its temperature crosses a threshold.
+  // Measured on two seeds over 40 simulated days (session 146): on seed 1234 the
+  // band is *cold-failing* in **1.05 %** of its body-minutes while the wind takes
+  // a mean **279 kcal/day** from it — the fuel of a day of labour a heap costs
+  // over its trial window — and on seed 7, a warm world, the same wind still takes
+  // **97 kcal/day** while the condition that waited for a cold core never fired in
+  // 1 000 days. So the burden is a measured quantity with a unit of its own, not a
+  // rescaled core temperature, and it is what a lee is proposed from
+  // (`ontology.ts`).
+  const windTakenW = Math.max(0, dry - dryAt(0));
+  // A body does not remember one gust: the burden is smoothed over
+  // `WIND_MEASURE_MINUTES`, so a windy hour is a tendency and a windy day is a
+  // reason. The weight is rational, not exponential, so the same inputs give the
+  // same bits on every engine (`dt/(τ+dt)` is the first-order form of the same
+  // decay, and a replay integrates it identically).
+  if (Number.isFinite(body.windKcal)) {
+    const takenKcalDay = (windTakenW * 86400) / 4184;
+    body.windKcal += (takenKcalDay - body.windKcal) * (dtMinutes / (BODY.WIND_MEASURE_MINUTES + dtMinutes));
+  } else {
+    body.windKcal = 0;
+  }
   const solar = BODY.SOLAR_GAIN_W * area * exposed
     * env.daylight
     * (1 - BODY.CANOPY_SOLAR_CUT * env.shade)
@@ -2282,7 +2338,7 @@ function completeBuild(world: BodyWorld, body: Body, tick: number): BodyEvent[] 
     structureId: structure.id,
     since: tick,
     until: tick + STRUCTURE.LEE_TRIAL_MINUTES,
-    costKcal: labourKcalOf(body, errand.minutes),
+    costKcal: labourKcalOf(body.massKg, errand.minutes),
     savedAtStart: structure.savedKcal,
   };
   body.raisingTrial = trial;
@@ -2308,22 +2364,6 @@ function completeBuild(world: BodyWorld, body: Body, tick: number): BodyEvent[] 
     },
   });
   return events;
-}
-
-/**
- * The metabolic fuel a body's hours of lifting earth cost, above resting, in
- * kcal.
- *
- * It is the same book the physiology uses: the basal rate of *this* body
- * (`BMR_KCAL_PER_KG_DAY × mass`) held for the work minutes at
- * `ACTIVITY.work` instead of `ACTIVITY.idle` — the extra energy the labour took
- * and no more. The heap is judged on the energy it cost and the energy it
- * returns, never on a price written for it (session 128).
- */
-function labourKcalOf(body: Body, minutes: number): number {
-  const bmrW = (BODY.BMR_KCAL_PER_KG_DAY * body.massKg * 4184) / 86400;
-  const extraW = bmrW * (BODY.ACTIVITY.work - BODY.ACTIVITY.idle);
-  return (extraW * minutes * 60) / 4184;
 }
 
 /**
@@ -5461,6 +5501,9 @@ function makeChild(seed: number, mother: Body, father: Body | null, tick: number
     health: 1,
     injury: 0,
     crowding: 0,
+    // Nobody is born having paid for the wind: the measure starts at zero and the
+    // physiology fills it in.
+    windKcal: 0,
     skin: inheritTone(tone.skin, r(7)),
     hair: inheritTone(tone.hair, r(8)),
     hairStyle: r(9) < 0.5 ? tone.hairStyle : Math.floor(r(10) * 3),
@@ -5811,6 +5854,9 @@ function makeBody(seed: number, spawn: { x: number; y: number }, tick: number, i
     health: 1,
     injury: 0,
     crowding: 0,
+    // Nobody is born having paid for the wind: the measure starts at zero and the
+    // physiology fills it in.
+    windKcal: 0,
     skin: Math.floor(r(12) * 4),
     hair: Math.floor(r(13) * 4),
     hairStyle: Math.floor(r(14) * 3),
@@ -5939,6 +5985,9 @@ export function bodyView(body: Body, tick: number): BodyView {
     reserve: round(reserveFraction(body), 3),
     // What the body is carrying for somebody: a meal in the hands, in kcal.
     handKcal: Math.round(Math.max(0, body.handKcal)),
+    // The heat the moving air is taking from it, in kcal a day: the burden a lee
+    // is raised against, printed as the measurement it is.
+    windKcal: Math.round(Math.max(0, body.windKcal)),
     water: round(waterFraction(body), 3),
     warmth: round(warmthFraction(body), 3),
     fatigue: round(body.fatigue, 3),
@@ -6060,6 +6109,11 @@ export function normalizeBody(body: Body, tick: number): Body {
   // A snapshot written before food was carried has nothing in its hands: the
   // past is not invented, and the next meal it owes somebody it will carry.
   if (typeof body.handKcal !== 'number' || !Number.isFinite(body.handKcal) || body.handKcal < 0) body.handKcal = 0;
+  // A snapshot written before the wind was measured has no measure: 0 is the
+  // honest reading of "it was not recorded", and the physiology fills it in from
+  // the next step — the past is not invented, and no band acquires a burden it
+  // never paid.
+  if (typeof body.windKcal !== 'number' || !Number.isFinite(body.windKcal) || body.windKcal < 0) body.windKcal = 0;
   if (typeof body.activity !== 'number') body.activity = 0.45;
   if (typeof body.walked !== 'number') body.walked = 0;
   if (typeof body.walkDay !== 'number') body.walkDay = dayOf(tick);

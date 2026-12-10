@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STRUCTURE, bodySheetView, canRaise, factsOfBody, glycogenCapacity, proposeFromHistory, ruleSignature, stepBodies,
-  waterCapacity, type Body, type FactSheet, type Technique,
+  STRUCTURE, bodySheetView, canRaise, factsOfBody, glycogenCapacity, heapLabourKcal, proposeFromHistory, ruleSignature,
+  stepBodies, waterCapacity, type Body, type FactSheet, type Technique,
 } from '@ais/world';
 import { LlmClient } from '@ais/llm';
 import { Deliberator, type JournalEntry } from '../src/deliberate';
@@ -430,13 +430,17 @@ describe('an idea the world has lost can be worked out again', () => {
   });
 });
 
-describe('a cold body works out matter to raise, with no model and no name', () => {
+describe('a body that pays for the wind works out matter to raise, with no model and no name', () => {
   it('invents a create rule out of its own history, and the world can raise it', async () => {
     const rt = runtime();
     const body = experienced(rt);
-    // Cold is the failing need and nothing else is: a body too cold to sit still
-    // has one problem, and the answer to cold that is not a word is a lee.
+    // Cold is the failing need and nothing else is, and the air has taken enough
+    // heat from this body to pay for the hours: the one problem it has is the
+    // wind, and the answer to the wind that is not a word is a lee. The burden
+    // is the measured one (`Body.windKcal`), at the rate the heap's own trial
+    // would call a win — which is what the proposer reads since session 146.
     body.coreC = 35.6;
+    body.windKcal = heapLabourKcal(body.massKg) / STRUCTURE.LEE_TRIAL_DAYS;
     body.waterL = waterCapacity(body);
     body.energyKcal = glycogenCapacity(body);
     body.fatigue = 0.1;
@@ -517,13 +521,15 @@ describe('the ticker’s own turn reaches the inventor, so a measured world can 
   it('asks the body with a problem, and the turn delivers a create rule the world can execute', async () => {
     const rt = runtime();
     const body = experienced(rt);
-    // The same state as the cold case above: the only difference is the *path*.
+    // The same state as the case above — a body that pays for the wind: the only
+    // difference is the *path*.
     // This one goes through `Deliberator.turn`, the method `apps/server/src/app.ts`
     // calls after every tick, and the path `scripts/measure-demography.ts` asks
     // once per step since session 127. A harness that stepped the band but never
     // asked the world its questions measured a band with empty hands — and the
     // heaps units 3–4 built could never appear in its number.
     body.coreC = 35.6;
+    body.windKcal = heapLabourKcal(body.massKg) / STRUCTURE.LEE_TRIAL_DAYS;
     body.waterL = waterCapacity(body);
     body.energyKcal = glycogenCapacity(body);
     body.fatigue = 0.001;

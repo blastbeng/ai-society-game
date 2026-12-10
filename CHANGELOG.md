@@ -11,6 +11,7 @@ session are in [`project_vision.md`](./project_vision.md).
 The running list of what the world gained, newest first, kept from when it lived
 in the README.
 
+- Fixed (2026-12-10, session 146 — **verified on the game host, third tier of README §7: typecheck `EXIT=0` on the seven projects, whole suite `139 files / 1 440 tests / 0 failed / 4 792.25 s`, plus a second run of typecheck + the five touched suites on the final tree; CI still billing-refused**): **the windbreak was invented only in the minute a body was cold, and now it is invented from the heat the air has already taken.** Session 140 declared the defect (seed 7 raised nothing in 1 000 days) and this session measured why: on seed 1234 the band is cold-failing in **1.05 % of its body-minutes** while the moving air takes **279 kcal/day from each body** — a naked body defends its core and pays for the wind in fuel long before `COLD_SEEK_BELOW_C`. `Body.windKcal` now holds that burden (exponential mean over `BODY.WIND_MEASURE_MINUTES` 720, rational smoother, deterministic); `metabolize` computes the dry loss once as `dryAt(windEff)` and reads it at three points (actual air, the air of its own lee, still air) so the measurement and the counterfactual cannot drift; `windPaysForALee` compares `windKcal × LEE_TRIAL_DAYS` against `heapLabourKcal(massKg)` — the labour the largest heap really costs this body, the same function the trial and the sheet read — and `proposeFromHistory` + the ask pool in `deliberate.ts` ask that question, without displacing a hunger or a wound. **Measured after** (gateway off, 120 days, the harness now prints the burden and the first-heap day): seed 1234 first heap **day 10**, **34 by day 110**, median **1.51 m**, **0 under 0.30 m**, **18 alive**; **seed 7 first heap day 50**, **15 by day 110**, median **1.38 m**, **0 pancakes**, **17 alive**, one hyperthermia death (a lee is worth nothing in a heat wave). The burden is on the inhabitant sheet (`windCost`, en/it). D65; unit 5's clause (a population curve) stays open with the matrix to be re-run on this tree.
 - Closed (2026-12-10, session 145 — **gated on the game host, third tier of README §7: typecheck `EXIT=0` on the seven projects, `98 files / 1 126 tests / 0 failed / 4 911.86 s` on the pushed HEAD `37c585d`; CI still billing-refused, `48438745995` refused in 4 s with 0 steps**): **the healed heap now has a picture, and the two commits that closed sessions 143–144 are gated as a whole.** Sessions 143 and 144 pushed the fix but could not deploy it — GHCR `:latest` cannot be rebuilt while Actions refuses to start a job and the fallback host refuses its key — so the deployed world still runs `bf5d90924a40`, i.e. the pancakes of D61, while the art gate the docs declared (*screenshots of the heaps as the world now raises them*) had no site to be taken on. Two things can be closed without a deploy, and this session closes them: the **gate** session 144 left at 4 files is now the whole `packages/world` suite + the whole `apps/web` suite + `apps/server/test/invent.test.ts` on the exact pushed tree (**98 files / 1 126 tests / 0 failed**, 81 min at 2 CPUs, nothing adapted), and the **shape gate is drawn by the shipped modules** — new `scripts/heap-sheet.mts` + `heap-sheet.page.mjs` ask `@ais/world` for `heapBaseM`/`structureHeightM`/`MATERIALS` and paint with the game's own `heapFrame` + `paintHeap` in a real browser, at 1× and at the follow zoom, beside the slab the same mass used to be drawn as (the replaced formula, quoted from `4cf79de^` and imported by nothing): **400 kg → 0.52 m tall on a 1.50 m base (18.8 px at 1×), 9 600 kg → 1.51 m on 4.32 m (54.4 px), against an adult 1.78 m / 64 px; the before: 0.01–0.15 m over a claimed 12 m base (0.2–5.5 px)**. Sheet in `docs/verification/heap-shape-145.png`; idle run read from the deployed world (tick **261 450.65 → 261 467.05**, events **28 230 → 28 235**) while the gate ran beside it. **No deploy**: what is proven is what the shipped painter draws, not what the site serves — the deploy of `37c585d` and the live screenshots stay owed by the next green CI run (D64).
 - Optimised (2026-12-10, session 144 — **verified on the game host, third tier of README §7: typecheck `EXIT=0` on the seven projects, `4 files / 93 tests / 0 failed / 310.63 s`, CI still billing-refused**): **every record was writing its own measurement log into every save.** A `Concept.evidence[]` entry is appended by every settled window and the trail was capped at a literal **24**, while nothing reads past the sixth: `techniqueViews` shows `slice(-6)`, and adoption is decided by `adoption.realisations/wins/losses` plus the open windows in `effects`. Read from the live save (`world.db`, tick 259 403, read-only through `python3 -c sqlite3`): **11 506.3 kB of hot state, 4 326 records, 85 703 evidence entries (19.8 per record) — the trail was 6 171.9 kB, 53.6 % of the whole state**, and every entry past the sixth was `JSON.stringify`-ed on each `applySavedWorld`, uploaded in each snapshot and folded into each digest for no reader. `ONTOLOGY.EVIDENCE_KEEP` (**6**) is now the one number two writers read — `trimEvidence` in the settlement that appends and `techniqueViews` in the view that exposes, so the two cannot drift — and `normalizeBody` runs the same heal at load, deterministically and keeping the newest, so a snapshot written with 24 comes back at 6 with no migration. **At 6 the same world is 6 987.7 kB: −39.3 %** of the save, the upload and the digest, and the inhabitant sheet shows exactly what it showed before. Tests: `packages/world/test/ontology.test.ts` §\"a record is not a log: the trail is a cache of a measurement\" (**2**, the window and the load heal, idempotent). No rule, no threshold and no record was removed: the parameters this touches are a cache bound, annotated in the cap audit (`MEASURE.md` §\"Session 144\"). No deploy (CI billing-refused, so no image was built); the numbers are read from the live save and from the verified tree.
 - Fixed (2026-12-10, session 143 — **verified on the game host, third tier of README §7; typecheck `EXIT=0` on the seven projects, `9 files / 151 tests / 0 failed`, CI still billing-refused and the fallback host unreachable**): **a heap of earth was a pancake, and a mind held one idea many times.** Two defects measured on the deployed world (tick 259 685, 17 living bodies): **124 heaps, median height 0.10 m, 121 of them under 0.30 m** — because the height came from the *claimed* footprint (2–3 tiles) instead of from the heap's own mass, so the earth spread flat and `shelterOf`, which weighs the lee by height, broke almost no wind and the cold rule kept firing; and **4 319 technique records against 715 distinct shapes, 1 119 copies of a shape the same mind already held (25.9 %, worst 15 in one mind), 9.69 MB of the 11.19 MB state** — the invention door appended a duplicate and transmission compared the *teacher's* signature instead of the copy's, so drifted copies piled up. **The heap now stands on its own base** (`heapBaseM`: a cone of its own volume at the angle of repose, always inside the ground the rule claims; `shelterOf` and the sprite use that base; `planStructure`/`normalizeStructure` re-derive the height on read, so the shipped 124 heaps come back at median **0.71 m** with **0 under 0.30 m**). **One idea, one copy** (`holdsSignature` at the invention door and in the general draw, the copy's own signature in transmission, `collapseTechniques` on load keeping the working copy). A fresh 400-day band on the fixed tree (gateway off, seed 1234, the new `scripts/measure-heaps.ts`) raises **50 heaps that stand for 12 living bodies — median 1.51 m, none under 0.30 m at any sample** — and the band is not worse for it (**12 of the founding 18 alive at day 395**, the six dead of hypothermia off days 100 and 170). Two alternatives were written, measured and rejected: a guard refusing to raise inside an existing lee, and moving the heaps to the camp (the band died of hypothermia).
@@ -1541,6 +1542,87 @@ in the README.
   gateway off, without words; S1 is closed behind it)
 
 ## Session by session
+
+### 2026-12-10, session 146 — the lee is proposed from the heat the air has taken, against the
+heap's own labour
+
+**What was wrong.** Session 140 left one item declared in §8: the raising condition was
+**seed-fragile**, because it fired only when a body was *cold at the instant the world asked
+it* — `failingNeedOf` returning `body.coreC` on the failing side of the store, at the moment of
+a turn. On seed 7 the condition never came in **1 000 days** (`lee` 4 kcal) and the band lived
+exactly as in the quiet arm, so the mechanism was indistinguishable from there being no answer
+at all.
+
+**Why it was the wrong question, measured.** Over 40 simulated days on seed 1234 the band is
+**cold-failing in 1.05 % of its body-minutes**, while the moving air takes a mean **279
+kcal/day from each body** (`dryAt(windEff)` against `dryAt(0)`). The two numbers are not the
+same quantity: a naked body defends its core by vasoconstriction and shivering and pays for the
+wind **in fuel** long before its core crosses `BODY.COLD_SEEK_BELOW_C`. A condition waiting for
+the core to cross therefore waits for a coincidence — one that seed 7, whose air is warm
+(97 kcal/body-day taken), never produces.
+
+**What changed.**
+
+1. **The burden is a measurement the body holds.** `Body.windKcal` (`kcal/day`) is an
+   exponential mean of the heat the moving air takes from *this* body, over
+   `BODY.WIND_MEASURE_MINUTES` (**720**, half a day — long enough to hold a shivering night and
+   a moving afternoon), with a smoother rational in the step (`dt / (τ + dt)`) so it needs no
+   clock and replays identically. `normalizeBody` heals a snapshot that predates it to `0`, and
+   both body factories start at `0`: a body that has measured nothing pays for nothing.
+2. **One formula, three readers.** `metabolize` computes the dry loss once, as a function of the
+   effective wind it is given, and reads it at the air as it is (`dry`), at the air of its own
+   lee (`leeW`, the heat a heap would save it) and at still air. `windKcal` accumulates
+   `dry − still` and the counterfactual that prices a heap uses the same function, so the number
+   that proposes a heap and the number that judges it cannot drift apart.
+3. **One yardstick for the question and for the verdict.** `windPaysForALee(host)`
+   (`structure.ts`) is `windKcal × STRUCTURE.LEE_TRIAL_DAYS × LEE_WORTH_RATIO ≥
+   heapLabourKcal(massKg)`: the right-hand side is `labourKcalOf(massKg, workMinutesFor(massKg))`
+   — the labour the largest heap really costs this body, the function the trial and the
+   inhabitant sheet already read — and the left is the burden over exactly the window
+   (`LEE_TRIAL_DAYS`, 3) in which the trial will judge it. `LEE_WORTH_RATIO` is **1**: the world
+   builds when the fuel being lost merely pays for the fuel the work costs, with no margin
+   invented on top.
+4. **Who works the idea out.** `proposeFromHistory`'s lee branch asks that question instead of
+   the cold minute (`failing == null || (failing.fact === 'body.coreC' && failing.healthy ===
+   'gte')`, and then `windPaysForALee`), and `apps/server/src/deliberate.ts`'s ask pool admits
+   `windPaysForALee(b)` beside `failingNeedOf(...) != null`, so a body that pays for the wind
+   reaches the invention turn while it is at ease. A more urgent failing need is **not**
+   displaced: hunger, thirst, fatigue and pain still own the turn, and the tests pin that (a
+   hungry body with a paid burden proposes about hunger).
+   The rule's `when` is untouched — *warm enough to labour, no shelter, air moving* — because
+   what the rule says was never the defect: it was who could arrive at it.
+5. **The measure is visible.** `BodyView.windKcal` (rounded, `bodySheetView` inherits it) and a
+   stat row on the inhabitant sheet (`Heat lost to the wind` / `Calore perso nel vento`, en/it),
+   so an observer can read a body's burden beside its needs.
+
+**Measured after the change** (`scripts/measure-heaps.ts`, gateway off, 120 simulated days; the
+harness now prints the band's mean wind burden and the day of the first heap, from the same
+run):
+
+| seed | first heap | heaps at day 110 | median height | under 0.30 m | alive at day 110 | burden (kcal/body-day) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1234 | **day 10** | **34** | **1.51 m** | **0** | 18 (no deaths) | 217 → 287 → 85 … 1 658 |
+| 7 (never fired before) | **day 50** | **15** | **1.38 m** | **0** | 17 (1 hyperthermia) | 54 → 39 → 74 → 133 → 140 → 378 |
+
+The one death on seed 7 is a hyperthermia, and it is left in: a lee is built for the cold and is
+worth nothing in a heat wave, which is the world's answer rather than a guard.
+
+**Tests.** `packages/world/test/body.test.ts` §"the wind is a cost the body pays in fuel, and it
+is measured" (**4**: still air takes nothing; more wind costs more and a lee costs less; a memory
+of half a day, hour < day < 2 days, magnitude 200–6 000 kcal/day; a legacy snapshot loads at 0
+and a saved value round-trips). `structure.test.ts` §"the yardstick of a lee is the heap's own
+trial" (**5**: the boundary at `rate × 0.99` false / `rate` true, 120 kg at 60 kg's rate false, 0
+false, NaN false). `ontology.test.ts` (**3** new: the lee is worked out while nothing else is
+failing when the air has taken enough heat; no heap is raised in air it does not pay for however
+cold the moment is; a hunger is not displaced by a lee however much the air takes). Six existing
+preconditions that asserted the old cold-minute trigger now set `windKcal` from
+`heapLabourKcal(massKg) / LEE_TRIAL_DAYS` — the world's own predicate, not a literal.
+
+**What this is not.** Not content and not a cap: no new record, no new noun, no threshold on the
+world — each body's number is its own measurement. Not a tuned enthusiasm: the ratio is 1.
+**Open:** programme unit 5's clause is a population curve that rises because the world changed,
+and this session measured heaps and survival, not a curve; the 1 000-day eight-arm matrix has to
+be re-run on this tree (D65).
 
 ### 2026-12-10, session 143 — a heap stands on its own base, and one idea is one copy
 

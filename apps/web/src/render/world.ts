@@ -506,6 +506,11 @@ export interface BodyView {
    * sheet prints it in kcal and only when there is something to carry.
    */
   handKcal?: number;
+  /**
+   * The heat the moving air is taking from this body, kcal per simulated day:
+   * the burden a lee of earth is raised against, shown as the measurement it is.
+   */
+  windKcal?: number;
   water: number;
   warmth: number;
   fatigue: number;

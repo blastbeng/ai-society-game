@@ -28,7 +28,7 @@ import { cleanWord, wordIndex, type Lexeme } from './lexicon';
 // Only the one formula is shared, and it is a physical one (kilograms over a
 // body's labour rate): a rule that raises matter must be committed to exactly
 // the work the raising takes, and two spellings of that number would drift.
-import { workMinutesFor } from './structure';
+import { windPaysForALee, workMinutesFor } from './structure';
 
 /* -------------------------------------------------------------------------- */
 /* The closed vocabulary                                                       */
@@ -239,6 +239,14 @@ export interface RuleHost {
   energyKcal: number;
   waterL: number;
   fatKcal: number;
+  /** Body mass, kg: the labour a heap costs this body is its own (`heapLabourKcal`). */
+  massKg: number;
+  /**
+   * The heat the moving air takes from this body, kcal per simulated day as
+   * measured over `BODY.WIND_MEASURE_MINUTES` — the burden a lee is proposed
+   * from (`windPaysForALee`). 0 for a body that has measured nothing.
+   */
+  windKcal: number;
   techniques: Technique[];
   effects: ActiveEffect[];
   baselines: Record<string, Baseline>;
@@ -862,12 +870,13 @@ export function failingNeedOf(facts: FactSheet): { fact: FactKey; healthy: Compa
  * (or on a fact drawn over the vocabulary when nothing is), at the resolution of
  * that fact, and tries a factor and a price from a small documented grid.
  *
- * The one need whose answer is not a modifier is cold: the thing a cold body can
- * make that a warmer body cannot is a lee, so a cold body proposes a `create` of
- * matter (a heap of earth) whenever the air is moving and the ground around it is
- * open. It is the same producer and the same interpreter — the deterministic mind
- * invents a construction, not only a better way to forage — which is what lets a
- * world with no model raise a windbreak it wants.
+ * The one problem whose answer is not a modifier is the wind: the thing a body
+ * that pays for the moving air can make that a body in still air cannot is a
+ * lee, so such a body proposes a `create` of matter (a heap of earth) whenever
+ * the air is moving and the ground around it is open. It is the same producer
+ * and the same interpreter — the deterministic mind invents a construction, not
+ * only a better way to forage — which is what lets a world with no model raise a
+ * windbreak it wants.
  */
 export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: number): ClaimVerdict {
   const baseline = baselineOf(host, 'forage.kcal');
@@ -898,25 +907,48 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
   // is what keeps a band's ideas from collapsing onto its hungers.
   const failing = failingNeedOf(facts);
 
-  // A body that is cold has a problem its own hands can answer, and the answer is
-  // not a word: it is the act of raising a mass of earth on open ground where the
-  // air moves, so that the ground it stands on afterwards gives a lee. The idea is
-  // therefore a `create` rule, not a modifier: *while I am still warm enough to
-  // labour, and the ground around me gives me no shelter, and the air is moving,
-  // take the largest mass a pair of hands can raise and heap it here.*
+  // A body that pays for the wind has a problem its own hands can answer, and the
+  // answer is not a word: it is the act of raising a mass of earth on open ground
+  // where the air moves, so that the ground it stands on afterwards gives a lee.
+  // The idea is therefore a `create` rule, not a modifier: *while I am still warm
+  // enough to labour, and the ground around me gives me no shelter, and the air is
+  // moving, take the largest mass a pair of hands can raise and heap it here.*
   //
-  // The condition is on the **healthy** side of the cold store, on purpose and for
-  // the same reason as every other hypothesis: a body that is already too cold to
-  // work does not begin a day of hard labour — it seeks a lee or huddles — so a
-  // rule written on the cold side would be a sentence the body can never be in the
-  // state to try. What is raised, how high it stands and how far its lee reaches
-  // are the earth's (`structure.ts`); the rule only decides that raising is worth
-  // doing and when.
-  if (failing && failing.fact === 'body.coreC' && failing.healthy === 'gte') {
+  // **What is asked has changed (session 146), and it is the whole defect this
+  // unit is.** The branch used to fire when the body was *cold at the instant the
+  // world asked it* — cold failing as the deepest need, at the moment of a turn.
+  // Measured on seed 1234 over 40 simulated days: the band is cold-failing in
+  // **1.05 %** of its body-minutes, while the moving air takes a mean **279
+  // kcal/day** from each body — the two are not the same quantity at all, because a
+  // naked body defends its core (vasoconstriction, shivering) and pays for the wind
+  // in fuel long before its temperature crosses `COLD_SEEK_BELOW_C`. So the heap
+  // could only be invented in the rare minute both coincided, and on seed 7, whose
+  // air is warm (the wind takes 97 kcal/day and the band hardly shivers), never.
+  //
+  // Now the question is the one the world can answer with a measurement: **does
+  // the heat the air has taken from me pay for the hours a heap costs?**
+  // (`windPaysForALee`: `Body.windKcal` held for the trial window against the
+  // labour of the largest heap, both in kcal, one yardstick with the trial that
+  // will judge it). It fires whether or not the body is cold at that instant, and
+  // it does not fire in a world with no cold in it — which is the world's answer,
+  // and the difference between a mechanism and a lucky threshold.
+  //
+  // A more urgent problem is not displaced: a body that is hungry, thirsty, tired
+  // or hurt proposes about that, and a lee is worked out when nothing else is
+  // failing or when the cold is what is failing.
+  const leeIsTheAnswer = (failing == null || (failing.fact === 'body.coreC' && failing.healthy === 'gte'))
+    && windPaysForALee(host);
+  if (leeIsTheAnswer) {
     const claim = {
       kind: '',
       label: '',
-      props: { fact: failing.fact, step: FACT_STEP[failing.fact] },
+      props: { fact: 'body.coreC' as const, step: FACT_STEP['body.coreC'] },
+      // The condition is on the **healthy** side of the cold store, on purpose and
+      // for the same reason as every other hypothesis: a body that is already too
+      // cold to work does not begin a day of hard labour — it seeks a lee or
+      // huddles — so a rule written on the cold side would be a sentence the body
+      // can never be in the state to try. It also needs the air moving and the
+      // ground open, which is where a lee is worth anything at all.
       when: {
         all: [
           { fact: 'body.coreC', op: 'gte', value: BODY.COLD_SEEK_BELOW_C },
@@ -940,9 +972,9 @@ export function proposeFromHistory(host: RuleHost, facts: FactSheet, tick: numbe
       known: host.techniques.map((t) => t.concept.id),
     });
     // A mind that already holds this answer does not work it out a second time.
-    // It falls through to the general draw instead of refusing outright: a cold
-    // body with the heap in hand still has something to think about, and the
-    // shape it would have proposed is exactly one it already knows.
+    // It falls through to the general draw instead of refusing outright: a body
+    // with the heap in hand still has something to think about, and the shape it
+    // would have proposed is exactly one it already knows.
     if (!verdict.technique || !holdsSignature(host, ruleSignature(verdict.technique.rule))) return verdict;
   }
 

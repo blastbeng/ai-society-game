@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
   fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
-  heapBaseM, leeIn, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn, shelterIndexOf, shelterOf, spawnBand,
-  stepBodies, structureHeightM, structureShelterAt, waterCapacity, workMinutesFor,
+  heapBaseM, heapLabourKcal, labourKcalOf, leeIn, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn,
+  shelterIndexOf, shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, windPaysForALee,
+  workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
 } from '../src';
 
@@ -739,12 +740,46 @@ describe('the hole a heap left is the take, in the elevation field', () => {
   });
 });
 
-describe('the idea a cold body works out is the heap it then stands behind', () => {
+describe('the yardstick of a lee is the heap’s own trial', () => {
+  /**
+   * Why a heap is proposed at all, and when it is not (session 146).
+   *
+   * Both sides of the decision are energies the world already books: the heat
+   * the moving air takes from a body over `BODY.WIND_MEASURE_MINUTES`, held for
+   * the window the trial will judge the heap on, against the fuel the hours of
+   * labour cost. A body that has measured nothing, or whose air is still, raises
+   * nothing — and a heavier body, which pays more for the same heap, needs more
+   * wind. No rate is written anywhere: the yardstick is read off the trial.
+   */
+  it('asks the burden a body has measured to pay for the hours, in the trial’s own terms', () => {
+    const cost = heapLabourKcal(60);
+    expect(cost).toBeGreaterThan(0);
+    // The labour is the fuel of the work minutes at this body's own rate: the
+    // same number the trial books when the heap stands (`completeBuild`).
+    expect(cost).toBeCloseTo(labourKcalOf(60, workMinutesFor(STRUCTURE.MATTER_MAX_KG)), 9);
+    const rate = cost / STRUCTURE.LEE_TRIAL_DAYS;
+    expect(windPaysForALee({ massKg: 60, windKcal: rate * 0.99 })).toBe(false);
+    expect(windPaysForALee({ massKg: 60, windKcal: rate })).toBe(true);
+    // A heavier body lifts the same earth at a higher price, so the same wind
+    // pays it less: the yardstick is the body's own book, never a fixed rate.
+    expect(windPaysForALee({ massKg: 120, windKcal: rate })).toBe(false);
+    // Still air takes nothing, and a body that has measured nothing pays nothing.
+    expect(windPaysForALee({ massKg: 60, windKcal: 0 })).toBe(false);
+    expect(windPaysForALee({ massKg: 60, windKcal: Number.NaN })).toBe(false);
+  });
+});
+
+describe('the idea a body that pays for the wind works out is the heap it then stands behind', () => {
   it('raises the mass its own hypothesis asked for, and the lee it was after is there', () => {
     const world = new BodyWorld(SEED);
     const at = flatDry(world);
     const body = standing(world, at.x, at.y);
     body.baselines['forage.kcal'] = { mean: 80, n: 10 };
+    // The burden that pays for the hours: the heat the air takes from this body,
+    // at the rate the heap's own trial would call a win. It is the measured
+    // quantity the proposal reads (`Body.windKcal`), and the trial that follows
+    // is judged on the same window.
+    body.windKcal = heapLabourKcal(body.massKg) / STRUCTURE.LEE_TRIAL_DAYS;
     // The state a hypothesis is drawn from: cold is the failing need and nothing
     // else is, so the deterministic mind — the one that works with no model —
     // has exactly one problem in front of it.

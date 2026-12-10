@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY,
   bearingOf, BodyWorld, WORLD, advanceEffort, bodyView, energyFraction, environmentFor, fatCapacity,
-  findSpawn, frameFraction, glycogenCapacity, metabolize, muscleFraction, noteEffort, spawnBand, stepBodies,
+  findSpawn, frameFraction, glycogenCapacity, metabolize, muscleFraction, noteEffort, normalizeBody, spawnBand, stepBodies,
   waterCapacity, waterFraction,
   type Body,
 } from '../src/index';
@@ -244,6 +244,82 @@ describe('weather acts on bodies with measurable effects', () => {
     expect(alone.coreC).toBeLessThan(BODY.HYPOTHERMIA_C + 1);
     expect(crowded.coreC - alone.coreC).toBeGreaterThan(0.5);
   }, 60_000);
+});
+
+describe('the wind is a cost the body pays in fuel, and it is measured', () => {
+  /**
+   * `Body.windKcal`: the heat the moving air takes from a body, in kcal per day,
+   * averaged over `BODY.WIND_MEASURE_MINUTES`.
+   *
+   * Why it exists (session 146): a naked band defends its core — it
+   * vasoconstricts and it shivers — so it pays for the wind long before its
+   * temperature crosses `COLD_SEEK_BELOW_C`. The heap was proposed from that
+   * crossing, which almost never came on a warm seed; it is proposed from this
+   * measure instead, so the measure has to be a real reading of the air.
+   */
+  const air = (over: Partial<{ airC: number; windSpeed: number; shelter: number }> = {}) => ({
+    airC: 4, windSpeed: 3, wetness: 0, daylight: 0.5, sunAltitude: 20, shade: 0, shelter: 0,
+    wading: false, waterDepth: 0, ...over,
+  });
+  const subject = (): Body => {
+    const spawn = findSpawn(19);
+    const world = new BodyWorld(19);
+    const b: Body = { ...spawnBand(19, spawn, 0, world)[0], coreC: BODY.TARGET_CORE_C, action: 'idle', fatigue: 0 };
+    return b;
+  };
+
+  it('takes nothing from a body in still air, however cold that air is', () => {
+    const b = subject();
+    for (let i = 0; i < 4 * 60; i++) metabolize(b, air({ windSpeed: 0 }), 1);
+    expect(b.windKcal).toBe(0);
+  });
+
+  it('reads the air the body stands in: more wind costs more, and a lee costs less', () => {
+    const open = subject();
+    const lee = subject();
+    const windy = subject();
+    for (let i = 0; i < 120; i++) {
+      metabolize(open, air(), 1);
+      metabolize(lee, air({ shelter: 1 }), 1);
+      metabolize(windy, air({ windSpeed: 8 }), 1);
+    }
+    expect(open.windKcal).toBeGreaterThan(0);
+    expect(lee.windKcal).toBeLessThan(open.windKcal);
+    expect(windy.windKcal).toBeGreaterThan(open.windKcal);
+  });
+
+  it('is a memory of half a day, not a gust: it climbs toward the rate and settles there', () => {
+    const hour = subject();
+    const day = subject();
+    const twoDays = subject();
+    for (let i = 0; i < 60; i++) metabolize(hour, air(), 1);
+    for (let i = 0; i < 1440; i++) metabolize(day, air(), 1);
+    for (let i = 0; i < 2 * 1440; i++) metabolize(twoDays, air(), 1);
+    // One cold windy hour is a tendency, not a reason: the first hour is a
+    // fraction of what a whole day of the same air costs.
+    expect(hour.windKcal).toBeLessThan(day.windKcal * 0.5);
+    expect(day.windKcal).toBeLessThan(twoDays.windKcal);
+    // And the horizon is a horizon: the second day adds less than the first.
+    expect(twoDays.windKcal - day.windKcal).toBeLessThan(day.windKcal - hour.windKcal);
+    // The magnitude is a naked body's: hundreds to thousands of kcal a day, not
+    // a decorative fraction — this is why a lee is worth a day of labour.
+    expect(twoDays.windKcal).toBeGreaterThan(200);
+    expect(twoDays.windKcal).toBeLessThan(6000);
+  });
+
+  it('a snapshot written before the measure existed loads as "nothing measured"', () => {
+    const b = subject();
+    for (let i = 0; i < 120; i++) metabolize(b, air(), 1);
+    expect(b.windKcal).toBeGreaterThan(0);
+    // What a save carries is what comes back: the measure is state, not a view.
+    const saved = JSON.parse(JSON.stringify(b)) as Body;
+    expect(normalizeBody(saved, 0).windKcal).toBeCloseTo(b.windKcal, 9);
+    // A body written before this field existed has no burden to its name, and
+    // the past is not invented: the physiology fills it in from the next step.
+    const old = JSON.parse(JSON.stringify(b)) as Record<string, unknown>;
+    delete old.windKcal;
+    expect(normalizeBody(old as never, 0).windKcal).toBe(0);
+  });
 });
 
 describe('drinking is a physical act', () => {

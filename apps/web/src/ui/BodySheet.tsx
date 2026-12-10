@@ -299,6 +299,12 @@ export function BodySheet({
         {body.handKcal != null && body.handKcal >= 1 ? (
           <div className="stat"><div className="stat-label">{t.inHand}</div><div className="stat-value">{Math.round(body.handKcal)} kcal</div></div>
         ) : null}
+        {body.windKcal != null && body.windKcal >= 1 ? (
+          <div className="stat">
+            <div className="stat-label">{t.windCost}</div>
+            <div className="stat-value">{Math.round(body.windKcal)} kcal / {t.day}</div>
+          </div>
+        ) : null}
         {body.pregnancyDays != null ? (
           <div className="stat"><div className="stat-label">{t.pregnancy}</div><div className="stat-value">{Math.round(body.pregnancyDays)} / {body.gestationDays} {t.days}</div></div>
         ) : null}

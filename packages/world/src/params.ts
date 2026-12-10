@@ -904,6 +904,23 @@ export const BODY = {
    * a lee above it has no reason to raise another here.
    */
   SHELTER_MIN: 0.28,
+  /**
+   * The window the heat the moving air takes from a body is averaged over, in
+   * simulated minutes (`Body.windKcal`): the memory the lee is proposed from.
+   *
+   * Half a day, because that is the shortest window that holds both the night a
+   * naked body shivers and the afternoon the air moves, and because both extremes
+   * are wrong in the same way: a measure that forgot within the hour would turn
+   * every gust into a building site, and one that remembered a week would keep
+   * proposing a lee through a calm. It is a measurement window like
+   * `STRUCTURE.LEE_TRIAL_DAYS`, never a life of the measure: the burden is
+   * re-measured every step, and a body that walks into a lee sees it fall.
+   *
+   * Measured both ways (session 146): the deployed world's band and two fresh
+   * seeds, before and after the proposal was moved onto this measure — see
+   * `MEASURE.md` §"Session 146".
+   */
+  WIND_MEASURE_MINUTES: 720,
   /** The body re-evaluates its action at most this often (simulated minutes). */
   DECISION_MINUTES: 2,
   /**

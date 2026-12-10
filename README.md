@@ -164,7 +164,9 @@ three** (57 and 15 standing against **0** in every quiet arm, adoption 8 worth /
 costly) and the band is not worse for it (seed 1234: 21 living / 6 born / 1 dead against
 19 / 5 / 4), but **the population does not rise above its quiet control on any seed**
 (21.33 against 20.67) and **on seed 7 the raising condition never fires in 1 000 days**
-(`lee` 4 kcal) — it is seed-fragile, declared in §8. **Unit 5 stays open.** Ten test files
+(`lee` 4 kcal) — it is seed-fragile, declared in §8 (*closed in session 146: the lee is now
+proposed from the measured wind burden, and seed 7 raises its first heap on day 50 — D65*).
+**Unit 5 stays open.** Ten test files
 were adapted (every one a draw-dependent precondition read through the world's own
 predicate); the climate test now compares person by person, where the means had hidden 17
 of 18 bodies colder. **Verified on the fallback build host** (CI billing-refused, run
@@ -524,7 +526,7 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npx tsx scripts/measure-shore.ts --seed 1234 --radius 160` | **what a coast is shaped like**: a 320 × 320 square of a seed, every wet tile with a dry neighbour walked offshore (always to the deepest wet neighbour) while the water's depth is read tile by tile. Prints the share of shores whose first step is wadeable, the share with a step of more than a metre, the median rise per tile and the depth profile per tile out, sea / lake / river apart, plus the square's digest so a change of numbers cannot hide behind a change of shape. Session 82: sea, seed 1234 — wadeable 91.7 % → **100 %**, a > 1 m step on 40.5 % → **0 %**, 0.84 → **0.27** m/tile, digest `e53b6da1b072` → `ba2dfcd6063d` |
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-bodysheet.ts --seed 1234 --days 200` | **what the live view costs, and what moving a mind's records off it saved**: the band stepped and deliberated as the server does, gateway off, and three sizes on the same state — the live view a map reads, the records the per-second feed used to carry, and the whole simulated state — with the wall time of building each. Session 142: 100 days (18 bodies, 181 records) → records **169.2 kB of 212.8 kB (79.5 %)**; 200 days (17 bodies, 233 records) → **221.6 kB against 30.2 kB (88.0 %)**, 0.55 against 0.54 ms — ≈ 0.95 kB and 2.4 µs per record, so the cost grows with the age of the world |
-| `npx tsx scripts/measure-heaps.ts --seed 1234 --days 400` | **what the heaps a band raises actually are, sampled while it lives**: steps the band as the server does, gateway off, and every `--every` days (default 5) prints the living bodies, the cumulative births and deaths by cause (a corpse is culled once decayed, so the count is taken as it happens), and the heaps standing — count, **median height**, how many are under 0.30 m and the ground the rules claimed. Session 143: before the fix the deployed world held **124 heaps, median 0.10 m, 121 under 0.30 m**; on the fixed tree the same seed runs to day 395 with **50 heaps, median 1.51 m, none under 0.30 m** and **12 alive** |
+| `npx tsx scripts/measure-heaps.ts --seed 1234 --days 400` | **what the heaps a band raises actually are, sampled while it lives**: steps the band as the server does, gateway off, and every `--every` days (default 5) prints the living bodies, the cumulative births and deaths by cause (a corpse is culled once decayed, so the count is taken as it happens), and the heaps standing — count, **median height**, how many are under 0.30 m and the ground the rules claimed. Session 143: before the fix the deployed world held **124 heaps, median 0.10 m, 121 under 0.30 m**; on the fixed tree the same seed runs to day 395 with **50 heaps, median 1.51 m, none under 0.30 m** and **12 alive**. Session 146 adds two columns read from the same run: the band's mean **wind burden** (`Body.windKcal`, kcal per body-day) and the **day the first heap was raised** — seed 1234 first heap **day 10** (34 standing by day 110), seed 7 **day 50** (15 by day 110, which the old cold-minute condition never reached in 1 000 days) |
 | `npx tsx scripts/heap-sheet.mts` | **what a raised heap looks like at the map's own scale, drawn by the shipped painter**: takes the masses an invented rule really carries (`STRUCTURE.MATTER_MIN_KG`…`MATTER_MAX_KG`), measures each with `heapBaseM` / `structureHeightM` from `@ais/world` and paints it with the game's own `paintHeap`, at 1× and at the follow zoom, beside the slab the same mass used to be drawn as (the replaced formula, quoted from `4cf79de^` and imported by nothing). Needs a dev server (`AIS_WEB_URL`, default `http://127.0.0.1:5173/`) because the drawing runs in a real browser; writes `docs/verification/heap-shape-145.png`. Session 145: 400 kg → **0.52 m on a 1.50 m base (18.8 px at 1×)**, 9 600 kg → **1.51 m on 4.32 m (54.4 px)**, against an adult 64 px; the old slab over a claimed 12 m base: **0.01–0.15 m (0.2–5.5 px)** |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29). Since session 114 it also prints `camp`: where the band holds its ground, how many days it has held it, how many grounds the run has used and the share of the ground already picked. **Since session 122** it prints the dead by cause *and band* (infant/child/adult, mean age), the exact `conceived` count, the pool a birth can come from (`adultWomen`, `fertileWomen`), the stores as stress (`thirsty`, `emergencyWater`, `hungry`, `thin`) and the run's own totals (`startAlive`, `bornInRun`, `diedInRun`, `bodiesHeld`, `everLived`). The heavy runs are dispatched on CI, never locally: `gh workflow run measure-demography.yml -f days=1000 -f sample=100 -f step=4` (one runner per seed, artifact kept 30 days) |
@@ -833,6 +835,8 @@ Bodies (`packages/world/src/params.ts` → `BODY`):
 | `DRINK_L` / `SWEAT_J_PER_L` | `0.45` / `2.4 MJ` | one drink, and the energy a litre of sweat costs |
 | `TARGET_CORE_C` | `37` | core temperature is state: shivering, sweating, vasoconstriction |
 | `COLD_SEEK_BELOW_C` / `HOT_SEEK_ABOVE_C` | `36.2` / `38.1` | the thresholds that make a body look for shelter or shade |
+| `DRY_LOSS_W_PER_K` / `WIND_COUPLING` / `SHELTER_WIND_CUT` / `SHELTER_MIN` | `6.5` / `0.11` / `0.85` / `0.28` | the one dry-loss formula: watts per kelvin of skin-to-air difference, the factor the wind multiplies it by (`w = 1 + coupling × wind^1.15`), the fraction of the wind a lee of full `shelter` breaks, and the `ground.shelter` a body needs before it is out of the wind |
+| `WIND_MEASURE_MINUTES` | `720` | the time constant of `Body.windKcal` — the heat the moving air takes from a body, kcal per simulated day, held as a race over half a day (a shivering night and a moving afternoon). It is the burden a lee is proposed from (`windPaysForALee`, against `heapLabourKcal` over `STRUCTURE.LEE_TRIAL_DAYS`), so the question and the trial that judges it share one yardstick |
 | `CORE_DEATH_LOW_C` / `CORE_DEATH_HIGH_C` | `30` / `42.5` | the core temperature a body does not come back from |
 | `THIRST_BELOW` / `HUNGER_BELOW` | `0.7` / `0.45` | needs as fractions of capacity |
 | `HYPOTHERMIA` / `HYPERTHERMIA` / `DEHYDRATION` / `STARVATION_DECLINE_PER_H` | `0.02` / `0.03` / `0.02` / `0.006` | health lost per hour in each failure mode |
@@ -1635,6 +1639,38 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 146 closed the seed-fragility of the windbreak: the lee is proposed from the heat the
+air has actually taken, against the heap's own labour (2026-12-10) — verified on the game host
+(third tier of §7): typecheck `EXIT=0` on the seven projects, whole suite `139 files / 1 440
+tests / 0 failed / 4 792.25 s`; CI still billing-refused.**
+Session 140 declared the debt in §8 with the numbers: the raising condition fired only in the
+minute a body was *cold at that instant*, so **seed 7 raised nothing in 1 000 days** (`lee`
+4 kcal). Measured again on this session's tree, the two quantities were never the same thing:
+over 40 simulated days on seed 1234 the band is **cold-failing in 1.05 % of its body-minutes**
+while the moving air takes a mean **279 kcal/day from each body** — a naked body defends its
+core and pays for the wind in *fuel* long before its core crosses `COLD_SEEK_BELOW_C`. **What
+changed:** `Body.windKcal` is that burden, measured as an exponential mean over
+`BODY.WIND_MEASURE_MINUTES` (**720**, half a day) with a rational smoother, so it is
+deterministic and needs no clock; `metabolize` computes the dry loss **once** (`dryAt(windEff)`)
+and reads it three times — the air as it is, the air of its own lee, still air — so the
+measurement and the counterfactual cannot drift; `windPaysForALee` compares the burden over
+`STRUCTURE.LEE_TRIAL_DAYS` (3) against `heapLabourKcal(massKg)`, i.e. the labour the largest heap
+really costs *this* body, so the question and the trial that judges it share one yardstick;
+`proposeFromHistory` asks that question instead of the cold minute and `deliberate.ts`'s ask pool
+(`windPaysForALee`) admits a body that pays for the wind even while it is at ease, without
+displacing a hunger, a thirst or a wound. The rule's `when` is unchanged: what changed is **who
+works the idea out**. **Measured after** (gateway off, 120 days, `scripts/measure-heaps.ts` now
+printing the burden and the first-heap day): seed 1234 — first heap **day 10**, **34 heaps by
+day 110**, median **1.51 m**, **0 under 0.30 m**, **18 alive, no deaths**; **seed 7** — first
+heap **day 50**, **15 standing by day 110**, median **1.38 m**, **17 alive**, one hyperthermia
+death (a lee is built for the cold and is worth nothing in a heat wave). The measure is on the
+inhabitant sheet (`BodyView.windKcal` → `windCost`, en/it). Decision **D65**; unit 5's clause
+itself — a population curve — stays open, and the 1 000-day matrix is to be re-run on this tree.
+Idle run read from the deployed world meanwhile (nobody logged in): tick **271 811.65 →
+273 259.45**, events **29 834 → 30 043**, digest moving on every sample. **No deploy** (CI
+billing-refused, and the deployed image is still `bf5d90924a40`): what is proven is what the tree
+does, and the deploy plus the live §"Beautiful graphics" shots stay owed by the next green CI run.
+
 **Session 145 gave the healed heap its picture and gated the pushed tree as a whole (2026-12-10) — verified on the game host (third tier of §7), CI billing-refused (`48438745995`: every job `failure` in 4 s with 0 steps, `build` and `images` skipped).**
 Sessions 143–144 pushed the fix and could not deploy it, so the deployed world still runs `bf5d90924a40` — the pancakes of D61 — and the art gate they declared had no site to be taken on. Two things were closed instead. **The gate:** session 144 verified 4 files, and neither the whole `packages/world` suite nor the web suite (which holds the heap sprite's own `structureart.test.ts`) had run on the final tree; on `git archive HEAD` of `37c585d` (hard-linked `node_modules`, `--cpus=2 --memory=2500m`, never the stack) `npm run typecheck` is **`EXIT=0` on the seven projects** and `npx vitest run packages/world apps/web apps/server/test/invent.test.ts` is **98 files / 1 126 tests / 0 failed / 4 911.86 s**, nothing adapted. **The picture:** new `scripts/heap-sheet.mts` + `heap-sheet.page.mjs` measure with `@ais/world` and paint with the shipped `heapFrame` + `paintHeap` in a real browser — **400 kg → 0.52 m on a 1.50 m base (18.8 px at 1×), 9 600 kg → 1.51 m on 4.32 m (54.4 px)**, i.e. the largest heap a rule can raise is a head shorter than an adult, against the slot's 0.01–0.15 m pancake — written to `docs/verification/heap-shape-145.png`. **No deploy**: what is proven is what the shipped painter draws, not what the site serves (D64), so the deploy of `37c585d` and the live §"Beautiful graphics" screenshots stay owed by the next green CI run. Idle run read from the deployed world meanwhile: tick **261 450.65 → 261 467.05**, events **28 230 → 28 235**, digest moving, `paused: false`.
 
@@ -2346,8 +2382,14 @@ host itself.
   was not a heap (its height came from the ground the rule claimed, so it was a 5–15 cm
   pancake that broke no wind — 121 of the deployed world's 124 heaps were under 30 cm) and
   it now stands on the base its own mass gives it (`heapBaseM`, D61), so a band that raises
-  one really is sheltered. The seed-fragility itself is untouched and the matrix is to be
-  re-run on this tree.
+  one really is sheltered. **Session 146 removed the second, so the seed-fragility itself
+  is closed** (D65): the condition fired only in the minute a body was *cold at that
+  instant* — 1.05 % of seed 1234's body-minutes, while the moving air took a mean
+  279 kcal/day from each body — and it is now proposed from that measured burden against the
+  heap's own labour (`Body.windKcal`, `windPaysForALee`). **Seed 7, which never raised a
+  heap in 1 000 days, raises its first on day 50** and stands 15 by day 110 (median 1.38 m).
+  What stays open is unit 5's clause itself, the population curve, which no run has yet
+  shown: the 1 000-day eight-arm matrix is to be re-run on this tree.
 - **A newborn has no thermoregulation of its own** (declared 2026-12-09, session 140, a
   hypothesis with numbers). On seed 1234's quiet arm, **three infants died of hypothermia
   on day 800** (mean age 1.1, energy 0.58–0.83): a body that cannot walk, in a cold hour,

@@ -16,6 +16,13 @@
 // and bulk give it, so no heap is a pancake and the rule that asks for a windbreak
 // stops firing on ground it has already sheltered. It writes no file and changes
 // no state outside its own process.
+//
+// Session 146 added two numbers to every line, because the unit of that session
+// was *when* a band raises a lee and not only whether: the mean `Body.windKcal` of
+// the living band (the heat the moving air takes from it, kcal per body-day — the
+// burden the proposal is read from) and **the day the first heap stood**. Before
+// the proposal was moved onto that measure, seed 7 raised nothing in 40 days while
+// paying 97 kcal a body-day for the wind; the number that changed is in `MEASURE.md`.
 
 import { Deliberator } from '../apps/server/src/deliberate';
 import { createRuntime, stepRuntime, type WorldRuntime } from '../apps/server/src/sim';
@@ -60,8 +67,21 @@ function causes(): string {
   return [...deadByCause.entries()].map(([cause, n]) => `${cause}:${n}`).join(' ') || '-';
 }
 
+/**
+ * The day the first heap stood, in simulated days — the number a session reads to
+ * ask *when* a world began building, not only whether it did.
+ */
+let firstHeapDay: number | null = null;
+
 function line(step: number): void {
-  const alive = rt.sim.bodies.filter((body) => !body.cause).length;
+  const living = rt.sim.bodies.filter((body) => !body.cause);
+  const alive = living.length;
+  if (firstHeapDay === null && rt.sim.structures.length > 0) firstHeapDay = (step * STEP) / 1440;
+  // What the moving air is taking from the band, kcal per body-day: the measure a
+  // heap is proposed from since session 146 (`Body.windKcal`). It is printed
+  // beside the heaps because the two are one fact — a band raises a lee in the
+  // wind it pays for, and a band that pays nothing raises nothing.
+  const wind = living.length ? living.reduce((sum, body) => sum + body.windKcal, 0) / living.length : 0;
   const heights = rt.sim.structures.map((s) => s.heightM).sort((a, b) => a - b);
   const median = heights.length ? heights[Math.floor(heights.length / 2)] : 0;
   const pancakes = heights.filter((h) => h < 0.3).length;
@@ -71,7 +91,7 @@ function line(step: number): void {
   console.log(
     `day ${(step * STEP / 1440).toFixed(0).padStart(3)} · alive ${String(alive).padStart(2)}`
     + ` · born ${bornIds.size} · heaps ${rt.sim.structures.length} (median ${median.toFixed(2)} m,`
-    + ` ${pancakes} under 0.30 m, claims ${claimText}) · skipped ${rt.sim.bandSkipped.toFixed(0)}`
+    + ` ${pancakes} under 0.30 m, claims ${claimText}) · wind ${wind.toFixed(0)} kcal/body-day · first heap ${firstHeapDay === null ? '-' : `day ${firstHeapDay.toFixed(0)}`} · skipped ${rt.sim.bandSkipped.toFixed(0)}`
     + ` · deaths ${causes()}`,
   );
 }

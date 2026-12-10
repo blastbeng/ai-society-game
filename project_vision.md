@@ -10868,9 +10868,11 @@ them, and a mind is free to hold as many *distinct* shapes as it can work out. I
 mechanism refusing to pay twice for one idea, which is Rule Zero's shape applied to knowledge
 carried: the world's vocabulary is not shortened, only its duplicates are.
 
-*Open, and declared.* The raising condition remains **seed-fragile** (session 140): on some
-seeds the cold-with-wind minute never comes, so programme unit 5's clause — a population curve
-that rises because the world changed — is still not satisfied by any seed. The heaps being real
+*Closed by D65 (session 146), and kept here as the record of the defect.* The raising condition
+was **seed-fragile** (session 140): on some seeds the cold-with-wind minute never came. It is no
+longer gated on that minute — the lee is proposed from the heat the moving air has actually taken
+against the heap's own labour — so **seed 7 raises its first heap on day 50** and programme unit
+5's clause (a population curve that rises because the world changed) is left as the open one. The heaps being real
 now removes one of the two reasons it could not be measured (they broke no wind), which is why
 the next unit can retry the matrix on this tree. The screenshots of the healed heaps (default
 and follow zoom) are owed by the next deploy: CI is billing-refused and the fallback build host
@@ -10923,3 +10925,57 @@ the site can prove what the site serves, so the deploy of `37c585d` (D61/D62/D63
 the four §"Beautiful graphics" shots on the live instance remain owed by the next green CI run.
 The harness is a permanent one, not a one-off: it is the shape gate for any future change to a
 heap's geometry, and it runs the shipped painter rather than reproducing it.
+
+**D65 — the lee is proposed from the heat the air has already taken, against the heap's own
+labour (binding, 2026-12-10).** Session 140 measured the defect and declared it: the raising
+condition was **seed-fragile**, because it fired only when a body was *cold at the instant the
+world asked it* — cold failing as the deepest need, on the failing side of the store, at the
+moment of a turn. A naked body defends its core (vasoconstriction, shivering) and pays for the
+wind **in fuel** long before its core crosses `BODY.COLD_SEEK_BELOW_C` (36.2 °C); measured on
+seed 1234 over 40 simulated days, the band is cold-failing in **1.05 % of its body-minutes**
+while the moving air takes a mean **279 kcal/day from each body**. The two were never the same
+quantity, so the heap could only be invented in the rare minute they coincided — and on seed 7,
+whose air is warm (**97 kcal/body-day** taken; `lee` 4 kcal in 1 000 days), never.
+The burden is now **measured and held**, and the yardstick is one the world already owns:
+- `Body.windKcal` — the heat the moving air has taken from this body, **kcal per simulated
+  day**, an exponential mean over `BODY.WIND_MEASURE_MINUTES` (**720**, half a day: long enough
+  to hold a shivering night and a moving afternoon). The smoother is rational in the step
+  (`dt / (τ + dt)`), so it is deterministic and free of any wall clock. It is a measurement of
+  this body in this air, not a mood: two bodies a hundred metres apart in different lees hold
+  different numbers.
+- One formula, three readers. `metabolize` computes the dry loss **once** as `dryAt(windEff)`
+  and reads it at three points — the air as it is, the air of its own lee (`leeW`, the heat a
+  heap would save it), and still air (the reference) — so `windKcal` and the counterfactual
+  that prices a heap can never drift apart.
+- `windPaysForALee` (`structure.ts`): `windKcal × STRUCTURE.LEE_TRIAL_DAYS × LEE_WORTH_RATIO ≥
+  heapLabourKcal(massKg)`, both in kcal. The right-hand side is the **labour the largest heap
+  really costs this body** (`labourKcalOf(massKg, workMinutesFor(massKg))`, the same function
+  the trial and the sheet read), and the left is the burden over exactly the window
+  (`LEE_TRIAL_DAYS`, 3) in which the trial will judge it. One yardstick for the question and for
+  its verdict.
+- `proposeFromHistory` asks that question instead of the cold minute, and the ask pool in
+  `deliberate.ts` (`windPaysForALee(b)`) admits a body that pays for the wind to the invention
+  turn even while it is at ease. A more urgent failing need is not displaced: hunger, thirst,
+  fatigue and pain still own the turn, and the lee is worked out when nothing else is failing or
+  when the cold is what is failing. The rule's `when` is unchanged (warm enough to labour, no
+  shelter, air moving) — what changed is **who works the idea out**, not what the idea says.
+
+*Measured after the change* (`scripts/measure-heaps.ts`, gateway off, 120 simulated days, the
+harness now printing the band's mean wind burden and the day of the first heap):
+- **seed 1234** — first heap **day 10**, **34 heaps by day 110**, median height **1.51 m**, **0
+  under 0.30 m**, **18 alive, no deaths**; the measured burden runs 217 → 287 → 85 … 1 658
+  kcal/body-day across the samples.
+- **seed 7**, the seed on which nothing was ever raised — first heap **day 50**, then **15
+  standing by day 110**, median **1.38 m**, **0 pancakes**, **17 alive**, one hyperthermia death
+  (a lee is built for the cold and is worth nothing in a heat wave: the world's answer, not a
+  guard). The burden reads 54 → 39 → 74 → 133 → 140 → 378 kcal/body-day.
+
+*What this is not.* Not a new parameter to tune the world's enthusiasm: `LEE_WORTH_RATIO` (**1**)
+says a body builds when the burden over the trial window merely equals the labour, so the
+mechanism is "the fuel I am losing pays for the fuel the work costs", with no margin invented on
+top. Not a cap and not content: no new record, no new noun, no threshold on the *world* — each
+body's number is its own measurement. *Open, and declared.* Programme unit 5's clause is still
+**a population curve that rises because the world changed**, and this session measured heaps and
+survival, not a population curve: the 1 000-day eight-arm matrix has to be re-run on this tree
+(the two reasons it could not be read before — the heaps broke no wind, and the condition was
+cold-minute-gated — are both gone).

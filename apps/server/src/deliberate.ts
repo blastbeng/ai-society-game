@@ -21,7 +21,7 @@
 import {
   BODY, COLLECTIVE, NAMING, ONTOLOGY, POLICY, TALK, WILL, agreedDecision, applyCollective, ageYearsAt, canRaise, collectiveCandidate,
   copyWord, curationInForce, failingNeedOf, factsOfBody, holdsSignature, knows, labelWorldBatch, leaderOf, leadsWith, nameIdea, nameText, openTalk,
-  poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, wordIndex, worldTime,
+  poolCoverage, proposeFromHistory, reflexChoices, ruleSignature, standingOf, talkCandidate, windPaysForALee, wordIndex, worldTime,
   type Body, type CollectiveCluster, type Lexeme, type ReflexChoice, type Talk, type TalkLine, type Technique,
 } from '@ais/world';
 import { sampleId, type BatchCuration, type PolicyRecord } from '@ais/policy';
@@ -928,8 +928,19 @@ export class Deliberator {
      * body whose failing need was cold, and the band never once raised a heap;
      * asked by problem, a cold body is asked whenever anyone is cold (410 of the
      * same 2 878 minutes), which is the state a lee is invented from.
+     *
+     * Since session 146 a body that **pays for the wind** is one of the ones with
+     * a problem, even while none of its needs is failing: the burden a lee
+     * answers is measured in kcal the air has taken (`Body.windKcal`), and it is
+     * paid long before the core crosses the temperature at which the reflexes
+     * count a body as cold. Without this the question about a lee would be asked
+     * only in the rare minutes somebody is failing something else — which is the
+     * defect that kept the heap off some seeds: the ask must reach the body that
+     * can answer it.
      */
-    const hurting = able.filter((b) => failingNeedOf(factsOfBody(rt.bodyWorld, b, tick)) != null);
+    const hurting = able.filter(
+      (b) => failingNeedOf(factsOfBody(rt.bodyWorld, b, tick)) != null || windPaysForALee(b),
+    );
     const pool = hurting.length ? hurting : able;
     const body = pool[this.inventCursor % pool.length];
     this.inventCursor++;

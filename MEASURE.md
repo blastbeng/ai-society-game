@@ -8084,3 +8084,103 @@ this area and is not measured here.
   — and the next session that finds Actions working again owes the deploy of `37c585d`
   (it carries both D61/D62 and D63) plus the four §"Beautiful graphics" screenshots on the
   live site.
+
+## Session 146 — the lee is proposed from the heat the air has taken (2026-12-10)
+
+- **Unit of work.** The debt session 140 declared in §8 and left as the next mechanism defect:
+  the raising condition of the heap was **seed-fragile** because it fired only in the minute a
+  body was cold *at the instant the world asked it* (`failingNeedOf` returning `body.coreC` on
+  the failing side of the store), while `on seed 7 … the raising condition never fires in 1 000
+  days` (`lee` 4 kcal). Files: `packages/world/src/body.ts` (`Body.windKcal`, one dry-loss
+  formula with three readers, `normalizeBody` heal, both factories, `BodyView.windKcal`),
+  `packages/world/src/params.ts` (`BODY.WIND_MEASURE_MINUTES` 720), `packages/world/src/structure.ts`
+  (`labourKcalOf`, `heapLabourKcal`, `windPaysForALee`), `packages/world/src/ontology.ts` (the lee
+  branch asks the measured question, `RuleHost.massKg`/`windKcal`), `apps/server/src/deliberate.ts`
+  (the ask pool), `apps/web/src/render/world.ts` + `ui/BodySheet.tsx` + `i18n.ts` (the burden on the
+  sheet, en/it), `scripts/measure-heaps.ts` (two new columns), four test files, README §4/§6/§8,
+  `CHANGELOG.md`, this file, `project_vision.md` (D65).
+- **Why the old question was the wrong one, measured.** A 40-day run of the band on seed 1234,
+  gateway off, sampling every body-minute: the band is **cold-failing in 1.05 % of its
+  body-minutes**, while the moving air takes a mean **279 kcal/day from each body**
+  (`dryAt(windEff) − dryAt(0)`). A naked body defends its core (vasoconstriction, shivering) and
+  pays for the wind in fuel long before the core crosses `BODY.COLD_SEEK_BELOW_C` (36.2 °C), so
+  the heap could only be invented where the two coincided — and seed 7, whose air takes
+  **97 kcal/body-day**, never produced that minute.
+- **The mechanism, in one line each.** `windKcal` is an exponential mean of the heat the air takes
+  from *this* body over `BODY.WIND_MEASURE_MINUTES` (**720**), smoother rational in the step
+  (`dt / (τ + dt)`, deterministic, no clock). `windPaysForALee` compares `windKcal ×
+  STRUCTURE.LEE_TRIAL_DAYS` (3) against `heapLabourKcal(massKg)` — the labour the largest heap
+  really costs this body (`labourKcalOf(massKg, workMinutesFor(massKg))`), the same function the
+  trial and the sheet read. `LEE_WORTH_RATIO` is **1**: the burden over the trial window must
+  merely equal the labour. `proposeFromHistory` fires the lee branch when nothing more urgent is
+  failing or when the cold is what is failing, **and** the burden pays; `deliberate.ts` admits
+  `windPaysForALee(b)` to the ask pool so an at-ease body that pays for the wind still reaches the
+  invention turn.
+- **Measured after the change** (`npx tsx scripts/measure-heaps.ts --seed <s> --days 120 --every
+  10`, gateway off, the server's own stepping and deliberation; the harness now prints the mean
+  wind burden and the day of the first heap, so «first heap» is read at the sample resolution of
+  10 days and is a lower bound):
+
+  | seed | first heap | heaps at day 110 | median height | under 0.30 m | alive at day 110 | burden, kcal/body-day |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1234 | **day 10** | **34** | **1.51 m** | **0** | 18 / 18, no deaths | 217 → 287 → 85 … 1 658 |
+  | 7 | **day 50** | **15** | **1.38 m** | **0** | 17 / 18, 1 hyperthermia | 54 → 39 → 74 → 133 → 140 → 378 |
+
+  Seed 7 had never raised a heap in **1 000 days** on the old condition. The single death is a
+  hyperthermia: a lee is built for the cold and is worth nothing in a heat wave, and it is left
+  in rather than guarded away.
+- **What the tests pin** (see `CHANGELOG.md` §"Session 146" for the full list): still air takes
+  nothing and more wind costs more (`body.test.ts`, **4**); the yardstick's boundary — `rate ×
+  0.99` false, `rate` true, a heavier body at a lighter body's rate false, 0 false, NaN false
+  (`structure.test.ts`, **5**); a burdened but at-ease body works out the heap, air it does not pay
+  for raises nothing however cold the moment is, and a hunger is never displaced by a lee
+  (`ontology.test.ts`, **3**). Six existing preconditions that asserted the cold-minute trigger now
+  set `windKcal = heapLabourKcal(massKg) / LEE_TRIAL_DAYS` — the world's own predicate.
+- **The audits, on this tree.**
+  - **Cap** — `populationCap` / `MAX_ENTITIES` / `*_CAP`: **0** hits. The new numbers are physical
+    and per-body, not bounds: `BODY.WIND_MEASURE_MINUTES` (**720**) is the *time constant of a
+    measurement*, `LEE_WORTH_RATIO` (**1**) is the world's own break-even, and `windKcal` is a
+    body's own reading. Nothing new in `slice(`/`limit` of the simulated state.
+  - **Sandbox** — `objective|quest|mission|victory|defeat|achievement|unlock|level up|game over|
+    campaign|chapter|ending` with word boundaries in `apps/web/src`, `apps/server/src`,
+    `packages/world/src`, `packages/sim/src`: **0** objective / quest / mission / victory / defeat /
+    achievement / unlock-as-progress / level-up / campaign / chapter; the hits are **`score` 21**
+    (all the deterministic **spawn** suitability metric in `spawn.ts`/`types.ts`/`App.tsx`, or an
+    explicit *"not a score"* comment), **`game over` 1** (`extinct.ts:4`, a comment saying a dead
+    band is *not* one), **`ending` 4** (word fragments: "ending on the rim", "ending flat",
+    "ending in a wall", "ending at the small text model"), **`unlock` 1** (`app.ts:1268`, "no rank
+    that unlocks a conversation"). No state machine ends the world; no UI element asks the player
+    for a goal — the only new UI is a **stat row** on the inhabitant sheet reading a body's own
+    heat loss.
+  - **Idle run** — nobody logged in, read from the deployed world (not this tree, which is not
+    deployed): tick **271 811.65 → 273 259.45** over the two hours this session ran,
+    events **29 834 → 30 043** (**+209**) against the **28 235** session 145 read (**+1 808** with
+    no player action since), `paused: false`, the digest moving on every sample (`3ae03789e6236fcf`
+    → `7a4a9494106fbb1e` → `bf71a83e583d9399`) and the weather changing on its own in the same
+    samples (`rain 8.1 °C` → `clear 8.7 °C` → `clear`), from the one state the header reads.
+  - **2D isometric** — runtime `three`/`babylon` imports: **0**; the map is `pixi.js` over
+    **WebGL2** (`render/world.ts:3`, `:164`, `:171`, `:1169`); elevation lives in the state
+    (`chunk.ts` `Tile.level`, `edgeRightLevel`, `edgeLeftLevel`, `terrainHeight`), not in a sprite
+    offset. This session touched no renderer geometry: the only web change is a text row on the
+    sheet.
+  - **Scale** — floors unchanged and enforced in `iso.ts` (`HUMAN_HEIGHT_PX` 64, `MIN_HUMAN_PX`
+    28, `bodyScreenPx()`), asserted per zoom in `iso.test.ts`. No sprite scale, no LOD and no
+    population-dependent size was touched; `windKcal` is a number on a panel.
+- **Gate, on the game host** (third tier of README §7 — CI still billing-refused; the fallback
+  build host `192.0.2.12` refused its key again this session): `node:22-bookworm-slim`,
+  `--cpus=2 --memory=2600m`, the working tree copied to `/storage/build/ais-check-146b` and
+  **byte-identical to this session's `git diff`** (13 files side by side with `md5sum`, all
+  equal), never the stack. `npm run typecheck` → **`EXIT=0` on the seven projects**; whole suite
+  `npx vitest run packages/world apps/web apps/server` → **`139 files / 1 440 tests / 0 failed /
+  4 792.25 s`** (transform 28.77 s, collect 275.95 s, tests 9 120.35 s), nothing adapted. The
+  gate ran on that tree; two edits landed after it started and both are `body.ts` alone — the
+  removal of an **unused import** (`windPaysForALee`, read only by `ontology.ts` and
+  `deliberate.ts`) and a re-worded comment — so the final tree was verified again in a copy of
+  the same tree (`/storage/build/ais-check-146c`, `body.ts` sent over and `md5sum`-matched):
+  typecheck **`EXIT=0` on the seven projects** and `npx vitest run packages/world/test/body.test.ts
+  ontology.test.ts structure.test.ts apps/server/test/invent.test.ts apps/web/test/bondsheet.test.ts`
+  → **`SUITE_EXIT=0`, 5 files / 114 tests / 0 failed**.
+- **Not deployed.** CI is billing-refused, so no image was built and GHCR `:latest` still serves
+  `bf5d90924a40`; what is proven here is what the **tree** does (D64's rule), not what the site
+  serves. The next green CI run owes the deploy of `37c585d` + this tree and the four
+  §"Beautiful graphics" screenshots.
