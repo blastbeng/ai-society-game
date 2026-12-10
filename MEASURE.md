@@ -8005,3 +8005,82 @@ this area and is not measured here.
 - **Determinism.** The heal is a pure function of the record (keep the newest
   `EVIDENCE_KEEP`), so the same snapshot loads as the same state and re-serialises to the same
   digest; `apps/server/test/sim.test.ts` (the save/reload path) is in the gate above.
+
+## Session 145 — the healed heap, drawn by the shipped painter (2026-12-10)
+
+- **Unit of work.** Not a feature: the *closure* of sessions 143–144. The tree they
+  pushed (`4cf79de`, `37c585d`) is green in no CI run — every push since `48293077530`
+  is refused in 4 s with **0 steps** (`48438745995` for `37c585d`: `typecheck` and the
+  four shards `failure`, `build` and `images` `skipped`, the account's Actions billing
+  again) — and the fallback build host refuses its key, so the art gate those two
+  sessions declared (*screenshots of the heaps as the world now raises them*) had **no
+  site to be taken on**: the deployed world still runs `bf5d90924a40`, i.e. the pancakes
+  of D61. This session therefore does the two things that can be closed without a deploy:
+  it gates the **pushed HEAD** on everything the two commits touched, and it takes the
+  shape gate **from the shipped tree** instead of from the site.
+- **The gate, on the game host (third tier of README §7), `node:22-bookworm-slim`,
+  `--cpus=2 --memory=2500m`, tree = `git archive HEAD` of `37c585d` with `node_modules`
+  hard-linked from `ais136/base`, never the stack.** `npm run typecheck` →
+  **`EXIT=0` on the seven projects**; `npx vitest run packages/world apps/web
+  apps/server/test/invent.test.ts --maxWorkers=2 --minWorkers=2` →
+  **`TESTS-EXIT=0`, 98 files / 1 126 tests / 0 failed, 4 911.86 s** (transform 19.76 s,
+  collect 278.10 s, tests 8 361.60 s). That is the hole session 144 left: its gate ran
+  4 files, and neither the whole `packages/world` suite nor the web suite (which holds
+  `structureart.test.ts`, the heap sprite's own 14 cases) had run on the final tree.
+  Nothing was adapted and nothing failed.
+- **The shape gate, drawn by the shipped modules.** New harness
+  `scripts/heap-sheet.mts` + `scripts/heap-sheet.page.mjs` (the page half is fetched by
+  URL through Vite's `/@fs`, because a function serialised through `page.evaluate` is
+  rewritten by the runner's own bundler and arrives in the browser with helpers that do
+  not exist there). The numbers come from `@ais/world` — `heapBaseM`,
+  `structureHeightM`, `MATERIALS.soil` — and the sprite is the game's own
+  `heapFrame` + `paintHeap`, painted in a real browser at 1× and at the follow zoom.
+  Wrote `docs/verification/heap-shape-145.png`. Measured, at the masses an invented rule
+  actually carries:
+
+  | Mass (soil) | Volume | **Now**: height / base | on screen 1× / 2× | Before (`4cf79de^`) |
+  | --- | --- | --- | --- | --- |
+  | 400 kg (`MATTER_MIN_KG`) | 0.31 m³ | **0.52 m / 1.50 m** | 18.8 / 37.7 px | 0.01 m over a claimed 12 m (0.2 px) |
+  | 1 600 kg | 1.23 m³ | **0.83 m / 2.38 m** | 29.9 / 59.8 px | 0.03 m over 12 m (0.9 px) |
+  | 4 800 kg | 3.69 m³ | **1.20 m / 3.43 m** | 43.2 / 86.3 px | 0.08 m over 12 m (2.8 px) |
+  | 9 600 kg (`MATTER_MAX_KG`) | 7.38 m³ | **1.51 m / 4.32 m** | 54.4 / 108.7 px | 0.15 m over 12 m (5.5 px) |
+
+  Against the map's own adult (64 px at 1×): the largest heap a rule can raise now stands
+  **1.51 m against a 1.78 m person**, and the smallest reads as a knee-high mound rather
+  than a stain. The `before` column is the defect kept on purpose — the slab formula,
+  quoted from `4cf79de^:packages/world/src/structure.ts` and imported by nothing in the
+  product — so the sheet cannot be read as a claim about code that is not in the tree.
+- **Audits, on the tree this session commits.** *Cap*: **0** for
+  `populationCap`/`MAX_ENTITIES`/`MAX_BODIES`/`MAX_POPULATION`/`MAX_EVENTS`/`MAX_CONCEPTS`;
+  the diff adds **no** bound at all (a verification harness and a PNG), the 37 distinct
+  `MAX_*` names and 105 `.slice(` sites are the ones session 138 annotated (render /
+  attention / LLM-context / queue budgets and physical parameter bounds).
+  *Sandbox*: the diff adds none of objective/quest/mission/victory/defeat/achievement/
+  unlock/campaign/chapter; the 498 hits in `packages/world/src`, `apps/server/src`,
+  `apps/web/src` are the same word fragments session 138 listed — `transmission` /
+  `QUESTION_*` / `Transmission*` (the word "mission" and the word "quest" inside longer
+  English words), and `score` only in the spawn suitability metric. No UI, no state
+  machine and no endpoint changed.
+  *2D isometric*: no renderer, camera, sprite-scale or z-order code in the diff; the sheet
+  imports the shipped `paintHeap` rather than re-drawing anything, and the game's own
+  pipeline (`pixi.js` over WebGL2) is untouched — `three` appears nowhere in the runtime
+  bundle. *Scale*: the sheet **is** a scale audit at 1× and 2× — the human reference is
+  the map's `HUMAN_HEIGHT_PX` (64 px) and both heap rows carry their px heights; the
+  floors of §"Scale, legibility and following an NPC" are unchanged and asserted where
+  they were (`iso.test.ts`).
+- **Idle run, from the deployed world, with nobody logged in and no action of this
+  session.** `/api/status` read 91 s apart, unauthenticated, while 81 minutes of CPU were
+  spent on the container *beside* the stack (the stack itself was never touched — uptime
+  ran through the whole session): tick **261 450.6499751896 → 261 467.04997518577**,
+  chronicle **28 230 → 28 235 events**, journal **18 277 → 18 278 rows**, digest
+  `b1b5a8b29fd7078a` → `13d30e5ffc24e517`, `paused: false`, `speed: 1`,
+  `/api/health {"ok":true,"db":"ok","worlds":1}`. The world produced history on its own,
+  and it is still the world of `bf5d909` — the effect of a deploy, not of a code path.
+- **Declared, not hidden.** **No deploy.** GHCR `:latest` cannot be rebuilt while CI is
+  billing-refused and the fallback host refuses its key, so the deployed map still shows
+  the pre-D61 heaps and the *deployed* screenshots stay owed by the next successful CI
+  run: what this session proves is what the shipped painter draws, not what the site
+  serves. The standing rule is unchanged — images come from CI → GHCR → `scripts/deploy.sh`
+  — and the next session that finds Actions working again owes the deploy of `37c585d`
+  (it carries both D61/D62 and D63) plus the four §"Beautiful graphics" screenshots on the
+  live site.

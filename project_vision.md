@@ -10900,3 +10900,26 @@ must be given a longer window **deliberately**, which is a decision with a measu
 a silent regression. The heal changes the digest of a *legacy* snapshot, as every re-derivation
 does (`collapseTechniques`, `normalizeStructure`), and it is idempotent — the same snapshot is
 the same world on every read.
+
+**D64 — a fix that cannot be deployed is still owed a picture, and the picture is drawn by
+the shipped painter (binding, 2026-12-10).** Sessions 143 and 144 pushed the healed heap and
+could not deploy it: GitHub Actions refuses to start a job (billing), the fallback build host
+refuses its key, so GHCR `:latest` still points at `bf5d909` and the deployed map still draws
+the pancakes of D61. The art gate those sessions declared — *screenshots of the heaps as the
+world now raises them* — therefore had no site to be taken on, and a shape defect would have
+stayed unjudged for as long as the registry cannot be written, handed to the next session as
+"owed". A visual gate is not a deploy: it is a statement about what the tree draws. So the
+sheet is taken **from the tree**: `scripts/heap-sheet.mts` asks `@ais/world` for the numbers
+(`heapBaseM`, `structureHeightM`, `MATERIALS`) and `scripts/heap-sheet.page.mjs` paints them
+in a real browser with the game's own `heapFrame` + `paintHeap`, at 1× and at the follow zoom,
+beside the pre-`4cf79de` slab drawn by the formula it replaced (quoted from that commit and
+imported by nothing in the product, so the sheet cannot be read as a claim about code that is
+not in the tree). Measured: **400 kg → 0.52 m tall on a 1.50 m base, 18.8 px at 1×; 9 600 kg →
+1.51 m on 4.32 m, 54.4 px**, against the map's own adult at 64 px; the slab the same masses
+used to be drawn as: **0.01–0.15 m over a claimed 12 m base, 0.2–5.5 px**.
+
+*What this does not replace.* The **deployed** screenshot, and the deployed world itself: only
+the site can prove what the site serves, so the deploy of `37c585d` (D61/D62/D63 together) and
+the four §"Beautiful graphics" shots on the live instance remain owed by the next green CI run.
+The harness is a permanent one, not a one-off: it is the shape gate for any future change to a
+heap's geometry, and it runs the shipped painter rather than reproducing it.
