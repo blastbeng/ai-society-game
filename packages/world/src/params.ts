@@ -1942,15 +1942,51 @@ export const STRUCTURE = {
   /** The same window in simulated minutes, which is what the body layer reads. */
   LEE_TRIAL_MINUTES: 3 * 1440,
   /**
-   * How many times its own labour a heap must give back in warmth to be worth
-   * the hours.
+   * How long a heap is assumed to stand, in simulated days: the life its labour
+   * is paid off over.
+   *
+   * A heap is a **capital good**: a day of labour spent once, returning warmth
+   * every hour it stands. Nothing in this model wears it away — no rain erodes a
+   * mound, no hand moves it — so its life is not a measurement the world has, and
+   * it must be declared. A season is the assumption: a mound of earth a metre and
+   * a half high, open to the weather of a whole year, is not what a family keeps
+   * for a generation, and it is not gone by the next morning either.
+   *
+   * **Why this number exists at all (session 148).** The trial used to compare
+   * the heap's warmth *inside its window* against its whole labour, which asks a
+   * capital good to repay itself in three days — and the world then rejected
+   * techniques that really paid. Measured on seed 1234 over 150 days: of **36**
+   * trials closed, **5** were judged worth the hours; read again when the run
+   * ended, **19 of the same 36** (52.8 %) had by then returned more warmth than
+   * their hours cost (median 206 kcal booked at the verdict, 886 kcal by the end,
+   * against 703 kcal of labour). The verdict was wrong about the heap, and the
+   * band abandoned a technique that worked.
+   *
+   * It is a parameter and not a law of the world: when erosion lands, the life is
+   * whatever the erosion model gives, and this constant must go.
+   */
+  LIFE_DAYS: 120,
+  /**
+   * The shortest window a heap's rate of return may be read over, in days.
+   *
+   * A new raising settles the trial it displaces (`settleRaisingTrial`,
+   * `dueOnly = false`), so a body that raises twice in a day would otherwise
+   * judge the first heap on a few minutes of lee and call the rate whatever the
+   * arithmetic said. A day is one night — the hour a lee is worth anything — and
+   * below it the divisor stays at a day, which *lowers* the rate it reads: the
+   * verdict is never made generous by measuring less.
+   */
+  MIN_WINDOW_DAYS: 1,
+  /**
+   * How many times its own labour a heap must give back in warmth, over its life,
+   * to be worth the hours.
    *
    * The two sides are both energy: `Structure.savedKcal` is the dry heat loss a
    * body standing in the lee did not suffer (`DRY_LOSS_W_PER_K` integrated over
    * the minutes), and the cost is the metabolic energy of lifting the earth
    * (`ACTIVITY.work − idle` over the work minutes). One means a heap that gives
-   * back less heat than it cost in food is judged not worth raising — and the
-   * rule that ordered it is what is measured, never the body.
+   * back, over its life, less heat than it cost in food is judged not worth
+   * raising — and the rule that ordered it is what is measured, never the body.
    */
   LEE_WORTH_RATIO: 1,
 } as const;

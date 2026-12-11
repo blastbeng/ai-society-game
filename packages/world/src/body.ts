@@ -31,7 +31,7 @@ import {
   type ActiveEffect, type Baseline, type FactKey, type FactSheet, type Technique, type TechniqueView,
 } from './ontology';
 import {
-  buildingTechniqueOf, labourKcalOf, leeIn, matterKgOf, planStructure, shelterIndexOf, workMinutesFor,
+  buildingTechniqueOf, labourKcalOf, leeIn, leePaysForItsHours, matterKgOf, planStructure, shelterIndexOf, workMinutesFor,
   type BuildRefusal, type Structure,
 } from './structure';
 import { forgetWord, type Lexeme } from './lexicon';
@@ -2389,7 +2389,16 @@ function settleRaisingTrial(world: BodyWorld, body: Body, tick: number, dueOnly:
   // A heap that is gone took no warmth with it (nothing removes one yet, but a
   // record that outlives its heap must not divide a NaN into a verdict).
   const saved = structure ? Math.max(0, structure.savedKcal - trial.savedAtStart) : 0;
-  const worth = saved >= trial.costKcal * STRUCTURE.LEE_WORTH_RATIO;
+  // The warmth is read as a **rate**: what the heap booked per day it stood,
+  // against its labour spread over the life a heap is assumed to have. A heap is
+  // a capital good and a three-day window does not repay a day of labour
+  // (`leePaysForItsHours`, session 148); a displaced trial is never divided by
+  // less than `STRUCTURE.MIN_WINDOW_DAYS`, which only lowers the rate it reads.
+  const elapsedDays = Math.max(
+    STRUCTURE.MIN_WINDOW_DAYS,
+    (tick - trial.since) / WORLD.MINUTES_PER_DAY,
+  );
+  const worth = leePaysForItsHours(saved, trial.costKcal, elapsedDays);
   const settled = noteRaising(body, trial.ruleId, worth, tick);
   return {
     kind: 'structure',
@@ -2406,7 +2415,8 @@ function settleRaisingTrial(world: BodyWorld, body: Body, tick: number, dueOnly:
       ...(structure ? { x: structure.x, y: structure.y } : {}),
       savedKcal: Math.round(saved),
       costKcal: Math.round(trial.costKcal),
-      windowDays: STRUCTURE.LEE_TRIAL_DAYS,
+      windowDays: Math.round(elapsedDays * 10) / 10,
+      lifeDays: STRUCTURE.LIFE_DAYS,
       adoption: settled?.state,
       changed: settled?.changed ?? false,
     },

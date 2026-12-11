@@ -406,6 +406,36 @@ export function windPaysForALee(host: { massKg: number; windKcal: number }): boo
   return host.windKcal * STRUCTURE.LEE_TRIAL_DAYS * STRUCTURE.LEE_WORTH_RATIO >= labour;
 }
 
+/**
+ * Does the warmth a heap has **really** booked pay for the hours it took?
+ *
+ * `windPaysForALee` is the screening question — *should I spend a day lifting
+ * earth at all?* — asked from what the air has been taking from a body. This is
+ * the trial's question — *did the heap, in the days it has stood, return what its
+ * hours cost?* — and it is a **rate**, not a total: the warmth booked over the
+ * window, per day it stood, against the heap's labour spread over the life a
+ * heap is assumed to have (`STRUCTURE.LIFE_DAYS`).
+ *
+ * **Why a rate (session 148).** A heap is a capital good: a day of labour spent
+ * once, warmth every hour it stands. Comparing the warmth of a three-day window
+ * against the whole labour asks it to repay itself in three days, and the world
+ * rejected heaps that went on paying for months. Measured on seed 1234, 150 days:
+ * 36 trials closed, 5 worth the hours; re-read at the end of the run, 19 of those
+ * same heaps (52.8 %) had returned more warmth than their hours cost. The world
+ * was wrong about its own heaps, and the band abandoned a technique that worked.
+ *
+ * Both sides stay energies the world books — `Structure.savedKcal` and
+ * `labourKcalOf` — and the ratio is the same parameter: nothing here is a taste.
+ */
+export function leePaysForItsHours(savedKcal: number, costKcal: number, elapsedDays: number): boolean {
+  const life = STRUCTURE.LIFE_DAYS;
+  if (!(life > 0) || !(costKcal > 0) || !Number.isFinite(savedKcal)) return false;
+  const days = Math.max(STRUCTURE.MIN_WINDOW_DAYS, elapsedDays);
+  if (!Number.isFinite(days) || days <= 0) return false;
+  const ratePerDay = Math.max(0, savedKcal) / days;
+  return ratePerDay >= (costKcal / life) * STRUCTURE.LEE_WORTH_RATIO;
+}
+
 /** Why a body cannot raise matter at this point, or null when it can. */
 export type BuildRefusal =
   | 'water'

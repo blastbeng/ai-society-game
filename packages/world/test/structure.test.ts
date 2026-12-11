@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY, BodyWorld, MATERIALS, ONTOLOGY, STRUCTURE, WORLD, canRaise, cutShiftOf, decide, environmentFor, energyFraction, factsOfBody,
   fatCapacity, findSpawn, fireTechniques, glycogenCapacity, groundDeltaAt, heightAt, heightWith, interpretClaim, matterAvailableKg,
-  heapBaseM, heapLabourKcal, labourKcalOf, leeIn, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn,
+  heapBaseM, heapLabourKcal, labourKcalOf, leeIn, leePaysForItsHours, metabolize, normalizeStructure, planStructure, proposeFromHistory, shelterIn,
   shelterIndexOf, shelterOf, spawnBand, stepBodies, structureHeightM, structureShelterAt, waterCapacity, windPaysForALee,
   workMinutesFor,
   type BodyEvent, type ClaimContext, type FactSheet, type Structure, type Technique, type Tile,
@@ -853,6 +853,52 @@ describe('the idea a body that pays for the wind works out is the heap it then s
   });
 });
 
+describe('a heap is judged on the rate its lee pays, not on three days against a whole life', () => {
+  /**
+   * Why the verdict is a rate (session 148).
+   *
+   * A heap is a capital good: a day of labour spent once, warmth every hour it
+   * stands. Judged on its window against its whole labour, it had to repay itself
+   * in three days — and the world then rejected heaps that went on paying for
+   * months. Measured on seed 1234 over 150 days: 36 verdicts, 5 in favour; read
+   * again at the end, 19 of the same heaps (52.8 %) had repaid their hours. The
+   * verdict must read what the heap *returns per day it stands*, against the
+   * labour spread over `STRUCTURE.LIFE_DAYS`.
+   */
+  it('accepts a heap that returns a quarter of its labour inside the window, because it stands for a season', () => {
+    const cost = 703;
+    const savedInWindow = cost / 4;
+    const rate = savedInWindow / STRUCTURE.LEE_TRIAL_DAYS;
+    const need = cost / STRUCTURE.LIFE_DAYS;
+    expect(rate).toBeGreaterThan(need);
+    expect(leePaysForItsHours(savedInWindow, cost, STRUCTURE.LEE_TRIAL_DAYS)).toBe(true);
+    // A heap that returns the same rate over a much longer window is judged the
+    // same way: the verdict is the rate, not the length of the window.
+    expect(leePaysForItsHours(savedInWindow * 10, cost, STRUCTURE.LEE_TRIAL_DAYS * 10)).toBe(true);
+    // And one that returns less than its life rate is not worth the hours, however
+    // long it has stood.
+    expect(leePaysForItsHours(cost / STRUCTURE.LIFE_DAYS * 0.99 * 30, cost, 30)).toBe(false);
+    expect(leePaysForItsHours(cost / STRUCTURE.LIFE_DAYS * 1.01 * 30, cost, 30)).toBe(true);
+  });
+
+  it('never lets a displaced trial be made generous by measuring less than a day', () => {
+    const cost = 703;
+    // A heap raised twice in a morning: a few minutes of lee. Divided by what
+    // really elapsed the rate would be read off noise; the divisor is held at
+    // `MIN_WINDOW_DAYS`, which only lowers the rate.
+    const savedInMinutes = cost / STRUCTURE.LIFE_DAYS / 1_440 * 5;
+    expect(leePaysForItsHours(savedInMinutes, cost, 5 / 1_440))
+      .toBe(leePaysForItsHours(savedInMinutes, cost, STRUCTURE.MIN_WINDOW_DAYS));
+    expect(leePaysForItsHours(savedInMinutes, cost, 0)).toBe(false);
+    // A heap nobody stood behind took no warmth: zero rate, never worth the hours.
+    expect(leePaysForItsHours(0, cost, STRUCTURE.LEE_TRIAL_DAYS)).toBe(false);
+    // A record without an energy or a labour is not a verdict.
+    expect(leePaysForItsHours(Number.NaN, cost, 3)).toBe(false);
+    expect(leePaysForItsHours(100, 0, 3)).toBe(false);
+    expect(leePaysForItsHours(100, cost, Number.NaN)).toBe(false);
+  });
+});
+
 describe('a heap is judged on the warmth it returns against the fuel its hours cost', () => {
   it('keeps the window in days and in minutes the same number of days', () => {
     // Two spellings of one window: the days are what a reader is told, the
@@ -897,6 +943,10 @@ describe('a heap is judged on the warmth it returns against the fuel its hours c
     expect(data.savedKcal).toBe(Math.round(heap.savedKcal));
     expect(data.savedKcal as number).toBeGreaterThanOrEqual(cost * 2);
     expect(data.costKcal).toBe(cost);
+    // The chronicle says the window the verdict was read over and the life the
+    // labour is paid off over: a reader can redo the division.
+    expect(data.windowDays).toBe(STRUCTURE.LEE_TRIAL_DAYS);
+    expect(data.lifeDays).toBe(STRUCTURE.LIFE_DAYS);
     expect(body.raisingTrial).toBeNull();
     expect(rule.adoption.realisations).toBe(1);
     expect(rule.adoption.wins).toBe(1);
@@ -956,8 +1006,10 @@ describe('a heap is judged on the warmth it returns against the fuel its hours c
     // slept behind it. That warmth is not this rule's trial.
     world.addLeeKcal(heap.id, 100);
     world.addLeeKcal(heap.id, 30);
+    // The labour is priced so that 30 kcal over three days is *below* the rate a
+    // heap must keep for its life: 10/day against 4 000/120 = 33.3/day.
     body.raisingTrial = {
-      ruleId: rule.id, structureId: heap.id, since: TICK, until, costKcal: 1_000, savedAtStart: 100,
+      ruleId: rule.id, structureId: heap.id, since: TICK, until, costKcal: 4_000, savedAtStart: 100,
     };
     const events = stepBodies(world, [body], until, 10);
     const verdict = events.filter((e) => e.kind === 'structure' && (e.data as { state?: string }).state);

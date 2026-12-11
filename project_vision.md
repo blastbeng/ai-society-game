@@ -10979,3 +10979,96 @@ body's number is its own measurement. *Open, and declared.* Programme unit 5's c
 survival, not a population curve: the 1 000-day eight-arm matrix has to be re-run on this tree
 (the two reasons it could not be read before — the heaps broke no wind, and the condition was
 cold-minute-gated — are both gone).
+
+**D66 — a heap is judged on the rate its lee pays, over a declared life, and never on three days
+against a whole labour (binding, 2026-12-11).** D65 gave the world a way to *propose* a windbreak
+from a measured burden; it left the **verdict** on the wrong yardstick. `settleRaisingTrial`
+compared the warmth a heap booked inside its three-day window against the **whole** metabolic fuel
+its hours cost: `saved ≥ cost × LEE_WORTH_RATIO`. A heap is not a meal, it is a **capital good** —
+a day of labour spent once, returning warmth every hour it stands — so that comparison asked it to
+repay itself in three days, and the world then rejected techniques that worked.
+
+*Measured, seed 1234, 150 simulated days, gateway off, `scripts/measure-lee.ts` (new this session):
+38 trials closed, **5** judged worth the hours; read again when the run ended, **19 of those same
+38 (52.8 %)** had returned more warmth than their hours cost (median **30 kcal** booked at the
+verdict, **650 kcal** by the end, against a heap's labour of **703 kcal**).* The band was abandoning
+a technique that paid.
+
+Two defects were separated, and only one of them was the attribution:
+
+- **The attribution — kept.** A body standing in a lee has the heap with the **largest** shelter
+  paid for the warmth, never a sum (`shelterOf`/`leeIn`/`structureShelterAt` all return the max:
+  two low mounds do not add up to a wall). Measured: with 39 heaps standing, a body in a lee is
+  reached by 1–4 heaps, the winner's share of the summed shelter is **0.52–0.74**, and 17–18 of 18
+  bodies stand in a lee at every sample — the heaps are spread out, each is the winner somewhere,
+  and no heap is starved of credit by being second. **Verdict: kept, with the numbers.**
+- **The window against the life — fixed.** The verdict is now a **rate**: what the heap booked
+  **per day it stood**, against its labour **spread over the life a heap is assumed to have**.
+  `leePaysForItsHours(savedKcal, costKcal, elapsedDays)` (`structure.ts`) is the single expression,
+  read by `settleRaisingTrial`; the trial event now carries `windowDays` (the window really read)
+  and `lifeDays`, so a reader can redo the division.
+  - `STRUCTURE.LIFE_DAYS` (**120**, a season) is a **declared assumption**, not a law: nothing in
+    this model wears a heap away — no rain erodes a mound, no hand moves it — so its life is not a
+    measurement the world has. When erosion lands, the life is whatever the erosion model gives and
+    this constant must go. It is a parameter precisely so that it can.
+  - `STRUCTURE.MIN_WINDOW_DAYS` (**1**) is the floor under the divisor: a new raising settles the
+    trial it displaces, so a body that raises twice in a morning would otherwise read a rate off
+    five minutes of lee. Holding the divisor at a day **lowers** the rate it reads — the verdict is
+    never made generous by measuring less.
+  - The **proposal** and the **trial** now ask different questions and say so: `windPaysForALee`
+    asks *should I spend a day lifting earth at all?* from the burden the air has taken from this
+    body; `leePaysForItsHours` asks *did the heap, in the days it has stood, return what its hours
+    cost?* Both stay energies the world already books, and `LEE_WORTH_RATIO` (**1**) is shared.
+
+*Why a rate, and why the three-day window was kept.* The harness now scores every window against
+the truth the run itself can tell — each heap's **own rate over the whole time it stood**, against
+its labour over `LIFE_DAYS` — for the two readings (40 heaps scored, 35 worth by their own life,
+mean standing life 20 days):
+
+| window | reading | judged worth | right | false + | false − | accuracy |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 days | total (before) | 5 | 10 | 0 | 27 | **27.0 %** |
+| 3 days | **rate (now)** | 31 | 34 | 1 | 2 | **91.9 %** |
+| 7 days | rate | 28 | 33 | 0 | 2 | 94.3 % |
+| 14 days | rate | 23 | 27 | 0 | 0 | 100 % (of 27) |
+
+The old reading was wrong about **27 of 37 heaps (73 %)**, all in the direction that loses a
+technique; the rate reading is wrong about **3 of 37**. A longer window is more accurate still,
+but it costs the world the ability to learn inside a season — and the loss branch stays alive at
+three days (**5 of 38** verdicts are still `not-worth-the-hours`), which is the point: the
+mechanism must be able to say no.
+
+*Measured after* (same seed, 150 days): **38 trials, 33 worth / 5 not**; 41 heaps standing, and the
+band is not worse for it — **400-day demography run (seed 1234, gateway off): 18 → 19 alive, 1
+birth, 0 deaths, 70 heaps**, with the rule adopted early (**61 heaps raised in the first 100 days,
+44 of them worth the hours**) and then no longer raised once the camp's ground is picked 0.38–0.41.
+Unit 5's clause (a population curve that rises *because the world changed*) stays open, and the
+1 000-day eight-arm matrix is still to be re-run on this tree.
+
+*What this is not.* Not a threshold on the world: every heap is judged on its own two energies. Not
+content: no record, no noun, no rule was added. Not a re-tune to make the band busier: the rate is
+the arithmetic the trial should always have done, and the numbers say the world was wrong about
+two thirds of its own heaps.
+
+*Verified* on the game host (third tier of README §7 — CI is still billing-refused: run
+`48624970372` on `72762ff` was refused in 4 s with 0 steps): `node:22-bookworm-slim`,
+`--cpus=2 --memory=2600m`, the tree synced to `/storage/build/ais148`, never the stack;
+`npm run typecheck` **`EXIT=0` on the seven projects**; the **whole `packages/world` suite**
+**55 files / 722 tests / 0 failed / 3 470.50 s**; the four server files this change reaches
+(`invent`, `persistence`, `sim`, `digest`) **54 tests / 0 failed** (`digest` in a second container
+at four CPUs, because the vitest worker's `onTaskUpdate` RPC times out at two — the harness
+limitation session 136 declared, not a red assertion). The new tests: two in
+`structure.test.ts` — a heap that returns a quarter of its labour inside the window is worth it
+because it stands for a season, the same rate read over 3 or 30 days closes the same verdict, and
+a displaced trial is divided by at least a day — plus the window/life assertions on the trial
+event. One existing test's labour was re-priced (30 kcal over three days was *above* the old
+criterion's silence and *below* the new rate) so it still proves that only the window's warmth is
+counted.
+
+**Also this session, audited and not changed (verdicts recorded, not silently preserved).** The
+**save path**: `JSON.stringify` of the 11.5 MB hot state costs **79 ms** on a save written every
+`WORK.SAVE_SECONDS` (10) and no faster than `WRITE_BUDGET_MB_PER_DAY` (1 024) allows — with the
+cadence the world actually keeps, that is **≈ 0.013 % of a core**, and no observable behaviour
+changes if it is made faster, so the standing rule ("work that produces nothing anyone can see is
+a defect") does not call it one. **Verdict: kept, priced, out of the milestone order** — it becomes
+a unit only when a save is measured to block a tick.

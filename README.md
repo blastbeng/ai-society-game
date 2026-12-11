@@ -527,6 +527,7 @@ The images carry `ca-certificates` (a `node:*-slim` has no system CA bundle, so
 | `npx tsx scripts/measure-moonlight.ts --seeds 1234,42,7 --days 90 --step 20` | how dark the night actually is: the shipped `sightTilesOf` sampled over 90 simulated days, per seed — the darkest, median and brightest night, and the share of deep-night minutes reaching 17/18/19/20 tiles (session 34: 16.00 / 16.00–16.12 / 20.00, 34–37 % at 18 or more) |
 | `npx tsx scripts/measure-bodysheet.ts --seed 1234 --days 200` | **what the live view costs, and what moving a mind's records off it saved**: the band stepped and deliberated as the server does, gateway off, and three sizes on the same state — the live view a map reads, the records the per-second feed used to carry, and the whole simulated state — with the wall time of building each. Session 142: 100 days (18 bodies, 181 records) → records **169.2 kB of 212.8 kB (79.5 %)**; 200 days (17 bodies, 233 records) → **221.6 kB against 30.2 kB (88.0 %)**, 0.55 against 0.54 ms — ≈ 0.95 kB and 2.4 µs per record, so the cost grows with the age of the world |
 | `npx tsx scripts/measure-heaps.ts --seed 1234 --days 400` | **what the heaps a band raises actually are, sampled while it lives**: steps the band as the server does, gateway off, and every `--every` days (default 5) prints the living bodies, the cumulative births and deaths by cause (a corpse is culled once decayed, so the count is taken as it happens), and the heaps standing — count, **median height**, how many are under 0.30 m and the ground the rules claimed. Session 143: before the fix the deployed world held **124 heaps, median 0.10 m, 121 under 0.30 m**; on the fixed tree the same seed runs to day 395 with **50 heaps, median 1.51 m, none under 0.30 m** and **12 alive**. Session 146 adds two columns read from the same run: the band's mean **wind burden** (`Body.windKcal`, kcal per body-day) and the **day the first heap was raised** — seed 1234 first heap **day 10** (34 standing by day 110), seed 7 **day 50** (15 by day 110, which the old cold-minute condition never reached in 1 000 days) |
+| `npx tsx scripts/measure-lee.ts --seed 1234 --days 150 --sample-hours 6` | **who a heap's warmth belongs to, and whether the trial that judges it is right**: steps the band and the deliberator as the server does, gateway off, and every `--sample-hours` prints the heaps in a lee, a histogram of how many heaps reach a body that stands in one and the **winner's share** of the summed shelter (a share near 1 is one heap doing the work, near 1/n a band whose windbreaks overlap), then the per-heap credit against one heap's own labour, then every trial the run closed re-read at the end, and finally **every candidate window scored against the truth** — each heap's own rate over its whole standing life — for both readings (`total` inside the window against the whole labour, `rate` inside the window against the life rate). Session 148: 150 days, 38 trials, **5 worth** under the old reading against **19 of 38 that really paid**; 40 heaps scored, the 3-day **total** reading right **27.0 %** of the time (27 false negatives) and the 3-day **rate** reading **91.9 %** (1 false positive, 2 false negatives) |
 | `npx tsx scripts/heap-sheet.mts` | **what a raised heap looks like at the map's own scale, drawn by the shipped painter**: takes the masses an invented rule really carries (`STRUCTURE.MATTER_MIN_KG`…`MATTER_MAX_KG`), measures each with `heapBaseM` / `structureHeightM` from `@ais/world` and paints it with the game's own `paintHeap`, at 1× and at the follow zoom, beside the slab the same mass used to be drawn as (the replaced formula, quoted from `4cf79de^` and imported by nothing). Needs a dev server (`AIS_WEB_URL`, default `http://127.0.0.1:5173/`) because the drawing runs in a real browser; writes `docs/verification/heap-shape-145.png`. Session 145: 400 kg → **0.52 m on a 1.50 m base (18.8 px at 1×)**, 9 600 kg → **1.51 m on 4.32 m (54.4 px)**, against an adult 64 px; the old slab over a claimed 12 m base: **0.01–0.15 m (0.2–5.5 px)** |
 | `npx tsx scripts/measure-ideas.ts --days 200 --seeds 1234,7` | the S3 gate measured: ideas conceived, copied, adopted, forgotten, lost and **rediscovered** over simulated time, gateway off (`--step 0.05` runs at the deployment's own tick) |
 | `npx tsx scripts/measure-demography.ts --days 3000 --seeds 1234,42,7,99,5,13 --sample 200 --step 8` | who is alive and why not: births and deaths by cause, the age structure, how many women could conceive, and **which way each fat reserve moved** — the number that proved the band was spending its fertility once (session 29). Since session 114 it also prints `camp`: where the band holds its ground, how many days it has held it, how many grounds the run has used and the share of the ground already picked. **Since session 122** it prints the dead by cause *and band* (infant/child/adult, mean age), the exact `conceived` count, the pool a birth can come from (`adultWomen`, `fertileWomen`), the stores as stress (`thirsty`, `emergencyWater`, `hungry`, `thin`) and the run's own totals (`startAlive`, `bornInRun`, `diedInRun`, `bodiesHeld`, `everLived`). The heavy runs are dispatched on CI, never locally: `gh workflow run measure-demography.yml -f days=1000 -f sample=100 -f step=4` (one runner per seed, artifact kept 30 days) |
@@ -1639,6 +1640,41 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 148 judged a heap on the rate its lee pays, over the life a heap really has, instead of
+three days against a whole day of labour (2026-12-11) — verified on the game host (third tier of
+§7): typecheck `EXIT=0` on the seven projects, the whole `packages/world` suite `55 files / 722
+tests / 0 failed / 3 470.50 s`, and the four server files this change reaches `54 tests / 0
+failed`; CI still billing-refused (`48624970372` on `72762ff`: every job `failure` in 4 s with 0
+steps).**
+D65 taught the world to *propose* a windbreak from a measured burden and left the **verdict** on
+the wrong yardstick: `settleRaisingTrial` compared the warmth a heap booked inside its three-day
+window against the **whole** fuel its hours cost, i.e. it asked a capital good to repay itself in
+three days. **Measured first** (`scripts/measure-lee.ts`, new this session, seed 1234, 150 days,
+gateway off): **38 trials closed, 5 worth the hours; read again at the end, 19 of those same 38
+(52.8 %) had returned more warmth than their hours cost** (median **30 kcal** booked at the
+verdict, **650** by the end, against a heap's labour of **703**). Two defects were separated and
+only one was the culprit: the **attribution** — a body in a lee is paid for by the heap with the
+largest shelter, never a sum — was measured and **kept** (39 heaps, 1–4 reaching a body, winner's
+share **0.52–0.74**, 17–18 of 18 bodies in a lee at every sample; each heap is the winner
+somewhere); the **window against the life** was the defect and is fixed. `leePaysForItsHours`
+(`structure.ts`) is now the one expression: the warmth booked **per day the heap stood** against
+its labour spread over `STRUCTURE.LIFE_DAYS` (**120**, a season — a **declared assumption**, since
+nothing erodes a mound yet, and a parameter precisely so that erosion can replace it), with
+`STRUCTURE.MIN_WINDOW_DAYS` (**1**) under the divisor so a displaced trial is never made generous
+by measuring five minutes. The trial event now carries `windowDays` and `lifeDays`. **Measured
+after** (same seed and run): **38 trials, 33 worth / 5 not** — the loss branch still fires — and,
+scored against the truth the run itself can tell (each heap's own rate over its whole standing
+life; 40 heaps, 35 worth, mean standing life 20 days): the 3-day **total** reading was right
+**27.0 %** of the time (**27 false negatives**), the 3-day **rate** reading **91.9 %** (1 false
+positive, 2 false negatives); 7 days 94.3 %, 14 days 100 % of 27 — the window was kept at three
+days because a season is what the world can wait. **400-day demography on the fixed tree** (seed
+1234, gateway off): **18 → 19 alive, 1 birth, 0 deaths, 70 heaps**, the rule adopted early (**61
+heaps in the first 100 days, 44 worth**) and no longer raised once the camp's ground is picked
+0.38–0.41. Decision **D66**; unit 5's clause (a population curve) stays open. The **save path**
+was audited in the same session and **kept, priced**: 79 ms per `JSON.stringify` of the 11.5 MB
+hot state on a cadence bounded by `WRITE_BUDGET_MB_PER_DAY` is **≈ 0.013 % of a core** and changes
+no observable behaviour. **No deploy** (CI billing-refused): what is proven is what the tree does.
+
 **Session 146 closed the seed-fragility of the windbreak: the lee is proposed from the heat the
 air has actually taken, against the heap's own labour (2026-12-10) — verified on the game host
 (third tier of §7): typecheck `EXIT=0` on the seven projects, whole suite `139 files / 1 440
@@ -2367,8 +2403,12 @@ host itself.
   `bodyView` carries `techniqueCount`, and the list is read from
   `GET /api/world/body/:id/sheet` when a sheet is opened. What the rule **does not yet
   touch**, declared: the **`JSON.stringify` of the 11.5 MB hot state on every save
-  (79 ms)** is now the largest single cost and is not optimised. It is the next unit in
-  this area.
+  (79 ms)** is now the largest single cost and is not optimised. **Session 148 audited it and
+  kept it, priced** (D66): a save is written every `WORK.SAVE_SECONDS` (10) and no faster than
+  `WRITE_BUDGET_MB_PER_DAY` (1 024) allows, so at the cadence the world really keeps the stringify
+  is **≈ 0.013 % of a core**, and no observable behaviour changes if it is made faster — the
+  standing rule bites on work that produces nothing *anyone can see*, and this work produces the
+  snapshot. It becomes a unit when a save is measured to block a tick.
 - **Unit 5's clause is not met, and the mechanism behind it fires on two seeds of three**
   (declared 2026-12-09, session 140). On the re-drawn bands (8 arms × 1 000 simulated
   days) the mind raises heaps on seeds 1234 and 20260101 — 57 and 15 standing against **0**
@@ -2390,6 +2430,13 @@ host itself.
   heap in 1 000 days, raises its first on day 50** and stands 15 by day 110 (median 1.38 m).
   What stays open is unit 5's clause itself, the population curve, which no run has yet
   shown: the 1 000-day eight-arm matrix is to be re-run on this tree.
+  **Session 148 closed the verdict the other half of the same mechanism was reading wrongly**
+  (D66): the trial compared a heap's three-day warmth against its whole labour, so it rejected
+  **27 of 37 heaps (73 %) that their own whole life says paid** — measured on seed 1234, 150 days:
+  38 trials, 5 worth the hours, 19 that really paid; scored against each heap's own rate over its
+  standing life, the old reading was right **27.0 %** of the time and the rate reading **91.9 %**.
+  The band now keeps a technique that works, and on a 400-day run the same seed goes **18 → 19
+  alive, 1 birth, 0 deaths, 70 heaps**. The curve is still not shown.
 - **A newborn has no thermoregulation of its own** (declared 2026-12-09, session 140, a
   hypothesis with numbers). On seed 1234's quiet arm, **three infants died of hypothermia
   on day 800** (mean age 1.1, energy 0.58–0.83): a body that cannot walk, in a cold hour,

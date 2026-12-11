@@ -8184,3 +8184,102 @@ this area and is not measured here.
   `bf5d90924a40`; what is proven here is what the **tree** does (D64's rule), not what the site
   serves. The next green CI run owes the deploy of `37c585d` + this tree and the four
   §"Beautiful graphics" screenshots.
+
+### Session 148 — a heap is a capital good: the trial reads a rate, not three days against a whole labour (2026-12-11)
+
+- **Unit of work.** A defect in the verdict of D65's mechanism, measured before it was touched.
+  `settleRaisingTrial` (`packages/world/src/body.ts`) compared the warmth a heap booked inside
+  `STRUCTURE.LEE_TRIAL_DAYS` (3) against the **whole** fuel its hours cost
+  (`saved ≥ cost × LEE_WORTH_RATIO`). A heap is spent once and returns warmth every hour it
+  stands, so that asks it to repay itself in three days. Files touched:
+  `packages/world/src/structure.ts` (`leePaysForItsHours`, new), `packages/world/src/body.ts`
+  (`settleRaisingTrial` reads elapsed days; the trial event carries `windowDays` and `lifeDays`),
+  `packages/world/src/params.ts` (`STRUCTURE.LIFE_DAYS` **120**, `STRUCTURE.MIN_WINDOW_DAYS`
+  **1**, both with their reasoning), `packages/world/test/structure.test.ts` (a new block of two
+  tests and the assertions on the window in the existing verdict test; one existing test's labour
+  re-priced so it still proves what it proved), new `scripts/measure-lee.ts`, and the docs.
+- **Measure before** (`npx tsx scripts/measure-lee.ts --seed 1234 --days 150 --sample-hours 6`,
+  gateway off, 18 bodies, seed 1234):
+
+  | day | alive | heaps | bodies in a lee | reach histogram | winner's share | heaps past their labour |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 10 | 18 | 4 | 16 | 1:100 % | 1.00 | 50 % |
+  | 20 | 18 | 27 | 16 | 1:6 % 2:25 % 3:69 % | 0.58 | 19 % |
+  | 30 | 18 | 35 | 18 | 1:22 % 2:11 % 3:61 % 4:6 % | 0.74 | 46 % |
+  | 150 | 18 | 39 | 17 | 2:12 % 3:53 % 4:35 % | 0.52 | 46 % |
+
+  39 heaps, a heap's labour **703 kcal**, **18 (46.2 %)** booked at least their labour; **36 trials
+  closed, 5 worth the hours, 31 not**; **paid by the end of the window 5 (13.9 %), paid by the end
+  of the run 19 (52.8 %)**; median **206 kcal** booked at the verdict, **886** by the end. The
+  attribution was measured in the same run and cleared: a body in a lee is reached by 1–4 heaps,
+  the winner's share of the summed shelter is **0.52–0.74**, and every heap is the winner for
+  somebody — **kept**.
+- **Measure after**, same seed and window (the scoring table is new in the harness: each heap's
+  **own rate over the whole time it stood**, against its labour over `LIFE_DAYS`, is the truth the
+  run can tell; 40 heaps scored, **35 worth by their own life**, mean standing life **20 days**):
+
+  | window | reading | judged worth | right | false + | false − | accuracy |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 3 days | total (before) | 5 | 10 | 0 | 27 | **27.0 %** |
+  | 3 days | **rate (now)** | 31 | 34 | 1 | 2 | **91.9 %** |
+  | 7 days | total | 6 | 11 | 0 | 24 | 31.4 % |
+  | 7 days | rate | 28 | 33 | 0 | 2 | 94.3 % |
+  | 14 days | rate | 23 | 27 | 0 | 0 | 100 % (of 27) |
+
+  The run now closes **38 trials, 33 worth / 5 not** — the loss branch still fires, so adoption
+  cannot be won by construction — stands **41 heaps**, and the credit is unchanged in shape
+  (24 heaps under their whole labour, 17 over: the rate verdict never pays a heap for warmth it has
+  not booked).
+- **Demography, 400 days, seed 1234, gateway off** (`scripts/measure-demography.ts --days 400
+  --seeds 1234 --sample 100`): **18 → 18 → 18 → 19 alive**, **1 birth**, **0 deaths**, heaps
+  **0 → 61 → 67 → 70**; the rule is adopted in the first window (**61 raised, 44 worth, 16 costly**)
+  and stops once the camp's ground is picked (0.38–0.41); stores healthy (reserve 0.95–1.00,
+  energy 0.67–0.77, water 0.80–0.90, 1–7 hungry, 0 thin, 0 emergency thirst), camp held 300 days on
+  one ground.
+- **Also audited, verdict recorded** — the **save path**: `JSON.stringify` of the 11.5 MB hot state
+  costs **79 ms** (session 144's measurement, unchanged), written every `WORK.SAVE_SECONDS` (10)
+  and no faster than `WRITE_BUDGET_MB_PER_DAY` (1 024) allows: at that cadence it is **≈ 0.013 % of
+  a core** and optimising it changes no observable behaviour, so the standing rule does not call it
+  a defect. **Kept, priced, out of the milestone order.**
+- **Gate, on the game host** (third tier of README §7 — CI billing-refused, run `48624970372` on
+  `72762ff` refused in **4 s with 0 steps**, the same signature as every run since `48137510087`):
+  `node:22-bookworm-slim`, `--cpus=2 --memory=2600m`, the working tree synced to
+  `/storage/build/ais148`, never the stack (whose world was read but not touched). `npm ci`
+  **exit 0**; `npm run typecheck` **`EXIT=0` on the seven projects**;
+  `npx vitest run packages/world/test/structure.test.ts packages/world/test/ontology.test.ts`
+  → **2 files / 69 tests / 0 failed**; the **whole `packages/world` suite**
+  (`npx vitest run packages/world`) → **`55 files / 722 tests / 0 failed / 3 470.50 s`**
+  (transform 8.96 s, collect 174.55 s, tests 5 692.74 s), nothing adapted — a read-through of the
+  run's log shows no `×` (the single `×` character it contains is the phrase *"the 3×3 mean of the
+  world gradient"*); and the four server files this change reaches —
+  `apps/server/test/{invent,persistence,sim}.test.ts` **14 / 11 / 22 tests** plus
+  `digest.test.ts` **7 tests** in a second container at `--cpus=4` (the vitest worker's
+  `onTaskUpdate` RPC times out at two CPUs — the known harness limitation of session 136, not a
+  red assertion) → **54 tests / 0 failed**.
+- **Audits on this tree.**
+  - **Sandbox** — `objective` 0, `quest`/`mission` **0 as words** (the 502/36 substring hits are
+    `question(s)`), `victory` 0, `achievement` 0, `level up` 0, `campaign` 0, `chapter` 0,
+    `defeat` **1** (`body.ts:4032`, *"the order was defeated by a reflex"*), `game over` **1**
+    (`apps/web/src/ui/extinct.ts:4`, a comment saying a dead band is *not* one), `unlock` **1**
+    (`app.ts:1268`, *"no rank that unlocks a conversation"*), `score` **42**, every one either the
+    deterministic **spawn** suitability metric (`types.ts:37`, `App.tsx:652`) or an explicit *"not
+    a score"* statement (`Memories.tsx:15`, `Drawers.tsx:290`, `sim.ts:1473`, `app.ts:1065`) or the
+    gateway's own health grading (`packages/mcp`). No state machine ends the world; the only UI
+    this session touches is a stat row's data source.
+  - **Idle run** — nobody logged in, read from the **deployed** world (this tree is not deployed):
+    tick **277 546.80 → 277 548.85** in 20 s, digest `a8e680fc0719f723 → 8c6153e4c78101ef`,
+    `paused: false`, chronicle **30 717 events** against the **30 043** session 146 read — the world
+    produced 674 events on its own since.
+  - **Cap** — `populationCap`/`MAX_ENTITIES`/`MAX_BODIES`/`MAX_POPULATION`/`MAX_EVENTS`/
+    `MAX_CONCEPTS`: **0**. The `MAX_*` names present are physical bounds (`MAX_TILES` 60, `MAX_M`,
+    `MAX_STEP_MINUTES`, `MAX_CHARS`…) and none of them is applied to the simulated state. This
+    session adds **no** bound at all: `LIFE_DAYS` and `MIN_WINDOW_DAYS` are arithmetic on a trial,
+    and the heap's records stay in the state, the snapshot and the digest.
+  - **2D isometric** — runtime `three`/`babylon` imports: **0**; the map is `pixi.js` over WebGL2
+    (`apps/web/src/render/world.ts:3`). No renderer, camera, projection or sprite was touched.
+  - **Scale** — `HUMAN_HEIGHT_PX` **64**, `MIN_HUMAN_PX` **28**, `bodyScreenPx()` unchanged;
+    nothing in this session touches a sprite's size, the camera or the population on screen.
+- **Not deployed.** CI is billing-refused, so no image was built and GHCR `:latest` still serves
+  `bf5d90924a40`; what is proven here is what the **tree** does (D64), not what the site serves.
+  The deploy of `37c585d` + this tree and the four §\"Beautiful graphics\" screenshots stay owed by
+  the next green CI run.
