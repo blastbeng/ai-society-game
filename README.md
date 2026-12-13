@@ -2405,7 +2405,8 @@ host itself.
 - **An ask to the band is drawn but not yet photographed, and this session's gate is a local one**
   (declared 2026-12-13, session 149). The construction channel of §"The player in the world" now
   exists (a `WorkOrder` record, the `build` entry of the context menu, the `BuildForm`, the marker on
-  the map), but **CI is billing-refused** (`48624970372` refused in 4 s with 0 steps) and no image was
+  the map), but **CI is billing-refused** (this commit's own run `49138286771` refused in 3 s with 0 steps, annotation *"The
+  job was not started because recent account payments have failed…"* — the same refusal as sessions 143–148) and no image was
   built, so the deployed site still serves `bf5d90924a40` and the art gate for the new marker and form
   — a screenshot at 1600×1000 and 390×844, default and follow zoom, checked against the style bible —
   has **no site to be taken on**. The baseline this session is therefore a **declared local one**:

@@ -8341,7 +8341,8 @@ this area and is not measured here.
   - **Idle** — the world's own chronicle grows with nobody acting (session 146/148 readings on the
     deployed instance, unchanged by this tree: a tick is not required to prove it again here); what
     this unit adds is that the hand's own record appears **only when a hand acts**.
-- **Gate, on this host** (CI billing-refused, `48624970372` refused in 4 s with 0 steps; the
+- **Gate, on this host** (CI billing-refused — this commit's run `49138286771` refused in 3 s with 0 steps, annotation *"The job was
+  not started because recent account payments have failed…"*, the same refusal as sessions 143–148; the
   fallback build host was not reachable this session, so the tier is the developer host, **declared**):
   `npx tsc -p packages/world --noEmit`, `-p apps/server`, `-p apps/web` → **`EXIT=0`**; the four
   touched suites `npx vitest run packages/world/test/orders.test.ts apps/server/test/player.test.ts
