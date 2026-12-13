@@ -8353,3 +8353,53 @@ this area and is not measured here.
   `bf5d90924a40`; the ask's marker on the map and the new form therefore have **no screenshot** yet,
   which is declared in README §8 as owed by the next green CI run (D64's rule: what is proven is
   what the tree does).
+
+## Session 150 — why the CI stopped, the fallback build at `b1a77e4`, and the reading that lied (2026-12-13)
+
+The session asked *why is CI no longer working?* — and the answer was billing, not the tree.
+
+| Reading | Value |
+| --- | --- |
+| last green CI run of record | `2804e4aa`, **2026-12-08 05:21Z** |
+| every run since | `completed / failure` in **3–5 s**, `runner_id: 0`, **0 steps executed**, `build`/`images` skipped |
+| the check-run annotation on each job | *"the job was not started because recent account payments have failed or your spending limit needs to be increased"* |
+| tested on six separate runs across 2026-12-09 → 2026-12-13 | the same annotation (runs `48281993981`, `48294314520`, `48434730962`, `48452120385`, `48624970372`, `49138286771`) |
+| scope of the meter | **per billing account**, one included-compute pool shared by every private repository; the spending limit is account-wide; public repositories stay free |
+
+Build at `b1a77e4` on the **fallback build host (§7)**, native x86 → `linux/amd64`, CI's own commands:
+
+| Step | Result |
+| --- | --- |
+| `npm ci --no-audit --no-fund` | 271 packages |
+| `npm run typecheck` (7 projects) | **`EXIT=0`**, 9 s |
+| `npx vitest run` | **144 files / 1 559 tests / 0 failed / 267.42 s** |
+| `git status --porcelain --untracked-files=all` after the suite | **empty** (the CI job's own assertion) |
+| `npm run build` | web `assets/index-Bxf2el8x.js` **1 215.98 kB (gzip 378.57 kB)**; server **3 026 259 B** |
+| images pushed | `sha-b1a77e46…` **and** `:latest`, both halves, `revision` = HEAD, `arch=amd64`, `node v22.24.0`, `rclone v1.76.1` |
+| `scripts/deploy.sh` (unchanged) | revision `bf5d90924a40` → **`b1a77e4655f2`**, `/api/health {"ok":true,"version":"0.1.0","db":"ok","worlds":1}` |
+| the world after the restart | **not reset**: tick **320 384.35 → 320 462.65**, events **36 727 → 36 734**, same seed, same spawn |
+| served bundle on the site | `assets/index-Bxf2el8x.js` — the artifact this build produced |
+| live cost, no screen open | **5.16 % / 5.42 % / 6.16 %** of one core, one **43.25 %** spike at a save; RSS **426 MiB** (host: Pentium N3710, load 2.57) |
+
+**The regression that was not there.** A first reading of `/api/status` looked like a 50× slowdown
+after the deploy (its `tick` standing still, moving +1.0 per 10 s). Two controlled runs on **the same
+world copy** — `sha-bf5d909…` and `sha-b1a77e46…` — with the minds off **and** with the deployment's
+own `LITELLM_*` credential:
+
+| Run | CPU | RSS |
+| --- | --- | --- |
+| `bf5d909` (previous image), no key | 1.03 % → 0.19 % → 0.27 % | ~173 MiB |
+| `b1a77e4` (this image), no key | 0.49 % → 0.17 % → 0.24 % | ~176 MiB |
+| `bf5d909` with the deployed key | 1.26 % → 0.30 % → 0.34 % → 0.18 % | 181 → 207 MiB |
+| `b1a77e4` with the deployed key | 0.28 % → 0.32 % → 0.51 % → 0.18 % | 180 → 197 MiB |
+
+No difference, and neither is heavy: the deploy did not slow the world. The freeze was the
+**reading**: `/api/status` calls `store.getInitialWorld()` — the `worlds` row written by the last
+**save** — while the ticker advances `rt.row`. Probed in a copy of the deployed bundle, at the
+ticker itself (the probe inserted at the top of the interval callback, `counter`/`runtimes`/`row.tick`
+printed on every call): **one callback every 250 ms, `runtimes` 1, `paused` 0, `tick` advancing
+0.05 simulated minutes per call — i.e. 0.2 min/s, exactly `WORLD.SIM_MINUTES_PER_REAL_SECOND`** —
+while the HTTP endpoint stood still at `320 557.79996142763` for 24 s and then jumped to
+`320 565.84996142576`. A CPU profile of the same runtime over 367 s: **98.29 % idle**, the rest
+`fbm`/`fieldParts`/`makeTile` (terrain), `processChunkSync` (zlib), `getWorld`/`saveWorld`
+(SQLite) — the tick itself nowhere near the top. Declared in README §8, next unit (D66).

@@ -11111,6 +11111,47 @@ tracker, and a world nobody touches holds none (`sim.test.ts` pins `orders: []` 
 content: the form lists the Codex's own raising ideas by their world word or by the mass they move,
 and an empty Codex answers with an empty state, not with a catalogue.
 
+**D66 — when Actions refuses to *start*, the gate is the fallback host and the deploy is the owner's
+word (binding, 2026-12-13, session 150).** The session opened as a question — *why is CI no longer
+working?* — and the answer was not the tree. Every job of every run since **2026-12-08 09:24Z** is
+`completed / failure` in **3–5 s with `runner_id: 0` and zero steps**, and the check-run annotation
+says it in one sentence: *"the job was not started because recent account payments have failed or
+your spending limit needs to be increased"*. GitHub meters Actions **per billing account, not per
+repository**: the included compute is one pool shared by every private repository the account owns
+and the spending limit is account-wide, while public repositories stay free — so this project's CI
+can be refused while the same account's other work runs. The last green run of record is
+`2804e4aa` (2026-12-08 05:21Z); sessions 130–149 lived on declared local tiers because of it. The
+owner then asked for the build on the **fallback build host (§7)** and for the deploy, which is the
+path the README declares for a *refusal* and the one session 141 already walked once.
+
+- **The build, with CI's own commands, at the commit on `main`** (`b1a77e4`), natively
+  (x86 → `linux/amd64`, no QEMU): `npm ci` 271 packages, `npm run typecheck` **EXIT=0 across the
+  seven projects**, `npx vitest run` **144 files / 1 559 tests / 0 failed / 267.42 s**, the checkout
+  **clean** after the suite (the CI job's own assertion, run by hand), `npm run build` →
+  `assets/index-Bxf2el8x.js` **1 215.98 kB (gzip 378.57 kB)** and the server bundle **3 026 259 B**.
+  Both images built and pushed as `sha-b1a77e46…` **and** `:latest`, revision label = HEAD, then
+  pulled back and inspected: `amd64`, revision = HEAD, bundle present, `node v22.24.0`,
+  `rclone v1.76.1`.
+- **The deploy, unchanged** (`scripts/deploy.sh`, the systemd unit): `bf5d90924a40` →
+  **`b1a77e4655f2`**, `/api/health{"ok":true}`, the served bundle matches the build, and the world
+  was **not reset** (tick 320 384 → 320 462, events 36 727 → 36 734). Live cost, no screen open:
+  **5–6 % of one core**, RSS **426 MiB** (host: Pentium N3710, 4 weak cores, many neighbouring
+  containers).
+- **The regression that was not there.** A first reading of `/api/status` suggested the world had
+  slowed ~50× after the deploy. It had not. Two controlled runs on the same world copy — the
+  previous image `sha-bf5d909…` and this one — with the minds off **and** with the deployment's own
+  `LITELLM_*` credential: **0.2–0.5 % of a core each**, no difference. The freeze was a *reading*
+  defect, now declared in README §8: `/api/status` reads `store.getInitialWorld()`, the row of the
+  last **save**, not the advancing `rt.row`, so its `tick` stands still between saves and then
+  jumps; a copy of the deployed bundle, probed at the ticker, advanced **0.05 simulated minutes every
+  250 ms (the documented 0.2 min/s)** the whole time. The fix is small and changes the endpoint's
+  meaning, so it is the next unit rather than a patch in a deploy session.
+- **What this does not licence.** It is not a CI run, it does not make a red CI green, it does not
+  skip the suite, and it does not move GHCR off the source of a deployed image. The default stays
+  **CI → GHCR → deploy**; a session that meets a *refusal* reproduces the commands on the fallback
+  host and says "verified on the fallback host", and reaches for the same deploy only on the
+  owner's explicit word.
+
 *Verified* (declared local tier this session — CI billing-refused, `48624970372`): typecheck
 `EXIT=0` on `packages/world`, `apps/server`, `apps/web`; the four touched suites `64 tests /
 0 failed`, and `66` after `releaseOrders`. The proof of the mechanism is a scenario: a body holding

@@ -707,6 +707,31 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   [`MEASURE.md`](./MEASURE.md#session-140--a-band-is-a-sample-of-a-population-not-one-of-a-handful-of-templates-2026-12-09).
   The baseline of record is still the last green CI run; nothing here is a substitute
   for it, and the block is on the owner's account, not on the tree.
+- **2026-12-13 (session 150): CI is still refused — it is the account, not the tree — and the
+  owner asked for the build on the fallback build host and for the deploy.** The run on
+  `b1a77e4` (`49138386133`) is the same refusal as every run since 2026-12-08: `typecheck` and
+  the four `test` shards `completed / failure` in **5 s with no step executed**, `build` and
+  `images` skipped, and the annotation on each job is *"the job was not started because recent
+  account payments have failed or your spending limit needs to be increased"*. Actions is
+  metered **per account, not per repository** — the included minutes are one pool shared by
+  every private repository the account owns, and the spending limit is account-wide — so a
+  private project's CI can stop while the same account's public repositories keep running. The
+  last green run of record is still `2804e4aa` (2026-12-08 05:21Z).
+  The build was therefore reproduced on the **fallback build host (§7)** with CI's own commands,
+  natively (x86 → `linux/amd64`, no QEMU), at the commit on `main`: `npm ci` 271 packages,
+  `npm run typecheck` **EXIT=0 on all seven projects** (9 s), `npx vitest run` **144 files /
+  1 559 tests / 0 failed / 267.42 s**, the tree **clean** afterwards (the CI job's own assertion),
+  `npm run build` → web `assets/index-Bxf2el8x.js` **1 215.98 kB (gzip 378.57 kB)** and the
+  server bundle **3 026 259 B**. Both images were built and pushed to GHCR as
+  `sha-b1a77e46…` **and** `:latest`, with `org.opencontainers.image.revision` = HEAD; pulled
+  back and checked: `arch=amd64`, revision = HEAD, server bundle present, `node v22.24.0`,
+  `rclone v1.76.1`. The deploy then ran **unchanged** (`scripts/deploy.sh`): revision
+  `bf5d90924a40` → **`b1a77e4655f2`**, `/api/health {"ok":true,...}`, the served bundle
+  `assets/index-Bxf2el8x.js`, and **the world was not reset** (tick 320 384 → 320 462, events
+  36 727 → 36 734). Live cost on the deploy host, no browser open: **5–6 % of one core**
+  (a 43 % spike at the save), RSS **426 MiB**. This is not a CI run and does not make a red CI
+  green: the default stays **CI → GHCR → deploy**, and the exception is recorded (D66) so no
+  later session repeats it by habit.
 
 ## 3. Environment
 
@@ -2381,7 +2406,7 @@ Two machines and one registry; the registry is the only place they meet.
 | Host | Address | What it is for | State (2026-12-02) |
 | --- | --- | --- | --- |
 | CI + registry | GitHub Actions (`.github/workflows/ci.yml`) and `ghcr.io/blastbeng/ai-society-game-{server,web}` | typecheck, the whole suite, the bundles, the `linux/amd64` images and their boot check; publishes `sha-<commit>` and `:latest` | the only place anything is built or tested (session 101) |
-| game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | pulls `:latest` from GHCR and runs the two containers under `docker-compose@ai-society-game`, publishing `18090` | reachable; carries session 101 |
+| game host | `root@192.0.2.10` — LibreELEC, hostname `gamehost` | pulls `:latest` from GHCR and runs the two containers under `docker-compose@ai-society-game`, publishing `18090` | reachable; carries `b1a77e4655f2` (session 150) |
 | model gateway | `LITELLM_BASE_URL` | the only exit for every LLM call | see `Admin → LLM` |
 | workstation | wherever the session runs | writing code, `git`, `scripts/deploy.sh`, the `measure-*.ts` harnesses, screenshots | aarch64 and slow on purpose: it never builds an image and never runs the suite |
 | fallback build host (2026-12-08) | **not written here on purpose** — the address and account are in `aiderdesk_ai-society-game_memory` / `aiderdesk_global_memory` and in persistent memory | reproduces exactly what CI runs (`npm ci`, `typecheck`, the whole suite, the bundles, the two `linux/amd64` images) **when GitHub Actions refuses to start jobs** (billing, limit, quota, outage); the result is reported as "verified on the fallback host", never as CI | reachable; used for the first time on 2026-12-08 when the account's Actions minutes stopped being honoured; ssh rate-limits repeated connections (one session + log, poll sparingly) |
@@ -2402,6 +2427,19 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **`/api/status` reports the world as it was last *saved*, not as it is** (found 2026-12-13,
+  session 150; not fixed here). The handler reads `store.getInitialWorld()` — the row of `worlds`
+  written by the last save — while `rt.row` is the row the ticker is advancing, so its `tick`
+  stands still between two saves and then jumps: measured on the live world, **frozen at
+  `320 557.80` for 24 s and then `+8.05`**, while the same runtime's own ticker (probed in a copy
+  of the deployed bundle) advanced **0.05 simulated minutes every 250 ms — the documented
+  0.2 min/s of `WORLD.SIM_MINUTES_PER_REAL_SECOND`**, smoothly, the whole time. Nothing in the
+  simulation is slow: the reading is. `scripts/deploy.sh`, the smoke checks and the idle-run
+  readings all print this endpoint, so a pace measured from it is a lower bound of the saved
+  cadence and never the live clock; the header is unaffected (it reads the socket). The fix is a
+  one-line read of `runtimes.get(...).row` — and the deploy gate's own `tick`/`digest` line becomes
+  a real reading — but it also changes what the endpoint means, so it is a unit of its own, with
+  the deploy script's output re-measured (next unit).
 - **An ask to the band is drawn but not yet photographed, and this session's gate is a local one**
   (declared 2026-12-13, session 149). The construction channel of §"The player in the world" now
   exists (a `WorkOrder` record, the `build` entry of the context menu, the `BuildForm`, the marker on
@@ -2415,6 +2453,9 @@ host itself.
   asks for, and the whole suite was not re-run on this host. The release pass the session added
   (`releaseOrders`) was found by auditing the unit itself: a request booked to a taker that put the
   work down is nobody's again. The next green CI run owes the deploy and the screenshots (D64).
+  **Superseded in part on 2026-12-13 (session 150):** the site now serves `b1a77e4655f2`, so the
+  marker and the `BuildForm` **do** have a deployed site again and the art gate for them can be
+  taken there (README §2, D66); what is still owed is the shot itself, not the place to take it.
 - **The game must stay lightweight and well optimised** (standing rule, dated 2026-12-09,
   session 141; the architectural statement is in `project_vision.md` §"Session 141"). The
   world is a lifelong process on a small host that also runs the simulation, so **work that
