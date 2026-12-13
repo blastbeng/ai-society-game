@@ -41,6 +41,16 @@ export function refusalText(lang: Lang, err: unknown, fallback?: string): string
       return t.errNotYours;
     case 'TOO_MANY_FIRES':
       return t.errTooManyFires;
+    case 'NO_IDEA':
+      return t.errNoIdea;
+    case 'NOT_A_RAISING':
+      return t.errNotRaising;
+    case 'NO_GROUND':
+      return t.errNoGround;
+    case 'TOO_MANY_ORDERS':
+      return t.errTooManyOrders;
+    case 'ORDER_ANSWERED':
+      return t.errOrderAnswered;
     case 'NO_FUEL':
       return t.errNoFuel;
     case 'WET_GROUND':

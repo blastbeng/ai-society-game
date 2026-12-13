@@ -36,10 +36,10 @@ import { seedAt, treeFrame, treeScale, treeSpecimen, undergrowthCount } from './
 import { followStep } from './follow';
 import { FPS_DEFAULT, createFrameMeter, fpsValue, tickerMaxFPS } from './framerate';
 import { decayAlpha, decaySinkPx, decayTint } from './decay';
-import { fireAt, forcingAt, shiftAt, type WorldHit } from './hit';
+import { fireAt, forcingAt, orderAt, shiftAt, type WorldHit } from './hit';
 import { bodyFrame, bodyKey, paintBody, paintBodyFootprint, poseFor, standingShadow, type BodyLook, type BodyPose } from './bodysprite';
 import { animalFrame, animalView, paintAnimal, type AnimalLook, type AnimalView } from './faunaart';
-import type { FaunaMarkView, StructureView } from '../types';
+import type { FaunaMarkView, OrderView, StructureView } from '../types';
 import { mapLight, mapTexelFor, paintChunkMap, type ChunkMap, type MapLight } from './farmap';
 import {
   BUILD_BUDGET_MS, KEEP_PX, MAX_ARRIVED, MAX_INFLIGHT, MIN_CHUNK_CACHE, PREFETCH_PX,
@@ -1033,6 +1033,14 @@ export class WorldEngine {
   private shifts: readonly GroundShift[] = [];
   /** The ground this engine is drawing, by content: the caches are keyed by it. */
   private shiftsSig = '';
+  /**
+   * The requests a hand has left on the ground, as the server's state hands them
+   * over. A request is state, not decoration: it is drawn where it stands so the
+   * player can read the ask the band has not yet answered, and taken back there.
+   */
+  private orders: readonly OrderView[] = [];
+  /** The requests this engine is drawing, by content, for the same reason. */
+  private ordersSig = '';
   /**
    * A number that changes when the ground changes. A chunk generated for an
    * older ground must not be built: it would draw a landscape the water and the
@@ -2219,6 +2227,27 @@ export class WorldEngine {
   }
 
   /**
+   * Take the requests a hand has left on the ground (S10).
+   *
+   * Diffed by content, exactly as the air and the ground are: every state poll
+   * hands a fresh list of the same records, and redrawing on a reference change
+   * would repaint the preview overlay every few seconds. The markers ride the
+   * same `previewGfx` layer the hand's own previews use, so an ask and the act
+   * that answers it are drawn by one pass.
+   */
+  setOrders(orders: readonly OrderView[] | undefined): void {
+    const next = orders ?? [];
+    const sig = JSON.stringify(next);
+    if (sig === this.ordersSig) {
+      this.orders = next;
+      return;
+    }
+    this.ordersSig = sig;
+    this.orders = next;
+    this.drawForcePreview();
+  }
+
+  /**
    * Show where a hand is about to act: a ring on the ground at the tile the
    * camera is looking at, of the radius the perturbation will reach. `null`
    * clears it (and a planet-wide perturbation has no ring to draw).
@@ -2325,6 +2354,31 @@ export class WorldEngine {
       g.lineStyle({ width: 2, color: 0xffd9a8, alpha: 0.95 });
       g.moveTo(cx, cy);
       g.lineTo(cx + runX, cy + runY);
+    }
+    // The requests a hand has left on the ground (S10): a diamond where the ask
+    // stands and a small stake at its centre, so the ask reads as something
+    // planted at a place. Cool while nobody has taken it, warmer once a body has
+    // picked the work up of its own will — the marker shows the world's answer,
+    // it does not promise one. Drawn before the previews so an act the hand is
+    // weighing stands over the ask it is about.
+    for (const o of this.orders) {
+      if (o.structureId != null) continue;
+      const level = tileAt(this.seed, Math.round(o.x), Math.round(o.y), this.shifts).level;
+      const cx = isoX(o.x, o.y);
+      const cy = isoY(o.x, o.y, level) + TILE_H / 2;
+      const rx = TILE_W / Math.SQRT2;
+      const ry = TILE_H / Math.SQRT2;
+      const rim = o.takenBy != null ? 0x8fe3c8 : 0xf2c877;
+      g.lineStyle({ width: 6, color: 0x0b1622, alpha: 0.4 });
+      g.drawEllipse(cx, cy, rx, ry);
+      g.lineStyle({ width: 2.5, color: rim, alpha: 0.95 });
+      g.drawEllipse(cx, cy, rx, ry);
+      g.lineStyle({ width: 2, color: rim, alpha: 0.95 });
+      g.moveTo(cx, cy);
+      g.lineTo(cx, cy - TILE_H * 1.2);
+      g.beginFill(rim, 0.9);
+      g.drawCircle(cx, cy - TILE_H * 1.2, 3.5);
+      g.endFill();
     }
     const p = this.forcePreview;
     // The ring is where an act would land, not a layer of weather: hiding the
@@ -4715,6 +4769,7 @@ export class WorldEngine {
       fireId: fireAt(this.fires, x, y),
       shiftId: shiftAt(this.shifts, this.seed, x, y),
       forcingId: forcingAt(this.forcings, x, y),
+      orderId: orderAt(this.orders, x, y),
       clientX,
       clientY,
     };

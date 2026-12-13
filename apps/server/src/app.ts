@@ -291,6 +291,18 @@ const fireSchema = z.object({
 });
 
 /**
+ * A request for work: a place, and the idea the band already holds. The schema
+ * says only that both are there — whether the world has that idea, whether it
+ * raises anything and whether the earth will take it are answers of the act
+ * itself, with their own codes.
+ */
+const orderSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  idea: z.string().min(1).max(120),
+});
+
+/**
  * A storm a hand raises: a place, a strength, a radius and a life. The schema
  * says only that they are numbers — the ceilings are `PLAYER`'s, checked by the
  * act itself — and the path is not a parameter at all: the wind of the place
@@ -1039,6 +1051,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // the shelter the body layer reads on the tick. No kind is written in the
       // code — `kindId` is the id of the concept the world invented.
       structures: rt.sim.structures,
+      // The requests a hand has left on the ground (session 149): the world's
+      // answer so far — written, taken by a body, or answered by a heap — so the
+      // screen can show an ask where it stands and take back its own. They are
+      // state, and no request exists in a world nobody has touched.
+      orders: rt.sim.orders,
       // The place the world reports as current and every place it holds or has
       // left (S6): the ground a group keeps its life on, each with the world's
       // own dates. Since session 119 a world can hold more than one at once, so
@@ -1311,6 +1328,40 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       // A model is asked here, in a request, and the world is not waiting: the
       // tick keeps running, and the answer lands as memory and as history.
       return await player.speak(rt, req.user!, bodyId, parsed.data.words, parsed.data.lang ?? 'en');
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /**
+   * Ask the band for work — the hand's only way to build, and only what the
+   * world already knows how to raise. What is created is a **request** standing
+   * on the ground (`sim.orders`), never a structure: a body of the band answers
+   * it, of its own will, with its own hours, or the ask lapses.
+   */
+  app.post('/api/world/order', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const parsed = orderSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    try {
+      const result = player.commission(rt, req.user!, parsed.data);
+      applySavedWorld(store, rt);
+      return result;
+    } catch (err) {
+      return playerRefusal(reply, err, rt.row.id);
+    }
+  });
+
+  /** Take back an ask nobody has answered yet: its author, or an administrator. */
+  app.delete('/api/world/order/:id', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    const { id } = req.params as { id: string };
+    try {
+      const result = player.cancelOrder(rt, req.user!, id);
+      applySavedWorld(store, rt);
+      return result;
     } catch (err) {
       return playerRefusal(reply, err, rt.row.id);
     }

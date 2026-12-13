@@ -5,7 +5,7 @@ import {
   weatherCategory, windCompass,
   type ClimateField, type GroundMode, type WeatherCategory,
 } from '@ais/world';
-import type { FireLitView, ForcingView, ShiftView } from '../types';
+import type { ConceptView, FireLitView, ForcingView, ShiftView } from '../types';
 import type { GroundPreview } from '../render/world';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
@@ -730,4 +730,101 @@ export function FireForm({
       <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
     </div>
   );
+}
+
+/**
+ * A request for work — the hand's only way to build, and only out of an idea the
+ * world already holds.
+ *
+ * The form does not build and does not choose how: it names an idea the Codex
+ * shows (one whose rule raises matter) and a place, and leaves a **request**
+ * standing on the ground. Whether a body answers it — one close enough, that
+ * held that shape of idea and has nothing failing on it — is the band's, and the
+ * form says so. With no idea that raises anything there is nothing to ask, and
+ * the empty state says exactly that instead of an empty list.
+ */
+export function BuildForm({
+  lang, point, ideas, onChanged, onDone,
+}: ActCommon & { ideas: ConceptView[] }) {
+  const t = dict(lang);
+  const [pick, setPick] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  // Keep the choice valid while the list of ideas is replaced by a poll.
+  useEffect(() => {
+    if (ideas.length === 0) {
+      if (pick !== null) setPick(null);
+      return;
+    }
+    if (pick == null || !ideas.some((i) => i.signature === pick)) setPick(ideas[0].signature);
+  }, [ideas, pick]);
+
+  const chosen = ideas.find((i) => i.signature === pick) ?? ideas[0] ?? null;
+
+  const apply = async (): Promise<void> => {
+    if (busy || !chosen) return;
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const result = await api.commission({ x: point.x, y: point.y, idea: chosen.signature });
+      setMsg(t.buildDone
+        .replace('{x}', String(point.x))
+        .replace('{y}', String(point.y))
+        .replace('{matter}', String(result.plan.matterKg))
+        .replace('{height}', String(result.plan.heightM)));
+      setConfirm(false);
+      onChanged();
+    } catch (err) {
+      setMsg(refusalText(lang, err, t.buildRefused));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (ideas.length === 0) {
+    return (
+      <div className="act-form">
+        <p className="act-hint">{t.buildNothing}</p>
+        <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="act-form">
+      <p className="act-hint">{t.buildHint}</p>
+      <label className="act-row">
+        <span>{t.buildPick}</span>
+        <select
+          value={chosen?.signature ?? ''}
+          onChange={(e) => { setPick(e.target.value); setConfirm(false); setMsg(null); }}
+        >
+          {ideas.map((idea) => (
+            <option key={idea.signature} value={idea.signature}>{ideaName(idea)}</option>
+          ))}
+        </select>
+      </label>
+      <ConfirmButton confirm={confirm} busy={busy} label={t.buildApply} confirmLabel={t.buildConfirm} onAct={() => void apply()} />
+      {msg ? <div className="act-msg">{msg}</div> : null}
+      <button className="wide-btn ghost act-back" onClick={onDone}>{t.close}</button>
+    </div>
+  );
+}
+
+/**
+ * How an idea is named in the picker: the world's own word for it when it has
+ * one, and otherwise the matter it raises — never a name the engine invented.
+ */
+function ideaName(idea: ConceptView): string {
+  const word = idea.label?.trim() || idea.kind?.trim();
+  if (word) return word;
+  const effect = idea.effects.find((e) => e.op === 'create');
+  const kg = effect && effect.op === 'create' ? Math.round(effect.matterKg) : 0;
+  return `${kg} kg`;
 }

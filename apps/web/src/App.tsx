@@ -3,7 +3,7 @@ import { TALK, findSpawn, type BiomeId, type SpawnPoint } from '@ais/world';
 import { api, hashSeed } from './api';
 import type {
   BodyView, CampView, CollectiveView, ConceptView, FireView, ForcingView, GiftView,
-  FaunaMarkView, PickMarkView, PublicWorld, Session, ShiftView, StructureView, TalkView, WorldState,
+  FaunaMarkView, OrderView, PickMarkView, PublicWorld, Session, ShiftView, StructureView, TalkView, WorldState,
 } from './types';
 import type { FrameInfo, GroundPreview, PaintStroke } from './render/world';
 import { appendStrokeSample } from './ui/stroke';
@@ -143,6 +143,8 @@ export default function App() {
   const [herds, setHerds] = useState<FaunaMarkView[]>([]);
   /** The masses of matter the band has raised, from the authoritative state. */
   const [structures, setStructures] = useState<StructureView[]>([]);
+  /** The requests a hand has left on the ground, from the authoritative state. */
+  const [orders, setOrders] = useState<OrderView[]>([]);
   /** Bumped when an act changed the state: the poll reloads now, not in four seconds. */
   const [stateSeq, setStateSeq] = useState(0);
   const refreshState = useCallback(() => setStateSeq((v) => v + 1), []);
@@ -538,6 +540,12 @@ export default function App() {
     engineRef.current?.setStructures(structures);
   }, [structures]);
 
+  // The requests a hand has left on the ground are drawn where the state says
+  // they stand: an ask the band has not answered yet is part of the world.
+  useEffect(() => {
+    engineRef.current?.setOrders(orders);
+  }, [orders]);
+
   // The band, from the authoritative state. The tick stream carries it too;
   // this is the first snapshot after login and the recovery path if the socket
   // never opens (the world must be visible with the browser's socket blocked).
@@ -576,6 +584,10 @@ export default function App() {
           // taken off the ground and piled where a body put it. The drawer reads
           // them as the world's own quantities, never as a named object.
           if (Array.isArray(st.structures)) setStructures(st.structures);
+          // The requests a hand has left on the ground are state too: a request
+          // stands at a place until a body answers it or it lapses, and the map
+          // shows the ask where it stands.
+          if (Array.isArray(st.orders)) setOrders(st.orders);
         })
         .catch(() => { /* the map keeps the bodies it already has */ });
     };
@@ -1020,6 +1032,8 @@ export default function App() {
               user={user}
               frame={frame}
               bodies={bodies}
+              codex={codex}
+              orders={orders}
               forcings={forcings}
               ground={ground}
               fires={fires}

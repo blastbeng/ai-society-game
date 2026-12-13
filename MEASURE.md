@@ -8283,3 +8283,72 @@ this area and is not measured here.
   `bf5d90924a40`; what is proven here is what the **tree** does (D64), not what the site serves.
   The deploy of `37c585d` + this tree and the four §\"Beautiful graphics\" screenshots stay owed by
   the next green CI run.
+
+## Session 149 — the hand can ask the band for work, never for an invention (2026-12-13)
+
+- **Unit of work.** The clause §"The player in the world" leaves to *building*: the player may
+  commission only a construction **society has already invented**, and the inhabitants execute.
+  The map's context menu already offered `build` and had nothing behind it. Files touched:
+  `packages/world/src/orders.ts` (new, the `WorkOrder` record and its pure passes),
+  `packages/world/src/body.ts` (decision step 3d, `setOrders`/`offeredWork`/`takeOrder`/`lapseOrder`/
+  `answerOrder`, `completeBuild` answering the ask), `packages/world/src/params.ts` (`ORDER`),
+  `packages/world/src/index.ts`, `apps/server/src/sim.ts` (`SimState.orders`/`orderSeq`, the
+  release pass, `setOrders` before the band, `stepOrders` after it, the `order` chronicle event),
+  `apps/server/src/player.ts` (`commission`/`writeOrder`/`cancelOrder`, cooldown, audit),
+  `apps/server/src/app.ts` (two routes, `orders` in the state), `apps/web` (`render/hit.ts`
+  `orderAt`, `render/world.ts` markers drawn with the elevation of their tile, `ui/worldMenu.ts`
+  and `ui/WorldMenu.tsx` the `build`/`unorder` entries, `ui/ActPanels.tsx` `BuildForm`,
+  `api.ts`, `types.ts`, `i18n.ts`, `ui/refusal.ts`, `App.tsx`), three test files, the docs.
+- **Why it is a record and not a command.** The constitution forbids controlling an inhabitant and
+  forbids the player inventing: an ask must therefore be (a) *about an idea*, matched by
+  `ruleSignature` so a drifted copy in any mind answers it, and (b) *heard*, not received — a body
+  reads it through its own decision step, below the will and below every failing need. The mass and
+  the footprint come from the body's own copy of the rule, never from the hand: the ask names a
+  place and a shape, and the ground (`planStructure`) has the last word. A refusal of the ground
+  **lapses the ask**, so the band's rule is never charged with the hand's mistake.
+- **The numbers this unit is allowed to have.** It adds no rate to the world: with nobody acting,
+  `rt.sim.orders` is empty (`sim.test.ts` pins it at t = 0, and the hot-state key set now carries
+  `orders`/`orderSeq`). The effects are the documented budgets of the hand — `ORDER.SEEK_TILES`
+  **32**, `ORDER.LIFE_DAYS` **10**, `ORDER.STANDING_MAX` **3**, `ORDER.COOLDOWN_MINUTES` **30** — and
+  the proof is a scenario, not a curve: a body holding a *sleeping* raiser (a `when` that never
+  fires, so the technique cannot fire on its own) takes the ask, walks to the site and raises the
+  heap (`order.structureId === heap.id`); a body holding nothing leaves it standing; a taker that
+  dies, fails or is raising elsewhere **releases** it (`releaseOrders`, found while auditing this
+  unit: without it the ask stayed booked to a body that had walked away).
+- **The audits, on this tree.**
+  - **Sandbox** — whole-word `objective|quest|mission|victory|defeat|achievement|unlock|level up|
+    game over|campaign|chapter|ending` in `apps/web/src`, `apps/server/src`, `packages/*/src` and the
+    tests: **0** progress/objective/win-lose hits; the hits are `ending` **4** (word fragments:
+    "instead of ending on the rim", "ending flat", "ending in a wall", "ending at the small text
+    model"), `score` (the deterministic **spawn** suitability metric and five explicit *"not a
+    score"* comments — `Memories.tsx:15`, `Drawers.tsx:290`, `sim.ts:1525`, `app.ts:1082`,
+    `structure.ts:103`, `params.ts:3189`), and `game over` **1** (`extinct.ts:4`, a comment saying a
+    dead band is *not* one). No state machine ends the world. No UI asks the player for a goal: the
+    new form lists ideas the **world** invented and says so in its empty state (`buildNothing`); no
+    reward, no tracker, no completion.
+  - **Cap** — `populationCap`/`MAX_ENTITIES`/`MAX_AGENTS`/`maxPopulation`: **0**. Every `MAX_*` in
+    the tree is a physical bound or a documented budget (`STRUCTURE.MAX_HEIGHT_M`, `BODY.MAX_STEP_MINUTES`,
+    `WORLD.MAX_SPEED`, `WILL.MAX_IN_FLIGHT`, `FIRE.MAX_STEP_TILES`). `ORDER.STANDING_MAX` is a
+    **budget of the hand**, stated as such in `params.ts`: a world nobody touches holds no request,
+    nothing about the simulation is truncated, and the records stay in the state, the snapshot and
+    the digest.
+  - **2D isometric** — runtime `three`/`babylon`/orbit: **0**; the map is `pixi.js` over WebGL2.
+    The asks are drawn by a `Graphics` in the existing preview layer, at the tile's own
+    `tileAt(...).level` via `isoX`/`isoY`, before the force preview and after the ground/scar
+    passes; nothing about the projection, the camera or the sprite scale changed.
+  - **Scale** — `HUMAN_HEIGHT_PX` **64**, `MIN_HUMAN_PX` **28** and `bodyScreenPx()` untouched; the
+    new marker is a ground ring, not a body.
+  - **Idle** — the world's own chronicle grows with nobody acting (session 146/148 readings on the
+    deployed instance, unchanged by this tree: a tick is not required to prove it again here); what
+    this unit adds is that the hand's own record appears **only when a hand acts**.
+- **Gate, on this host** (CI billing-refused, `48624970372` refused in 4 s with 0 steps; the
+  fallback build host was not reachable this session, so the tier is the developer host, **declared**):
+  `npx tsc -p packages/world --noEmit`, `-p apps/server`, `-p apps/web` → **`EXIT=0`**; the four
+  touched suites `npx vitest run packages/world/test/orders.test.ts apps/server/test/player.test.ts
+  apps/server/test/sim.test.ts apps/web/test/worldmenu.test.ts` → **`4 files / 64 tests / 0 failed /
+  73.35 s`**, and after the release fix `orders.test.ts` (12) + `sim` + `player` + `worldmenu` →
+  **`66 tests / 0 failed`**. The full suite was not re-run on this host this session (declared).
+- **Not deployed, and the art gate is owed.** No image was built, so the site still serves
+  `bf5d90924a40`; the ask's marker on the map and the new form therefore have **no screenshot** yet,
+  which is declared in README §8 as owed by the next green CI run (D64's rule: what is proven is
+  what the tree does).

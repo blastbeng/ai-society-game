@@ -28,6 +28,8 @@ export interface WorldHit {
   shiftId: string | null;
   /** The change of weather that covers it, if any. */
   forcingId: string | null;
+  /** The request standing on that tile (a hand's ask, unanswered), if any. */
+  orderId: string | null;
   /** Where the pointer was, in client pixels: the menu opens there. */
   clientX: number;
   clientY: number;
@@ -48,6 +50,32 @@ export interface WorldHit {
  * in it. A little slack lets the edge tile answer.
  */
 export const FIRE_HIT_REACH = 1.15;
+
+/**
+ * As much of a request for work as a hit needs to know about it: where it stands,
+ * and whether the world has already answered it. A request that a heap answered
+ * is history, not something a hand may take back.
+ */
+export interface ReachableOrder {
+  id: string;
+  x: number;
+  y: number;
+  structureId: string | null;
+}
+
+/**
+ * The request still standing on this tile, if any.
+ *
+ * A request is written where the hand pointed, so it answers on its own tile;
+ * one a heap has answered is closed and is never offered for a take-back.
+ */
+export function orderAt(orders: readonly ReachableOrder[] | undefined, x: number, y: number): string | null {
+  for (const o of orders ?? []) {
+    if (o.structureId != null) continue;
+    if (Math.round(o.x) === x && Math.round(o.y) === y) return o.id;
+  }
+  return null;
+}
 
 /** As much of a perturbation of the air as a hit needs to know about it. */
 export interface ReachableForcing {

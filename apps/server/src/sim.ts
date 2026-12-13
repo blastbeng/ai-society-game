@@ -4,6 +4,7 @@ import {
   faultFieldOf, faultHits, faultSeverity, faultShift, quakeInBucket,
   cutShiftOf, learningOf, normalizeBody, normalizeFire, normalizeStructure, normalizeWorldPolicy, poolCoverage, ruleSignature, spawnBand,
   stepBodies, stormForcings, stormInBucket, weatherAt, weatherCategory, windCompass, worldTime, heightWith,
+  normalizeOrder, releaseOrders, stepOrders, type OrderEvent, type WorkOrder,
   keptCompany, releaseTalk, talkMinutes,
   type Body, type BodyEvent, type BodyView, type ClimateForcing, type FaunaMark, type Fire, type GroundShift, type PickMark,
   type SpawnPoint, type Structure, type Talk, type Technique, type Weather, type WeatherCategory,
@@ -166,6 +167,17 @@ export interface SimState {
    * concept the world invented, which is all a `create` effect can carry.
    */
   structures: Structure[];
+  /**
+   * The requests a hand has written on the ground (session 149).
+   *
+   * They are state — in the snapshot, in the digest, handed to the body layer by
+   * reference — because a request is a fact of the world's history: a body may
+   * have taken it this tick and the ask may lapse in a fortnight. Nothing here
+   * instructs a body, and a world nobody touches carries none.
+   */
+  orders: WorkOrder[];
+  /** The next request's number, for the same reason as `forceSeq`. */
+  orderSeq: number;
 }
 
 /** One idea the world has produced, whether or not anybody holds it now. */
@@ -298,6 +310,10 @@ export function freshSimState(seed: number, spawn: SpawnPoint, tick: number): Si
     // Nobody has raised anything yet: a heap is matter a body moved, and at t=0
     // no hand has moved any. The first one is a concept's first consequence.
     structures: [],
+    // And nothing has been asked of the band by anybody outside: a request is
+    // something a hand writes, never something the world starts with.
+    orders: [],
+    orderSeq: 1,
   };
 }
 
@@ -431,6 +447,13 @@ export function createRuntime(row: WorldRow, store?: Store): WorldRuntime {
         structures: Array.isArray(parsed.structures)
           ? (parsed.structures.map((s) => normalizeStructure(s)).filter((s): s is Structure => s != null))
           : [],
+        // A snapshot written before a hand could ask for work carries no
+        // request, which is what that world was. A request written by an older
+        // record is read field by field and dropped if it names no place.
+        orders: Array.isArray(parsed.orders)
+          ? (parsed.orders.map((o) => normalizeOrder(o)).filter((o): o is WorkOrder => o != null))
+          : [],
+        orderSeq: typeof parsed.orderSeq === 'number' ? parsed.orderSeq : 1,
       };
     } else {
       sim = freshSimState(row.seed, spawn, row.tick);
@@ -1013,6 +1036,13 @@ export function stepRuntime(rt: WorldRuntime): SimEvent[] {
   // a body finished this tick, and what a finish writes goes into the very list
   // the snapshot saves.
   rt.bodyWorld.setStructures(rt.sim.structures);
+  // And the requests a hand has left on the ground, by reference for the same
+  // reason: a body that picks one up writes it where the snapshot saves it, and
+  // a body that finds the ground cannot take it lapses it there. A request whose
+  // taker has put the work down stands again before anybody looks at it, so a
+  // hand's ask is never held by a body that is no longer carrying it.
+  releaseOrders(rt.sim.orders, rt.sim.bodies);
+  rt.bodyWorld.setOrders(rt.sim.orders);
   rt.bodyWorld.now = rt.row.tick;
   out.push(...stepBand(rt));
   // Sample the weather every SAMPLE_MINUTES of simulated time: enough to catch
@@ -1167,7 +1197,32 @@ function stepBand(rt: WorldRuntime): SimEvent[] {
   // a strain is a duration and not an instant, and another ground is looked for
   // at most every `CAMP.RECONSIDER_MINUTES`. A place nobody holds is left.
   stepCamp(rt, out);
+  // The requests the hand wrote: one that a heap has answered, and one nobody
+  // took in time. Closed here, after the band has lived the tick, so the answer
+  // to a hand is said once and by one reader.
+  const orders = stepOrders(rt.sim.orders, rt.sim.lastBodyTick);
+  if (orders.kept.length !== rt.sim.orders.length) rt.sim.orders = orders.kept;
+  for (const e of orders.events) out.push(orderEvent(e));
   return out;
+}
+
+/** What the chronicle says of a request the world has finished with. */
+function orderEvent(e: OrderEvent): SimEvent {
+  return {
+    kind: 'order',
+    severity: e.kind === 'raised' ? 0.15 : 0.05,
+    data: {
+      orderId: e.orderId,
+      state: e.kind,
+      structureId: e.structureId,
+      bodyId: e.takenBy,
+      x: e.x,
+      y: e.y,
+      since: e.since,
+      minutes: Math.round(e.minutes),
+      clock: worldTime(e.since),
+    },
+  };
 }
 
 /**

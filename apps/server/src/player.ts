@@ -25,7 +25,8 @@
  */
 
 import {
-  FIRE, GROUND_MODES, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity,
+  FIRE, GROUND_MODES, ORDER, PLAYER, WORLD, brushCells, energyFraction, fatCapacity, fuelAt, glycogenCapacity,
+  createEffectOf, matterKgOf, planStructure, ruleSignature, spanTilesOf, structureHeightM,
   groundBiasOf, groundPlaneOf, groundShapeOf, headOf, shiftVolumeM3,
   heightWith, ignitionRefusal, levelOfHeight, strokeTiles, tileAt, waterAt, waterCapacity, waterCapacityForMass,
   blastHits, craterOf, fallFires, fallSeverity, fallShift, stormForcings, weatherAt, weatherCategory, windCompass,
@@ -36,7 +37,7 @@ import {
   type BasinReading, type BlastHit, type Body, type BrushShape, type ClimateField, type ClimateForcing,
   type Crater, type Eruption, type Fall,
   type FaultField, type FaultHit, type Fire, type GroundMode, type GroundShift, type MaterialId,
-  type PoolLine, type Quake, type Storm,
+  type PoolLine, type Quake, type Storm, type Technique, type WorkOrder,
   type VentField, type VentHit, type WaterSample,
 } from '@ais/world';
 import {
@@ -59,6 +60,21 @@ export class PlayerError extends Error {
     this.code = code;
     this.detail = detail;
   }
+}
+
+/** An ask: where the hand points, and which idea of the world's it asks for. */
+export interface CommissionRequest {
+  x: number;
+  y: number;
+  /** The concept id the Codex showed (or the rule id of a record holding it). */
+  idea: string;
+}
+
+export interface CommissionResult {
+  order: WorkOrder;
+  /** What the idea would raise, read from the record and from the earth. */
+  plan: { matterKg: number; spanTiles: number; heightM: number };
+  tick: number;
 }
 
 export interface SpeakResult {
@@ -310,6 +326,12 @@ export class PlayerActions {
   private readonly now: () => number;
   private readonly window = new Map<string, number[]>();
   private readonly inFlight = new Set<string>();
+  /**
+   * When each hand last asked for work, in simulated minutes. A limit of the
+   * *hand* (`ORDER.COOLDOWN_MINUTES`), kept in memory beside the real-time rate:
+   * nothing in the world is limited by it, and a world nobody touches has none.
+   */
+  private readonly lastAsk = new Map<string, number>();
 
   constructor(deps: PlayerDeps) {
     this.store = deps.store;
@@ -577,6 +599,179 @@ export class PlayerActions {
       energy: outcome.energy,
       water: outcome.water,
     };
+  }
+
+  /**
+   * Ask the band for work: matter raised where the hand points, out of an idea
+   * the world already has.
+   *
+   * This is the whole of the hand's power to build, and it is deliberately less
+   * than a command. The hand names **a record the world produced** — a concept id
+   * the Codex shows, with a `create` effect `body.ts` already knows how to turn
+   * into an errand — and a place; what it gets back is a **request** standing on
+   * the ground for `ORDER.LIFE_DAYS`. Whether anything is raised is the band's:
+   * a body that holds that shape of idea, that hears the request within
+   * `ORDER.SEEK_TILES`, and that has nothing failing on it, walks over and does
+   * the hours. An idea nobody invented cannot be asked for (404 `NO_IDEA`), a
+   * record that raises nothing cannot either (409 `NOT_A_RAISING`), and ground
+   * the earth will not take is refused here with the reason it gave
+   * (`NO_GROUND` + the refusal code), so no request is written that the world
+   * could never answer.
+   *
+   * Everything is journaled: a `world_actions` row with the outcome the world
+   * measured, an audit line, and a chronicle event — the request is a fact of the
+   * world's history, and its answer (`raised` / `expired`) is said by the pass
+   * that closes it (`sim.ts`).
+   */
+  commission(rt: WorldRuntime, user: UserRow, req: CommissionRequest): CommissionResult {
+    const x = Math.round(Number(req.x));
+    const y = Math.round(Number(req.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new PlayerError(400, 'INVALID_INPUT', { field: 'place' });
+    }
+    const idea = String(req.idea ?? '');
+    if (!idea) throw new PlayerError(400, 'INVALID_INPUT', { field: 'idea' });
+    const tick = rt.row.tick;
+
+    // The idea must be one the world has already produced. The record is looked
+    // for in the hands that hold it — living bodies first, so the request is one
+    // somebody can actually answer — and a record that exists but raises nothing
+    // is a different answer from an idea nobody ever had.
+    let record: Technique | null = null;
+    let held = false;
+    for (const body of rt.sim.bodies) {
+      for (const technique of body.techniques) {
+        // The idea is an idea, not one copy of it. The Codex shows a **signature**
+        // (the shape of the record, `ruleSignature`), and any holder's copy —
+        // however it drifted, whatever it is called — answers to the same ask; a
+        // caller may still name one particular record (its rule id) or the
+        // concept, and all three name the same thing.
+        if (
+          technique.rule.id !== idea
+          && technique.concept.id !== idea
+          && ruleSignature(technique.rule) !== idea
+        ) continue;
+        held = true;
+        if (!createEffectOf(technique)) continue;
+        if (!body.cause) return this.writeOrder(rt, user, technique, x, y, tick);
+        record = record ?? technique;
+      }
+    }
+    if (!held) throw new PlayerError(404, 'NO_IDEA', { idea });
+    if (!record) throw new PlayerError(409, 'NOT_A_RAISING', { idea });
+    return this.writeOrder(rt, user, record, x, y, tick);
+  }
+
+  /** The ask itself: refused where it cannot land, written where it can. */
+  private writeOrder(
+    rt: WorldRuntime, user: UserRow, technique: Technique, x: number, y: number, tick: number,
+  ): CommissionResult {
+    const standing = rt.sim.orders.filter((o) => o.structureId == null);
+    if (standing.length >= ORDER.STANDING_MAX) {
+      throw new PlayerError(429, 'TOO_MANY_ORDERS', { max: ORDER.STANDING_MAX });
+    }
+    // One hand asks at a time: a cooldown in simulated minutes, kept beside the
+    // rate limit the other acts pay. It lives in memory because it limits the
+    // *hand* and never the world, exactly like `ACTIONS_PER_MINUTE`.
+    const last = this.lastAsk.get(user.id);
+    if (last != null && tick - last < ORDER.COOLDOWN_MINUTES) {
+      throw new PlayerError(429, 'TOO_SOON', {
+        minutes: Math.ceil(ORDER.COOLDOWN_MINUTES - (tick - last)),
+      });
+    }
+    // The ground answers before the request is written: the plan is the same
+    // `planStructure` a body would ask, read here with the hand's own signature
+    // as the builder, so the preview and the errand cannot disagree about what
+    // the earth will take.
+    const plan = planStructure(
+      { tile: (tx, ty) => tileAt(rt.row.seed, tx, ty, rt.sim.ground) },
+      rt.sim.structures,
+      technique,
+      `hand:${user.id}`,
+      x,
+      y,
+      tick,
+    );
+    if (!plan.structure) {
+      throw new PlayerError(409, 'NO_GROUND', { x, y, refusal: plan.refusal ?? 'no-effect' });
+    }
+    this.spend(user.id);
+    const order: WorkOrder = {
+      id: `order:${rt.sim.orderSeq++}`,
+      signature: ruleSignature(technique.rule),
+      ruleId: technique.rule.id,
+      conceptId: technique.concept.id,
+      authorId: user.id,
+      since: tick,
+      until: tick + ORDER.LIFE_MINUTES,
+      x,
+      y,
+      takenBy: null,
+      takenAt: null,
+      structureId: null,
+    };
+    rt.sim.orders.push(order);
+    this.lastAsk.set(user.id, tick);
+    const outcome = {
+      orderId: order.id,
+      idea: technique.concept.id,
+      signature: order.signature,
+      x,
+      y,
+      matterKg: Math.round(matterKgOf(technique)),
+      spanTiles: spanTilesOf(technique),
+      heightM: Math.round(structureHeightM(matterKgOf(technique), plan.structure.densityKgM3) * 100) / 100,
+      until: order.until,
+      standing: standing.length + 1,
+      reversible: true,
+    };
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'commission', null,
+      { idea: technique.concept.id, x, y }, outcome, true,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.commission', {
+      idea: technique.concept.id, x, y, orderId: order.id, actionId,
+    });
+    this.emit({
+      kind: 'order',
+      severity: 0.1,
+      data: {
+        orderId: order.id, state: 'written', x, y, idea: technique.concept.id,
+        matterKg: outcome.matterKg, until: order.until, by: user.display_name,
+        bodyId: null,
+      },
+    }, rt);
+    this.broadcast({ type: 'order', order, at: tick });
+    return {
+      order,
+      plan: { matterKg: outcome.matterKg, spanTiles: outcome.spanTiles, heightM: outcome.heightM },
+      tick,
+    };
+  }
+
+  /**
+   * Take an ask back. Only its author (or an administrator), and only while no
+   * heap has answered it: matter that stands cannot be asked away.
+   */
+  cancelOrder(rt: WorldRuntime, user: UserRow, id: string): { id: string; tick: number } {
+    const order = rt.sim.orders.find((o) => o.id === id);
+    if (!order) throw new PlayerError(404, 'ORDER_NOT_FOUND', { id });
+    if (order.authorId !== user.id && user.role !== 'admin') throw new PlayerError(403, 'NOT_YOURS', { id });
+    if (order.structureId != null) throw new PlayerError(409, 'ORDER_ANSWERED', { id });
+    rt.sim.orders = rt.sim.orders.filter((o) => o.id !== id);
+    rt.bodyWorld.setOrders(rt.sim.orders);
+    const tick = rt.row.tick;
+    const actionId = this.store.insertWorldAction(
+      rt.row.id, user.id, tick, 'unorder', null, { id }, { id, removed: true }, false,
+    );
+    this.store.audit(rt.row.id, user.id, 'player.unorder', { id, actionId });
+    this.broadcast({ type: 'order', removed: id, at: tick });
+    return { id, tick };
+  }
+
+  /** The requests the world still carries, oldest first. */
+  ordersOf(rt: WorldRuntime): WorkOrder[] {
+    return rt.sim.orders;
   }
 
   /**

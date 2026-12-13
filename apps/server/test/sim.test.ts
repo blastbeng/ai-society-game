@@ -382,7 +382,8 @@ describe('the physical chronicle', () => {
     // exist yet either.
     expect(keys).toEqual([
       'bandSkipped', 'bodies', 'camps', 'codexHistory', 'fireSeq', 'fires', 'foraged', 'forceSeq', 'forcings',
-      'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick', 'policy',
+      'ground', 'groundSeq', 'herds', 'journal', 'lastBodyTick', 'lastEventAt', 'lastSampleTick',
+      'orderSeq', 'orders', 'policy',
       'prevCategory', 'prevTemp', 'prevWind', 'soil', 'structures', 'talks', 'wetRun',
     ]);
     expect(rt.sim.camps).toHaveLength(1);
@@ -396,6 +397,10 @@ describe('the physical chronicle', () => {
     expect(rt.sim.ground).toEqual([]);
     expect(rt.sim.groundSeq).toBe(1);
     expect(rt.sim.codexHistory).toEqual([]);
+    // A request for work is something a hand writes (session 149): a world nobody
+    // has touched carries none, and the counter that numbers them starts at one.
+    expect(rt.sim.orders).toEqual([]);
+    expect(rt.sim.orderSeq).toBe(1);
     // The band is there, it is alive, it has nothing: no record, no word.
     expect(rt.sim.bodies.length).toBeGreaterThan(0);
     expect(rt.sim.bodies.every((b) => !b.cause)).toBe(true);

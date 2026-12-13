@@ -26,6 +26,7 @@ const hit = (over: Partial<WorldHit> = {}): WorldHit => ({
   fireId: null,
   shiftId: null,
   forcingId: null,
+  orderId: null,
   clientX: 100,
   clientY: 200,
   avoid: null,
@@ -66,7 +67,7 @@ const shift = (over: Partial<GroundShift> = {}): GroundShift => ({
   ...over,
 });
 
-const none = { fire: false, ground: false, weather: false };
+const none = { fire: false, ground: false, weather: false, order: false };
 
 describe('what the world has under the pointer', () => {
   it('finds the front that is burning on the tile, and only that one', () => {
@@ -98,21 +99,22 @@ describe('what the world has under the pointer', () => {
 
 describe('what the menu offers for it', () => {
   it('names the person and offers the hand a person can be offered', () => {
-    const sections = menuSections({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman(), following: false, undo: none });
+    const sections = menuSections({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman(), following: false, undo: none, holdsBuild: false });
     expect(sections.map((s) => s.id)).toEqual(['who', 'place']);
     expect(sections[0].entries.map((e) => e.act)).toEqual(['talk', 'follow', 'giftFood', 'giftWater', 'sheet']);
     expect(sections[0].entries.every((e) => e.reason === null)).toBe(true);
     // The acts on the place are always there, so a menu never looks empty: a
     // spark, the ground, the air of a place, the weather that travels, the
     // matter that arrives from outside the world, the ground that breaks along a
-    // line, and the matter that arrives from **below**.
+    // line, the matter that arrives from **below**, and the one indirect way to
+    // build — a request written on the ground.
     expect(sections[1].entries.map((e) => e.act))
-      .toEqual(['burn', 'dig', 'weather', 'storm', 'meteor', 'quake', 'erupt']);
+      .toEqual(['burn', 'dig', 'weather', 'storm', 'meteor', 'quake', 'erupt', 'build']);
   });
 
   it('says why the dead cannot be spoken to instead of hiding the entry', () => {
     const sections = menuSections({
-      hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman({ alive: false }), following: false, undo: none,
+      hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman({ alive: false }), following: false, undo: none, holdsBuild: false,
     });
     const who = sections[0].entries;
     expect(who.find((e) => e.act === 'talk')?.reason).toBe('the person is dead');
@@ -123,29 +125,59 @@ describe('what the menu offers for it', () => {
   });
 
   it('turns follow into release when the camera already holds that body', () => {
-    const sections = menuSections({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman(), following: true, undo: none });
+    const sections = menuSections({ hit: hit({ bodyId: 'body-7' }), lang: 'en', body: woman(), following: true, undo: none, holdsBuild: false });
     expect(sections[0].entries.map((e) => e.act)).toEqual(['talk', 'release', 'giftFood', 'giftWater', 'sheet']);
   });
 
   it('explains that water does not burn rather than offering a spark that is refused', () => {
-    const sections = menuSections({ hit: hit({ water: true }), lang: 'en', body: null, following: false, undo: none });
+    const sections = menuSections({ hit: hit({ water: true }), lang: 'en', body: null, following: false, undo: none, holdsBuild: false });
     const burn = sections[0].entries.find((e) => e.act === 'burn');
     expect(burn?.reason).toBe('water does not burn');
     expect(sections[0].entries.find((e) => e.act === 'dig')?.reason).toBeNull();
   });
 
+  it('offers a request for work only when the band already holds such an idea', () => {
+    // A hand cannot ask for a thing nobody has worked out: the entry is there, and
+    // says so, rather than vanishing.
+    const empty = menuSections({ hit: hit(), lang: 'en', body: null, following: false, undo: none, holdsBuild: false });
+    expect(empty[0].entries.find((e) => e.act === 'build')?.reason).toBeTruthy();
+
+    const held = menuSections({ hit: hit(), lang: 'en', body: null, following: false, undo: none, holdsBuild: true });
+    expect(held[0].entries.find((e) => e.act === 'build')?.reason).toBeNull();
+
+    // Matter cannot be asked to stand in water, and the menu says so before the click.
+    const wet = menuSections({ hit: hit({ water: true }), lang: 'en', body: null, following: false, undo: none, holdsBuild: true });
+    expect(wet[0].entries.find((e) => e.act === 'build')?.reason).toBeTruthy();
+  });
+
+  it('offers to take back a request only where one stands and it is this hand’s', () => {
+    const standing = hit({ orderId: 'order:3' });
+    const mine = menuSections({
+      hit: standing, lang: 'en', body: null, following: false,
+      undo: { fire: false, ground: false, weather: false, order: true }, holdsBuild: false,
+    });
+    expect(mine.at(-1)?.id).toBe('undo');
+    expect(mine.at(-1)?.entries.map((e) => e.act)).toEqual(['unorder']);
+
+    const notMine = menuSections({
+      hit: standing, lang: 'en', body: null, following: false,
+      undo: { fire: false, ground: false, weather: false, order: false }, holdsBuild: false,
+    });
+    expect(notMine.map((s) => s.id)).toEqual(['place']);
+  });
+
   it('offers to take back only what is there and only what this hand may take back', () => {
     const withRecords = hit({ fireId: 'fire-1', shiftId: 'shift-1', forcingId: 'local' });
-    const mine = menuSections({ hit: withRecords, lang: 'en', body: null, following: false, undo: { fire: true, ground: true, weather: true } });
+    const mine = menuSections({ hit: withRecords, lang: 'en', body: null, following: false, undo: { fire: true, ground: true, weather: true, order: false }, holdsBuild: false });
     expect(mine.at(-1)?.id).toBe('undo');
     expect(mine.at(-1)?.entries.map((e) => e.act)).toEqual(['unfire', 'unground', 'unforce']);
 
-    const notMine = menuSections({ hit: withRecords, lang: 'en', body: null, following: false, undo: none });
+    const notMine = menuSections({ hit: withRecords, lang: 'en', body: null, following: false, undo: none, holdsBuild: false });
     expect(notMine.map((s) => s.id)).toEqual(['place']);
   });
 
   it('has no undo section when the place has nothing to take back', () => {
-    const sections = menuSections({ hit: hit(), lang: 'en', body: null, following: false, undo: { fire: true, ground: true, weather: true } });
+    const sections = menuSections({ hit: hit(), lang: 'en', body: null, following: false, undo: { fire: true, ground: true, weather: true, order: false }, holdsBuild: false });
     expect(sections.map((s) => s.id)).toEqual(['place']);
   });
 });
@@ -238,7 +270,8 @@ describe('the words of the menu', () => {
         lang,
         body: woman(),
         following: false,
-        undo: { fire: true, ground: true, weather: true },
+        undo: { fire: true, ground: true, weather: true, order: false },
+        holdsBuild: false,
       });
       return sections.flatMap((s) => [s.title, ...s.entries.map((e) => e.label)]);
     };

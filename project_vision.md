@@ -11072,3 +11072,47 @@ cadence the world actually keeps, that is **≈ 0.013 % of a core**, and no obse
 changes if it is made faster, so the standing rule ("work that produces nothing anyone can see is
 a defect") does not call it one. **Verdict: kept, priced, out of the milestone order** — it becomes
 a unit only when a save is measured to block a tick.
+
+**D67 — the hand asks for work; it never orders it, and it can only ask for what the world has
+already invented (binding, 2026-12-13).** §"The player in the world" allows the player to commission
+a construction **only** of something the society has already invented, with the inhabitants
+executing. The map's context menu had a `build` entry and nothing behind it. Two ways of closing
+that were possible and one is forbidden by the constitution:
+
+- *Rejected — the hand builds.* A route that raises matter directly from a click would let the
+  player build a thing no mind has worked out, which is Rule Zero broken at the one place where the
+  player touches the world.
+- *Chosen — the hand leaves a record, a body answers it.* A `WorkOrder` (`orders.ts`) is state: the
+  **signature** of an idea (`ruleSignature`), a place, an author, a lifetime (`ORDER.LIFE_DAYS`
+  **10**), the taker and the heap that answered it. It is in the snapshot and in the digest, so a
+  replay carries the same asks.
+
+*Why a signature and not a record id.* A technique is one idea in many copies: every mind that
+learned it holds its own record, drifted, named or unnamed, and the Codex folds them by shape (D62).
+An ask that named one body's record would be answerable by that body only, which is a command with
+extra steps. The ask names the **shape**, so whoever carries it answers it with **their own** copy —
+their own mass, their own hours, their own trial.
+
+*Where the ask sits in a body's decision.* Step **3d**, after the will (`pursueIntent`) and after
+every failing need, with `takenBy` keeping one pair of hands at a time and `ORDER.SEEK_TILES`
+(**32**) bounding where a notice is heard at all. The order of those lines is the constitution: the
+inhabitants' own choices outrank the hand's ask, and a hungry body eats.
+
+*What the ask may not do.* It may not invent (no idea ⇒ `NO_IDEA`, and a body that carries no such
+shape simply does not hear it), it may not charge the band's rule with the hand's mistake (a site
+the ground refuses **lapses** the ask; `noteRaising` is for the band's own decisions), and it may
+not own a body (`releaseOrders`: a taker that dies, fails or raises elsewhere leaves the ask
+standing, so it is never booked to a hand that walked away). The hand's budgets — `STANDING_MAX`
+**3**, `COOLDOWN_MINUTES` **30** — are budgets of the **player's influence**, stated as such in
+`params.ts`, never bounds on the world.
+
+*What this is not.* Not a task system: an ask has no reward, no completion owned by the player, no
+tracker, and a world nobody touches holds none (`sim.test.ts` pins `orders: []` at t = 0). Not
+content: the form lists the Codex's own raising ideas by their world word or by the mass they move,
+and an empty Codex answers with an empty state, not with a catalogue.
+
+*Verified* (declared local tier this session — CI billing-refused, `48624970372`): typecheck
+`EXIT=0` on `packages/world`, `apps/server`, `apps/web`; the four touched suites `64 tests /
+0 failed`, and `66` after `releaseOrders`. The proof of the mechanism is a scenario: a body holding
+a raiser whose condition never fires takes the ask, walks to the site and raises the heap; a body
+holding nothing leaves it standing.

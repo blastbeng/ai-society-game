@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PLAYER } from '@ais/world';
+import { PLAYER, interpretClaim, ruleSignature, type ClaimContext, type Technique } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 
 /**
@@ -152,6 +152,76 @@ describe('anybody with access to the world can speak to any body', () => {
     expect(body.limits.giftCooldownMinutes).toBe(PLAYER.GIFT_COOLDOWN_MINUTES);
     expect(body.budget.perMinute).toBe(PLAYER.ACTIONS_PER_MINUTE);
     expect(body.budget.left).toBeGreaterThanOrEqual(0);
+  });
+});
+
+/** An idea that raises matter but never fires on its own: held, not acted on. */
+function raisingIdea(): Technique {
+  const claim = {
+    kind: 'raising',
+    label: '',
+    // Never true on the world, so the body simply holds it: the request is the
+    // only thing that would make it build, which is exactly what is under test.
+    when: { fact: 'air.temperature', op: 'gt', value: 999 },
+    then: [{ op: 'create', record: 'structure', matterKg: 600, spanTiles: 1 }],
+    cost: [{ target: 'energyKcal', amount: 40 }],
+  };
+  const ctx: ClaimContext = { id: 'claim-order-1', agent: 'test', tick: 0, place: { x: 0, y: 0 }, via: 'model', known: [] };
+  const verdict = interpretClaim(claim, ctx);
+  expect(verdict.reason).toBeNull();
+  return verdict.technique!;
+}
+
+function order(payload: unknown) {
+  return server.app.inject({
+    method: 'POST', url: '/api/world/order', cookies: { ais_session: cookie }, payload: payload as object,
+  });
+}
+
+describe('the hand can ask for work, and only for what the world already holds', () => {
+  it('refuses an idea nobody invented instead of inventing it', async () => {
+    const res = await order({ x: 0, y: 0, idea: 'no-such-idea' });
+    expect(res.statusCode).toBe(404);
+    expect((res.json() as { error: string }).error).toBe('NO_IDEA');
+    // Malformed asks are refused by the schema before the act runs.
+    expect((await order({ x: 1, y: 1 })).statusCode).toBe(400);
+  });
+
+  it('writes a standing request, refuses one too soon, and takes it back on demand', async () => {
+    const rt = server.runtimes.get('society')!;
+    const body = rt.sim.bodies.find((b) => !b.cause) ?? rt.sim.bodies[0];
+    const idea = raisingIdea();
+    body.techniques.push(idea);
+    const signature = ruleSignature(idea.rule);
+    const at = { x: Math.round(body.x), y: Math.round(body.y) };
+
+    const res = await order({ ...at, idea: signature });
+    expect(res.statusCode).toBe(200);
+    const out = res.json() as { order: { id: string; signature: string; authorId: string }; plan: { matterKg: number } };
+    expect(out.order.signature).toBe(signature);
+    expect(out.order.authorId).toBeTruthy();
+    expect(out.plan.matterKg).toBe(600);
+    // The request is state: it is in the runtime the snapshot saves.
+    expect(rt.sim.orders.some((o) => o.id === out.order.id)).toBe(true);
+
+    // One hand asks at a time: the next ask this minute is refused as too soon.
+    const tooSoon = await order({ ...at, idea: signature });
+    expect(tooSoon.statusCode).toBe(429);
+    expect((tooSoon.json() as { error: string }).error).toBe('TOO_SOON');
+
+    // Taking it back removes the standing request; a gone one is a 404.
+    const url = `/api/world/order/${encodeURIComponent(out.order.id)}`;
+    const back = await server.app.inject({ method: 'DELETE', url, cookies: { ais_session: cookie } });
+    expect(back.statusCode).toBe(200);
+    expect(rt.sim.orders.some((o) => o.id === out.order.id)).toBe(false);
+    const again = await server.app.inject({ method: 'DELETE', url, cookies: { ais_session: cookie } });
+    expect(again.statusCode).toBe(404);
+    expect((again.json() as { error: string }).error).toBe('ORDER_NOT_FOUND');
+  });
+
+  it('is not open to a visitor without a session', async () => {
+    const anon = await server.app.inject({ method: 'POST', url: '/api/world/order', payload: { x: 0, y: 0, idea: 'x' } });
+    expect(anon.statusCode).toBe(401);
   });
 });
 

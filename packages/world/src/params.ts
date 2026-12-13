@@ -2736,6 +2736,38 @@ export const FIRE = {
 } as const;
 
 /**
+ * A request written on the ground: the one way a hand may ask for work.
+ *
+ * The hand cannot build. Building is an idea the band holds, and the hours are
+ * the band's: a request is a **notice in force at a place**, read only by the
+ * bodies close enough to walk to it, and it is answered by a body that holds a
+ * record of that shape and has nothing more urgent on it. Nothing is assigned,
+ * nothing is owed, and a request nobody takes simply lapses — which is why the
+ * numbers below bound the *ask* and never the world.
+ */
+export const ORDER = {
+  /**
+   * How far from the place asked for a body still hears the request, in tiles
+   * (4 m each). A notice is carried by the band, not by the air: farther than
+   * this it is not perceived at all, so a hand cannot summon a body across the
+   * map for a job.
+   */
+  SEEK_TILES: 32,
+  /** How long a request stands before it lapses, in simulated days. */
+  LIFE_DAYS: 10,
+  /** The same life in simulated minutes. */
+  LIFE_MINUTES: 10 * 1440,
+  /**
+   * How many requests one world may carry at the same time. A budget of the
+   * hand, not of the world: the simulation is limited by none of these and a
+   * world nobody touches holds no request at all.
+   */
+  STANDING_MAX: 3,
+  /** Simulated minutes between two requests from the same hand. */
+  COOLDOWN_MINUTES: 30,
+} as const;
+
+/**
  * What a person from outside the world may do to it — and what it costs.
  *
  * The player is an external presence: they speak to one body and they may hand

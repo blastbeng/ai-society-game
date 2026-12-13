@@ -34,6 +34,7 @@ import {
   buildingTechniqueOf, labourKcalOf, leeIn, leePaysForItsHours, matterKgOf, planStructure, shelterIndexOf, workMinutesFor,
   type BuildRefusal, type Structure,
 } from './structure';
+import { answerOrder, lapseOrder, openOrderFor, takeOrder, type WorkOrder } from './orders';
 import { forgetWord, type Lexeme } from './lexicon';
 import { nameText, type PersonName } from './naming';
 import { pruneCuration, type PolicyRecord, type PolicySample } from '@ais/policy';
@@ -826,6 +827,11 @@ export class BodyWorld {
   private structures: readonly Structure[] = [];
   /** The same heaps by id, so a trial or a warmth booking is one look-up. */
   private structureIds = new Map<string, Structure>();
+  /**
+   * The requests the hand has written on the ground (session 149), by reference:
+   * a body that picks one up writes it where the snapshot will save it.
+   */
+  private orders: WorkOrder[] = [];
   /** The simulated minute the senses are read at: a scar regrows with it. */
   now = 0;
   /**
@@ -1082,6 +1088,49 @@ export class BodyWorld {
   /** The heaps the state carries. */
   structuresOf(): readonly Structure[] {
     return this.structures;
+  }
+
+  /**
+   * The requests the hand has written on the ground (session 149).
+   *
+   * Handed in by reference, like the picks, the herds and the heaps: a body that
+   * takes a request writes `takenBy` into the very list the snapshot saves, and a
+   * heap that answers one writes its id there, so the world's answer to a hand is
+   * never a second copy of the truth.
+   */
+  setOrders(orders: WorkOrder[] | undefined): void {
+    this.orders = orders ?? [];
+  }
+
+  /** The requests the world carries, in the order they were written. */
+  ordersOf(): readonly WorkOrder[] {
+    return this.orders;
+  }
+
+  /**
+   * The nearest request this body may answer, with the record of its own that
+   * would answer it. `null` when there is no request in reach that this mind
+   * knows how to do — the shape of the idea must already be in the body's own
+   * hands, which is what makes the hand unable to invent anything.
+   */
+  offeredWork(body: Body, band: readonly Body[], tick: number): ReturnType<typeof openOrderFor> {
+    if (this.orders.length === 0) return null;
+    return openOrderFor(this.orders, body.techniques, body, band, tick);
+  }
+
+  /** Write the body that picked a request up. */
+  takeOrder(orderId: string, bodyId: string, tick: number): void {
+    takeOrder(this.orders, orderId, bodyId, tick);
+  }
+
+  /** A request nobody can answer here: the ground said no and the ask is over. */
+  lapseOrder(orderId: string, tick: number): void {
+    lapseOrder(this.orders, orderId, tick);
+  }
+
+  /** The heap that answered a request, written where the hand can read it. */
+  answerOrder(bodyId: string, structure: Structure): WorkOrder | null {
+    return answerOrder(this.orders, bodyId, structure);
   }
 
   /**
@@ -2325,6 +2374,10 @@ function completeBuild(world: BodyWorld, body: Body, tick: number): BodyEvent[] 
   }
   const structure = plan.structure;
   world.addStructure(structure);
+  // A request this body picked up is answered by the heap it just stood: the
+  // hand reads on the record that its ask came to something, and the world says
+  // so once, in the pass that closes its requests.
+  world.answerOrder(body.id, structure);
   const events: BodyEvent[] = [];
   // A heap that was still on trial when the hands started this one is settled
   // first: one trial is one verdict, and a body does not carry two heaps' worth
@@ -3246,6 +3299,50 @@ export function decide(world: BodyWorld, body: Body, tick: number, band: Body[] 
 
   // 3b. An order from the will, if one is in force and the body is not failing.
   if (pursueIntent()) return;
+
+  /**
+   * 3d. Work somebody asked for (session 149).
+   *
+   * The hand cannot build: all it can do is leave a request at a place, and this
+   * is the only reader of one. It sits below the survival layers — a hungry or
+   * cold body walks to its need first — and below the will, which is read just
+   * above: a body with its own declared intent follows that, and only a body with
+   * nothing failing and nothing of its own to do answers the ask. Then, if it
+   * knows how to raise this shape of thing, is within `ORDER.SEEK_TILES` of the
+   * place and is not already at work, it picks the request up and walks there —
+   * because it chose to, from its own record, with its own hours.
+   *
+   * The ground is asked first (`planStructure`) so that a request the earth
+   * cannot answer lapses instead of being counted as a loss of the band's rule:
+   * what is measured by `noteRaising` must be the band's own idea, never a hand's
+   * mistake. The body's copy of the record still supplies the mass and the
+   * footprint — the request names a place and a shape, never a size.
+   */
+  if (energy > BODY.HUNGER_BELOW && !body.raising) {
+    const offered = world.offeredWork(body, band, tick);
+    if (offered) {
+      const plan = planStructure(
+        groundOf(world), world.structuresOf(), offered.technique, body.id,
+        offered.order.x, offered.order.y, tick,
+      );
+      if (!plan.structure) {
+        world.lapseOrder(offered.order.id, tick);
+      } else if (startRaising(world, body, tick, offered.technique, { x: offered.order.x, y: offered.order.y })) {
+        world.takeOrder(offered.order.id, body.id, tick);
+        // The errand `startRaising` wrote stands on the heap's own site, which the
+        // plan above already read from the same ground and the same place: the
+        // body walks to where the matter will stand, not to the point of the ask.
+        const site = plan.structure;
+        world.setRoute(body.id, `${site.x},${site.y}`, null);
+        body.action = 'build';
+        body.goalX = site.x;
+        body.goalY = site.y;
+        body.engaged = false;
+        body.actionUntil = tick + BODY.DECISION_MINUTES;
+        return;
+      }
+    }
+  }
 
   // 4. Fuel. Hunger is the glycogen store, not the fat reserve: a body eats
   //    before it burns fat, and plans while it is still comfortable. Shivering

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorldHit } from '../render/hit';
 import type { GroundPreview } from '../render/world';
-import type { BodyView, FireView, ForcingView, FrameInfo, GiftView, PublicWorld, SessionUser, ShiftView } from '../types';
+import type { BodyView, ConceptView, FireView, ForcingView, FrameInfo, GiftView, OrderView, PublicWorld, SessionUser, ShiftView } from '../types';
 import { api } from '../api';
 import { dict, type Lang } from '../i18n';
 import { MOBILE_BREAKPOINT_PX } from '../render/iso';
 import { MENU_GAP_PX, menuSections, menuSubtitle, menuTitle, placeMenu, type MenuAct, type MenuEntry } from './worldMenu';
-import { EruptForm, FireForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
+import { BuildForm, EruptForm, FireForm, MeteorForm, QuakeForm, StormForm, WeatherForm } from './ActPanels';
 import { refusalText } from './refusal';
 import { CloseIcon } from './Icons';
 
@@ -21,7 +21,7 @@ import { CloseIcon } from './Icons';
  * the three that change the world open their own short form inside the menu, on
  * the same tile, with the preview drawn where the change will land.
  */
-type Step = 'menu' | 'burn' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt';
+type Step = 'menu' | 'burn' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt' | 'build';
 
 interface Props {
   hit: WorldHit;
@@ -30,6 +30,10 @@ interface Props {
   user: SessionUser | null;
   frame: FrameInfo | null;
   bodies: BodyView[];
+  /** Everything the world has worked out: the ideas a hand may ask to be raised. */
+  codex: ConceptView[];
+  /** The requests a hand has left standing: what it may take back. */
+  orders: OrderView[];
   forcings: ForcingView[];
   ground: ShiftView[];
   fires: FireView[];
@@ -55,7 +59,7 @@ interface Props {
 }
 
 export function WorldMenu({
-  hit, lang, world, user, frame, bodies, forcings, ground, fires, following,
+  hit, lang, world, user, frame, bodies, codex, orders, forcings, ground, fires, following,
   onClose, onTalk, onSelect, onFollow, onGift, onChanged,
   onWeatherPreview, onGroundPreview, onFirePreview, onOpenEditor,
 }: Props) {
@@ -87,8 +91,13 @@ export function WorldMenu({
     fire: !!hit.fireId && fires.some((f) => f.id === hit.fireId && mine(f.by)),
     ground: !!hit.shiftId && ground.some((g) => g.id === hit.shiftId && mine(g.by)),
     weather: !!hit.forcingId && forcings.some((f) => f.id === hit.forcingId && mine(f.by)),
+    order: !!hit.orderId && orders.some((o) => o.id === hit.orderId && mine(o.authorId)),
   };
-  const sections = menuSections({ hit, lang, body: who, following, undo });
+  // The ideas a hand may ask the band to raise: only records that actually raise
+  // matter (`op: 'create'`). A hand builds only what the world already knows, so
+  // this is the whole of what it may ask for.
+  const raisingIdeas = codex.filter((c) => c.effects.some((e) => e.op === 'create'));
+  const sections = menuSections({ hit, lang, body: who, following, undo, holdsBuild: raisingIdeas.length > 0 });
 
   // The menu stands *beside* the point that asked, and stays inside the window:
   // a menu that opens under the pointer covers the person it names, and one
@@ -154,6 +163,7 @@ export function WorldMenu({
       if (act === 'unfire' && hit.fireId) await api.unfire(hit.fireId);
       if (act === 'unground' && hit.shiftId) await api.unground(hit.shiftId);
       if (act === 'unforce' && hit.forcingId) await api.unforce(hit.forcingId);
+      if (act === 'unorder' && hit.orderId) await api.cancelOrder(hit.orderId);
       onChanged();
       onClose();
     } catch (err) {
@@ -206,9 +216,13 @@ export function WorldMenu({
       case 'erupt':
         setStep('erupt');
         break;
+      case 'build':
+        setStep('build');
+        break;
       case 'unfire':
       case 'unground':
       case 'unforce':
+      case 'unorder':
         void takeBack(entry.act);
         break;
     }
@@ -233,7 +247,8 @@ export function WorldMenu({
       : step === 'meteor' ? t.fallTitle
       : step === 'quake' ? t.quakeTitle
       : step === 'erupt' ? t.eruptTitle
-        : step === 'burn' ? t.fireTitle : title;
+        : step === 'build' ? t.buildTitle
+          : step === 'burn' ? t.fireTitle : title;
   const seed = world?.seed ?? 0;
   const minute = frame?.simMinutes ?? 0;
   const point = { x: hit.x, y: hit.y };
@@ -367,6 +382,16 @@ export function WorldMenu({
             onChanged={onChanged}
             onDone={onClose}
             onPreview={onFirePreview}
+          />
+        ) : null}
+        {step === 'build' ? (
+          <BuildForm
+            lang={lang}
+            seed={seed}
+            point={point}
+            ideas={raisingIdeas}
+            onChanged={onChanged}
+            onDone={onClose}
           />
         ) : null}
       </div>

@@ -16,8 +16,8 @@ import type { WorldHit } from '../render/hit';
  */
 export type MenuAct =
   | 'talk' | 'follow' | 'release' | 'giftFood' | 'giftWater' | 'sheet'
-  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt'
-  | 'unfire' | 'unground' | 'unforce';
+  | 'burn' | 'dig' | 'weather' | 'storm' | 'meteor' | 'quake' | 'erupt' | 'build'
+  | 'unfire' | 'unground' | 'unforce' | 'unorder';
 
 export type MenuTone = 'talk' | 'act' | 'undo';
 
@@ -55,11 +55,17 @@ export interface MenuInput {
    * The records this hand may take back. The world keeps the same rule the
    * server keeps: the author of a record, or an administrator.
    */
-  undo: { fire: boolean; ground: boolean; weather: boolean };
+  undo: { fire: boolean; ground: boolean; weather: boolean; order: boolean };
+  /**
+   * Whether the band holds any idea at all that raises matter. A hand cannot ask
+   * for a thing nobody has worked out: the act is shown and explained, never
+   * invented by the screen.
+   */
+  holdsBuild: boolean;
 }
 
 /** The sections of the menu, in the order they are read. */
-export function menuSections({ hit, lang, body, following, undo }: MenuInput): MenuSection[] {
+export function menuSections({ hit, lang, body, following, undo, holdsBuild }: MenuInput): MenuSection[] {
   const t = dict(lang);
   const sections: MenuSection[] = [];
 
@@ -97,6 +103,16 @@ export function menuSections({ hit, lang, body, following, undo }: MenuInput): M
       // Matter from below: the one geometry whose ledger is open to the planet's
       // interior — a cone that comes up, a summit that falls back in, an apron.
       { act: 'erupt', label: t.actOpenVent, reason: null, tone: 'act' },
+      // The one *indirect* way to build: a request written on the ground, answered
+      // by a body that already knows how to raise this shape of thing. The act is
+      // shown even when the band knows nothing, with the reason it cannot be asked
+      // — a button that disappears teaches nothing.
+      {
+        act: 'build',
+        label: t.actAskWork,
+        reason: hit.water ? t.actBuildWet : (holdsBuild ? null : t.actNoIdea),
+        tone: 'act',
+      },
     ],
   });
 
@@ -104,6 +120,7 @@ export function menuSections({ hit, lang, body, following, undo }: MenuInput): M
   if (hit.fireId && undo.fire) back.push({ act: 'unfire', label: t.actPutOutFire, reason: null, tone: 'undo' });
   if (hit.shiftId && undo.ground) back.push({ act: 'unground', label: t.actPutGroundBack, reason: null, tone: 'undo' });
   if (hit.forcingId && undo.weather) back.push({ act: 'unforce', label: t.actUndoWeather, reason: null, tone: 'undo' });
+  if (hit.orderId && undo.order) back.push({ act: 'unorder', label: t.actUnorder, reason: null, tone: 'undo' });
   if (back.length > 0) sections.push({ id: 'undo', title: t.menuUndo, entries: back });
 
   return sections;

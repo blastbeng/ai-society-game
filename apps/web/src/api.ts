@@ -1,6 +1,6 @@
 import type {
   BodySheetView, ChronicleEvent, ClimateFieldView, ExchangeView, FireLitView, ForceView, GiftView, GroundView, LlmCatalogue,
-  LlmLogEntry, LlmPayload, LlmProbeResult, MemoryHit, PlayerView, PublicWorld, Session, SpeakView, WorldState,
+  LlmLogEntry, LlmPayload, LlmProbeResult, MemoryHit, OrderView, PlayerView, PublicWorld, Session, SpeakView, WorldState,
 } from './types';
 import type { ChronPage } from './ui/chroniclepages';
 
@@ -154,6 +154,17 @@ export const api = {
     request('/api/world/fire', { method: 'POST', body: JSON.stringify(req) }),
   unfire: (id: string): Promise<{ id: string; tick: number }> =>
     request(`/api/world/fire/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // The hand asks the band for work — its only way to build, and only out of an
+  // idea the world already holds. What comes back is a **request** standing on
+  // the ground, with the plan the earth gave it; whether a body answers it is the
+  // band's, and the chronicle says so when the ask is over.
+  commission: (req: { x: number; y: number; idea: string }): Promise<{
+    order: OrderView;
+    plan: { matterKg: number; spanTiles: number; heightM: number };
+    tick: number;
+  }> => request('/api/world/order', { method: 'POST', body: JSON.stringify(req) }),
+  cancelOrder: (id: string): Promise<{ id: string; tick: number }> =>
+    request(`/api/world/order/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // The gateway belongs to the deployment, not to one world: these routes answer
   // only to the master admin, and the key is never returned.

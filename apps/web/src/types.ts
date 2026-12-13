@@ -381,6 +381,36 @@ export interface StructureView {
   since: number;
 }
 
+/**
+ * A request a hand has left on the ground: matter asked for at a place, out of
+ * an idea the band already holds.
+ *
+ * The record is the whole of the hand's power to build, and it is deliberately
+ * less than a command. `signature` is the *idea* (the shape of a record the world
+ * produced), so any holder's copy can answer it; `takenBy` is the body that picked
+ * the work up of its own will, and `structureId` is the heap that answered it.
+ * The map draws the ask where it stands, and whether anything is raised is the
+ * band's business, never the screen's.
+ */
+export interface OrderView {
+  id: string;
+  /** The shape of the idea asked for: copies of it answer the ask. */
+  signature: string;
+  /** The record the hand pointed at, and the idea's id as the Codex showed it. */
+  ruleId: string;
+  conceptId: string;
+  /** The account that asked. Never a body: the hand is not in the world. */
+  authorId: string;
+  /** The simulated minute it was written, and the minute it stops standing. */
+  since: number;
+  until: number;
+  x: number;
+  y: number;
+  takenBy: string | null;
+  takenAt: number | null;
+  structureId: string | null;
+}
+
 export interface FireView {
   id: string;
   x: number;
@@ -435,6 +465,13 @@ export interface WorldState {
    * of its own for what a heap is.
    */
   structures?: StructureView[];
+  /**
+   * The requests a hand has left on the ground (session 149), and the world's
+   * answer so far: written, taken by a body, or answered by a heap. State in the
+   * full sense — the map draws the ask where it stands — and a world nobody has
+   * touched carries none.
+   */
+  orders?: OrderView[];
   /**
    * The place the band holds, and the places it has left (S6). A place is the
    * ground a group keeps its life on: it is held from a minute to a minute, and
