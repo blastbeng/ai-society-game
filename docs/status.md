@@ -394,8 +394,10 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 closed.
 
 **Session 154 made a world that answers but does not move say so (2026-12-15) — baseline first: CI run
-`49569519906` on `cd142b5`, success; then the CI run of this commit, whose shards carry the six new
-tests (named in the closing documentation commit, once green).** The tick is the only thing that proves a world is alive, and nothing watched it
+`49569519906` on `cd142b5`, success in 6 m 10 s; then **CI run `49574761346` on `56bbb16`: all eight
+jobs green in 6 m 10 s — `typecheck` 21 s, `secrecy` 19 s, the four test shards 92 / 102 / 76 / 291 s
+(**148 files / 1 581 tests / 0 failed**, i.e. the 1 574 of session 153 plus the six of
+`stall.test.ts` and the one of `api.test.ts`), `build` 22 s, `images (linux/amd64)` 49 s**.** The tick is the only thing that proves a world is alive, and nothing watched it
 (issue #20, the limit session 139 declared). A wedged ticker is invisible from outside: the event
 loop still serves `/api/health`, so a probe sees a healthy world with the same tick for ever, and
 the chronicle's silence is not a signal either — a quiet world goes twenty minutes without an event.

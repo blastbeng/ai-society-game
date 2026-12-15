@@ -8652,6 +8652,12 @@ first probe suggested**, which is the measure of how misleading the reading was.
   a wall clock inside the world would break a replay (§"Determinism, LLM, replay"). Not a healer: the
   probe still only reports (that is `dockerctl heal`'s job). Not a cap: the watch holds one number
   and one flag.
+- **Baseline and the run that counts.** Session start: **CI run `49569519906`** on `cd142b5`,
+  **success**. This unit, on the pushed commit: **CI run `49574761346`** on `56bbb16`, **all eight jobs
+  green in 6 m 10 s** — `typecheck` **21 s**, `secrecy` **19 s**, the four test shards **92 / 102 / 76 /
+  291 s** for **148 files / 1 581 tests / 0 failed** (the 1 574 of session 153 plus the seven this
+  session adds), `build` **22 s**, `images (linux/amd64)` **49 s** — both images built and pushed, so
+  the deploy gate is satisfied and only the deploy decision (D66) keeps the site on its revision.
 - **Tests.** `apps/server/test/stall.test.ts` (**6**): the age read against the threshold (59.9 s not
   stalled, 60 s stalled, `lastTick` kept); two hours of a pause raise nothing and ten seconds after
   the resume read ten seconds; **14 400 cadences** of a moving world never speak; one `stalled` and
