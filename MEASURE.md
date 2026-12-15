@@ -8575,8 +8575,9 @@ first probe suggested**, which is the measure of how misleading the reading was.
   declared as local: `npx tsc -p apps/server --noEmit` → `EXIT=0` (8.9 s) and
   `npx tsc -p apps/web --noEmit` → `EXIT=0` (14.7 s); `store-readonly` + `debris` + `harness-world`
   → **3 files / 10 tests / 0 failed** (2.7 s); `api.test.ts` → **1 file / 18 tests / 0 failed**
-  (20.0 s, the suite as a whole). The whole suite, both images and the smoke are the CI run of this
-  commit, which is the run that counts.
+  (20.0 s). **The run that counts: CI run `49567650762` on the pushed commit — all eight jobs green
+  (typecheck 25 s, secrecy 13 s, the four test shards `147 files / 1 574 tests / 0 failed`, build
+  16 s, `images (linux/amd64)` 54 s).**
 - **The new tests.** `store-readonly.test.ts` (**3**): a read-only store reads a world and writes not
   a byte (file bytes and mtime unchanged; a row deleted before the read stays deleted), creates
   nothing (a directory that does not exist stays absent), and a write through it throws

@@ -396,7 +396,9 @@ closed.
 **Session 153 turned the rule a harness had to remember into a door it cannot walk around
 (2026-12-15) — baseline first: CI run `49559743137` on `a7e7c14` success in 7 m 36 s, all seven jobs;
 then, declared as local, `tsc -p apps/server` and `tsc -p apps/web` `EXIT=0`, the three new server
-files `3 files / 10 tests / 0 failed`, `api.test.ts` `18 / 18`.** The deployment's live world held an
+files `3 files / 10 tests / 0 failed`, `api.test.ts` `18 / 18`, and on the pushed commit **CI run
+`49567650762`: all eight jobs green, the four shards `147 files / 1 574 tests / 0 failed`, both
+images built and the smoke green**.** The deployment's live world held an
 account the product never made (`shot-user`, `shot@local.invalid`, `created_at` 0, owner of the initial
 world), written by a capture session — because `new Store(file)` **migrates and bootstraps** the file
 it is pointed at, so *reading* a world was writing it. `StoreOptions.readOnly` is now the reading door

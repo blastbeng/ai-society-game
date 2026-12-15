@@ -11320,8 +11320,9 @@ jobs** — the first green baseline the project has had at the start of a sessio
 Then, on this machine and declared as local rather than dressed up as CI: `npx tsc -p apps/server
 --noEmit` and `npx tsc -p apps/web --noEmit` → **`EXIT=0`**; `store-readonly.test.ts` +
 `debris.test.ts` + `harness-world.test.ts` → **3 files / 10 tests / 0 failed**; `api.test.ts` →
-**1 file / 18 tests / 0 failed**. The whole suite, both images and the `/api/health`+`/api/status`
-smoke are the CI run of this commit, which is the run that counts.
+**1 file / 18 tests / 0 failed**. The run that counts is on the pushed commit: **CI run
+`49567650762`**, all eight jobs green — typecheck **25 s**, secrecy **13 s**, the four test shards
+**147 files / 1 574 tests / 0 failed**, build **16 s**, `images (linux/amd64)` **54 s**.
 
 *Tests that hold the decisions.* `store-readonly.test.ts` (**3**): a read-only store reads a world and
 writes not a byte (bytes and mtime unchanged, a row deleted before the read stays deleted), creates
