@@ -16,6 +16,8 @@ session are in [`project_vision.md`](./project_vision.md).
 > §4 scale parameters) and [`docs/operations.md`](./docs/operations.md)
 > (§2 running it, §7 hosts).
 
+- Filed (2026-12-15, same operator pass — **the missing work is now tracked, not remembered**): seventeen issues, each with its acceptance criteria and labelled by milestone or kind: S6 (a place becoming a settlement, a surplus to exchange, a mechanism of conflict), S7 (a 1 000-year run, the hot state split), S5 (a checkpoint per body, the divergence measurement, the population curve), S9 (a streaming restore), S10 (catastrophes that spread), operations (a stalled world that nothing detects, the restore drill in CI), tests (visual regression on the first frame), the `shot@local.invalid` defect turned into a guard, ADRs for the decisions that already exist, and two art passes (the S8 gate, fresh screenshots). The rules moved with them: `docs/README.md` says the tracker is the list of what is missing, and the README's documentation table links it.
+
 ## In brief
 
 The running list of what the world gained, newest first, kept from when it lived

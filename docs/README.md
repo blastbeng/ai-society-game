@@ -25,6 +25,14 @@ is meant to be read by someone who just cloned the repository.
 | [`art/scale-chart.png`](./art/scale-chart.png) | the scale chart the style bible refers to |
 | [`verification/`](./verification) | the screenshots taken as evidence, one named file per claim |
 
+## Where the open work is
+
+The **issue tracker** is the list of what is missing: one issue per gap that has left this
+documentation, written with its acceptance criteria and labelled by milestone (`s5`, `s6`, `s7`,
+`s9`, `s10`) or by kind (`performance`, `operations`, `tests`, `art`, `documentation`). `status.md`
+says where the world stands; the issues say what would move it. A session picks one of the two — a
+milestone gate close, or an issue — and never opens new work that neither describes.
+
 ## Where a subject belongs
 
 - A new **architecture decision** → a dated entry in `project_vision.md`.

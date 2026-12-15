@@ -126,6 +126,7 @@ hardcoded to a provider.
 | [`CHANGELOG.md`](./CHANGELOG.md) | what changed, why, and the defect it found; one entry per session |
 | [`MEASURE.md`](./MEASURE.md) | the numbers behind every claim, and the audits each session ran |
 | [`docs/verification/`](./docs/verification) | the screenshots taken as evidence |
+| [the issue tracker](https://github.com/blastbeng/ai-society-game/issues) | the work that is missing, in milestone order, each with its acceptance criteria |
 
 ## Repository layout
 
