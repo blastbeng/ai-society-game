@@ -56,6 +56,7 @@ interface AccountRow {
   role: string;
   status: string;
   must_change_password: number;
+  is_master: number;
   created_at: number;
 }
 
@@ -158,6 +159,61 @@ describe('the two historical accounts', () => {
 
     const second = new Store(dbFile, NO_SEEDS);
     expect(accounts(second)).toEqual(before);
+    second.db.close();
+  });
+});
+
+/**
+ * Who the two accounts are is configuration, and the plain repository ships
+ * placeholders. The rule that follows from it: the placeholders are a *first
+ * boot* default, never an account added to a world that already has people —
+ * otherwise a deployment that named its own two accounts would hand a second,
+ * password-`default` pair to nobody on its next restart, with membership of the
+ * world attached.
+ */
+describe('the placeholder accounts', () => {
+  const saved = { ...process.env };
+
+  afterEach(() => {
+    for (const key of ['SEED_ADMIN_EMAIL', 'SEED_ADMIN_NAME', 'SEED_MEMBER_EMAIL', 'SEED_MEMBER_NAME']) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  const named = { 'SEED_ADMIN_EMAIL': 'chief@example.test', 'SEED_ADMIN_NAME': 'Chief', 'SEED_MEMBER_EMAIL': 'kin@example.test', 'SEED_MEMBER_NAME': 'Kin' };
+
+  function setUp(): void {
+    for (const [key, value] of Object.entries(named)) process.env[key] = value;
+  }
+
+  function tearDown(): void {
+    for (const key of Object.keys(named)) delete process.env[key];
+  }
+
+  it('are what a fresh database gets when the deployment names nobody', () => {
+    tearDown();
+    const store = new Store(join(tempDir(), 'world.db'), NO_SEEDS);
+    expect(accounts(store).map((row) => row.email).sort()).toEqual([ADMIN, MEMBER].sort());
+    store.db.close();
+  });
+
+  it('are not added to a world that already holds the accounts its deployment named', () => {
+    setUp();
+    const dbFile = join(tempDir(), 'world.db');
+    const first = new Store(dbFile, NO_SEEDS);
+    expect(accounts(first).map((row) => row.email).sort()).toEqual(['chief@example.test', 'kin@example.test']);
+    expect(byEmail(first, 'chief@example.test')).toMatchObject({ role: 'admin', is_master: 1 });
+    first.db.close();
+
+    // A later boot with the plain repository and nothing named.
+    tearDown();
+    const second = new Store(dbFile, NO_SEEDS);
+    expect(accounts(second).map((row) => row.email).sort()).toEqual(['chief@example.test', 'kin@example.test']);
+    expect(byEmail(second, ADMIN)).toBeUndefined();
+    expect(byEmail(second, MEMBER)).toBeUndefined();
+    // And the master flag of the real account survives the boot that named nobody.
+    expect(byEmail(second, 'chief@example.test')).toMatchObject({ is_master: 1 });
     second.db.close();
   });
 });

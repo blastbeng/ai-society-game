@@ -101,6 +101,9 @@ function seedAccounts(): Array<{ email: string; displayName: string; role: 'admi
  * `SEED_MEMBER_LEGACY_EMAIL`; with nothing named, the pair is the documented
  * placeholder one and adoption is a no-op on a world that never had it.
  */
+/** The two addresses a plain clone bootstraps when a deployment names none. */
+const SEED_PLACEHOLDERS: ReadonlySet<string> = new Set(['owner@example.com', 'member@example.com']);
+
 function legacyEmails(): ReadonlyArray<readonly [legacy: string, current: string]> {
   const legacy = (process.env.SEED_MEMBER_LEGACY_EMAIL || 'member.legacy@example.com').toLowerCase();
   const current = seedAccounts()[1].email;
@@ -418,9 +421,23 @@ export class Store {
     }
   }
 
+  /** How many accounts this database holds: what tells a first boot from a world already in use. */
+  private countUsers(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as unknown as { n: number };
+    return row.n;
+  }
+
   private bootstrap(): void {
     this.adoptLegacyEmails();
     const accounts = seedAccounts();
+    // The placeholders are a *fresh install* default, not an account to add to
+    // a world that already has people: a deployment that named its own two
+    // accounts wrote their rows on its first boot, and a later boot — with the
+    // plain repository's placeholders and no `SEED_*` named — must not hand a
+    // world to `owner@example.com` with a generated password. Naming the
+    // accounts (or opening an empty database) is what creates them.
+    const named = Boolean(process.env.SEED_ADMIN_EMAIL || process.env.SEED_MEMBER_EMAIL);
+    const alreadyPeopled = named ? false : this.countUsers() > 0;
     const seeds = readSeedHashes(this.seedFile);
     const now = Date.now();
     const ids = new Map<string, string>();
@@ -430,6 +447,7 @@ export class Store {
         ids.set(account.email, existing.id);
         continue;
       }
+      if (alreadyPeopled && SEED_PLACEHOLDERS.has(account.email)) continue;
       const id = `u_${randomBytes(8).toString('hex')}`;
       const provided = seeds[account.email];
       const passwordHash = provided ?? hashPassword('default');
@@ -440,27 +458,36 @@ export class Store {
       ids.set(account.email, id);
     }
 
-    const ownerId = ids.get(accounts[0].email)!;
-    const memberId = ids.get(accounts[1].email)!;
+    const ownerId = ids.get(accounts[0].email);
+    const memberId = ids.get(accounts[1].email);
     const seed = process.env.WORLD_SEED ? hashSeed(process.env.WORLD_SEED) : hashSeed(INITIAL_WORLD_ID);
 
     const existingWorld = this.getWorld(INITIAL_WORLD_ID);
-    if (!existingWorld) {
+    if (!existingWorld && ownerId) {
       this.db.prepare(`
         INSERT INTO worlds (id, name, seed, owner_id, tick, speed, paused, sim_state, created_at, updated_at)
         VALUES (?, ?, ?, ?, 0, 1, 0, '{}', ?, ?)
       `).run(INITIAL_WORLD_ID, INITIAL_WORLD_ID, seed, ownerId, now, now);
     }
-    this.db.prepare('INSERT OR IGNORE INTO world_access (world_id, user_id, role) VALUES (?, ?, ?)')
-      .run(INITIAL_WORLD_ID, ownerId, 'owner');
-    this.db.prepare('INSERT OR IGNORE INTO world_access (world_id, user_id, role) VALUES (?, ?, ?)')
-      .run(INITIAL_WORLD_ID, memberId, 'member');
+    if (ownerId) {
+      this.db.prepare('INSERT OR IGNORE INTO world_access (world_id, user_id, role) VALUES (?, ?, ?)')
+        .run(INITIAL_WORLD_ID, ownerId, 'owner');
+    }
+    if (memberId) {
+      this.db.prepare('INSERT OR IGNORE INTO world_access (world_id, user_id, role) VALUES (?, ?, ?)')
+        .run(INITIAL_WORLD_ID, memberId, 'member');
+    }
 
     // Exactly one master admin, named by the deployment. Idempotent: running it
     // twice changes nothing; it never touches a password and never duplicates an
-    // account. The default is the first historical account.
+    // account. The default is the first seed account — and a master is only
+    // named when that address is an account of this world, so a plain
+    // placeholders-and-nothing-named boot never clears the flag of a real one
+    // (the SQL below sets it to 0 on every other row).
     const masterEmail = (process.env.MASTER_ADMIN_EMAIL || accounts[0].email).toLowerCase();
-    this.db.prepare('UPDATE users SET is_master = CASE WHEN lower(email) = ? THEN 1 ELSE 0 END').run(masterEmail);
+    if (this.getUserByEmail(masterEmail)) {
+      this.db.prepare('UPDATE users SET is_master = CASE WHEN lower(email) = ? THEN 1 ELSE 0 END').run(masterEmail);
+    }
   }
 
   /**
