@@ -87,6 +87,60 @@ function seedAccounts(): Array<{ email: string; displayName: string; role: 'admi
   ];
 }
 
+/** The two addresses a plain clone bootstraps when a deployment names none. */
+const SEED_PLACEHOLDERS: ReadonlySet<string> = new Set(['owner@example.com', 'member@example.com']);
+
+/**
+ * The domains no message can ever reach: RFC 2606 and RFC 6761 reserve them for
+ * documentation and tests, so an account whose address ends in one of them was
+ * written by a harness, a fixture or a migration — never by a person who wanted
+ * to sign in. `example.com` (and `.net`/`.org`) are here too: the two seed
+ * placeholders live there, which is why the report below excludes the accounts
+ * the world itself creates.
+ */
+function reservedAddress(email: string): boolean {
+  const at = email.lastIndexOf('@');
+  const domain = at >= 0 ? email.slice(at + 1).toLowerCase() : '';
+  return domain === 'example.com' || domain === 'example.net' || domain === 'example.org'
+    || domain === 'localhost'
+    || /(?:^|\.)(?:example|invalid|test|localhost)$/.test(domain);
+}
+
+/**
+ * An account the world did not create.
+ *
+ * The world creates accounts through its own door — bootstrap writes the seeded
+ * pair with a timestamp, the API writes a registration with a timestamp — so a
+ * row with `created_at = 0` was inserted by something that went around both, and
+ * a row whose address is in a reserved TLD was inserted by a fixture. The
+ * deployment found one on 2026-12-15 (`shot-user`, owner of the initial world,
+ * inserted straight into the live database by a capture session); this report
+ * exists so the next one is noticed the same day instead of months later. It
+ * **reports**: it deletes nothing and changes nothing.
+ */
+export interface DebrisAccount {
+  id: string;
+  email: string;
+  displayName: string;
+  role: string;
+  createdAt: number;
+  reasons: Array<'created-at-zero' | 'reserved-address'>;
+}
+
+/** What the report means, in one sentence, said identically by the log, the API and the panel. */
+export const DEBRIS_RULE =
+  'an account of this world is created by its bootstrap or by its registration, never by a harness: '
+  + 'remove these rows by hand (SQLite), and point the harness at a database of its own';
+
+/**
+ * How a `Store` is opened. `readOnly` is the *inspector's* door: a harness, a
+ * probe or a verification script that has to read a world it does not own opens
+ * it read-only, so reading a world can never become editing it (session 153).
+ */
+export interface StoreOptions {
+  readOnly?: boolean;
+}
+
 /**
  * Addresses an account was once created under, and the address it is named by
  * now. They are the same person: a world bootstrapped before the spelling was
@@ -101,13 +155,32 @@ function seedAccounts(): Array<{ email: string; displayName: string; role: 'admi
  * `SEED_MEMBER_LEGACY_EMAIL`; with nothing named, the pair is the documented
  * placeholder one and adoption is a no-op on a world that never had it.
  */
-/** The two addresses a plain clone bootstraps when a deployment names none. */
-const SEED_PLACEHOLDERS: ReadonlySet<string> = new Set(['owner@example.com', 'member@example.com']);
-
 function legacyEmails(): ReadonlyArray<readonly [legacy: string, current: string]> {
   const legacy = (process.env.SEED_MEMBER_LEGACY_EMAIL || 'member.legacy@example.com').toLowerCase();
   const current = seedAccounts()[1].email;
   return legacy === current ? [] : [[legacy, current]];
+}
+
+/**
+ * Open a world for reading and nothing else.
+ *
+ * A read-only store opens an existing database: it does not create the file, the
+ * directory or the WAL, and it does not migrate or bootstrap. A missing file is
+ * an error that names itself, because a caller that meant to copy a world and
+ * mistyped the path must not believe it read one.
+ */
+function openReadOnly(dbFile: string): DatabaseSyncHandle {
+  let db: DatabaseSyncHandle;
+  try {
+    db = new DatabaseSync(dbFile, { readOnly: true });
+  } catch (err) {
+    throw new Error(`cannot read ${dbFile}: ${(err as Error).message} — a read-only store opens a world that already exists and creates nothing`);
+  }
+  // The belt beside the braces: SQLite itself refuses a write, so a method of
+  // this class that the caller should not have used fails loudly instead of
+  // quietly changing a world somebody else is living in.
+  db.exec('PRAGMA query_only=ON;');
+  return db;
 }
 
 const INITIAL_WORLD_ID = 'society';
@@ -244,6 +317,8 @@ export class Store {
   readonly db: DatabaseSyncHandle;
   readonly dataDir: string;
   readonly seedFile: string | undefined;
+  /** Opened through the inspector's door: reads a world, can never write it. */
+  readonly readOnly: boolean;
 
   /**
    * `seedFile` is the caller's, not the process's. A server used to write the
@@ -253,10 +328,29 @@ export class Store {
    * database. A deployment still names it in the environment, which is the
    * fallback when no caller names it.
    */
-  constructor(dbFile: string, seedFile?: string) {
+  constructor(dbFile: string, seedFile?: string, opts: StoreOptions = {}) {
     this.dataDir = dirname(dbFile);
-    mkdirSync(this.dataDir, { recursive: true });
+    this.readOnly = opts.readOnly === true;
     this.seedFile = seedFile ?? process.env.USERS_SEED_FILE;
+    /**
+     * The inspector's door.
+     *
+     * A harness, a probe or a verification script reads a world it does not own
+     * (`scripts/probe-llm.ts` asks the chain the question the deployment's own
+     * saved settings would ask), and a world opened for *reading* must not be
+     * written by the act of opening it. The normal door creates the directory,
+     * sets WAL, migrates and runs bootstrap — every one of them a write, and
+     * bootstrap is the one that once handed a world to `owner@example.com` on a
+     * plain boot. This door creates nothing: no directory, no pragma, no
+     * migration, no bootstrap, and `query_only` makes SQLite itself refuse every
+     * statement that would change a row, so no method of this class can write by
+     * being called.
+     */
+    if (this.readOnly) {
+      this.db = openReadOnly(dbFile);
+      return;
+    }
+    mkdirSync(this.dataDir, { recursive: true });
     this.db = new DatabaseSync(dbFile);
     this.db.exec('PRAGMA journal_mode=WAL;');
     this.db.exec('PRAGMA synchronous=NORMAL;');
@@ -526,6 +620,47 @@ export class Store {
 
   getUserById(id: string): UserRow | null {
     return (this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow) ?? null;
+  }
+
+  /**
+   * The accounts of this world that the world did not create.
+   *
+   * A read, on any door (a read-only store answers it too): the log says it once
+   * at boot, `GET /api/admin/debris` serves it to an administrator and Admin →
+   * Diagnostics puts it on the screen. Nothing here is deleted: a report is a
+   * report, and what a deployment does about its own rows is its owner's
+   * decision, taken by hand.
+   */
+  debrisAccounts(): DebrisAccount[] {
+    // The accounts the world creates itself, by bootstrap: its two seeded people
+    // and the master a deployment names. `created_at` is written with them, so
+    // their addresses being placeholders is not evidence of anything.
+    const created = new Set(seedAccounts().map((account) => account.email));
+    const master = (process.env.MASTER_ADMIN_EMAIL || '').toLowerCase();
+    if (master) created.add(master);
+    for (const legacy of legacyEmails()) created.add(legacy[0]);
+    const rows = this.db
+      .prepare('SELECT id, email, display_name, role, created_at FROM users ORDER BY created_at, id')
+      .all() as unknown as Array<{ id: string; email: string; display_name: string; role: string; created_at: number }>;
+    const out: DebrisAccount[] = [];
+    for (const row of rows) {
+      if (created.has(row.email.toLowerCase())) continue;
+      const reasons: DebrisAccount['reasons'] = [];
+      // Bootstrap and the registration route both write `Date.now()`; a row that
+      // says 0 was written by something that went around both doors.
+      if (!row.created_at) reasons.push('created-at-zero');
+      if (reservedAddress(row.email)) reasons.push('reserved-address');
+      if (reasons.length === 0) continue;
+      out.push({
+        id: row.id,
+        email: row.email,
+        displayName: row.display_name,
+        role: row.role,
+        createdAt: row.created_at,
+        reasons,
+      });
+    }
+    return out;
   }
 
   setPassword(id: string, passwordHash: string, mustChange: boolean): void {

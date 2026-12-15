@@ -8,11 +8,12 @@
  *   node scripts/capture.mjs --settings --out docs/verification/settings.png
  */
 import { chromium } from 'playwright-core';
-import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+// A world the harness may enter is a world it made (`scripts/lib/harness-world.mjs`).
+import { ownWorldDir, scratchEnv, assertOwnDb } from './lib/harness-world.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -734,24 +735,18 @@ if (scratch) stopScratchWorld(scratch);
  */
 async function bootScratchWorld() {
   const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
-  const dir = mkdtempSync(join(tmpdir(), 'ais-capture-'));
+  const dir = ownWorldDir('ais-capture-');
   const apiPort = await freePort();
   const webPort = await freePort();
-  const env = {
-    ...process.env,
-    // Everything the server writes lands in the temp directory: never `./data`,
-    // never the database the owner's world lives in.
-    DATA_DIR: dir,
-    DB_FILE: join(dir, 'world.db'),
-    MEMORY_FILE: join(dir, 'memory.db'),
-    // The historical seed accounts are not known here; the bootstrap admin of a
-    // scratch world is seeded with the documented `default` password and nothing
-    // else may override it.
-    USERS_SEED_FILE: join(dir, 'no-seeds.json'),
+  // Everything the server writes lands in that directory: never `./data`, never
+  // the database the owner's world lives in. `scratchEnv` also *deletes* any
+  // `DB_FILE`/`DATA_DIR`/`USERS_SEED_FILE` inherited from the shell, so a
+  // deployment's paths cannot arrive here through `process.env`.
+  const env = scratchEnv(dir, {
     APP_SECRET: 'scratch-world-for-verification-shots',
     PORT: String(apiPort),
     LOG_LEVEL: 'warn',
-  };
+  });
   const serverLog = openSync(join(dir, 'server.log'), 'w');
   // Both children lead their own process group and are stopped by group: a shot
   // that throws must not leave a server and a dev web behind holding memory on
@@ -929,7 +924,9 @@ async function adminEmail(dbFile) {
   // `node:sqlite` is in the runtime the server needs anyway, so the harness does
   // not depend on a package that a verification host may not have installed. The
   // database is the one this run just created, so reading it is reading its own
-  // work — never the owner's world.
+  // work — never the owner's world: the guard refuses any other file, and the
+  // handle is read-only besides.
+  assertOwnDb(dbFile, 'capture.mjs');
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbFile, { readOnly: true });
   try {

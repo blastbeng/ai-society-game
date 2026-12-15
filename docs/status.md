@@ -393,6 +393,24 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](../MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 153 turned the rule a harness had to remember into a door it cannot walk around
+(2026-12-15) — baseline first: CI run `49559743137` on `a7e7c14` success in 7 m 36 s, all seven jobs;
+then, declared as local, `tsc -p apps/server` and `tsc -p apps/web` `EXIT=0`, the three new server
+files `3 files / 10 tests / 0 failed`, `api.test.ts` `18 / 18`.** The deployment's live world held an
+account the product never made (`shot-user`, `shot@local.invalid`, `created_at` 0, owner of the initial
+world), written by a capture session — because `new Store(file)` **migrates and bootstraps** the file
+it is pointed at, so *reading* a world was writing it. `StoreOptions.readOnly` is now the reading door
+(creates nothing, `PRAGMA query_only`, a missing file is an error instead of a new world);
+`scripts/lib/harness-world.mjs` gives every harness its own directory (`ownWorldDir`), an environment
+whose world paths are forced there and the inherited ones deleted (`scratchEnv`), and refuses a direct
+SQLite read of any file outside it (`assertOwnDb`); and `Store.debrisAccounts()` **reports** the rows
+the world did not create — no `created_at`, or an address in a domain no message reaches — once at
+boot, at `GET /api/admin/debris` for the administrator and in Admin → Diagnostics, which shows nothing
+when the world is clean and deletes nothing ever. **D69**; the secrecy gate was red on its own fixture
+first and is now clean, the cap audit found one `slice(` of an e-mail string, and the renderer, scale
+and art gates were not exercised (no pixel changed). No deploy (D66); the screenshots owed for session
+149 stay owed.
+
 **Session 151 made the endpoint every gate reads tell the truth, and stopped a rename from
 rewinding the world's clock (2026-12-15) — verified on the fallback build host (second tier of §7):
 baseline at `7b7cdc4` typecheck clean across the seven projects and **144 files / 1 559 tests / 0

@@ -42,11 +42,12 @@
  * that produced nothing, or a console/page error.
  */
 import { chromium } from 'playwright-core';
-import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+// A world the harness may read is a world it made (`scripts/lib/harness-world.mjs`).
+import { ownWorldDir, scratchEnv, assertOwnDb } from './lib/harness-world.mjs';
 import { fileURLToPath } from 'node:url';
 
 const args = process.argv.slice(2);
@@ -416,19 +417,16 @@ async function enterScratch(scratch, call) {
  * a real (empty) database, an ordinary admin session, an ordinary login.
  */
 async function bootScratch() {
-  const dir = mkdtempSync(join(tmpdir(), 'ais-chronicle-check-'));
+  const dir = ownWorldDir('ais-chronicle-check-');
   const apiPort = await freePort();
   const webPort = await freePort();
-  const env = {
-    ...process.env,
-    DATA_DIR: dir,
-    DB_FILE: join(dir, 'world.db'),
-    MEMORY_FILE: join(dir, 'memory.db'),
-    USERS_SEED_FILE: join(dir, 'no-seeds.json'),
+  // The world lives in that directory and nowhere else: `scratchEnv` forces the
+  // three paths there and deletes whatever `DB_FILE`/`DATA_DIR` the shell had.
+  const env = scratchEnv(dir, {
     APP_SECRET: 'scratch-world-for-verification-shots',
     PORT: String(apiPort),
     LOG_LEVEL: 'warn',
-  };
+  });
   const serverLog = openSync(join(dir, 'server.log'), 'w');
   // Both children lead their own process group and are stopped by group: a run
   // that throws must not leave a server and a dev web holding memory on the host.
@@ -489,7 +487,8 @@ async function adminEmail(dbFile) {
   // `node:sqlite` is in the runtime the server needs anyway, so the harness does
   // not depend on a package a verification host may not have installed. The
   // database is the one this run just created, so reading it is reading its own
-  // work — never the owner's world.
+  // work — never the owner's world: the guard refuses any other file.
+  assertOwnDb(dbFile, 'chronicle-check.mjs');
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbFile, { readOnly: true });
   try {
