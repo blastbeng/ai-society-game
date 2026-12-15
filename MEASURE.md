@@ -8625,3 +8625,61 @@ first probe suggested**, which is the measure of how misleading the reading was.
 - **Not deployed.** No image was built and nothing was deployed: the change is server, harness, docs
   and one panel, and the deploy decision is unchanged (D66, CI images or the owner's word). The site
   still serves the revision CI last published.
+
+### Session 154 — a world that is up is not a world that moves (2026-12-15)
+
+- **Unit of work.** Issue **#20** (`[ops] A world that is up but stalled is not detected`) and the
+  limit session 139 declared in `docs/ops/game-host.md` §4: the host probe reports a world that does
+  not answer, and is blind to a world that answers while its ticker has died. Files:
+  `apps/server/src/stall.ts` (new: `STALL`, `stallOptions`, `StallWatch`),
+  `apps/server/src/app.ts` (`stalls`/`stallOpts`, one watch per opened world, `note` on a real
+  advance, a **timer of its own** for the episode line, `stall` in `/api/status`, `stalled` in
+  `/api/health`, `ServerContext.stalls`, cleanup in `close`),
+  `scripts/host/world-watch.sh` (three states: down / stalled / up), `docs/ops/game-host.md` §4,
+  `docs/configuration.md`, `.env.example`, plus two test files.
+- **The failure being measured, stated as three false alarms the watch must not raise.** (1) A
+  **paused** world: §"It is a sandbox" makes pause an observation tool, and an admin may hold it for
+  hours — the watch anchors a paused world to the present on every look, so it never alarms and a
+  resume is never read as an hour without a tick. (2) A **slow save**: the hatch is a real number of
+  seconds (`WORLD_STALL_SECONDS`, default 60) against a 250 ms cadence, so 240 cadences of a save, a
+  `VACUUM INTO` or a GC fit inside it. (3) **Twice about one episode**: `check` reports `stalled`
+  once, then nothing until the tick moves, then `recovered` once.
+- **Why the check is not in the tick loop.** A test written inside the callback whose silence it
+  watches would never run in the case it exists for. The watch has its own `setInterval`
+  (`STALL.CHECK_MS` 5 000, or a quarter of the threshold when that is shorter), reads a clock and two
+  flags, and is cleared with the ticker on `close`.
+- **What it is not.** Not state of the world: no snapshot field, no digest term, no simulation read —
+  a wall clock inside the world would break a replay (§"Determinism, LLM, replay"). Not a healer: the
+  probe still only reports (that is `dockerctl heal`'s job). Not a cap: the watch holds one number
+  and one flag.
+- **Tests.** `apps/server/test/stall.test.ts` (**6**): the age read against the threshold (59.9 s not
+  stalled, 60 s stalled, `lastTick` kept); two hours of a pause raise nothing and ten seconds after
+  the resume read ten seconds; **14 400 cadences** of a moving world never speak; one `stalled` and
+  one `recovered` per episode, with a second stall as a second episode; a stall that ends before the
+  threshold is no episode; `stallOptions` clamps (`''`→60, `'30'`→30, `'1'`→5, huge→86 400,
+  garbage→60, `checkMs ≤ 5 000`). `apps/server/test/api.test.ts` (**1** new): a fresh world is not
+  stalled, `cadenceMs` **250**, two minutes without a tick are **stalled in both endpoints** with
+  `unmovedSeconds ≥ 120`, and a **paused** world reads `stalled: false, unmovedSeconds: 0`.
+- **Cap audit** (`grep -nE 'cap|MAX_|slice\(|limit'` over the files this diff touches — `stall.ts`,
+  `stall.test.ts`, the added lines of `app.ts`, `world-watch.sh`): **six** hits, all annotated and
+  none of them a bound on the world — `STALL.MAX_SECONDS` (86 400, the ceiling of a *process*
+  threshold used at `Math.min`, with `MIN_SECONDS` 5 as its floor), the same constant named in a test,
+  and three shell occurrences of a variable called `limit` that holds the server's own
+  `thresholdSeconds` in the message text. **No `.slice(`, no `MAX_ENTITIES`/`MAX_BODIES`/`MAX_EVENTS`,
+  no truncation** of any simulated state: the watch holds one number and one boolean.
+- **Sandbox audit** (`grep -rInwE` for objective/quest/mission/victory/defeat/achievement/unlock/
+  `game over`/campaign/chapter/ending over `apps/web/src`, `apps/server/src`, `packages/*/src`):
+  **5 hits, all pre-existing prose** — `extinct.ts` ("a band that dies out is **not** a game over"),
+  the map's rim in `scar.ts`, a shoulder in `bodysprite.ts`, the phrase "ending at the small text
+  model" in the i18n hint for the model chain, and a shoreline in `fault.ts`. **This diff adds none**
+  (the only new occurrences of those words in the diff are the sentence in this file that lists them
+  for the audit): a warning line, two fields in two status payloads and a three-state shell branch.
+  Nothing in it asks the player for a goal, grades anyone, or ends the world; a paused world is
+  explicitly *not* a fault. Idle run not re-measured: the world is not touched by this diff and the
+  deployed one is still the world session 151 measured growing with no screen open.
+- **Secrecy gate** (`scripts/secrecy-scan.sh` over the tree): **clean** — no address, host, credential
+  or hash is added; the ops document keeps its placeholders.
+- **2D-isometric, scale and art gates**: **not exercised** — no renderer, sprite, tile, camera, shadow,
+  asset or zoom level was touched; no pixel changed, so there is no screenshot to compare.
+- **Not deployed** (D66): no image was built and nothing was deployed. The installed copy of the probe
+  on the host is updated by the operator's install step, not by this session.

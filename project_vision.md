@@ -11339,3 +11339,63 @@ leaks nothing.
 *Not done, declared.* No image was built and nothing was deployed: the change is server, harness, docs
 and one panel, and the deploy decision is unchanged (D66 — CI images, or the owner's explicit word).
 The screenshots owed for session 149's ask marker and `BuildForm` are still owed.
+
+## Decision D70 — a world that answers but does not move says so, and a pause is not a fault (2026-12-15, session 154)
+
+The tick is the only thing that proves a world is alive, and nothing watched it. Session 139 built the
+host probe that tells a phone when the world is *down* and declared the rest as a limit: a process
+whose **ticker** has died while its event loop still serves `/api/health` looks perfectly healthy from
+outside — the same tick for ever, a chronicle that never grows, a frozen screen — and no probe could
+tell it from a world the admin had **paused** on purpose, which §"It is a sandbox" makes legitimate
+state ("pause and speed are observation tools") that may last hours. The chronicle's silence is not a
+signal either: a quiet world goes twenty minutes without an event.
+
+**The decision, in three parts.**
+
+**1 — The world publishes the age of its own tick, and it is not state of the world.**
+`apps/server/src/stall.ts` holds a `StallWatch` per world: the last tick seen and the real instant it
+was seen at. It is fed by the tick itself — `note(tick)` only when `stepRuntime` really moved the row —
+so the age is a reading and not an assumption, and it is read by `/api/status → stall`
+(`cadenceMs`, `thresholdSeconds`, `unmovedSeconds`, `stalled`; `null` when the process holds no live
+world) and by `/api/health → stalled` for any monitor that never reads the script. It is **real-time
+bookkeeping of the process**: never in the snapshot, never in the digest, read by no simulation,
+because the world's clock is simulated time and a wall clock inside the world would break a replay
+(§"Determinism, LLM, replay"). The rule is a parameter (`WORLD_STALL_SECONDS`, default **60**, clamped
+to `[5, 86400]`), not a magic constant, and the default is chosen against the cadence (250 ms) and
+against what a legitimate pause of the world costs: a save, a `VACUUM INTO` and a garbage collection
+all fit inside it with room to spare.
+
+**2 — The alarm is an episode, not a heartbeat, and it runs outside the loop it watches.**
+A check written inside the tick callback would never run in the case it exists for, so the watch has a
+timer of its own, and it speaks **once** per episode — one warning with the tick and the age, then
+silence until the tick moves, then one info line on recovery. A paused world is anchored to the present
+on every look, so it never alarms *and* a resume is never read as "an hour without a tick". Three false
+alarms are therefore prevented by construction and each is a test by name: the pause, the slow save, the
+second line about the same episode.
+
+**3 — The probe has three states, and it names the one it sees.**
+`scripts/host/world-watch.sh` reads `/api/status` once and classifies: **down** (nothing answers),
+**stalled** (it answers, it is not paused, and the server's own `stalled` is true), **up** — and a
+paused world is *logged* (`world up (paused at tick …)`), not announced, because the silence of a world
+somebody stopped is not news. The one thing still out of reach is a process whose loop is blocked so
+completely that `/api/health` does not answer either: that is reported as *down*, which is what it looks
+like from the host.
+
+*What this is not.* Not a cap, not a watchdog that restarts anything, not a piece of state: the world is
+not touched, no simulation value is read or written, and nothing waits on it. It reports a fault of the
+machine to the person who keeps it; it assigns the player nothing and grades nobody (the sandbox rule is
+untouched). It is also not the server's own alerting (`apps/server/src/alerts.ts` speaks through the MCP
+gateway, which this deployment runs off by design), and it does not replace the healer — two jobs, two
+owners.
+
+*Verified (baseline first).* **CI run `49569519906`** on `cd142b5`: **success**, the green baseline at
+the start of the session. The run that counts is on the pushed commit, and its id is recorded in
+`docs/status.md` with the rest of the session's numbers. `apps/server/test/stall.test.ts`
+(**6** tests, the clock driven by hand) and `api.test.ts` §"a world that answers but does not move"
+(**1** test: `cadenceMs` 250, a fresh world not stalled, two minutes without a tick stalled in **both**
+endpoints with `unmovedSeconds ≥ 120`, a paused world `stalled: false, unmovedSeconds: 0`) are the proof
+the mechanism does what this decision says.
+
+*Not done, declared.* No image was built and nothing was deployed (D66). The 2D-isometric, scale and art
+gates were not exercised: no pixel, tile, sprite, camera or asset changed. The probe's installed copy on
+the host is updated by the operator's install step, not by this session.

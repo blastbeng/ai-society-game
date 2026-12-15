@@ -74,9 +74,37 @@ this repository**: placeholders only, as everywhere else.
 | `MCP_CACHE_MS` | `60000` | how long a **fact** (`tools/list`) stays cached. An act is never cached |
 | `MCP_NOTIFY_TOOL` | `send_message` | the tool an admin alert goes through. An operator discovery path is `listTools()`; the allowlist still has the last word |
 | `MCP_ALERT_COOLDOWN_MS` | `21600000` (6 h) | the same warning stays quiet this long after it was sent once: a backup that retries for an hour is one line, not ninety |
+| `WORLD_STALL_SECONDS` | `60` | real seconds an **unpaused** world may hold the same tick before it counts as stalled, clamped to `[5, 86400]` (`apps/server/src/stall.ts`). A save, a `VACUUM INTO` and a garbage collection all fit inside the default with room to spare, while a wedged ticker is named in a minute. A **paused** world never alarms: the pause is legitimate state and the admin may hold it for hours. It is real-time bookkeeping of the process — not state of the world, never in the snapshot, the digest or a replay |
 | `WORLD_SPEECH_LANG` | `it` | the language the people of the world are **heard** in, when they are heard at all: it is the language of the words a model writes for an exchange between two inhabitants and of the bodies' silent descriptions. `en` is the only other value. A conversation is stored **once** — it is a fact of the world, not a property of the viewer — so this is a deployment setting like the seed, not a UI preference. The world's own invented words are never translated |
 
 `data/` is owned by uid 1000 because the server container runs as `node`.
+
+---
+
+## The progress of the world (two endpoints, one clock)
+
+A process that answers is not a world that moves. `/api/health` says the process
+and its database reply; `/api/status` says what the world is doing. Since session
+154 both also say **whether the tick is advancing**, from one watch per world
+(`apps/server/src/stall.ts`) fed by the tick itself:
+
+| Field | Where | Meaning |
+| --- | --- | --- |
+| `stalled` | `/api/health`, `/api/status → stall` | the world is **unpaused** and has held the same tick for `WORLD_STALL_SECONDS` |
+| `cadenceMs` | `/api/status → stall` | the tick cadence the age is read against (`tickIntervalMs()`, 250 ms by default) |
+| `thresholdSeconds` | `/api/status → stall` | the threshold in force, i.e. `WORLD_STALL_SECONDS` |
+| `unmovedSeconds` | `/api/status → stall` | real seconds since the tick last moved; **0 while the world is paused** |
+| `stall` | `/api/status` | the four fields above, or `null` when the process holds no live world |
+
+The watch is real-time bookkeeping of the process, and deliberately **not**
+simulation state: it never enters the snapshot, the digest or anything the
+simulation reads, because the world's clock is simulated time and a wall clock in
+the world would break a replay. On its own timer — never inside the loop whose
+silence it watches — the server writes **one line per episode**: a warning when a
+running world holds its tick past the threshold, an info line when it moves again,
+and nothing at all while a world is paused. The host probe
+(`scripts/host/world-watch.sh`, `docs/ops/game-host.md` §4) reads the same fields
+and turns "it answers" into three states: **down**, **stalled**, **up**.
 
 ---
 
