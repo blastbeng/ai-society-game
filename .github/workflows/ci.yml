@@ -69,6 +69,19 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
 
+  secrecy:
+    name: secrecy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The history is half of the rule: a value deleted in a later commit is
+          # not deleted, so the gate reads every patch as well as the tree.
+          fetch-depth: 0
+      - name: no private value in the tree or in the history
+        run: ./scripts/secrecy-scan.sh --history
+
   test:
     name: test (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest

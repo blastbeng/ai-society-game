@@ -20,8 +20,9 @@
 - [ ] sandbox audit: no objective, mission, quest, score, unlock, campaign or
       win/lose condition; no UI element that assigns or grades anything; an idle
       run of N days produces events on its own
-- [ ] secrecy gate: no e-mail, private IP, hostname, credential, hash, token or
-      private domain in the tree **or in the diff**
+- [ ] secrecy gate: `./scripts/secrecy-scan.sh --history` clean — no e-mail,
+      private IP, hostname, credential, hash, token or private domain in the tree
+      **or in the history**
 - [ ] 2D isometric audit: 2D pipeline, elevation levels in the state, y-sorting,
       per-object shadows, north up, no runtime 3D
 - [ ] scale audit: on-screen height of a human at every zoom level against the

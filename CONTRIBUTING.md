@@ -28,7 +28,10 @@ constitution and it outranks this file.
   passwords, hashes, tokens or API keys, no private domains, no screenshots
   containing any of them. Configuration goes in `.env` (never committed);
   documentation uses placeholders (`<ADMIN_EMAIL>`, `192.0.2.10`,
-  `owner@example.com`).
+  `owner@example.com`). The rule is executable: `./scripts/secrecy-scan.sh
+  --history` reads the tree and every patch of every commit, and CI runs it on
+  every push. Run it before you commit anything that touches configuration,
+  documentation, tests or screenshots.
 - **No magic constants.** Every threshold is a documented parameter with a
   default in `.env.example` and a row in the README table.
 - **No cap on the simulated state.** Limits may apply to rendering, streaming,
