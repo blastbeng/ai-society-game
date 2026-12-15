@@ -11402,3 +11402,63 @@ the mechanism does what this decision says.
 *Not done, declared.* No image was built and nothing was deployed (D66). The 2D-isometric, scale and art
 gates were not exercised: no pixel, tile, sprite, camera or asset changed. The probe's installed copy on
 the host is updated by the operator's install step, not by this session.
+
+## Decision D71 — the deploy is part of the pipeline, and the image a host pulls is one CI booted (2026-12-15, session 155)
+
+The deploy phase had not been broken; it had been **unused**, and the difference matters. Since the
+history rewrite every session closed with *no deploy* (D66: images come from CI, or the owner's word),
+which was right about **which image** may be deployed and wrong about **whether the host is ever
+moved**. Measured before this session touched anything: the two containers were up, the public address
+answered, and the running image carried `org.opencontainers.image.revision=5e368d63…`, **eleven commits
+behind `main`**. A world that lives for months on an image nobody deployed is a world the project has
+stopped being able to observe: every reading a session takes from `/api/status` would be a reading of
+old code.
+
+**1 — The deploy is a step of the pipeline, run by the script, and it is verified like one.** The order
+is the constitution's and nothing else: CI green on the commit → `./scripts/deploy.sh` → the host pulls
+`:latest` from GHCR → the unit restarts → the running container's revision label is read back and must
+be `HEAD`. This session ran it end to end for `278dcb4`: both manifests present, both images `amd64`,
+labels matching before the restart, the compose carried into the stack directory, the unit restarted,
+`/api/health` ok, the running revision `278dcb417e01`, the world resumed on the minute it had been
+stopped, and then — nobody acting, no browser open — the tick advanced and the chronicle grew. D66
+is unchanged and is not weakened by this: a host is moved to **an image CI built and published**, or it
+is not moved at all. What D71 adds is that *closing a session that changes runtime code while the host
+runs an older revision is a declared debt, not a neutral fact* — and that a session without a deploy
+says which revision the host is on, in the same words it uses for its own numbers.
+
+**2 — CI must boot the image it publishes, not a stand-in for it.** The images job proved the bundle
+existed (`node -e`, `/app/server.cjs` non-empty) and checked nginx's proxy against a **stub**
+`game-server`: the real server, the process the host actually runs, had never been asked a question
+before a deploy. A new step starts the real `sha-<commit>` server against an empty `--tmpfs /data`, with
+no backup remote and no MCP gateway (the smallest deployment there is), waits for `/api/health`, reads
+`/api/status` **twice three seconds apart** and fails unless the tick advanced and `stall.stalled` is
+false. It is the D70 rule turned into a gate: an image that answers is not an image that moves, and a
+deploy must not be the first place that is discovered.
+
+**3 — The Pages workflow's failure was an API version, not a flake.** Three runs failed in
+`deploy-pages` with *"No artifacts named `github-pages` were found"* while the run's own ARTIFACTS
+section listed the artifact, and a re-run added *"Multiple artifacts … count is 2"*.
+`actions/upload-pages-artifact@v3` uploads through the **legacy** artifact API
+(`upload-artifact@v3`), which the v4+ readers never see; the workflow is now `configure-pages@v6`,
+`upload-pages-artifact@v5` and `deploy-pages@v5`. The lesson is recorded because it will recur: a pair of
+Actions that must agree on an API version is one dependency, and it moves together.
+
+**4 — The address is configuration, and the command is one line.** The public tree's `scripts/deploy.sh`
+defaults to the documentation placeholder, so an operator had to remember a host every session — which
+is how a pipeline stops being used. The script now reads **`DEPLOY_HOST`** from `.env.local`
+(git-ignored, mode 600) when the environment names none, prints nothing from that file and keeps the
+placeholder as its shipped default. Nothing about the host, the domain or the credential enters the
+tree, the diff, the history or this document.
+
+*What this is not.* Not a change of the simulation, of a tile, a sprite, a threshold or a state: the
+image deployed is the image session 154 verified, and no pixel moved. Not a licence to build locally:
+everything this session deployed was built and published by GitHub Actions, and the script refuses a
+dirty tree, a HEAD that is not `origin/main`, and a revision label that does not match. Not a cap and
+not a truncation: nothing in the world was reset, filtered or shortened — the restored world resumed on
+its own minute with its own chronicle.
+
+*Verified.* Baseline CI **`49580965118`** on `278dcb4`: success, all eight jobs. The deploy's own
+transcript is in `MEASURE.md` §"Session 155"; the post-deploy idle reading is tick **351 917.749 →
+351 970.949** with the chronicle **40 590 → 40 595** and `stalled: false`; the durable copy pushed
+**110.9 MB gz** with `lastError: null`; the public address answers **200** through the owner's reverse
+proxy. The two workflow fixes are verified by the runs they start, and the pages one by its next run.

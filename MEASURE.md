@@ -8698,3 +8698,90 @@ first probe suggested**, which is the measure of how misleading the reading was.
   asset or zoom level was touched; no pixel changed, so there is no screenshot to compare.
 - **Not deployed** (D66): no image was built and nothing was deployed. The installed copy of the probe
   on the host is updated by the operator's install step, not by this session.
+
+## Session 155 — the deploy phase is live again, and the image a host pulls is one CI booted (2026-12-15)
+
+**The baseline first, in CI and nowhere else.** Run **`49580965118`** on `278dcb4` (the head the
+session opened on): **success in 8 m 39 s, all eight jobs** — `typecheck`, `secrecy`, the four test
+shards (**148 files / 1 584 tests / 0 failed**), `build`, `images (linux/amd64)`.
+
+**What was measured before anything was changed.** The host was running, the public address
+answered, and the two containers were up — but the running image carried
+`org.opencontainers.image.revision=5e368d6373e3`, a commit **eleven commits behind `main`**, because
+the sessions since the history rewrite had all closed with *no deploy* (D66) and a deploy is the only
+thing that moves a host. `scripts/deploy.sh` had never been run against the new history, and the
+public tree's default host is the documentation placeholder (`root@192.0.2.10`), so there was no
+single command an operator could run without remembering the address.
+
+**The deploy, run as the constitution says (CI green, then the script, never a local build).**
+
+```
+== the commit this deploy carries
+  278dcb417e01 docs: session 154 verified by CI 49578618921 — 148 files / 1 584 tests / 0 failed
+== wait for CI to publish sha-278dcb417e01
+== pull :latest on root@<GAME_HOST>
+  [ghcr.io/…/ai-society-game-server:latest] amd64
+  [ghcr.io/…/ai-society-game-web:latest] amd64
+== the pulled images must be this commit, for this architecture
+  …-server:latest → 278dcb417e01 (amd64)
+  …-web:latest → 278dcb417e01 (amd64)
+== carry the compose file
+== restart the stack
+== wait for the world
+{"ok":true,"version":"0.1.0","db":"ok","worlds":1,"stalled":false}
+running revision 278dcb417e01
+```
+
+`/api/status` immediately after the restart: tick **351 913.799 954**, **40 589** events, digest
+`571ad6b8b8f28749` (the shutdown save restored, so the world came back on the minute it was stopped,
+not on the previous cadence).
+
+**The world after it, with nobody acting and no browser open** (the idle clause, read from the
+deployed instance): tick **351 917.749 → 351 970.949** (+53.2 simulated minutes), chronicle
+**40 590 → 40 595** events, digest moving at every sample, `stall.unmovedSeconds` **0.3**,
+`stalled: false`. The durable copy works on the new image: the first scheduled snapshot after the
+boot is `[backup] …db.gz (110.9 MB gz) → <BACKUP_REMOTE>`, `uploaded 1`, `lastError: null`,
+`snapshots 3`, `history 3`.
+
+**The public face, through the operator's reverse proxy** (never built by this repository):
+`https://<DEPLOY_DOMAIN>/` **200 / 1 028 bytes**, served bundle `assets/index-B7_eyRMw.js`,
+`/api/health` `{"ok":true,…, "stalled":false}`.
+
+**Two failures of the pipeline itself, found and fixed in the same pass.**
+
+1. **The pages workflow was red, and it was red in the way that looks transient.** Three runs
+   (`49546682507` fired by hand, then a re-run, then a fresh `49586371242`) failed in `deploy-pages`
+   with *"No artifacts named `github-pages` were found for this workflow run"* — while the run's own
+   ARTIFACTS section listed `github-pages`. The re-run added the second diagnostic, *"Multiple
+   artifacts named `github-pages` were unexpectedly found … count is 2"*. The cause is the artifact
+   API, not the site: `actions/upload-pages-artifact@v3` uploads through the **legacy** artifact API
+   (`actions/upload-artifact@v3`), which the v4+ readers do not see. The workflow now uses
+   `configure-pages@v6`, `upload-pages-artifact@v5` (which uploads through `upload-artifact@v7`) and
+   `deploy-pages@v5`.
+2. **CI never started the server image it published.** The images job proved the bundle was present
+   (`node -e`, `/app/server.cjs` non-empty) and used a **stub** `game-server` to check nginx's proxy —
+   the real server had never been asked `/api/health` or `/api/status` before a host pulled it, which
+   is the one class of defect a deploy cannot survive. A new step boots the real `sha-<commit>`
+   server against an empty `--tmpfs /data`, waits for `/api/health`, then reads `/api/status` **twice**
+   three seconds apart and fails unless the tick advanced and `stall.stalled` is false — the two
+   endpoints every gate and monitor reads, and the D70 clause that answering is not moving.
+
+**A single command for the operator, and no address in the repository.** `scripts/deploy.sh` now
+reads `DEPLOY_HOST` from `.env.local` (git-ignored, mode 600) when the environment does not name one;
+the shipped default stays the placeholder `root@192.0.2.10`. `.env.local` on this machine holds the
+one line the operator writes once; nothing in the tree, the diff or this document carries it.
+
+**Audits.** Cap: `grep -nE 'cap|MAX_|slice\(|limit'` over the diff (`scripts/deploy.sh`, the two
+workflow files) — **no occurrence**; the new CI step adds a container and two curl reads, and holds no
+bound on any state. Sandbox: the words objective/quest/mission/victory/defeat/score/achievement/
+unlock/level up/game over/campaign/chapter/ending — **no new occurrence** (the only new prose that
+names them is this file's own list, exactly as in session 154). Secrecy: the scan over tree and diff
+is clean; the address used to reach the host lives in `.env.local` and in the session's own command,
+never in a tracked file. 2D-isometric, scale and art gates: **not exercised** — no renderer, sprite,
+tile, camera, shadow or asset changed; the deploy ran the images CI had already built.
+
+**Not done, declared.** The commit that carries this documentation and the two workflow fixes changes
+no runtime file, so the host keeps running `278dcb4` — the same JavaScript, a different revision
+label — and no restart was performed for it (a documentation change needs neither a rebuild nor a
+restart). The screenshots owed for session 149's ask marker and `BuildForm` stay owed; this session
+changed no pixel.

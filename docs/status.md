@@ -393,6 +393,35 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](../MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 155 put the deploy phase back to work, and made CI boot the image a host pulls (2026-12-15) —
+baseline first: CI run `49580965118` on `278dcb4`, success in 8 m 39 s, all eight jobs; then the deploy
+of that commit through `scripts/deploy.sh`: revision `278dcb417e01` running, `/api/health` ok,
+`/api/status` moving.** The deployment was serving an image **eleven commits behind `main`**: sessions
+since the history rewrite closed with *no deploy* (D66), and nothing had run the script against the new
+history. It has now run, end to end, with every gate the script owns: `sha-278dcb4…` present for both
+images, both pulled `amd64`, the `org.opencontainers.image.revision` label matching `HEAD` **before** the
+restart, the compose carried into the stack directory, the unit restarted, and the **running** container
+read back at `278dcb417e01`. The world returned on the minute it had been stopped (the shutdown save),
+and then — nobody acting, no browser open — moved tick **351 917.749 → 351 970.949** and grew the
+chronicle **40 590 → 40 595** events, `stall.stalled` false, `stall.unmovedSeconds` 0.3. The first
+scheduled snapshot of the new image is **110.9 MB gz**, `uploaded 1`, `lastError: null`, `history 3`, so
+the durable copy works on it. Through the operator's reverse proxy the site answers **200** and
+`/api/health` is ok. **Two defects of the pipeline itself were found by auditing it**: the **pages**
+workflow had been red for three runs — `actions/upload-pages-artifact@v3` uploads through the *legacy*
+artifact API, which no v4+ reader sees, so `deploy-pages` reported *"No artifacts named github-pages were
+found"* while the run's own ARTIFACTS section listed it (and a re-run answered *"Multiple artifacts …
+count is 2"*); it now uses `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`. And **CI
+had never started the server image it published**: the images job proved the bundle existed and checked
+nginx's proxy against a **stub** `game-server`. A new step boots the real `sha-<commit>` image against an
+empty `--tmpfs /data`, waits for `/api/health`, reads `/api/status` twice three seconds apart and fails
+unless the tick advanced and `stall.stalled` is false — D70 read as a gate. **One command, no address in
+the repository**: `scripts/deploy.sh` reads `DEPLOY_HOST` from `.env.local` (git-ignored, mode 600) when
+the environment names none, and the shipped default stays the placeholder. **D71**; cap, sandbox and
+secrecy audits clean; the 2D-isometric, scale and art gates were not exercised (no pixel changed — the
+deploy ran images CI had already built). The documentation commit that follows changes no runtime file,
+so the host keeps running `278dcb4` (same JavaScript, different revision label) and no restart was
+performed for it; session 149's ask-marker screenshot stays owed.
+
 **Session 154 made a world that answers but does not move say so (2026-12-15) — baseline first: CI run
 `49569519906` on `cd142b5`, success in 6 m 10 s; then **CI run `49578618921` on `69c652e`: all eight
 jobs green in 6 m 24 s — `typecheck` 22 s, `secrecy` 15 s, the four test shards 63 / 88 / 95 / 329 s
@@ -1207,3 +1236,8 @@ the restart.
   missing is a green CI run again.** (3) *The history is new*: every commit SHA changed, so the
   revision stamped in the deployed images (`b1a77e4655f2`) no longer names a commit — the next
   deploy pulls what CI has just published, and `scripts/deploy.sh`'s revision check matches it.
+  **Closed on 2026-12-15 (session 155):** the host runs `278dcb4…`, pulled from GHCR after a green CI
+  run, with the revision label checked before and after the restart; the drift itself (eleven commits
+  behind `main`) is recorded in `project_vision.md` as **D71**, together with the two checks the
+  pipeline was missing — CI now boots the real server image and asks it both endpoints, and the pages
+  workflow uses the artifact API its `deploy-pages` reads.
