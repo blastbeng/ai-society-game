@@ -53,6 +53,10 @@ anything visual.
 **If you found a security problem, do not open an issue** — follow
 [`SECURITY.md`](./SECURITY.md).
 
+**Project site**: <https://blastbeng.github.io/ai-society-game/> — the same
+documentation, published from [`site/`](./site) by
+[`.github/workflows/pages.yml`](./.github/workflows/pages.yml).
+
 ## Where things are written
 
 This file describes the project: what it is, how to run it, which parameters
@@ -2493,6 +2497,21 @@ host itself.
 
 ## 8. Known limits and declared debt
 
+- **The workspace is public since 2026-12-15, and that changed two things.** (1) *The CI
+  runs again.* From session 142 the account's Actions minutes were not honoured and every
+  push produced a workflow refused in 3–5 s with zero steps, so a whole series of sessions
+  verified on the fallback host and declared it. A **public** repository's standard runners
+  are free, and the first run on this tree — `49532017633`, commit `a56a731` — is
+  **typecheck green, all four test shards green, `build` green**. (2) *The `images` job failed,
+  and it was the repository, not the code*: `permission_denied: read_package` on
+  `ghcr.io/blastbeng/ai-society-game-server`, because that package belonged to the repository
+  this session deleted and recreated to purge its history. The two packages were deleted so
+  that the next run creates them linked to the new repository; **until a green `images` job
+  publishes `:latest` again, a restart of the deployed stack would find nothing to pull** —
+  the running containers and the host's image cache are untouched, and no deploy happens in
+  this session. (3) The **history is new**: every commit SHA changed, so the revision stamped
+  in the deployed images (`b1a77e4655f2`) no longer names a commit, and `scripts/deploy.sh`'s
+  revision check will match only on a freshly published image.
 - ~~**`/api/status` reports the world as it was last *saved*, not as it is**~~ — **closed
   2026-12-15 (session 151, D68).** Found 2026-12-13 (session 150): the handler read
   `store.getInitialWorld()` — the row of `worlds` written by the last save — while `rt.row` is the
