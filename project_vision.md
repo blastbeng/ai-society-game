@@ -11435,13 +11435,24 @@ no backup remote and no MCP gateway (the smallest deployment there is), waits fo
 false. It is the D70 rule turned into a gate: an image that answers is not an image that moves, and a
 deploy must not be the first place that is discovered.
 
-**3 — The Pages workflow's failure was an API version, not a flake.** Three runs failed in
-`deploy-pages` with *"No artifacts named `github-pages` were found"* while the run's own ARTIFACTS
-section listed the artifact, and a re-run added *"Multiple artifacts … count is 2"*.
-`actions/upload-pages-artifact@v3` uploads through the **legacy** artifact API
-(`upload-artifact@v3`), which the v4+ readers never see; the workflow is now `configure-pages@v6`,
-`upload-pages-artifact@v5` and `deploy-pages@v5`. The lesson is recorded because it will recur: a pair of
-Actions that must agree on an API version is one dependency, and it moves together.
+**3 — The Pages workflow had two failures, and the second one was not an API version.** Three runs
+failed in `deploy-pages` with *"No artifacts named `github-pages` were found"* while the run's own
+ARTIFACTS section listed the artifact, and a re-run added *"Multiple artifacts … count is 2"*. The first
+failure **was** a version: `actions/upload-pages-artifact@v3` uploads through the **legacy** artifact API
+(`upload-artifact@v3`), which no v4+ reader sees, and the pair was moved to `configure-pages@v6`,
+`upload-pages-artifact@v5`, `deploy-pages@v5`. That did **not** make it green: the same message came back
+on the corrected pair, which is the part worth keeping. `deploy-pages` turns the name into an id by asking
+the Actions **results** service (`ArtifactService/ListArtifacts`) — a different service from
+`GET /repos/…/actions/runs/…/artifacts`, which is why the artifact being visible in the run proved
+nothing — and that listing is **eventually consistent**: finalized-but-not-yet-listed for up to tens of
+seconds ([actions/deploy-pages#451](https://github.com/actions/deploy-pages/issues/451)). The two lessons
+are different and both are recorded: *a pair of Actions that must agree on an API version is one
+dependency and moves together*, and *a name-to-id lookup in CI is a network read like any other — it gets
+a timeout and a retry, not an assumed success*. The workflow now polls `ListArtifacts` with the run's own
+runtime token (the `Actions.Results:<run>:<job>` scope of its claims) until the artifact is listed, at
+most five minutes, and then deploys. The general rule, which is D70's in another costume: **an operation
+that must happen is verified before the next step depends on it, and a step that cannot be verified is a
+step that has not happened yet.**
 
 **4 — The address is configuration, and the command is one line.** The public tree's `scripts/deploy.sh`
 defaults to the documentation placeholder, so an operator had to remember a host every session — which
