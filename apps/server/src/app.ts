@@ -747,15 +747,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   });
 
   app.get('/api/status', async () => {
-    const row = initialWorld();
-    const rt = runtimes.get(row.id)!;
-    const weather = weatherAt(row.seed, row.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height);
+    const rt = runtimes.get(initialWorld().id)!;
+    /**
+     * The row the ticker advances, never the row of the last *save*.
+     *
+     * `initialWorld()` answers the row `worlds` holds, and a save writes that row
+     * every `intervalOf()` — so between two saves the clock of the record stands
+     * still and then jumps. Read from there, this endpoint reported a world that
+     * was not moving (session 150 measured it frozen for 24 s and then +8.05
+     * minutes) while the ticker advanced smoothly, and every deploy gate and
+     * idle-run reading printed that endpoint. `rt.row` is the same world's living
+     * clock, and the weather below is derived from the same minute: one state,
+     * one answer (session 151).
+     */
+    const live = rt.row;
+    const weather = weatherAt(live.seed, live.tick, rt.spawn.x, rt.spawn.y, rt.spawn.height);
     return {
       ok: true,
       version: '0.1.0',
       uptimeSeconds: Math.round(process.uptime()),
-      world: { id: row.id, name: row.name, tick: row.tick, speed: row.speed, paused: !!row.paused },
-      events: store.countEvents(row.id),
+      world: { id: live.id, name: live.name, tick: live.tick, speed: live.speed, paused: !!live.paused },
+      events: store.countEvents(live.id),
       weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
       digest: rt.digest,
       /**
@@ -1272,7 +1284,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
     if (rt.row.owner_id !== req.user!.id && req.user!.role !== 'admin') return reply.code(403).send({ error: 'OWNER_ONLY' });
     store.renameWorld(rt.row.id, parsed.data.name);
-    rt.row = store.getWorld(rt.row.id)!;
+    /**
+     * Only the name moves: the row on disk is the last **save**, so re-reading it
+     * here would take the tick, the speed and the paused flag of a world that has
+     * lived on since — a rename would rewind the calendar by up to one save
+     * interval, and the band would then live those minutes a second time. The
+     * name is persisted by `renameWorld` above and the rest by the next save
+     * (session 151).
+     */
+    rt.row.name = parsed.data.name;
     store.audit(rt.row.id, req.user!.id, 'world.rename', { name: parsed.data.name });
     broadcast({ type: 'world', world: publicWorld(rt.row, rt.spawn, rt.sim) });
     return publicWorld(rt.row, rt.spawn, rt.sim);

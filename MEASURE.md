@@ -8403,3 +8403,58 @@ while the HTTP endpoint stood still at `320 557.79996142763` for 24 s and then j
 `320 565.84996142576`. A CPU profile of the same runtime over 367 s: **98.29 % idle**, the rest
 `fbm`/`fieldParts`/`makeTile` (terrain), `processChunkSync` (zlib), `getWorld`/`saveWorld`
 (SQLite) — the tick itself nowhere near the top. Declared in README §8, next unit (D66).
+
+## Session 151 — the reading that was a save cadence, and the rename that rewound the clock (2026-12-15)
+
+**The defect, measured on the deployed world before any change.** `GET /api/status` on
+`http://192.0.2.10:18090` was probed one second apart, fourteen times, world at tick ≈ 348 441:
+
+| probe | tick | digest |
+| --- | --- | --- |
+| 1–5 | `348 441.299 954 9355` | `f45d5fb33bb5606e` |
+| 6–14 | `348 443.349 954 935` | `35dd734c70682668` |
+
+A plateau of at least five seconds and then a **+2.05 simulated minutes** jump. The step is the save
+cadence times `WORLD.SIM_MINUTES_PER_REAL_SECOND` (0.2 min/s) — i.e. the endpoint was reading the
+row of the last write. A coarser probe eight seconds apart read **2.05 min every step** and looked
+healthy: the defect is invisible at a sampling period close to the cadence, which is why the 24 s
+reading of session 150 caught it and a fast one would deny it. `events` (counted live in the
+`events` table) kept growing throughout — the world was alive, the reading was not.
+
+**The verdicts (kept / fixed), session 151.**
+
+- **Fixed** — `/api/status` now reads `rt.row` for `tick`, `speed`, `paused`, `name` and the
+  weather it reports (`weatherAt` on that minute). `rt.digest` keeps its meaning: the digest of the
+  last *write*.
+- **Fixed, same family, found while auditing that route** — `/api/world/rename` did
+  `rt.row = store.getWorld(rt.row.id)!` after writing the name, replacing the live runtime row with
+  the last saved one: a rename rewound the tick (up to one cadence = 2.05 simulated minutes at the
+  deployed settings) and restored the `speed`/`paused` flags of that older moment. It now writes
+  `rt.row.name` only; `renameWorld` persists the name, the next save the rest.
+- **Kept** — `/api/world/reset` re-reads the row from disk, and it is correct there: `resetWorld`
+  has just written the new world (tick 0, new seed) that the runtime is rebuilt from.
+- **Kept** — every other route already reads `rt.row` (`/api/public/world`, `/api/world/state`,
+  the WS `hello`/`tick`, the speed route, the sheet).
+
+**Verification (fallback build host — CI is billing-refused).** GitHub Actions run `49385151322`
+(scheduled, 2026-12-14): every job `failure` in **2 s with 0 steps**, annotation *"the job was not
+started because recent account payments have failed…"* — the refusal of sessions 143–150, not a red
+test. Therefore README §7 tier 2, with CI's own commands, on a `git archive` export (never a
+working copy), natively on x86:
+
+- **baseline, `7b7cdc4`**: `npm ci` **271 packages**, `npm run typecheck` **no TS error across the
+  seven projects**, `npx vitest run` **144 files / 1 559 tests / 0 failed / 264.25 s**;
+- **the committed tree**: the two changed files copied and checksummed (`md5sum` identical to the
+  workstation's), typecheck clean, `api.test.ts` **17 / 17**, whole suite **144 files / 1 561
+  tests / 0 failed / 262.80 s** (the two new tests).
+
+**The new tests** (`apps/server/test/api.test.ts`): with the runtime's clock ten minutes past the
+saved row and the world paused, the endpoint answers *that* minute, *that* pause and the weather
+`weatherAt` gives for it (and not the saved row's); a rename answers and keeps the minute the world
+had reached, and restores the world's own name so the store is left as it was found.
+
+**Not done, declared.** No image built, no deploy: the deploy decision is D66 of session 150 (CI, or
+the owner's explicit word). The site still serves `b1a77e4655f2`; the screenshots owed for session
+149's ask marker and `BuildForm` are still owed. This session changed no pixel, so no art gate
+applies to its diff; the cap, sandbox and 2D-isometric audits were re-run on the diff and found no
+new occurrence of anything they forbid.

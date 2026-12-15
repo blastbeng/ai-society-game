@@ -1679,6 +1679,25 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 151 made the endpoint every gate reads tell the truth, and stopped a rename from
+rewinding the world's clock (2026-12-15) — verified on the fallback build host (second tier of §7):
+baseline at `7b7cdc4` typecheck clean across the seven projects and **144 files / 1 559 tests / 0
+failed / 264.25 s**, the committed tree typecheck clean and **144 files / 1 561 tests / 0 failed /
+262.80 s**; CI still billing-refused (`49385151322`, every job `failure` in 2 s with 0 steps).**
+`/api/status` answered from `store.getInitialWorld()` — the row written by the last **save** — so
+its clock stood still between two saves and then jumped. Measured on the deployed world before the
+change, fourteen probes one second apart: **`348 441.299 954 9355` five times, then
+`348 443.349 954 935` nine times** (a **+2.05 min** jump = the save cadence × the documented
+0.2 min/s); an eight-second probe had read healthy because it lands on a save each time. The
+endpoint now answers from `rt.row` — `tick`, `speed`, `paused`, `name`, and the weather of that same
+minute, so the deploy gate's own line becomes a real reading. **The same family in the rename
+route**: it replaced the living runtime row with the last saved one, so renaming a world rewound its
+calendar by up to one cadence (and restored the `speed`/`paused` of that older moment); it now moves
+only the name. No behaviour of the simulation changed, no state, no digest, no pixel: **D68**;
+`api.test.ts` pins both (**17 tests**, from 15). **No deploy** — images come from CI or the owner's
+word (D66), so the site still serves `b1a77e4655f2` and session 149's ask-marker screenshot stays
+owed.
+
 **Session 148 judged a heap on the rate its lee pays, over the life a heap really has, instead of
 three days against a whole day of labour (2026-12-11) — verified on the game host (third tier of
 §7): typecheck `EXIT=0` on the seven projects, the whole `packages/world` suite `55 files / 722
@@ -2427,19 +2446,25 @@ host itself.
 
 ## 8. Known limits and declared debt
 
-- **`/api/status` reports the world as it was last *saved*, not as it is** (found 2026-12-13,
-  session 150; not fixed here). The handler reads `store.getInitialWorld()` — the row of `worlds`
-  written by the last save — while `rt.row` is the row the ticker is advancing, so its `tick`
-  stands still between two saves and then jumps: measured on the live world, **frozen at
-  `320 557.80` for 24 s and then `+8.05`**, while the same runtime's own ticker (probed in a copy
-  of the deployed bundle) advanced **0.05 simulated minutes every 250 ms — the documented
-  0.2 min/s of `WORLD.SIM_MINUTES_PER_REAL_SECOND`**, smoothly, the whole time. Nothing in the
-  simulation is slow: the reading is. `scripts/deploy.sh`, the smoke checks and the idle-run
-  readings all print this endpoint, so a pace measured from it is a lower bound of the saved
-  cadence and never the live clock; the header is unaffected (it reads the socket). The fix is a
-  one-line read of `runtimes.get(...).row` — and the deploy gate's own `tick`/`digest` line becomes
-  a real reading — but it also changes what the endpoint means, so it is a unit of its own, with
-  the deploy script's output re-measured (next unit).
+- ~~**`/api/status` reports the world as it was last *saved*, not as it is**~~ — **closed
+  2026-12-15 (session 151, D68).** Found 2026-12-13 (session 150): the handler read
+  `store.getInitialWorld()` — the row of `worlds` written by the last save — while `rt.row` is the
+  row the ticker advances, so the `tick` stood still between two saves and then jumped (measured
+  then: **frozen at `320 557.80` for 24 s, then `+8.05`**), and every deploy gate, smoke check and
+  idle-run reading in this project prints that endpoint. Re-measured before the fix on the
+  deployed world: fourteen probes one second apart read **`348 441.299 954 9355` for five probes
+  and then `348 443.349 954 935` for nine** — a plateau and a **+2.05 min** jump, exactly the save
+  cadence times the documented 0.2 min/s — so a pace read there was a lower bound of the *save*
+  cadence and never the live clock (and an eight-second sampling period hid it entirely, because
+  it lands on a save each time). The endpoint now answers from `rt.row` (`tick`, `speed`,
+  `paused`, `name`, and the weather of that same minute), and **the rename route no longer
+  rewinds the clock**: it did `rt.row = store.getWorld(...)` after writing the new name, replacing
+  the living row with the last saved one — up to 2.05 simulated minutes of the band's life lived
+  twice, plus the `speed`/`paused` flags of that older moment. That one is fixed in the same
+  commit (the reset route keeps its re-read: there `store.resetWorld` has just written the new
+  world's row). The deployed image is unchanged — `b1a77e4655f2` — because no image is built or
+  deployed without CI or the owner's explicit word (D66 of session 150); the fix reaches the site
+  with the next green run.
 - **An ask to the band is drawn but not yet photographed, and this session's gate is a local one**
   (declared 2026-12-13, session 149). The construction channel of §"The player in the world" now
   exists (a `WorkOrder` record, the `build` entry of the context menu, the `BuildForm`, the marker on

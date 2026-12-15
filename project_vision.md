@@ -11157,3 +11157,65 @@ path the README declares for a *refusal* and the one session 141 already walked 
 0 failed`, and `66` after `releaseOrders`. The proof of the mechanism is a scenario: a body holding
 a raiser whose condition never fires takes the ask, walks to the site and raises the heap; a body
 holding nothing leaves it standing.
+
+## Session 151 — the endpoint a gate reads must report the world that is living (2026-12-15)
+
+Session 150 declared one defect and left it as the next unit: **`/api/status` answered with the
+row of the last *save*, not with the world the ticker was advancing.** It was not cosmetic. A save
+writes the `worlds` row every `intervalOf()` (`WORK.SAVE_SECONDS` as the floor, the write budget as
+the money), so between two saves the record's clock stands still and then jumps — and every deploy
+gate, smoke check and idle-run reading in this project prints that endpoint.
+
+**Measured on the deployed world before touching anything** (session 151,
+`http://192.0.2.10:18090/api/status`, world at tick ≈ 348 441): fourteen probes one second apart read
+**`348 441.299 954 9355` for five consecutive probes, then `348 443.349 954 935` for the next
+nine** — a plateau and a **+2.05 min** jump, exactly the save interval times
+`WORLD.SIM_MINUTES_PER_REAL_SECOND` (0.2 min/s). A coarse probe eight seconds apart had looked
+*healthy* (2.05 min every step) because it landed on a save each time: **the defect is invisible at
+a sampling period that matches the cadence**, which is why a 24 s reading in session 150 caught it
+and a 8 s one would not have.
+
+**D68 — a reading of the world is a read of the runtime, never of its last snapshot (binding,
+2026-12-15).** `GET /api/status` takes its `tick`, `speed`, `paused`, `name` and the weather it
+reports from `rt.row` — the row the ticker advances — and keeps `getInitialWorld()` for one thing
+only: naming which world this process serves. `rt.digest` is unchanged and still the digest of the
+last *write*: a digest is a property of a save, a clock is a property of the world, and the endpoint
+now says which is which. The weather follows the same rule, so the header, the shadows, the map and
+this answer cannot disagree: **one state, one minute, one answer.**
+
+**The same family, found while auditing the route above (fixed here, not postponed).** The rename
+route did `rt.row = store.getWorld(rt.row.id)!` after writing the new name, i.e. it replaced the
+living runtime row with the row of the last save. A rename therefore **rewound the world's clock to
+the saved tick** (up to one cadence, 2.05 simulated minutes at the deployed settings) and took the
+`speed` and `paused` flags of that older moment with it — the band would then live those minutes a
+second time, and a paused world could be un-paused by renaming it. The route now writes
+`rt.row.name = …` and lets the next save persist the rest. The reset route keeps its
+`rt.row = store.getWorld(...)`, and that one is correct: `store.resetWorld` has just written a new
+world's row (tick 0, new seed), so there the disk *is* the world.
+
+*What this is not.* Not a cap, not a truncation, not a change of what `/api/status` is for: the same
+fields, read from the state that exists. It adds nothing to the world and no behaviour to the
+simulation (Rule Zero: capability, never content); it removes a reading that lied.
+
+*Verified* on the **fallback build host** (README §7, tier 2 — CI is still billing-refused: run
+`49385151322` on this tree's parent, a scheduled run on 2026-12-14, every job `failure` in **2 s with
+0 steps** and the account-billing annotation), with CI's own commands on a `git archive` export of
+the tree and never a working copy: **baseline at `7b7cdc4`** — `npm ci` 271 packages, `npm run
+typecheck` **no TS error across the seven projects**, **144 files / 1 559 tests / 0 failed /
+264.25 s**; **the patched tree this session commits** — typecheck clean again and **144 files /
+1 561 tests / 0 failed / 262.80 s** (the two new tests below), `api.test.ts` alone **17 / 17**. The
+two shipped files were checksummed against the host's copy (`md5sum` identical), so the run is on
+this tree and not on a neighbour.
+
+*Tests.* `api.test.ts` §"the status endpoint reads the world as it is, not the row of the last save":
+**(1)** with the runtime's clock ten minutes past the saved row and the world paused, the endpoint
+answers that minute, that pause and the weather `weatherAt` gives for it; **(2)** a rename answers,
+and keeps, the minute the world had reached instead of the saved one, and the world's own name is
+restored so the store is left as it was found.
+
+*Not done, and declared.* No image was built and nothing was deployed: the deploy decision is
+unchanged (D66 of session 150) — a fallback verification unblocks the answer, not the substitution
+of a local image, and a deploy on the fallback host needs the owner's explicit word. So the
+deployed site still serves `b1a77e4655f2` and the **screenshot owed for session 149's ask marker and
+`BuildForm`** is still owed; this session changed no pixel, so it adds no new art debt, and the §8
+audits were re-run on the diff (cap, sandbox, isometric: no occurrence, no new occurrence).

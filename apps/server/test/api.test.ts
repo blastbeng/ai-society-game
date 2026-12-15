@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { weatherAt, weatherCategory } from '@ais/world';
 import { createServer, type ServerContext } from '../src/app';
 
 const OWNER = 'owner@example.com';
@@ -247,6 +248,66 @@ describe('the pace of time belongs to an administrator, not to a viewer', () => 
     });
     expect(resumed.statusCode).toBe(200);
     expect(resumed.json().paused).toBe(false);
+  });
+});
+
+describe('the status endpoint reads the world as it is, not the row of the last save (session 151)', () => {
+  it('answers with the clock, the pace and the weather of the minute the world is living', async () => {
+    const rt = server.runtimes.get('society')!;
+    const saved = server.store.getInitialWorld()!;
+    const liveTick = rt.row.tick;
+    const wasPaused = rt.row.paused;
+    // The world lives between two saves: the runtime's clock moves, the row that
+    // `getInitialWorld()` answers stands still until the next cadence writes it.
+    // A deploy gate and an idle run read this endpoint, so it must answer the
+    // living world — session 150 measured it frozen for 24 s and then jumping.
+    const moved = liveTick + 10;
+    rt.row.tick = moved;
+    rt.row.paused = 1;
+    try {
+      const body = (await get('/api/status')).json() as {
+        world: { tick: number; paused: boolean; speed: number };
+        weather: { category: string; temperature: number; precipitation: number };
+      };
+      expect(body.world.tick).toBe(moved);
+      expect(body.world.tick).toBeGreaterThan(saved.tick);
+      expect(body.world.paused).toBe(true);
+      // And the sky it reports is the sky of that minute, from the one function
+      // the header, the shadows and the map read — not a second weather.
+      const weather = weatherAt(rt.row.seed, moved, rt.spawn.x, rt.spawn.y, rt.spawn.height);
+      expect(body.weather.category).toBe(weatherCategory(weather));
+      expect(body.weather.temperature).toBe(Math.round(weather.temperature * 10) / 10);
+      expect(body.weather.precipitation).toBe(Math.round(weather.precipitation * 100) / 100);
+    } finally {
+      rt.row.tick = liveTick;
+      rt.row.paused = wasPaused;
+    }
+  });
+
+  it('renames a world without rewinding its clock to the last save', async () => {
+    const { cookie } = await login(OWNER, NEW_PASSWORD);
+    const rt = server.runtimes.get('society')!;
+    const liveTick = rt.row.tick;
+    rt.row.tick = liveTick + 42;
+    try {
+      const res = await server.app.inject({
+        method: 'POST', url: '/api/world/rename', cookies: { ais_session: cookie }, payload: { name: 'a name' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().name).toBe('a name');
+      // The answer, the runtime and therefore the next tick all keep the minute
+      // the world had reached: the row on disk is the last save, and reading it
+      // back here would have made the band live those minutes again.
+      expect(res.json().tick).toBe(liveTick + 42);
+      expect(rt.row.tick).toBe(liveTick + 42);
+      // Put the world's own name back, so the file leaves the store as it found it.
+      const back = await server.app.inject({
+        method: 'POST', url: '/api/world/rename', cookies: { ais_session: cookie }, payload: { name: 'society' },
+      });
+      expect(back.statusCode).toBe(200);
+    } finally {
+      rt.row.tick = liveTick;
+    }
   });
 });
 
