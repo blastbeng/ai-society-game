@@ -26,6 +26,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The host is configuration, never repository content (this repository is
+# public). The shipped default is the documentation placeholder; a machine that
+# deploys names its own host in the environment, or in `.env.local` — which is
+# git-ignored and is the file an operator writes once instead of remembering an
+# address every session. Only `DEPLOY_HOST` is read from it, and nothing from
+# that file is ever printed.
+if [ -z "${DEPLOY_HOST:-}" ] && [ -f .env.local ]; then
+  DEPLOY_HOST="$(sed -n 's/^[[:space:]]*DEPLOY_HOST=//p' .env.local | tail -n 1 | tr -d '\r')"
+fi
 DEPLOY_HOST="${DEPLOY_HOST:-root@192.0.2.10}"
 DEPLOY_STACK="${DEPLOY_STACK:-ai-society-game}"
 STACK_DIR="${STACK_DIR:-/storage/docker/stacks/$DEPLOY_STACK}"

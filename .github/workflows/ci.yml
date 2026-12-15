@@ -260,3 +260,57 @@ jobs:
           curl -fsS -m 5 http://127.0.0.1:8081/api/health | tee /tmp/api.json
           grep -q '"path":"/api/health"' /tmp/api.json
           echo "web image proxies /api to game-server:8080"
+
+      # An image that boots is not a world that lives, and a proxy answering a
+      # stub is not the server. This step starts the **real server image** the
+      # deploy host will pull against an empty directory and asks it the two
+      # questions every gate, probe and monitor asks — `/api/health` and
+      # `/api/status` — then reads the clock twice, because a world that answers
+      # while its tick stands still is the failure the stall watch was built for
+      # (D70, 2026-12-15). No backup remote and no MCP gateway: this is the
+      # smallest deployment there is, and it must come up on its own.
+      - name: the server brings a world up and answers both endpoints
+        run: |
+          set -euo pipefail
+          SERVER="$IMAGE_SERVER:sha-$GITHUB_SHA"
+          trap 'docker logs smoke 2>/dev/null || true; docker rm -f smoke 2>/dev/null || true' EXIT
+          docker run -d --name smoke \
+            --tmpfs /data:rw,size=768m,mode=1777 \
+            -e DATA_DIR=/data -e PORT=8080 \
+            -e BACKUP_REMOTE= -e MCP_ENABLED=0 \
+            -p 8082:8080 "$SERVER"
+          ready=0
+          for _ in $(seq 1 90); do
+            if curl -fsS -m 2 http://127.0.0.1:8082/api/health -o /tmp/health.json; then ready=1; break; fi
+            sleep 1
+          done
+          [ "$ready" = 1 ] || { echo 'the server image answered no /api/health in 90 s'; exit 1; }
+          cat /tmp/health.json; echo
+          grep -q '"ok":true' /tmp/health.json
+          grep -q '"db":"ok"' /tmp/health.json
+          grep -q '"stalled":false' /tmp/health.json
+          curl -fsS -m 5 http://127.0.0.1:8082/api/status -o /tmp/status1.json
+          sleep 3
+          curl -fsS -m 5 http://127.0.0.1:8082/api/status -o /tmp/status2.json
+          node -e '
+          const fs = require("node:fs");
+          const a = JSON.parse(fs.readFileSync("/tmp/status1.json", "utf8"));
+          const b = JSON.parse(fs.readFileSync("/tmp/status2.json", "utf8"));
+          const t1 = a.world && a.world.tick;
+          const t2 = b.world && b.world.tick;
+          if (!Number.isFinite(t1) || !Number.isFinite(t2)) {
+            console.error("no world tick in /api/status", a.world);
+            process.exit(1);
+          }
+          if (!(t2 > t1)) {
+            console.error("the tick did not advance: " + t1 + " → " + t2);
+            process.exit(1);
+          }
+          if (!a.stall || a.stall.stalled !== false) {
+            console.error("the stall watch does not report a moving world", a.stall);
+            process.exit(1);
+          }
+          console.log("the world moves: tick " + t1 + " → " + t2 + ", " + b.events + " events, digest " + b.digest);
+          '
+          docker rm -f smoke
+          echo "the server image serves the world it restores"

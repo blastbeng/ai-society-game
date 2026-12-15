@@ -87,15 +87,24 @@ NODE_ENV=development npx vite --host 127.0.0.1 --port 5173 \
 # (the script's default is the documentation placeholder 192.0.2.10)
 ```
 
+A machine that deploys can keep that one line in **`.env.local`** (git-ignored, mode
+600) instead of exporting it every session: the script reads only `DEPLOY_HOST`
+from that file when the environment names none, and it prints nothing from it.
+The address is configuration — it never enters the tree, the history or a log.
+
 **Since 2026-12-02 nothing of ours builds or tests the project** (session 101).
 The old split — an x86 build host that typechecked, ran the suite and built the
 images, a third machine that carried them over `ssh` — is gone, and with it the
 whole class of "the build host is offline" sessions:
 
 1. a push to `main` starts `.github/workflows/ci.yml`: `npm run typecheck`, the
-   whole suite on four shards, the two bundles, the two `linux/amd64` images, and
-   a boot check of both images (the server bundle runs; nginx serves the SPA and
-   proxies `/api/health` to a stub `game-server`);
+   whole suite on four shards, the two bundles, the two `linux/amd64` images, a
+   boot check of both images (the server bundle runs; nginx serves the SPA and
+   proxies `/api/health` to a stub `game-server`), and — since 2026-12-15 — **the
+   real server image started against an empty directory**, asked `/api/health`
+   and then `/api/status` twice, with the run failing unless the world's tick
+   advanced and the stall watch reported it moving: the image a host pulls is one
+   CI has actually booted (D71);
 2. a green run publishes them to
    `ghcr.io/blastbeng/ai-society-game-{server,web}` under `sha-<commit>` and
    **then** moves `:latest` onto that commit — never before, so an image the game
@@ -108,6 +117,15 @@ whole class of "the build host is offline" sessions:
 4. after the restart it waits for `/api/health`, prints `/api/status`, and reads
    the revision label out of the **running** container — the deploy ends on this
    commit or fails loudly.
+
+The project site in [`site/`](../site) is published by its own workflow
+(`.github/workflows/pages.yml`), which is a static directory and no build step.
+It obeys one constraint every Pages workflow has: `actions/upload-pages-artifact`
+must upload through the **artifact API** its `actions/deploy-pages` version
+reads. On 2026-12-15 three runs failed with *"No artifacts named `github-pages`
+were found"* while the run's own ARTIFACTS section listed it, because `v3` uploads
+through the legacy API that no v4+ reader sees; the pair is now `v5`/`v5`
+(`configure-pages@v6`) and the two move together.
 
 Deployment is **only** through the systemd unit; `docker compose up -d` is not
 the supported path. The unit runs `docker compose up --abort-on-container-exit`,
