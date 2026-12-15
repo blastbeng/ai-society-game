@@ -47,6 +47,19 @@ in `.env.local`, in the host's own configuration and in the operator's notes.
   Sponsor button, [`docs/README.md`](./docs/README.md) as index, and the static
   site in `site/` published to GitHub Pages by its own workflow — itself
   placeholder-only.
+- **The placeholder rule is a first-boot rule.** A database that already holds
+  users and names nobody in `SEED_*` gains no placeholder account: the world was
+  bootstrapped by a deployment that named its own people, and a second pair of
+  accounts with a generated password is not a default, it is a leak. For the same
+  reason `is_master` is only re-decided when the master address is an account of
+  the world.
+- **The CI runs again, because the repository is public** (free standard
+  runners; the account had been refusing jobs since session 142). Run
+  `49534565052` is green in all seven jobs and `:latest` is `sha-22362c9`. The
+  deployed image is still `b1a77e4655f2`, a revision that no longer names a
+  commit after the rewrite: **the deploy is owed**, it is now safe (the
+  placeholder rule means it cannot create stray accounts), and it is the next
+  session's first candidate unit.
 - **Not changed by the pass**: no mechanism, threshold or parameter of the
   simulation. The pass renamed where two accounts come from and nothing else;
   decisions D1–D66 stand.

@@ -8466,3 +8466,59 @@ the digest changing at every save — the world produces its own history with no
 step between probes is **4.10 min**, i.e. the save cadence had stretched to ≈20.5 s in the same
 period: the plateau the endpoint used to report was **ten times longer than the 2 s reading of the
 first probe suggested**, which is the measure of how misleading the reading was.
+
+### Session 152 — the repository made public, its history purged, and the CI that came back (2026-12-15)
+
+- **Unit of work.** An operator pass, not a milestone: no mechanism, threshold or parameter of the
+  simulation was touched. What changed is where two accounts come from (`SEED_ADMIN_EMAIL`,
+  `SEED_ADMIN_NAME`, `SEED_MEMBER_EMAIL`, `SEED_MEMBER_NAME`, `SEED_MEMBER_LEGACY_EMAIL`, read by an
+  idempotent bootstrap), the placeholder values that replace every private fact in the tree and in
+  the history, and the public face of the project (`LICENSE`, `CONTRIBUTING.md`,
+  `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue forms, pull-request template, `.github/FUNDING.yml`,
+  `docs/README.md`, `site/` + `.github/workflows/pages.yml`).
+- **The purge, measured.** Before: `git rev-list --count --all` = **431**; a full `git log --all -p`
+  (14 MB) held **462 + 26 + 13** occurrences of the two personal addresses, **544 / 112 / 78** of the
+  three LAN addresses, the deployment domain and the two hostnames. Rewrite:
+  `git filter-repo --replace-text … --mailmap … --message-callback …` over all refs,
+  **57.93 s** parsed + **71.97 s** repack. After: a fresh `git log --all -p | grep -oE
+  "owner|member|192\.168\.1\.[0-9]+|example|gamehost|armhost" | sort | uniq -c` →
+  **no line**; `git log --all --format='%an <%ae>|%cn <%ce>' | sort -u` → four identities, all
+  `@example.com`. The repository was then **deleted and recreated** so that GitHub holds no
+  unreachable object at all: `GET /repos/…/commits/a04fbfc…` (the pre-purge HEAD) → **422 No commit
+  found**. The GHCR packages survived the deletion (their names are user-scoped), which the next
+  point made relevant.
+- **The CI, back.** From session 142 the account's Actions minutes were not honoured; every push was
+  refused in 3–5 s with zero steps. A public repository's standard runners are free, and the first
+  run on the new tree — **`49532017633`, commit `a56a731`** — is `typecheck` **success**, `test
+  (shard 1/4 … 4/4)` **success ×4**, `build` **success**, and `images (linux/amd64)` **failure**:
+  `denied: permission_denied: read_package` on `ghcr.io/blastbeng/ai-society-game-server`, because
+  that package still belonged to the repository that had just been deleted. The two packages were
+  deleted (`GET /user/packages/container/ai-society-game-server` → **404** afterwards) and the next
+  run — **`49534565052`, commit `22362c9`** — is **green in all seven jobs**, with
+  `:latest` and `sha-22362c91ce16c058bcb9976c46cf086d04c5d0fa` published on
+  `ghcr.io/blastbeng/ai-society-game-server`. **The baseline this project had been declaring
+  missing for ten sessions is a green CI run again.**
+- **Verified locally, declared as local.** Because the code that reads the accounts changed,
+  `npx tsc -p apps/server --noEmit` → `EXIT=0`; `apps/server/test/seed-accounts.test.ts` +
+  `paths.test.ts` → **17 tests / 0 failed**; `api.test.ts` → **17 tests / 0 failed**;
+  `llm-admin` + `chat` green. Everything else is the CI run above, which is the run that counts.
+- **The defect the pass itself introduced and the fix.** Making the seeds configuration left a trap:
+  a deployment that named its own accounts would, on the next boot with the plain repository and no
+  `SEED_*` named, create `owner@example.com` / `member@example.com` with the generated password
+  `default` and **grant them the initial world** — and, because the master-admin pass defaults to the
+  first seed account, would have cleared `is_master` on every real row. Fixed in the same session:
+  the placeholders are a **first-boot** default (a database that already holds users and names
+  nobody gains none), the world and its memberships are written only for accounts that exist, and
+  `is_master` is re-decided only when the master address is an account of this world. Proven by
+  `seed-accounts.test.ts` §"the placeholder accounts" (**2** tests: the fresh database gets them; a
+  world bootstrapped as `chief@example.test` / `kin@example.test` keeps exactly those two, gains no
+  placeholder, and keeps its master flag).
+- **Gates.** Sandbox, cap, 2D-isometric and scale audits: **unchanged by this pass** — no file they
+  read was touched except `apps/server/src/db.ts` and its tests, and the CI run above executes them
+  in full. Secrecy gate: the scan that motivated the pass is now clean on tree, diff and history
+  (above), and it is written into `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md` and
+  `SECURITY.md`. Art gate: not exercised — no asset changed; the site's two screenshots are
+  downscaled copies of already-verified frames.
+- **Not deployed.** No image was deployed in this session: the site still runs `b1a77e4655f2`, a
+  revision that no longer names a commit after the rewrite. The published `:latest` (`22362c9`) is
+  what the next deploy will pull, and `scripts/deploy.sh`'s revision check will match it.
