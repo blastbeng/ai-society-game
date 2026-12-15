@@ -25,4 +25,4 @@
 
 # Anything that can publish or deploy.
 /.github/workflows/                 @blastbeng
-/scripts/deploy-remote.sh           @blastbeng
+/scripts/deploy.sh                  @blastbeng

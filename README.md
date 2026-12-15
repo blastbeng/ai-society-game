@@ -89,8 +89,9 @@ npm run dev                # Vite dev server for the interface
 npm run dev:server         # API + deterministic tick
 ```
 
-Node 22 is the floor (the server uses `node:sqlite` directly); SQLite is the only
-datastore, Redis is optional and only queues model requests.
+Node 22 is the floor: the server talks to SQLite through `node:sqlite` directly,
+and that database is the only datastore. No broker and no cache server — the
+model queue lives in the process.
 
 ## Configuration
 
@@ -100,13 +101,13 @@ minute; the full table — every parameter, its default and what it does — is 
 
 | Key | Default | What it is |
 | --- | --- | --- |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | *(empty)* | the first administrator of a fresh install |
-| `SEED_ADMIN_EMAIL` / `SEED_MEMBER_EMAIL` | *(empty)* | the two accounts a fresh world is bootstrapped with; empty = documented placeholders |
+| `SEED_ADMIN_EMAIL` / `SEED_MEMBER_EMAIL` | *(empty)* | the two accounts a fresh world is bootstrapped with — the first one owns it and is the administrator; empty = documented placeholders |
+| `MASTER_ADMIN_EMAIL` | *(first seed account)* | the one account that owns the game's own configuration |
 | `APP_SECRET` | *(generated)* | the key behind session cookies and encrypted TOTP secrets |
 | `LITELLM_BASE_URL` / `LITELLM_API_KEY` | `http://127.0.0.1:4000/v1` / *(empty)* | the single exit point to the language models; empty key = the world runs without them |
 | `WORLD_SEED` | `society` | the seed of the initial world |
 | `WEB_PORT` | `18090` | the published port of the interface |
-| `TILE_PX` / `HUMAN_HEIGHT_PX` / `DEFAULT_ZOOM` | `64×32` / `72` / `1` | how the isometric world is scaled on screen |
+| `HUMAN_HEIGHT_PX` / `DEFAULT_ZOOM` | `64` / `1` (`0.75` on mobile) | how tall a person is drawn: the floors that cannot be violated are in [`docs/configuration.md`](./docs/configuration.md) |
 
 Every model call goes through one OpenAI-compatible gateway: the chains, the
 per-model blacklist with its backoff, the budget and the observability are
@@ -136,7 +137,6 @@ packages/policy  the individual policy network (forward and backward, in TypeScr
 packages/llm     the OpenAI-compatible client, chains, blacklist, budget
 packages/mcp     the optional MCP client, used outside the tick only
 packages/memory  episodic memory over SQLite FTS5
-packages/shared  types and parameters shared by all of the above
 docs             status, configuration, operations, art direction, verification
 site             the project site published to GitHub Pages
 ```
