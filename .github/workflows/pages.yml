@@ -47,37 +47,52 @@ jobs:
       # artifact and the next lookup sees two (actions/deploy-pages#451).
       # So ask the same service the action will ask, and wait for the answer
       # instead of sleeping for a guessed number of seconds.
+      # The token and the results URL are injected by the runner into an
+      # *action*'s environment, not into a `run:` step's — a shell step here
+      # found `ACTIONS_RUNTIME_TOKEN: unbound variable` — so the wait is written
+      # as an action (`actions/github-script`, official) and the listing is asked
+      # for the way `@actions/artifact` asks for it: the same service, the same
+      # two backend ids taken from the token's `Actions.Results:<run>:<job>`
+      # scope. If the runner ever stops providing them the step degrades to a
+      # bounded wait and says so, instead of failing a deploy over its own probe.
       - name: Wait until the results service lists the site artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-          payload="$(cut -d. -f2 <<<"$ACTIONS_RUNTIME_TOKEN")"
-          payload="${payload//-/+}"
-          payload="${payload//_//}"
-          case $(( ${#payload} % 4 )) in
-            2) payload+="==" ;;
-            3) payload+="=" ;;
-          esac
-          scope="$(printf '%s' "$payload" | base64 -d \
-            | jq -r '.scp' | tr ' ' '\n' | grep '^Actions.Results:' | head -n 1)"
-          run_backend_id="${scope#Actions.Results:}"
-          run_backend_id="${run_backend_id%%:*}"
-          job_backend_id="${scope##*:}"
-          body="{\"workflowRunBackendId\":\"$run_backend_id\",\"workflowJobRunBackendId\":\"$job_backend_id\"}"
-          url="${ACTIONS_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts"
-          deadline=$(( SECONDS + 300 ))
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            listing="$(curl -sS --max-time 20 \
-              -H "authorization: Bearer $ACTIONS_RUNTIME_TOKEN" \
-              -H 'content-type: application/json' \
-              -d "$body" "$url" || true)"
-            if grep -q 'github-pages' <<<"$listing"; then
-              echo "the results service lists github-pages ($(( SECONDS ))s)"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::the results service never listed github-pages within 300 s"
-          exit 1
+        uses: actions/github-script@v9
+        env:
+          WAIT_SECONDS: '300'
+          ARTIFACT_NAME: github-pages
+        with:
+          script: |
+            const name = process.env.ARTIFACT_NAME
+            const limitMs = Number(process.env.WAIT_SECONDS) * 1000
+            const token = process.env.ACTIONS_RUNTIME_TOKEN
+            const resultsUrl = process.env.ACTIONS_RESULTS_URL
+            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+            if (!token || !resultsUrl) {
+              core.warning('no runtime token in this step: waiting 60 s instead of asking the results service')
+              await sleep(60_000)
+              return
+            }
+            const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
+            const scope = String(claims.scp || '').split(' ').find(s => s.startsWith('Actions.Results:'))
+            if (!scope) throw new Error('the runtime token carries no Actions.Results scope')
+            const [, workflowRunBackendId, workflowJobRunBackendId] = scope.split(':')
+            const url = `${new URL(resultsUrl).origin}/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts`
+            const started = Date.now()
+            for (;;) {
+              const response = await fetch(url, {
+                method: 'POST',
+                headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+                body: JSON.stringify({ workflowRunBackendId, workflowJobRunBackendId })
+              })
+              const listing = await response.text()
+              if (listing.includes(`"${name}"`)) {
+                core.info(`the results service lists ${name} after ${Math.round((Date.now() - started) / 1000)} s`)
+                return
+              }
+              if (Date.now() - started > limitMs) {
+                throw new Error(`${name} was never listed by the results service within ${limitMs / 1000} s`)
+              }
+              await sleep(5000)
+            }
       - id: deployment
         uses: actions/deploy-pages@v5
