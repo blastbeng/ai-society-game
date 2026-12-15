@@ -8458,3 +8458,11 @@ the owner's explicit word). The site still serves `b1a77e4655f2`; the screenshot
 149's ask marker and `BuildForm` are still owed. This session changed no pixel, so no art gate
 applies to its diff; the cap, sandbox and 2D-isometric audits were re-run on the diff and found no
 new occurrence of anything they forbid.
+
+**Idle run, this session (nobody logged in, 2026-12-15).** Five probes 25 s apart on the deployed
+world: tick **348 511.00 → 348 515.10 → 348 521.25 → 348 525.35 → 348 529.45** (18.45 simulated
+minutes in ≈100 s of real time) with the chronicle growing **40 239 → 40 241 → 40 242** events and
+the digest changing at every save — the world produces its own history with no screen open. The
+step between probes is **4.10 min**, i.e. the save cadence had stretched to ≈20.5 s in the same
+period: the plateau the endpoint used to report was **ten times longer than the 2 s reading of the
+first probe suggested**, which is the measure of how misleading the reading was.
