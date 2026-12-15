@@ -4,15 +4,13 @@ Every knob of the world and of a deployment, with its default and its meaning.
 Nothing here is a magic constant: a threshold that is not in this file is a bug.
 
 Everything is read from the environment — copy [`.env.example`](../.env.example)
-to `.env` and never commit it. The values below are the defaults the code falls
-back to when a key is absent. **No real address, account or credential belongs in
+to `.env` and never commit it: these are the defaults the code falls back to when
+a key is absent. **No real address, account or credential belongs in
 this repository**: placeholders only, as everywhere else.
 
 ---
 
 ## Environment variables
-
-Copy `.env.example` to `.env` (never commit it).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -26,7 +24,7 @@ Copy `.env.example` to `.env` (never commit it).
 | `MEMORY_FILE` | `memory.db` beside `DB_FILE` | the bodies' episodic memory (FTS5). Its own file on purpose — the snapshot is the world and is rewritten every `WORLD.SAVE_SECONDS`, while a store of memories grows with every hour every body lives and has no cap |
 | `DATA_PATH` | `./data` | the **host** path compose mounts at `/data`. On the hybrid host it is the tmpfs mount `/storage/docker/ram/ai-society-game` (1.5 GB, `storage-docker-ram-ai\x2dsociety\x2dgame.mount`), so the live database is in RAM and only the snapshots leave |
 | `TMPDIR` | `/data` | where SQLite would put a temporary b-tree that spills, and where everything else in the process would put a temp file. The image's `/tmp` is the overlay on the card, so the default would have been the one path by which database bytes could still reach the disk. **Measured 2026-11-27**: `node:sqlite` keeps its temp database **in memory** (`PRAGMA database_list` reports `temp` with an empty file, and no `etilqs*` file is open while a 500 000-row temp table is alive), so this is belt-and-braces, not a fix — it costs nothing and survives a future driver that spills |
-| `SECRETS_DIR` | `/opt/docker/compose/.secrets` | the host directory compose mounts at `/secrets:ro`, holding `ai-society-game.users.seed.json` (mode 600, never in the repo) |
+| `SECRETS_DIR` | `./secrets` | the host directory compose mounts at `/secrets:ro`, holding `ai-society-game.users.seed.json` (mode 600, never in the repo) |
 | `RCLONE_CONFIG_DIR` | `./rclone` | the host directory compose mounts at `/etc/rclone`, holding `rclone.conf` and our OAuth client json; read only when `BACKUP_REMOTE` is set |
 | `SERVER_MEM_LIMIT` | `1280m` | the world plus one snapshot image. `memswap_limit` equals it, which is the documented "this container never swaps": a tmpfs world must not be paged out to the disk it was moved off. Raised from `1024m` in session 99 because the server heap now needs the room below |
 | `SERVER_NODE_OPTIONS` | `--max-old-space-size=1024` | the server's V8 heap, kept under `SERVER_MEM_LIMIT`. A lived world is a JSON document that expands several times its bytes when parsed; the Node default (512 MB) died on `JSON.parse` at boot (2026-12-02). The cgroup still owns the ceiling — this is not an unbounded heap |

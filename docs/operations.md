@@ -42,6 +42,8 @@ NODE_ENV=development npx vite --host 127.0.0.1 --port 5173 \
 ```bash
 # Nothing is built locally: push, let CI verify and publish, then
 ./scripts/deploy.sh         # the game host pulls :latest from GHCR, the unit restarts
+# a deployment names its own host: DEPLOY_HOST=root@<GAME_HOST> ./scripts/deploy.sh
+# (the script's default is the documentation placeholder 192.0.2.10)
 ```
 
 **Since 2026-12-02 nothing of ours builds or tests the project** (session 101).

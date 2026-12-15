@@ -124,7 +124,7 @@ services:
       # a parameter and the disk sees only what `rclone` uploads.
       - ${DATA_PATH:-./data}:/data
       # Seed password hashes live outside the repository, never in it.
-      - ${SECRETS_DIR:-/opt/docker/compose/.secrets}:/secrets:ro
+      - ${SECRETS_DIR:-./secrets}:/secrets:ro
       # The rclone configuration of the durable copy. Writable, because rclone
       # writes back the refreshed OAuth token: a read-only mount makes every
       # invocation exchange the refresh token again and loses it for good the day
