@@ -21,7 +21,7 @@ import { Deliberator } from './deliberate';
 import { deathMemories } from './remember';
 import { PlayerActions, PlayerError } from './player';
 import { loadLlmRuntime, saveLlmRuntime, validateOverrides, type LlmSecrets } from './llm-settings';
-import { StallWatch, stallOptions } from './stall';
+import { StallWatch, stallOptions, sweepStalls, type StallWorld } from './stall';
 import {
   checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
   hashPassword, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
@@ -2059,6 +2059,16 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
    */
   let stallTimer: NodeJS.Timeout | null = null;
   /**
+   * The worlds a sweep may speak about, built lazily: the watch of a world that
+   * was closed is not in the map, and a world without one has nothing to say.
+   */
+  function* watchedWorlds(): Generator<StallWorld> {
+    for (const [id, rt] of runtimes) {
+      const watch = stalls.get(id);
+      if (watch) yield { id, paused: !!rt.row.paused, watch };
+    }
+  }
+  /**
    * The last training step written to the journal, per world. It is a note of
    * the *writer*, not state of the world: the same world replayed writes its own
    * rows again from its own steps, and a restart simply starts the note at zero.
@@ -2170,18 +2180,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
      * for hours).
      */
     stallTimer = setInterval(() => {
-      const now = Date.now();
-      for (const [id, rt] of runtimes) {
-        const watch = stalls.get(id);
-        if (!watch) continue;
-        const episode = watch.check(now, { paused: !!rt.row.paused });
-        if (episode === 'stalled') {
-          const held = watch.view(now, { paused: !!rt.row.paused }).unmovedSeconds;
-          app.log.warn(`[world] ${id} is not advancing: tick ${watch.lastTick} held for ${Math.round(held)} s (threshold ${stallOpts.seconds} s)`);
-        } else if (episode === 'recovered') {
-          app.log.info(`[world] ${id} is advancing again: tick ${watch.lastTick}`);
-        }
-      }
+      // The rule lives in `stall.ts`, where it is a function of the worlds, a
+      // logger and the time — so the timer here is the only part of it that
+      // cannot be tested without waiting, and it holds no rule of its own.
+      sweepStalls(watchedWorlds(), app.log);
     }, stallOpts.checkMs);
     return () => {
       if (ticker) clearInterval(ticker);
