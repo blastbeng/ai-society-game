@@ -394,10 +394,12 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 closed.
 
 **Session 154 made a world that answers but does not move say so (2026-12-15) — baseline first: CI run
-`49569519906` on `cd142b5`, success in 6 m 10 s; then **CI run `49574761346` on `56bbb16`: all eight
-jobs green in 6 m 10 s — `typecheck` 21 s, `secrecy` 19 s, the four test shards 92 / 102 / 76 / 291 s
-(**148 files / 1 581 tests / 0 failed**, i.e. the 1 574 of session 153 plus the six of
-`stall.test.ts` and the one of `api.test.ts`), `build` 22 s, `images (linux/amd64)` 49 s**.** The tick is the only thing that proves a world is alive, and nothing watched it
+`49569519906` on `cd142b5`, success in 6 m 10 s; then **CI run `49578618921` on `69c652e`: all eight
+jobs green in 6 m 24 s — `typecheck` 22 s, `secrecy` 15 s, the four test shards 63 / 88 / 95 / 329 s
+(**148 files / 1 584 tests / 0 failed**, i.e. the 1 574 of session 153 plus the nine of
+`stall.test.ts` and the one of `api.test.ts`), `build` 16 s, `images (linux/amd64)` 55 s**.**
+
+The tick is the only thing that proves a world is alive, and nothing watched it
 (issue #20, the limit session 139 declared). A wedged ticker is invisible from outside: the event
 loop still serves `/api/health`, so a probe sees a healthy world with the same tick for ever, and
 the chronicle's silence is not a signal either — a quiet world goes twenty minutes without an event.
@@ -414,11 +416,15 @@ silence until `recovered`). It is real-time bookkeeping of the process and delib
 of the world: not in the snapshot, not in the digest, read by no simulation — a wall clock in the
 world would break a replay. The host probe (`scripts/host/world-watch.sh`) gained the third state:
 **down**, **stalled** (it answers, it is not paused, and `/api/status` says `stalled`), **up** — and a
-paused world is logged, not announced. Proven by `apps/server/test/stall.test.ts` (**6** tests on a
-clock driven by hand: the age against the threshold, two hours of a pause that raise nothing and
-ten seconds on the resume, 14 400 cadences of a moving world that say nothing, one `stalled` and one
-`recovered` per episode with a second stall as a second episode, a stall shorter than the threshold
-that is no episode, and the env clamp) and by `api.test.ts` (§"a world that answers but does not
+paused world is logged, not announced. The rule the timer applies is a plain function
+(`sweepStalls(worlds, log, now)`), never a closure inside the interval, so its behaviour is a test and
+not a wait. Proven by `apps/server/test/stall.test.ts` (**9** tests on a clock driven by hand: the age
+against the threshold, two hours of a pause that raise nothing and ten seconds on the resume, 14 400
+cadences of a moving world that say nothing, one `stalled` and one `recovered` per episode with a
+second stall as a second episode, a stall shorter than the threshold that is no episode, the env
+clamp, and three on the sweep — the exact line with the tick and the age, silence across a pause and
+one line when it moves again, and two worlds of which only the stuck one is mentioned) and by
+`api.test.ts` (§"a world that answers but does not
 move"): a fresh world not stalled, `cadenceMs` **250**, two minutes without a tick **stalled in both
 endpoints** with `unmovedSeconds ≥ 120`, and a paused world `stalled: false, unmovedSeconds: 0`.
 **D70**. The cap audit on the diff found no `.slice(`, no `MAX_` and no truncation (the watch holds

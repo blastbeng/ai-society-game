@@ -11367,7 +11367,9 @@ all fit inside it with room to spare.
 
 **2 — The alarm is an episode, not a heartbeat, and it runs outside the loop it watches.**
 A check written inside the tick callback would never run in the case it exists for, so the watch has a
-timer of its own, and it speaks **once** per episode — one warning with the tick and the age, then
+timer of its own — and the rule is a **plain function** (`sweepStalls(worlds, log, now)`), not a
+closure inside that timer, so that everything but the interval itself is a test which never has to
+wait a real minute. It speaks **once** per episode — one warning with the tick and the age, then
 silence until the tick moves, then one info line on recovery. A paused world is anchored to the present
 on every look, so it never alarms *and* a resume is never read as "an hour without a tick". Three false
 alarms are therefore prevented by construction and each is a test by name: the pause, the slow save, the
@@ -11389,10 +11391,10 @@ gateway, which this deployment runs off by design), and it does not replace the 
 owners.
 
 *Verified (baseline first).* **CI run `49569519906`** on `cd142b5`: **success**, the green baseline at
-the start of the session. The run that counts is on the pushed commit — **CI run `49574761346`**, all
-eight jobs green: `typecheck` 21 s, `secrecy` 19 s, the four shards **148 files / 1 581 tests /
-0 failed**, `build` 22 s, `images (linux/amd64)` 49 s. `apps/server/test/stall.test.ts`
-(**6** tests, the clock driven by hand) and `api.test.ts` §"a world that answers but does not move"
+the start of the session. The run that counts is on the pushed commit — **CI run `49578618921`**, all
+eight jobs green: `typecheck` 22 s, `secrecy` 15 s, the four shards **148 files / 1 584 tests /
+0 failed**, `build` 16 s, `images (linux/amd64)` 55 s. `apps/server/test/stall.test.ts`
+(**9** tests, the clock driven by hand) and `api.test.ts` §"a world that answers but does not move"
 (**1** test: `cadenceMs` 250, a fresh world not stalled, two minutes without a tick stalled in **both**
 endpoints with `unmovedSeconds ≥ 120`, a paused world `stalled: false, unmovedSeconds: 0`) are the proof
 the mechanism does what this decision says.
