@@ -7,13 +7,13 @@ import { Store } from '../src/db';
 /**
  * The two historical accounts, in one spelling.
  *
- * The constitution names them once: `owner@example.com` (the admin who owns
- * the initial world) and `member@example.com` (the member who shares it).
- * The member's address was typed once with a `.com`, and a world bootstrapped
- * from that spelling holds an account whose address is not the one the project
- * says it is — the same person, unreachable under their documented name, and a
- * second account waiting to be created the first time bootstrap runs on a
- * corrected build.
+ * A deployment names them in `.env` (`SEED_ADMIN_EMAIL`, `SEED_MEMBER_EMAIL`);
+ * with nothing named, bootstrap uses the documented placeholders whose addresses
+ * this file asserts. The member's address was once typed with a different
+ * spelling, and a world bootstrapped from that spelling holds an account whose
+ * address is not the one the project says it is — the same person, unreachable
+ * under their documented name, and a second account waiting to be created the
+ * first time bootstrap runs on a corrected build.
  *
  * So there are two rules here, and this file is the test of both:
  *
@@ -93,7 +93,7 @@ describe('the two historical accounts', () => {
 
   it('create no account at the old address', () => {
     const store = new Store(join(tempDir(), 'world.db'), NO_SEEDS);
-    expect(accounts(store).filter((row) => row.email.endsWith('@example.com'))).toEqual([]);
+    expect(byEmail(store, LEGACY_MEMBER)).toBeUndefined();
     store.db.close();
   });
 

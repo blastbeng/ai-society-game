@@ -2,7 +2,16 @@
   "name": "ai-society-game",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "A persistent world simulator: the world is built, civilisation is not.",
+  "homepage": "https://blastbeng.github.io/ai-society-game/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/blastbeng/ai-society-game.git"
+  },
+  "bugs": {
+    "url": "https://github.com/blastbeng/ai-society-game/issues"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"

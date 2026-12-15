@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/blastbeng/ai-society-game/security/advisories/new
+    about: Report a vulnerability privately. Never in a public issue.
+  - name: How the project is built
+    url: https://github.com/blastbeng/ai-society-game/blob/main/project_vision.md
+    about: The constitution — read it before proposing a change to the world.
+  - name: Documentation
+    url: https://github.com/blastbeng/ai-society-game/tree/main/docs
+    about: Architecture, rendering, operations, art direction.

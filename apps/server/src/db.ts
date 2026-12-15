@@ -60,10 +60,32 @@ export interface EventRow {
   created_at: number;
 }
 
-const SEED_ACCOUNTS = [
-  { email: 'owner@example.com', displayName: 'blastbeng', role: 'admin' as const },
-  { email: 'member@example.com', displayName: 'Giuliobro88', role: 'user' as const },
-];
+/**
+ * The two accounts a fresh world is bootstrapped with: one `admin` who owns the
+ * initial world, one `user` who shares it.
+ *
+ * Who they are is **configuration, not code**: this repository is public, so it
+ * ships placeholders (`owner@example.com`, `member@example.com`) and a
+ * deployment names its own people in `.env` (`SEED_ADMIN_EMAIL`,
+ * `SEED_ADMIN_NAME`, `SEED_MEMBER_EMAIL`, `SEED_MEMBER_NAME`). The addresses are
+ * read on every bootstrap, and bootstrap is idempotent, so changing them
+ * renames nobody: an account that already exists keeps its id, its password and
+ * its role.
+ */
+function seedAccounts(): Array<{ email: string; displayName: string; role: 'admin' | 'user' }> {
+  return [
+    {
+      email: (process.env.SEED_ADMIN_EMAIL || 'owner@example.com').toLowerCase(),
+      displayName: process.env.SEED_ADMIN_NAME || 'owner',
+      role: 'admin',
+    },
+    {
+      email: (process.env.SEED_MEMBER_EMAIL || 'member@example.com').toLowerCase(),
+      displayName: process.env.SEED_MEMBER_NAME || 'member',
+      role: 'user',
+    },
+  ];
+}
 
 /**
  * Addresses an account was once created under, and the address it is named by
@@ -74,10 +96,16 @@ const SEED_ACCOUNTS = [
  * Adoption renames the row in place — same id, same password hash, same role,
  * same status, same world membership — and only when the current address is not
  * already taken, so no second account is ever deleted.
+ *
+ * A deployment that had a misspelled address names it in
+ * `SEED_MEMBER_LEGACY_EMAIL`; with nothing named, the pair is the documented
+ * placeholder one and adoption is a no-op on a world that never had it.
  */
-const LEGACY_EMAILS: ReadonlyArray<readonly [legacy: string, current: string]> = [
-  ['member.legacy@example.com', 'member@example.com'],
-];
+function legacyEmails(): ReadonlyArray<readonly [legacy: string, current: string]> {
+  const legacy = (process.env.SEED_MEMBER_LEGACY_EMAIL || 'member.legacy@example.com').toLowerCase();
+  const current = seedAccounts()[1].email;
+  return legacy === current ? [] : [[legacy, current]];
+}
 
 const INITIAL_WORLD_ID = 'society';
 
@@ -392,10 +420,11 @@ export class Store {
 
   private bootstrap(): void {
     this.adoptLegacyEmails();
+    const accounts = seedAccounts();
     const seeds = readSeedHashes(this.seedFile);
     const now = Date.now();
     const ids = new Map<string, string>();
-    for (const account of SEED_ACCOUNTS) {
+    for (const account of accounts) {
       const existing = this.getUserByEmail(account.email);
       if (existing) {
         ids.set(account.email, existing.id);
@@ -411,8 +440,8 @@ export class Store {
       ids.set(account.email, id);
     }
 
-    const ownerId = ids.get(SEED_ACCOUNTS[0].email)!;
-    const memberId = ids.get(SEED_ACCOUNTS[1].email)!;
+    const ownerId = ids.get(accounts[0].email)!;
+    const memberId = ids.get(accounts[1].email)!;
     const seed = process.env.WORLD_SEED ? hashSeed(process.env.WORLD_SEED) : hashSeed(INITIAL_WORLD_ID);
 
     const existingWorld = this.getWorld(INITIAL_WORLD_ID);
@@ -430,7 +459,7 @@ export class Store {
     // Exactly one master admin, named by the deployment. Idempotent: running it
     // twice changes nothing; it never touches a password and never duplicates an
     // account. The default is the first historical account.
-    const masterEmail = (process.env.MASTER_ADMIN_EMAIL || SEED_ACCOUNTS[0].email).toLowerCase();
+    const masterEmail = (process.env.MASTER_ADMIN_EMAIL || accounts[0].email).toLowerCase();
     this.db.prepare('UPDATE users SET is_master = CASE WHEN lower(email) = ? THEN 1 ELSE 0 END').run(masterEmail);
   }
 
@@ -442,7 +471,7 @@ export class Store {
    * an owner (two accounts are two people until a human says otherwise).
    */
   private adoptLegacyEmails(): void {
-    for (const [legacy, current] of LEGACY_EMAILS) {
+    for (const [legacy, current] of legacyEmails()) {
       if (this.getUserByEmail(current)) continue;
       this.db.prepare('UPDATE users SET email = ? WHERE lower(email) = lower(?)').run(current, legacy);
     }

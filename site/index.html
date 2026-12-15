@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A Society — a persistent world simulator in which civilisation writes itself</title>
+<meta name="description" content="A persistent 2D isometric world simulator: an infinite planet of tiles, height levels, climate and weather, where every word, technique and institution is invented inside the simulation — never written in the code." />
+<meta property="og:title" content="A Society — a persistent world simulator" />
+<meta property="og:description" content="An infinite 2D isometric planet, deterministic from a seed. Nothing cultural is written by hand: the world invents it." />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="img/day.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<header class="bar">
+  <a class="brand" href="#top">A&nbsp;Society</a>
+  <nav>
+    <a href="#idea">Idea</a>
+    <a href="#look">Look</a>
+    <a href="#run">Run it</a>
+    <a href="#docs">Docs</a>
+    <a href="https://github.com/blastbeng/ai-society-game">GitHub</a>
+    <a class="sponsor" href="https://github.com/sponsors/blastbeng">Sponsor ♥</a>
+  </nav>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <h1>A persistent world simulator<br /><span class="sub">in which civilisation writes itself</span></h1>
+    <p class="lead">
+      An infinite 2D isometric planet, generated deterministically from a seed:
+      elevation, climate, hydrology, weather, biomes, flora and fauna. At
+      <code>t=0</code> there is a world and no culture at all — no words, no fire,
+      no tools, no law. Everything after that is invented by the people living in
+      it, and recorded in a chronicle nobody scripts.
+    </p>
+    <p class="buttons">
+      <a class="btn primary" href="https://github.com/blastbeng/ai-society-game">Source</a>
+      <a class="btn" href="https://github.com/blastbeng/ai-society-game/blob/main/project_vision.md">Read the constitution</a>
+      <a class="btn" href="https://github.com/blastbeng/ai-society-game/blob/main/README.md">Documentation</a>
+    </p>
+    <figure class="shot">
+      <img src="img/day.png" alt="The isometric world at the default zoom: a river, a meadow and people on the path" loading="eager" />
+      <figcaption>The world at the default zoom. Tiles, height levels, per-object shadows — a 2D scene drawn in isometric projection.</figcaption>
+    </figure>
+  </section>
+
+  <section id="idea">
+    <h2>The idea</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>Nothing cultural is written by hand</h3>
+        <p>
+          No eras, no technology tree, no religions, no laws, no professions, no
+          proper names in the code. The engine holds a planet, bodies and needs,
+          perception, memory, an open ontology of <em>concepts</em> and <em>rules</em>,
+          and an interpreter that makes an invented rule executable. The rest has to
+          happen inside the world, with an author in the world: who, where, when, why.
+        </p>
+      </article>
+      <article class="card">
+        <h3>A sandbox, not a script</h3>
+        <p>
+          There is no level, no mission, no quest, no objective, no score, no unlock,
+          no win or lose condition, no campaign and no ending. The player observes,
+          talks to people, and acts only through physical and indirect means. Doing
+          nothing is a legitimate way to play, and the world keeps writing its history
+          with nobody watching.
+        </p>
+      </article>
+      <article class="card">
+        <h3>Infinite, like a block world — but never made of cubes</h3>
+        <p>
+          Terrain, biomes and resources are generated on demand, chunk by chunk, from
+          the seed: walk in any direction and the biomes change progressively, from
+          grassland to taiga to glacier, with ecotones rather than borders. There is no
+          map edge, and the world state is never truncated — LOD limits detail, never
+          existence.
+        </p>
+      </article>
+      <article class="card">
+        <h3>Weather and water that are simulated, not painted</h3>
+        <p>
+          Atmosphere from temperature, humidity, wind and solar radiation; rivers that
+          descend the elevation field, lakes with a basin, rain shadows behind ridges,
+          storms that move and dissipate. The same weather state feeds the sky, the
+          shadows, the header, the soil moisture and the rivers — one source of truth,
+          deterministic from the seed.
+        </p>
+      </article>
+      <article class="card">
+        <h3>People who really learn</h3>
+        <p>
+          Every inhabitant carries needs, wounds, relationships, memory and a personal
+          policy network whose weights change with what that individual actually lived
+          through. Same architecture, different histories, visibly different behaviour —
+          with a checkpoint, a rollback and a measured proof, or an explicit "learning
+          not yet demonstrated".
+        </p>
+      </article>
+      <article class="card">
+        <h3>Deterministic and replayable</h3>
+        <p>
+          A deterministic tick, a seeded integer RNG and a decision journal: every model
+          answer the world used is recorded with the input that produced it, so the same
+          seed plus the same journal rebuilds the same state hash — and the same drawn
+          isometric world.
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section id="look">
+    <h2>The look</h2>
+    <p class="lead">
+      A true 2D isometric pipeline — tiles, sprites, layers, a WebGL2 sprite batcher —
+      with north always up, depth sorting computed on footprints, and shadows derived
+      from the sun and the moon of the simulated ephemeris. People are people at every
+      zoom level: the camera pans, zooms and follows them; it never rotates and never
+      tilts, because the world has one angle and it is this one.
+    </p>
+    <div class="shots">
+      <figure>
+        <img src="img/follow.png" alt="A followed inhabitant at 2× zoom" loading="lazy" />
+        <figcaption>Follow zoom: an inhabitant, readable in face, posture and load.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>
+      Two containers: an nginx serving the built interface and proxying the API, and a
+      Node 22 server whose live SQLite database sits in RAM with a durable copy written
+      elsewhere on a schedule. A cold boot refuses to start rather than inventing an
+      empty world.
+    </p>
+<pre><code>git clone https://github.com/blastbeng/ai-society-game.git
+cd ai-society-game
+cp .env.example .env       # every default is a placeholder: name your own
+docker compose up -d       # interface on :18090, api on :8080</code></pre>
+    <p class="muted">
+      Nothing is built locally: the workflow builds the images, runs the typecheck, the
+      unit and purity tests and the smoke tests, and publishes to a container registry.
+      The full environment — every parameter with its default — is in the
+      <a href="https://github.com/blastbeng/ai-society-game/blob/main/README.md">README</a>.
+    </p>
+  </section>
+
+  <section id="docs">
+    <h2>Documentation</h2>
+    <ul class="links">
+      <li><a href="https://github.com/blastbeng/ai-society-game/blob/main/README.md">README</a> — architecture, every parameter, known limits</li>
+      <li><a href="https://github.com/blastbeng/ai-society-game/blob/main/project_vision.md">project_vision.md</a> — the constitution and the dated decision log</li>
+      <li><a href="https://github.com/blastbeng/ai-society-game/blob/main/CHANGELOG.md">CHANGELOG.md</a> — what each session changed, and why</li>
+      <li><a href="https://github.com/blastbeng/ai-society-game/blob/main/MEASURE.md">MEASURE.md</a> — the numbers, and the audits behind every claim</li>
+      <li><a href="https://github.com/blastbeng/ai-society-game/tree/main/docs">docs/</a> — operations, art direction, verification screenshots</li>
+      <li><a href="https://github.com/blastbeng/ai-society-game/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> — how a change is accepted here</li>
+    </ul>
+  </section>
+
+  <section id="not">
+    <h2>What this is not</h2>
+    <ul class="plain">
+      <li>Not a game with a plot, a protagonist or a score.</li>
+      <li>Not a clicker, a builder with costs, or a village to grow.</li>
+      <li>Not a 3D scene with an isometric camera — it is a 2D world, drawn isometrically.</li>
+      <li>Not a model demo: with every language model switched off, the world still runs.</li>
+    </ul>
+  </section>
+
+</main>
+
+<footer>
+  <p>
+    <a href="https://github.com/blastbeng/ai-society-game">github.com/blastbeng/ai-society-game</a>
+    · MIT licensed ·
+    <a href="https://github.com/sponsors/blastbeng">Sponsor this project ♥</a>
+  </p>
+  <p class="muted">A private reference deployment exists; this site describes the software, not one installation of it.</p>
+</footer>
+
+</body>
+</html>

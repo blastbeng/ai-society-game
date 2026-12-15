@@ -12,6 +12,45 @@ this file → memory.
 
 ## 1. Standing decisions (binding until explicitly reverted)
 
+### 2026-12-15 — The repository is public: no private value ever enters it
+
+`blastbeng/ai-society-game` is a **public** repository, and that changes what may
+be written down. Nothing of a deployment enters the tree: no real e-mail address,
+no real name or handle of a user, no private or LAN address, no home hostname, no
+password, hash, `APP_SECRET`, TOTP secret, token, API key, `rclone.conf`, no
+private domain, no screenshot or log containing any of them. They live in `.env`,
+in `.env.local`, in the host's own configuration and in the operator's notes.
+
+- **Placeholders are the documented values.** `owner@example.com` and
+  `member@example.com` name the two seed accounts, `192.0.2.10` / `192.0.2.11` /
+  `192.0.2.12` (TEST-NET-1, RFC 5737) the game / model / build hosts,
+  `game.example.com` the deployed domain, `<ADMIN_EMAIL>`, `<WEB_PORT>`,
+  `<LITELLM_BASE_URL>`, `<BACKUP_REMOTE>` the rest. A document that needs a value
+  it may not print describes it by name and meaning.
+- **The two seed accounts are configuration, not code** (this session): a fresh
+  world is bootstrapped from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_NAME` /
+  `SEED_MEMBER_EMAIL` / `SEED_MEMBER_NAME`, with `SEED_MEMBER_LEGACY_EMAIL` for an
+  address a world once used and is adopted from. Empty = the placeholders above.
+  Bootstrap stays idempotent: naming an account never renames, re-roles or
+  reprovisions one that already exists.
+- **History is part of the rule.** A value that has ever been committed is an
+  incident, not a cleanup: the history is rewritten and the credential rotated,
+  because it must be assumed compromised.
+- **A secrecy gate closes every session**: the tree, the diff and the pushed
+  commits are scanned for e-mails, private IPs, hostnames, credentials, hashes,
+  tokens and private domains; a red gate blocks the push. It is written into
+  `CONTRIBUTING.md`, the pull-request template and `SECURITY.md`.
+- **The project is presented as a real open-source project**, because it is one:
+  MIT `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` (reports
+  through GitHub advisories, never a personal address), issue forms, a
+  pull-request template that asks for the six audits, a `FUNDING.yml` for the
+  Sponsor button, [`docs/README.md`](./docs/README.md) as index, and the static
+  site in `site/` published to GitHub Pages by its own workflow — itself
+  placeholder-only.
+- **Not changed by the pass**: no mechanism, threshold or parameter of the
+  simulation. The pass renamed where two accounts come from and nothing else;
+  decisions D1–D66 stand.
+
 ### 2026-11-03 — The repository was wiped on purpose
 
 The previous implementation was discarded in full: no game content is recovered

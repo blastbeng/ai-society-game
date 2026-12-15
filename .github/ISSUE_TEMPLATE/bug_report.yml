@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in the world, the renderer or the interface is wrong.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste secrets.** No `.env`, no password, no API key, no token,
+        no database dump, no private IP or hostname — this repository is public.
+        A security problem does not belong in an issue: use `SECURITY.md`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: The observed behaviour, in the present tense.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen, and why
+      description: Point at the rule it violates — the constitution, a README parameter, a test.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Seed, tick, commit SHA, zoom level, browser, and the shortest steps.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The SHA you ran (and the image tag, if you ran the containers).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - world generation (terrain, biomes, hydrology)
+        - weather and climate
+        - simulation (bodies, minds, policy, chronicle)
+        - rendering (isometric pipeline, sprites, shadows, zoom)
+        - interface (drawers, sheet, chat, mobile)
+        - server (API, auth, persistence, backup)
+        - CI, Docker, deployment
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Screenshot of the map (not the desktop), console error, `/api/status` with credentials stripped.

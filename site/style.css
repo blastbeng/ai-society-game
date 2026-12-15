@@ -1,0 +1,171 @@
+/* A Society — project site.
+   One stylesheet, no external resources, no CDN: the palette is the game's own
+   "Night" theme (slate blue), the type is the system stack. */
+
+:root {
+  --bg: #0e1621;
+  --bg-soft: #131f2d;
+  --bg-card: #16232f;
+  --line: #22344a;
+  --ink: #e6edf5;
+  --ink-soft: #a9bccf;
+  --ink-muted: #7d90a4;
+  --accent: #6ea8fe;
+  --accent-2: #7fd1a6;
+  --sponsor: #ff7aa2;
+  --radius: 12px;
+  --max: 1080px;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background: radial-gradient(1200px 700px at 50% -10%, #182a3d 0%, var(--bg) 60%) no-repeat, var(--bg);
+  color: var(--ink);
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover, a:focus-visible { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+code, pre { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px;
+  background: rgba(14, 22, 33, 0.82);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand { color: var(--ink); font-weight: 700; letter-spacing: 0.02em; }
+
+.bar nav { display: flex; flex-wrap: wrap; gap: 20px; font-size: 14px; }
+.bar nav a { color: var(--ink-soft); }
+.bar nav a:hover { color: var(--ink); }
+.bar nav .sponsor { color: var(--sponsor); }
+
+main { max-width: var(--max); margin: 0 auto; padding: 0 24px 80px; }
+
+.hero { padding: 64px 0 8px; }
+
+h1 {
+  font-size: clamp(30px, 5vw, 52px);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  margin: 0 0 20px;
+}
+
+h1 .sub { color: var(--ink-soft); font-weight: 500; }
+
+h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--ink-muted);
+  margin: 72px 0 20px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+h3 { margin: 0 0 10px; font-size: 17px; }
+
+.lead { font-size: clamp(17px, 2.2vw, 20px); color: var(--ink-soft); max-width: 62ch; }
+
+.muted { color: var(--ink-muted); font-size: 14px; }
+
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 40px; }
+
+.btn {
+  display: inline-block;
+  padding: 11px 18px;
+  min-height: 44px;
+  line-height: 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--bg-soft);
+  font-size: 15px;
+}
+.btn:hover { text-decoration: none; border-color: var(--accent); }
+.btn.primary { background: #1d4ed8; border-color: #1d4ed8; }
+.btn.primary:hover { background: #2563eb; }
+
+figure { margin: 0; }
+
+.shot img, .shots img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+}
+
+figcaption { color: var(--ink-muted); font-size: 13px; margin-top: 10px; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.card p { margin: 0; color: var(--ink-soft); font-size: 15px; }
+
+pre {
+  background: #0b1219;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px;
+  overflow-x: auto;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+code { background: #0b1219; padding: 2px 6px; border-radius: 6px; font-size: 0.92em; }
+pre code { background: none; padding: 0; }
+pre code .c { color: var(--ink-muted); }
+
+.links, .plain { padding-left: 20px; color: var(--ink-soft); }
+.links li, .plain li { margin: 8px 0; }
+
+.shots { display: grid; gap: 24px; }
+
+footer {
+  border-top: 1px solid var(--line);
+  padding: 28px 24px 48px;
+  text-align: center;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+footer p { margin: 6px 0; }
+
+@media (max-width: 620px) {
+  .bar { padding: 12px 16px; }
+  .bar nav { gap: 14px; font-size: 13px; }
+  main { padding: 0 16px 56px; }
+  .hero { padding-top: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

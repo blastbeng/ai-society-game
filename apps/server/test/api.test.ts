@@ -94,7 +94,9 @@ describe('the two seed accounts, and first-login onboarding', () => {
     }
     const owner = await login(OWNER, 'default');
     expect(owner.body.user.role).toBe('admin');
-    expect(owner.body.user.displayName).toBe('blastbeng');
+    // The seed account's display name is configuration too: with nothing named
+    // in the environment, bootstrap uses the documented placeholder.
+    expect(owner.body.user.displayName).toBe('owner');
     const member = await login(MEMBER, 'default');
     expect(member.body.user.role).toBe('user');
   });

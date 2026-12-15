@@ -74,7 +74,19 @@ services:
       # client on every request and cannot be removed here or from the panel.
       LLM_HEADERS: ${LLM_HEADERS:-}
       # The one account that owns the game's own configuration (master admin).
-      MASTER_ADMIN_EMAIL: ${MASTER_ADMIN_EMAIL:-owner@example.com}
+      MASTER_ADMIN_EMAIL: ${MASTER_ADMIN_EMAIL:-}
+      # The two accounts a fresh world is bootstrapped with: one admin who owns
+      # the initial world, one member who shares it. The public tree ships
+      # placeholders (`owner@example.com`, `member@example.com`); a deployment
+      # names its own people here, and bootstrap is idempotent, so naming them
+      # never renames an account that already exists.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-}
+      SEED_MEMBER_EMAIL: ${SEED_MEMBER_EMAIL:-}
+      SEED_MEMBER_NAME: ${SEED_MEMBER_NAME:-}
+      # An address a member account was once created under and adopted from,
+      # when a world predates a correction of its spelling.
+      SEED_MEMBER_LEGACY_EMAIL: ${SEED_MEMBER_LEGACY_EMAIL:-}
       # The durable copy of the world (see apps/server/src/backup.ts).
       # Empty = this host's disk *is* the durable copy and the mechanism is off.
       BACKUP_REMOTE: ${BACKUP_REMOTE:-}

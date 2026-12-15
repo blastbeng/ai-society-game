@@ -1,0 +1,40 @@
+name: Feature or capability
+description: A mechanism the world is missing.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Rule Zero check before you write.** This project adds *capability*, not
+        *content*: climate, bodies, perception, decision, memory, persistence,
+        rendering, infrastructure. It does not add eras, technologies, religions,
+        laws, professions, goods or proper names — those must be invented by the
+        world itself. And it is a sandbox: no objective, mission, quest, score,
+        unlock or win condition can be added.
+  - type: textarea
+    id: capability
+    attributes:
+      label: The capability
+      description: What the world would be able to do that it cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: terms
+    attributes:
+      label: In terms of the core
+      description: Which closed-core operation or open-ontology record would express it? If it needs a new branch in the engine, say why.
+    validations:
+      required: true
+  - type: textarea
+    id: observable
+    attributes:
+      label: Observable criterion
+      description: The metric or scenario that proves it works, and the test that would fail today.
+    validations:
+      required: true
+  - type: textarea
+    id: content-risk
+    attributes:
+      label: Content risk
+      description: Where could this turn into authored content, a hidden cap or a scripted experience? Say how you would avoid it.

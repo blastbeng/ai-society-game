@@ -1,20 +1,57 @@
 # A Society — a persistent world simulator
 
-A 2D isometric planet in the browser. The world is generated from a seed
-(elevation, climate, hydrology, weather, biomes, flora), simulated on the server
-with a deterministic tick, and drawn by a WebGL2 sprite pipeline. **Nothing
-cultural is written by hand**: at t=0 there is a planet, a biosphere and no
-humans. Everything else has to be born inside the world.
+[![CI](https://github.com/blastbeng/ai-society-game/actions/workflows/ci.yml/badge.svg)](https://github.com/blastbeng/ai-society-game/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Node](https://img.shields.io/badge/node-22-43853d.svg)](https://nodejs.org/)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ff69b4.svg)](https://github.com/sponsors/blastbeng)
 
-Read [`project_vision.md`](./project_vision.md) before changing anything: it
-holds the constitution's binding decisions and the dated decision log. Read
-[`docs/art/style-bible.md`](./docs/art/style-bible.md) before changing anything
-visual: it is the referee for palette, scale and forbidden shortcuts.
+**A 2D isometric planet in the browser in which civilisation is not written by
+anyone.** The world is generated from a seed (elevation, climate, hydrology,
+weather, biomes, flora and fauna), simulated on the server by a deterministic
+tick, and drawn by a WebGL2 sprite pipeline. At `t=0` there is a planet, a
+biosphere and no humans: everything else — words, techniques, institutions,
+conflicts, cultures — has to be born *inside* the world, invented by the people
+who live in it.
 
-**Live**: <https://game.example.com> (swag → `http://192.0.2.10:18090`),
-and inside the LAN <http://192.0.2.10:18090> — the systemd unit
-`docker-compose@ai-society-game` on the LibreELEC host, where the world lives in
-RAM and its durable copy is a snapshot on Google Drive.
+![A band of people and the isometric world at the default zoom](docs/verification/band-1x-1600.png)
+
+**What this is.** A sandbox simulation: an infinite, Minecraft-like world (made
+of tiles and height levels, never cubes) with real climate and weather, bodies
+with needs, minds that decide and learn, and a chronicle that grows whether or
+not anyone is watching.
+
+**What this is not.** Not a game with a plot. There is no level, no mission, no
+objective tracker, no score, no unlock, no win or lose condition, no campaign and
+no ending, and no authored content that assigns anything to anyone. You observe,
+you talk to people, and you act on the world only through physical and indirect
+means. Doing nothing is a legitimate way to play.
+
+> **Live demo.** The reference deployment is private to its author. To run one,
+> see [§2 *Run it*](#2-run-it) — the whole stack is a `docker compose up` with
+> your own `.env`.
+
+<details>
+<summary><strong>Quickstart</strong></summary>
+
+```sh
+git clone https://github.com/blastbeng/ai-society-game.git
+cd ai-society-game
+cp .env.example .env          # fill in your own secrets; every default is a placeholder
+docker compose up -d          # web on :18090, api on :8080
+```
+
+Nothing is built locally: CI builds the images, tests, and publishes them. See
+[§2](#2-run-it), [§3](#3-environment) and [`docs/ops/game-host.md`](./docs/ops/game-host.md).
+
+</details>
+
+If you are going to change something, read [`project_vision.md`](./project_vision.md)
+first: it holds the constitution's binding decisions and the dated decision log,
+and [`docs/art/style-bible.md`](./docs/art/style-bible.md) is the referee for
+anything visual.
+
+**If you found a security problem, do not open an issue** — follow
+[`SECURITY.md`](./SECURITY.md).
 
 ## Where things are written
 
@@ -786,6 +823,9 @@ Copy `.env.example` to `.env` (never commit it).
 | `LLM_HEADERS` | *(none)* | extra request headers as JSON. `Cache-Control: cache` is **always** sent, added after these, and cannot be removed |
 | `LLM_MODEL_CONFIG` | *(none)* | JSON `{"model":{"baseUrl":…,"apiKey":…}}` for a model that does not live behind the same gateway. A key is address-bound: the gateway's `LITELLM_API_KEY` is **only** sent to `LITELLM_BASE_URL`; another endpoint carries its own key or none. A provider key saved in the panel belongs to the endpoint, so every model behind it is addressed with it. An empty key (`""`) means *send no `Authorization` header* (session 38) |
 | `MASTER_ADMIN_EMAIL` | `owner@example.com` | the one account that owns the game's own configuration. Everything else is a world's administration |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_NAME` | *(empty)* | the first of the two accounts a **fresh** world is bootstrapped with: the admin who owns the initial world. Empty = the documented placeholder `owner@example.com` / `owner`. They are configuration, not code — one repository, many deployments — and bootstrap is idempotent: naming them never renames, re-roles or reprovisions an account that already exists |
+| `SEED_MEMBER_EMAIL` / `SEED_MEMBER_NAME` | *(empty)* | the second seed account: the member who is granted access to the initial world. Empty = `member@example.com` / `member` |
+| `SEED_MEMBER_LEGACY_EMAIL` | *(empty)* | an address the member account was once created under. If a row still carries it, bootstrap **adopts** it — renames it in place, same id, same password hash, same role, same membership — instead of creating a second account. Empty = nothing to adopt |
 | `MCP_ENABLED` | `0` | the optional MCP gateway (`packages/mcp`). `0` = no client is constructed, no call is made and the game is **identical** (the documented "gateway off"). With `0` the backup's warnings stay in the process log |
 | `MCP_GATEWAY_URL` | `http://127.0.0.1:8813/mcp` | the streamable-HTTP endpoint, **path included**. The deployed gateway is reached by its published address, like LiteLLM. `/api/status` shows it with credentials and query stripped (`safeUrl`), never the token |
 | `MCP_GATEWAY_TOKEN` | *(empty)* | sent as `Authorization: Bearer …`. Never written to a snapshot, a log line or `/api/status` |
@@ -2430,6 +2470,13 @@ Two machines and one registry; the registry is the only place they meet.
 | workstation | wherever the session runs | writing code, `git`, `scripts/deploy.sh`, the `measure-*.ts` harnesses, screenshots | aarch64 and slow on purpose: it never builds an image and never runs the suite |
 | fallback build host (2026-12-08) | **not written here on purpose** — the address and account are in `aiderdesk_ai-society-game_memory` / `aiderdesk_global_memory` and in persistent memory | reproduces exactly what CI runs (`npm ci`, `typecheck`, the whole suite, the bundles, the two `linux/amd64` images) **when GitHub Actions refuses to start jobs** (billing, limit, quota, outage); the result is reported as "verified on the fallback host", never as CI | reachable; used for the first time on 2026-12-08 when the account's Actions minutes stopped being honoured; ssh rate-limits repeated connections (one session + log, poll sparingly) |
 | last-resort gate, 3rd tier (2026-12-08) | the **game host** below — LibreELEC: no node, no npm, Docker only | if CI *and* the fallback host are unavailable: a throwaway `node:22-bookworm-slim` container over a directory made for it, **capped at two threads**, never touching the running stack; reported as "verified on the game host (container)" | verified reachable 2026-12-08: `node -v` 22.23.5, `npm -v` 10.9.9, npm registry answers (`PONG 770 ms`), ~3.5 GB RAM free while the world runs, 143 GB free on `/storage` |
+
+> **Every address in this document is a placeholder.** The public repository names
+> no host: `192.0.2.10` / `192.0.2.11` / `192.0.2.12` are TEST-NET-1 (RFC 5737,
+> reserved for documentation), `game.example.com` is an example domain, and
+> `owner@example.com` / `member@example.com` are the seed accounts' documented
+> defaults. The real values are configuration: `.env` on the machine that runs the
+> world, never a file in this repository and never a commit.
 
 **What lives on the game host and not in this repository** — the systemd template,
 the healer, and the root-only copy of the registry credential — is written down in
