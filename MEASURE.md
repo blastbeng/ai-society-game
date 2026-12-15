@@ -8653,17 +8653,26 @@ first probe suggested**, which is the measure of how misleading the reading was.
   probe still only reports (that is `dockerctl heal`'s job). Not a cap: the watch holds one number
   and one flag.
 - **Baseline and the run that counts.** Session start: **CI run `49569519906`** on `cd142b5`,
-  **success**. This unit, on the pushed commit: **CI run `49574761346`** on `56bbb16`, **all eight jobs
-  green in 6 m 10 s** — `typecheck` **21 s**, `secrecy` **19 s**, the four test shards **92 / 102 / 76 /
-  291 s** for **148 files / 1 581 tests / 0 failed** (the 1 574 of session 153 plus the seven this
-  session adds), `build` **22 s**, `images (linux/amd64)` **49 s** — both images built and pushed, so
+  **success**. This unit, on the pushed commit: **CI run `49578618921`** on `69c652e`, **all eight jobs
+  green in 6 m 24 s** — `typecheck` **22 s**, `secrecy` **15 s**, the four test shards **63 / 88 / 95 /
+  329 s** for **148 files / 1 584 tests / 0 failed** (the 1 574 of session 153 plus the ten this
+  session adds), `build` **16 s**, `images (linux/amd64)` **55 s** — both images built and pushed, so
   the deploy gate is satisfied and only the deploy decision (D66) keeps the site on its revision.
-- **Tests.** `apps/server/test/stall.test.ts` (**6**): the age read against the threshold (59.9 s not
+  The two commits before it are green too (`49574761346` on `56bbb16`, the unit; `49576646380` on
+  `a2ef77c`, the documentation), so nothing in this session was left red.
+- **The rule is a function, not a closure in the timer.** `sweepStalls(worlds, log, now)` takes the
+  worlds (`id`, `paused`, `watch`), a logger narrowed to `warn`/`info` and the instant, and writes
+  the line; the server's interval builds the list lazily (`watchedWorlds()`) and calls it. Without
+  that split the only way to test the behaviour was to wait real minutes, i.e. not to test it.
+- **Tests.** `apps/server/test/stall.test.ts` (**9**): the age read against the threshold (59.9 s not
   stalled, 60 s stalled, `lastTick` kept); two hours of a pause raise nothing and ten seconds after
   the resume read ten seconds; **14 400 cadences** of a moving world never speak; one `stalled` and
   one `recovered` per episode, with a second stall as a second episode; a stall that ends before the
   threshold is no episode; `stallOptions` clamps (`''`→60, `'30'`→30, `'1'`→5, huge→86 400,
-  garbage→60, `checkMs ≤ 5 000`). `apps/server/test/api.test.ts` (**1** new): a fresh world is not
+  garbage→60, `checkMs ≤ 5 000`); and **three on the sweep** — one warning with the tick and the age
+  at the threshold and silence on every sweep after it, two hours of a pause that say nothing with
+  one line when the tick moves again, and two worlds of which only the stuck one is mentioned.
+  `apps/server/test/api.test.ts` (**1** new): a fresh world is not
   stalled, `cadenceMs` **250**, two minutes without a tick are **stalled in both endpoints** with
   `unmovedSeconds ≥ 120`, and a **paused** world reads `stalled: false, unmovedSeconds: 0`.
 - **Cap audit** (`grep -nE 'cap|MAX_|slice\(|limit'` over the files this diff touches — `stall.ts`,
