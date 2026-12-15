@@ -140,11 +140,16 @@ is about versions:
   kept the workflow red after the version pair was already correct.
 
 So the workflow asks the service the action will ask: a step between the upload
-and the deploy reads `ACTIONS_RUNTIME_TOKEN`, takes the `Actions.Results:` scope
-out of its claims (the run and job backend ids the client would send) and polls
+and the deploy takes the `Actions.Results:<run>:<job>` scope out of the runtime
+token's claims — the two backend ids the client would send — and polls
 `ListArtifacts` until `github-pages` is listed, for at most five minutes, then
 hands over. It waits on an **answer**, not on a guessed number of seconds, and it
-fails with a line that says what was waited for.
+fails with a line that says what was waited for. The step is an **action**
+(`actions/github-script`), not a shell step: the runner injects
+`ACTIONS_RUNTIME_TOKEN` and `ACTIONS_RESULTS_URL` into an action's environment,
+and a `run:` step that reads them dies on `unbound variable`. If the variables
+are missing the step warns and waits a bounded 60 s instead, so a deployment can
+never be failed by its own probe.
 
 Deployment is **only** through the systemd unit; `docker compose up -d` is not
 the supported path. The unit runs `docker compose up --abort-on-container-exit`,

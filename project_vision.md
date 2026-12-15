@@ -11450,7 +11450,9 @@ are different and both are recorded: *a pair of Actions that must agree on an AP
 dependency and moves together*, and *a name-to-id lookup in CI is a network read like any other — it gets
 a timeout and a retry, not an assumed success*. The workflow now polls `ListArtifacts` with the run's own
 runtime token (the `Actions.Results:<run>:<job>` scope of its claims) until the artifact is listed, at
-most five minutes, and then deploys. The general rule, which is D70's in another costume: **an operation
+most five minutes, and then deploys — from an **action**, because the runner hands that token to actions
+and not to shell steps, which is the third lesson of the same afternoon: a probe written in the wrong
+kind of step is a probe that reports `unbound variable` and fails the thing it was meant to protect. The general rule, which is D70's in another costume: **an operation
 that must happen is verified before the next step depends on it, and a step that cannot be verified is a
 step that has not happened yet.**
 

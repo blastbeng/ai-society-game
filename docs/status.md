@@ -407,10 +407,18 @@ chronicle **40 590 → 40 595** events, `stall.stalled` false, `stall.unmovedSec
 scheduled snapshot of the new image is **110.9 MB gz**, `uploaded 1`, `lastError: null`, `history 3`, so
 the durable copy works on it. Through the operator's reverse proxy the site answers **200** and
 `/api/health` is ok. **Two defects of the pipeline itself were found by auditing it**: the **pages**
-workflow had been red for three runs — `actions/upload-pages-artifact@v3` uploads through the *legacy*
-artifact API, which no v4+ reader sees, so `deploy-pages` reported *"No artifacts named github-pages were
-found"* while the run's own ARTIFACTS section listed it (and a re-run answered *"Multiple artifacts …
-count is 2"*); it now uses `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`. And **CI
+workflow had been red for three runs, and for **two** reasons, in that order — `actions/upload-pages-artifact@v3`
+uploads through the *legacy* artifact API, which no v4+ reader sees, so `deploy-pages` reported *"No
+artifacts named github-pages were found"* while the run's own ARTIFACTS section listed it (and a re-run
+answered *"Multiple artifacts … count is 2"*); the pair moved to `configure-pages@v6`,
+`upload-pages-artifact@v5`, `deploy-pages@v5` on `f2ebbdc` and **the line came back anyway** (run
+`49587688691`, and a re-run of it), because the name-to-id lookup is a read of the Actions *results*
+service, which is eventually consistent — artifact finalized, `Found 0 artifact(s)` 1.4 s later
+(actions/deploy-pages#451). The workflow now waits for that service to list the artifact before handing
+over (an `actions/github-script` step: the runtime token the poll needs is given to an *action*, not to a
+`run:` step, which failed on its first attempt in `49589416337`); **run `49589794956` is green, the
+listing answered after 6 s, and the site answers `https://blastbeng.github.io/ai-society-game/` 200 with
+its stylesheet and images**. And **CI
 had never started the server image it published**: the images job proved the bundle existed and checked
 nginx's proxy against a **stub** `game-server`. A new step boots the real `sha-<commit>` image against an
 empty `--tmpfs /data`, waits for `/api/health`, reads `/api/status` twice three seconds apart and fails
@@ -1236,8 +1244,11 @@ the restart.
   missing is a green CI run again.** (3) *The history is new*: every commit SHA changed, so the
   revision stamped in the deployed images (`b1a77e4655f2`) no longer names a commit — the next
   deploy pulls what CI has just published, and `scripts/deploy.sh`'s revision check matches it.
-  **Closed on 2026-12-15 (session 155):** the host runs `278dcb4…`, pulled from GHCR after a green CI
-  run, with the revision label checked before and after the restart; the drift itself (eleven commits
-  behind `main`) is recorded in `project_vision.md` as **D71**, together with the two checks the
+  **Closed on 2026-12-15 (session 155):** the host was moved from an image eleven commits old to
+  `278dcb4…` and then to `656b141a5d44`, each time pulled from GHCR after a green CI run, with the
+  revision label checked before and after the restart, and each time the world was read back moving
+  with nobody acting (last: tick 352 182.2 → 352 228.6, chronicle 40 609 → 40 618, `stalled: false`).
+  The drift itself is recorded in `project_vision.md` as **D71**, together with the two checks the
   pipeline was missing — CI now boots the real server image and asks it both endpoints, and the pages
-  workflow uses the artifact API its `deploy-pages` reads.
+  workflow uses the artifact API its `deploy-pages` reads **and waits for that API to list the
+  artifact before deploying** (green in `49589794956`; the site serves 200).

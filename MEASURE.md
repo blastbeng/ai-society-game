@@ -8768,8 +8768,18 @@ boot is `[backup] …db.gz (110.9 MB gz) → <BACKUP_REMOTE>`, `uploaded 1`, `la
    second artifact and the next lookup sees two). The workflow now reads the runtime token's
    `Actions.Results:<run>:<job>` scope and polls `ListArtifacts` until `github-pages` is listed — five
    minutes at the outside, then fail loudly — and only then deploys: it waits on an answer, not on a
-   guessed `sleep`. Verified by `49590016694` (pages, green, 49 s, the poll answering on its first
-   look).
+   guessed `sleep`.
+
+   **Measured, in three attempts, because the first two were wrong.** `49589416337` (the poll written
+   as a shell step) died at `16:27:40` on `ACTIONS_RUNTIME_TOKEN: unbound variable`: the runner hands
+   that token to an **action**, not to a `run:` step. Written as `actions/github-script@v9` (the same
+   Twirp call, the same two backend ids, `fetch` instead of `curl`), `49589794956` is **green in 36 s**
+   and its own line says what the race was: *"the results service lists github-pages after 6 s"* — a
+   first look would have answered `Found 0 artifact(s)` exactly as the three red runs did, and the
+   deployment was created for `656b141a5d44…`, environment
+   `https://blastbeng.github.io/ai-society-game/`. The site answers **200 / 9 205 bytes**, title
+   *"A Society — a persistent world simulator in which civilisation writes itself"*, `style.css` 200 and
+   `img/day.png` 200.
 2. **CI never started the server image it published.** The images job proved the bundle was present
    (`node -e`, `/app/server.cjs` non-empty) and used a **stub** `game-server` to check nginx's proxy —
    the real server had never been asked `/api/health` or `/api/status` before a host pulled it, which
@@ -8792,8 +8802,34 @@ is clean; the address used to reach the host lives in `.env.local` and in the se
 never in a tracked file. 2D-isometric, scale and art gates: **not exercised** — no renderer, sprite,
 tile, camera, shadow or asset changed; the deploy ran the images CI had already built.
 
-**Not done, declared.** The commit that carries this documentation and the two workflow fixes changes
-no runtime file, so the host keeps running `278dcb4` — the same JavaScript, a different revision
-label — and no restart was performed for it (a documentation change needs neither a rebuild nor a
-restart). The screenshots owed for session 149's ask marker and `BuildForm` stay owed; this session
-changed no pixel.
+**The deploy, run a second time on the head this session leaves behind.** CI run **`49589794758`** on
+`656b141` (the workflow fixes, no runtime change) is green in 6 m 02 s; `scripts/deploy.sh` then pulled
+`:latest` and found both images labelled `656b141a5d44` on `amd64`, carried the compose into the stack
+directory and restarted the unit:
+
+```
+== wait for CI to publish sha-656b141a5d44
+== pull :latest on root@<GAME_HOST>
+  [ghcr.io/…/ai-society-game-server:latest] amd64
+  [ghcr.io/…/ai-society-game-web:latest] amd64
+== the pulled images must be this commit, for this architecture
+  …-server:latest → 656b141a5d44 (amd64)
+  …-web:latest → 656b141a5d44 (amd64)
+== carry the compose file
+== restart the stack
+== wait for the world
+{"ok":true,"version":"0.1.0","db":"ok","worlds":1,"stalled":false}
+running revision 656b141a5d44
+```
+
+**Read four minutes later with nobody acting and no browser open**: tick **352 182.2 → 352 228.6**
+(+46.4 simulated minutes), chronicle **40 609 → 40 618** events, digest moving at both samples,
+`stall.unmovedSeconds` **0.3**, `stalled: false`, the last snapshot **110 959 697 bytes gz** with
+`lastError: null` and `history 3`; `/api/health` **200** on the host and **200** through the operator's
+reverse proxy. So the pipeline is closed end to end on a revision that is not the one the session opened
+on: CI green → GHCR → the unit pulls → the world runs → the world moves.
+
+**Not done, declared.** The commit that carries this documentation changes no runtime file, so the host
+keeps running `656b141` — the same JavaScript, a newer revision label — and no restart is performed for
+it (a documentation change needs neither a rebuild nor a restart). The screenshots owed for session 149's
+ask marker and `BuildForm` stay owed; this session changed no pixel.
