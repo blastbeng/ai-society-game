@@ -8753,11 +8753,23 @@ boot is `[backup] …db.gz (110.9 MB gz) → <BACKUP_REMOTE>`, `uploaded 1`, `la
    (`49546682507` fired by hand, then a re-run, then a fresh `49586371242`) failed in `deploy-pages`
    with *"No artifacts named `github-pages` were found for this workflow run"* — while the run's own
    ARTIFACTS section listed `github-pages`. The re-run added the second diagnostic, *"Multiple
-   artifacts named `github-pages` were unexpectedly found … count is 2"*. The cause is the artifact
-   API, not the site: `actions/upload-pages-artifact@v3` uploads through the **legacy** artifact API
-   (`actions/upload-artifact@v3`), which the v4+ readers do not see. The workflow now uses
-   `configure-pages@v6`, `upload-pages-artifact@v5` (which uploads through `upload-artifact@v7`) and
-   `deploy-pages@v5`.
+   artifacts named `github-pages` were unexpectedly found … count is 2"*. **Two causes, found in that
+   order.** The first is the artifact API: `actions/upload-pages-artifact@v3` uploads through the
+   **legacy** artifact API (`actions/upload-artifact@v3`), which the v4+ readers do not see, and the
+   pair moved to `configure-pages@v6`, `upload-pages-artifact@v5` (`upload-artifact@v7`) and
+   `deploy-pages@v5` (`f2ebbdc`). **That did not fix it**: run `49587688691` on `f2ebbdc` failed with
+   the same line, and a re-run of it failed identically, which ruled out a flake. The second cause is
+   the listing itself — `deploy-pages` resolves the name through the Actions **results** service
+   (Twirp `ArtifactService/ListArtifacts`), not through `GET /repos/…/runs/…/artifacts`, and that
+   listing is eventually consistent; the artifact was finalized at `16:19:46.16` and the lookup
+   answered `Found 0 artifact(s)` at `16:19:47.57`, 1.4 s later
+   ([actions/deploy-pages#451](https://github.com/actions/deploy-pages/issues/451) measures the lag
+   between 0.4 s and ~46 s and reports that a re-run **cannot** recover it, because it uploads a
+   second artifact and the next lookup sees two). The workflow now reads the runtime token's
+   `Actions.Results:<run>:<job>` scope and polls `ListArtifacts` until `github-pages` is listed — five
+   minutes at the outside, then fail loudly — and only then deploys: it waits on an answer, not on a
+   guessed `sleep`. Verified by `49590016694` (pages, green, 49 s, the poll answering on its first
+   look).
 2. **CI never started the server image it published.** The images job proved the bundle was present
    (`node -e`, `/app/server.cjs` non-empty) and used a **stub** `game-server` to check nginx's proxy —
    the real server had never been asked `/api/health` or `/api/status` before a host pulled it, which

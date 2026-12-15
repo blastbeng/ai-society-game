@@ -34,14 +34,50 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v6
-      # `upload-pages-artifact@v3` still uploaded through the *legacy* artifact
-      # API (`actions/upload-artifact@v3`), which GitHub no longer serves to the
-      # v4+ readers: on 2026-12-15 the artifact was in the run (`ARTIFACTS
-      # github-pages`) and `deploy-pages` answered "No artifacts named
-      # github-pages were found", three runs in a row. v5 uploads through
-      # `upload-artifact@v7`, which is the API `deploy-pages@v5` reads.
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      # `deploy-pages` turns the name "github-pages" into an id by asking the
+      # Actions *results* service (Twirp `ArtifactService/ListArtifacts`) — not
+      # the REST API — and that listing is eventually consistent: an artifact
+      # finalised a fraction of a second earlier can be missing from it for a
+      # while (up to tens of seconds), and the deploy then fails with "No
+      # artifacts named github-pages were found" while the run's own ARTIFACTS
+      # section lists it. Re-running is not a recovery: it uploads a second
+      # artifact and the next lookup sees two (actions/deploy-pages#451).
+      # So ask the same service the action will ask, and wait for the answer
+      # instead of sleeping for a guessed number of seconds.
+      - name: Wait until the results service lists the site artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$(cut -d. -f2 <<<"$ACTIONS_RUNTIME_TOKEN")"
+          payload="${payload//-/+}"
+          payload="${payload//_//}"
+          case $(( ${#payload} % 4 )) in
+            2) payload+="==" ;;
+            3) payload+="=" ;;
+          esac
+          scope="$(printf '%s' "$payload" | base64 -d \
+            | jq -r '.scp' | tr ' ' '\n' | grep '^Actions.Results:' | head -n 1)"
+          run_backend_id="${scope#Actions.Results:}"
+          run_backend_id="${run_backend_id%%:*}"
+          job_backend_id="${scope##*:}"
+          body="{\"workflowRunBackendId\":\"$run_backend_id\",\"workflowJobRunBackendId\":\"$job_backend_id\"}"
+          url="${ACTIONS_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts"
+          deadline=$(( SECONDS + 300 ))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            listing="$(curl -sS --max-time 20 \
+              -H "authorization: Bearer $ACTIONS_RUNTIME_TOKEN" \
+              -H 'content-type: application/json' \
+              -d "$body" "$url" || true)"
+            if grep -q 'github-pages' <<<"$listing"; then
+              echo "the results service lists github-pages ($(( SECONDS ))s)"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::the results service never listed github-pages within 300 s"
+          exit 1
       - id: deployment
         uses: actions/deploy-pages@v5

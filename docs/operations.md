@@ -120,12 +120,31 @@ whole class of "the build host is offline" sessions:
 
 The project site in [`site/`](../site) is published by its own workflow
 (`.github/workflows/pages.yml`), which is a static directory and no build step.
-It obeys one constraint every Pages workflow has: `actions/upload-pages-artifact`
-must upload through the **artifact API** its `actions/deploy-pages` version
-reads. On 2026-12-15 three runs failed with *"No artifacts named `github-pages`
-were found"* while the run's own ARTIFACTS section listed it, because `v3` uploads
-through the legacy API that no v4+ reader sees; the pair is now `v5`/`v5`
-(`configure-pages@v6`) and the two move together.
+Two constraints decide whether that workflow can be green, and only one of them
+is about versions:
+
+- **the pair must speak the same artifact API** — `actions/upload-pages-artifact`
+  uploads through the API its `actions/deploy-pages` version reads. The pair is
+  `v5`/`v5` (`configure-pages@v6`), which is `upload-artifact@v7`'s API; the old
+  `v3` uploaded through the legacy API no v4+ reader sees;
+- **the listing that turns the name `github-pages` into an id is eventually
+  consistent.** `deploy-pages` resolves the artifact through the Actions *results*
+  service (Twirp `ArtifactService/ListArtifacts`), not through the REST API, and an
+  artifact finalised a fraction of a second earlier can be missing from that
+  listing for tens of seconds
+  ([actions/deploy-pages#451](https://github.com/actions/deploy-pages/issues/451)).
+  The failure reads as a version problem — *"No artifacts named `github-pages`
+  were found"* while the run's own ARTIFACTS section lists it — and it is not: a
+  re-run does not recover it, it uploads a **second** `github-pages` and the next
+  lookup answers *"Multiple artifacts … count is 2"*. On 2026-12-15 that is what
+  kept the workflow red after the version pair was already correct.
+
+So the workflow asks the service the action will ask: a step between the upload
+and the deploy reads `ACTIONS_RUNTIME_TOKEN`, takes the `Actions.Results:` scope
+out of its claims (the run and job backend ids the client would send) and polls
+`ListArtifacts` until `github-pages` is listed, for at most five minutes, then
+hands over. It waits on an **answer**, not on a guessed number of seconds, and it
+fails with a line that says what was waited for.
 
 Deployment is **only** through the systemd unit; `docker compose up -d` is not
 the supported path. The unit runs `docker compose up --abort-on-container-exit`,
