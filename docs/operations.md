@@ -12,6 +12,23 @@ runs the world.
 
 ---
 
+## Never let a harness write to the world
+
+A screenshot or measurement harness may read the world, and may open a copy of
+it; it must never write into the live database. On **2026-12-15** the live world
+was found holding a third account — `shot@local.invalid`, id `shot-user`,
+`created_at` 0, role `user` and **owner of `society`** in `world_access` — left
+by an ad-hoc capture session that inserted a user straight into `world.db` and
+never removed it. It was deleted (with its membership row) the same day, and the
+two seed accounts were re-read to confirm they were the only ones left.
+
+The rule that follows: a harness that needs a session takes the database it was
+pointed at (`DB_FILE`, a temporary copy), never the one the server has open; the
+capture scripts in `scripts/` (`capture.mjs`, `chat-shot.mjs`, `gesture-check.mjs`)
+either drive the interface or name their own database, and a new one must do the
+same. An account inserted by hand is a password with a default value on a world
+somebody owns.
+
 ## Running it
 
 ```bash
