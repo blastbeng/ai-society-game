@@ -1,0 +1,28 @@
+# Reviewers, by area. A change to any of these needs the owner's eye because the
+# rule it protects is not visible in a diff: the world must not be written by
+# hand, the simulated state must not be capped, and the isometric projection is
+# the product.
+
+# Default: the maintainer.
+*                                   @blastbeng
+
+# The constitution and the decisions that outlive a session.
+/project_vision.md                  @blastbeng
+/docs/art/                          @blastbeng
+
+# The engine's core: terrain, climate, hydrology, the ontology, the policy.
+/packages/world/                    @blastbeng
+/packages/policy/                   @blastbeng
+
+# The exits: a model or a tool reachable from the tick is a defect.
+/packages/llm/                      @blastbeng
+/packages/mcp/                      @blastbeng
+
+# Persistence and secrets: snapshots, backup, sessions, the seed accounts.
+/apps/server/src/db.ts              @blastbeng
+/apps/server/src/backup.ts          @blastbeng
+/apps/server/src/auth.ts            @blastbeng
+
+# Anything that can publish or deploy.
+/.github/workflows/                 @blastbeng
+/scripts/deploy-remote.sh           @blastbeng

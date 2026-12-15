@@ -55,7 +55,7 @@ in `.env.local`, in the host's own configuration and in the operator's notes.
   the world.
 - **The CI runs again, because the repository is public** (free standard
   runners; the account had been refusing jobs since session 142). Run
-  `49534565052` is green in all seven jobs and `:latest` is `sha-22362c9`. The
+  run `49534565052` is green in all seven jobs and `:latest` was published from it. The
   deployed image is still `b1a77e4655f2`, a revision that no longer names a
   commit after the rewrite: **the deploy is owed**, it is now safe (the
   placeholder rule means it cannot create stray accounts), and it is the next

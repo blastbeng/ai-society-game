@@ -8498,13 +8498,13 @@ first probe suggested**, which is the measure of how misleading the reading was.
   point made relevant.
 - **The CI, back.** From session 142 the account's Actions minutes were not honoured; every push was
   refused in 3–5 s with zero steps. A public repository's standard runners are free, and the first
-  run on the new tree — **`49532017633`, commit `a56a731`** — is `typecheck` **success**, `test
+  run on the new tree — **run `49532017633`** — is `typecheck` **success**, `test
   (shard 1/4 … 4/4)` **success ×4**, `build` **success**, and `images (linux/amd64)` **failure**:
   `denied: permission_denied: read_package` on `ghcr.io/blastbeng/ai-society-game-server`, because
   that package still belonged to the repository that had just been deleted. The two packages were
   deleted (`GET /user/packages/container/ai-society-game-server` → **404** afterwards) and the next
-  run — **`49534565052`, commit `22362c9`** — is **green in all seven jobs**, with
-  `:latest` and `sha-22362c91ce16c058bcb9976c46cf086d04c5d0fa` published on
+  run — **run `49534565052`** — is **green in all seven jobs**, with
+  `:latest` and the run's own `sha-<commit>` tag published on
   `ghcr.io/blastbeng/ai-society-game-server`. **The baseline this project had been declaring
   missing for ten sessions is a green CI run again.**
 - **Verified locally, declared as local.** Because the code that reads the accounts changed,
@@ -8529,5 +8529,5 @@ first probe suggested**, which is the measure of how misleading the reading was.
   `SECURITY.md`. Art gate: not exercised — no asset changed; the site's two screenshots are
   downscaled copies of already-verified frames.
 - **Not deployed.** No image was deployed in this session: the site still runs `b1a77e4655f2`, a
-  revision that no longer names a commit after the rewrite. The published `:latest` (`22362c9`) is
+  revision that no longer names a commit after the rewrite. The published `:latest` is
   what the next deploy will pull, and `scripts/deploy.sh`'s revision check will match it.

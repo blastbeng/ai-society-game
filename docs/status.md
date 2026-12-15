@@ -81,7 +81,7 @@ things that are built, animals that live.** Each session keeps Rule Zero —
 capability, never content. The canonical programme — the five units in order, the
 files each one touches, the proof each one owes and the anti-patterns that would
 falsify it — is
-[`project_vision.md` §"The real-world programme (canonical, 2026-12-07)"](./project_vision.md#the-real-world-programme-canonical-2026-12-07);
+[`project_vision.md` §"The real-world programme (canonical, 2026-12-07)"](../project_vision.md#the-real-world-programme-canonical-2026-12-07);
 the audit behind it is the same file's §"Session 120", and the two roadmaps it
 consolidates keep their original wording for provenance.
 **Status (2026-12-07, session 123):** units 1 and 2 are closed — unit 1's verdict
@@ -390,7 +390,7 @@ evidence.**
 
 The measurements of every unit (the `scripts/measure-*.ts` runs, the idle runs,
 the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
-[`MEASURE.md`](./MEASURE.md), one block per session in the order the sessions
+[`MEASURE.md`](../MEASURE.md), one block per session in the order the sessions
 closed.
 
 **Session 151 made the endpoint every gate reads tell the truth, and stopped a rename from
@@ -818,7 +818,7 @@ body digest: 22.6 s; 2 days at 60 and at 2 likewise: 3.1 s; `world.now` lands on
 the minute asked for), with `fauna.test.ts` (15) and the demography and
 reproduction cases still green. The audits (cap **645**, sandbox **480**, 2D
 isometric, scale, purity, determinism) are in
-[`MEASURE.md`](./MEASURE.md#session-123--audits-2026-12-07). **Declared cost**:
+[`MEASURE.md`](../MEASURE.md#session-123--audits-2026-12-07). **Declared cost**:
 the slowest shard is now 9 min 33 s (`test (shard 4/4)`), because the frozen
 demography cases run the band at the tick's two-minute slices; re-balancing the
 shards by weight rather than by file order is a named next step, not a hidden
@@ -838,7 +838,7 @@ telling a picked meal from a debt settled. Pinned by
 `packages/world/test/share-kept.test.ts` (15) with `repay.test.ts` (8) and
 `share.test.ts` (15) still green; the numbers and the audits (cap, sandbox with
 the production idle run, 2D isometric, scale, art, determinism, purity) are in
-[`MEASURE.md`](./MEASURE.md#session-117--audits-2026-12-07).
+[`MEASURE.md`](../MEASURE.md#session-117--audits-2026-12-07).
 `./scripts/deploy.sh` carried it: both pulled manifests read `f8ee708c1b05` and
 `amd64`, the stack restarted, `/api/health` answered
 `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
@@ -862,7 +862,7 @@ badge, the sheet label and the chronicle verb in both languages. Pinned by
 `packages/world/test/repay.test.ts` (8) with `share.test.ts` (15) still green; the
 numbers and the audits (cap, sandbox with the production idle run, 2D isometric,
 scale, art, determinism, purity) are in
-[`MEASURE.md`](./MEASURE.md#session-116--audits-2026-12-07).
+[`MEASURE.md`](../MEASURE.md#session-116--audits-2026-12-07).
 `./scripts/deploy.sh` carried it: both pulled manifests read `b19f56948638` and
 `amd64`, the stack restarted, `/api/health` answered
 `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`, the host reported
@@ -886,7 +886,7 @@ through the same `exchange()` and the same limits the reflex at a patch uses, an
 a group is refused the verb. Pinned by `apps/server/test/will-share.test.ts` (8)
 with `will.test.ts`, `collective.test.ts` and `camp.test.ts` still green (31); the
 numbers and the audits (cap, sandbox, 2D isometric, scale, determinism) are in
-[`MEASURE.md`](./MEASURE.md#session-114--audits-2026-12-06), together with the
+[`MEASURE.md`](../MEASURE.md#session-114--audits-2026-12-06), together with the
 three-year demography run that closed the carrying-capacity debt of §8.
 `./scripts/deploy.sh` carried it: both pulled manifests read `d201f6f89ffd` and
 `amd64`, the stack restarted, `/api/health` answered
@@ -907,7 +907,7 @@ onto them. The unit is the S4 `leadership` mechanism (`packages/world/src/lead.t
 pinned by `packages/world/test/lead.test.ts` (14) and `apps/server/test/lead.test.ts`
 (3 through the real deliberator); the numbers and the audits (cap, sandbox, idle,
 determinism) are in
-[`MEASURE.md`](./MEASURE.md#session-111--audits-2026-12-06). `./scripts/deploy.sh`
+[`MEASURE.md`](../MEASURE.md#session-111--audits-2026-12-06). `./scripts/deploy.sh`
 carried it: both pulled manifests read `6bdf2a86e26c` and `amd64`, the stack
 restarted, `/api/health` answered `{"ok":true,"version":"0.1.0","db":"ok","worlds":1}`,
 the host reported `running revision 6bdf2a86e26c` ticking at **208 089.7** with
@@ -918,7 +918,7 @@ needs neither a rebuild nor a restart.
 
 **The run before it** (2026-12-05, session 109 — in CI and
 nowhere else): the run of this commit on `main` is recorded in
-[`MEASURE.md`](./MEASURE.md#session-109--audits-2026-12-05) together with the
+[`MEASURE.md`](../MEASURE.md#session-109--audits-2026-12-05) together with the
 harness that proves the unit (`scripts/chronicle-check.mjs`: an idle world of 134
 rows written by itself in 1.8 simulated days with nobody acting, a page of 100 of
 that record, a cursor walk that reaches every row, "Load older" delivering a
@@ -969,7 +969,7 @@ digest `884d0ef1a55c6d95 → 0139412c353fb9f5` — the world produced its own ev
 with no player action. **No art gate this session**:
 not a pixel of the drawn world changed (no renderer, atlas, camera or tile was
 touched), so no before/after screenshots are claimed; the 2D isometric and scale
-audits are recorded in [`MEASURE.md`](./MEASURE.md) with that declaration.
+audits are recorded in [`MEASURE.md`](../MEASURE.md) with that declaration.
 
 **The run before it** (2026-12-03, session 107 — in CI and
 nowhere else): run **47144584662** on `main` (`838e990`), green end to end in
@@ -990,7 +990,7 @@ and the browser closed, moved tick
 **172 950.85 → 172 975.30** (+24.45 simulated minutes in 123 s wall) and grew
 the chronicle **11 769 → 11 774 events** (digest
 `23c0d4fc92b22ccd → ef262b785d9b9780`). Numbers in
-[`MEASURE.md`](./MEASURE.md). The gate is read on the dev screen of the same seed
+[`MEASURE.md`](../MEASURE.md). The gate is read on the dev screen of the same seed
 — the deployed instance answers a headless browser with the login screen — and no
 GPU host was reachable, so the harness ran here in headless Chromium with
 SwiftShader, as declared in every previous session. **Determinism:** the chunk
@@ -1034,7 +1034,7 @@ only when there is more than one group
 An **idle run** on the deployed world, nobody acting and the browser closed,
 moved tick **171 071.55 → 171 087.95** (+16.4 simulated minutes in 82 s wall)
 and grew the chronicle **11 440 → 11 443 events** (digest
-`7ef34c5a7c09e9f9 → bc742ac5ad43ec01`). Numbers in [`MEASURE.md`](./MEASURE.md).
+`7ef34c5a7c09e9f9 → bc742ac5ad43ec01`). Numbers in [`MEASURE.md`](../MEASURE.md).
 The documentation commit that follows is green in its own run **47112012986**
 (typecheck, four shards, both images) and changes no runtime file, so the image
 the game host runs is still `bda266b`: no rebuild, no restart, declared.
@@ -1058,7 +1058,7 @@ occurrences of `620` in the whole bundle. An **idle run** on that world with
 nobody acting and the browser closed moved tick **169 462.80 → 169 530.45**
 (+67.65 simulated minutes in 5 min 41 s wall) and grew the chronicle **11 084 →
 11 095 events** (digest `8e6c78ceb83d0ae9 → 512ba2ef66257943`). Numbers in
-[`MEASURE.md`](./MEASURE.md). The documentation commit that follows changes no
+[`MEASURE.md`](../MEASURE.md). The documentation commit that follows changes no
 runtime file, so the image the game host runs is still `0eec4a3`: a
 documentation change needs neither a rebuild nor a restart, declared. That
 documentation commit is green in its own run **47090747280** (typecheck, four
@@ -1102,7 +1102,7 @@ snapshot arrived, `/api/status` `lastError: null`, and `rclone about` **`Used
 and a 5.290 GiB trash the same morning. The first push of this session
 (`d7d224b`) was **red on shard 3** — three rotation tests, because the fake
 remote read `deletefile --drive-use-trash=false <path>` as a delete of the flag
-— and the fix is the commit above. Numbers in [`MEASURE.md`](./MEASURE.md).
+— and the fix is the commit above. Numbers in [`MEASURE.md`](../MEASURE.md).
 
 The verification before it (2026-12-02, session 102): run **46948497580** on `main` (`688d566`), green end to end in
 **8 min 27 s**: `typecheck` 56 s, the suite on four shards **1 236 tests, 0
@@ -1115,7 +1115,7 @@ restart, and `/api/health` answered `ok` while `/api/status` read tick
 **158 781.45**, **9 125 events**, digest `121eaf694c56c0cb`. An **idle run** on
 that deployed world — nobody acting, the browser closed — moved it 18.4 simulated
 minutes in 80 real seconds and grew the chronicle **9 125 → 9 126** (digest
-`0130d940e306d5fd`). The workflows are in [`MEASURE.md`](./MEASURE.md).
+`0130d940e306d5fd`). The workflows are in [`MEASURE.md`](../MEASURE.md).
 
 The commit that carries the tests (`d76a4b4`, and the two documentation commits
 after it) is green in its own run **46951841703** — **1 239 tests** on the four shards, the three new ones in
@@ -1140,13 +1140,12 @@ the restart.
   runs again.* From session 142 the account's Actions minutes were not honoured and every push
   produced a workflow refused in 3–5 s with zero steps, so a series of sessions verified on the
   fallback host and declared it. A **public** repository's standard runners are free: the first
-  run on this tree — **`49532017633`, commit `a56a731`** — is `typecheck` green, **all four test
+  run on this tree — **run `49532017633`** — is `typecheck` green, **all four test
   shards green**, `build` green. (2) *The `images` job failed, and it was the repository, not the
   code*: `denied: permission_denied: read_package` on `ghcr.io/blastbeng/ai-society-game-server`,
   because that package belonged to the repository this session deleted and recreated to purge its
-  history. The two packages were deleted, and the next run — **`49534565052`, commit `22362c9`** —
-  is **green in all seven jobs** with `:latest` published as
-  `sha-22362c91ce16c058bcb9976c46cf086d04c5d0fa`. **The baseline the project had been declaring
+  history. The two packages were deleted, and the next run — **run `49534565052`** —
+  is **green in all seven jobs** with `:latest` published on the head of the rewritten history. **The baseline the project had been declaring
   missing is a green CI run again.** (3) *The history is new*: every commit SHA changed, so the
   revision stamped in the deployed images (`b1a77e4655f2`) no longer names a commit — the next
   deploy pulls what CI has just published, and `scripts/deploy.sh`'s revision check matches it.

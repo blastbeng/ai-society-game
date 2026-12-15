@@ -103,7 +103,7 @@ reboot). In the six hours before that reboot the file was rewritten without the
 token, and the boot answered `unauthorized` in `ExecStartPre`, created no container
 at all, and nothing else looked. Two host-side pieces now close the class of
 failure, both documented file by file in
-[`docs/ops/game-host.md`](./docs/ops/game-host.md): a **registry guard**
+[`docs/ops/game-host.md`](./ops/game-host.md): a **registry guard**
 (`scripts/host/registry-guard.sh`, installed at
 `/storage/docker/bin/registry-guard.sh`) runs before the pull in
 `docker-compose@.service` and puts the entry back from a root-only copy if it has
@@ -274,8 +274,8 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   therefore **not** staged on the game host either — there is nothing a typecheck or
   a vitest file could have said about a `docker login` directory — and that is
   declared rather than papered over: the evidence this session owes is the guard's
-  own table in [`docs/ops/game-host.md`](./docs/ops/game-host.md) and the
-  sandbox/cap greps in [`MEASURE.md`](./MEASURE.md#session-137--the-boot-path-that-kept-the-world-down-2026-12-09).
+  own table in [`docs/ops/game-host.md`](./ops/game-host.md) and the
+  sandbox/cap greps in [`MEASURE.md`](../MEASURE.md#session-137--the-boot-path-that-kept-the-world-down-2026-12-09).
   The next session that touches `packages/` or `apps/` owes the suite again.
 - **2026-12-09 (session 138): CI is still refused**, identically — the run on
   `fc7c543` (`48238750017`) failed at 3 s with *"the job was not started because
@@ -284,7 +284,7 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   TypeScript** (documentation only — two current-status claims the code had outgrown
   were corrected), so the suite was not staged on the game host either; the evidence
   is the four closure audits plus the live idle reading in
-  [`MEASURE.md`](./MEASURE.md#session-138--the-audits-on-the-tree-and-the-live-world-and-the-two-stale-declarations-2026-12-09),
+  [`MEASURE.md`](../MEASURE.md#session-138--the-audits-on-the-tree-and-the-live-world-and-the-two-stale-declarations-2026-12-09),
   all run without a build. The baseline therefore remains the last green CI run, and
   the next session that touches `packages/` or `apps/` owes the suite again.
 - **2026-12-09 (session 139): CI is still refused**, identically — at the start of the
@@ -293,9 +293,9 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   session's own push (`d222a05`, run `48261230920`) failed the same way in 5 s. This session's unit is a
   **shell script plus a systemd timer on the game host** and touches no TypeScript, so
   the suite was not staged anywhere; its evidence is the delivery table in
-  [`docs/ops/game-host.md`](./docs/ops/game-host.md) §4 (a real Telegram message id, the
+  [`docs/ops/game-host.md`](./ops/game-host.md) §4 (a real Telegram message id, the
   suppression, the recovery) and the four closure audits in
-  [`MEASURE.md`](./MEASURE.md#session-139--the-watcher-that-says-the-world-is-down-2026-12-09).
+  [`MEASURE.md`](../MEASURE.md#session-139--the-watcher-that-says-the-world-is-down-2026-12-09).
   The next session that touches `packages/` or `apps/` owes the suite again, and cannot
   get a green baseline until the billing block is lifted.
 - **2026-12-09 (session 140): CI is still refused, and this session owes the suite — so
@@ -309,7 +309,7 @@ Triggers: every push, every pull request, `workflow_dispatch`, and a weekly cron
   0 failed / 207.89 s**, and the full suite when the fixes landed **143 files /
   1 519 tests / 0 failed, re-run whole on the committed tree at **264.22 s, EXIT=0**.
   Tables in
-  [`MEASURE.md`](./MEASURE.md#session-140--a-band-is-a-sample-of-a-population-not-one-of-a-handful-of-templates-2026-12-09).
+  [`MEASURE.md`](../MEASURE.md#session-140--a-band-is-a-sample-of-a-population-not-one-of-a-handful-of-templates-2026-12-09).
   The baseline of record is still the last green CI run; nothing here is a substitute
   for it, and the block is on the owner's account, not on the tree.
 - **2026-12-13 (session 150): CI is still refused — it is the account, not the tree — and the
@@ -362,13 +362,13 @@ Two machines and one registry; the registry is the only place they meet.
 
 **What lives on the game host and not in this repository** — the systemd template,
 the healer, and the root-only copy of the registry credential — is written down in
-[`docs/ops/game-host.md`](./docs/ops/game-host.md), with the exact lines, the
+[`docs/ops/game-host.md`](./ops/game-host.md), with the exact lines, the
 backups beside each file and the table of how each was proved. A host reset that
 loses them is reinstallable from that file plus `scripts/host/`.
 
 The code reaches the game host as an image, never as a checkout: `git` moves the
 tree between sessions, `scp` carries only `docker-compose.yml`, and nothing is
 copied by `rsync`. The dated history — which sessions ran where, with which
-numbers and which failures — is in [`MEASURE.md`](./MEASURE.md); the address of
+numbers and which failures — is in [`MEASURE.md`](../MEASURE.md); the address of
 the retired build host was removed from these documents on 2026-12-02 with the
 host itself.

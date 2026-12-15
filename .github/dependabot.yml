@@ -1,0 +1,29 @@
+# Dependency updates, opened as pull requests so that CI — and only CI — decides
+# whether they are safe. Weekly for the packages the world runs on, monthly for
+# the pipeline itself: a moving runner is a moving build.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      types:
+        patterns: ["@types/*"]
+      dev:
+        dependency-type: development
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(ci)"
