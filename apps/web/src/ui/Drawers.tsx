@@ -973,6 +973,61 @@ function GatewayPanel({ lang }: { lang: Lang }) {
 }
 
 
+/** An account of this world that the world did not create: the server's report. */
+interface DebrisAccountView {
+  id: string;
+  email: string;
+  displayName: string;
+  role: string;
+  createdAt: number;
+  reasons: Array<'created-at-zero' | 'reserved-address'>;
+}
+
+/**
+ * The accounts this world did not create.
+ *
+ * The world makes accounts through two doors, both of which write a timestamp: a
+ * row without one, or one addressed somewhere no message can reach, was written
+ * around them — by a harness, a fixture, a migration. One was found in the live
+ * database on 2026-12-15 and nothing in the product would ever have said so; the
+ * report is here, in Diagnostics, where the other facts about the state live.
+ *
+ * It renders **nothing** when the world is clean: "no debris" is not information,
+ * and this panel is not a task list. Nothing is deleted from here — the rows are
+ * the deployment's, and removing them is a hand's work with a `select` and a
+ * `delete`, as `docs/operations.md` says.
+ */
+function DebrisPanel({ lang }: { lang: Lang }) {
+  const t = dict(lang);
+  const [accounts, setAccounts] = useState<DebrisAccountView[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/admin/debris', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((data: { accounts?: DebrisAccountView[] }) => { if (live) setAccounts(data.accounts ?? []); })
+      // A report that cannot be read is silent: the panel is a diagnostic and the
+      // world is still the world, so it must not put an error where the state goes.
+      .catch(() => { /* nothing to say */ });
+    return () => { live = false; };
+  }, []);
+  if (accounts.length === 0) return null;
+  return (
+    <div className="panel-block">
+      <div className="section-title">{t.debris}</div>
+      <p className="sheet-hint">{t.debrisHint}</p>
+      <ul className="debris-list mono">
+        {accounts.map((account) => (
+          <li key={account.id}>
+            <span className="debris-id">{account.id}</span> {account.email} — {account.reasons
+              .map((reason) => (reason === 'created-at-zero' ? t.debrisCreatedAtZero : t.debrisReservedAddress))
+              .join(', ')}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function AdminDrawer({
   lang, frame, world, user, worldAdmin, onSpeed, onReset, onExport, onRename, onOpenLlm,
 }: {
@@ -1038,6 +1093,7 @@ function AdminDrawer({
         </div>
       </div>
 
+      <DebrisPanel lang={lang} />
       <WillPanel lang={lang} />
       <GatewayPanel lang={lang} />
         </>

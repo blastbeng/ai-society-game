@@ -353,3 +353,45 @@ describe('the chronicle is observable', () => {
     expect(body.digest).toMatch(/^[0-9a-f]{16}$/);
   });
 });
+
+describe('the accounts this world did not create', () => {
+  /**
+   * The report the deployment did not have on 2026-12-15: an account inserted
+   * straight into the live database by a harness, and no place in the product
+   * that would ever have said so. The endpoint reports; it deletes nothing, and
+   * the account list of a world is its administrator's business, never its
+   * members' and never an anonymous caller's.
+   */
+  it('reports debris to the administrator, refuses the rest, and leaves the rows alone', async () => {
+    const owner = await login(OWNER, NEW_PASSWORD);
+    const member = await login(MEMBER, 'giulio-secret-4402');
+
+    const clean = await get('/api/admin/debris', owner.cookie);
+    expect(clean.statusCode).toBe(200);
+    expect(clean.json().accounts).toEqual([]);
+    expect(clean.json().world).toBe('society');
+    expect(clean.json().rule).toMatch(/never by a harness/);
+
+    // Inserted the way a harness inserted one: around both of the world's doors.
+    server.store.db.prepare(`
+      INSERT INTO users (id, email, display_name, password_hash, role, status, must_change_password, totp_enabled, created_at)
+      VALUES ('shot-user', 'shot@local.invalid', 'shot', 'scrypt$c2FsdA$aGFzaA', 'user', 'active', 0, 0, 0)
+    `).run();
+    try {
+      const reported = await get('/api/admin/debris', owner.cookie);
+      expect(reported.statusCode).toBe(200);
+      expect(reported.json().accounts.map((a: { id: string }) => a.id)).toEqual(['shot-user']);
+      expect(reported.json().accounts[0].reasons).toEqual(['created-at-zero', 'reserved-address']);
+      // It reports: the row is still there for its owner to remove.
+      expect(server.store.getUserById('shot-user')).not.toBeNull();
+
+      expect((await get('/api/admin/debris', member.cookie)).statusCode).toBe(403);
+      expect((await get('/api/admin/debris')).statusCode).toBe(401);
+    } finally {
+      // The world is left exactly as this test found it.
+      server.store.db.prepare('DELETE FROM users WHERE id = ?').run('shot-user');
+    }
+    const after = await get('/api/admin/debris', owner.cookie);
+    expect(after.json().accounts).toEqual([]);
+  });
+});

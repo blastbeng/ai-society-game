@@ -22,12 +22,36 @@ by an ad-hoc capture session that inserted a user straight into `world.db` and
 never removed it. It was deleted (with its membership row) the same day, and the
 two seed accounts were re-read to confirm they were the only ones left.
 
-The rule that follows: a harness that needs a session takes the database it was
-pointed at (`DB_FILE`, a temporary copy), never the one the server has open; the
-capture scripts in `scripts/` (`capture.mjs`, `chat-shot.mjs`, `gesture-check.mjs`)
-either drive the interface or name their own database, and a new one must do the
-same. An account inserted by hand is a password with a default value on a world
-somebody owns.
+The rule that follows — **a harness never opens a world it did not create** — is
+no longer advice: it is [`scripts/lib/harness-world.mjs`](../scripts/lib/harness-world.mjs),
+the door every harness goes through.
+
+- **`ownWorldDir()`** is the only way a harness gets a directory for a world: a
+  `mkdtemp` under the OS temp directory that this process remembers making.
+- **`scratchEnv(dir)`** builds the environment of a server it boots, forcing
+  `DATA_DIR`, `DB_FILE`, `MEMORY_FILE` and `USERS_SEED_FILE` inside that
+  directory and *deleting* the inherited ones, so the deployment's own paths
+  cannot arrive through `process.env`.
+- **`assertOwnDb(file)`** is the door of every direct SQLite read: a file outside
+  a directory this run created is refused, and the message names the rule.
+
+A harness that has to *inspect* a world it does not own reads it through the
+store's **read-only door** — `new Store(file, undefined, { readOnly: true })`
+(`StoreOptions.readOnly`). That door creates nothing (no directory, no pragma, no
+migration, no bootstrap) and sets `PRAGMA query_only`, so SQLite itself refuses
+any statement that would change a row: looking at a world can never be editing
+it. `scripts/probe-llm.ts` is the one that needs it — it asks the deployment's own
+saved configuration a question — and before 2026-12-15 it opened `data/world.db`
+the ordinary way, which migrates and bootstraps the file it is pointed at.
+
+The debris is now reported instead of remembered. At boot the server logs **one**
+warning listing the accounts this world did not create — a row with no
+`created_at`, or an address in a domain no message can reach (`.invalid`,
+`.test`, `.example`, RFC 2606/6761) — `GET /api/admin/debris` serves the same list
+to the administrator of the world, and **Admin → Diagnostics** shows it. Nothing
+is deleted from there: the rows are the deployment's, and removing them is a
+hand's work with a `select` and a `delete`. An account inserted by a harness is a
+password with a default value on a world somebody owns.
 
 ## Running it
 

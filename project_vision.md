@@ -11271,3 +11271,70 @@ of a local image, and a deploy on the fallback host needs the owner's explicit w
 deployed site still serves `b1a77e4655f2` and the **screenshot owed for session 149's ask marker and
 `BuildForm`** is still owed; this session changed no pixel, so it adds no new art debt, and the §8
 audits were re-run on the diff (cap, sandbox, isometric: no occurrence, no new occurrence).
+
+## Decision D69 — a world is read through a door that cannot write it, and an account the world did not create is reported (2026-12-15, session 153)
+
+The deployment's live database was found holding an account the product had never made:
+`shot-user`, `shot@local.invalid`, `created_at` 0, **owner of the initial world**. It came from a
+capture session that read the operator's `world.db` — and the act of *reading* it was a write, because
+`new Store(file)` creates the directory, sets WAL, **migrates and bootstraps** the file it is pointed
+at. Bootstrap is the door that hands the initial world to the seeded pair; on a file that already has
+people it would have added the two placeholders, and on a path with no database it invented one.
+
+**Two decisions follow, and both are binding.**
+
+**1 — A world has two doors, and the reading one cannot write.** `StoreOptions.readOnly` opens a file
+with SQLite's `readOnly` flag, sets `PRAGMA query_only=ON`, and creates nothing: no directory, no
+pragma, no migration, no bootstrap, no seed adoption. SQLite itself then refuses every statement that
+would change a row, so *no method of the class can write by being called*, and a missing file is an
+error that names itself instead of quietly making one. Every harness, probe or verification script
+that must inspect a world it does not own uses it, and a harness that needs a world of its own makes
+it through `scripts/lib/harness-world.mjs` — `ownWorldDir()` for the directory, `scratchEnv()` for an
+environment whose `DATA_DIR`/`DB_FILE`/`MEMORY_FILE`/`USERS_SEED_FILE` are forced inside that
+directory **and whose inherited values are deleted**, `assertOwnDb()` for every direct SQLite read.
+The written rule of 2026-12-15 ("a harness takes its own copy") was a paragraph and did not hold; the
+rule is code now because code is what a harness cannot walk around by not having read a document.
+This is the same principle as D68 applied one layer out: **the reading of a world must not be able to
+change it**, and a diagnostic that can alter what it diagnoses is not a diagnostic.
+
+**2 — An account the world did not create is reported, never silently deleted.** The world writes
+accounts through exactly two doors, and both write `created_at`: bootstrap (its seeded pair, with the
+moment) and the registration route. A row therefore betrays itself in one of two ways — **no creation
+time**, or **an address in a domain no message can reach** (`.example`, `.invalid`, `.test`,
+`localhost`, RFC 2606/6761) — and `Store.debrisAccounts()` says so. It excludes by construction the
+accounts bootstrap itself writes (which live at placeholder addresses on purpose) and the master a
+deployment names, and it **deletes nothing**: a report is a report, and what a deployment does about
+its own rows is its owner's decision, taken by hand with a `select` and a `delete`. It is served once
+as a boot warning, at `GET /api/admin/debris` to the world's administrator and to nobody else (an
+account list is not a public fact), and in **Admin → Diagnostics**, which renders nothing at all when
+the world is clean — "no debris" is not information and this is not a task list. The sandbox rule is
+untouched by it: the panel assigns nobody anything, grades nothing and completes nothing.
+
+*What this is not.* Not a cap and not a filter: no row is hidden from the world, no population is
+bounded, no state is truncated, and nothing about the simulation changed (Rule Zero: capability,
+never content). Not a substitute for the secrecy rule either — the incident, the address and the id
+are documented as the placeholders they are, and the scan of the tree stays clean.
+
+*Verified (baseline first).* **CI run `49559743137`** on `a7e7c14`: **success in 7 m 36 s, all seven
+jobs** — the first green baseline the project has had at the start of a session since session 142.
+Then, on this machine and declared as local rather than dressed up as CI: `npx tsc -p apps/server
+--noEmit` and `npx tsc -p apps/web --noEmit` → **`EXIT=0`**; `store-readonly.test.ts` +
+`debris.test.ts` + `harness-world.test.ts` → **3 files / 10 tests / 0 failed**; `api.test.ts` →
+**1 file / 18 tests / 0 failed**. The whole suite, both images and the `/api/health`+`/api/status`
+smoke are the CI run of this commit, which is the run that counts.
+
+*Tests that hold the decisions.* `store-readonly.test.ts` (**3**): a read-only store reads a world and
+writes not a byte (bytes and mtime unchanged, a row deleted before the read stays deleted), creates
+nothing (an absent directory stays absent), and a write through it throws. `debris.test.ts` (**4**): a
+clean bootstrapped world reports nothing — the seed pair lives at `example.com`, so without that
+exclusion every fresh install would warn about its own two people; a `shot-user`-shaped row is
+reported with both reasons; a row on an address in no reserved domain is not reported; a read-only
+store answers the report too. `harness-world.test.ts` (**3**): a directory this run made is accepted,
+a sibling is refused, `./data/world.db` is refused with the rule named, and `scratchEnv` deletes what
+the shell would have handed the server. `api.test.ts` (**1** new): clean report, an inserted row
+reported, **403** to a member, **401** to nobody, and the row removed in a `finally` so the fixture
+leaks nothing.
+
+*Not done, declared.* No image was built and nothing was deployed: the change is server, harness, docs
+and one panel, and the deploy decision is unchanged (D66 — CI images, or the owner's explicit word).
+The screenshots owed for session 149's ask marker and `BuildForm` are still owed.

@@ -1925,3 +1925,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .ge-actions .primary-btn { grid-column: 1 / -1; }
   .ghost-btn { min-height: 44px; }
 }
+/* The report of accounts the world did not create: a defect list, not a table —
+   it appears only when there is something to say (Admin → Diagnostics). */
+.debris-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.debris-list > li { padding: 5px 8px; border-radius: 6px; background: rgba(224, 122, 120, 0.10); font-size: 11px; color: var(--text); }
+.debris-id { color: var(--muted); }

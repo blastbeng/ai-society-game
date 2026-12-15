@@ -14,7 +14,7 @@ import {
 } from '@ais/world';
 import { LlmClient, composeLlmConfig, normalizeBase, resolveApiKey } from '@ais/llm';
 import { McpClient, loadMcpConfig, type McpConfig } from '@ais/mcp';
-import { Store, freezeDatabase, loadAppSecret, type JournalReclaim, type UserRow, type WorldRow } from './db';
+import { DEBRIS_RULE, Store, freezeDatabase, loadAppSecret, type JournalReclaim, type UserRow, type WorldRow } from './db';
 import { Backup, backupOptions } from './backup';
 import { AdminAlerts } from './alerts';
 import { Deliberator } from './deliberate';
@@ -1698,6 +1698,24 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       hasMore: last ? store.countEventsOlder(rt.row.id, kind, last.id) > 0 : false,
       filter: { kind: kind ?? 'all' },
     };
+  });
+
+  /**
+   * The accounts of this world that the world did not create.
+   *
+   * The report a deployment needed to read once and did not have: an account
+   * inserted straight into the live database by a harness (2026-12-15) is a row
+   * nothing in the product would ever have written, and the only place it could
+   * be noticed was a `select` somebody thought of running. It is served to the
+   * administrator of the world and to nobody else — an account list is not a
+   * public fact — and it changes nothing: the log says it once at boot, the panel
+   * shows it, and the rows are the owner's to delete by hand.
+   */
+  app.get('/api/admin/debris', async (req, reply) => {
+    const rt = requireWorldAccess(req, reply);
+    if (!rt) return;
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'ADMIN_ONLY' });
+    return { world: rt.row.id, accounts: store.debrisAccounts(), rule: DEBRIS_RULE };
   });
 
   app.get('/api/admin/will', async (req, reply) => {

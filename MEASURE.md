@@ -8531,3 +8531,96 @@ first probe suggested**, which is the measure of how misleading the reading was.
 - **Not deployed.** No image was deployed in this session: the site still runs `b1a77e4655f2`, a
   revision that no longer names a commit after the rewrite. The published `:latest` is
   what the next deploy will pull, and `scripts/deploy.sh`'s revision check will match it.
+
+### Session 153 — a harness reads a world, it does not enter it (2026-12-15)
+
+- **Unit of work.** Issue **#23** (`[bug] A capture harness must refuse to open the live
+  database`) and the defect it was filed from: on 2026-12-15 the live world held an account the
+  product had never made (`shot-user`, `shot@local.invalid`, `created_at` 0, owner of the initial
+  world), inserted straight into the deployment's `world.db` by a capture session. The write path
+  that allowed it is the ordinary `Store` door — it creates the directory, sets WAL, **migrates and
+  bootstraps**, so *reading* a world with it also writes to it — and the harnesses did their reads
+  through a raw `node:sqlite` handle with no guard at all. Files: `scripts/lib/harness-world.mjs`
+  (new), `scripts/capture.mjs`, `scripts/chronicle-check.mjs`, `scripts/probe-llm.ts`,
+  `apps/server/src/db.ts` (`StoreOptions.readOnly`, `openReadOnly`, `reservedAddress`,
+  `DebrisAccount`, `DEBRIS_RULE`, `Store.debrisAccounts`), `apps/server/src/app.ts`
+  (`GET /api/admin/debris`), `apps/server/src/index.ts` (one boot line),
+  `apps/web/src/ui/Drawers.tsx` + `i18n.ts` + `styles.css` (Admin → Diagnostics panel),
+  `docs/operations.md`, plus four test files.
+- **The defect, stated as a door.** `new Store(dbFile)` on a path with no database *creates* it and
+  runs bootstrap; on the deployment's `data/world.db` it would have added `owner@example.com` and
+  `member@example.com` to a world that already had its people — and on a file it may not write it
+  threw instead of reading. Probed locally before the change (`node:sqlite`, the runtime the server
+  already needs): `new DatabaseSync(missing, { readOnly: true })` → `ERR_SQLITE_ERROR unable to open
+  database file`; after `PRAGMA query_only=ON` a write → `attempt to write a readonly database`.
+  That is the behaviour the new door is built on.
+- **What was built.** (1) **The inspector's door**:
+  `new Store(file, undefined, { readOnly: true })` creates nothing — no directory, no pragma, no
+  migration, no bootstrap — opens the file with `readOnly: true` and sets `PRAGMA query_only=ON`, so
+  no method of the class can write by being called; a missing file throws a message that names
+  itself. `scripts/probe-llm.ts` (both call sites) now uses it and *falls back* to the environment
+  when the file cannot be read, because a live server writing makes a read-only handle fail on some
+  filesystems and that is a reason to fall back, never a reason to open for writing. (2) **The
+  guard**: `ownWorldDir()` (the only way a harness gets a directory, remembered per process),
+  `scratchEnv(dir)` (forces `DATA_DIR`/`DB_FILE`/`MEMORY_FILE`/`USERS_SEED_FILE` inside it and
+  **deletes** the inherited ones) and `assertOwnDb(file, who)` (the door of every direct SQLite
+  read), used by `capture.mjs` and `chronicle-check.mjs`. (3) **The report**: `Store.debrisAccounts()`
+  lists the accounts of this world that the world did not create — a row with `created_at = 0`, or an
+  address in a domain no message reaches (RFC 2606/6761) — excluding the accounts bootstrap itself
+  writes and the master a deployment names; it deletes nothing. One `log.warn` at boot,
+  `GET /api/admin/debris` for the administrator, and a panel in Admin → Diagnostics that renders
+  nothing when the world is clean.
+- **Verification.** Baseline first: **CI run `49559743137`** on `a7e7c14` — **success in 7 m 36 s**,
+  all seven jobs (the green baseline the project now has again after session 152). On this machine,
+  declared as local: `npx tsc -p apps/server --noEmit` → `EXIT=0` (8.9 s) and
+  `npx tsc -p apps/web --noEmit` → `EXIT=0` (14.7 s); `store-readonly` + `debris` + `harness-world`
+  → **3 files / 10 tests / 0 failed** (2.7 s); `api.test.ts` → **1 file / 18 tests / 0 failed**
+  (20.0 s, the suite as a whole). The whole suite, both images and the smoke are the CI run of this
+  commit, which is the run that counts.
+- **The new tests.** `store-readonly.test.ts` (**3**): a read-only store reads a world and writes not
+  a byte (file bytes and mtime unchanged; a row deleted before the read stays deleted), creates
+  nothing (a directory that does not exist stays absent), and a write through it throws
+  `/readonly/i`. `debris.test.ts` (**4**): a clean bootstrapped world reports nothing (the seed
+  accounts live at `example.com`, a reserved domain — the report must exclude the world's own two
+  people or every fresh install opens with a warning about itself); a `shot-user`-shaped row is
+  reported with both reasons; a plain row on an address in no reserved domain is **not** reported; a
+  read-only store *can* report, and the deployment's own named seeds never appear.
+  `harness-world.test.ts` (**3**): a directory this run made is accepted, a sibling of it is refused,
+  `./data/world.db` is refused with the rule named, and `scratchEnv` forces and deletes the inherited
+  paths. `api.test.ts` §"the accounts this world did not create" (**1** new test, **18** in the file):
+  the endpoint is empty on a clean world, reports an inserted row to the administrator, answers
+  **403** to a member and **401** to nobody, and the report is empty again once the row is removed
+  (the row is deleted in a `finally`, so the fixture leaks nothing).
+- **Verdicts (kept / fixed / rewritten / added), session 153.** Fixed — the `Store` door is now two
+  doors, and the reading one cannot write. Fixed — three harnesses that read a world now go through
+  the guard or through the read-only door. Added — the debris report (boot line, route, panel).
+  Kept — the harnesses that *boot* their own servers already made their own temp directory; what was
+  missing was that nothing prevented it from being pointed elsewhere, which `scratchEnv` now does.
+  Kept — the deletion of the found row and its membership: a report is a report, the operator's rows
+  are removed by hand (the incident and the procedure stay in `docs/operations.md`).
+- **Cap audit** (added lines of this diff, `cap`/`MAX_`/`slice(`/`limit`): **one hit**, an e-mail
+  string split — `email.slice(at + 1)` — which reads a domain out of an address and truncates no
+  simulated state. Nothing in this session bounds a population, a world, a record or a ranking.
+- **Sandbox audit** (`grep -rInw` over `apps/web/src`, `apps/server/src`, `packages/*/src`):
+  **33 hits, all pre-existing and annotated as in session 151** (`score` in the policy's batch
+  ranking, in the body's memory count, in the `score` field of a shape; `ending` inside prose about
+  the map's rim, the neck of a sprite and the last provider of a chain; `game over` in the comment
+  that says a band dying out is **not** one). **This diff adds no occurrence**: the new panel says
+  the rows are "reported, never deleted here" and asks nobody for anything, and the report has no
+  reward, no counter and no completion. Item not needed, as in session 151: an idle run — the world
+  is not touched by this diff, and the deployed world is still the one session 151 measured growing
+  by 2–4 events a minute with no screen open.
+- **Secrecy gate** (`scripts/secrecy-scan.sh`, tree of tracked *and* untracked text): **clean**, and
+  it was **red first**: the fixture that has to prove a real-looking address is not debris originally
+  used a domain that itself looks like an address pattern, so the scan flagged its own test. The row
+  now sits on a hostname with no public suffix (`person@intranet`), which no reader can mistake for
+  somebody's address and no pattern flags. Nothing private is named by this session: the incident,
+  the address and the id in `docs/operations.md` are the documented placeholder ones.
+- **2D-isometric audit**: not exercised by the diff — no renderer, no sprite, no camera, no tile, no
+  shadow and no chunk was touched; the only presentation change is a list of text in the Admin drawer.
+- **Scale and art gates**: not exercised — no asset, no sprite transform, no zoom level and no
+  screenshot-bearing view changed. The screenshots owed for session 149's ask marker and `BuildForm`
+  are still owed (no deploy, D66).
+- **Not deployed.** No image was built and nothing was deployed: the change is server, harness, docs
+  and one panel, and the deploy decision is unchanged (D66, CI images or the owner's word). The site
+  still serves the revision CI last published.

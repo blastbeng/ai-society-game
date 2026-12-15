@@ -61,16 +61,32 @@ interface ConfigSource {
   close: () => void;
 }
 
-/** The configuration the *server* would use; the environment is the fallback. */
+/**
+ * The configuration the *server* would use; the environment is the fallback.
+ *
+ * The database is opened through the **read-only door** (`StoreOptions.readOnly`):
+ * a probe asks a world a question, it does not enter it. Opened the ordinary way
+ * it ran the migration and the bootstrap of whatever file it was pointed at, and
+ * the file it is pointed at by default is the deployment's own `data/world.db` —
+ * so a diagnostic could create an account in the live world. Nothing here writes:
+ * with `query_only` on, SQLite refuses the attempt.
+ */
 function build(): ConfigSource {
   if (existsSync(dbFile)) {
-    const store = new Store(dbFile);
-    // `loadAppSecret` takes the file, not the directory it lives in: given a
-    // directory it tried to write the secret over `data/`.
-    const appSecret = process.env.APP_SECRET || loadAppSecret(`${dataDir}/app.secret`);
-    const runtime = loadLlmRuntime(store, deriveKey(`${appSecret}:totp`));
-    store.close?.();
-    return { label: `saved settings + ${dbFile}`, client: new LlmClient(runtime.config, { env: process.env }), close: () => undefined };
+    try {
+      const store = new Store(dbFile, undefined, { readOnly: true });
+      // `loadAppSecret` takes the file, not the directory it lives in: given a
+      // directory it tried to write the secret over `data/`.
+      const appSecret = process.env.APP_SECRET || loadAppSecret(`${dataDir}/app.secret`);
+      const runtime = loadLlmRuntime(store, deriveKey(`${appSecret}:totp`));
+      store.close();
+      return { label: `saved settings + ${dbFile} (read-only)`, client: new LlmClient(runtime.config, { env: process.env }), close: () => undefined };
+    } catch (err) {
+      // A world being written by a live server refuses a read-only handle on some
+      // filesystems. That is a reason to fall back, never a reason to open it for
+      // writing: the probe says what it could not read and goes on with `.env`.
+      console.log(`(the saved settings could not be read: ${(err as Error).message} — using the environment)`);
+    }
   }
   return { label: 'environment only (no database)', client: new LlmClient(loadLlmConfig(process.env)), close: () => undefined };
 }
@@ -175,7 +191,8 @@ async function main(): Promise<number> {
     say();
     say('the curation question, from the state on disk:');
     const worldId = arg('world', 'society');
-    const store = existsSync(dbFile) ? new Store(dbFile) : null;
+    // Read-only again: the world is asked about, not entered (see `build`).
+    const store = existsSync(dbFile) ? new Store(dbFile, undefined, { readOnly: true }) : null;
     const row = store?.getWorld(worldId) ?? null;
     if (!store || !row) {
       say(`  no world "${worldId}" in ${dbFile}: nothing to ask about`);
