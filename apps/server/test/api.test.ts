@@ -313,6 +313,48 @@ describe('the status endpoint reads the world as it is, not the row of the last 
   });
 });
 
+describe('a world that answers but does not move is visible for what it is (session 154)', () => {
+  it('publishes the age of the tick, and a stalled world says so in both endpoints', async () => {
+    const rt = server.runtimes.get('society')!;
+    const watch = server.stalls.get('society')!;
+    const wasPaused = rt.row.paused;
+    const liveTick = rt.row.tick;
+    try {
+      // A world that has just moved is fresh, and a paused one is never an alarm.
+      watch.note(liveTick);
+      rt.row.paused = 0;
+      const fresh = (await get('/api/status')).json() as {
+        stall: { cadenceMs: number; thresholdSeconds: number; unmovedSeconds: number; stalled: boolean } | null;
+      };
+      expect(fresh.stall).not.toBeNull();
+      expect(fresh.stall!.cadenceMs).toBe(250);
+      expect(fresh.stall!.thresholdSeconds).toBeGreaterThan(0);
+      expect(fresh.stall!.stalled).toBe(false);
+      expect((await get('/api/health')).json().stalled).toBe(false);
+
+      // The same world, two minutes without a tick, unpaused: that is a stall,
+      // and both endpoints say it (the host probe names it; a monitor that reads
+      // only health is not blind to it either).
+      watch.note(liveTick, Date.now() - 120_000);
+      const stalled = (await get('/api/status')).json() as {
+        stall: { unmovedSeconds: number; stalled: boolean };
+      };
+      expect(stalled.stall.stalled).toBe(true);
+      expect(stalled.stall.unmovedSeconds).toBeGreaterThanOrEqual(120);
+      expect((await get('/api/health')).json().stalled).toBe(true);
+
+      // Paused is not stalled: the admin may hold a world for hours.
+      rt.row.paused = 1;
+      const paused = (await get('/api/status')).json() as { stall: { unmovedSeconds: number; stalled: boolean } };
+      expect(paused.stall.stalled).toBe(false);
+      expect(paused.stall.unmovedSeconds).toBe(0);
+    } finally {
+      rt.row.paused = wasPaused;
+      watch.note(liveTick);
+    }
+  });
+});
+
 describe('a body sheet is fetched when it is opened, never broadcast (session 142)', () => {
   it('carries the count on the live state and the records on the sheet', async () => {
     const { cookie } = await login(OWNER, NEW_PASSWORD);

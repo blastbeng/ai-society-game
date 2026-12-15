@@ -393,6 +393,36 @@ the cap / sandbox / 2D-isometric / scale audits, the determinism checks) are in
 [`MEASURE.md`](../MEASURE.md), one block per session in the order the sessions
 closed.
 
+**Session 154 made a world that answers but does not move say so (2026-12-15) — baseline first: CI run
+`49569519906` on `cd142b5`, success; then the CI run of this commit, whose shards carry the six new
+tests (named in the closing documentation commit, once green).** The tick is the only thing that proves a world is alive, and nothing watched it
+(issue #20, the limit session 139 declared). A wedged ticker is invisible from outside: the event
+loop still serves `/api/health`, so a probe sees a healthy world with the same tick for ever, and
+the chronicle's silence is not a signal either — a quiet world goes twenty minutes without an event.
+`apps/server/src/stall.ts` (new) is the missing half: `StallWatch` holds the **age of the last
+advance** in real time, fed by the tick itself (`note` only when `stepRuntime` really moved the
+row), read by `/api/status → stall` (**`cadenceMs`, `thresholdSeconds`, `unmovedSeconds` — 0 while
+paused —, `stalled`**) and by `/api/health → stalled`, announced in **one warning line per episode**
+from a timer of its own — never from inside the loop whose silence it is watching — with the tick
+and the age, and one info line on recovery. Three false alarms it is built not to raise, each tested
+by name: a **paused** world (anchored to the present on every look, so a resume is never an hour
+without a tick), a **slow save** (the threshold is `WORLD_STALL_SECONDS`, default **60** against a
+250 ms cadence, clamped to `[5, 86400]`), and **twice about the same episode** (`stalled` once, then
+silence until `recovered`). It is real-time bookkeeping of the process and deliberately **not** state
+of the world: not in the snapshot, not in the digest, read by no simulation — a wall clock in the
+world would break a replay. The host probe (`scripts/host/world-watch.sh`) gained the third state:
+**down**, **stalled** (it answers, it is not paused, and `/api/status` says `stalled`), **up** — and a
+paused world is logged, not announced. Proven by `apps/server/test/stall.test.ts` (**6** tests on a
+clock driven by hand: the age against the threshold, two hours of a pause that raise nothing and
+ten seconds on the resume, 14 400 cadences of a moving world that say nothing, one `stalled` and one
+`recovered` per episode with a second stall as a second episode, a stall shorter than the threshold
+that is no episode, and the env clamp) and by `api.test.ts` (§"a world that answers but does not
+move"): a fresh world not stalled, `cadenceMs` **250**, two minutes without a tick **stalled in both
+endpoints** with `unmovedSeconds ≥ 120`, and a paused world `stalled: false, unmovedSeconds: 0`.
+**D70**. The cap audit on the diff found no `.slice(`, no `MAX_` and no truncation (the watch holds
+one number and one flag); the secrecy gate is clean; the 2D-isometric, scale and art gates were not
+exercised (no pixel changed). No deploy (D66).
+
 **Session 153 turned the rule a harness had to remember into a door it cannot walk around
 (2026-12-15) — baseline first: CI run `49559743137` on `a7e7c14` success in 7 m 36 s, all seven jobs;
 then, declared as local, `tsc -p apps/server` and `tsc -p apps/web` `EXIT=0`, the three new server

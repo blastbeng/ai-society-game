@@ -21,6 +21,7 @@ import { Deliberator } from './deliberate';
 import { deathMemories } from './remember';
 import { PlayerActions, PlayerError } from './player';
 import { loadLlmRuntime, saveLlmRuntime, validateOverrides, type LlmSecrets } from './llm-settings';
+import { StallWatch, stallOptions } from './stall';
 import {
   checkPasswordPolicy, decryptSecret, deriveKey, encryptSecret, generateRecoveryCodes, generateTotpSecret,
   hashPassword, signJwt, totpUri, verifyJwt, verifyPassword, verifyTotp,
@@ -124,6 +125,12 @@ export interface ServerContext {
   /** The bodies' episodic memory: a file of its own, not part of the snapshot. */
   memory: MemoryStore;
   runtimes: Map<string, WorldRuntime>;
+  /**
+   * The age of each world's last advance, in real time: the watched half of "is
+   * the world moving". Exposed here because the status endpoint, the process's
+   * own check and the tests all read the same watch.
+   */
+  stalls: Map<string, StallWatch>;
   /** The durable copy outside this machine, or `null` when the disk is it. */
   backup: Backup | null;
   /** The MCP gateway, or `null` when this deployment has none (the default). */
@@ -461,6 +468,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
   backup?.reapScratch();
   const runtimes = new Map<string, WorldRuntime>();
   /**
+   * How long each world has held its tick, and the episode it is in (session
+   * 154). It is real-time bookkeeping of the process — never state of the world:
+   * it is not in the snapshot, not in the digest and no simulation reads it. Its
+   * own module (`stall.ts`) holds the rule; this map holds one watch per world.
+   */
+  const stalls = new Map<string, StallWatch>();
+  const stallOpts = stallOptions(process.env);
+  /**
    * Open a world, and know the digest of the row it was opened from.
    *
    * The digest is *not* rebuilt from the live state by whoever asks: it is the
@@ -477,6 +492,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     // into a restart loop on 2026-12-05. Only the chronicle's length is still
     // the server's to count.
     rt.digest = digestOf(row, JSON.stringify(hotState(rt.sim)), rt.journalHash, store.countEvents(row.id));
+    // A world opened now is a world that has just been heard from: its watch
+    // starts from the present, so a boot is never read as a stall.
+    stalls.set(row.id, new StallWatch(stallOpts));
     return rt;
   };
   const allWorlds = store.db.prepare('SELECT * FROM worlds').all() as unknown as WorldRow[];
@@ -743,7 +761,20 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     } catch {
       dbOk = false;
     }
-    return { ok: dbOk, version: '0.1.0', db: dbOk ? 'ok' : 'error', worlds: runtimes.size };
+    /**
+     * `ok` still means "this process answers and its database reads". A world
+     * that is up but has stopped moving is *not* the same fault as a dead
+     * process — the host probe names it "stalled" from `/api/status`, with the
+     * tick and the age — but a machine that only reads this endpoint must not be
+     * blind to it either (session 154, issue #20).
+     */
+    const now = Date.now();
+    let stalled = false;
+    for (const [id, rt] of runtimes) {
+      const watch = stalls.get(id);
+      if (watch && watch.view(now, { paused: !!rt.row.paused }).stalled) stalled = true;
+    }
+    return { ok: dbOk, version: '0.1.0', db: dbOk ? 'ok' : 'error', worlds: runtimes.size, stalled };
   });
 
   app.get('/api/status', async () => {
@@ -767,6 +798,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
       version: '0.1.0',
       uptimeSeconds: Math.round(process.uptime()),
       world: { id: live.id, name: live.name, tick: live.tick, speed: live.speed, paused: !!live.paused },
+      /**
+       * Whether the tick is moving, and for how long it has held (session 154).
+       *
+       * `paused` above says the world was stopped on purpose; this says whether
+       * the world is *moving*. A probe that reads only the first cannot tell a
+       * paused world from a wedged one, and that difference is the whole
+       * difference between a legitimate observation and a defect.
+       */
+      stall: (() => {
+        const watch = stalls.get(live.id);
+        if (!watch) return null;
+        const view = watch.view(Date.now(), { paused: !!live.paused });
+        return {
+          cadenceMs: view.cadenceMs,
+          thresholdSeconds: view.thresholdSeconds,
+          unmovedSeconds: round(view.unmovedSeconds, 1),
+          stalled: view.stalled,
+        };
+      })(),
       events: store.countEvents(live.id),
       weather: { category: weatherCategory(weather), temperature: round(weather.temperature, 1), precipitation: round(weather.precipitation, 2) },
       digest: rt.digest,
@@ -2000,6 +2050,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
 
   let ticker: NodeJS.Timeout | null = null;
   /**
+   * The timer of the stall watch (session 154).
+   *
+   * It is deliberately **not** the tick's own callback: a check written inside
+   * the loop that stopped would never run. This timer only reads a clock and two
+   * flags, so it costs nothing, and it is the half that makes a wedged world
+   * say so instead of looking healthy for ever.
+   */
+  let stallTimer: NodeJS.Timeout | null = null;
+  /**
    * The last training step written to the journal, per world. It is a note of
    * the *writer*, not state of the world: the same world replayed writes its own
    * rows again from its own steps, and a restart simply starts the note at zero.
@@ -2011,7 +2070,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     ticker = setInterval(() => {
       counter++;
       for (const rt of runtimes.values()) {
+        const before = rt.row.tick;
         for (const event of stepRuntime(rt)) record(event, rt);
+        // The watch is told only when the tick really moved, so "how long has
+        // this world held this minute" is a reading and not an assumption. A
+        // paused world moves nothing; the watch anchors itself to the present
+        // there, which is what keeps a resume from looking like a stall.
+        if (rt.row.tick !== before) stalls.get(rt.row.id)?.note(rt.row.tick);
         // A training step changed the weights: the journal keeps the witness of
         // it (step count, size of the batch, what it gave, hash before and
         // after). One row per `POLICY.JOURNAL_STEPS` steps — the journal is
@@ -2096,9 +2161,33 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
         saveIfDue(rt);
       }
     }, 250);
+    /**
+     * The other half: the world's progress is read on its own timer, outside the
+     * loop whose silence is exactly what it is watching for. One line per
+     * episode — `stalled` once when a running world holds its minute past
+     * `WORLD_STALL_SECONDS`, `recovered` once when it moves again — and nothing
+     * at all for a paused world (a pause is legitimate, and the admin may hold it
+     * for hours).
+     */
+    stallTimer = setInterval(() => {
+      const now = Date.now();
+      for (const [id, rt] of runtimes) {
+        const watch = stalls.get(id);
+        if (!watch) continue;
+        const episode = watch.check(now, { paused: !!rt.row.paused });
+        if (episode === 'stalled') {
+          const held = watch.view(now, { paused: !!rt.row.paused }).unmovedSeconds;
+          app.log.warn(`[world] ${id} is not advancing: tick ${watch.lastTick} held for ${Math.round(held)} s (threshold ${stallOpts.seconds} s)`);
+        } else if (episode === 'recovered') {
+          app.log.info(`[world] ${id} is advancing again: tick ${watch.lastTick}`);
+        }
+      }
+    }, stallOpts.checkMs);
     return () => {
       if (ticker) clearInterval(ticker);
       ticker = null;
+      if (stallTimer) clearInterval(stallTimer);
+      stallTimer = null;
     };
   };
 
@@ -2109,6 +2198,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
 
   const close = async (): Promise<void> => {
     if (ticker) clearInterval(ticker);
+    if (stallTimer) clearInterval(stallTimer);
+    ticker = null;
+    stallTimer = null;
     stopAlerts();
     let tick = 0;
     for (const rt of runtimes.values()) {
@@ -2137,7 +2229,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<ServerCont
     store.close();
   };
 
-  return { app, store, memory, runtimes, backup, mcp, alerts, startTicker, close };
+  return { app, store, memory, runtimes, stalls, backup, mcp, alerts, startTicker, close };
 }
 
 function safeJson(value: string): unknown {

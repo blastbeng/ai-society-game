@@ -26,10 +26,14 @@
 # - **It only reports.** It does not start the stack — that is the healer's job
 #   (`dockerctl heal`, already on a five-minute timer). Two jobs, two owners.
 #
-# What it does NOT claim: a world that answers `/api/health` while the tick is
-# stopped is not detected (a paused world is legitimate and a quiet world can go
-# twenty minutes without an event, so "no progress" is not a signal this probe
-# can trust). Declared in docs/ops/game-host.md.
+# What it reads, and what it still cannot see. Three states, not two: the world
+# is **down** (nothing answers), **stalled** (it answers, it is not paused, and
+# the tick has held past the server's own `WORLD_STALL_SECONDS`) or **up**. The
+# stalled state is read from `/api/status`, never guessed from a chronicle that
+# may legitimately be quiet. What is still outside its reach is a process whose
+# loop is blocked so completely that `/api/health` does not answer either — that
+# is reported as *down*, which is what it looks like from the host. Declared in
+# docs/ops/game-host.md.
 #
 # Installed at /storage/docker/bin/world-watch.sh, run by
 # world-watch.timer (see docs/ops/game-host.md §4).
@@ -159,15 +163,58 @@ announced=$(get announced up)
 
 if probe; then
   put fails 0
+  # A process that answers is not a world that moves (session 154, issue #20).
+  # The status endpoint carries the numbers: the tick, whether it is paused (a
+  # legitimate stop), and how long the tick has held against the server's own
+  # threshold. Reading them is what lets this probe say "stalled" instead of
+  # "up", and keeps it from calling a paused world a fault.
+  st=$(curl -sS -m "$TIMEOUT_S" "$STATUS_URL" 2>/dev/null | head -c 2000)
+  tip=$(printf '%s' "$st" | grep -o '"tick":[0-9.]*' | head -n1 | tr -d '"')
+  ev=$(printf '%s' "$st" | grep -o '"events":[0-9]*' | head -n1 | tr -d '"')
+  held=$(printf '%s' "$st" | grep -o '"unmovedSeconds":[0-9.]*' | head -n1 | sed 's/.*://')
+  limit=$(printf '%s' "$st" | grep -o '"thresholdSeconds":[0-9.]*' | head -n1 | sed 's/.*://')
+  paused=0
+  printf '%s' "$st" | grep -q '"paused":true' && paused=1
+  stalled=0
+  printf '%s' "$st" | grep -q '"stalled":true' && stalled=1
+
+  if [ "$stalled" = 1 ]; then
+    if [ "$announced" != stalled ]; then
+      put since_epoch "$now"
+      put since_text "$(date '+%Y-%m-%d %H:%M %Z')"
+      text="🟠 ai-society-game: the world answers but is NOT moving
+tick $tip held for ${held:-?} s (threshold ${limit:-?} s)
+stalled since $(get since_text '?')
+unit $UNIT: $(unit_state)"
+    else
+      last=$(get last_sent 0)
+      is_int "$last" || last=0
+      wait_left=$((COOLDOWN_S - (now - last)))
+      if [ "$wait_left" -gt 0 ]; then
+        log "still stalled (tick $tip, held ${held:-?} s), quiet for another $(duration "$wait_left")"
+        exit 0
+      fi
+      since=$(get since_epoch "$now")
+      is_int "$since" || since=$now
+      text="🟠 ai-society-game: STILL not moving
+tick $tip held for ${held:-?} s (threshold ${limit:-?} s)
+stalled for $(duration "$((now - since))") (since $(get since_text '?'))
+unit $UNIT: $(unit_state)"
+    fi
+    if send "$text"; then
+      log "told: world stalled (tick $tip, held ${held:-?} s)"
+      put announced stalled
+      put last_sent "$now"
+    else
+      log "world stalled (tick $tip) but the line did not go out"
+    fi
+    exit 0
+  fi
+
   if [ "$announced" = down ]; then
     since=$(get since_epoch "$now")
     is_int "$since" || since=$now
     down_for=$((now - since))
-    # /api/health carries no numbers; the status endpoint is asked only to make
-    # the recovery line say what the world looks like now.
-    st=$(curl -sS -m "$TIMEOUT_S" "$STATUS_URL" 2>/dev/null | head -c 600)
-    tip=$(printf '%s' "$st" | grep -o '"tick":[0-9]*' | head -n1 | tr -d '"')
-    ev=$(printf '%s' "$st" | grep -o '"events":[0-9]*' | head -n1 | tr -d '"')
     seen=$(get since_text '?')
     text="🟢 ai-society-game: the world is answering again
 down for $(duration "$down_for") (since $seen)
@@ -178,6 +225,20 @@ unit $UNIT: $(unit_state)"
       put announced up
       put last_sent "$now"
     fi
+  elif [ "$announced" = stalled ]; then
+    since=$(get since_epoch "$now")
+    is_int "$since" || since=$now
+    text="🟢 ai-society-game: the world is moving again
+it was stuck for $(duration "$((now - since))") (since $(get since_text '?'))
+$tip $ev
+unit $UNIT: $(unit_state)"
+    if send "$text"; then
+      log "moving again after $(duration "$((now - since))") — told"
+      put announced up
+      put last_sent "$now"
+    fi
+  elif [ "$paused" = 1 ]; then
+    log "world up (paused at $tip)"
   else
     log "world up"
   fi

@@ -138,10 +138,21 @@ Its state machine, each rule a failure that would otherwise stay silent:
 | Rule | Value | Why |
 | --- | --- | --- |
 | up means | HTTP 200 **and** `"ok":true` in `/api/health` | a proxy answering 502 with HTML is not a healthy world |
+| stalled means | it answers, `/api/status` says `"stalled":true` | the tick is the only thing that says the world is alive (session 154) |
 | a failure is an outage after | `WATCH_FAILS_BEFORE` = 2 probes (5 min apart) | a restart or a deploy is not an outage |
-| one line per episode | the down line, then at most one repeat per `WATCH_COOLDOWN_S` = 6 h | a phone that buzzes every five minutes gets muted |
-| recovery | one line, the moment a probe answers | silence after an outage is the same fault again |
+| one line per episode | the down (or stalled) line, then at most one repeat per `WATCH_COOLDOWN_S` = 6 h | a phone that buzzes every five minutes gets muted |
+| recovery | one line, the moment a probe answers (or the tick moves again) | silence after an outage is the same fault again |
 | every probe and every send | bounded (`WATCH_TIMEOUT_S` 10 s, send 20 s) and the script **always exits 0** | a watcher that can fail a boot is worse than the fault |
+
+**Three states, not two.** A process that answers is not a world that moves: the
+server publishes the age of its own tick (`stall` in `/api/status`, the rule in
+`apps/server/src/stall.ts`), and this probe reads it. A **paused** world
+(`"paused":true`) is a legitimate stop and is logged as `world up (paused at …)`;
+a world that is unpaused and has held its tick past `WORLD_STALL_SECONDS` is
+announced as *stalled*, once, with the tick and the age, and announced again as
+*moving* when it recovers. The server says the same thing about itself in one
+warning line and in `/api/health → stalled`, for any monitor that never reads
+this script.
 
 It only **reports**: it never starts the stack (that is `dockerctl heal`, section 2).
 Its state (`fails`, `announced`, `since_epoch`, `since_text`, `last_sent`) is five tiny
