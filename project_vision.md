@@ -11389,8 +11389,9 @@ gateway, which this deployment runs off by design), and it does not replace the 
 owners.
 
 *Verified (baseline first).* **CI run `49569519906`** on `cd142b5`: **success**, the green baseline at
-the start of the session. The run that counts is on the pushed commit, and its id is recorded in
-`docs/status.md` with the rest of the session's numbers. `apps/server/test/stall.test.ts`
+the start of the session. The run that counts is on the pushed commit — **CI run `49574761346`**, all
+eight jobs green: `typecheck` 21 s, `secrecy` 19 s, the four shards **148 files / 1 581 tests /
+0 failed**, `build` 22 s, `images (linux/amd64)` 49 s. `apps/server/test/stall.test.ts`
 (**6** tests, the clock driven by hand) and `api.test.ts` §"a world that answers but does not move"
 (**1** test: `cadenceMs` 250, a fresh world not stalled, two minutes without a tick stalled in **both**
 endpoints with `unmovedSeconds ≥ 120`, a paused world `stalled: false, unmovedSeconds: 0`) are the proof
