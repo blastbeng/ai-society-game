@@ -38,7 +38,10 @@ EOF
 )
 
 # Values that are documentation, not leaks.
-ALLOW='example\.(com|org|test)|example\.internal|users\.noreply\.github\.com|noreply@|@localhost|127\.0\.0\.1|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|docker-compose@'
+# `.invalid` is a reserved TLD (RFC 2606): an address there cannot exist, so
+# it is a placeholder like `example.com`; `users.noreply.github.com` is
+# GitHub's own commit identity.
+ALLOW='example\.(com|org|test)|example\.internal|\.invalid|users\.noreply\.github\.com|noreply@|@localhost|127\.0\.0\.1|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|docker-compose@'
 
 scan() {
   grep -nE -f <(printf '%s\n' "$PATTERNS") | grep -vE "$ALLOW" || true
